@@ -128,6 +128,22 @@ func (s *checkoutStorage) removedSince(at time.Time) uint64 {
 	return sum
 }
 
+// pendingBytes sums the bytes of removals moved aside whose async background delete has not
+// finished yet. Used on statfs-based floors so repeated pressure.again() checks during a sweep
+// count vacated checkouts while background deletion is still draining.
+func (s *checkoutStorage) pendingBytes() uint64 {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var sum uint64
+	for _, r := range s.pending {
+		sum += r.bytes
+	}
+	return sum
+}
+
 // addedCheckout is one session checkout this runner made: its bytes as the volume's measurement counts them, and
 // when it was finished.
 type addedCheckout struct {
@@ -216,7 +232,9 @@ func (r checkoutRemoval) abort() {
 }
 
 // done counts a removal that has taken the whole checkout. One that was refused or stopped partway
-// is not counted: whatever it did take, the next measurement reads.
+// is not counted: whatever it did take, the next measurement reads. Completed removals are only
+// appended to removed when a storage budget is active; on statfs-only runners, statfs sees the
+// freed space as soon as the async delete finishes and drops its pending entry.
 func (r checkoutRemoval) done() {
 	if r.storage == nil {
 		return
@@ -226,7 +244,9 @@ func (r checkoutRemoval) done() {
 	if r.pendingID != 0 {
 		delete(r.storage.pending, r.pendingID)
 	}
-	r.storage.removed = append(r.storage.removed, r.removedCheckout)
+	if _, ok := r.storage.budget.Load().measuredAt(); ok {
+		r.storage.removed = append(r.storage.removed, r.removedCheckout)
+	}
 }
 
 // checkoutBytes is what removing the checkout at path takes off its volume's size as Docker
@@ -287,32 +307,43 @@ type checkoutRoom struct {
 }
 
 // makeRoomFor is what addSessionCheckout does before it makes a checkout of rev, with the paths declared leaves out.
-// Under a budget with a floor, when the free space as judged, less what the checkout will take (checkoutEstimate),
-// would be under that floor, the sweep runs first on a reading that counts the checkout as made already. It takes
-// every eligible checkout of an ended session, then resting sessions' checkouts until the new one fits
+// Under a storage budget with a floor or a statfs-based disk floor (minFreeDiskMb > 0), when the free space as judged,
+// less what the checkout will take (checkoutEstimate), would be under the GC watermark (the budget's floor, or the
+// statfs floor plus proactive headroom), the sweep runs first on a reading that counts the checkout as made already.
+// It takes every eligible checkout of an ended session, then resting sessions' checkouts until the new one fits
 // (gcResumableCheckouts). A checkout is never refused for want of room: when nothing more can go, it is made all the
-// same, and the log says how far short of the floor that leaves the budget. Without a budget nothing here runs.
+// same, and the log says how far short of the floor/watermark that leaves free space. Without an active floor nothing
+// here runs.
 func (r *checkoutRoom) makeRoomFor(sessionID, repoRoot, rev string, declared []string) {
-	if r == nil {
-		return
-	}
-	if _, ok := r.storage.budget.Load().measuredAt(); !ok {
+	if r == nil || r.measure == nil {
 		return
 	}
 	pressure := r.measure()
-	if pressure.budget == nil || pressure.budget.FloorBytes <= 0 {
+	watermark := pressure.gcWatermarkBytes()
+	if !pressure.measured || watermark == 0 {
 		return
 	}
 	bytes := checkoutEstimate(repoRoot, rev, declared)
-	if pressure = pressure.making(bytes); !pressure.belowFloor() {
+	if pressure = pressure.making(bytes); !pressure.belowGCWatermark() {
 		return
 	}
-	logln(fmt.Sprintf("session %s — its checkout, about %s, would leave %s free of the storage budget, under its %s floor: reclaiming checkouts first",
-		sessionID, sizeText(bytes), sizeText(pressure.freeBytes), sizeText(uint64(pressure.budget.FloorBytes))))
+	if pressure.budget != nil {
+		logln(fmt.Sprintf("session %s — its checkout, about %s, would leave %s free of the storage budget, under its %s floor: reclaiming checkouts first",
+			sessionID, sizeText(bytes), sizeText(pressure.freeBytes), sizeText(watermark)))
+	} else {
+		logln(fmt.Sprintf("session %s — its checkout, about %s, would leave %s free on disk, under its %s GC watermark (%s floor): reclaiming checkouts first",
+			sessionID, sizeText(bytes), sizeText(pressure.freeBytes), sizeText(watermark), sizeText(pressure.floorBytes())))
+	}
 	r.sweep(pressure)
-	if after := pressure.again(); after.budget != nil && after.belowFloor() {
-		logln(fmt.Sprintf("session %s — nothing more can be reclaimed, so its checkout is made %s short of the storage budget's floor",
-			sessionID, sizeText(uint64(after.budget.FloorBytes)-after.freeBytes)))
+	if after := pressure.again(); after.belowGCWatermark() {
+		afterWatermark := after.gcWatermarkBytes()
+		if after.budget != nil {
+			logln(fmt.Sprintf("session %s — nothing more can be reclaimed, so its checkout is made %s short of the storage budget's floor",
+				sessionID, sizeText(afterWatermark-after.freeBytes)))
+		} else {
+			logln(fmt.Sprintf("session %s — nothing more can be reclaimed, so its checkout is made %s short of the %s GC watermark (%s floor)",
+				sessionID, sizeText(afterWatermark-after.freeBytes), sizeText(afterWatermark), sizeText(after.floorBytes())))
+		}
 	}
 }
 

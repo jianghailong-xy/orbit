@@ -3988,6 +3988,19 @@ func clip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
+// diskUsageFn is diskUsage, swappable in tests to exercise statfs-based floors and volume sizes
+// without filling a real filesystem.
+var diskUsageFn = diskUsage
+
+// statfsGCMinHeadroomBytes and statfsGCMaxHeadroomBytes bound the proactive GC headroom added above
+// a statfs-based minFreeDiskMb floor (floor + max(2 GiB, 5% of volume), capped at 10 GiB and at a
+// quarter of the volume space above the floor). Triggering reclamation ahead of the dispatch-blocking
+// floor keeps steady-state free space clear of apiserver's diskBelowFloor gate.
+const (
+	statfsGCMinHeadroomBytes = 2 << 30
+	statfsGCMaxHeadroomBytes = 10 << 30
+)
+
 // worktreeGCPressure is what one sweep knows about free space where the checkouts live: the
 // reading, whether there was one at all, and the floor to judge it against.
 //
@@ -3995,8 +4008,9 @@ func clip(s string, n int) string {
 // alike — the same rule the control plane's own probe follows (AgentDirProbe.FreeBytes is absent,
 // never zero, when the platform has no answer).
 type worktreeGCPressure struct {
-	freeBytes uint64
-	measured  bool
+	freeBytes  uint64
+	totalBytes uint64
+	measured   bool
 	// floorMb is Runner.minFreeDiskMb as this machine's control plane last reported it; 0 is
 	// "no floor configured", which is also what an older control plane's silence stores.
 	floorMb int64
@@ -4004,8 +4018,9 @@ type worktreeGCPressure struct {
 	// without one. With one, freeBytes is already what the budget leaves, the floor is its
 	// FloorBytes, and floorMb is not read.
 	budget *StorageBudget
-	// storage is where the sweep counts the checkouts it removes against that budget, so that the
-	// reading taken again counts them too. Nil without a budget, which counts and measures nothing.
+	// storage is where the sweep counts the checkouts it removes, so that the reading taken again
+	// counts them too (both Docker storage budgets and in-flight async-drain removals on statfs
+	// floors). Nil when neither applies, which counts and measures nothing.
 	storage *checkoutStorage
 	// reread takes the reading again, for a sweep that has just freed space. Nil for a reading that
 	// stands as it is.
@@ -4020,6 +4035,50 @@ func (p worktreeGCPressure) again() worktreeGCPressure {
 	return p.reread()
 }
 
+// floorBytes returns the dispatch-blocking floor in bytes for this reading, or 0 when no floor is active.
+func (p worktreeGCPressure) floorBytes() uint64 {
+	if p.budget != nil {
+		if p.budget.FloorBytes > 0 {
+			return uint64(p.budget.FloorBytes)
+		}
+		return 0
+	}
+	if p.floorMb > 0 {
+		return uint64(p.floorMb) * 1024 * 1024
+	}
+	return 0
+}
+
+// statfsGCHeadroomBytes computes the proactive GC headroom above a statfs-based floor:
+// max(2 GiB, 5% of volume), capped at 10 GiB and at a quarter of the volume space above the floor
+// so small volumes never push the watermark unrealistically high. Returns 0 when no floor is active
+// or volume size is unknown.
+func statfsGCHeadroomBytes(floorBytes, totalBytes uint64) uint64 {
+	if floorBytes == 0 || totalBytes == 0 || totalBytes <= floorBytes {
+		return 0
+	}
+	headroom := max(uint64(statfsGCMinHeadroomBytes), totalBytes/20)
+	if headroom > statfsGCMaxHeadroomBytes {
+		headroom = statfsGCMaxHeadroomBytes
+	}
+	if maxHeadroom := (totalBytes - floorBytes) / 4; headroom > maxHeadroom {
+		headroom = maxHeadroom
+	}
+	return headroom
+}
+
+// gcWatermarkBytes returns the free-space threshold below which GC reclaims checkouts. Under a
+// Docker StorageBudget this is FloorBytes; under a statfs floor with known volume size it adds
+// proactive headroom above minFreeDiskMb so reclamation runs before apiserver's diskBelowFloor
+// gate blocks dispatch.
+func (p worktreeGCPressure) gcWatermarkBytes() uint64 {
+	floor := p.floorBytes()
+	if floor == 0 || p.budget != nil {
+		return floor
+	}
+	return floor + statfsGCHeadroomBytes(floor, p.totalBytes)
+}
+
 // belowFloor is the Go twin of the control plane's diskBelowFloor()
 // (apiserver src/tasks/tasks.service.ts), deliberately answering the same question the same way:
 // no reading and no floor both mean NO GATE, because a gate that fires on absent information
@@ -4028,22 +4087,37 @@ func (p worktreeGCPressure) again() worktreeGCPressure {
 // fail-open on the server side too (workspaces.service.ts). A storage budget's floor follows the
 // same rule: zero is no gate.
 func (p worktreeGCPressure) belowFloor() bool {
-	if p.budget != nil {
-		return p.measured && p.budget.FloorBytes > 0 && p.freeBytes < uint64(p.budget.FloorBytes)
-	}
-	if !p.measured || p.floorMb <= 0 {
-		return false
-	}
-	return p.freeBytes < uint64(p.floorMb)*1024*1024
+	floor := p.floorBytes()
+	return p.measured && floor > 0 && p.freeBytes < floor
+}
+
+// belowGCWatermark reports whether free space is strictly below the GC reclamation watermark.
+// Always true whenever belowFloor() holds; for statfs floors with a known volume size, also true
+// inside the proactive headroom band above the floor.
+func (p worktreeGCPressure) belowGCWatermark() bool {
+	watermark := p.gcWatermarkBytes()
+	return p.measured && watermark > 0 && p.freeBytes < watermark
 }
 
 // measureWorktreePressure reads the filesystem holding the worktrees root. That root, rather than
 // the machine as a whole, because it is the only filesystem this sweep can free space on — the
 // same reason the control plane measures per working directory instead of per machine. Where the
 // control plane sent a storage budget, the reading is judged against that (checkoutStorage.judge).
+// On statfs floors without a budget, in-flight async-drain removals tracked on storage are added
+// to freeBytes so repeated reread() checks during a sweep stop once projected space clears the
+// watermark instead of over-reclaiming while background deletes are still draining.
 func measureWorktreePressure(floorMb int64, storage *checkoutStorage) worktreeGCPressure {
-	free, _, ok := diskUsage(worktreesDir())
-	pressure := storage.judge(worktreeGCPressure{freeBytes: free, measured: ok, floorMb: floorMb})
+	free, total, ok := diskUsageFn(worktreesDir())
+	pressure := storage.judge(worktreeGCPressure{freeBytes: free, totalBytes: total, measured: ok, floorMb: floorMb})
+	if pressure.budget == nil && pressure.measured && floorMb > 0 && storage != nil {
+		pressure.storage = storage
+		if pending := storage.pendingBytes(); pending > 0 {
+			pressure.freeBytes += pending
+			if total > 0 && pressure.freeBytes > total {
+				pressure.freeBytes = total
+			}
+		}
+	}
 	pressure.reread = func() worktreeGCPressure { return measureWorktreePressure(floorMb, storage) }
 	return pressure
 }
@@ -4159,6 +4233,8 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	switch surplus := len(eligible) - maxRetainedEligibleCheckouts; {
 	case pressure.belowFloor():
 		reason = "under the free-space floor"
+	case pressure.belowGCWatermark():
+		reason = "under the free-space high watermark"
 	case surplus > 0:
 		eligible = eligible[:surplus]
 		reason = "over the retention cap"
@@ -4543,6 +4619,13 @@ func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) 
 // under its floor, which says how long the wait that follows is (worktreeSweeper.sweepResumable). Over the cap alone
 // it never reports nothing found, so it waits for nothing: what it re-reads each sweep is the checkouts past the cap
 // that the rule kept.
+// checkoutHasNothingToLoseFn and checkoutIdleSinceFn are swappable in tests to assert that
+// gcResumableCheckouts never probes the next candidate once resumableSweepBudget is spent.
+var (
+	checkoutHasNothingToLoseFn = checkoutHasNothingToLose
+	checkoutIdleSinceFn        = checkoutIdleSince
+)
+
 func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPressure) (bool, worktreeGCPressure) {
 	pressure = pressure.again()
 	root := worktreesDir()
@@ -4556,7 +4639,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			names = append(names, e.Name())
 		}
 	}
-	if !pressure.belowFloor() && len(names) <= maxRetainedResumableCheckouts {
+	if !pressure.belowGCWatermark() && len(names) <= maxRetainedResumableCheckouts {
 		return false, pressure
 	}
 	resumable, err := t.worktreesResumable(names)
@@ -4571,7 +4654,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			resting++
 		}
 	}
-	if !pressure.belowFloor() && resting <= maxRetainedResumableCheckouts {
+	if !pressure.belowGCWatermark() && resting <= maxRetainedResumableCheckouts {
 		return false, pressure
 	}
 	occupied, err := occupiedCheckouts(root)
@@ -4595,6 +4678,15 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 	var spending time.Time
 	// look takes the checkout if the rule lets it go, holding it throughout (checkout_hold.go). stop is the budget spent.
 	look := func(i int, c candidate) (taken, stop bool) {
+		// Check the sweep budget before probing the next candidate so a slow git/walk probe is
+		// never started once the budget is already spent.
+		if !spending.IsZero() {
+			if elapsed := pool.clock.Now().Sub(spending); elapsed >= resumableSweepBudget {
+				logln(fmt.Sprintf("gc: stopping this sweep of resumable checkouts after %s, its budget is %s; the next sweep goes on with the oldest of the %d left",
+					elapsed.Round(time.Second), resumableSweepBudget, len(candidates)-i))
+				return false, true
+			}
+		}
 		release, ok := pool.holdCheckoutForSweep(c.name)
 		if !ok {
 			return false, false
@@ -4605,18 +4697,13 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		}
 		// The first look, git's questions before the walk, which reads the whole checkout.
 		path := filepath.Join(root, c.name)
-		if !checkoutHasNothingToLose(path, c.branch, false, true) {
+		if !checkoutHasNothingToLoseFn(path, c.branch, false, true) {
 			return false, false
 		}
-		if _, idle := checkoutIdleSince(path, 0); !idle {
+		if _, idle := checkoutIdleSinceFn(path, 0); !idle {
 			return false, false
 		}
 		now := pool.clock.Now()
-		if !spending.IsZero() && now.Sub(spending) >= resumableSweepBudget {
-			logln(fmt.Sprintf("gc: stopping this sweep of resumable checkouts after %s, its budget is %s; the next sweep goes on with the oldest of the %d left",
-				now.Sub(spending).Round(time.Second), resumableSweepBudget, len(candidates)-i))
-			return false, true
-		}
 		taken, err := reclaimResumableCheckout(t, pool, root, c.name, pressure.storage, resumableReclaimReason(pressure))
 		release()
 		if (taken || err != nil) && spending.IsZero() {
@@ -4633,7 +4720,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			continue
 		}
 		resting--
-		if pressure = pressure.again(); !pressure.belowFloor() && resting <= maxRetainedResumableCheckouts {
+		if pressure = pressure.again(); !pressure.belowGCWatermark() && resting <= maxRetainedResumableCheckouts {
 			return false, pressure
 		}
 	}
@@ -4641,7 +4728,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		return false, pressure
 	}
 	pressure = pressure.again()
-	return pressure.belowFloor(), pressure
+	return pressure.belowGCWatermark(), pressure
 }
 
 // resumableReclaimReason says why gcResumableCheckouts takes a checkout on this reading.
@@ -4651,6 +4738,8 @@ func resumableReclaimReason(p worktreeGCPressure) string {
 		return "under the storage budget's floor"
 	case p.belowFloor():
 		return "under the free-space floor"
+	case p.belowGCWatermark():
+		return "under the free-space high watermark"
 	default:
 		return fmt.Sprintf("over the cap of %d resting checkouts", maxRetainedResumableCheckouts)
 	}

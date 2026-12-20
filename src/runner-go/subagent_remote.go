@@ -647,10 +647,14 @@ func gcRemoteSubagentConversations(now time.Time, pressure worktreeGCPressure) {
 		return
 	}
 	pressure = pressure.again()
-	for len(kept) > 0 && pressure.belowFloor() {
+	for len(kept) > 0 && pressure.belowGCWatermark() {
 		g := kept[0]
 		kept = kept[1:]
-		evictRemoteSubagentGroup(g, pressure.storage, "under the free-space floor")
+		reason := "under the free-space floor"
+		if !pressure.belowFloor() {
+			reason = "under the free-space high watermark"
+		}
+		evictRemoteSubagentGroup(g, pressure.storage, reason)
 		pressure = pressure.again()
 	}
 }
