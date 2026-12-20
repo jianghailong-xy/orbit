@@ -223,7 +223,9 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
 
     private static let chatWithRightPanel = Page(name: "chat-right-panel", width: 1500, heads: [
         Head("orbit-ws01", .orbitHeader, rightmost: true),
-        Head("Session prep time on orbit-ws02", .orbitHeader, leftmost: false),
+        Head(label: "Session prep time on orbit-ws02",
+             content: TextReference(text: "Session prep time on orbit-ws02", font: { .orbitHeader },
+                                    color: OrbitTokens.Palette.text1), threshold: 0.55, gap: 8),
         Head("macOS one window bar", .orbitCardTitle, leftmost: false, rightmost: true),
     ]) { app in
         app.selectedSection = .agents
@@ -445,7 +447,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             guard let hit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
                                           threshold: head.threshold, gap: head.gap, top: MacChromeLayout.panelTop,
                                           bottom: 240, background: cardBackground, rightmost: head.rightmost) else {
-                let runs = picture.inkRuns(top: MacChromeLayout.panelTop, bottom: 240, background: cardBackground,
+                let runs = picture.inkLineRuns(top: MacChromeLayout.panelTop, bottom: 240, background: cardBackground,
                                            threshold: head.threshold, gap: head.gap)
                 report.append("  \"\(head.label)\": NOT FOUND in the panel (reference ink \(rectString(ref.ink)); "
                               + "panel runs: \(runs.map(rectString)))")
@@ -551,7 +553,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                                                      color: OrbitTokens.Palette.text2, dark: dark, threshold: 0.3)
                     // The line's first word starts under the title, in the card (its white, not the bar's grey).
                     let cardColor = picture.rgb(at: title.frame.minX - 4, 60)
-                    let runs = picture.inkRuns(top: MacChromeLayout.panelTop, bottom: 160, background: cardColor,
+                    let runs = picture.inkLineRuns(top: MacChromeLayout.panelTop, bottom: 160, background: cardColor,
                                                threshold: 0.3)
                     let line = runs.filter { abs($0.minX - (title.frame.minX + ref.ink.minX)) < 3 }.min { $0.minY < $1.minY }
                     let note = "  subtitle \"\(SettingsMacPage.general.subtitle)\": \(line.map(self.rectString) ?? "NOT FOUND") "

@@ -78,6 +78,38 @@ struct WindowBarPicture {
         return runs
     }
 
+    /// Splits the region into horizontal text lines before grouping columns. A panel has aligned title, subtitle,
+    /// search and row text; one vertical ink run across all of them cannot match an individual title reference.
+    func inkLineRuns(top: CGFloat, bottom: CGFloat, background: RGB, threshold: CGFloat = 0.55,
+                     gap gapPoints: CGFloat = 12) -> [CGRect] {
+        let y0 = max(0, Int(top * scale)), y1 = min(rep.pixelsHigh, Int(bottom * scale))
+        guard y0 < y1 else { return [] }
+        let blankGap = max(1, Int(scale))
+        var lines: [ClosedRange<Int>] = []
+        var start: Int?
+        var lastInk = Int.min
+        func closeLine() {
+            if let start {
+                lines.append(start...lastInk)
+            }
+            start = nil
+        }
+        for y in y0..<y1 {
+            let hasInk = (0..<rep.pixelsWide).contains { isInk(rgb($0, y), background: background, threshold: threshold) }
+            if hasInk {
+                if start == nil { start = y }
+                lastInk = y
+            } else if start != nil, y - lastInk > blankGap {
+                closeLine()
+            }
+        }
+        closeLine()
+        return lines.flatMap { line in
+            inkRuns(top: CGFloat(line.lowerBound) / scale, bottom: CGFloat(line.upperBound + 1) / scale,
+                    background: background, threshold: threshold, gap: gapPoints)
+        }
+    }
+
     /// The ink's bounds in the point rect `minX..<maxX` × `top..<bottom`, or nil with none there. With
     /// `contiguousFrom`, rows from that point down count only while every row before them held ink (one line of text
     /// followed down, not what stands under it).
@@ -176,7 +208,7 @@ func windowBarHead(_ ref: WindowBarReference, in picture: WindowBarPicture, wind
                    top: CGFloat = 8, bottom: CGFloat = MacChromeLayout.panelTop,
                    background: WindowBarPicture.RGB? = nil, rightmost: Bool = false) -> WindowBarHead? {
     let bar = background ?? picture.rgb(Int(windowWidth / 2 * picture.scale), Int(10 * picture.scale))
-    let runs = picture.inkRuns(top: top, bottom: bottom, background: bar, threshold: threshold, gap: gap)
+    let runs = picture.inkLineRuns(top: top, bottom: bottom, background: bar, threshold: threshold, gap: gap)
     var found: [(head: WindowBarHead, miss: CGFloat)] = []
     for run in runs {
         let extra = run.width - ref.ink.width
