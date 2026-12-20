@@ -387,8 +387,14 @@ final class PromptOptimizerWiringTests: XCTestCase {
     func testTheCardOpensOnTheGlossAndSaysWhatTheAgentReceives() throws {
         let views = try source(app + "Views/PromptOptimizerViews.swift")
         XCTAssertTrue(views.contains("if !showingPrompt, let gloss = optimization.gloss { return Text(gloss) }"))
-        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))"))
-        XCTAssertTrue(views.contains("Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)"))
+        let chipsIdx = try XCTUnwrap(views.range(of: "if !optimization.chips.isEmpty {")?.lowerBound)
+        let agentIdx = try XCTUnwrap(views.range(of: "Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))")?.lowerBound)
+        XCTAssertLessThan(chipsIdx, agentIdx, "web order: Used chips appear before the agent-language note")
+        let headerIdx = try XCTUnwrap(views.range(of: "private var header: some View")?.lowerBound)
+        let flipIdx = try XCTUnwrap(views.range(of: "Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)")?.lowerBound)
+        let earlierIdx = try XCTUnwrap(views.range(of: "if basedOnEarlierDraft {")?.lowerBound)
+        XCTAssertLessThan(headerIdx, earlierIdx, "web parity: Based on an earlier draft lives in the header")
+        XCTAssertLessThan(earlierIdx, flipIdx, "web parity: Show in <language> sits after earlier-draft notice in the header")
     }
 
     func testAPhoneSheetLeadsWithTheOwnersLanguage() throws {
@@ -415,7 +421,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
         let suggestion = try XCTUnwrap(composer.range(of: "guard offeredSuggestion != nil else { return .ignored }"))
         XCTAssertLessThan(card.lowerBound, suggestion.lowerBound, "the card's Tab is read first")
         let views = try source(app + "Views/PromptOptimizerViews.swift")
-        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.useKey).font(.caption).opacity(0.75)"))
+        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.useKey).font(.orbitBadge).opacity(0.75)"))
         XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.keysHint)"))
     }
 
