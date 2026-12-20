@@ -120,6 +120,10 @@ class EngineErrorsTest {
         assertTrue(EngineErrors.isNetworkIssueErrorText("  $issue"))
         assertFalse(EngineErrors.isDroppedConnectionErrorText(issue))
         assertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.networkIssueErrorPrefix))
+        val googleCheck = "Antigravity could not check its Google sign-in: agy could not reach Google (a network error)."
+        assertTrue(EngineErrors.isRetryableApiErrorText(googleCheck))
+        assertTrue(EngineErrors.isNetworkIssueErrorText(googleCheck))
+        assertFalse(EngineErrors.isDroppedConnectionErrorText(googleCheck))
         assertFalse(EngineErrors.isRetryableApiErrorText("agy said \"$issue\" twice."))
         assertFalse(EngineErrors.isNetworkIssueErrorText(null))
     }
@@ -134,6 +138,8 @@ class EngineErrorsTest {
             "failed to start Antigravity: authenticate agy acp: context deadline exceeded",
             "failed to start Antigravity: session/new: context deadline exceeded",
             "failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/set_mode(accept-edits): context deadline exceeded",
+            "failed to start Antigravity: session/set_model: context deadline exceeded",
             "failed to start Antigravity: agy acp returned no sessionId",
             "failed to start Antigravity: prepare the private Gemini directory: input/output error",
             "send prompt to Antigravity: write |1: broken pipe",
