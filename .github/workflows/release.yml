@@ -469,8 +469,8 @@ jobs:
           trap 'rm -f "$ORBIT_ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ORBIT_ANDROID_KEYSTORE_PATH"
           bash src/android/scripts/build-release.sh "$RUNNER_TEMP/android-internal-apk"
-          # The same key signs the Play bundle: Play App Signing holds it as the app signing key and accepts it
-          # as the upload key. The bundle has no self-updater (Play policy).
+          # The same key signs the Play bundle as its upload key; Play re-signs installs with its own app
+          # signing key. The bundle has no self-updater (Play policy).
           bash src/android/scripts/build-play-bundle.sh "$RUNNER_TEMP/android-play-aab"
       - name: Remove signing material
         if: always()
