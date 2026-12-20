@@ -349,16 +349,6 @@ export function LoginPage() {
           </div>
         </form>
       </main>
-
-      <div className="login-wrap">
-        <footer className="login-footer">
-          <span>Orbit</span>
-          <div className="login-footer-links">
-            <a href="/download">Download apps</a>
-            {showHostedLinks && <a href="/privacy">Privacy</a>}
-          </div>
-        </footer>
-      </div>
     </div>
   );
 }

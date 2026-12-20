@@ -14,11 +14,19 @@ final class SettingsMacNav {
     var workspaceID: String?
 
     /// Handles bare `Esc` inside macOS Settings: clears a visible sidebar search first,
+    /// then pops an open machine sub-page (engine, name, or connected This Mac),
     /// then leaves Settings back to `back` (matching web's `SettingsLayout`).
     @discardableResult
-    func handleEscape(sidebarVisible: Bool, leave: (AppSection) -> Void) -> Bool {
+    func handleEscape(
+        sidebarVisible: Bool,
+        popSubpage: () -> Bool = { false },
+        leave: (AppSection) -> Void
+    ) -> Bool {
         if sidebarVisible, !search.isEmpty {
             search = ""
+            return true
+        }
+        if popSubpage() {
             return true
         }
         leave(back)
@@ -94,6 +102,7 @@ struct SettingsMacSidebar: View {
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
+        .task { await model.runnerControl?.refreshTrayStatus() }
         .task { await model.managedRunner?.refreshIfDue() }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.reloadPools() }
@@ -162,22 +171,45 @@ struct SettingsMacSidebar: View {
     }
 
     @ViewBuilder private var machinesGroup: some View {
+        let now = Date()
         let managedStatus = model.managedRunner?.status
         let managedID = model.managedRunner?.display == nil ? nil : managedStatus?.runnerId
         let runners = RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)
-        let shown = runners.filter { matches(RunnerPageFormat.displayName($0, managedRunnerID: managedID)) }
-        let cloud = shown.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
-        let own = cloud == nil ? shown : Array(shown.dropFirst())
-        let thisMacMatches = matches(SettingsMacPage.thisMac.title)
-            || matches("proxy")
-            || matches("local runner")
-            || matches(LaunchAtLoginCopy.sectionTitle)
-            || matches(LaunchAtLoginCopy.toggleTitle)
-            || matches("launch at login")
-        if cloud != nil || thisMacMatches || !own.isEmpty {
-            // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. "This Mac" (the Mac's own runner,
-            // main 92dbaa018a) has no web row: it follows Orbit Cloud, so the machines under it sit one row lower than
-            // the web's.
+        let cloudRunner = runners.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
+        let cloud = cloudRunner.flatMap {
+            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID) ? $0 : nil
+        }
+        let control = model.runnerControl
+        let nonCloud = cloudRunner == nil ? runners : Array(runners.dropFirst())
+        let localRunner = control.flatMap { c in nonCloud.first { c.matchesLocalRunner($0.id) } }
+        let own = nonCloud.filter { runner in
+            !(control?.matchesLocalRunner(runner.id) ?? false)
+                && LocalMacSidebarState.matchesRunner(runner, query: nav.search, managedRunnerID: managedID)
+        }
+        let localAttention = localRunner.map { runnerHasAttention($0, now: now) } ?? false
+        let localState = LocalMacSidebarState.resolve(
+            hasLocalRunner: control?.hasLocalRunner ?? false,
+            matchesCurrentServer: control?.matchesCurrentServer ?? true,
+            serverRunnerMissing: control?.serverRunnerMissing ?? false,
+            serviceRunning: control?.status.running ?? false,
+            isStarting: control?.isStarting ?? false,
+            installError: control?.installError,
+            configName: control?.config?.name,
+            localRunner: localRunner,
+            serverRunner: control?.serverRunner,
+            hasAttention: localAttention,
+            now: now
+        )
+        let localHostname = localRunner?.hostname ?? control?.hostName
+        let showLocalMac = LocalMacSidebarState.matches(
+            query: nav.search,
+            title: localState.title,
+            hostname: localHostname
+        )
+        if cloud != nil || showLocalMac || !own.isEmpty {
+            // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. This Mac sits
+            // second — unified with its server runner record when enrolled on the current server so
+            // the local machine never appears twice in the sidebar.
             VStack(alignment: .leading, spacing: 0) {
                 head("Machines") {
                     // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
@@ -196,28 +228,44 @@ struct SettingsMacSidebar: View {
                         title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID),
                         selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                         trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
+                        nav.workspaceID = nil
                         model.selectedRunnerID = cloud.id
                         model.selectedSection = .runners
                     }
                 }
-                if thisMacMatches {
-                    let running = model.runnerControl?.status.running == true
-                    row(icon: SettingsMacPage.thisMac.symbol, title: SettingsMacPage.thisMac.title,
-                        selected: inSettings && nav.workspaceID == nil && nav.page == .thisMac,
-                        trailing: AnyView(
-                            Circle()
-                                .fill(running ? RunnerInk.green : OrbitTokens.Palette.text3.opacity(0.45))
-                                .frame(width: 8, height: 8)
-                        )) {
-                        nav.page = .thisMac
-                        nav.workspaceID = nil
-                        model.selectedSection = .settings
+                if showLocalMac {
+                    let localSelected = (inSettings && nav.workspaceID == nil && nav.page == .thisMac)
+                        || (model.selectedSection == .runners
+                            && model.selectedRunnerID.map { control?.matchesLocalRunner($0) ?? false } == true)
+                    let openLocalSubpage = LocalMacSidebarState.prefersLocalSubpage(
+                        query: nav.search, title: localState.title, hostname: localHostname
+                    )
+                    machineRow(
+                        os: "darwin",
+                        title: localState.title,
+                        selected: localSelected,
+                        trailing: AnyView(localMacRowTrailing(localState, selected: localSelected))
+                    ) {
+                        if let runnerID = localState.runnerID, !openLocalSubpage {
+                            nav.workspaceID = nil
+                            model.selectedRunnerID = runnerID
+                            model.selectedSection = .runners
+                        } else {
+                            nav.page = .thisMac
+                            nav.workspaceID = nil
+                            model.selectedSection = .settings
+                        }
                     }
                 }
                 ForEach(own, id: \.id) { runner in
-                    row(icon: "desktopcomputer", title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
-                        selected: model.selectedSection == .runners && model.selectedRunnerID == runner.id,
-                        trailing: AnyView(RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: Date()), size: 8))) {
+                    let selected = model.selectedSection == .runners && model.selectedRunnerID == runner.id
+                    machineRow(
+                        os: RunnerPageFormat.os(runner),
+                        title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
+                        selected: selected,
+                        trailing: AnyView(machineRowDot(runner, now: now))
+                    ) {
+                        nav.workspaceID = nil
                         model.selectedRunnerID = runner.id
                         model.selectedSection = .runners
                     }
@@ -225,6 +273,87 @@ struct SettingsMacSidebar: View {
             }
             .onHover { hoveringMachines = $0 }
         }
+    }
+
+    private func runnerHasAttention(_ runner: Runner, now: Date) -> Bool {
+        guard let runnersModel = model.runners else { return false }
+        let items = RunnerAttention.runnerAttention(
+            runner: runner,
+            workspaces: runnersModel.agents(forRunner: runner.id),
+            nowMs: RunnerPageFormat.nowMs(now),
+            latestVersion: runnersModel.latestVersion,
+            managed: false
+        )
+        return !items.isEmpty
+    }
+
+    @ViewBuilder
+    private func machineRowDot(_ runner: Runner, now: Date) -> some View {
+        let presence = RunnerPageFormat.presence(runner, now: now)
+        let color: Color = {
+            switch presence {
+            case .offline: return RunnerInk.idle
+            case .online: return runnerHasAttention(runner, now: now) ? RunnerInk.amber : RunnerInk.dot(.online)
+            }
+        }()
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func localMacRowTrailing(_ state: LocalMacSidebarState, selected: Bool) -> some View {
+        HStack(spacing: 6) {
+            if let tag = state.trailingTag {
+                Text(tag)
+                    .font(.orbitShortcutHint)
+                    .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+            }
+            switch state.indicator {
+            case .notConnected:
+                EmptyView()
+            case .progress:
+                ProgressView().controlSize(.mini)
+            case .online:
+                Circle().fill(RunnerInk.dot(.online)).frame(width: 8, height: 8)
+            case .attention:
+                Circle().fill(RunnerInk.amber).frame(width: 8, height: 8)
+            case .offline:
+                Circle().fill(RunnerInk.idle).frame(width: 8, height: 8)
+            }
+        }
+    }
+
+    private func machineRow(os: String?, title: String, selected: Bool,
+                            trailing: AnyView? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+                Group {
+                    if let path = MachineOSMark.path(os) {
+                        VectorMark(pathData: path).frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "desktopcomputer").font(.orbitSidebarIcon)
+                    }
+                }
+                .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                .frame(width: 18)
+                Text(title)
+                    .font(.orbitSidebarLabel)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let trailing { trailing }
+            }
+            .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+            .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
+            .frame(height: OrbitTokens.Sidebar.rowHeight)
+            .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, OrbitTokens.Space.sidebarInset)
     }
 
     @ViewBuilder
@@ -394,6 +523,14 @@ struct SettingsMacContent: View {
                     .centered()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
+                    if nav.page == .thisMac,
+                       let local = model.runnerControl?.localRunner(in: model.runners?.runners ?? []) {
+                        MacSettingsSubpageBackBar(title: RunnerPageFormat.displayName(local)) {
+                            nav.workspaceID = nil
+                            model.selectedRunnerID = local.id
+                            model.selectedSection = .runners
+                        }
+                    }
                     // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
                     // own, and its Trash the web's. Access tokens draws its own, with the web's New token at its end.
                     if nav.page != .pools && nav.page != .storage && nav.page != .accessTokens {
@@ -543,6 +680,38 @@ struct SettingsMacHead<Action: View>: View {
 extension SettingsMacHead where Action == EmptyView {
     init(title: String, subtitle: String) {
         self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// In-column back bar for macOS Settings sub-pages (machine engine, machine name, and connected
+/// This Mac controls). Lives inside the page column below the window bar so it stays visible in
+/// fullscreen and never competes with the window bar title.
+struct MacSettingsSubpageBackBar: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.left")
+                        .font(.orbitChevronFine.weight(.semibold))
+                    Text(title)
+                        .font(.orbitListSubtitle.weight(.medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(OrbitTokens.Palette.brand)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(OrbitTokens.Palette.brandTint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, SettingsMacHead<EmptyView>.innerPadding)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
     }
 }
 

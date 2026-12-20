@@ -187,6 +187,42 @@ final class MacSettingsEscapeTests: XCTestCase {
         XCTAssertEqual(leftTo, [.tasks, .projects])
     }
 
+    func testSettingsNavEscapePopsSubpageBeforeLeavingSettings() {
+        let nav = SettingsMacNav()
+        nav.back = .agents
+        nav.search = "proxy"
+
+        var subpageOpen = true
+        var leftTo: [AppSection] = []
+
+        // 1st Esc clears visible search while keeping the sub-page open.
+        XCTAssertTrue(nav.handleEscape(sidebarVisible: true, popSubpage: {
+            guard subpageOpen else { return false }
+            subpageOpen = false
+            return true
+        }) { leftTo.append($0) })
+        XCTAssertEqual(nav.search, "")
+        XCTAssertTrue(subpageOpen)
+        XCTAssertTrue(leftTo.isEmpty)
+
+        // 2nd Esc pops the open machine sub-page instead of leaving Settings.
+        XCTAssertTrue(nav.handleEscape(sidebarVisible: true, popSubpage: {
+            guard subpageOpen else { return false }
+            subpageOpen = false
+            return true
+        }) { leftTo.append($0) })
+        XCTAssertFalse(subpageOpen)
+        XCTAssertTrue(leftTo.isEmpty)
+
+        // 3rd Esc leaves Settings back to the prior section.
+        XCTAssertTrue(nav.handleEscape(sidebarVisible: true, popSubpage: {
+            guard subpageOpen else { return false }
+            subpageOpen = false
+            return true
+        }) { leftTo.append($0) })
+        XCTAssertEqual(leftTo, [.agents])
+    }
+
     func testSettingsWindowEscapeClosesHostingWindow() throws {
         let window = makeWindow()
         window.orderFront(nil)

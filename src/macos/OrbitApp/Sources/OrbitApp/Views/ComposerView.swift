@@ -302,6 +302,7 @@ private struct MacComposerModeMenuView: View {
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
 
     private func modeRunnable(_ mode: PermissionMode) -> Bool {
         AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
@@ -351,11 +352,12 @@ private struct MacComposerModeMenuView: View {
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isOpen ? OrbitTokens.Palette.fillMuted
-                          : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+                          : ((hovering || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear))
             )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .onHover { hovering = $0 }
         }
+        .focused($isFocused)
         .accessibilityLabel("Mode: \(capsule.label)")
         .accessibilityHint(reason ?? "")
         .help(reason ?? "Permission mode")
@@ -400,7 +402,9 @@ struct ComposerView: View {
     /// The + menu's Drive: Add from Drive (web `DriveFilePicker`, iOS `DrivePickerSheet`).
     @State private var showDrivePicker = false
     #if os(macOS)
+    private enum ToolbarFocus: Hashable { case add, model, stop, interruptAndSend, send }
     @FocusState private var inputFocused: Bool
+    @FocusState private var toolbarFocus: ToolbarFocus?
     @State private var pasteMonitor: Any?
     @State private var pasteState = ComposerPasteState()
     #endif
@@ -1091,10 +1095,14 @@ struct ComposerView: View {
             .onKeyPress(keys: [.tab]) { press in
                 guard press.modifiers.isEmpty else { return .ignored }
                 if pickHighlightedMention() { return .handled }
-                // Tab is the optimizer's key in the box, as on the web: Use on its card, and on a draft
-                // it can take, Optimize. While a press is out, and on a spent draft, Tab moves focus.
+                // Tab is the optimizer's key in the box: Use on its card, Optimize on a draft it
+                // can take, and a no-op while a press is out so a second Tab keeps focus in the
+                // box for Use once the card arrives. On a spent draft, Tab moves focus.
                 if console.promptOptimizer.suggestion != nil, !showSlash {
                     console.useOptimization(edit: false)
+                    return .handled
+                }
+                if console.promptOptimizer.isOptimizing, !showSlash {
                     return .handled
                 }
                 if !showSlash,
@@ -1149,6 +1157,9 @@ struct ComposerView: View {
             sendControls
         }
         #if os(macOS)
+        // Composer toolbar controls show keyboard focus as a subtle hover tint instead of the
+        // system accent-blue ring, keeping rounded controls like `+` free of a blue edge.
+        .focusEffectDisabled()
         // Web parity (`.composer-toolbar` `padding: 4px 13.43px 7px` + 1px border): places `+`'s
         // left ink edge on the 24pt corner stop aligned with the text, and mirrors Send on the right.
         .padding(.horizontal, 14.5)
@@ -1322,13 +1333,21 @@ struct ComposerView: View {
             Button { Task { await console.interrupt() } } label: {
                 stopGlyph
                     .frame(width: 32, height: 32)
-                    #if !os(macOS)
+                    #if os(macOS)
+                    .overlay {
+                        if toolbarFocus == .stop {
+                            Circle().stroke(OrbitTokens.Palette.bgHover, lineWidth: 3)
+                        }
+                    }
+                    #else
                     .frame(width: 44, height: 44)
                     #endif
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            #if !os(macOS)
+            #if os(macOS)
+            .focused($toolbarFocus, equals: .stop)
+            #else
             .padding(-6)   // a 44pt target that lays out at the disc's 32pt, so the row does not move
             #endif
             .help("Stop the current turn")
@@ -1358,10 +1377,14 @@ struct ComposerView: View {
                         .fill(OrbitTokens.Palette.text2)
                         .frame(width: 10, height: 10)
                         .frame(width: 32, height: 32)
+                        .background(
+                            Circle().fill(toolbarFocus == .interruptAndSend ? OrbitTokens.Palette.bgHover : Color.clear)
+                        )
                         .overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focused($toolbarFocus, equals: .interruptAndSend)
                 .help("Stop the current turn and send this instead")
                 .accessibilityLabel("Stop and send")
             }
@@ -1387,6 +1410,11 @@ struct ComposerView: View {
                 } else {
                     sendGlyph
                         .frame(width: 32, height: 32)
+                        .overlay {
+                            if toolbarFocus == .send {
+                                Circle().stroke(OrbitTokens.Palette.bgHover, lineWidth: 3)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 #else
@@ -1400,7 +1428,9 @@ struct ComposerView: View {
                 #endif
             }
             .buttonStyle(.plain)
-            #if !os(macOS)
+            #if os(macOS)
+            .focused($toolbarFocus, equals: .send)
+            #else
             // A 44pt target (HIG minimum) that lays out at the disc's 32pt, so nothing in the row moves; Send is
             // the toolbar's last view, so it is hit-tested above ✦ Optimize where the two meet.
             .padding(-6)
@@ -1733,9 +1763,19 @@ struct ComposerView: View {
         } label: { _ in
             modelChipLabel
         }
+        .focused($toolbarFocus, equals: .model)
         .padding(.horizontal, smartRoute != nil ? 6 : 0)
         .padding(.vertical, smartRoute != nil ? 2 : 0)
-        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
+        .background {
+            if smartRoute != nil {
+                Capsule().fill(Color.accentColor.opacity(toolbarFocus == .model ? 0.18 : 0.12))
+            } else if toolbarFocus == .model {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(OrbitTokens.Palette.bgHover)
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -4)
+            }
+        }
         .accessibilityLabel(chipAccessibilityLabel)
         #else
         Menu {
@@ -2299,8 +2339,10 @@ struct ComposerView: View {
             }
         } label: { isOpen in
             MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 16,
-                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
+                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1,
+                               focused: toolbarFocus == .add)
         }
+        .focused($toolbarFocus, equals: .add)
         .help("Add a command, skill, shell command, or attachment")
         .accessibilityLabel("Add attachment")
         .popover(isPresented: $showDrivePicker, arrowEdge: .top) {
@@ -2978,8 +3020,9 @@ struct ComposerView: View {
         }
     }
 
-    /// A video from Photos: uploaded to the drive's root through Drive's resumable queue (it shows in
-    /// Drive's Uploads), then its path on the agent's mount goes into the draft, as Drive's picker puts it.
+    /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
+    /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
+    /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
     private func attachVideo(_ item: PhotosPickerItem) async {
         guard let drive = app.drive, drive.shown else {
             console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
@@ -2989,13 +3032,9 @@ struct ComposerView: View {
             console.statusMessage = "Couldn\u{2019}t read that video"
             return
         }
-        let name = media.url.lastPathComponent
-        console.showTransientStatus("Uploading \(name) to Drive\u{2026}")
-        guard let entry = await drive.uploadToRoot(media.url) else {
-            console.statusMessage = "Couldn\u{2019}t upload \(name) to Drive"
-            return
+        console.attachDriveVideo(file: media.url) { url in
+            await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
-        insertDrivePaths([DriveLogic.agentPath(entryPath: entry.path, name: entry.name)])
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that
@@ -3814,6 +3853,7 @@ struct PlanUsageIndicator: View {
     @State private var showDetail = false
     #if os(macOS)
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
     @State private var popoverID = UUID()
     #endif
     #if os(iOS)
@@ -3877,7 +3917,7 @@ struct PlanUsageIndicator: View {
                 .padding(.horizontal, 6)
                 .frame(minHeight: 24)
                 .background(
-                    (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                    (hovering || showDetail || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
                 // A plain button on macOS hit-tests only drawn pixels unless given a contentShape;
@@ -3889,6 +3929,7 @@ struct PlanUsageIndicator: View {
             }
             .buttonStyle(.plain)
             #if os(macOS)
+            .focused($isFocused)
             .onHover { hovering = $0 }
             .modifier(MacPointingHandCursor())
             #else
@@ -3958,6 +3999,7 @@ struct ContextWindowIndicator: View {
     @State private var showDetail = false
     #if os(macOS)
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
     @State private var popoverID = UUID()
     #endif
 
@@ -4005,7 +4047,7 @@ struct ContextWindowIndicator: View {
             .padding(.horizontal, 6)
             .frame(minHeight: 24)
             .background(
-                (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                (hovering || showDetail || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear,
                 in: RoundedRectangle(cornerRadius: 6, style: .continuous)
             )
             .fixedSize()
@@ -4047,6 +4089,7 @@ struct ContextWindowIndicator: View {
         }
         .buttonStyle(.plain)
         #if os(macOS)
+        .focused($isFocused)
         .onHover { hovering = $0 }
         .modifier(MacPointingHandCursor())
         #else
