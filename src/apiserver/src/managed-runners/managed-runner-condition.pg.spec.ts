@@ -336,6 +336,9 @@ test('an active condition keeps an Orbit Cloud workspace awake', { skip: !URL, c
     // Released, the runner sleeps by the ordinary idle rule, and the sweep leaves it asleep.
     const remaining = await work(mapping);
     assert.deepEqual(remaining, [], `nothing left: ${remaining.join(', ')}`);
+    // The demand service stamps lastDemandAt by the wall clock, and the steps above take more than the second
+    // putToSleep's advance leaves over the idle interval: start the world's clock from now.
+    w.clock.ms = Math.max(w.clock.ms, Date.now());
     const asleep = await w.putToSleep(ownerId);
     await staysAsleep(w, asleep, 'every condition released');
   });
