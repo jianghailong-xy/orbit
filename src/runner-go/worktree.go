@@ -259,13 +259,17 @@ func isDisposableResidue(wtPath string) bool {
 		if name == ".git" {
 			return errUnknown
 		}
+		rel, relErr := filepath.Rel(clean, entry)
+		if relErr != nil {
+			return relErr
+		}
 		if mode.IsDir() {
-			if checkoutDependencyDirs[name] || checkoutBuildOutput[name] {
+			if checkoutDependencyDirs[name] || checkoutIgnoredEntryIsDisposable(rel) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if mode.IsRegular() && checkoutBuildOutput[name] {
+		if mode.IsRegular() && checkoutIgnoredEntryIsDisposable(rel) {
 			return nil
 		}
 		return errUnknown
@@ -4404,9 +4408,11 @@ var checkoutDependencyDirs = map[string]bool{
 // only ignored entries a checkout may hold and still go (checkoutHasNothingToLose): anything else ignored
 // may be something a session wrote and means to come back to, a report or a local config, and no copy of
 // it exists. Add a name only with a reason, because whatever it names is deleted unread. A write under one of
-// these still counts as recent use (checkoutIdleSince).
+// these still counts as recent use (checkoutIdleSince). Suffix and path rules live in
+// checkoutIgnoredEntryIsDisposable: *.xcodeproj, *.tsbuildinfo, and src/runner-go/orbit.
 var checkoutBuildOutput = map[string]bool{
 	"dist":                 true,
+	"dist-bin":             true,
 	"build":                true,
 	".build":               true,
 	"target":               true,
@@ -4414,6 +4420,32 @@ var checkoutBuildOutput = map[string]bool{
 	".turbo":               true,
 	"coverage":             true,
 	"tsconfig.tsbuildinfo": true,
+	".swiftpm":             true,
+	"DerivedData":          true,
+	".kotlin":              true,
+	".gradle-user-home":    true,
+	"orbit-uploads":        true,
+	".DS_Store":            true,
+}
+
+// checkoutIgnoredEntryIsDisposable reports whether an ignored path is a rebuildable
+// dependency or build/cache output. Matching is by basename for the named lists,
+// by suffix for generated Xcode projects and TypeScript incremental state, and by
+// the repo-relative path of the runner's own `go build` binary. Unknown ignored
+// files (a local .env, notes.local, an untracked dump) stay off this list.
+func checkoutIgnoredEntryIsDisposable(entry string) bool {
+	rel := strings.TrimSuffix(filepath.ToSlash(strings.TrimSpace(entry)), "/")
+	if rel == "" {
+		return false
+	}
+	name := filepath.Base(rel)
+	if checkoutDependencyDirs[name] || checkoutBuildOutput[name] {
+		return true
+	}
+	if strings.HasSuffix(name, ".xcodeproj") || strings.HasSuffix(name, ".tsbuildinfo") {
+		return true
+	}
+	return rel == "src/runner-go/orbit"
 }
 
 // errKeepCheckout ends a walk of a checkout that has already said it stays.
@@ -4542,8 +4574,8 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 			continue
 		}
 		entry, ignored := strings.CutPrefix(line, "!! ")
-		name := filepath.Base(entry)
-		if !ignored || !(checkoutDependencyDirs[name] || checkoutBuildOutput[name]) {
+		name := filepath.Base(strings.TrimSuffix(entry, "/"))
+		if !ignored || !checkoutIgnoredEntryIsDisposable(entry) {
 			return false
 		}
 		if inDependencies && checkoutDependencyDirs[name] && holdsRepository(filepath.Join(path, entry)) {

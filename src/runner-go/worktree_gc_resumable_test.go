@@ -764,8 +764,9 @@ func TestResumableSweepDoesNotCountWritesInDependencyDirectories(t *testing.T) {
 // tried alone, at the top of the tree and further down.
 func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testing.T) {
 	directories := []string{"node_modules", ".venv", "venv", "__pycache__", "vendor", "Pods", ".gradle",
-		"dist", "build", ".build", "target", ".next", ".turbo", "coverage"}
-	files := []string{"tsconfig.tsbuildinfo"}
+		"dist", "dist-bin", "build", ".build", "target", ".next", ".turbo", "coverage",
+		".swiftpm", "DerivedData", ".kotlin", ".gradle-user-home", "orbit-uploads"}
+	files := []string{"tsconfig.tsbuildinfo", ".DS_Store"}
 	if got, want := len(checkoutDependencyDirs)+len(checkoutBuildOutput), len(directories)+len(files); got != want {
 		t.Fatalf("the code lists %d names and this test %d: a name that decides what is deleted unread needs a reason here too", got, want)
 	}
@@ -776,7 +777,7 @@ func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testi
 			commitAndPush(t, path, "src/web/index.txt", "tracked\n")
 			ignoring(t, path, name)
 			for _, at := range []string{name, "src/web/" + name} {
-				if name == "tsconfig.tsbuildinfo" {
+				if name == "tsconfig.tsbuildinfo" || name == ".DS_Store" {
 					writeUnder(t, path, at, "{}\n")
 				} else {
 					writeUnder(t, path, at+"/something", "x\n")
@@ -800,6 +801,7 @@ func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testi
 			writeUnder(t, path, name+"/something", "x\n")
 		}
 		writeUnder(t, path, "tsconfig.tsbuildinfo", "{}\n")
+		writeUnder(t, path, ".DS_Store", "{}\n")
 		ageCheckout(t, path, 20)
 
 		sweepOnFullDisk(f)
