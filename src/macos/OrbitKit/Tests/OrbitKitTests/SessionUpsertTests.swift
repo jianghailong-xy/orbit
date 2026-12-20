@@ -74,6 +74,75 @@ final class SessionUpsertTests: XCTestCase {
         XCTAssertNil(older.hasGuests)
     }
 
+    func testFoldsErrorNumTurnsAndQueuedReasonTransitions() throws {
+        var row = try session(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":"runner_at_capacity","queuedActive":4,"queuedLimit":4,
+         "queuedHeldByJobs":1,"queuedSubagents":2,"runNowAvailable":true,
+         "error":"old error","numTurns":0,
+         "sourceState":"PINNED","sourceRef":"refs/heads/project/x","engineStartedAt":"2026-08-01T10:00:00.000Z"}
+        """#)
+
+        // Omitted keys preserve existing values (including auxiliary queue counts and source fields).
+        let omitted = try summary(#"{"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0}"#)
+        let afterOmitted = row.applying(omitted)
+        XCTAssertEqual(afterOmitted.error, "old error")
+        XCTAssertEqual(afterOmitted.numTurns, 0)
+        XCTAssertEqual(afterOmitted.queuedReason, "runner_at_capacity")
+        XCTAssertEqual(afterOmitted.queuedActive, 4)
+        XCTAssertEqual(afterOmitted.queuedLimit, 4)
+        XCTAssertEqual(afterOmitted.queuedHeldByJobs, 1)
+        XCTAssertEqual(afterOmitted.queuedSubagents, 2)
+        XCTAssertEqual(afterOmitted.runNowAvailable, true)
+        XCTAssertEqual(afterOmitted.sourceState, "PINNED")
+        XCTAssertEqual(afterOmitted.sourceRef, "refs/heads/project/x")
+        XCTAssertEqual(afterOmitted.engineStartedAt, "2026-08-01T10:00:00.000Z")
+
+        // Transitioning queuedReason clears stale auxiliary fields from the prior gate.
+        row = row.applying(try summary(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":"WORKSPACE_CLONING","error":null,"numTurns":1}
+        """#))
+        XCTAssertEqual(row.queuedReason, "WORKSPACE_CLONING")
+        XCTAssertNil(row.queuedActive)
+        XCTAssertNil(row.queuedLimit)
+        XCTAssertNil(row.queuedHeldByJobs)
+        XCTAssertNil(row.queuedSubagents)
+        XCTAssertNil(row.runNowAvailable)
+        XCTAssertNil(row.error)
+        XCTAssertEqual(row.numTurns, 1)
+
+        // WORKSPACE_CLONING -> WORKSPACE_CLONE_FAILED -> runner_memory_low -> null.
+        row = row.applying(try summary(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":"WORKSPACE_CLONE_FAILED","error":"git clone exited 128"}
+        """#))
+        XCTAssertEqual(row.queuedReason, "WORKSPACE_CLONE_FAILED")
+        XCTAssertEqual(row.error, "git clone exited 128")
+
+        row = row.applying(try summary(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":"runner_memory_low"}
+        """#))
+        XCTAssertEqual(row.queuedReason, "runner_memory_low")
+
+        row = row.applying(try summary(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":null}
+        """#))
+        XCTAssertNil(row.queuedReason)
+
+        // Leaving QUEUED clears queuedReason even when the summary omits it.
+        row = row.applying(try summary(#"""
+        {"id":"s1","status":"PENDING","runState":"QUEUED","pendingApprovals":0,
+         "queuedReason":"runner_memory_low"}
+        """#))
+        let running = row.applying(try summary(#"""
+        {"id":"s1","status":"RUNNING","runState":"RUNNING","pendingApprovals":0}
+        """#))
+        XCTAssertNil(running.queuedReason)
+    }
+
     /// A fully-populated list row: everything the `GET /sessions` payload carries, including the
     /// fields the control summary does not.
     private func loadedRow() throws -> Session {
