@@ -30,6 +30,7 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.reader.EngineErrors
 import io.orbitd.android.reader.SessionConsole
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.tasks.TaskApi
@@ -54,11 +55,24 @@ import java.util.UUID
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, detail: JsonObject?, fresh: Boolean, console: SessionConsole,
-    chat: () -> Unit, sendAgain: () -> Unit, openRunner: (String) -> Unit, move: (() -> Unit)?) {
+    chat: () -> Unit, sendAgain: () -> Unit, openRunner: (String) -> Unit, move: (() -> Unit)?,
+    queuedReason: String? = null, signedIn: Boolean = false, hasOpenTranscriptRepair: Boolean = false) {
     detail ?: return
+    val status = detail.text("runStatus") ?: detail.text("status")
+    val isQueued = status == "PENDING" || status == "QUEUED" || detail.text("runState") == "QUEUED"
+    if (hasOpenTranscriptRepair && !isQueued) return
     val runner = detail.obj("assignedRunner")
-    val card = SessionRunStart.card(detail, runner?.let { io.orbitd.android.management.RunnerPage.nameOf(detail.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() } }, runner?.text("version"),
-        console.region) ?: return
+    val runnerName = console.runnerName ?: runner?.let {
+        RunnerPage.nameOf(detail.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() }
+    }
+    val runnerVersion = console.runnerVersion ?: runner?.text("version")
+    val card = SessionRunStart.card(
+        detail, runnerName, runnerVersion, console.region,
+        engine = console.engine,
+        signedIn = signedIn,
+        queuedReason = queuedReason,
+        isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
+    ) ?: return
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -89,10 +103,15 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.why, Modifier.testTag("session-run-start:why"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
             // The body, and after it the page it cites (the region check's Supported regions), in the link colour.
-            Text(buildAnnotatedString {
-                append(card.body)
-                card.link?.let { link -> append(" "); withLink(LinkAnnotation.Url(link.url, linkStyle)) { append(link.label) } }
-            }, Modifier.testTag("session-run-start:body"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            if (card.body.isNotEmpty() || card.link != null) {
+                Text(buildAnnotatedString {
+                    append(card.body)
+                    card.link?.let { link ->
+                        if (card.body.isNotEmpty()) append(" ")
+                        withLink(LinkAnnotation.Url(link.url, linkStyle)) { append(link.label) }
+                    }
+                }, Modifier.testTag("session-run-start:body"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
         }
         // Each line wraps, never cut: "Checked 19:58 · Claude’s connection: mainland China (no proxy)" takes two lines on a phone.
         if (card.lines.isNotEmpty()) SelectionContainer {
