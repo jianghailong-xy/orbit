@@ -1,6 +1,7 @@
 import { Controller, Get, Header, Inject, Optional, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
+import { renderBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { renderDbConflictMetrics } from '../common/db-conflict-metrics';
 import { renderHttpRequestMetrics } from '../common/http-request-metrics';
 import { renderDriveDirectMetrics } from '../drive/drive-direct-metrics';
@@ -75,6 +76,7 @@ export async function renderMetrics(prisma?: PrismaService, capacity?: CapacityS
   return renderDbConflictMetrics() + renderCodexResetMetrics() + renderLinkHeartbeatMetrics() + renderRunEventSeqConflictMetrics()
     + renderRunnerHintsMetrics()
     + renderHttpRequestMetrics()
+    + renderBackgroundLoopMetrics()
     + renderDriveDirectMetrics()
     + (await renderWatchMetrics(prisma))
     + (await renderWikiModelMetrics(prisma))

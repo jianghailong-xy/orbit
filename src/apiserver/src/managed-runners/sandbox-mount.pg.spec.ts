@@ -49,11 +49,13 @@ import { RunnerStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import type { KubeExec, KubeExecOptions } from './kube-client';
 import { SandboxExecService } from './sandbox-exec';
+import { unheldExecs } from './sandbox-exec-records';
 import { MAX_FRAME } from './sandbox-exec-protocol';
 import { SANDBOX_MOUNT_UNSUPPORTED_MESSAGE } from './sandbox-mount-records';
 
@@ -788,7 +790,12 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
     assert.equal(daemon.state, 'live', 'the daemon serves on');
     assert.equal((await listed(dep)).agent.mount.attached, false, 'listed as a mount with no runner connected');
 
+    const unheld = (await unheldExecs(prisma, deploymentId, new Date())).length;
+    assert.ok(unheld > 0, 'the mount no relay holds is one the settle pass reads');
+    resetBackgroundLoopMetrics();
     await settler.settle();
+    const ticked = loopTicks('sandbox_exec_settle');
+    assert.deepEqual([ticked.count, ticked.items], [1, unheld], 'one timed tick, its items the rows it read');
     let row = await mountRow(m4);
     assert.deepEqual([row.state, row.attached_count, row.ended_at], ['RUNNING', 0, null], 'a live mount is not given up');
     // An apiserver killed in the deploy leaves its attachment on the row; once it has stopped beating, settle clears it.
