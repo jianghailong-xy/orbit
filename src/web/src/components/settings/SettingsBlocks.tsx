@@ -29,23 +29,29 @@ export function SettingsHeader({
  * (and an optional action on its right), a rounded card under it, and in the card one setting per row —
  * its name and a one-line description on the left, its control on the right.
  */
+export const DANGER_ZONE = 'Danger Zone';
+
 export function SettingsSection({
   title,
   description,
   action,
+  danger = false,
   className,
   children,
 }: {
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
+  /** Red section heading for destructive operations (Danger Zone). */
+  danger?: boolean;
   /** A page's own name for the section, beside settings-section. */
   className?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
+  const classes = ['settings-section', danger && 'settings-section--danger', className].filter(Boolean).join(' ');
   return (
-    <section className={className ? `settings-section ${className}` : 'settings-section'} aria-labelledby={titleId}>
+    <section className={classes} aria-labelledby={titleId}>
       <div className="settings-section-head">
         <h2 className="settings-section-title" id={titleId}>
           {title}

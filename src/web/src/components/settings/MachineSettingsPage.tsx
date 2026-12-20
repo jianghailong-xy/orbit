@@ -138,7 +138,7 @@ import { CLAUDE_REGION_CHECK_AGAIN, claudeRegionChecked } from '../../lib/claude
 import { ago, ENGINE_CLI_NAME } from '../../lib/runnerEngines';
 import { useToast } from '../../lib/toast';
 import { MachineResources } from './MachineResources';
-import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
+import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 import './Settings.css';
 
@@ -1184,7 +1184,7 @@ export function MachineSettingsPage() {
         {runner.runsAsRoot && <div className="rd-hint">{RUNNER_ROOT_NO_BYPASS}</div>}
       </SettingsSection>
 
-      <SettingsSection title={DELETE_MACHINE} className="machine-section-delete">
+      <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
         <SettingsCard>
           <SettingsRow
             title={DELETE_MACHINE}

@@ -4149,7 +4149,7 @@ struct AgentFormContent: View {
                         Text(agent.deleteMessage)
                     }
             } header: {
-                Text("Danger zone").foregroundStyle(.red)
+                Text(SettingsCopy.dangerZone).foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
