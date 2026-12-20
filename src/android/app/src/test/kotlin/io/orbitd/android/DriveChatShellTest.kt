@@ -141,7 +141,8 @@ class DriveChatShellTest {
         val button = compose.onNodeWithTag("drive-chat-button").fetchSemanticsNode().boundsInRoot
         val upload = compose.onNodeWithTag("drive-upload").fetchSemanticsNode().boundsInRoot
         assertTrue("the Chat button sits in the top bar above the list, leaving bottom Upload unobstructed", button.bottom < upload.top)
-        compose.onNodeWithContentDescription("Agent").assertExists()
+        // The fixture's sync with a failed file waits on the owner, and counts on the button as on web.
+        compose.onNodeWithContentDescription("Agent, 1 needs you").assertExists()
         compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("New chat")
@@ -340,7 +341,7 @@ class DriveChatShellTest {
         compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") && exists("composer-model") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
-        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(1)
         compose.onNodeWithTag("chat-close").assertExists()
         compose.onNodeWithTag("composer-mode").assertExists()
         await { exists("drive-chat-scope") }
@@ -379,9 +380,8 @@ class DriveChatShellTest {
         // The marks: a folder the chat made, a file it renamed.
         await { exists("drive-mark:New") }
         compose.onNodeWithTag("drive-mark:Renamed", useUnmergedTree = true).assertExists()
-        // The open question counts on the button.
-        await { exists("drive-chat-count") }
-        compose.onNodeWithContentDescription("Agent, 1 needs you").assertExists()
+        // The open question counts on the button, beside the fixture's sync with a failed file.
+        await { compose.onAllNodesWithContentDescription("Agent, 2 need you").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")

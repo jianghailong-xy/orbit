@@ -378,12 +378,6 @@ function WikiFrame({
         </div>
       </div>
 
-      {space && titleRowHidden && (
-        <div className="wk-chat-corner">
-          <WikiChatTrigger />
-        </div>
-      )}
-
       {/* The home has no status row, so Run now stands at the end of its content line; Activity's is in its status row. */}
       {space && (home || activity) && (
         <WikiHomeState spaceId={space.id} action={home ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />
@@ -417,6 +411,12 @@ function WikiFrame({
         </div>
       ) : (
         <div className="wk-body">{children}</div>
+      )}
+
+      {space && titleRowHidden && (
+        <div className="wk-chat-corner">
+          <WikiChatTrigger />
+        </div>
       )}
     </div>
   );
