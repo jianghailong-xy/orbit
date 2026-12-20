@@ -144,7 +144,9 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
          {"id":"wbp-shots-project-2","title":"Drive sync for large folders","status":"OPEN","goal":"Large folders sync without stalling","createdAt":"\#(stamp(3000))","updatedAt":"\#(stamp(90))","lastActivityAt":"\#(stamp(90))","_count":{"tasks":2},"buckets":{"ready":2}}]
         """#
         let document = #"""
-        {"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head on one grey window bar","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))"}
+        {"id":"\#(Self.projectID)","title":"macOS one window bar","status":"OPEN","goal":"Every page head on one grey window bar, with the white panels starting under it.","instructions":"Mac builds and tests run on a Mac.","createdAt":"\#(stamp(600))","updatedAt":"\#(stamp(5))","startedAt":"\#(stamp(590))","configRevision":"1","maxConcurrentTasks":1,"_count":{"tasks":3},"tasksByStatus":{"OPEN":2,"DONE":1},
+         "acceptanceCriteriaItems":[{"id":"wbp-shots-c1","key":"wbp-shots-c1","ordinal":1,"text":"Every page's head is centred at y = 30 on the bar.","satisfied":true},
+                                    {"id":"wbp-shots-c2","key":"wbp-shots-c2","ordinal":2,"text":"The white panel starts at y = 52.","satisfied":false}]}
         """#
         let tasks = #"""
         {"items":[{"id":"wbp-shots-task-1","title":"Measure every page head on the bar","status":"OPEN","createdAt":"\#(stamp(30))","updatedAt":"\#(stamp(30))"},
