@@ -1899,7 +1899,7 @@ func TestAClaimOnAMissingCheckoutThatCannotComeBackEndsWithTheReason(t *testing.
 		t.Fatal("the claim must still reach its supervisor, to end the run")
 	}
 
-	if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+	if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 		t.Fatalf("the run must be refused, got %+v", claim.SourceRefusal)
 	}
 	reason, _ := claim.SourceRefusal.Detail["reason"].(string)
@@ -1981,7 +1981,7 @@ func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
 			t.Fatal("the claim must still reach its supervisor, to end the run")
 		}
-		if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+		if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 			t.Fatalf("no engine may start among the remains, refusal %+v", claim.SourceRefusal)
 		}
 		if _, err := os.Stat(left); err != nil {
@@ -2095,7 +2095,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: base}
 			}
 			mustGit(t, f.repo, "checkout", "-q", "orbit/sess-other")
-			if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+			if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 				t.Fatalf("pinned %v: execDir %q, refusal %+v: it ran somewhere other than its checkout", pinned, execDir, job.SourceRefusal)
 			}
 			if job.IsolationStatus == isoSharedNoGit {
@@ -2118,7 +2118,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, earlier, "rev-parse", "HEAD")}
 			}
 			execDir := setupWorktree(job, f.repo)
-			if execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired || job.IsolationStatus == isoSharedNoGit {
+			if execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed || job.IsolationStatus == isoSharedNoGit {
 				t.Fatalf("pinned %v: execDir %q, refusal %+v, isolation %q", pinned, execDir, job.SourceRefusal, job.IsolationStatus)
 			}
 			if out, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-later")); err == nil {
@@ -2145,7 +2145,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 		f := newResumableFixture(t)
 		job := &ClaimedSession{SessionID: "sess-new", Branch: "orbit/sess-new"}
 		writeUnder(t, filepath.Join(worktreesDir(), "sess-new"), "in/the/way.txt", "x\n")
-		if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired || job.IsolationStatus == isoSharedNoGit {
+		if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed || job.IsolationStatus == isoSharedNoGit {
 			t.Fatalf("execDir %q, refusal %+v, isolation %q: an isolated session fell back to the shared checkout", execDir, job.SourceRefusal, job.IsolationStatus)
 		}
 	})
@@ -3084,14 +3084,14 @@ func TestWorktreeCreationFailureNeverFallsBackToShared(t *testing.T) {
 	if execDir != "" || job.WT != nil || job.IsolationStatus == isoShared || job.IsolationStatus == isoSharedNoGit {
 		t.Fatalf("execDir %q, WT %+v, isolation %q: it fell back to the shared checkout", execDir, job.WT, job.IsolationStatus)
 	}
-	if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired ||
+	if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed ||
 		!strings.Contains(job.SourceRefusal.Detail["reason"].(string), "git worktree add") {
 		t.Fatalf("refusal %+v", job.SourceRefusal)
 	}
 	var events []map[string]interface{}
 	emit := func(kind string, payload map[string]interface{}) { events = append(events, payload) }
 	status, _, _ := runSessionProcess(context.Background(), context.Background(), nil, job, "", execDir, "", emit, nil, nil, false, nil, nil, nil, nil, nil)
-	if status != stFailed || len(events) != 1 || !strings.HasPrefix(events[0]["message"].(string), sourceRefusalWorktreeRequired+": ") {
+	if status != stFailed || len(events) != 1 || !strings.HasPrefix(events[0]["message"].(string), sourceRefusalCheckoutFailed+": ") {
 		t.Fatalf("status %q, events %+v", status, events)
 	}
 }

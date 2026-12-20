@@ -719,7 +719,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 	// A checkout that is not this run's to re-attach is retired first (checkoutBelongsTo).
 	if isGitRepo(wtPath) && !checkoutBelongsTo(wtPath, repoRoot, job.Branch) {
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this run's and could not be retired: %v", wtPath, err))
 		}
 	}
@@ -796,7 +796,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		if !hadBaseRef {
 			_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
 		}
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
 	if revived {
 		_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
@@ -886,7 +886,7 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 			return execDir
 		}
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this candidate run's and could not be retired: %v", wtPath, err))
 		}
 	}
@@ -895,7 +895,7 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
@@ -1159,7 +1159,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
 			// Never the shared checkout instead: an isolated session writing there is writing in
 			// everybody's main checkout (docs/main-checkout-git-contract.md). The run fails, saying why.
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this session's and could not be retired: %v", wtPath, err))
 		}
 	}
@@ -1213,7 +1213,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 			// and running in the shared directory instead has the agent writing in somebody else's checkout.
 			// A session with no base ref has nothing to restore: a run taking over the branch of the run
 			// before it, while that run's checkout still holds it, is refused below like any other.
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", job.Branch, err))
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("the session's checkout could not be restored from %s: %v", job.Branch, err))
 		}
 		_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
 	} else {
@@ -1230,7 +1230,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		// A session that asked for isolation and cannot get its checkout does not run, rather than
 		// run in the shared checkout: a disk too full, a path in the way, or the branch held by
 		// another run's checkout all end the run with the reason.
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
 	job.WT = &Worktree{Path: wtPath, Branch: job.Branch, BaseSha: base, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
@@ -4629,7 +4629,7 @@ func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	restoreBranchOfAbsentCheckout(wt.RepoDir, job.SessionID, branch)
 	cloned, err := addSessionCheckout(job.SessionID, wt.RepoDir, wt.Path, wt.baseSha(), wt.Path, branch)
 	if err != nil {
-		refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
+		refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
 		pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
 		return
 	}

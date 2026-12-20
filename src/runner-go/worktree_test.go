@@ -2001,7 +2001,7 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(occupied, "squatter.txt"), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalWorktreeRequired)
+		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalCheckoutFailed)
 		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
 			t.Error("a refused checkout left its base ref behind")
 		}
