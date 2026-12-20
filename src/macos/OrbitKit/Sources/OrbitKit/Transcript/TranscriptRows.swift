@@ -618,7 +618,8 @@ public enum TranscriptRows {
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
-                             chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
+                             chatCards: [TranscriptChatCard] = [],
+                             undeliveredRetry: UserBubble? = nil) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }
@@ -742,7 +743,14 @@ public enum TranscriptRows {
             }
         }
 
-        for item in state.items {
+        let undeliveredInsertAt = undeliveredRetry != nil ? UndeliveredRetry.insertionIndex(in: state) : nil
+        var emittedUndelivered = false
+        for (index, item) in state.items.enumerated() {
+            if let undeliveredRetry, index == undeliveredInsertAt {
+                flushSteps()
+                rows.append(.item(.user(undeliveredRetry)))
+                emittedUndelivered = true
+            }
             // An AskUserQuestion / ExitPlanMode tool card duplicates the live interactive approval
             // rendered below while the prompt still awaits an answer — show only the interactive
             // card until it resolves, after which this one is the historical record (web parity:
@@ -817,6 +825,9 @@ public enum TranscriptRows {
             }
         }
         flushSteps()
+        if let undeliveredRetry, !emittedUndelivered {
+            rows.append(.item(.user(undeliveredRetry)))
+        }
         // The accepted head waiting on its echo, drawn where that echo will land — after every item —
         // and as the transcript draws a user turn, so with no Cancel: the runner has it. Its row
         // carries the id the echo takes over (`appendUser`), so the echo replaces it in place rather
