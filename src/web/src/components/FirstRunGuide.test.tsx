@@ -76,3 +76,29 @@ describe('first run with no managed runner yet', () => {
     expect(button(MANAGED_RUNNER_COPY.ensure)).toBeTruthy();
   });
 });
+
+describe('the setup-progress styling', () => {
+  it('draws the progress list as a row of bars, and leaves the lists in a guide answer below it alone', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(resolve(process.cwd(), 'src/components/FirstRunGuide.css'), 'utf8');
+    document.head.appendChild(style);
+    const thread = container.querySelector('.first-run-thread')!;
+    // An answer is drawn inside the same thread: its numbered steps and its source list.
+    const answer = document.createElement('div');
+    answer.className = 'help-ask-pane';
+    answer.innerHTML = '<ol><li>Check that the computer is awake.</li></ol><ol class="help-ask-sources"><li>A machine is offline</li></ol>';
+    thread.appendChild(answer);
+    try {
+      const progress = thread.querySelector(':scope > ol')!;
+      expect(getComputedStyle(progress).display).toBe('flex');
+      expect(getComputedStyle(progress.querySelector('li')!).flexGrow).toBe('1');
+      for (const list of answer.querySelectorAll('ol')) {
+        expect(getComputedStyle(list).display).not.toBe('flex');
+        expect(getComputedStyle(list.querySelector('li')!).flexGrow).not.toBe('1');
+      }
+    } finally {
+      answer.remove();
+      style.remove();
+    }
+  });
+});
