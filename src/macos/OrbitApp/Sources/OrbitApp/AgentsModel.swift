@@ -848,12 +848,12 @@ final class AgentsModel {
             } while pages.last?.next != nil && reads < listings[scope]?.pages.count ?? 1
             guard isHeld() else { return }
             write(pages, placements, to: scope)
-        } catch is SingleFlightRead<ListingPageKey, SessionListingPage>.CoolingDown {
-            // The identical read timed out moments ago and has said so; the rows on screen stay.
         } catch {
             guard isHeld() else { return }
+            // The rows on screen stay; a list with none has nothing more on its way.
             if listings[scope] == nil { listings[scope] = SessionListing() }
-            if lastSessionQuery == scope { assignIfChanged(\.errorText, friendly(error)) }
+            // A read that timed out moments ago (`CoolingDown`) has said so already.
+            if lastSessionQuery == scope, !(error is SingleFlightRead<ListingPageKey, SessionListingPage>.CoolingDown) { assignIfChanged(\.errorText, friendly(error)) }
         }
     }
 

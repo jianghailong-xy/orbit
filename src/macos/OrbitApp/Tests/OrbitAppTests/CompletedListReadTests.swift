@@ -157,6 +157,24 @@ final class CompletedListReadTests: XCTestCase {
         XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"], "the rows on screen stay")
     }
 
+    /// A list whose first read timed out has nothing on its way, also when it is left and come back to
+    /// while the identical read may not go out yet.
+    func testAFailedFirstReadIsNotLeftLoading() async {
+        CompletedListURLProtocol.lock.lock()
+        CompletedListURLProtocol.timesOut = true
+        CompletedListURLProtocol.lock.unlock()
+        let agents = model()
+        XCTAssertTrue(agents.isLoading(completed))
+        await agents.loadSessions(completed, reset: true)
+        XCTAssertFalse(agents.isLoading(completed))
+        XCTAssertNotNil(agents.errorText)
+
+        await agents.loadSessions(trash, reset: true)
+        await agents.loadSessions(completed, reset: true)
+        XCTAssertFalse(agents.isLoading(completed))
+        XCTAssertEqual(sent.map { $0["view"] }, ["completed", "trash"])
+    }
+
     /// Trash and a list by tag are read flat: a full page offers Show more, which reads the list a page longer.
     func testAFlatListReadsItsNextPageAsALongerOne() async {
         CompletedListURLProtocol.lock.lock()
