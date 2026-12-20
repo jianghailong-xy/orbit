@@ -124,6 +124,10 @@ object SessionRunStart {
             "$machine stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.",
             listOf(offlineLabel), listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.CHAT_ABOUT_THIS, chatAction)),
             "No engine ran — your message is still here.")
+        if (said.lowercase().endsWith(" runtime not initialized")) return Card("The engine died before it could read your message",
+            "$machine started the engine, and it stopped before reporting ready — nothing about your message caused it.",
+            listOf(said), listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.OPEN_RUNNER, "Open the runner")),
+            endedFoot)
         runnerUpgrade(said)?.let { (engine, needs) ->
             return Card("Waiting for a newer runner",
                 "$machine runs Orbit runner ${runnerVersion?.takeIf { it.isNotEmpty() } ?: "an unknown version"}; $engine needs $needs. " +

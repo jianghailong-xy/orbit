@@ -345,7 +345,7 @@ public enum InlineLandingCopy {
         case .planning: return elapsed.map { "Planning · \($0)" } ?? "Planning"
         case .verifying: return elapsed.map { "Verifying · \($0)" } ?? "Verifying"
         case .judging: return elapsed.map { "Judging · \($0)" } ?? "Judging"
-        case .awaitingOwner: return awaitingYourApproval
+        case .awaitingOwner: return candidate.approvalQueued ? OwnerReviewLandingCopy.approved : awaitingYourApproval
         case .landing: return elapsed.map { "Landing · \($0)" } ?? "Landing"
         case .pullRequest: return "Pull Request"
         case .landed: return elapsed.map { "Automatically · \($0)" } ?? gatePassed
@@ -441,7 +441,9 @@ public enum InlineLandingCopy {
                 pill("plan", stagePlan, .done),
                 pill("verify", verifyLabel, .done),
                 pill("judge", judgeLabel, .done),
-                pill("land", stageApprove, .awaitingOwner),
+                candidate.approvalQueued
+                    ? pill("land", stageLand, .pending)
+                    : pill("land", stageApprove, .awaitingOwner),
             ]
         case .landing, .pullRequest:
             return [
@@ -634,6 +636,7 @@ public enum OwnerReviewLandingCopy {
     }
     public static let nothingForYouNotInNeedsYou = "Nothing for you to do · not in Needs you"
     // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+    public static let approved = "Approved"
     public static let approvedWaitsForLine = "Approved · lands after the landing ahead"
     public static let movedOn = "This landing moved on"
     public static let movedOnLine = "A newer landing of this work took its place."
@@ -797,6 +800,9 @@ public enum OwnerReviewLanding {
             case "judge":
                 return .init(id: pill.id, label: InlineLandingCopy.stageJudge, state: .decision)
             case "land":
+                if candidate.approvalQueued {
+                    return .init(id: pill.id, label: InlineLandingCopy.stageLand, state: .pending)
+                }
                 switch mode {
                 case .coordinator: return .init(id: pill.id, label: InlineLandingCopy.stageLand, state: .pending)
                 case .question: return .init(id: pill.id, label: OwnerReviewLandingCopy.yourAnswerStage, state: .decision)

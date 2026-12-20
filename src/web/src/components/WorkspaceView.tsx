@@ -125,6 +125,7 @@ import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
 import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { useOpenMobileNav } from './AppShell';
+import { createPortal } from 'react-dom';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -132,6 +133,7 @@ import {
   type DragEvent as ReactDragEvent,
   Fragment,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -211,13 +213,15 @@ import {
 import { SEARCH_HINT, openSessionSearch, setSessionSearchScope } from './SessionSearch';
 import { SessionMoveModal, useSessionFolderFiling, type MoveDialogSession } from './SessionMoveModal';
 import {
-  SESSION_DRAG_TYPE,
+  SESSION_DRAG_THRESHOLD,
+  dispatchWorkspaceDrop,
   dragCarriesFiles,
-  dragCarriesSession,
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
   setActiveSessionDrag,
+  setHoveredWorkspaceDrop,
+  workspaceDropTakes,
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
@@ -302,6 +306,13 @@ import {
   type ComposerSlashItem,
   type LocalStatusRow,
 } from '../lib/slashCommands';
+import {
+  clearStoredSessionDraft,
+  formatSessionDraftPreview,
+  loadStoredSessionDrafts,
+  saveStoredSessionDraft,
+  syncSessionDraftMap,
+} from '../lib/composerDrafts';
 import { accountIsPaused } from '../lib/accountPause';
 import { cursorUsageLimit, sessionPlanUsage } from '../lib/planUsage';
 import {
@@ -452,16 +463,18 @@ import {
 } from '../lib/translation';
 import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
 import { useQuestionTranslations } from '../lib/questionTranslations';
+import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
   runNeverStarted,
   type NeverStartedActions,
   type NeverStartedSession,
 } from './RunNeverStartedCard';
+import { loginKey, PROBE_WAIT_MS, probeReportsSignedIn } from './RunnerSignIn';
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
-import { AcceptedTurnCancelCtx, AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
@@ -617,8 +630,8 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
 import {
+  DRAG_CARD_OFFSET,
   SessionListRow,
-  setTitleDragImage,
   useRowKeyFocus,
   type SessionRowController,
   type SessionRowPress,
@@ -677,7 +690,12 @@ import {
   withEnginePlanUsage,
   type AccountEngine,
 } from '@orbit/shared';
-import { failureFollowsAnsweredMessage, lastTypedUserMessage } from '../lib/deliveredMessage';
+import {
+  failureFollowsAnsweredMessage,
+  lastEchoedUserAttachmentRefs,
+  lastTypedMessageEnded,
+  lastTypedUserMessage,
+} from '../lib/deliveredMessage';
 import {
   firstEngineOn,
   installedLogins,
@@ -918,6 +936,8 @@ interface ComposerSendVars {
   /** Attachments the control plane already holds, referenced by id — what a re-send carries
    *  of the message it re-sends. Nothing is uploaded again; the bytes never moved. */
   attachmentIds?: string[];
+  /** Known mime/name metadata for `attachmentIds`, so optimistic bubbles and put-back chips keep their kinds. */
+  attachmentRefs?: readonly TurnAttachmentRef[];
   shell?: boolean;
   intent?: SessionTurnIntent;
   /** Set only by answering a `CONFIRM_SWITCH` — the one thing that authorises stopping the
@@ -960,9 +980,13 @@ function returnHereState(): { returnTo: string } {
 
 /** A send's files, as a pending bubble draws them and as Put back stages them again. */
 function pendingAttachmentsOf(vars: ComposerSendVars): { id: string; mime?: string; name?: string }[] {
+  const refById = new Map((vars.attachmentRefs ?? []).map((ref) => [ref.id, ref]));
   return [
     ...vars.images.flatMap((im) => (im.id ? [{ id: im.id, mime: im.mime || 'application/octet-stream', name: im.name }] : [])),
-    ...(vars.attachmentIds ?? []).map((id) => ({ id })),
+    ...(vars.attachmentIds ?? []).map((id) => {
+      const ref = refById.get(id);
+      return { id, ...(ref?.mime ? { mime: ref.mime } : {}), ...(ref?.name ? { name: ref.name } : {}) };
+    }),
   ];
 }
 
@@ -2155,6 +2179,12 @@ function sameProjectRow(left: object, right: object): boolean {
  * the row reads the same: a watch frame, a clone frame or the open conversation's fresher detail redraws
  * the row it is about and no other (docs/session-list-scale-design.md §4).
  */
+const DRAFT_PENCIL_SVG = (
+  <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <path d="M11.65 2.15a1.5 1.5 0 0 1 2.12 2.12l-7.6 7.6a1 1 0 0 1-.46.26l-2.6.65a.5.5 0 0 1-.6-.6l.65-2.6a1 1 0 0 1 .26-.46l7.6-7.6Zm1.27.85a.3.3 0 0 0-.42 0l-1.05 1.05 1.27 1.27 1.05-1.05a.3.3 0 0 0 0-.42l-.85-.85ZM10.6 4.9 4.35 11.15l-.36 1.44 1.44-.36L11.68 5.98 10.6 4.9Z" />
+  </svg>
+);
+
 const SessionEntryRow = memo(function SessionEntryRow({
   entry: s,
   detail,
@@ -2163,6 +2193,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   fixing,
   watchingWord,
   watchingLine,
+  draftPreviewText,
+  draftAttachmentOnly,
   active,
   renaming,
   menuOpen,
@@ -2188,6 +2220,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
   fixing: boolean;
   watchingWord: string | null;
   watchingLine: string | null;
+  /** Single-line unsent Composer draft preview for this session, or null when empty. */
+  draftPreviewText: string | null;
+  /** True when the draft consists only of staged attachments (no text). */
+  draftAttachmentOnly: boolean;
   active: boolean;
   renaming: boolean;
   menuOpen: boolean;
@@ -2381,13 +2417,30 @@ const SessionEntryRow = memo(function SessionEntryRow({
                   </button>
                 </Tooltip>
               )}
-              <Tooltip content={line.hint} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-                <div
-                  className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
-                >
-                  {line.text}
-                </div>
-              </Tooltip>
+              {openable && !fixing && !active && draftPreviewText !== null ? (
+                <>
+                  <span className="session-draft-pill" aria-hidden="true">
+                    {DRAFT_PENCIL_SVG}
+                    Draft
+                  </span>
+                  <Tooltip content={`Draft: ${draftPreviewText}`} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                    <div
+                      className={`session-preview session-draft-preview${draftAttachmentOnly ? ' is-attachment' : ''}`}
+                      aria-label={`Draft: ${draftPreviewText}`}
+                    >
+                      {draftPreviewText}
+                    </div>
+                  </Tooltip>
+                </>
+              ) : (
+                <Tooltip content={line.hint} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                  <div
+                    className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
+                  >
+                    {line.text}
+                  </div>
+                </Tooltip>
+              )}
               <SessionMarkChips marks={sessionRowMarks(actionSession)} />
             </div>
           </>
@@ -3661,7 +3714,14 @@ export function WorkspaceView({
   // hover, on a tap where it cannot (the composer model menu's `triggerSubMenuAction`).
   const canHover = useMediaQuery('(hover: hover)');
   const hoverTipOpen = canHover ? undefined : false;
-  const [text, setText] = useState('');
+  // Composer drafts are isolated per target — each session by its id, the new-session
+  // compose under the 'new' key — so switching sessions never drags one composer's text
+  // into another, and existing-session drafts survive reloads and surface on their list row.
+  const draftKey = selectedId ?? 'new';
+  const [savedSessionDrafts, setSavedSessionDrafts] = useState<Record<string, string>>(loadStoredSessionDrafts);
+  const savedSessionDraftsRef = useRef(savedSessionDrafts);
+  savedSessionDraftsRef.current = savedSessionDrafts;
+  const [text, setText] = useState(() => (draftKey !== 'new' ? savedSessionDrafts[draftKey] ?? '' : ''));
   // The prompt optimizer's text, while it is what Use put in the box (D2): a send of exactly it goes with
   // the optimizer's own translation, or as written. Any other text is translated as usual.
   const [optimizedInsert, setOptimizedInsert] = useState<OptimizedInsert | null>(null);
@@ -3674,14 +3734,7 @@ export function WorkspaceView({
   // so stepping back past the newest entry restores it (shell-style).
   const [histIdx, setHistIdx] = useState(-1);
   const [histDraft, setHistDraft] = useState('');
-  // Composer drafts are isolated per target — each session by its id, the new-session
-  // compose under the 'new' key — so switching sessions never drags one composer's text
-  // into another, and the new-session draft survives leaving and coming back. textRef
-  // mirrors `text` so the switch effect (below) can stash the *outgoing* draft without
-  // re-running on every keystroke; prevDraftKey tracks which target `text` belongs to.
-  const draftKey = selectedId ?? 'new';
   const drafts = useRef<Map<string, string>>(new Map());
-  const textRef = useRef('');
   const prevDraftKey = useRef(draftKey);
   const [mode, setMode] = useState('Auto');
   // When this client last changed the live session's mode: while the change travels to the engine, the
@@ -6730,23 +6783,33 @@ export function WorkspaceView({
     streaming: !!streamingText || !!streamingThink,
   });
 
-  // Mirror the live composer text into a ref. Declared before the switch effect so that
-  // on a commit changing both `text` and `draftKey` (e.g. send → navigate + clear) this
-  // runs first and the switch effect reads the latest text.
-  useEffect(() => {
-    textRef.current = text;
-  }, [text]);
-
   // On a target switch, stash the outgoing draft under its key and restore the incoming
-  // one (empty if none). Resets the history cursor so recall starts fresh per target.
+  // one (empty if none), resetting history recall. While staying on a target, keep its
+  // draft map and localStorage in sync so the session list reflects live edits immediately.
   useEffect(() => {
-    if (prevDraftKey.current === draftKey) return;
-    drafts.current.set(prevDraftKey.current, textRef.current);
-    setText(drafts.current.get(draftKey) ?? '');
-    setHistIdx(-1);
-    setHistDraft('');
-    prevDraftKey.current = draftKey;
-  }, [draftKey]);
+    if (prevDraftKey.current !== draftKey) {
+      const outgoing = prevDraftKey.current;
+      drafts.current.set(outgoing, text);
+      if (outgoing !== 'new') {
+        saveStoredSessionDraft(outgoing, text);
+        setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, outgoing, text));
+      }
+      const incoming =
+        drafts.current.get(draftKey) ??
+        (draftKey !== 'new' ? savedSessionDraftsRef.current[draftKey] : undefined) ??
+        '';
+      prevDraftKey.current = draftKey;
+      setText(incoming);
+      setHistIdx(-1);
+      setHistDraft('');
+      return;
+    }
+    drafts.current.set(draftKey, text);
+    if (draftKey !== 'new') {
+      saveStoredSessionDraft(draftKey, text);
+      setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, draftKey, text));
+    }
+  }, [draftKey, text]);
 
   // Start a new coordinator's draft opens ready to send: the project referenced as a `#` pick would put it, and an
   // instruction to take over, so picking the model and pressing Enter is enough. Once per project, never over
@@ -8055,6 +8118,14 @@ export function WorkspaceView({
         ...(vars.attachmentIds ?? []),
         ...imgs.map((im) => im.id).filter((x): x is string => !!x),
       ];
+      const refById = new Map((vars.attachmentRefs ?? []).map((ref) => [ref.id, ref]));
+      const queuedAttachments = [
+        ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime, ...(im.name ? { name: im.name } : {}) }] : [])),
+        ...(vars.attachmentIds ?? []).map((id) => {
+          const ref = refById.get(id);
+          return { id, mimeType: ref?.mime ?? '', ...(ref?.name ? { name: ref.name } : {}) };
+        }),
+      ];
       // A pending bubble carries its own key, so its Retry is the same send to the server.
       const operation = vars.clientTurnId
         ? { fingerprint: '', clientTurnId: vars.clientTurnId }
@@ -8099,10 +8170,6 @@ export function WorkspaceView({
           // server snapshot comes round (which is authoritative, and does carry them) still hands the
           // files back to the composer. A re-send knows only the ids it was given; the snapshot fills
           // in what each one is a moment later.
-          const attachments = [
-            ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime }] : [])),
-            ...(vars.attachmentIds ?? []).map((id) => ({ id, mimeType: '' })),
-          ];
           const queuedItem =
             placement === 'accepted' && !res.translation
               ? undefined
@@ -8113,7 +8180,7 @@ export function WorkspaceView({
                   // Held for its translation: on the queue, whatever its place will be once delivered.
                   placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
                   ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
-                  ...(attachments.length ? { attachments } : {}),
+                  ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                   ...(res.translation ? { translation: res.translation } : {}),
                 };
           return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
@@ -8159,6 +8226,7 @@ export function WorkspaceView({
                     shell,
                     placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
                     ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
+                    ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
             return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
@@ -8220,6 +8288,7 @@ export function WorkspaceView({
                     content,
                     shell,
                     placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
+                    ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
             return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
@@ -8488,17 +8557,7 @@ export function WorkspaceView({
                 turnId,
                 text: vars.content,
                 acceptedAt: new Date().toISOString(),
-                attachments: vars.images.flatMap((image) =>
-                  image.id
-                    ? [
-                        {
-                          id: image.id,
-                          mime: image.mime || 'application/octet-stream',
-                          name: image.name,
-                        },
-                      ]
-                    : [],
-                ),
+                attachments: pendingAttachmentsOf(vars),
               },
             ].slice(-32),
           );
@@ -9054,6 +9113,9 @@ export function WorkspaceView({
   const purgeMut = useMutation({
     mutationFn: (session: SessionToastTarget) => purgeSession(session.id),
     onSuccess: (_d, session) => {
+      drafts.current.delete(session.id);
+      clearStoredSessionDraft(session.id);
+      setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, session.id, ''));
       leaveIfOpen(session.id);
       dropFromLists(session.id);
       refreshSessionLists();
@@ -10828,26 +10890,12 @@ export function WorkspaceView({
   // transcript could stop at a different one.
   // Memoized: it builds a fresh object, and the two cards below hold it in a dependency list that
   // exists to keep them from being rebuilt on every render.
+  const echoedRetry = useMemo(() => lastTypedUserMessage(events), [events]);
+  const echoedAttachmentRefs = useMemo(() => lastEchoedUserAttachmentRefs(events), [events]);
   const retry = useMemo(
     () => lastTypedUserMessage(events, detailForSelected?.prompt, selected?.numTurns),
     [events, detailForSelected?.prompt, selected?.numTurns],
   );
-  const retryText = retry.text;
-  // …and the server's answer, for the sessions the line above cannot answer for. It is fetched
-  // only when a card says it needs it (AutoRetryHelp.onNeedRetryText): the events here are this
-  // page's newest 200, which hold a conversation's last message and not a run's — that one is at
-  // seq 1, thousands of tool events back. Asked per session, so switching away drops the ask.
-  //
-  // Words only: `retry.attachmentIds` are read off the bubble this page holds, and a page holding
-  // no bubble has no files to name — so the fallback re-sends the message's text and nothing else.
-  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
-  const serverRetry = useQuery({
-    queryKey: ['session', selectedId, 'retry-message'],
-    meta: { entities: ['session'] },
-    queryFn: () => getSessionRetryMessage(selectedId!),
-    enabled: !!selectedId && retryMessageAskedFor === selectedId,
-  }).data;
-  const serverRetryText = serverRetry?.text ?? '';
   // Whose words the window's answer is an answer for. Another Orbit session's are not the reader's
   // to send again: through `send` they would go out in the owner's name, signed by nobody. So that
   // press goes to the server's own chooser (`resendFromSession`, docs/session-request-reply-contract.md
@@ -10858,15 +10906,39 @@ export function WorkspaceView({
   // sent, which the chooser refuses to walk past).
   //
   // Nor are the window's latest words the ones a retry re-sends when the failure came after they had
-  // been answered: then it is about a message the window never saw (failureFollowsAnsweredMessage),
-  // and only the server can say which. On 2026-10-31 the sign-in card quoted the answered Watch notice
-  // above a message the runner had refused before echoing it.
+  // been answered: then it is about a message the window never saw (failureFollowsAnsweredMessage, or
+  // a never-started run after an ended turn), and only the server can say which — or when no user
+  // event was echoed at all (a first-run failure or a 200-event tail window), where only the server's
+  // answer carries the message's attachments.
   const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
-  const retryIsTheReaders = !!retryText && !retry.sessionMessage && !failureAfterAnswer;
-  // The words a re-send would carry: the reader's own when they are the reader's to send, and the
-  // server's answer whenever the press would be the server's own re-send — including when it
-  // answers with nothing, which is the one thing the window cannot rule out.
-  const autoRetryText = retryIsTheReaders ? retryText : serverRetryText;
+  const neverStartedAfterEndedTurn = useMemo(
+    () => !!neverStarted && lastTypedMessageEnded(events),
+    [neverStarted, events],
+  );
+  const retryIsTheReaders =
+    !!echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+  const needsServerRetryNow =
+    !retryIsTheReaders &&
+    !selectedTrashed &&
+    !selectedMissing &&
+    (!!neverStarted || !!dshQueueRepair || !!antigravityQueueRepair || coordinatorWaitingMode === 'failed');
+  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
+  const serverRetry = useQuery({
+    queryKey: ['session', selectedId, 'retry-message'],
+    meta: { entities: ['session'] },
+    queryFn: () => getSessionRetryMessage(selectedId!),
+    enabled: !!selectedId && (retryMessageAskedFor === selectedId || needsServerRetryNow),
+  }).data;
+  const serverRetryText = serverRetry?.text ?? '';
+  const openingPromptFallback =
+    !echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn
+      ? retry.text
+      : '';
+  // The words a re-send would carry: the reader's own echoed bubble when it is in the window, else
+  // the server's answer (falling back to the 0-turn opening prompt while the fetch is pending or empty).
+  const autoRetryText = retryIsTheReaders
+    ? echoedRetry.text
+    : serverRetryText || (!serverRetry?.nothingToResend ? openingPromptFallback : '');
   // …and whether the server said there is nothing at all for a re-send to carry. The card swaps
   // its verb for a continue then — and there is nothing to quote or to hand `send` as the reader's
   // words, because the continue is the platform's own sentence (`CONTINUE_MESSAGE`). Only while the
@@ -10876,15 +10948,45 @@ export function WorkspaceView({
   // Read off the same bubble as the words, or off the server's answer when the window held none or
   // held somebody else's — the route and the words must never come from two different messages.
   const retryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  const retryAttachmentRefs: readonly TurnAttachmentRef[] = useMemo(() => {
+    if (retryIsTheReaders) return echoedAttachmentRefs;
+    if (nothingToResend) return [];
+    if (serverRetry?.attachments?.length) return serverRetry.attachments;
+    if (openingPromptFallback && selectedId) {
+      return (
+        acceptedUserTurns.find((t) => t.sessionId === selectedId && t.key === `initial:${selectedId}`)?.attachments ??
+        []
+      );
+    }
+    return [];
+  }, [
+    retryIsTheReaders,
+    echoedAttachmentRefs,
+    nothingToResend,
+    serverRetry?.attachments,
+    openingPromptFallback,
+    selectedId,
+    acceptedUserTurns,
+  ]);
+  const retryAttachmentIds = useMemo(
+    () => retryAttachmentRefs.map((ref) => ref.id),
+    [retryAttachmentRefs],
+  );
+  const serverRetryAttachmentIds = retryIsTheReaders ? [] : retryAttachmentIds;
   const resendFromSession = useMutation({
     // With whatever the composer has picked — pressing Retry after choosing a provider means
     // "re-send this there", and the server moves the session as it would on a send.
-    mutationFn: (sessionId: string) =>
-      resendSessionRetryMessage(sessionId, {
+    mutationFn: (vars: string | { sessionId: string; model?: string }) => {
+      const sessionId = typeof vars === 'string' ? vars : vars.sessionId;
+      const retryModel = typeof vars === 'string' ? undefined : vars.model;
+      return resendSessionRetryMessage(sessionId, {
         ...(pendingResumeProvider ? { provider: pendingResumeProvider } : {}),
         ...(pendingResumeAccount ? { account: pendingResumeAccount } : {}),
-      }),
-    onSuccess: (_answer, sessionId) => qc.invalidateQueries({ queryKey: ['session', sessionId] }),
+        ...(retryModel ? { model: retryModel } : {}),
+      });
+    },
+    onSuccess: (_answer, vars) =>
+      qc.invalidateQueries({ queryKey: ['session', typeof vars === 'string' ? vars : vars.sessionId] }),
     // Said, not returned: an error toast stays until it is dismissed, and React Query waits on what
     // `onError` hands back before the press stops being in flight. Returned, a press that failed — or
     // whose answer was lost — held Retry disabled for as long as the toast stood, and pressing again
@@ -10957,8 +11059,8 @@ export function WorkspaceView({
             attachments?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[],
           ) => {
             const body = text.trim();
-            if (!body) return;
-            setText((draft) => (draft.trim() ? `${draft}\n\n${body}` : body));
+            if (!body && !attachments?.length) return;
+            if (body) setText((draft) => (draft.trim() ? `${draft}\n\n${body}` : body));
             stageRestored(attachments);
             setTimeout(() => taRef.current?.focus(), 0);
           },
@@ -11178,10 +11280,17 @@ export function WorkspaceView({
               modelSeedState.current = dirtyContextSeed(modelContextKey);
               setModel(next.value);
             }
+            if (!nothingToResend && retryFromSession && selectedId) {
+              resendFromSessionMutate({ sessionId: selectedId, model: next.value });
+              return;
+            }
             sendMutate({
               content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
               images: [],
-              attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+              attachmentIds: !nothingToResend
+                ? (retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds)
+                : [],
+              attachmentRefs: nothingToResend ? undefined : retryAttachmentRefs,
               model: next.value,
               source: 'autoRetry',
               held: true,
@@ -11220,9 +11329,10 @@ export function WorkspaceView({
                   sendMutate({
                     content: autoRetryText,
                     images: [],
-                    // The files of the bubble THOSE words came from — and none at all when they
-                    // came from the server's answer, which this page holds no bubble for.
-                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                    // The files of the bubble THOSE words came from — or the attachments the server's
+                    // chooser found on the turn when the window holds no echoed bubble for it.
+                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
+                    attachmentRefs: retryAttachmentRefs,
                     source: 'autoRetry',
                   });
                 }
@@ -11279,7 +11389,10 @@ export function WorkspaceView({
       autoRetryText,
       nothingToResend,
       retry,
+      retryAttachmentIds,
+      retryAttachmentRefs,
       retryIsTheReaders,
+      serverRetryAttachmentIds,
       retryInFlight,
       retryFromSession,
       runConflict?.conflict,
@@ -11580,111 +11693,246 @@ export function WorkspaceView({
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
   // Somewhere to drop: the workspace's folder rows, on a folder's page its head (No Folder), and
   // always the sidebar's other workspaces (Move… → Another Workspace, confirmed as there).
+  // Driven by window pointer events instead of native HTML5 drag-and-drop so Chrome on macOS
+  // never traps the mouse in a stuck OS dragging session, and releasing the mouse always settles
+  // the drag even if an expanded source folder scrolls or refreshes mid-drag.
   const dropTargetsShown = !listProjectId && !!scopeWorkspaceId;
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
-  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null>(null);
   // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
   const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
   const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
-  const startSessionDrag = (e: ReactDragEvent, s: any): void => {
-    const workspaceId = s.workspaceId ?? s.workspace?.id ?? scopeWorkspaceId;
-    if (!workspaceId) return;
-    // Only the session's own type: no text, so neither the composer nor drop-to-upload takes it.
-    e.dataTransfer.setData(SESSION_DRAG_TYPE, s.id);
-    e.dataTransfer.effectAllowed = 'move';
-    setSwipeOpen(null);
-    setMenuOpenId(null);
-    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
-      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
-      projectId: row.projectMembership?.projectId });
-    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
-    const group = pickedSet.has(s.id) && pickedIds.length > 1
-      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
-      : [];
-    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
-    const drag = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}) };
-    setDraggedSession(drag);
-    setActiveSessionDrag(drag);
+  const dragCardRef = useRef<HTMLDivElement | null>(null);
+  const dragPointer = useRef<{ x: number; y: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const dragCtxRef = useRef({
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
+  });
+  dragCtxRef.current = {
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
   };
-  const endSessionDrag = (): void => {
+  type SessionDropHit =
+    | { kind: 'folder'; folderId: string | null; files: DraggedSession[] }
+    | { kind: 'workspace'; workspaceId: string }
+    | null;
+  const resolveSessionDropHit = (
+    drag: DraggedSession & { with?: DraggedSession[] },
+    x: number,
+    y: number,
+    fallbackTarget: EventTarget | null,
+  ): SessionDropHit => {
+    const { scopeWorkspaceId: wsId, knownFolderIds: known } = dragCtxRef.current;
+    const hit = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+    const el = hit ?? (fallbackTarget instanceof Element ? fallbackTarget : null);
+    if (!el) return null;
+    const target = el.closest<HTMLElement>('.session-folder-row[data-folder-id], .session-folder-head, [data-workspace-drop-id]');
+    if (!target) return null;
+    if (target.dataset.workspaceDropId) {
+      const workspaceId = target.dataset.workspaceDropId;
+      return workspaceDropTakes(drag, workspaceId) ? { kind: 'workspace', workspaceId } : null;
+    }
+    if (!wsId) return null;
+    const folderId = target.classList.contains('session-folder-head') ? null : (target.dataset.folderId ?? null);
+    const files = (drag.with ?? [drag]).filter((d) =>
+      folderDropVerdict(d, { workspaceId: wsId, folderId }, known) === 'move');
+    return files.length > 0 ? { kind: 'folder', folderId, files } : null;
+  };
+  const endSessionDrag = useCallback((): void => {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+    dragPointer.current = null;
     setActiveSessionDrag(null);
     setDraggedSession(null);
     setDropHover(undefined);
-  };
-  // A folder row or a folder page's head, as a place to drop the dragged row: only one where it
-  // would move (not its own folder, not another workspace's), and only that one lights up.
-  const folderDropProps = (folder: SessionFolder | null) => {
-    const folderId = folder?.id ?? null;
-    // The rows a drop here would file: each of the dragged ones not already in it.
-    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
-      : (draggedSession.with ?? [draggedSession]).filter((d) =>
-        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
-    const takes = (e: ReactDragEvent): boolean =>
-      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
-    return {
-      onDragEnter: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        setDropHover(folderId);
-      },
-      onDragOver: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (dropHover !== folderId) setDropHover(folderId);
-      },
-      onDragLeave: (e: ReactDragEvent) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropHover((hover) => (hover === folderId ? undefined : hover));
-      },
-      onDrop: (e: ReactDragEvent) => {
-        const dragged = draggedSession;
-        if (!dragged || !takes(e)) return;
-        const files = moving();
-        e.preventDefault();
-        endSessionDrag();
-        if (files.length === 1) {
-          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
-          void fileInFolder(files[0], folder, origin);
-          return;
-        }
-        clearPicked();
-        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
-          const n = done.filter(Boolean).length;
-          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
-        });
-      },
+    document.body.classList.remove('dragging-session-global');
+  }, []);
+  useEffect(() => () => { endSessionDrag(); }, [endSessionDrag]);
+  const pointerDownSessionDrag = (e: ReactPointerEvent, s: any, title: string): void => {
+    if (e.pointerType === 'touch' || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof Element && e.target.closest('button, input, textarea, a, .session-right')) return;
+    const { scopeWorkspaceId: wsId } = dragCtxRef.current;
+    const workspaceId = s.workspaceId ?? s.workspace?.id ?? wsId;
+    if (!workspaceId) return;
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active: (DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null = null;
+
+    const applyHit = (hit: SessionDropHit): void => {
+      const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+      setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+      setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
     };
+
+    const suppressNextClick = (): void => {
+      const stop = (ev: MouseEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      };
+      window.addEventListener('click', stop, true);
+      window.setTimeout(() => window.removeEventListener('click', stop, true), 0);
+    };
+
+    const cleanup = (): void => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onCancel);
+    };
+
+    const finish = (dropEvent: PointerEvent | null): void => {
+      const drag = active;
+      active = null;
+      dragCleanupRef.current = null;
+      cleanup();
+      dragPointer.current = null;
+      setActiveSessionDrag(null);
+      setDraggedSession(null);
+      setDropHover(undefined);
+      document.body.classList.remove('dragging-session-global');
+      if (!drag) return;
+      suppressNextClick();
+      if (!dropEvent) return;
+      const hit = resolveSessionDropHit(drag, dropEvent.clientX, dropEvent.clientY, dropEvent.target);
+      if (!hit) return;
+      if (hit.kind === 'workspace') {
+        dispatchWorkspaceDrop(hit.workspaceId, drag);
+        return;
+      }
+      const { workspaceFolders: folders, fileInFolder: file, clearPicked: clear, message: toast } = dragCtxRef.current;
+      const folder = hit.folderId ? (folders.find((f) => f.id === hit.folderId) ?? null) : null;
+      if (hit.folderId && !folder) return;
+      if (hit.files.length === 1) {
+        const origin = folders.find((f) => f.id === hit.files[0].folderId) ?? null;
+        void file(hit.files[0], folder, origin);
+        return;
+      }
+      clear();
+      void Promise.all(hit.files.map((d) => file(d, folder, null, true))).then((done) => {
+        const n = done.filter(Boolean).length;
+        if (n) toast.success(PICKED_COPY.filed(n, folder?.name ?? null));
+      });
+    };
+
+    const activate = (x: number, y: number): void => {
+      const { pickedSet: pSet, pickedIds: pIds, pickedRows: pRows } = dragCtxRef.current;
+      window.getSelection()?.removeAllRanges();
+      setSwipeOpen(null);
+      setMenuOpenId(null);
+      const dragged = (row: any): DraggedSession => ({
+        id: row.id,
+        title: row.title,
+        workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId,
+        folderId: row.folderId ?? null,
+        projectId: row.projectMembership?.projectId,
+      });
+      // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+      const group = pSet.has(s.id) && pIds.length > 1
+        ? pRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+        : [];
+      const label = group.length > 1 ? PICKED_COPY.sessions(group.length) : title;
+      active = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}), label, x, y };
+      document.body.classList.add('dragging-session-global');
+      setActiveSessionDrag(active);
+      setDraggedSession(active);
+    };
+
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      // If the mouse button was released outside the window, end the drag immediately.
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) {
+        finish(null);
+        return;
+      }
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < SESSION_DRAG_THRESHOLD) return;
+        activate(ev.clientX, ev.clientY);
+      }
+      dragPointer.current = { x: ev.clientX, y: ev.clientY };
+      if (dragCardRef.current) {
+        dragCardRef.current.style.transform = `translate3d(${ev.clientX + DRAG_CARD_OFFSET}px, ${ev.clientY + DRAG_CARD_OFFSET}px, 0)`;
+      }
+      applyHit(resolveSessionDropHit(active!, ev.clientX, ev.clientY, ev.target));
+    };
+
+    const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      finish(ev);
+    };
+
+    const onCancel = (): void => {
+      finish(null);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape' && active) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(null);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onCancel);
   };
   // Held near the list's top or bottom edge, a drag scrolls it, so the folders at the top are in
-  // reach from a row far down. The pointer is read on every dragover; a frame loop scrolls.
-  const dragPointerY = useRef<number | null>(null);
+  // reach from a row far down. A frame loop scrolls and re-checks which folder sits under the pointer.
   useEffect(() => {
     if (!draggedSession) return;
     let frame = 0;
     const tick = (): void => {
       const list = listRef.current;
-      const y = dragPointerY.current;
-      if (list && y !== null) {
-        const step = dragEdgeScrollStep(y, list.getBoundingClientRect());
-        if (step) list.scrollTop += step;
+      const pt = dragPointer.current;
+      if (list && pt) {
+        const rect = list.getBoundingClientRect();
+        if (pt.x >= rect.left && pt.x <= rect.right) {
+          const step = dragEdgeScrollStep(pt.y, rect);
+          if (step) {
+            const before = list.scrollTop;
+            list.scrollTop += step;
+            if (list.scrollTop !== before) {
+              const hit = resolveSessionDropHit(draggedSession, pt.x, pt.y, null);
+              const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+              setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+              setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
+            }
+          }
+        }
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
-      dragPointerY.current = null;
+      dragPointer.current = null;
     };
   }, [draggedSession]);
-  const listDragProps = draggedSession ? {
-    onDragOver: (e: ReactDragEvent) => { dragPointerY.current = e.clientY; },
-    onDragLeave: (e: ReactDragEvent) => {
-      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-      dragPointerY.current = null;
-    },
-  } : {};
   // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
   // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
   // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
@@ -11705,7 +11953,6 @@ export function WorkspaceView({
         role="button"
         tabIndex={0}
         onClick={enter}
-        {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -11979,21 +12226,141 @@ export function WorkspaceView({
   // The sign-in card's Retry is the same press through the same two doors, so it makes the same
   // promise: the window's words only while they are the reader's own to send. Another session's go
   // to the server's chooser, and are quoted — and routed — only as the server answered them.
-  const authRetryText = retryIsTheReaders ? retryText : serverRetryText;
+  const authRetryText = autoRetryText;
   const authRetryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
   // The account the session is on, while its runner reports it signed out: the card names it and signs
   // that one in. Signing in the runner's own login instead left the session where it was. Once the
   // session is on a signed-in account (Orbit moves one on Automatic), the card is as it was before.
   const signedOutAccount =
     shownAccountRow && 'auth' in shownAccountRow && shownAccountRow.auth === 'no' ? shownAccountRow : null;
+  const failedProvider = selectedPick.provider;
+  const openTranscriptRepair = useMemo(
+    () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
+    [transcriptEvents, selectedRuntime],
+  );
+  const hasOpenSignInFailure =
+    !!selected && !selectedTrashed && !selectedMissing && !live
+    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT');
+  const cachedRunners = useQuery({ ...runnersQuery(), enabled: false }).data as Runner[] | undefined;
+  const liveRunner = useMemo(
+    () => cachedRunners?.find((r) => r.id === runner.id) ?? runner,
+    [cachedRunners, runner],
+  );
+  const targetLoginEngine: LoginEngine | null = isLoginProvider(shownProvider) ? (shownProvider as LoginEngine) : null;
+  const targetLoginAccount: string | undefined = shownAccountEngine ? shownAccount : undefined;
+  const probeSignedInNow = useMemo(
+    () => (targetLoginEngine ? probeReportsSignedIn([liveRunner], liveRunner.id, targetLoginEngine, targetLoginAccount) : false),
+    [liveRunner, targetLoginEngine, targetLoginAccount],
+  );
+  const probeSignedOutNow = useMemo(() => {
+    if (!targetLoginEngine) return false;
+    const health = liveRunner.engines?.find((e) => e.engine === targetLoginEngine);
+    if (!health) return false;
+    if (targetLoginAccount && health.accounts) {
+      const row = health.accounts.find((a) => a.id === targetLoginAccount);
+      if (row) return row.auth === 'no';
+      if (targetLoginAccount !== 'default') return false;
+    }
+    return health.auth === 'no';
+  }, [liveRunner.engines, targetLoginEngine, targetLoginAccount]);
+  const sawSignedOutRef = useRef<Set<string>>(new Set());
+  const signInScope =
+    selectedId && targetLoginEngine
+      ? `${selectedId}:${liveRunner.id}:${targetLoginEngine}:${targetLoginAccount ?? 'default'}`
+      : null;
+  if (hasOpenSignInFailure && signInScope && probeSignedOutNow) {
+    sawSignedOutRef.current.add(signInScope);
+  }
+  if (!hasOpenSignInFailure && selectedId) {
+    for (const key of sawSignedOutRef.current) {
+      if (key.startsWith(`${selectedId}:`)) sawSignedOutRef.current.delete(key);
+    }
+  }
+  const flippedToSignedIn = !!signInScope && sawSignedOutRef.current.has(signInScope) && probeSignedInNow;
+  const runnerLoginState = useQuery({
+    queryKey: loginKey(runner.id),
+    queryFn: () => api<RunnerLoginState>(`/runners/${runner.id}/login`),
+    enabled: hasOpenSignInFailure && !!targetLoginEngine,
+  }).data;
+  useEffect(() => {
+    if (!hasOpenSignInFailure) return;
+    void qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      void qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
+      if (targetLoginEngine) void qc.invalidateQueries({ queryKey: loginKey(runner.id) });
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hasOpenSignInFailure, qc, runner.id, targetLoginEngine]);
+  const sessionFailedAt = detailForSelected?.finishedAt ?? selectedSession?.updatedAt ?? null;
+  const readyAccountLabel = shownAccount !== 'default' ? shownAccountLabel : null;
+  const checkSignedIn = useCallback(
+    (ts?: string, errText?: string): boolean => {
+      if (isLoginProvider(failedProvider) && !isLoginProvider(shownProvider) && shownProviderListed) {
+        return true;
+      }
+      if (!targetLoginEngine) return false;
+      if (flippedToSignedIn) return true;
+      if (endedProviderPick && selected && endedProviderPick.sessionId === selected.id && endedProviderPick.account !== undefined && probeSignedInNow) {
+        return true;
+      }
+      const anchor = ts ?? sessionFailedAt;
+      const anchorMs = anchor ? Date.parse(anchor) : Number.NaN;
+      const loginAtMs = runnerLoginState?.at ? Date.parse(runnerLoginState.at) : Number.NaN;
+      if (
+        runnerLoginState?.status === 'done'
+        && (runnerLoginState.engine ?? 'claude') === targetLoginEngine
+        && (runnerLoginState.account ?? 'default') === (targetLoginAccount ?? 'default')
+        && Number.isFinite(anchorMs)
+        && Number.isFinite(loginAtMs)
+        && loginAtMs >= anchorMs
+        && (probeSignedInNow || Date.now() - loginAtMs < PROBE_WAIT_MS)
+      ) {
+        return true;
+      }
+      const beatMs = liveRunner.lastHeartbeatAt ? Date.parse(String(liveRunner.lastHeartbeatAt)) : Number.NaN;
+      if (
+        /\bnot signed in\b/i.test(errText ?? '')
+        && probeSignedInNow
+        && Number.isFinite(anchorMs)
+        && Number.isFinite(beatMs)
+        && beatMs > anchorMs + 5_000
+      ) {
+        return true;
+      }
+      return false;
+    },
+    [
+      failedProvider,
+      shownProvider,
+      shownProviderListed,
+      targetLoginEngine,
+      targetLoginAccount,
+      flippedToSignedIn,
+      endedProviderPick,
+      selected?.id,
+      probeSignedInNow,
+      sessionFailedAt,
+      runnerLoginState,
+      liveRunner.lastHeartbeatAt,
+    ],
+  );
   const authErrorHelp: AuthErrorHelp = useMemo(
     () => ({
       provider: shownProvider,
+      failedProvider,
+      failedAt: sessionFailedAt,
       keyName: selectedKeyName,
       runnerName: runnerShownName,
       runnerId: runner.id,
       account: signedOutAccount?.id,
       accountLabel: signedOutAccount ? accountNameOf(signedOutAccount) : null,
+      readyAccountLabel,
       runnerVersion: runner.version,
       googleLogin: runner.antigravity?.googleLogin,
       runtime: shownEngine,
@@ -12007,25 +12374,37 @@ export function WorkspaceView({
       onEditDshKey: () => navigate(dshProviderRow ? `/settings/providers/keys/${encodeId(dshProviderRow.id)}` : '/settings/providers'),
       onInstallDsh: runner.online && runner.capabilities?.includes(DSH_RUNNER_CAPABILITY) ? () => installDsh.mutate() : undefined,
       onRetry:
-        authRetryText && !selectedTrashed && !selectedMissing
-          ? authRetryFromSession && selectedId
+        !selectedTrashed && !selectedMissing && (authRetryText || nothingToResend)
+          ? nothingToResend
             ? () => {
                 if (retryInFlight) return;
-                resendFromSessionMutate(selectedId);
-              }
-            : () => {
-                if (retryInFlight) return;
                 sendMutate({
-                  content: authRetryText,
+                  content: CONTINUE_MESSAGE,
                   images: [],
-                  // As the quota card's: only the words the reader's own bubble carries bring its
-                  // files; the server's answer comes without any this page could name.
-                  attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                  attachmentIds: [],
                 });
               }
+            : authRetryFromSession && selectedId
+              ? () => {
+                  if (retryInFlight) return;
+                  resendFromSessionMutate(selectedId);
+                }
+              : () => {
+                  if (retryInFlight) return;
+                  sendMutate({
+                    content: authRetryText,
+                    images: [],
+                    // As the quota card's: the reader's echoed bubble carries its files, and when
+                    // the window holds no echoed bubble the server's chooser supplies them.
+                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
+                    attachmentRefs: retryAttachmentRefs,
+                  });
+                }
           : undefined,
       retryDisabled: retryInFlight,
-      retryText: authRetryText,
+      retryText: nothingToResend ? '' : authRetryText,
+      nothingToResend,
+      isSignedIn: checkSignedIn,
       // The card asks for the words when the window holds somebody else's (or none), for the same
       // reason the quota card does: that press is the server's own re-send.
       retryWordsAreTheReaders: retryIsTheReaders,
@@ -12038,11 +12417,14 @@ export function WorkspaceView({
     // rebuild this every render and re-render the card through the context.
     [
       shownProvider,
+      failedProvider,
+      sessionFailedAt,
       shownEngine,
       selectedKeyName,
       runnerShownName,
       runner.id,
       signedOutAccount,
+      readyAccountLabel,
       runner.version,
       runner.online,
       runner.antigravity,
@@ -12064,9 +12446,14 @@ export function WorkspaceView({
       live,
       configMut.mutate,
       retry,
+      retryAttachmentIds,
+      retryAttachmentRefs,
       authRetryText,
       authRetryFromSession,
+      nothingToResend,
+      checkSignedIn,
       retryIsTheReaders,
+      serverRetryAttachmentIds,
       retryInFlight,
       selectedId,
       selectedTrashed,
@@ -12122,7 +12509,7 @@ export function WorkspaceView({
     openProviders:
       selectedRuntime === AgentProvider.DSH
         ? authErrorHelp.onEditDshKey
-        : authErrorHelp.onOpenProviders,
+        : () => navigate(`/settings/machines/${encodeId(runner.id)}?engine=${encodeURIComponent(selectedRuntime)}`),
     openRunner: () => navigate(`/settings/machines/${encodeId(runner.id)}`),
     // The conversation is the other way to answer a refusal, so this only arms it:
     // the reader's own words are the point, and nothing is sent for them.
@@ -12137,6 +12524,50 @@ export function WorkspaceView({
     retryClone: detailForSelected?.workspace?.cloneState === 'FAILED' ? () => retryCloneNow.mutate(detailForSelected.workspace!.id) : undefined,
     busy: retryCloneNow.isPending || retryInFlight || startRunAgain.isPending || installCursor.isPending || regionCheck.asking,
   };
+  const authSignedInForNeverStarted =
+    neverStarted?.cause === 'ENGINE_SIGNED_OUT'
+      ? checkSignedIn(
+          sessionFailedAt ?? undefined,
+          typeof selectedSession?.error === 'string' ? selectedSession.error : undefined,
+        )
+      : false;
+  const neverStartedForView = useMemo(
+    () =>
+      neverStarted && authSignedInForNeverStarted && selected && !selectedTrashed && !selectedMissing
+        ? runNeverStarted({
+            session: selectedSession as NeverStartedSession,
+            runtime: selectedRuntime,
+            keyName: selectedKeyName,
+            runnerName: runnerShownName,
+            region: runner.region ?? null,
+            signedIn: true,
+            clone: detailForSelected?.workspace?.cloneState
+              ? {
+                  repository: githubRepositoryOf(detailForSelected.workspace.repoUrl),
+                  error: detailForSelected.workspace.cloneError ?? null,
+                }
+              : null,
+          })
+        : neverStarted,
+    [
+      neverStarted,
+      authSignedInForNeverStarted,
+      selected,
+      selectedTrashed,
+      selectedMissing,
+      selectedSession,
+      selectedRuntime,
+      selectedKeyName,
+      runnerShownName,
+      runner.region,
+      detailForSelected?.workspace,
+    ],
+  );
+  // One fact, one card: when a failed run's refusal already has an unsettled repair or retry card in
+  // the transcript (`AuthErrorCard`, `DshRepairCard`, `AntigravityRepairCard`, `AutoRetryCard`), do
+  // not stack a second `RunNeverStartedCard` underneath it for the same failure.
+  const transcriptCoversNeverStarted =
+    !!selectedSession && sessionRunStateOf(selectedSession) !== 'QUEUED' && openTranscriptRepair;
   const pickModel = (v: string): void => {
     // A pick applies to this session (or draft) only: the next draft's model is the workspace's
     // `lastModel`, not an account-wide memory. A re-selection still marks the picker touched.
@@ -12175,7 +12606,7 @@ export function WorkspaceView({
     }
   };
   // The free-model line's Try: the last message again on the next free model, or the platform's continue where
-  // the window holds no words of the reader's. The composer follows the model, and keeps its own draft.
+  // there is no message to re-send. The composer follows the model, and keeps its own draft.
   const freeModelHelp: FreeModelHelp = {
     onTry:
       !selectedTrashed && !selectedMissing && (live || resumable)
@@ -12185,16 +12616,24 @@ export function WorkspaceView({
               modelSeedState.current = dirtyContextSeed(modelContextKey);
               setModel(next);
             }
+            if (!nothingToResend && retryFromSession && selectedId) {
+              resendFromSessionMutate({ sessionId: selectedId, model: next });
+              return;
+            }
+            const hasRetryWords = !nothingToResend && !!autoRetryText;
             sendMutate({
-              content: retryIsTheReaders ? retryText : CONTINUE_MESSAGE,
+              content: hasRetryWords ? autoRetryText : CONTINUE_MESSAGE,
               images: [],
-              attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+              attachmentIds: hasRetryWords ? retryAttachmentIds : [],
+              attachmentRefs: hasRetryWords ? retryAttachmentRefs : undefined,
               model: next,
               held: true,
             });
           }
         : undefined,
     disabled: retryInFlight,
+    onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
+    retryWordsAreTheReaders: retryIsTheReaders,
   };
   const pickEffort = (v: string): void => {
     if (v === shownEffort) return;
@@ -13020,8 +13459,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   });
   rowFns.current = {
     takeClick: () => {
@@ -13040,8 +13478,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   };
   const rowController = useMemo<SessionRowController>(() => ({
     touch: isMobile,
@@ -13061,8 +13498,7 @@ export function WorkspaceView({
       else rowKebabs.current.delete(id);
     },
     kebab: (id) => rowKebabs.current.get(id) ?? null,
-    startDrag: (e, subject) => rowFns.current.startDrag(e, subject),
-    endDrag: () => rowFns.current.endDrag(),
+    pointerDownDrag: (e, subject, title) => rowFns.current.pointerDownDrag(e, subject, title),
   }), [isMobile]);
   // What a row asks the list to do, as this render's functions (SessionListActions).
   const listActions = useRef<SessionListActions>(null!);
@@ -13150,12 +13586,18 @@ export function WorkspaceView({
       .filter((id): id is string => !!id));
     const keep = [0];
     if (ids.size) listItems.forEach((item, i) => {
+      if (item.kind === 'folder') {
+        const folderId = item.row.folder.id;
+        if (draggedSession?.folderId === folderId ||
+          (folderSteps.current.get(folderId)?.some((s) => ids.has(s.id)) ?? false)) keep.push(i);
+        return;
+      }
       if (item.kind !== 'entry') return;
       const { entry } = item;
       if (ids.has(entry.id) || (entry.kind === 'project' && !!entry.coordinator && ids.has(entry.coordinator.id))) keep.push(i);
     });
     return keep;
-  }, [listItems, draggedSession?.id, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
+  }, [listItems, draggedSession?.id, draggedSession?.folderId, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
   // One row of the list or of a project's page (`pageProjectId`), whose rows open with the page kept in
   // the address: everything the row reads, each as the same value while it reads the same.
   const entryRow = (entry: SessionProjectEntry<SessionListItem>, pageProjectId: string | null): ReactNode => {
@@ -13182,6 +13624,13 @@ export function WorkspaceView({
       );
     }
     const watching = sessionWatching(watchingBySession, entry.id);
+    const active = entry.id === selectedId;
+    const draftPreview = active
+      ? null
+      : formatSessionDraftPreview(
+          savedSessionDrafts[entry.id],
+          imagesByDraft[entry.id],
+        );
     return (
       <SessionEntryRow
         key={entry.id}
@@ -13192,7 +13641,9 @@ export function WorkspaceView({
         fixing={!!pageProjectId && pageFixingSessions.has(entry.id)}
         watchingWord={watching?.word ?? null}
         watchingLine={watching?.line ?? null}
-        active={entry.id === selectedId}
+        draftPreviewText={draftPreview?.text ?? null}
+        draftAttachmentOnly={draftPreview?.attachmentOnly ?? false}
+        active={active}
         renaming={renamingId === entry.id}
         menuOpen={menuOpenId === entry.id}
         pressAt={pressMenu?.id === entry.id ? pressMenu : null}
@@ -13350,7 +13801,6 @@ export function WorkspaceView({
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
           <div
             className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
-            {...folderDropProps(null)}
           >
             <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
               <button
@@ -13516,7 +13966,6 @@ export function WorkspaceView({
         <div
           className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
-          {...listDragProps}
         >
           {/* Everything the column draws, windowed: the rows near the viewport are mounted, the rest are
               measured space (SessionListWindow). The top block holds a terminal asking to be approved — one
@@ -13573,6 +14022,17 @@ export function WorkspaceView({
             </div>
           )}
         </div>
+        {draggedSession && typeof document !== 'undefined' && createPortal(
+          <div
+            ref={dragCardRef}
+            className="session-drag-card floating"
+            aria-hidden="true"
+            style={{ transform: `translate3d(${draggedSession.x + DRAG_CARD_OFFSET}px, ${draggedSession.y + DRAG_CARD_OFFSET}px, 0)` }}
+          >
+            {draggedSession.label}
+          </div>,
+          document.body,
+        )}
       </aside>
 
       <PanelResizer
@@ -14094,8 +14554,8 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
-                <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
+              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && transcriptEvents.length === 0 && (
+                <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
@@ -14341,8 +14801,8 @@ export function WorkspaceView({
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length > 0 && (
-                <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
+              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && !transcriptCoversNeverStarted && transcriptEvents.length > 0 && (
+                <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {selected &&
                 !selectedTrashed &&
@@ -17270,9 +17730,10 @@ export function usePendingTray({
       // so a draft keeps its place above the words rather than losing them to it. Nor does a turn
       // nobody typed come back (`returnsToComposer`). Translated, it comes back as the owner wrote it,
       // not as the English delivered (Settings › Translation).
-      const body =
-        withdrawn && returnsToComposer(withdrawn) ? (withdrawn.translation?.original ?? withdrawn.content).trim() : '';
-      if (body) restoreUndelivered?.(withdrawn?.shell ? `!${body}` : body, withdrawn?.attachments);
+      if (withdrawn && returnsToComposer(withdrawn)) {
+        const body = (withdrawn.translation?.original ?? withdrawn.content).trim();
+        restoreUndelivered?.(body && withdrawn.shell ? `!${body}` : body, withdrawn?.attachments);
+      }
     } catch {
       message.info('This message is already being processed and cannot be withdrawn');
     }

@@ -855,17 +855,21 @@ async function drag(type: string, target: Element, dataTransfer: Transfer, clien
   // Taken: the target called preventDefault, which is how a page accepts a drag.
   return event.defaultPrevented;
 }
-/** Drag `row` over `target` and, when `drop`, let it go there. What the target answered on dragover. */
-async function dragOnto(row: Element, target: Element, drop = true): Promise<boolean> {
-  const dt = transfer();
-  await drag('dragstart', row, dt);
-  expect(dt.types).toEqual(['application/x-orbit-session']);
-  await drag('dragenter', target, dt);
-  const taken = await drag('dragover', target, dt);
-  if (drop && taken) await drag('drop', target, dt);
-  await drag('dragend', row, dt);
-  await settle();
-  return taken;
+async function pointer(
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  target: EventTarget,
+  { clientX = 100, clientY = 100, button = 0, buttons = type === 'pointerup' ? 0 : 1, pointerId = 1, pointerType = 'mouse' } = {},
+): Promise<void> {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, button, buttons, clientX, clientY });
+  Object.defineProperty(event, 'pointerId', { value: pointerId });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+}
+async function startPointerDrag(row: Element, { clientX = 100, clientY = 100 } = {}): Promise<void> {
+  await pointer('pointerdown', row, { clientX, clientY });
+  await pointer('pointermove', row, { clientX: clientX + 12, clientY: clientY + 12 });
 }
 const folderHead = (): HTMLElement => mounted().querySelector<HTMLElement>('.session-folder-head')!;
 
@@ -873,17 +877,15 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
   it('files the row in the folder it is dropped on, with Move…’s request and toast', async () => {
     await mountOnLoose();
     const loose = listRow('Loose one');
-    expect(loose.getAttribute('draggable')).toBe('true');
+    expect(loose.getAttribute('data-session-draggable')).toBe('true');
 
-    const dt = transfer();
-    await drag('dragstart', loose, dt);
-    await drag('dragenter', folderRow('Wiki'), dt);
-    expect(await drag('dragover', folderRow('Wiki'), dt), 'the folder takes the drag').toBe(true);
+    await startPointerDrag(loose);
+    expect(document.querySelector('.session-drag-card.floating')?.textContent).toBe('Loose one');
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 120, clientY: 140 });
     // Only the folder under the pointer lights up.
     expect(folderRow('Wiki').classList.contains('drop-target')).toBe(true);
     expect(folderRow('Release').classList.contains('drop-target')).toBe(false);
-    await drag('drop', folderRow('Wiki'), dt);
-    await drag('dragend', loose, dt);
+    await pointer('pointerup', folderRow('Wiki'), { clientX: 120, clientY: 140 });
     await settle();
 
     expect(apiModule.moveSession).toHaveBeenCalledTimes(1);
@@ -891,6 +893,58 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await until(() => expect(document.body.textContent).toContain('Moved to “Wiki”'));
     await until(() => expect(sessionTitles()).not.toContain('Loose one'));
     expect(folderRows().some((r) => r.classList.contains('drop-target'))).toBe(false);
+    expect(document.querySelector('.session-drag-card.floating')).toBeNull();
+  });
+
+  it('moves a session dragged from an expanded folder directly onto another folder and releases cleanly', async () => {
+    await mountOnLoose();
+    await click(folderRow('Release').querySelector('.session-folder-toggle'), 'the Release triangle');
+    await until(() => expect(mounted().querySelector('.session-folder-preview .session-row')).toBeTruthy());
+    const inRelease = [...mounted().querySelectorAll<HTMLElement>('.session-folder-preview .session-row')]
+      .find((el) => el.querySelector('.session-title')?.textContent === 'Release notes')!;
+    expect(inRelease.getAttribute('data-session-draggable')).toBe('true');
+
+    await startPointerDrag(inRelease);
+    expect(document.querySelector('.session-drag-card.floating')?.textContent).toBe('Release notes');
+    // Hovering its own folder does not light it up; hovering Wiki does.
+    await pointer('pointermove', folderRow('Release'), { clientX: 120, clientY: 80 });
+    expect(folderRow('Release').classList.contains('drop-target')).toBe(false);
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 120, clientY: 220 });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(true);
+
+    await pointer('pointerup', folderRow('Wiki'), { clientX: 120, clientY: 220 });
+    await settle();
+
+    expect(apiModule.moveSession).toHaveBeenCalledTimes(1);
+    expect(apiModule.moveSession).toHaveBeenCalledWith(NOTES.id, { folderId: WIKI.id });
+    await until(() => expect(document.body.textContent).toContain('Moved to “Wiki”'));
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(false);
+    expect(document.querySelector('.session-drag-card.floating')).toBeNull();
+    expect(mounted().querySelector('.session-col-list')?.classList.contains('dragging-session')).toBe(false);
+  });
+
+  it('clears drag state on Escape, window blur, or pointermove after release outside the window', async () => {
+    await mountOnLoose();
+    const loose = listRow('Loose one');
+
+    // Escape cancels the active drag.
+    await startPointerDrag(loose);
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 120, clientY: 140 });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(true);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(false);
+    expect(document.querySelector('.session-drag-card.floating')).toBeNull();
+
+    // Pointer moving back with buttons === 0 (released outside window) cancels cleanly.
+    await startPointerDrag(loose);
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 120, clientY: 140 });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(true);
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 125, clientY: 145, buttons: 0 });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(false);
+    expect(document.querySelector('.session-drag-card.floating')).toBeNull();
+    expect(apiModule.moveSession).not.toHaveBeenCalled();
   });
 
   it('takes a row out of the open folder when it is dropped on the page’s head', async () => {
@@ -898,12 +952,11 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await click(folderRow('Release'), 'the Release folder row');
     await until(() => expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']));
 
-    const dt = transfer();
-    await drag('dragstart', listRow('Release notes'), dt);
+    await startPointerDrag(listRow('Release notes'));
     // The back control is part of the head, and takes the drop as the title does.
-    expect(await drag('dragover', mounted().querySelector('.session-folder-back')!, dt)).toBe(true);
+    await pointer('pointermove', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
     expect(folderHead().classList.contains('drop-target')).toBe(true);
-    await drag('drop', mounted().querySelector('.session-folder-back')!, dt);
+    await pointer('pointerup', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
     await settle();
 
     expect(apiModule.moveSession).toHaveBeenCalledWith(NOTES.id, { folderId: null });
@@ -922,10 +975,10 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     }
     await until(() => expect(mounted().querySelectorAll('.session-row.picked').length).toBe(2));
 
-    const dt = transfer();
-    await drag('dragstart', listRow('Tag the build'), dt);
-    expect(await drag('dragover', mounted().querySelector('.session-folder-back')!, dt)).toBe(true);
-    await drag('drop', mounted().querySelector('.session-folder-back')!, dt);
+    await startPointerDrag(listRow('Tag the build'));
+    expect(document.querySelector('.session-drag-card.floating')?.textContent).toBe('2 sessions');
+    await pointer('pointermove', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
+    await pointer('pointerup', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
     await settle();
 
     expect(apiModule.moveSession).toHaveBeenCalledTimes(2);
@@ -944,16 +997,15 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await mount(`/sessions/${LOOSE.id}`, () =>
       expect(mounted().querySelector('.session-project-row'), 'the project row').toBeTruthy());
     const project = mounted().querySelector('.session-project-row')!;
-    expect(project.getAttribute('draggable')).toBe('true');
-    expect(listRow('Loose one').getAttribute('draggable')).toBe('true');
+    expect(project.getAttribute('data-session-draggable')).toBe('true');
+    expect(listRow('Loose one').getAttribute('data-session-draggable')).toBe('true');
     // The project's member is not a row of its own: only the loose session and the project row.
-    expect(mounted().querySelectorAll('.session-row[draggable]')).toHaveLength(2);
+    expect(mounted().querySelectorAll('.session-row[data-session-draggable]')).toHaveLength(2);
 
-    const dt = transfer();
-    await drag('dragstart', project, dt);
-    expect(await drag('dragover', folderRow('Wiki'), dt)).toBe(true);
-    await drag('drop', folderRow('Wiki'), dt);
-    await drag('dragend', project, dt);
+    await startPointerDrag(project);
+    await pointer('pointermove', folderRow('Wiki'), { clientX: 120, clientY: 140 });
+    expect(folderRow('Wiki').classList.contains('drop-target')).toBe(true);
+    await pointer('pointerup', folderRow('Wiki'), { clientX: 120, clientY: 140 });
     await settle();
     expect(apiModule.moveSession).toHaveBeenCalledTimes(1);
     expect(apiModule.moveSession).toHaveBeenCalledWith(pid(925), { folderId: WIKI.id });
@@ -968,8 +1020,8 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     ];
     await mount(`/sessions/${uuid(927)}`, () =>
       expect(mounted().querySelector('.session-project-row'), 'the project row').toBeTruthy());
-    expect(mounted().querySelector('.session-project-row')!.getAttribute('draggable')).toBe('true');
-    expect(listRow('Pinned loose').getAttribute('draggable')).toBe('true');
+    expect(mounted().querySelector('.session-project-row')!.getAttribute('data-session-draggable')).toBe('true');
+    expect(listRow('Pinned loose').getAttribute('data-session-draggable')).toBe('true');
   });
 
   it('takes a project row out of the open folder when it is dropped on the page’s head', async () => {
@@ -982,12 +1034,12 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await click(folderRow('Release'), 'the Release folder row');
     await until(() => expect(mounted().querySelector('.session-project-row'), 'the project row').toBeTruthy());
     const project = mounted().querySelector('.session-project-row')!;
-    expect(project.getAttribute('draggable')).toBe('true');
+    expect(project.getAttribute('data-session-draggable')).toBe('true');
 
-    const dt = transfer();
-    await drag('dragstart', project, dt);
-    expect(await drag('dragover', mounted().querySelector('.session-folder-back')!, dt)).toBe(true);
-    await drag('drop', mounted().querySelector('.session-folder-back')!, dt);
+    await startPointerDrag(project);
+    await pointer('pointermove', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
+    expect(folderHead().classList.contains('drop-target')).toBe(true);
+    await pointer('pointerup', mounted().querySelector('.session-folder-back')!, { clientX: 40, clientY: 20 });
     await settle();
     expect(apiModule.moveSession).toHaveBeenCalledWith(pid(925), { folderId: null });
     await until(() => expect(document.body.textContent).toContain('Moved out of “Release”'));
@@ -996,7 +1048,7 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
   it('draws rows draggable on a list with no folders: the sidebar’s other workspaces take them', async () => {
     folders = [ELSEWHERE];
     await mount(`/sessions/${LOOSE.id}`, () => expect(sessionTitles()).toHaveLength(4));
-    expect(listRow('Loose one').getAttribute('draggable')).toBe('true');
+    expect(listRow('Loose one').getAttribute('data-session-draggable')).toBe('true');
   });
 
   it('scrolls the list while the drag is held near its bottom edge', async () => {
@@ -1008,29 +1060,26 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
       configurable: true,
       value: () => ({ top: 0, bottom: 400, left: 0, right: 300, width: 300, height: 400, x: 0, y: 0, toJSON: () => ({}) }),
     });
-    const dt = transfer();
     const loose = listRow('Loose one');
-    await drag('dragstart', loose, dt);
-    await drag('dragover', loose, dt, 395);
+    await startPointerDrag(loose, { clientX: 100, clientY: 100 });
+    await pointer('pointermove', loose, { clientX: 100, clientY: 395 });
     await until(() => expect(scrollTop).toBeGreaterThan(0));
     const scrolled = scrollTop;
     // Away from the edges it holds still, and once the drag ends it stops.
-    await drag('dragover', loose, dt, 200);
+    await pointer('pointermove', loose, { clientX: 100, clientY: 200 });
     await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
     expect(scrollTop - scrolled).toBeLessThanOrEqual(16);
-    await drag('dragend', loose, dt);
+    await pointer('pointerup', loose, { clientX: 100, clientY: 200 });
   });
 
   it('leaves the session pane’s drop-to-upload to files', async () => {
     await mountOnLoose();
     const pane = mounted().querySelector('.workspace-view')!;
-    // A dragged row is not files: the pane neither takes it nor says "Drop files to upload".
-    const dt = transfer();
-    await drag('dragstart', listRow('Loose one'), dt);
-    expect(await drag('dragenter', pane, dt)).toBe(false);
-    expect(await drag('dragover', pane, dt)).toBe(false);
+    // A dragged row uses pointer events, never Files: the pane never shows "Drop files to upload".
+    await startPointerDrag(listRow('Loose one'));
+    await pointer('pointermove', pane, { clientX: 500, clientY: 200 });
     expect(mounted().querySelector('.workspace-dropzone')).toBeNull();
-    await drag('dragend', listRow('Loose one'), dt);
+    await pointer('pointerup', pane, { clientX: 500, clientY: 200 });
     // Files still are.
     const files = transfer(['Files']);
     expect(await drag('dragenter', pane, files)).toBe(true);

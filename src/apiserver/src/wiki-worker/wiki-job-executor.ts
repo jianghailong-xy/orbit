@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { WIKI_JOB } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { WIKI_MODEL_CALL_BUDGET_ERROR, WIKI_MODEL_REPETITION_ERROR } from './wiki-model-client';
 import {
   claimWikiJobs,
   endWikiJobAtRetryLimit,
@@ -55,6 +56,17 @@ export class WikiModelRequestServerFailed extends WikiJobInfraError {
   constructor(message: string) {
     super(message);
     this.name = 'WikiModelRequestServerFailed';
+  }
+}
+
+/**
+ * A model request whose answer fell into a repetition loop (contract `systemModel.request.repetition`): the work's, and
+ * never asked again by its job. A step that can end just that request's piece of work does, and its run goes on.
+ */
+export class WikiModelAnswerLooped extends WikiJobContentError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WikiModelAnswerLooped';
   }
 }
 
@@ -145,6 +157,8 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
   private readonly workerId = randomUUID();
   private readonly running = new Map<string, Promise<void>>();
   private readonly controllers = new Map<string, AbortController>();
+  /** The claims running here in which a model call ran out of its budget, by lease generation, and that call's error (WIKI_JOB.timedOutMaxAttempts). */
+  private readonly timedOut = new Map<string, string>();
   private loop: 'STOPPED' | 'RUNNING' | 'STOPPING' = 'STOPPED';
   /** Set by the shutdown: from then on every pass claims nothing. */
   private stopped = false;
@@ -282,6 +296,7 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
       await this.settleFailure(job, error, controller.signal);
     } finally {
       clearInterval(renew);
+      this.timedOut.delete(job.leaseGeneration);
     }
   }
 
@@ -309,10 +324,13 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
     // Everything else — a WikiJobInfraError, or an error this build did not expect — is the platform's:
     // the job is tried again rather than counted against the space's streak, up to the retry limit
     // (contract `jobs.retry.limit`). An unexpected error, a failed assertion or a TypeError, gets the
-    // smaller limit: another attempt would only meet it again.
+    // smaller limit: another attempt would only meet it again. So does an attempt in which a model call ran out of
+    // its budget, for what each such attempt takes from the shared model.
     const unexpected = !(error instanceof WikiJobInfraError);
     const attempts = job.attempts + 1;
-    if (attempts >= (unexpected ? WIKI_JOB.unexpectedMaxAttempts : WIKI_JOB.maxAttempts)) {
+    const maxAttempts = unexpected ? WIKI_JOB.unexpectedMaxAttempts
+      : this.timedOut.has(job.leaseGeneration) ? WIKI_JOB.timedOutMaxAttempts : WIKI_JOB.maxAttempts;
+    if (attempts >= maxAttempts) {
       const ended = await endWikiJobAtRetryLimit(this.prisma, {
         id: job.id,
         from: { state: 'running', generation: job.leaseGeneration },
@@ -338,8 +356,9 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
 
   /**
    * One call: enqueue it (the row is the breakpoint, so the same unit of a re-run meets its own row), wait
-   * for it, and hand back what it settled as. A wait-limit failure is the platform's — the job is tried
-   * again later — and every other way a call can end is the work's.
+   * for it, and hand back what it settled as. A wait-limit failure, a call that ran out of its budget and one the
+   * server kept failing (error_kind `retryable`) are the platform's — the job is tried again later — and every
+   * other way a call can end is the work's.
    */
   private async ask(
     job: ClaimedWikiJob,
@@ -351,6 +370,10 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
   ): Promise<WikiModelRequestRead> {
     // A stopping worker asks the model nothing new (design §5.4): the call is the replay's to make, in the next process.
     if (signal.aborted) throw new WikiModelWaitCancelled();
+    // Nor does an attempt in which a call ran out of its budget: a step that goes on with its other units, as the articles'
+    // does, would spend a budget on each. What is in flight settles, and the replay asks the rest.
+    const timedOut = this.timedOut.get(job.leaseGeneration);
+    if (timedOut !== undefined) throw new WikiJobInfraError(timedOut);
     const enqueued = await enqueueWikiModelRequest(this.prisma, {
       id: randomUUID(),
       jobId: job.id,
@@ -373,6 +396,12 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
     if (row.state === 'failed' && wikiModelRequestFailedOnWaitLimit(row.error)) {
       throw new WikiJobInfraError(row.error ?? 'the request waited past its step\'s limit');
     }
+    if (row.state === 'failed' && row.error?.startsWith(WIKI_MODEL_CALL_BUDGET_ERROR)) {
+      // Not WikiModelRequestServerFailed: a step that ended one piece of work for it would go on to spend a budget on each.
+      this.timedOut.set(job.leaseGeneration, row.error);
+      throw new WikiJobInfraError(row.error);
+    }
+    if (row.state === 'failed' && row.error?.startsWith(WIKI_MODEL_REPETITION_ERROR)) throw new WikiModelAnswerLooped(row.error);
     if (row.state === 'failed' && row.errorKind === 'retryable') {
       throw new WikiModelRequestServerFailed(row.error ?? `the model request '${step}/${unit}' kept failing on the server`);
     }

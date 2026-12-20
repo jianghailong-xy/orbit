@@ -5,6 +5,7 @@ import { CONTINUE_MESSAGE, type PlanUsageSnapshot } from '@orbit/shared';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService, RetryClaimLost } from './auto-retry.service';
+import { retryRecords } from './session-request';
 import type { SessionsService } from './sessions.service';
 import { AUTO_RETRY_TURN_KEY_PREFIX } from './watch-turn-key';
 import { turnStateOf, type TurnStateFacts } from './session-turn-state';
@@ -138,6 +139,8 @@ function makeService(
     attachments?: Array<Record<string, unknown>>;
     /** The id of the seeded first turn, when the fixture has one (the prompt's own uploads). */
     seedTurnId?: string;
+    /** A seq-1 opening message turn filed without `initial-` (such as a wiki or Drive chat opening). */
+    seq1OpeningTurn?: { id: string; content: string; clientTurnId?: string };
     /** Original, pre-delivery text keyed by conversation turn id. */
     turnContents?: Record<string, string | null>;
     /** Routing/receipt metadata for durable turns; omitted rows are ordinary messages. */
@@ -375,16 +378,24 @@ function makeService(
         id: opts.seedTurnId,
         content: 'opening prompt',
       } : null),
-      // The latest message a runner took (`retryRecords`'s lost delivery): these fixtures model the
-      // runner's records alone, and no turn the runner went away with.
-      findFirst: async () => null,
+      // The latest message a runner took (`retryRecords`'s lost delivery), or a chat's seq-1 opening turn.
+      findFirst: async (args?: { where?: { seq?: number } }) =>
+        args?.where?.seq === 1 && opts.seq1OpeningTurn
+          ? {
+              id: opts.seq1OpeningTurn.id,
+              content: opts.seq1OpeningTurn.content,
+              clientTurnId: opts.seq1OpeningTurn.clientTurnId ?? opts.seq1OpeningTurn.id,
+            }
+          : null,
     },
     attachment: {
       // The turn scope is the whole question — "which images went with THIS message" — so the
       // fake answers it rather than handing back everything the session ever carried.
-      findMany: async (args: { where: { sessionId: string; turnId?: string } }) =>
+      findMany: async (args: { where: { sessionId: string; turnId?: string | null; expiredAt?: null } }) =>
         attachments.filter((a) =>
-          a.sessionId === args.where.sessionId && a.turnId === args.where.turnId),
+          a.sessionId === args.where.sessionId
+          && (a.turnId ?? null) === (args.where.turnId ?? null)
+          && (args.where.expiredAt !== null || (a.expiredAt ?? null) === null)),
       create: async (args: { data: Record<string, unknown> }) => {
         const copy = { id: `copy-${++copied}`, turnId: null, ...args.data };
         attachments.push(copy);
@@ -1467,4 +1478,82 @@ test('an account pool session with every member spent is re-armed for the EARLIE
   assert.deepEqual(resumed, [], 'every member would refuse the re-send');
   assert.deepEqual(rows[0].retryAt, new Date(sooner), 'the first member to reset, not the last');
   assert.equal(rows[0].retryAttempts, 0, 'a deferral is not a failed attempt');
+});
+
+test('retryRecords recovers a follow-up turn that failed at runner preflight before inbox delivery, but not a cancel-drained turnComplete without receipt', async () => {
+  const turn1 = '11111111-1111-4111-8111-111111111111';
+  const turn2 = '22222222-2222-4222-8222-222222222222';
+  const makeDb = (cancelRequestedAt: Date | null) => {
+    const seenWheres: Array<Record<string, unknown>> = [];
+    const db = {
+      runEvent: {
+        findMany: async (args: { where: { type?: string } }) =>
+          args.where.type === 'user'
+            ? [{ seq: 1, turnId: turn1, payload: { text: 'turn 1 question' } }]
+            : [],
+        findFirst: async () => null,
+      },
+      conversationTurn: {
+        findFirst: async (args: { where: Record<string, unknown> }) => {
+          seenWheres.push(args.where);
+          // First call is `taken` (OR includes outcome: 'FAILED'); second call is `after` (seq > taken.seq).
+          if (Array.isArray(args.where.OR)) {
+            return { id: turn2, seq: 2, kind: 'message', status: 'ANSWERED', deliveredAt: null };
+          }
+          return null;
+        },
+      },
+      session: {
+        findUnique: async () => ({ finishedAt: NOW, cancelRequestedAt }),
+      },
+    };
+    return { db, seenWheres };
+  };
+
+  const preflight = makeDb(null);
+  const preflightRecords = await retryRecords(preflight.db as never, 'session-1');
+  assert.deepEqual(preflightRecords.map((r) => r.turnId), [turn1, turn2]);
+  assert.equal(Array.isArray(preflight.seenWheres[0].OR), true);
+
+  // §8 criterion 23 negative control: turnComplete sets cancelRequestedAt while clearing deliveredAt,
+  // so a failure reported through turnComplete with no echo and no delivery receipt is not recovered.
+  const turnCompleteNoReceipt = makeDb(NOW);
+  const unrecovered = await retryRecords(turnCompleteNoReceipt.db as never, 'session-1');
+  assert.deepEqual(unrecovered.map((r) => r.turnId), [turn1]);
+});
+
+test('retryMessage returns the attachments of the turn it re-sends, including a never-echoed first run', async () => {
+  const { service: firstRun } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    seedTurnId: 'turn-seed',
+    attachments: [
+      image({ id: 'att-seed', turnId: 'turn-seed', fileName: 'help.png' }),
+      image({ id: 'att-expired', turnId: 'turn-seed', fileName: 'gone.png', expiredAt: PAST }),
+    ],
+  });
+  assert.deepEqual(await firstRun.retryMessage('owner-1', 'session-1'), {
+    text: 'opening prompt',
+    attachments: [{ id: 'att-seed', mime: 'image/png', name: 'help.png' }],
+  });
+
+  const { service: unseeded } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    attachments: [image({ id: 'att-unseeded', turnId: null, fileName: 'draft.png' })],
+  });
+  assert.deepEqual(await unseeded.retryMessage('owner-1', 'session-1'), {
+    text: 'opening prompt',
+    attachments: [{ id: 'att-unseeded', mime: 'image/png', name: 'draft.png' }],
+  });
+
+  const { service: chatOpening, resumedAttachments } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    seq1OpeningTurn: { id: 'turn-chat-1', content: 'migrate this mock' },
+    attachments: [image({ id: 'att-chat', turnId: 'turn-chat-1', fileName: 'mock.png' })],
+  });
+  assert.deepEqual(await chatOpening.retryMessage('owner-1', 'session-1'), {
+    text: 'migrate this mock',
+    attachments: [{ id: 'att-chat', mime: 'image/png', name: 'mock.png' }],
+  });
+  await chatOpening.sweep(NOW);
+  assert.deepEqual(resumedAttachments, [['copy-1']], 'sweep also carries a chat opening turn’s images');
 });

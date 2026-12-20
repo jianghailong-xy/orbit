@@ -1706,6 +1706,8 @@ export interface SubagentPoolMember {
   fableUtilization?: number | null;
   /** What account health says of it (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
+  /** Models this account's plan includes (codex-pool-models.ts accountModels); absent: all models. */
+  offeredModels?: readonly string[];
 }
 
 /** One provider the owner has, in the owner's order (provider_list). */
@@ -2353,6 +2355,8 @@ type AccountFigures = {
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
   /** Sign-in status was unknown on the runner (auth === 'unknown'). */
   authUnknown: boolean;
+  /** Models this pool member's plan includes (Codex login pool); absent: unfiltered. */
+  offeredModels?: readonly string[];
 };
 /** One of a provider's several accounts that can run (accountsVerdict), with what the Why line calls it. */
 type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean; load?: number };
@@ -2506,6 +2510,9 @@ function rowAccount(
   now: Date = new Date(),
 ): { figures: AccountFigures; account?: RowAccount } | { reason: string; health?: RoutingHealthEntry } {
   const resolve = (figures: AccountFigures): { figures: AccountFigures } | { reason: string; health?: RoutingHealthEntry } => {
+    if (figures.offeredModels && !figures.offeredModels.includes(model)) {
+      return { reason: 'The account plan does not include this model' };
+    }
     const windowOut = windows ? modelWindowRefusal(figures, engine, model) : null;
     if (windowOut) return { reason: windowOut };
     const scoped = engine === AgentProvider.ANTIGRAVITY && figures.buckets?.length
@@ -2589,6 +2596,7 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       expiresAt: m.expiresAt ?? null, expiryWindowMins: m.expiryWindowMins ?? null, nearLimit: m.nearLimit === true,
       opusUtilization: m.opusUtilization ?? null, fableUtilization: m.fableUtilization ?? null,
       authUnknown: false,
+      ...(m.offeredModels ? { offeredModels: m.offeredModels } : {}),
       ...healthStanding(m.health),
     });
     // Each model row takes the first member, best first, whose own Fable or Opus window allows it (rowAccount); a

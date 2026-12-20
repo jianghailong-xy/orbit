@@ -141,7 +141,8 @@ describe('public crawl and AI discovery assets', () => {
   it('ships an llmstxt.org-compliant llms.txt naming all nine engines and public links', () => {
     const llms = readFileSync(publicFile('llms.txt'), 'utf8');
     expect(llms.startsWith('# Orbit\n')).toBe(true);
-    expect(llms).toContain('\n> Orbit is an open-source');
+    expect(llms).toContain('\n> Orbit is a control plane');
+    expect(llms).not.toMatch(/open[- ]source|\bMIT\b/i);
     for (const engineName of Object.values(ENGINE_CLI_NAMES)) {
       expect(llms).toContain(`- ${engineName}`);
     }

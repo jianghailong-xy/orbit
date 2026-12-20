@@ -125,4 +125,29 @@ public struct RowSwipeGeometry: Equatable, Sendable {
     private static let resistance = 0.3
     /// A lift faster than this decides the rest by its direction alone.
     private static let flick = 400.0
+
+    /// Width along the leading screen edge reserved for the navigation stack's interactive
+    /// back-swipe when a list sits on a pushed page. Wider than UIKit's narrow bezel edge strip so
+    /// a thumb landing near the left side of the screen pops the page via iOS 26's interactive
+    /// pop / content-pop recognizers instead of being captured by a row's leading swipe.
+    public static let backSwipeEdgeWidth = 36.0
+
+    /// Whether a row's sideways pan should begin for a touch that landed `leadingDistance` points
+    /// from the window's leading edge and is moving horizontally at `velocityX` (positive toward
+    /// the trailing side — rightward in LTR, leftward in RTL) and vertically at `velocityY`.
+    public static func shouldBeginPan(velocityX: Double, velocityY: Double,
+                                      leadingDistance: Double,
+                                      canPopNavigation: Bool,
+                                      hasLeading: Bool, hasTrailing: Bool,
+                                      isOpen: Bool) -> Bool {
+        guard abs(velocityX) > abs(velocityY) else { return false }
+        guard !isOpen else { return true }
+        if velocityX > 0 {
+            if !hasLeading { return false }
+            if canPopNavigation && leadingDistance <= backSwipeEdgeWidth { return false }
+        } else if !hasTrailing {
+            return false
+        }
+        return true
+    }
 }

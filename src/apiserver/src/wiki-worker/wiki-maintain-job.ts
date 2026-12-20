@@ -9,6 +9,7 @@ import {
   researchWikiStaleness,
   unansweredWikiChallenge,
   unansweredWikiSpotCheck,
+  unansweredWikiStaleness,
   type ChallengeSnapshot,
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
@@ -51,7 +52,7 @@ import { stripNul } from '../runner-api/strip-nul';
 import type { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, type WikiPrincipal, type WikiService } from '../wiki/wiki.service';
 import {
-  isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, WikiModelRequestServerFailed, type WikiJobContext, type WikiJobRunner,
+  isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, WikiModelAnswerLooped, WikiModelRequestServerFailed, type WikiJobContext, type WikiJobRunner,
 } from './wiki-job-executor';
 import { readWikiJobCarry, wikiJobCarryWriter, writeWikiJobCarry } from './wiki-jobs';
 import { wikiJobModelCalls, wikiModelRequestsAsked, type WikiModelRequestCall } from './wiki-model-queue';
@@ -235,6 +236,8 @@ export interface WikiMaintainReport {
   unchanged: number;
   offTopic: number;
   entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
+  /** The sessions whose extraction answer fell into a repetition loop, with nothing taken from them (`maintenance.job.server.loops`). */
+  looped?: string[];
   /**
    * The pass that only checks the agent's notes (contract `maintenance.job.report`), apart from `entries`, which stays the
    * extraction's. Its ops go through the same steps as the extraction's, and count in `ops` with them.
@@ -305,7 +308,7 @@ export interface WikiMaintainDocsReport {
 // ── What a run carries to its replay (contract `jobs.carry.kinds.maintain`) ─────────────────────
 
 /** The pipeline up to the cursor's advance: what the attempts whose advance was written read, took and recorded. */
-type WikiMaintainPipelineCarry = Pick<WikiMaintainReport, 'sessions' | 'dossiers' | 'unchanged' | 'offTopic' | 'entries' | 'ops'> & {
+type WikiMaintainPipelineCarry = Pick<WikiMaintainReport, 'sessions' | 'dossiers' | 'unchanged' | 'offTopic' | 'entries' | 'looped' | 'ops'> & {
   /** Absent from what an attempt from before the pass was wired in carried. */
   claims?: WikiMaintenanceClaimsReport;
   refused: string[];
@@ -669,6 +672,7 @@ class WikiMaintainRun {
       report.unchanged += pipeline.unchanged;
       report.offTopic += pipeline.offTopic;
       report.entries = addCounts(report.entries, pipeline.entries);
+      if (pipeline.looped || report.looped) report.looped = [...(pipeline.looped ?? []), ...(report.looped ?? [])];
       if (pipeline.claims) report.claims = addCounts(report.claims, pipeline.claims);
       report.ops = addCounts(report.ops, pipeline.ops);
       report.cursorAdvanced = true;
@@ -754,7 +758,7 @@ class WikiMaintainRun {
   private pipelineCarry(): WikiMaintainPipelineCarry {
     const now: WikiMaintainPipelineCarry = {
       sessions: this.report.sessions, dossiers: this.report.dossiers, unchanged: this.report.unchanged, offTopic: this.report.offTopic,
-      entries: { ...this.report.entries }, claims: { ...this.report.claims }, ops: { ...this.report.ops }, refused: [...this.refused], advanced: this.advanced,
+      entries: { ...this.report.entries }, ...(this.report.looped ? { looped: [...this.report.looped] } : {}), claims: { ...this.report.claims }, ops: { ...this.report.ops }, refused: [...this.refused], advanced: this.advanced,
     };
     const before = this.earlier.pipeline;
     if (!before) return now;
@@ -764,6 +768,7 @@ class WikiMaintainRun {
       unchanged: before.unchanged + now.unchanged,
       offTopic: before.offTopic + now.offTopic,
       entries: addCounts(before.entries, now.entries),
+      ...(before.looped || now.looped ? { looped: [...(before.looped ?? []), ...(now.looped ?? [])] } : {}),
       claims: before.claims ? addCounts(before.claims, now.claims!) : now.claims,
       ops: addCounts(before.ops, now.ops),
       refused: [...before.refused, ...now.refused],
@@ -1235,7 +1240,12 @@ class WikiMaintainRun {
 
   // ── Extraction ────────────────────────────────────────────────────────────────────────────────
 
-  /** Ask the model about every dossier, a few at a time, and stop the run at the first failure. */
+  /**
+   * Ask the model about every dossier, a few at a time, and stop the run at the first failure. An answer that fell into a
+   * repetition loop is not one: that session yields nothing and the run goes on. But the cursor moves past a session whether or
+   * not it yielded, and one with no later record is never read again, so a few such sessions in one run are read as the model
+   * server's fault and stop the run here, before anything is recorded: the next run reads all of them again.
+   */
   private async extractAll(dossiers: readonly WikiDossier[]): Promise<WikiMaintainOp[]> {
     const results = new Array<WikiMaintainOp[]>(dossiers.length).fill([]);
     const failures = new Array<Error | null>(dossiers.length).fill(null);
@@ -1248,6 +1258,11 @@ class WikiMaintainRun {
       }
     });
     if (failure !== null) throw failure;
+    const looped = this.report.looped ?? [];
+    if (looped.length >= WIKI_MAINTENANCE_JOB.loopedSessionsMax) {
+      throw new WikiJobContentError(`the answers for ${looped.length} of ${dossiers.length} session(s) fell into a repetition loop, which points at the `
+        + 'model server and not at the sessions: nothing was taken, and the next run reads them again');
+    }
     const ops: WikiMaintainOp[] = [];
     const seen = new Set<string>();
     results.forEach((list, i) => {
@@ -1290,7 +1305,15 @@ class WikiMaintainRun {
       prompt: wikiMaintainPrompt(this.context, this.about(), dossier.text),
       maxTokens: WIKI_MAINTAIN_JOB.extractMaxTokens,
     };
-    const answer = await this.ask(step, dossier.sessionId, call.system, call.prompt, call.maxTokens, extractionMaterial(dossier));
+    let answer: { text: string };
+    try {
+      answer = await this.ask(step, dossier.sessionId, call.system, call.prompt, call.maxTokens, extractionMaterial(dossier));
+    } catch (error) {
+      if (!(error instanceof WikiModelAnswerLooped)) throw error;
+      (this.report.looped ??= []).push(dossier.sessionId);
+      this.jobContext.log(`  ${JSON.stringify(cutRunes(dossier.title, 60))} (session ${dossier.sessionId}): nothing taken from it — ${error.message}`);
+      return [];
+    }
     if (wikiMaintainOffTopic(answer.text)) {
       this.report.offTopic += 1;
       this.jobContext.log(`  ${JSON.stringify(cutRunes(dossier.title, 60))}: not about this repository — nothing taken from it`);
@@ -2073,7 +2096,12 @@ class WikiMaintainRun {
     const research: WikiStalenessResearch[] = [];
     for (const candidate of candidates) {
       research.push(await researchWikiStaleness(candidate, repo, literals, (id, system, prompt, maxTokens) =>
-        this.askResearch('stalenessSweep', id, system, prompt, maxTokens)));
+        this.askResearch('stalenessSweep', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        // One answer stuck in a loop ends this entry's investigation, not the sweep (2026-12-18: 79 of them).
+        if (!(error instanceof WikiModelAnswerLooped)) throw error;
+        this.jobContext.log(`entry ${candidate.id}: no answer could be taken (${error.message})`);
+        return unansweredWikiStaleness(candidate, repo, error.message);
+      }));
       if (this.snapshot?.sha !== snapshot.sha) return;
     }
     const result = await this.deps.wiki.applyStalenessResearch(ownerId, spaceId, jobId, research);
@@ -2118,11 +2146,11 @@ class WikiMaintainRun {
     const literals = await ownerEnvLiterals(prisma, ownerId);
     for (const challenge of challenges) {
       // A request the model server kept failing ends this challenge's investigation, not the run (2026-12-17: one
-      // mid-stream 500 ended an 85-minute run): the challenge keeps the failure, and a later run asks again.
+      // mid-stream 500 ended an 85-minute run): the challenge keeps the failure, and a later run asks again. So does an
+      // answer that fell into a repetition loop.
       const finding = await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
         this.askResearch('triageChallenges', id, system, prompt, maxTokens)).catch((error: unknown) => {
-        if (!(error instanceof WikiModelRequestServerFailed)) throw error;
-        return unansweredWikiChallenge(challenge, repo, `the model server kept failing (${error.message})`);
+        return unansweredWikiChallenge(challenge, repo, whyUnanswered(error));
       });
       if (this.snapshot?.sha !== snapshot.sha) return;
       this.jobContext.log(`challenge ${challenge.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})`
@@ -2166,8 +2194,7 @@ class WikiMaintainRun {
     for (const candidate of candidates) {
       const finding = await researchWikiSpotCheck(candidate, repo, literals, (id, system, prompt, maxTokens) =>
         this.askResearch('settleSpotChecks', id, system, prompt, maxTokens)).catch((error: unknown) => {
-        if (!(error instanceof WikiModelRequestServerFailed)) throw error;
-        return unansweredWikiSpotCheck(candidate, repo, `the model server kept failing (${error.message})`);
+        return unansweredWikiSpotCheck(candidate, repo, whyUnanswered(error));
       });
       if (this.snapshot?.sha !== snapshot.sha) return;
       const remaining = pending.slice(pending.indexOf(candidate.id) + 1);
@@ -3066,6 +3093,13 @@ export function wikiMaintainEndpointIsLocal(baseUrl: string): boolean {
     return false;
   }
   return host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan');
+}
+
+/** Why one investigation got no answer, for a model failure that ends it alone; any other error is thrown on, the run's. */
+function whyUnanswered(error: unknown): string {
+  if (error instanceof WikiModelAnswerLooped) return error.message;
+  if (error instanceof WikiModelRequestServerFailed) return `the model server kept failing (${error.message})`;
+  throw error;
 }
 
 /**

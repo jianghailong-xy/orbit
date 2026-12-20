@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,7 +23,7 @@ import (
 var (
 	// openCodeServerStartTimeout bounds how long a session waits for its private
 	// `opencode serve --hostname 127.0.0.1 --port 0` to announce a loopback URL
-	// before falling back cleanly to `opencode run --standalone`.
+	// and answer an HTTP readiness probe before falling back cleanly to `opencode run --standalone`.
 	openCodeServerStartTimeout = 15 * time.Second
 	// openCodeServerIdleTimeout bounds how long an idle per-session private OpenCode 2
 	// server stays warm between turns before being reaped.
@@ -446,10 +447,30 @@ func startOpenCodeRunningServer(
 	select {
 	case listenURL := <-listeningCh:
 		srv.url = listenURL
-		if !srv.alive() {
-			return nil, errors.New("opencode serve exited immediately after listening")
+		probeCtx, cancelProbe := context.WithCancel(lifeCtx)
+		defer cancelProbe()
+		ready := make(chan error, 1)
+		go func() {
+			ready <- probeOpenCodeReadiness(probeCtx, listenURL, password)
+		}()
+
+		select {
+		case err = <-ready:
+			if err == nil {
+				return srv, nil
+			}
+		case <-startTimer.C:
+			err = fmt.Errorf("opencode serve /api/info not ready within %s", openCodeServerStartTimeout)
+		case <-turnCtx.Done():
+			err = turnCtx.Err()
+		case <-lifeCtx.Done():
+			err = lifeCtx.Err()
+		case <-srv.exited:
+			err = errors.New("opencode serve exited before HTTP readiness")
 		}
-		return srv, nil
+		cancelProbe()
+		srv.stop()
+		return nil, err
 	case <-srv.exited:
 		stderrMu.Lock()
 		tail := strings.Join(stderrTail, " | ")
@@ -467,6 +488,43 @@ func startOpenCodeRunningServer(
 	case <-lifeCtx.Done():
 		srv.stop()
 		return nil, lifeCtx.Err()
+	}
+}
+
+// probeOpenCodeReadiness waits for the authenticated router to answer on loopback.
+func probeOpenCodeReadiness(ctx context.Context, listenURL, password string) error {
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, listenURL+"/api/info", nil)
+		if err == nil {
+			req.SetBasicAuth(openCodeServerUsername, password)
+			resp, err := client.Do(req)
+			if err == nil {
+				_, readErr := io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+				switch resp.StatusCode {
+				case http.StatusOK, http.StatusNotFound:
+					// OpenCode 2.3/2.4 did not have /api/info.
+					if readErr == nil {
+						return nil
+					}
+				case http.StatusServiceUnavailable:
+					// The router is listening, but boot is still in progress.
+				default:
+					return fmt.Errorf("opencode serve /api/info returned HTTP %d", resp.StatusCode)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
