@@ -175,7 +175,7 @@ final class CompletedListReadTests: XCTestCase {
         XCTAssertEqual(sent.map { $0["view"] }, ["completed", "trash"])
     }
 
-    /// Trash and a list by tag are read flat: a full page offers Show more, which reads the list a page longer.
+    /// Trash and a list by tag are read flat: a full page has more behind it, and its end reads the list a page longer.
     func testAFlatListReadsItsNextPageAsALongerOne() async {
         CompletedListURLProtocol.lock.lock()
         CompletedListURLProtocol.rows = SessionListPage.size

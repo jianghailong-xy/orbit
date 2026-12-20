@@ -425,7 +425,7 @@ struct SessionFolderPage: View {
         var folder: SessionFolder?
         var tags: [SessionTag]
         var sessionsLoading: Bool
-        var hasMore: Bool
+        var listEnd: SessionListEnd?
     }
 
     private var freshReadings: Readings {
@@ -433,7 +433,7 @@ struct SessionFolderPage: View {
         return Readings(agent: app.agents?.agent(address.agentID), view: scope.view,
                         folder: app.sessionFolders.first { $0.id == address.folderID },
                         tags: app.sessionTags, sessionsLoading: app.agents?.isLoading(scope) ?? false,
-                        hasMore: app.agents?.hasMore(scope) ?? false)
+                        listEnd: app.agents?.listEnd(scope))
     }
 
     /// Whether the page is on screen. Only the phone's stack covers it: a wide shell's column never
@@ -457,11 +457,11 @@ struct SessionFolderPage: View {
         #endif
         return app.agents?.isLoading(listScope(view)) ?? false
     }
-    private var hasMore: Bool {
+    private var listEnd: SessionListEnd? {
         #if os(iOS)
-        if let covered { return covered.hasMore }
+        if let covered { return covered.listEnd }
         #endif
-        return app.agents?.hasMore(listScope(view)) ?? false
+        return app.agents?.listEnd(listScope(view))
     }
     /// A row being dragged onto the page's head, out of the folder (the Mac's shortcut for Move, see
     /// `SessionFolderDrop`).
@@ -695,8 +695,8 @@ struct SessionFolderPage: View {
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)
                 }
             }
-            if view != .open && !isSearching && hasMore, let agents = app.agents {
-                SessionListShowMoreRow(agents: agents, scope: listScope(view))
+            if !isSearching, let listEnd, let agents = app.agents {
+                SessionListEndRow(agents: agents, end: listEnd).id(listEnd)
             }
         }
         .listStyle(.plain)

@@ -125,7 +125,7 @@ final class AgentsModel {
     }
     private(set) var listings: [SessionListScope: SessionListing] = [:]
     /// How many rows a flat Completed / Trash / All read of this pane (Trash, or by tag) asks for: a
-    /// page (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
+    /// page (`SessionListPage.size`, as the web's list), grown a page at a time as the list is scrolled to its end.
     private(set) var sessionLimit = SessionListPage.size
     /// The last flat Completed / Trash / All read answered a full page, so there is probably more behind it.
     private(set) var hasMoreSessions = false
@@ -719,6 +719,13 @@ final class AgentsModel {
     /// Whether there is more of the list behind what is loaded.
     func hasMore(_ scope: SessionListScope) -> Bool {
         scope.isPaged ? listings[scope]?.next != nil : scope.view != .open && hasMoreSessions
+    }
+
+    /// The end of what is loaded while there is more behind it, nil at the list's own end. Not the same
+    /// one once a page has landed, so a list still at its end then reads on (`SessionListEndRow`).
+    func listEnd(_ scope: SessionListScope) -> SessionListEnd? {
+        guard hasMore(scope) else { return nil }
+        return SessionListEnd(scope: scope, mark: listings[scope]?.next ?? String(agentSessions.count))
     }
 
     func isLoadingMore(_ scope: SessionListScope) -> Bool {

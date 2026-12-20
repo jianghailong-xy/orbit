@@ -92,7 +92,7 @@ final class SessionListLimitTests: XCTestCase {
         ])
     }
 
-    /// A caller's own page size is the one sent: Show more's longer page, a scheduled chat's history
+    /// A caller's own page size is the one sent: a flat list's longer page, a scheduled chat's history
     /// (web's 100) and a project's own Completed members.
     func testACallersOwnLimitIsTheOneSent() async throws {
         let recorder = QueryRecorder()

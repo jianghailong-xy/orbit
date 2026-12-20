@@ -617,7 +617,7 @@ struct AgentPanes: View {
         var view: SessionView
         var sessions: [Session]
         var sessionsLoading: Bool
-        var hasMore: Bool
+        var listEnd: SessionListEnd?
         var tags: [SessionTag]
         var workspaceHasFolders: Bool
         var focusRequest: Int
@@ -627,7 +627,7 @@ struct AgentPanes: View {
     private var freshReadings: Readings {
         let scope = listScope(app.sessionListView(for: agent.id))
         return Readings(view: scope.view, sessions: agents.agentSessions,
-                        sessionsLoading: agents.isLoading(scope), hasMore: agents.hasMore(scope), tags: app.sessionTags,
+                        sessionsLoading: agents.isLoading(scope), listEnd: agents.listEnd(scope), tags: app.sessionTags,
                         workspaceHasFolders: app.sessionFolders.contains { $0.workspaceId == agent.id },
                         focusRequest: app.sessionListFocusRequest, openListStatus: app.openListStatus)
     }
@@ -654,11 +654,11 @@ struct AgentPanes: View {
         #endif
         return agents.isLoading(listScope(view))
     }
-    private var hasMore: Bool {
+    private var listEnd: SessionListEnd? {
         #if os(iOS)
-        if let covered { return covered.hasMore }
+        if let covered { return covered.listEnd }
         #endif
-        return agents.hasMore(listScope(view))
+        return agents.listEnd(listScope(view))
     }
     /// The list this pane shows in `view`, and how it is read.
     private func listScope(_ view: SessionView) -> SessionListScope {
@@ -740,8 +740,8 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #endif
-            if view != .open && !isSearching && hasMore {
-                SessionListShowMoreRow(agents: agents, scope: listScope(view))
+            if !isSearching, let listEnd {
+                SessionListEndRow(agents: agents, end: listEnd).id(listEnd)
             }
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
@@ -2154,28 +2154,31 @@ struct AgentPanes: View {
     }
 }
 
-/// The last row of a Completed / Trash list with more behind what is loaded: reads its next page,
-/// as the web's list does when it is scrolled to its end. Those lists are read a page at a time
-/// because the server builds them whole on every read (`SessionListPage`).
-struct SessionListShowMoreRow: View {
-    let agents: AgentsModel
+/// Where a list's loaded rows end with more behind them (`AgentsModel.listEnd`).
+struct SessionListEnd: Hashable {
     let scope: SessionListScope
+    let mark: String
+}
+
+/// The last row of a list with more behind what is loaded: coming on screen it reads the next page, as
+/// the web's list does at its end, and shows a spinner while that is on its way. The lists give it its
+/// `end` as identity, so the page that lands puts a new one under its rows, which reads on only if it
+/// is on screen itself.
+struct SessionListEndRow: View {
+    let agents: AgentsModel
+    let end: SessionListEnd
 
     var body: some View {
-        Button {
-            Task { await agents.loadNextPage(scope) }
-        } label: {
-            HStack {
-                Spacer()
-                if agents.isLoadingMore(scope) { ProgressView().controlSize(.small) }
-                Text(agents.isLoadingMore(scope) ? "Loading…" : "Show more")
-                Spacer()
+        Color.clear
+            .frame(height: 28)
+            .overlay {
+                if agents.isLoadingMore(end.scope) { ProgressView().controlSize(.small) }
             }
-        }
-        .buttonStyle(.borderless)
-        .disabled(agents.isLoadingMore(scope))
-        // The separator starts where the session rows' do, not under the centred label.
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .selectionDisabled()
+            // Not `.task`: the row scrolling off must not cancel the read.
+            .onAppear { Task { await agents.loadNextPage(end.scope) } }
     }
 }
 

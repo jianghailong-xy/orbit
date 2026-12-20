@@ -9,7 +9,7 @@ import FoundationNetworking
 /// sessions, 55–75 s to build — about 1,700 times an hour, and the stacked reads used up the
 /// apiserver's database pool.
 public enum SessionListPage {
-    /// A workspace list's page, and what Show more adds to it: web's `SESSION_PAGE_SIZE`.
+    /// A workspace list's page, and what scrolling to its end adds to it: web's `SESSION_PAGE_SIZE`.
     public static let size = 40
     /// The Completed sessions a scheduled chat's history reads: web's `SCHEDULED_CHAT_HISTORY_COMPLETED`.
     public static let scheduledHistory = 100

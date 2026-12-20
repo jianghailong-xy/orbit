@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 import OrbitKit
 @testable import OrbitApp
@@ -170,6 +172,44 @@ final class SessionListPagingTests: XCTestCase {
         XCTAssertEqual(held(agents, folder), ids("F", 0..<80))
     }
 
+    /// The end of a drawn list reads one page each time it is scrolled to, and nothing past the last.
+    func testScrollingToTheEndReadsTheNextPage() async throws {
+        let agents = model()
+        await agents.loadSessions(folder)
+        ListingURLProtocol.forget()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 400), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: EndedList(agents: agents, scope: folder))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func after() -> [String?] { ListingURLProtocol.queries.map { $0["after"] } }
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(after(), [], "the end is not on screen yet")
+
+        try await scrollToEnd(window)
+        XCTAssertEqual(after(), ["40"], "one page, not the whole list")
+        XCTAssertEqual(held(agents, folder), ids("F", 0..<80))
+
+        try await scrollToEnd(window)
+        XCTAssertEqual(after(), ["40", "80"])
+        XCTAssertEqual(held(agents, folder), ids("F", 0..<90))
+        XCTAssertNil(agents.listEnd(folder))
+
+        try await scrollToEnd(window)
+        XCTAssertEqual(after(), ["40", "80"], "nothing after the last page")
+    }
+
+    private func scrollToEnd(_ window: NSWindow) async throws {
+        func table(in view: NSView) -> NSTableView? {
+            view as? NSTableView ?? view.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        let list = try XCTUnwrap(window.contentView.flatMap { table(in: $0) })
+        list.scrollRowToVisible(list.numberOfRows - 1)
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// An answer that starts the list over takes the place of the pages read before it.
     func testARestartedAnswerReplacesThePages() async {
         let agents = model()
@@ -271,5 +311,21 @@ final class SessionListPagingTests: XCTestCase {
         agents.revealTrashedSession("F2")
         await agents.loadSessions(folder)
         XCTAssertTrue(held(agents, folder).contains("F2"))
+    }
+}
+
+/// The rows and the end of a list, as `AgentPanes` and `SessionFolderPage` put them together.
+private struct EndedList: View {
+    let agents: AgentsModel
+    let scope: SessionListScope
+
+    var body: some View {
+        List {
+            ForEach((agents.pages(scope) ?? []).rows) { Text($0.title ?? $0.id).frame(height: 40) }
+            if let end = agents.listEnd(scope) {
+                SessionListEndRow(agents: agents, end: end).id(end)
+            }
+        }
+        .listStyle(.plain)
     }
 }
