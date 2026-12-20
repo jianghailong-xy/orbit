@@ -26,8 +26,8 @@
 #                       a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
 #                       read to update themselves) to the Release publish created.
-#   • play-publish    → uploads the Play bundle to Google Play: a prerelease tag to the internal testing
-#                       track, a stable tag to production. Holds only the google-play environment's
+#   • play-publish    → uploads the Play bundle to Google Play: a prerelease tag to the closed testing
+#                       track (alpha), a stable tag to production. Holds only the google-play environment's
 #                       service account (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).
 #
 # Trigger: pushing a `v*` tag runs ALL of them. `workflow_dispatch` builds macOS and/or iOS only, with a
@@ -978,7 +978,8 @@ jobs:
 
   # ---- Android: Google Play ----------------------------------------------------------------------
   # After the GitHub Release is published, as android-publish is. A prerelease tag (vX.Y.Z-…) goes to the
-  # internal testing track, a stable tag to production. The google-play environment (v* tags only) holds
+  # closed testing track (Play's alpha: Play admits a new personal account to production only after a
+  # closed test), a stable tag to production. The google-play environment (v* tags only) holds
   # secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, a service account with release rights on this app only; only
   # this job reads it, and it holds no signing key. A tag whose commit an earlier tag already built (a stable
   # after its last beta) has no bundle of its own: Play already holds that versionCode, and the job only
@@ -1011,7 +1012,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           code="$(git rev-list --count HEAD)"
-          track=production; case "$GITHUB_REF_NAME" in *-*) track=internal;; esac
+          track=production; case "$GITHUB_REF_NAME" in *-*) track=alpha;; esac
           bundle=()
           if [ "$BUILT" = true ]; then
             identity="$RUNNER_TEMP/android-play/identity.json"

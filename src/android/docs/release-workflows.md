@@ -5,7 +5,7 @@ Android S1 uses a signed APK installed directly on Android 10–16 (minSdk 29). 
 GitHub Release, `testflight` uploads iOS, `android-build` builds and signs the APK,
 `android-publish` attaches the APK, its `.sha256` and `android-update.json` to
 that same Release, and `play-publish` uploads the Play bundle `android-build` also
-made to Google Play (prerelease tags to internal testing, stable tags to production;
+made to Google Play (prerelease tags to closed testing, stable tags to production;
 see [Google Play](release.md#google-play)). Android has no Apple tooling or dispatch
 entry; the dispatch keeps its three Apple choices, and `both` means macOS and iOS.
 `play-publish` runs exactly when `android-publish` would, and also when `android-build`

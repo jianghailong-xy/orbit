@@ -47,7 +47,9 @@ gh release view vX.Y.Z --json assets -q '.assets[].name'
 
 `release.yml` publishes every `v*` tag to Google Play as well:
 
-- a prerelease tag (`vX.Y.Z-beta.N`, any `-suffix`) goes to the **internal testing** track;
+- a prerelease tag (`vX.Y.Z-beta.N`, any `-suffix`) goes to the **closed testing** track
+  (Play Console's "Closed testing - Alpha", API track `alpha`), so the closed test Play
+  requires before production gets every beta;
 - a stable tag (`vX.Y.Z`) goes to **production**, rolled out to everyone.
 
 The Play build is the same source with `-PorbitDistribution=play`
@@ -109,9 +111,10 @@ no third-party action):
    naming it, and nothing else in the release is affected.
 5. **Store presence**, in the Play Console: store listing, privacy policy, Data
    safety, content rating, target audience, and **App access**: reviewers need a
-   server address and an account that can sign in. Internal testing needs a tester
-   list. A personal developer account created after November 2023 must also run a
-   closed test with at least 12 testers for 14 days before it can apply for
+   server address and an account that can sign in. The "Closed testing - Alpha"
+   track needs its testers (a Google Group or an e-mail list) and their opt-in link.
+   A personal developer account created after November 2023 must have at least 12
+   testers opted in to a closed test for 14 consecutive days before it can apply for
    production; until then, a stable tag's production upload is refused, and the job
    says so.
 
