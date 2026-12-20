@@ -57,26 +57,26 @@ struct PageChatButton: View {
         HStack(spacing: 6) {
             leadingGlyph
             Text(label)
-                .font(pillChrome ? .orbitSidebarLabel.weight(open ? .semibold : .medium) : .subheadline.weight(open ? .semibold : .regular))
+                .font(pillChrome ? ChatButtonStyle.pillFont.weight(open ? .semibold : .medium) : .subheadline.weight(open ? .semibold : .regular))
             if needsYouCount > 0 {
                 countBadge
             } else if showUpdated {
                 updatedBadge
             }
         }
-        .foregroundStyle(open ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+        .foregroundStyle(open ? ChatButtonStyle.brand : ChatButtonStyle.text1)
         .padding(.horizontal, pillChrome ? 11 : 4)
         .frame(height: pillChrome ? 32 : nil)
         .background {
             if pillChrome {
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(open ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised)
+                RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous)
+                    .fill(open ? ChatButtonStyle.brandTint : ChatButtonStyle.bgRaised)
             }
         }
         .overlay {
             if pillChrome {
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .strokeBorder(open ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous)
+                    .strokeBorder(open ? ChatButtonStyle.brandBorder : ChatButtonStyle.border, lineWidth: 1)
             }
         }
         .contentShape(Rectangle())
@@ -85,7 +85,7 @@ struct PageChatButton: View {
     private var compactBody: some View {
         ZStack {
             leadingGlyph
-                .foregroundStyle(open ? OrbitTokens.Palette.brand : Color.primary)
+                .foregroundStyle(open ? ChatButtonStyle.brand : Color.primary)
         }
         .frame(minWidth: 28, minHeight: 28)
         .overlay(alignment: .topTrailing) {
@@ -99,14 +99,14 @@ struct PageChatButton: View {
         .frame(height: pillChrome ? 32 : nil)
         .background {
             if pillChrome {
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(open ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised)
+                RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous)
+                    .fill(open ? ChatButtonStyle.brandTint : ChatButtonStyle.bgRaised)
             }
         }
         .overlay {
             if pillChrome {
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .strokeBorder(open ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous)
+                    .strokeBorder(open ? ChatButtonStyle.brandBorder : ChatButtonStyle.border, lineWidth: 1)
             }
         }
         .contentShape(Rectangle())
@@ -140,6 +140,30 @@ struct PageChatButton: View {
             .frame(width: 16, height: 16)
             .background(Color.green, in: Circle())
     }
+}
+
+/// The pill's colours and type: the Mac's tokens (`OrbitTokens` is macOS-only); the iPhone and iPad, which only
+/// mount the button in a navigation bar without pill chrome, take system equivalents.
+private enum ChatButtonStyle {
+    #if os(macOS)
+    static let brand = OrbitTokens.Palette.brand
+    static let text1 = OrbitTokens.Palette.text1
+    static let brandTint = OrbitTokens.Palette.brandTint
+    static let bgRaised = OrbitTokens.Palette.bgRaised
+    static let brandBorder = OrbitTokens.Palette.brandBorder
+    static let border = OrbitTokens.Palette.border
+    static let radius = OrbitTokens.Radius.row
+    static var pillFont: Font { .orbitSidebarLabel }
+    #else
+    static let brand = Color.accentColor
+    static let text1 = Color.primary
+    static let brandTint = Color.accentColor.opacity(0.12)
+    static let bgRaised = Color(.secondarySystemBackground)
+    static let brandBorder = Color.accentColor.opacity(0.4)
+    static let border = Color(.separator)
+    static let radius: CGFloat = 8
+    static var pillFont: Font { .subheadline }
+    #endif
 }
 
 private struct ChromeStyle: ViewModifier {

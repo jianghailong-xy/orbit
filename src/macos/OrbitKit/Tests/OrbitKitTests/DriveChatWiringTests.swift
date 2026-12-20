@@ -137,8 +137,8 @@ final class DriveChatWiringTests: XCTestCase {
     func testTrashAndStorageHaveNoChat() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
         XCTAssertTrue(views.contains("let shown = DriveChatLogic.shown(drive.place)"), "the Mac's sidebar place")
-        XCTAssertEqual(views.components(separatedBy: "case .driveTrash?, .driveStorage?: return false").count - 1, 2,
-                       "the iPad's docked panel and the iPhone's stack both leave Trash and Storage bare")
+        XCTAssertEqual(views.components(separatedBy: "case .driveTrash?, .driveStorage?: return false").count - 1, 3,
+                       "the iPad's docked panel, the top-bar Chat button and the iPhone's stack all leave Trash and Storage bare")
         XCTAssertTrue(DriveChatLogic.shown(.drive))
         XCTAssertFalse(DriveChatLogic.shown(.trash))
         XCTAssertFalse(DriveChatLogic.shown(.storage))

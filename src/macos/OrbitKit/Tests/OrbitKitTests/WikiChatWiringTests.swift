@@ -155,11 +155,14 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
 
         let buttonFile = code(try source("Views/PageChatButton.swift"))
-        assertOrder(buttonFile, ["struct PageChatButton: View {", "bubble.left.and.bubble.right",
-                                 "if working {", "ProgressView()",
-                                 "if needsYouCount > 0 {", "countBadge",
-                                 "else if showUpdated {", "updatedBadge"],
-                    "orthogonal working + needs-you + updated slots")
+        XCTAssertTrue(buttonFile.contains("struct PageChatButton: View {"))
+        let pill = try slice(buttonFile, from: "private var pillBody: some View {", to: "private var compactBody: some View {")
+        assertOrder(pill, ["leadingGlyph", "if needsYouCount > 0 {", "countBadge", "} else if showUpdated {", "updatedBadge"],
+                    "orthogonal needs-you + updated badge slots")
+        let glyph = try slice(buttonFile, from: "private var leadingGlyph: some View {", to: "private var countBadge: some View {")
+        assertOrder(glyph, ["if working {", "ProgressView()", "} else {", "Image(systemName: glyphName)"],
+                    "the working spinner replaces the bubble glyph")
+        XCTAssertTrue(buttonFile.contains("\"bubble.left.and.bubble.right\""), "the bubble glyph")
         XCTAssertTrue(buttonFile.contains("struct WikiChatToolbarButton: View {"), "iOS top-bar Chat button")
     }
 
