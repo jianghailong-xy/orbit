@@ -676,12 +676,23 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                                 Destination.WIKI_RUN, Destination.WIKI_JOB, Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION,
                                                 Destination.WIKI_ACTIVITY, Destination.WIKI_TRASH ->
                                                     WikiDestination(app, signedIn.handle, pageRoute, data, ::open) { change -> navigation = change(navigation) }
-                                                Destination.SETTINGS -> SettingsScreen(management, pageRoute, revision, ::open, { navigation = navigation.back() }, auth::logout,
-                                                    changed = { app.realtime.refreshDirectory() },
-                                                    workspaceDeleted = { deletedWorkspace = pageRoute.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
-                                                    deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
-                                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
-                                                    driveStorage = driveStorageValue(app, signedIn.handle), newSession = { openNewSession() })
+                                                Destination.SETTINGS -> {
+                                                    val fromSettingsHome = pageRoute.id == "workspace" &&
+                                                        navigation.frames.dropLast(1).lastOrNull()?.let { it.destination == Destination.SETTINGS && it.id == null } == true
+                                                    SettingsScreen(management, pageRoute, revision, ::open, { navigation = navigation.back() }, auth::logout,
+                                                        changed = { app.realtime.refreshDirectory() },
+                                                        workspaceDeleted = {
+                                                            deletedWorkspace = pageRoute.workspaceId
+                                                            if (fromSettingsHome) navigation = navigation.back()
+                                                            else land("workspaces", OrbitRoute(Destination.WORKSPACES))
+                                                        },
+                                                        deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
+                                                        notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                                        deleteAccount = { auth.deleteAccount(management.handle) },
+                                                        driveStorage = driveStorageValue(app, signedIn.handle), newSession = { openNewSession() },
+                                                        fromSettings = fromSettingsHome,
+                                                        openWorkspace = { id -> land(id, OrbitRoute(Destination.WORKSPACE, id, id)) })
+                                                }
                                                 Destination.RUNNER -> RunnerScreen(management, pageRoute.id, pageRoute.recordId, revision, ::open, { navigation = navigation.back() }) {
                                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                                 }

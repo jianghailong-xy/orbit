@@ -92,4 +92,20 @@ final class MacComposerParityWiringTests: XCTestCase {
         XCTAssertTrue(modeMenu.contains("OrbitTokens.Palette.bgHover"))
         XCTAssertFalse(modeMenu.contains("Color.orange"), "open mode pill stays neutral text2 instead of flashing orange")
     }
+
+    func testMacComposerMachinePillHugsWidthInsteadOfExpandingAndMatchesWebGap() throws {
+        let css = try repoSource("src/web/src/index.css")
+        let picker = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/WorkspaceMachinePicker.swift")
+
+        let toolbarCSS = try slice(css, from: ".composer-toolbar {", to: ".composer-toolbar .orbit-select")
+        XCTAssertTrue(toolbarCSS.contains("gap: 4px;"))
+
+        let pill = try slice(picker, from: "struct ComposerMachinePill: View {", to: "private struct MaxWidthLayout: Layout {")
+        XCTAssertFalse(pill.contains(".frame(maxWidth: 224)"),
+                       "SwiftUI .frame(maxWidth:) expands up to 224pt and centres short labels away from Auto")
+        XCTAssertTrue(pill.contains("MaxWidthLayout(maxWidth: 224)"),
+                      "machine pill must hug short labels and cap long ones at 224pt")
+        XCTAssertTrue(pill.contains(".padding(.leading, -4)"),
+                      "machine pill compensates for the toolbar's 8pt HStack spacing to match web's 4px gap")
+    }
 }

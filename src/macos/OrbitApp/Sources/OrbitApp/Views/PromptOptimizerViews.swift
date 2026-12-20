@@ -6,8 +6,94 @@ import OrbitKit
 // over it on a phone), the failure line and the Undo toast. Every rule is OrbitKit's (`PromptOptimizer`,
 // `PromptOptimizerState`); these only draw it, so each takes what it shows and what its presses do.
 
-/// The tint of text the optimizer added from context (frame 4).
-private let addedTint = Color.green.opacity(0.18)
+/// The tint of text the optimizer added from context (frame 4; web `.composer-optimized-added` `--success-bg`).
+private var addedTint: Color {
+    #if os(macOS)
+    OrbitTokens.Menu.successBg
+    #else
+    Color.green.opacity(0.18)
+    #endif
+}
+
+#if os(macOS)
+/// Web tokens used by the optimizer card and failure strip that are not in the generated palette slice
+/// (`src/web/src/index.css`: `--invert-text`, `--fill-inset`, `--error-bg`, `--error-border`).
+private enum PromptOptimizerWebPalette {
+    static let invertText = Color(
+        light: .white,
+        dark: Color(red: 0x16 / 255, green: 0x17 / 255, blue: 0x1A / 255)
+    )
+    static let fillInset = Color(
+        light: Color.black.opacity(0.05),
+        dark: Color.black.opacity(0.25)
+    )
+    static let errorBg = Color(
+        light: Color(red: 0xFD / 255, green: 0xEC / 255, blue: 0xEB / 255),
+        dark: Color(red: 245 / 255, green: 74 / 255, blue: 69 / 255, opacity: 0.16)
+    )
+    static let errorBorder = Color(
+        light: Color(red: 0xFF / 255, green: 0xCC / 255, blue: 0xC7 / 255),
+        dark: Color(red: 245 / 255, green: 74 / 255, blue: 69 / 255, opacity: 0.38)
+    )
+}
+
+/// Web `.composer-optimized-use`, `.composer-optimized-edit`, and `.composer-optimized-retry`:
+/// 6pt corners, 13pt label, `3px 12px` padding.
+private struct PromptOptimizerActionButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, ghost }
+    let kind: Kind
+
+    func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, kind: kind)
+    }
+
+    private struct BodyView: View {
+        let configuration: ButtonStyle.Configuration
+        let kind: Kind
+        @State private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: OrbitTextScale.points(6), style: .continuous)
+            configuration.label
+                .font(.orbitSubtext)
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(foreground)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(background, in: shape)
+                .overlay(shape.strokeBorder(border, lineWidth: 1))
+                .opacity(configuration.isPressed ? 0.78 : 1)
+                .contentShape(shape)
+                .onHover { hovering = $0 }
+        }
+
+        private var foreground: Color {
+            switch kind {
+            case .primary: return PromptOptimizerWebPalette.invertText
+            case .secondary: return OrbitTokens.Palette.text1
+            case .ghost: return hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2
+            }
+        }
+
+        private var background: Color {
+            switch kind {
+            case .primary: return hovering ? OrbitTokens.Palette.brandStrong : OrbitTokens.Palette.brand
+            case .secondary: return hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgRaised
+            case .ghost: return hovering ? OrbitTokens.Palette.bgHover : .clear
+            }
+        }
+
+        private var border: Color {
+            switch kind {
+            case .primary: return hovering ? OrbitTokens.Palette.brandStrong : OrbitTokens.Palette.brand
+            case .secondary: return OrbitTokens.Palette.border
+            case .ghost: return .clear
+            }
+        }
+    }
+}
+#endif
 
 /// Frame 2's ✦ Optimize beside Send, and frame 3's busy "Optimizing…", which cancels when pressed.
 struct PromptOptimizeButton: View {
@@ -52,9 +138,11 @@ struct PromptOptimizeButton: View {
     }
 }
 
-/// Frame 4: the suggestion. Its text with what context added tinted — or, with a gloss (D2), the gloss
-/// first with "The agent receives the <language> version." — "Show in <language>" when there is a gloss, the "Used:" chips, and Use / Edit, then use / Try again; × dismisses. A Mac's;
-/// a phone shows `PromptOptimizationSheet`.
+/// Frame 4: the suggestion. Matches web `.composer-optimized` (`src/web/src/components/PromptOptimizer.tsx`
+/// + `index.css`): brand-tinted header carrying title, optional "Based on an earlier draft", optional
+/// "Show in <language>" flip link and `×`; scrollable 14pt body sized to its text up to `maxTextHeight`;
+/// "Used:" chips; optional "The agent receives the <language> version." note; and the actions bar with
+/// Use (`Tab`), Edit, then use, Try again, and the keyboard hint. A Mac's; a phone shows `PromptOptimizationSheet`.
 struct PromptOptimizationCard: View {
     let optimization: PromptOptimization
     let basedOnEarlierDraft: Bool
@@ -65,87 +153,207 @@ struct PromptOptimizationCard: View {
     let tryAgain: () -> Void
     let dismiss: () -> Void
 
+    @State private var textHeight: CGFloat = 0
+    @State private var hoveringFlip = false
+    @State private var hoveringClose = false
+
+    private var maxTextHeight: CGFloat {
+        #if os(macOS)
+        OrbitTextScale.points(260)
+        #else
+        260
+        #endif
+    }
+
+    private var cardCornerRadius: CGFloat {
+        #if os(macOS)
+        OrbitTextScale.points(12)
+        #else
+        12
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            // Short, it is as tall as its words; long, it scrolls inside 260 pt.
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
+            // A fixed height from the measured text, capped at `maxTextHeight`: a flexible
+            // `.frame(maxHeight: 260)` claims all 260pt in the composer band, leaving a 1–2 line
+            // prompt floating vertically centered in empty space (`WorktreeBar` hits the same rule).
+            ScrollView {
+                promptBody
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
             }
-            .frame(maxHeight: 260)
-            // Under the words and always in view, however long they are: the gloss's toggle and
-            // the "Used:" chips (frame 4).
-            if optimization.gloss != nil || !optimization.chips.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    if optimization.gloss != nil {
-                        Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))
-                            .font(.orbitLabel).foregroundStyle(.secondary)
-                        Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)
-                                             : PromptOptimizerCopy.showPrompt(optimization.promptLanguage)) {
-                            showingPrompt.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.orbitLabel.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    if !optimization.chips.isEmpty { chips }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 10)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(textHeight, maxTextHeight))
+
+            if !optimization.chips.isEmpty {
+                chips
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
             }
-            Divider()
+            if optimization.gloss != nil {
+                Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))
+                    .font(.orbitLabel)
+                    .foregroundStyle(cardText2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
+            cardDivider
             actions
         }
         .background(cardFill)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+                .strokeBorder(cardBorder, lineWidth: 1)
         }
+        #if os(macOS)
+        .shadow(color: PromptOptimizerWebPalette.fillInset, radius: 12, y: 8)
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.optimization.card")
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if basedOnEarlierDraft {
-                Text(PromptOptimizerCopy.basedOnEarlierDraft)
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-            }
-            promptText
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+    private var promptBody: some View {
+        promptText
+            .font(.orbitProse)
+            .lineSpacing(ProseLayout.lineSpacing)
+            .foregroundStyle(cardText1)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 12)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
     }
 
     private var cardFill: Color {
         #if os(macOS)
-        Color(nsColor: .textBackgroundColor)
+        OrbitTokens.Palette.bgRaised
         #else
         Color(uiColor: .systemBackground)
         #endif
     }
 
+    private var cardBorder: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brandBorder
+        #else
+        Color.accentColor.opacity(0.28)
+        #endif
+    }
+
+    private var headerFill: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brandTint
+        #else
+        Color.accentColor.opacity(0.08)
+        #endif
+    }
+
+    private var brandInk: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brand
+        #else
+        Color.accentColor
+        #endif
+    }
+
+    private var brandHoverInk: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.brandStrong
+        #else
+        Color.accentColor
+        #endif
+    }
+
+    private var warningInk: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.warning
+        #else
+        Color.orange
+        #endif
+    }
+
+    private var cardText1: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.text1
+        #else
+        Color.primary
+        #endif
+    }
+
+    private var cardText2: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.text2
+        #else
+        Color.secondary
+        #endif
+    }
+
+    private var cardText3: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.text3
+        #else
+        Color.secondary
+        #endif
+    }
+
+    private var chipBorder: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.border
+        #else
+        Color.primary.opacity(0.14)
+        #endif
+    }
+
+    @ViewBuilder
+    private var cardDivider: some View {
+        #if os(macOS)
+        OrbitTokens.Palette.borderSubtle.frame(height: 1)
+        #else
+        Divider()
+        #endif
+    }
+
     private var header: some View {
-        HStack(spacing: 6) {
-            Text("✦").foregroundStyle(Color.accentColor)
-            Text(PromptOptimizerCopy.cardTitle)
-                .font(.orbitLabel.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-            Spacer(minLength: 8)
+        HStack(spacing: 10) {
+            Text("✦ \(PromptOptimizerCopy.cardTitle)")
+                .font(.orbitSubtext.weight(.medium))
+                .foregroundStyle(brandInk)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if basedOnEarlierDraft {
+                Text(PromptOptimizerCopy.basedOnEarlierDraft)
+                    .font(.orbitLabel)
+                    .foregroundStyle(warningInk)
+                    .lineLimit(1)
+            }
+            if optimization.gloss != nil {
+                Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)
+                                     : PromptOptimizerCopy.showPrompt(optimization.promptLanguage)) {
+                    showingPrompt.toggle()
+                }
+                .buttonStyle(.plain)
+                .font(.orbitLabel)
+                .underline()
+                .foregroundStyle(hoveringFlip ? brandHoverInk : brandInk)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .onHover { hoveringFlip = $0 }
+            }
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(Font.orbitLabel.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(hoveringClose ? cardText1 : cardText3)
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 18)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoveringClose = $0 }
             .help(PromptOptimizerCopy.dismiss)
             .accessibilityLabel(PromptOptimizerCopy.dismiss)
             #if os(macOS)
@@ -153,78 +361,97 @@ struct PromptOptimizationCard: View {
             .keyboardShortcut(.cancelAction)
             #endif
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        .background(Color.accentColor.opacity(0.08))
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 8)
+        .background(headerFill)
     }
 
     /// The gloss the card opens on (D2); or, flipped — and always without a gloss — the prompt, its
     /// additions tinted and its `code` spans monospaced.
     private var promptText: Text {
         if !showingPrompt, let gloss = optimization.gloss { return Text(gloss) }
+        #if os(macOS)
+        return promptRuns(optimization, codeFont: .orbitInlineCode)
+        #else
         return promptRuns(optimization, codeStyle: .body)
+        #endif
     }
 
     private var chips: some View {
         FlowLayout(spacing: 6) {
             Text(PromptOptimizerCopy.used)
-                .font(.orbitLabel).foregroundStyle(.secondary)
+                .font(.orbitLabel)
+                .foregroundStyle(cardText3)
                 .frame(height: 22)
             ForEach(optimization.chips, id: \.self) { chip in
                 Text(chip)
                     .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(cardText2)
                     .lineLimit(1)
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(chipBorder, lineWidth: 1))
             }
         }
     }
 
     private var actions: some View {
         HStack(spacing: 8) {
+            #if os(macOS)
             Button(action: use) {
-                #if os(macOS)
                 // The key inside the button, as the web draws it; the box's Tab presses it.
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(PromptOptimizerCopy.use)
-                    Text(PromptOptimizerCopy.useKey).font(.caption).opacity(0.75)
+                    Text(PromptOptimizerCopy.useKey).font(.orbitBadge).opacity(0.75)
                 }
-                #else
-                Text(PromptOptimizerCopy.use)
-                #endif
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PromptOptimizerActionButtonStyle(kind: .primary))
             .accessibilityLabel(PromptOptimizerCopy.use)
+            Button(PromptOptimizerCopy.editThenUse, action: editThenUse)
+                .buttonStyle(PromptOptimizerActionButtonStyle(kind: .secondary))
+            Button(PromptOptimizerCopy.tryAgain, action: tryAgain)
+                .buttonStyle(PromptOptimizerActionButtonStyle(kind: .ghost))
+            Spacer(minLength: 8)
+            Text(PromptOptimizerCopy.keysHint)
+                .font(.orbitFine)
+                .foregroundStyle(cardText3)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            #else
+            Button(action: use) { Text(PromptOptimizerCopy.use) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(PromptOptimizerCopy.use)
             Button(PromptOptimizerCopy.editThenUse, action: editThenUse)
                 .buttonStyle(.bordered)
             Button(PromptOptimizerCopy.tryAgain, action: tryAgain)
                 .buttonStyle(.borderless)
             Spacer(minLength: 4)
-            #if os(macOS)
-            Text(PromptOptimizerCopy.keysHint)
-                .font(.caption).foregroundStyle(.tertiary)
-                .lineLimit(1)
             #endif
         }
+        #if !os(macOS)
         .controlSize(.small)
-        .padding(.horizontal, 14)
+        #endif
+        .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
 }
 
-/// The prompt the agent receives: what context added tinted, `code` spans monospaced in `codeStyle`.
-private func promptRuns(_ optimization: PromptOptimization, codeStyle: Font.TextStyle) -> Text {
+/// The prompt the agent receives: what context added tinted, `code` spans monospaced in `codeFont`.
+private func promptRuns(_ optimization: PromptOptimization, codeFont: Font) -> Text {
     var out = AttributedString()
     for run in PromptOptimizer.runs(optimization.segments) {
         var piece = AttributedString(run.text)
         if run.added { piece.backgroundColor = addedTint }
-        if run.code { piece.font = Font.system(codeStyle, design: .monospaced) }
+        if run.code { piece.font = codeFont }
         out.append(piece)
     }
     return Text(out)
+}
+
+/// The prompt the agent receives: what context added tinted, `code` spans monospaced in `codeStyle`.
+private func promptRuns(_ optimization: PromptOptimization, codeStyle: Font.TextStyle) -> Text {
+    promptRuns(optimization, codeFont: Font.system(codeStyle, design: .monospaced))
 }
 
 #if os(iOS)
@@ -367,31 +594,64 @@ struct PromptOptimizationSheet: View {
 #endif
 
 /// Frame 6: "Couldn't optimize this draft. Try again" over the composer. The draft is untouched.
+/// Matches web `.composer-optimize-failed` on macOS.
 struct PromptOptimizationFailureLine: View {
     let retry: () -> Void
     let dismiss: () -> Void
 
+    @State private var hoveringClose = false
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(PromptOptimizerCopy.failed)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(errorInk)
             Button(PromptOptimizerCopy.tryAgain, action: retry)
                 .buttonStyle(.plain)
                 .underline()
-                .foregroundStyle(Color.red)
+                .foregroundStyle(errorInk)
                 .fontWeight(.medium)
             Spacer(minLength: 0)
             Button(action: dismiss) {
-                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(closeInk)
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 18)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoveringClose = $0 }
             .accessibilityLabel(PromptOptimizerCopy.dismiss)
         }
+        #if os(macOS)
+        .font(.orbitSubtext)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(PromptOptimizerWebPalette.errorBg,
+                    in: RoundedRectangle(cornerRadius: OrbitTextScale.points(8), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTextScale.points(8), style: .continuous)
+            .strokeBorder(PromptOptimizerWebPalette.errorBorder, lineWidth: 1))
+        #else
         .font(.orbitLabel)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.25)))
+        #endif
+    }
+
+    private var errorInk: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.error
+        #else
+        Color.red
+        #endif
+    }
+
+    private var closeInk: Color {
+        #if os(macOS)
+        hoveringClose ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
+        #else
+        Color.secondary
+        #endif
     }
 }
 
@@ -401,24 +661,56 @@ struct PromptOptimizationLimitLine: View {
     let message: String
     let dismiss: () -> Void
 
+    @State private var hoveringClose = false
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(message)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(errorInk)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button(action: dismiss) {
-                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(closeInk)
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 18)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoveringClose = $0 }
             .accessibilityLabel(PromptOptimizerCopy.dismiss)
         }
+        #if os(macOS)
+        .font(.orbitSubtext)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(PromptOptimizerWebPalette.errorBg,
+                    in: RoundedRectangle(cornerRadius: OrbitTextScale.points(8), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTextScale.points(8), style: .continuous)
+            .strokeBorder(PromptOptimizerWebPalette.errorBorder, lineWidth: 1))
+        #else
         .font(.orbitLabel)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.25)))
+        #endif
         .accessibilityIdentifier("guest-optimize-limit")
+    }
+
+    private var errorInk: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.error
+        #else
+        Color.red
+        #endif
+    }
+
+    private var closeInk: Color {
+        #if os(macOS)
+        hoveringClose ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
+        #else
+        Color.secondary
+        #endif
     }
 }
 

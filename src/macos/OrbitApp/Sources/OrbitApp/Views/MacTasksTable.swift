@@ -9,8 +9,6 @@ import OrbitKit
 /// Assignee column hidden, as the web's. Batches is the web's per-label progress table in place of the rows.
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -30,6 +28,7 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            headRow
             header
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
@@ -67,37 +66,31 @@ struct MacTasksTable<Banners: View>: View {
 
     // MARK: header
 
-    private var header: some View {
-        let extraLeading = max(
-            0,
-            MacChromeLayout.headerLeading(
-                collapsed: macSidebarCollapsed,
-                fullScreen: macWindowFullScreen,
-                natural: OrbitTokens.Space.pageSide
-            ) - OrbitTokens.Space.pageSide
-        )
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                scopeMenu
-                if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
-                    Button(TaskListCopy.steeringSession) {
-                        Task {
-                            if let sessionID = await tasks.openListConsole(listID) {
-                                model.route(to: .session(sessionID))
-                            }
+    /// The title with its scope menu (and a list's steering session) on the window bar above the table's card
+    /// (project "macOS one window bar", layout A): the table is the leftmost column, so the row clears the traffic
+    /// lights and the sidebar toggle where they share its stretch of the bar.
+    private var headRow: some View {
+        HStack(spacing: 10) {
+            scopeMenu
+            if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
+                Button(TaskListCopy.steeringSession) {
+                    Task {
+                        if let sessionID = await tasks.openListConsole(listID) {
+                            model.route(to: .session(sessionID))
                         }
                     }
-                    .buttonStyle(MacWebButtonStyle(small: true))
-                    .disabled(tasks.openingConsole)
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(MacWebButtonStyle(small: true))
+                .disabled(tasks.openingConsole)
             }
-            // The 44pt band centred on the 24pt head row, which starts 5 under the web's page top: "All tasks" on the
-            // web's line (50 down the window), the view switch and the rows under it on theirs.
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 24))
-            .padding(.leading, extraLeading)
-            .padding(.top, MacChromeLayout.webPageTop + 5)
+            Spacer(minLength: 0)
+        }
+        .padding(.trailing, OrbitTokens.Space.pageSide)
+        .macWindowBarHead(leading: OrbitTokens.Space.pageSide, leftmost: true)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
             // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
             // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
             if hasLabels {

@@ -238,6 +238,9 @@ final class ConsoleModel {
     private(set) var workspaceEnv: [String: String]?
     private var workspaceAntigravityKeys: [String: Bool]?
     private(set) var runnerAntigravity: RunnerAntigravityState?
+    private(set) var runnerLastHeartbeatAt: String?
+    private(set) var runnerLoginState: RunnerLoginState?
+    private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     /// When the current run's engine first spoke, which the "never started" card asks before it says none ran.
@@ -503,6 +506,85 @@ final class ConsoleModel {
         if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
         _ = await refreshServerStatus()
         await refreshAntigravityRunner()
+    }
+
+    /// Refresh runner, providers, session detail, and relay login state for an open `AuthErrorCardView`.
+    func refreshAuthErrorContext() async {
+        if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
+        _ = await refreshServerStatus()
+        await refreshRetryState()
+        await refreshAntigravityRunner()
+        if let runnerID {
+            runnerLoginState = try? await api.runnerLoginState(runnerID)
+            recordSignedOutScopeIfNeeded()
+        }
+    }
+
+    /// Account slot of the current login engine for `AuthErrorCardView`'s sign-in relay.
+    var authRepairAccount: String? {
+        guard let login = LoginEngine(rawValue: provider), accountEngine != nil else { return nil }
+        return account(for: login.rawValue)
+    }
+
+    /// Display label of a non-default account once signed back in, or nil for the default slot.
+    var authReadyAccountLabel: String? {
+        guard let label = accountLabel, let engine = accountEngine, account(for: engine) != "default" else {
+            return nil
+        }
+        return label
+    }
+
+    /// Friendly name of the currently picked provider (for `AuthErrorCardView` after a key switch).
+    var currentProviderDisplayName: String {
+        SessionProviderChoices.providerName(
+            on: engine,
+            SessionProviderChoices.current(engine: engine, provider: provider,
+                                           in: engineProviders, sources: choiceSources)
+        )
+    }
+
+    /// Effective timestamp of a sign-in failure (`ts` from the transcript event, else the session's `updatedAt`).
+    func authFailureDate(at ts: String?) -> Date? {
+        (ts ?? sessionUpdatedAt).flatMap(RelativeTime.parse)
+    }
+
+    private func recordSignedOutScopeIfNeeded() {
+        guard let runnerID, let login = LoginEngine(rawValue: provider) else { return }
+        let slot = EngineAuth.normalizedAccountSlot(authRepairAccount)
+        if EngineAuth.probeAuth(engines: runnerEngines, engine: login, account: slot) == "no" {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+    }
+
+    /// Whether an open `AuthErrorCardView` has been satisfied by re-authentication or a credential switch.
+    func isSignInFailureResolved(at ts: String?, message: String, signedInHere: Bool) -> Bool {
+        let login = LoginEngine(rawValue: provider)
+        let acct = authRepairAccount
+        let slot = EngineAuth.normalizedAccountSlot(acct)
+        let probe = login.flatMap { EngineAuth.probeAuth(engines: runnerEngines, engine: $0, account: acct) }
+        if probe == "no", let runnerID, let login {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+        let flipped: Bool = {
+            guard let runnerID, let login else { return false }
+            return sawSignedOutScopes.contains("\(runnerID):\(login.rawValue):\(slot)") && probe == "yes"
+        }()
+        let available = providerSwitchChoices.contains { $0.slug == provider && $0.unavailable == nil }
+        let switchedAccount = !isLive && pendingResumeProvider == provider && pendingResumeAccount != nil
+        return EngineAuth.isReauthenticated(
+            failedProvider: outageProvider,
+            currentProvider: provider,
+            currentProviderAvailable: available,
+            targetAccount: acct,
+            signedInHere: signedInHere,
+            flippedToSignedIn: flipped,
+            switchedAccount: switchedAccount,
+            probeAuthState: probe,
+            failureAt: authFailureDate(at: ts),
+            errorMessage: message,
+            loginState: runnerLoginState,
+            heartbeatAt: runnerLastHeartbeatAt.flatMap(RelativeTime.parse)
+        )
     }
 
     func refreshAntigravityRunner() async {
@@ -2969,6 +3051,7 @@ final class ConsoleModel {
         runtimeDefaultModels = runner.runtimeDefaultModels
         runnerEngines = runner.engines
         runnerAntigravity = runner.antigravity
+        runnerLastHeartbeatAt = runner.lastHeartbeatAt
         runnerVersion = runner.version
         runnerInstall = runner.install
         runnerAgentFix = runner.agentFix
@@ -2988,6 +3071,7 @@ final class ConsoleModel {
         runtimeDefaultModels = nil
         runnerEngines = nil
         runnerAntigravity = nil
+        runnerLastHeartbeatAt = nil
         runnerVersion = nil
         runnerInstall = nil
         runnerAgentFix = nil
@@ -3272,6 +3356,7 @@ final class ConsoleModel {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
         if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
+        if sessionUpdatedAt != session.updatedAt { sessionUpdatedAt = session.updatedAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -4555,7 +4640,8 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
+              serverRetrySender == nil, !serverNothingToResend else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
         serverRetryAttachments = answer?.attachments ?? []
@@ -4570,13 +4656,16 @@ final class ConsoleModel {
     /// the user is part-way through typing having to be moved aside and put back.
     func retryLastMessage() async {
         // The bubble when this client holds one: its words AND the files they went out with, off
-        // the same bubble. When it holds none — a run's message is thousands of events behind the
-        // window — the server's words stand in, and there are no files to carry with them.
+        // the same bubble. When it holds none — a first run before its user echo, or a run whose
+        // message is thousands of events behind the window — the server's answer supplies both.
         let last = lastUserMessage
         // Whose words this press may carry: the reader's own off their bubble, and otherwise the
         // server's answer — the only thing that knows what its chooser would re-send.
         let readers = retryWordsAreTheReaders
         guard !sending, !retryInFlight else { return }
+        if !readers, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil, !serverNothingToResend {
+            await refreshRetryText()
+        }
         // Nothing of anybody's to re-send — the failure landed on a turn nobody sent, and the server
         // said so. The press sends the platform's own sentence in the reader's name
         // (`AutoRetryLogic.continueMessage`, quoted under the button they pressed), through the same
@@ -5651,6 +5740,30 @@ final class ConsoleModel {
         }
     }
 
+    /// The press that puts `bubble`'s words back, or nil where it is not offered: one rule for the
+    /// conversation's rows and the queued tail's.
+    func putBackAction(_ bubble: UserBubble) -> (() -> Void)? {
+        guard SteerDelivery.offersPutBack(bubble) else { return nil }
+        return { Task { await self.putBack(bubble) } }
+    }
+
+    /// The session as the list holds it, when its runner's update is what holds what it queued — or a full
+    /// runner, run or batch, which is said in the same places by the same rules
+    /// (docs/mocks/queued-card-runner-full): the foot row, the queued page and the tray's waiting rows.
+    func heldSession(in app: AppModel) -> Session? {
+        guard let session = app.session(id: sessionID),
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
+        return session
+    }
+
+    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
+    func cloneWaitCard(in app: AppModel) -> QueuedClone.Card? {
+        guard let session = app.session(id: sessionID) else { return nil }
+        return QueuedClone.card(session: session, workspace: cloneWorkspace,
+                                heard: app.cloneLedger.heard(cloneWorkspace?.id),
+                                storedAt: cloneWorkspaceReadAt)
+    }
+
     /// An interrupt drops the still-queued (not-yet-leased) follow-ups server-side, and the reducer
     /// clears them locally to match (web parity). Rather than silently lose what the user typed, fold
     /// that queued text back into the composer so it can be edited and resent. Called just before the
@@ -6035,6 +6148,8 @@ final class ConsoleModel {
     private(set) var promotion: ProjectPromotionView?
     private var mergedPromotions: [ProjectPromotionView] = []
     private(set) var conversationCreatedAt: String?
+    /// The session's last `updatedAt` from a server snapshot; the fallback time of a sign-in failure.
+    private(set) var sessionUpdatedAt: String?
 
     func coordinatorHistoryCounts(createdAt: String?) -> CoordinatorCleanStart.Counts {
         var decisions = openItems?.closedQuestions.map(\.resolvedAt) ?? []
@@ -8107,6 +8222,7 @@ final class ConsoleModel {
     func resumeCoordinator(failed: Bool) async {
         guard !sending, !retryInFlight else { return }
         if failed {
+            await refreshRetryText()
             let readers = retryWordsAreTheReaders
             let last = lastUserMessage
             switch RetryRoute.of(loadedText: readers ? last.text : "",

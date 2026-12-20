@@ -95,6 +95,14 @@ let requested: string[] = [];
 let activeTurns: unknown[] = [];
 /** What the server files the next send as. `accepted` unless a case queues it. */
 let placement: 'accepted' | 'queued' = 'accepted';
+/** Override for the session row in cases testing terminal / never-started runs. */
+let sessionOverride: Record<string, unknown> | null = null;
+/** Answer for `GET /sessions/:id/retry-message` when the window holds no bubble of the reader's. */
+let retryMessageAnswer: {
+  text: string;
+  attachments?: { id: string; mime?: string; name?: string }[];
+  nothingToResend?: boolean;
+} = { text: '' };
 /** What the transcript is seeded with. */
 let events: { seq: number; type: string; payload: unknown; turnId?: string; ts?: string }[] = [];
 let container: HTMLDivElement | null = null;
@@ -104,9 +112,15 @@ let client: QueryClient | null = null;
 /** What the stubbed control plane answers, for both ways a request can leave the page. */
 function answer(path: string, method: string, body: unknown): unknown {
   requested.push(`${method} ${path}`);
-  if (path === `/sessions/${SESSION_PUBLIC}/turns/current-work-routing`) {
+  if (
+    path === `/sessions/${SESSION_PUBLIC}/turns/current-work-routing` ||
+    path === `/sessions/${SESSION_PUBLIC}/resume`
+  ) {
     sent.push(body as SentTurn);
     return { turnId: `turn-${sent.length}`, seq: sent.length, kind: 'message', placement };
+  }
+  if (path === `/sessions/${SESSION_PUBLIC}/retry-message` && method === 'GET') {
+    return retryMessageAnswer;
   }
   if (path.startsWith(`/sessions/${SESSION_PUBLIC}/turns/`) && method === 'DELETE') return {};
   // An interrupt drops everything queued behind the turn it stops — on the server, which is why
@@ -127,9 +141,9 @@ function answer(path: string, method: string, body: unknown): unknown {
     if (path.includes('/background')) return [];
     if (path.includes('/created-tasks')) return { total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] };
     if (path.includes('/diff')) return { files: [] };
-    return SESSION;
+    return sessionOverride ? { ...SESSION, ...sessionOverride } : SESSION;
   }
-  if (path.startsWith('/sessions')) return [SESSION];
+  if (path.startsWith('/sessions')) return [sessionOverride ? { ...SESSION, ...sessionOverride } : SESSION];
   if (path.startsWith('/tasks/evidence-decisions/pending')) {
     return { decidingSessionId: SESSION_PUBLIC, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] };
   }
@@ -214,6 +228,8 @@ beforeEach(() => {
   unstubbed = [];
   requested = [];
   placement = 'accepted';
+  sessionOverride = null;
+  retryMessageAnswer = { text: '' };
   activeTurns = [];
   events = [];
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -487,5 +503,108 @@ describe('stopping the turn folds the queue back', () => {
       expect(composerText()).toBe(ASKED);
     });
     expect(mounted().querySelectorAll('.composer-attachments .composer-pill')).toHaveLength(2);
+  }, 30_000);
+});
+
+describe('retry cards when the failed message has no echoed bubble in the window', () => {
+  it('re-sends a first-run never-started session with its opening images (RunNeverStartedCard)', async () => {
+    // Incident 35GuasJwWt8VnyK6hFCrO: a new session opened with an image failed before any `user`
+    // event was echoed (`numTurns: 0`, `engineStartedAt: null`). Clicking "Send it again" on
+    // RunNeverStartedCard used to fall back to `session.prompt` with `attachmentIds: []`.
+    sessionOverride = {
+      status: 'FAILED',
+      runStatus: 'FAILED',
+      runState: 'FAILED',
+      numTurns: 0,
+      prompt: ASKED,
+      startedAt: '2026-12-18T16:19:50Z',
+      engineStartedAt: null,
+      error: 'antigravity runtime not initialized',
+    };
+    retryMessageAnswer = {
+      text: ASKED,
+      attachments: [
+        { id: PNG_A, mime: 'image/png', name: 'help.png' },
+        { id: PNG_B, mime: 'image/png', name: 'style.png' },
+      ],
+    };
+    events = [];
+    await mount();
+
+    await waitForUi(() => {
+      expect(requested).toContain(`GET /sessions/${SESSION_PUBLIC}/retry-message`);
+      expect(mounted().querySelector('[data-action="send-again"]')).not.toBeNull();
+    });
+    await click(one('[data-action="send-again"]'));
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].content).toBe(ASKED);
+    expect(sent[0].attachmentIds).toEqual([PNG_A, PNG_B]);
+    expect(requested).toContain(`GET /attachments/${PNG_A}`);
+    expect(requested).toContain(`GET /attachments/${PNG_B}`);
+  }, 30_000);
+
+  it('re-sends a buried run message (outside the 200-event window) with its images on AutoRetryCard', async () => {
+    sessionOverride = {
+      status: 'FAILED',
+      runStatus: 'FAILED',
+      runState: 'FAILED',
+      numTurns: 12,
+      startedAt: '2026-12-18T16:19:50Z',
+      engineStartedAt: '2026-12-18T16:19:51Z',
+      retryAt: null,
+      retryAttempts: 0,
+    };
+    retryMessageAnswer = {
+      text: ASKED,
+      attachments: [{ id: PNG_A, mime: 'image/png', name: 'buried.png' }],
+    };
+    events = [
+      {
+        seq: 500,
+        type: 'assistant',
+        payload: {
+          text: "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.",
+        },
+      },
+    ];
+    await mount();
+
+    await waitForUi(() => {
+      expect(mounted().querySelector('.chat-quota-retry')).not.toBeNull();
+    });
+    await click(one('.chat-quota-retry'));
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].content).toBe(ASKED);
+    expect(sent[0].attachmentIds).toEqual([PNG_A]);
+    expect(requested).toContain(`GET /attachments/${PNG_A}`);
+  }, 30_000);
+
+  it('restores an attachment-only undelivered message back into the composer', async () => {
+    events = [{ seq: 1, type: 'assistant', turnId: 'turn-0', payload: { text: '在看了' } }];
+    activeTurns = [
+      {
+        turnId: 'turn-img-only',
+        kind: 'steer',
+        placement: 'steer',
+        content: '',
+        createdAt: '2026-09-17T18:00:16Z',
+        delivery: 'failed',
+        deliveryCode: 'CURRENT_WORK_TARGET_COMPLETED',
+        deliveryReason: 'The target turn completed before the engine acknowledged this message.',
+        attachments: [{ id: PNG_A, mimeType: 'image/png' }],
+      },
+    ];
+    await mount();
+
+    await waitForUi(() => {
+      expect(putBack()).not.toBeNull();
+    });
+    await click(putBack()!);
+
+    await waitForUi(() => {
+      expect(mounted().querySelectorAll('.composer-attachments .composer-pill')).toHaveLength(1);
+    });
   }, 30_000);
 });

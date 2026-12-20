@@ -602,10 +602,10 @@ private struct WebWindowChrome: NSViewRepresentable {
     }
 
     private final class HookView: NSView {
-        /// Matches `MacChromeLayout`: places the three traffic lights at x = 20, 40, 60pt and
+        /// Matches `MacChromeLayout`: centres the three traffic lights on x = 20, 40, 60pt and
         /// center_y = 30pt (the exact centerline of the 8pt-inset card's 44pt header band) so they
         /// sit cleanly inside the flat interior of the 12pt-rounded card in both expanded and collapsed states.
-        private static let trafficLightLeadingX: CGFloat = 20
+        private static let trafficLightCenterX: CGFloat = 20
         private static let trafficLightSpacing: CGFloat = 20
         private static let trafficLightCenterYFromTop: CGFloat = 30
 
@@ -788,7 +788,7 @@ private struct WebWindowChrome: NSViewRepresentable {
             ])
         }
 
-        /// Anchors the three standard window buttons at `(x = 20, 40, 60; center_y = 30pt)` in windowed mode.
+        /// Centres the three standard window buttons on `(x = 20, 40, 60; center_y = 30pt)` in windowed mode.
         /// Skips repositioning in native fullscreen so macOS owns the hover-revealed fullscreen titlebar sheet.
         private func positionTrafficLights(in window: NSWindow) {
             guard !window.styleMask.contains(.fullScreen) else { return }
@@ -805,7 +805,8 @@ private struct WebWindowChrome: NSViewRepresentable {
             installTitlebarObserver(for: superview, window: window)
             guard superview.bounds.height >= 40 else { return }
             for (index, button) in buttons.enumerated() {
-                let x = Self.trafficLightLeadingX + CGFloat(index) * Self.trafficLightSpacing
+                let centerX = Self.trafficLightCenterX + CGFloat(index) * Self.trafficLightSpacing
+                let x = (centerX - button.frame.width / 2).rounded()
                 let height = button.frame.height
                 let y = superview.isFlipped
                     ? Self.trafficLightCenterYFromTop - height / 2

@@ -400,23 +400,11 @@ struct UserBubbleView: View {
                 Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
                     .opacity(timeShown ? 1 : 0)
             }
-            // A delivered translation's Show original / Show translation ends the copy/time line
-            // rather than taking one of its own (docs/mocks/translation-foot-one-line, B). The dot
-            // goes with the time, so on macOS at rest the press keeps its place at the edge. With
-            // nothing in that slot (no time, or a hold drawing its tag instead) there is no dot to
-            // hang off the copy button (web parity: its separator needs `node.ts`).
-            if delivered, footInline {
-                if stateOrTimeDrawn {
-                    Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
-                }
-                // Held to one line here, so a row that has no room for it doesn't fit and `meta`
-                // moves the foot under the time instead of letting it wrap beside it.
-                translationFoot.fixedSize(horizontal: true, vertical: false)
-            }
-            // Accepted and not taken by a runner yet, with nothing holding it: Cancel ends the row, shown
-            // with the time, so a message a runner takes at once does not flash it (web `chat-accepted-cancel`).
+            // Accepted and not taken by a runner yet, with nothing holding it: Cancel rides with
+            // copy and the time (hover on the Mac, always on iPhone), before any always-shown
+            // translation foot so the foot stays flush with the bubble's trailing edge at rest.
             if let acceptedCancelPress {
-                if stateOrTimeDrawn || (delivered && footInline) {
+                if stateOrTimeDrawn {
                     Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
                 }
                 Button { acceptedCancelPress() } label: {
@@ -426,6 +414,19 @@ struct UserBubbleView: View {
                 .contentShape(Rectangle())
                 .opacity(timeShown ? 1 : 0)
                 .allowsHitTesting(timeShown)
+            }
+            // A delivered translation's Show original / Show translation ends the copy/time line
+            // rather than taking one of its own (docs/mocks/translation-foot-one-line, B). The dot
+            // goes with the time, so on macOS at rest the press keeps its place at the edge. With
+            // nothing in that slot (no time, or a hold drawing its tag instead) there is no dot to
+            // hang off the copy button (web parity: its separator needs `node.ts`).
+            if delivered, footInline {
+                if stateOrTimeDrawn || acceptedCancelPress != nil {
+                    Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
+                }
+                // Held to one line here, so a row that has no room for it doesn't fit and `meta`
+                // moves the foot under the time instead of letting it wrap beside it.
+                translationFoot.fixedSize(horizontal: true, vertical: false)
             }
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {

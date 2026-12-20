@@ -195,8 +195,8 @@ class WorkspaceMachinesTest {
         compose.ghShot("wm-06-local-folder")
         // Saving the form writes no single path over the machine's own.
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("Docs")
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(30_000) { done == 1 }
+        compose.onNode(hasSetTextAction() and hasText("Name")).performImeAction()
+        compose.waitUntil(30_000) { written("PATCH workspaces/$w ").isNotEmpty() }
         assertFalse(written("PATCH workspaces/$w ").single().contains("workDir"))
     }
 

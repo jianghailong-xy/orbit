@@ -62,7 +62,7 @@ decisions only the owner can make.
 - [Documentation index](README.md) and the [root README](../README.md)
 - `brand/README.md` as named by the task: this file no longer exists. It was removed by commit
   `5a03da612` ("chore(brand): remove brand directory from repository"); the current public brand assets are
-  under [site/assets](../site/assets/README.md).
+  under `site/assets/README.md`.
 - [Contributing](../CONTRIBUTING.md), [governance](../GOVERNANCE.md), [security](../SECURITY.md),
   [support](../SUPPORT.md), [community](../COMMUNITY.md), [roadmap](../ROADMAP.md), and
   [code of conduct](../CODE_OF_CONDUCT.md)
@@ -70,7 +70,7 @@ decisions only the owner can make.
   [first run](first-run.md), [configuration](configuration.md),
   [runner troubleshooting](runner-troubleshooting.md), [release process](release-process.md),
   [dependency security](dependency-security.md), [Postgres backup and restore](postgres-backup-restore.md),
-  and [GitHub Pages](github-pages.md)
+  and `docs/github-pages.md`
 - The repository implementation relevant to the plan: `.github/workflows/`, `.github/dependabot.yml`,
   `site/`, `scripts/docs-public-files.txt`, `scripts/check-docs.mjs`, and `package.json`.
 
@@ -162,7 +162,7 @@ change the project's acceptance criteria.
 The task description names `brand/README.md` as a public baseline, but the whole `brand/` directory was
 removed in commit `5a03da612`. The removed file contained the approved mark and lockup usage, the core palette
 (Orbit Blue `#3370FF`, Signal Blue `#5B8BFF`, Ink, White), the name and descriptor rules, the voice rules, and
-the three proof points. The current repository keeps only the deployed assets: [site/assets/brand](../site/assets/brand)
+the three proof points. The current repository keeps only the deployed assets: `site/assets/brand`
 contains `logo.svg` and `favicon.svg`, the site asset contract describes the social image and reserved product
 media slots, and the native app icon sources live with the clients. There is no public brand usage guide now.
 

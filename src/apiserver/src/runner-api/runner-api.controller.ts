@@ -576,7 +576,8 @@ import {
   TOMBSTONE_EVENT_TYPE,
 } from '../common/system-noise';
 import {
-  FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines,
+  engineSignIn, FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines,
+  usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
@@ -2476,7 +2477,7 @@ export class RunnerApiController {
     // Read the engine health this heartbeat is about to overwrite, but only when the incoming
     // report actually claims a signed-out engine — otherwise there is no transition to find and
     // every beat would pay for the lookup.
-    const priorEngines = signIns?.some((e) => e.installed && e.auth === 'no')
+    const priorEngines = signIns?.some((e) => e.installed && engineSignIn(e) === 'no')
       ? signInsOf(
           (
             await this.prisma.runner.findUnique({
@@ -2789,12 +2790,15 @@ export class RunnerApiController {
     // An engine that was signed in and now isn't: tell the owner while it is still news, rather
     // than letting them find out from the next session that refuses to start. Only the yes -> no
     // edge counts — 'unknown' means the probe couldn't answer, which is not a claim of a sign-out,
-    // and an engine that was already signed out was reported last beat too.
+    // and an engine that was already signed out was reported last beat too. Signed in means any of
+    // its accounts (engineSignIn): Default signing out while another account is still signed in is
+    // no news, and the last account signing out is, once.
     if (priorEngines) {
       for (const current of signIns ?? []) {
-        if (!current.installed || current.auth !== 'no') continue;
+        if (!current.installed || engineSignIn(current) !== 'no') continue;
         if (!isLoginEngine(current.engine)) continue;
-        if (priorEngines.find((was) => was.engine === current.engine)?.auth !== 'yes') continue;
+        const was = priorEngines.find((prior) => prior.engine === current.engine);
+        if (!was || engineSignIn(was) !== 'yes') continue;
         // A runner signing Antigravity into another Google account sets the one it had aside until
         // that attempt ends, so its probe reads `no` mid-sign-in — not news to whoever is signing in.
         if (current.engine === 'antigravity' && antigravitySignInUnderWay(updated)) continue;
@@ -5041,12 +5045,16 @@ export class RunnerApiController {
         }
         return pending;
       })());
+      const poolModelContext = {
+        runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
+        modelCatalog: s.assignedRunner?.modelCatalog,
+      };
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
-          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id))) ??
+          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id), poolModelContext)) ??
           (await this.queue.resolvePoolMember(this.prisma, s, declared!)) ??
-          (await this.queue.resolveSharedPool(this.prisma, s, declared!)));
+          (await this.queue.resolveSharedPool(this.prisma, s, declared!, false, poolModelContext)));
       // As on the claim: a Claude pool of the owner's own that none of its members can run is rebuilt on
       // the Claude default, as the line resolvePoolMember owed says; any other slug no enabled row holds
       // is left out, unavailable.
@@ -8170,6 +8178,7 @@ export class RunnerApiController {
           mergeAfterTurnAt: true,
           // The turn Run now started over the runner's limit, if this session runs one (sessions/run-now.ts).
           overCapacityTurnId: true,
+          runtimeSessionId: true,
         },
       });
       // The word a reply that changes nothing answers, as read here under the lock: a steer's reply reads it from
@@ -8611,6 +8620,18 @@ export class RunnerApiController {
           },
           select: { id: true },
         })) == null;
+      // A failed, unanswered turn that never opened a runtime conversation (no runtimeSessionId
+      // anywhere, nothing billed, and not explicitly marked as a non-admission failure) must not
+      // advance numTurns: older runners or drivers reporting numTurns: 1 on pre-init startup
+      // failure would otherwise leave (numTurns > 0, runtimeSessionId = null), which poisons the
+      // session into MISSING_CONTEXT and blocks every later retry.
+      const neverEstablishedRuntime =
+        failSession
+        && unanswered
+        && !current.runtimeSessionId
+        && !dto.runtimeSessionId
+        && dto.admission !== false
+        && turnCostUsd === 0;
       // ...and a message that is STILL unanswered after that many hand-overs is not owed another:
       // the engine is swallowing it, and putting it back on the queue is the loop this bounds
       // (2026-10-10: one dead turn redelivered 67 times in three minutes, each round starting an
@@ -9010,7 +9031,8 @@ export class RunnerApiController {
       // that counter gates --resume on respawn (queue.buildSession). Counting a shell turn
       // would make a shell-first session (claude never received a message) try to --resume a
       // conversation that was never established, failing with "No conversation found".
-      const turnInc = completedTurn?.kind === 'shell' ? 0 : (dto.numTurns ?? 1);
+      const turnInc =
+        completedTurn?.kind === 'shell' || neverEstablishedRuntime ? 0 : (dto.numTurns ?? 1);
       // Explicit CURRENT_WORK whose exact target won the completion boundary before the engine
       // read it goes back in the queue as an ordinary next turn, exactly like the legacy sweep
       // below does for the no-intent rows it replaced. Nothing read the message, so nothing about

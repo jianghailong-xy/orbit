@@ -400,6 +400,9 @@ public enum RunnerAttention {
     private static func undismissedUpdateNoteOf(_ update: RunnerEngineUpdate?, nowMs: Int64,
                                                 pinned: Bool) -> RunnerEngineUpdateNote? {
         guard let update else { return nil }
+        if update.broken == true {
+            return RunnerEngineUpdateNote(tone: .warn, text: "doesn't start since its last update")
+        }
         if update.status == "skipped" {
             return RunnerEngineUpdateNote(tone: .quiet, text: "not auto-updated")
         }

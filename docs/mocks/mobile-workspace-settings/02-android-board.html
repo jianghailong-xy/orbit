@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Workspaces — Android</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings · Workspaces — Android</h1>
+  <div class="b-sub">Board 02 · Android · 2026-12-18. Android's <code>SettingsScreen.kt</code> already owns the <code>"workspace"</code> route (<code>WorkspaceSettings.kt</code>) and already fetches <code>machines.workspaces</code> on Settings Home, yet <code>SettingsHome</code> omits the <b>Workspaces</b> group — so workspace settings can only be reached by long-pressing a drawer row or tapping <code>••• → Settings</code> inside a workspace. This board adds <b>Workspaces</b> right after Providers (matching iOS, macOS, and web) and cleans up the pushed workspace page.</div>
+
+  <div class="row">
+    <!-- 1 Today -->
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today: no Workspaces in Settings Home</div>
+      <div class="phone android">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title"><span class="l">←</span>Settings</div>
+        <div class="ph-h">Personal</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>General<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row"><span class="ic">…</span>5 more</div>
+        </div>
+        <div class="ph-h">Machines <span style="font-weight:400;color:var(--text-3)">2 of 2 online</span></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Orbit Cloud<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>studio-mac<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row add"><span class="ic">+</span>Add machine</div>
+        </div>
+        <div class="ph-h">Integrations</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">&lt;/&gt;</span>GitHub<span class="v"><span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Providers<span class="v"><span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-callout">Missing: no Workspaces group between Providers and About. Also, <code>WorkspaceSettings.kt</code> draws a redundant inline <code>Cancel / Done</code> bar below the top app bar.</div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">ⓘ</span>About<span class="v">1.14.0<span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row danger"><span class="ic">↪</span>Sign out</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap">Android already has drawer long-press → Settings (<code>MainActivity.kt</code>) and session list <code>••• → Settings</code>, plus the full <code>WorkspaceSettings.kt</code> screen — only the Settings Home group is missing.</div>
+    </div>
+
+    <!-- 2 Proposal: Settings Home -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: Workspaces group after Providers</div>
+      <div class="phone android">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title"><span class="l">←</span>Settings</div>
+        <div class="ph-h">Personal · Resources · Machines · Integrations</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">…</span>as today</div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Providers<span class="v"><span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h">Workspaces<span class="mk" style="left:114px;top:13px">3</span></div>
+        <div class="ph-sec">
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            orbit
+            <span class="v">Orbit Cloud<span class="chev">›</span></span>
+            <span class="mk" style="right:112px;top:9px">4</span>
+          </div>
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            orbit-site
+            <span class="v">2 machines<span class="chev">›</span></span>
+          </div>
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            scratch
+            <span class="v">studio-mac<span class="chev">›</span></span>
+          </div>
+          <div class="ph-row newrow add">
+            <span class="ic">+</span>New workspace
+            <span class="mk" style="left:162px;top:9px">5</span>
+          </div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">ⓘ</span>About<span class="v">1.14.0<span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row danger"><span class="ic">↪</span>Sign out</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>3</b> <code>SettingsGroup("Workspaces")</code> after Providers and before About / Sign out — matching iOS, macOS, and web. <b>4</b> Sorted by <code>lastActiveAt</code> desc (no fold), using existing <code>ic_folder</code> + trailing machine label. <b>5</b> <code>+ New workspace</code> (<code>ic_plus</code>, Q1 A) opens the machine picker / draft when machines exist.</div>
+    </div>
+
+    <!-- 3 Proposal: Workspace page from Settings -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">6</span>Proposal: Workspace settings page (from Settings)</div>
+      <div class="phone android">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title"><span class="l">←</span>orbit</div>
+        <div class="ph-sub">
+          <span>github.com/acme/orbit</span>
+          <a>Open workspace ›<span class="mk" style="left:-26px;top:-3px">7</span></a>
+        </div>
+        <div class="ph-card-h">Machines</div>
+        <div class="ph-card">
+          <div class="ph-field"><span><span class="dot"></span>Orbit Cloud · ~/orbit</span><span class="muted">Auto</span></div>
+          <div class="ph-field"><span><span class="dot"></span>studio-mac · ~/orbit</span><span class="muted">Auto</span></div>
+          <div class="ph-field" style="color:var(--accent)">+ Add machine</div>
+        </div>
+        <div class="ph-card-h">General</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Name</span><span class="muted">orbit</span></div>
+        </div>
+        <div class="ph-card-h">Landing</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Mode</span><span class="seg"><span class="on">Push as me</span><span>Pull request</span></span></div>
+        </div>
+        <div class="ph-card-h">Sessions</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Effort</span><span class="muted">Default ⌄</span></div>
+          <div class="ph-field"><span>Worktree isolation</span><span class="sw"></span></div>
+        </div>
+        <div class="ph-card-h">SubAgents · Agent environment</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>SubAgents · Workflows</span><span class="sw"></span></div>
+          <div class="ph-field"><span>Instructions · Environment</span><span class="muted">…</span></div>
+        </div>
+        <div class="ph-card-h red">Danger zone</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Disable workspace</span><span class="sw off"></span></div>
+          <div class="ph-field" style="color:var(--error)">Delete workspace</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>6</b> Tapping a row opens existing <code>OrbitRoute(Destination.SETTINGS, "workspace", ws.id)</code>. Under Q2 A, the redundant top <code>Cancel / Done</code> row goes away: every switch/picker saves immediately, text fields save on blur/action. <b>7</b> Only when opened from Settings Home: <code>Open workspace ›</code> opens that workspace's sessions.</div>
+    </div>
+
+    <!-- Rules & Files -->
+    <div class="notes" style="flex:1">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:36%">Case</th><th>What happens</th></tr>
+        <tr><td>Row order &amp; machine label</td><td>Sorted by <code>lastActiveAt</code> descending (never-used last in list order), matching web/macOS/iOS, no fold. Trailing text is the primary machine's name (<code>Orbit Cloud</code> for managed), or <code>N machines</code> if multi-machine.</td></tr>
+        <tr><td>Opening from Settings vs Workspace</td><td>From Settings Home: route carries <code>origin = Origin.LIST</code> (or Settings origin) so the page shows <code>Open workspace ›</code> and Delete returns <code>back()</code> to Settings Home. From drawer or workspace <code>•••</code>: no <code>Open workspace ›</code>; Delete lands on next workspace as today.</td></tr>
+        <tr><td>+ New workspace (Q1 A)</td><td>Uses the same <code>newWorkspaceRoute</code> flow as the drawer's <code>+</code> button: one machine jumps straight to new workspace, multiple machines open a picker dialog. Hidden when no machines exist.</td></tr>
+        <tr><td>Saving changes (Q2 A)</td><td>Effort, SubAgents, Workflows, and Disable workspace PATCH immediately (joining Machines, Landing, and Worktree isolation). Name, Working directory, and Instructions save on focus loss / keyboard Done / navigation away.</td></tr>
+      </table>
+
+      <h3 style="margin-top:20px">Files it would touch</h3>
+      <table>
+        <tr><th style="width:48%">File</th><th>Change</th></tr>
+        <tr><td><code>management/SettingsScreen.kt</code></td><td>Add <code>SettingsGroup("Workspaces")</code> after Providers (rows sorted by recent use + <code>+ New workspace</code>), using existing <code>machines.workspaces</code> &amp; <code>ic_folder</code></td></tr>
+        <tr><td><code>management/WorkspaceSettings.kt</code></td><td>(Q2 A) Immediate per-control save, drop top <code>Cancel / Done</code> row, add optional <code>Open workspace ›</code> header link</td></tr>
+        <tr><td><code>MainActivity.kt</code></td><td>Return <code>back()</code> to Settings Home when deleting a workspace opened from Settings; wire <code>openWorkspace</code> &amp; <code>newWorkspace</code> callbacks</td></tr>
+        <tr><td><code>test/.../management/SettingsOrderShotsTest.kt</code>, <code>SettingsLogicTest.kt</code>, <code>SubagentsTest.kt</code>, <code>WorkspaceMachinesTest.kt</code></td><td>Update Settings Home order &amp; tests for the Workspaces group and immediate save</td></tr>
+      </table>
+
+      <h3 style="margin-top:20px">Shared decisions (same as Board 01)</h3>
+      <div class="q"><h4>Q1 · "+ New workspace" row?</h4>
+        <div class="opt rec"><b>A · Yes, at the foot of Workspaces</b> <span>(⑤)</span></div>
+        <div class="opt"><b>B · No, workspaces only</b></div>
+      </div>
+      <div class="q"><h4>Q2 · Immediate save vs Cancel / Done?</h4>
+        <div class="opt rec"><b>A · Immediate per-control save</b> <span>removes Android's inline Cancel/Done bar and matches iOS/macOS/web</span></div>
+        <div class="opt"><b>B · Keep Cancel / Done</b></div>
+      </div>
+      <div class="q"><h4>Q4 · Missing web fields inside Workspace Settings?</h4>
+        <div class="opt rec"><b>A · Ship Settings › Workspaces entry + immediate save first</b></div>
+        <div class="opt"><b>B · Also add specific web fields now</b> <span>(Auto-compact, Env editing, Always allowed, Repo URL…)</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
