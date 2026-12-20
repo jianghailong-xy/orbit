@@ -41,6 +41,7 @@ describe('the desktop Wiki', () => {
     expect(block).toContain('.wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }');
     expect(css).toContain('.wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }');
     expect(css).toContain('.wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state');
+    expect(css).toContain('.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back)');
   });
 });
 

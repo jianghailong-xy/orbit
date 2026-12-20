@@ -32180,6 +32180,12 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
+   right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
+.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {
+  min-height: 32px; margin-bottom: 10px; padding-right: 120px;
+}
+.wk-art-crumbrow .wk-crumb > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 961px) {
   .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }
   .wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state {
@@ -32188,6 +32194,9 @@ button.agent-progress-agent:hover {
 }
 @media (max-width: 960px) {
   .wk-page > .wk-chat-corner { order: 0; }
+}
+@media (max-width: 639px) {
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 40px; }
 }
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
