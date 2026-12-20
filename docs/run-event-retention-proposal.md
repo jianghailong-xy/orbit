@@ -2,6 +2,8 @@
 
 **Status: ruled on 2026-12-18. The ruling below settles this proposal; everything after it is the original proposal of 2026-09-18, kept unchanged as history (its figures, line numbers and recommendations are from that date).**
 
+In the ruling section, plain dates are the author's local dates; times marked Z are UTC.
+
 ## Ruling, 2026-12-18
 
 The account owner ruled on 2026-12-18 on eight points put to them after the architecture review of that date raised
@@ -20,18 +22,18 @@ below). The work is carried out by the Orbit project
    indexes on production is optional and decided from the closing report.
 5. One environment switch, on by default (`ORBIT_RUN_EVENT_PING_SWEEP_MODE` in the host `.env`, `on` or `off`).
 6. Pace: about 1 GB of WAL an hour, finished within a day.
-7. The OpenCode `step_start` regression is its own task. (OpenCode's `step_start` is ping-shaped, so since the ingest
-   drop it is never stored, and the re-delivery guard that looks for it can no longer tell that an OpenCode turn has
-   started.)
+7. The OpenCode `step_start` regression is its own task. (OpenCode's `step_start` is ping-shaped, so after the ingest
+   drop it was no longer stored. The re-delivery guard that looked for it, and also for a stored assistant, thinking
+   or tool_use row, could then no longer tell that an OpenCode turn had started in the window before that turn's first
+   such row. The OpenCode task of the project below fixes it.)
 8. Growth of real data is reported, not acted on: no partitioning, no second store, no archive tier.
 
 ### Answers to the three questions in section 8
 
 1. *Does `run_event` stay "the complete archive of runtime output"?* No. It holds durable events, and a progress ping
    (a `system` event whose payload holds only `model` / `subtype` / `sessionId`, subtype not `init` or `resumed`) is
-   not one (ruling 1). This goes further than the proposal's "complete archive except pure pings": the table is no
-   longer described as an archive at all. The rule is written in the doc comment of `isNoiseSystemEvent` in
-   `src/apiserver/src/common/system-noise.ts`.
+   not one (ruling 1). This goes further than the proposal's "complete archive except pure pings". The rule is
+   written in the doc comment of `isNoiseSystemEvent` in `src/apiserver/src/common/system-noise.ts`.
 2. *What happens to the stored pings?* Option B: they are deleted in place, by a background sweep (ruling 2). Not D:
    there is no cold export. Unlike the proposal's B, the space is not returned to the filesystem: no `VACUUM FULL`
    or `pg_repack`; the freed heap is reused in place (ruling 4).
@@ -53,8 +55,9 @@ below). The work is carried out by the Orbit project
 
 ### Already done before the ruling
 
-- 2026-07-27 (commit `7862ae3bd8`): pings were filtered out of the live broadcast and the transcript read paths
-  (`isNoiseSystemEvent` / `notNoiseSql`); no client has been served one since.
+- 2026-07-27 (commit `7862ae3bd8`): pings were filtered out of the live SSE broadcast, the SSE replay and the paged
+  transcript read (`isNoiseSystemEvent` / `notNoiseSql`). The public share read (`getShared`, `GET /api/shared/:token`)
+  still returned every row until 2026-08-31 (commit `324e71018c`).
 - 2026-09-18 (commit `8d5336a3eb`): the apiserver stops storing pings at ingest
   (`runner-api.controller.ts`, `durable.filter((e) => !isNoiseSystemEvent(e))`). This is option A.
 - 2026-10-26 (commit `6b4a1eadc5`): the runner drops pings at source in link mode (`src/runner-go/link_events_kind.go`,
@@ -64,12 +67,12 @@ below). The work is carried out by the Orbit project
 
 Read-only on the production primary (PostgreSQL 16.14).
 
-| run_event | bytes | GB |
+| what | bytes | GB |
 | --- | ---: | ---: |
-| total | 24,075,493,376 | 24.08 |
-| heap (910,623 pages) | 7,459,930,112 | 7.46 |
-| indexes (10) | 4,505,337,856 | 4.51 |
-| TOAST | 12,108,144,640 | 12.11 |
+| run_event total | 24,075,493,376 | 24.08 |
+| run_event heap (910,623 pages) | 7,459,930,112 | 7.46 |
+| run_event indexes (10) | 4,505,337,856 | 4.51 |
+| run_event TOAST | 12,108,144,640 | 12.11 |
 | whole database | 35,631,545,367 | 35.63 |
 
 Stored pings:
@@ -87,7 +90,8 @@ Stored pings:
   `context_compacted` 25; the rest other bare subtypes.
 - Ping payload bytes 1,284,707,421; average ping row 222 bytes; 12,617,945 pings carry a `turn_id`.
 - `system` rows whose payload is not a JSON object: 0. Sessions whose runtime session id is only on pings: 0.
-- Sessions whose highest-seq row is a ping: 104 (9 of them open). Those 104 rows stay.
+- Sessions whose highest-seq row is a ping: 104 (9 of them open). The sweep keeps each session's highest-seq row, so
+  at most these 104 ping rows stay: an open session that stores a new event no longer ends on its ping.
 
 What the table grows with now (last 30 days, stored payload bytes):
 

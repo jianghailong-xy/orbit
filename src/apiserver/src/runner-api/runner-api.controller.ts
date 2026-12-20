@@ -10544,10 +10544,10 @@ export class RunnerApiController {
       // batch holding such a cut.
       await markUpdateNowCuts(tx, runner.id, durable, new Date());
       if (durable.length > 0) {
-        // The one place a run_event is ever written, and the reason the per-token progress pings
-        // stop costing 868 MB/day: `isNoiseSystemEvent` decides here whether a row is worth
-        // storing, using the same predicate the live broadcast and the read paths' notNoiseSql
-        // use, so what a client can see and what the archive holds stay the same set.
+        // Where the runner's events become run_event rows, and the reason the per-token progress
+        // pings stop costing 868 MB/day: `isNoiseSystemEvent` decides here whether a row is worth
+        // storing. run_event holds durable events and a ping is not one (system-noise.ts); the
+        // live broadcast and the read paths' notNoiseSql apply the same noise test.
         //
         // `max(seq)` stays safe. It is load-bearing — the queue and the reclaim path both rebuild
         // the runner's event counter from it (runner-go: `seq := job.MaxSeq + 1`) — and a drop
@@ -11180,8 +11180,8 @@ export class RunnerApiController {
       this.realtime.publishQueuedTurnsChanged(sessionId);
     }
     if (isHeld(eventOutcome.session)) {
-      // Persisted above either way — but a `system` progress ping renders as nothing on every
-      // client, so spending a frame on it only costs the reader bandwidth. The replay paths
+      // A `system` progress ping was not stored above (the ingest filter), and it renders as
+      // nothing on every client, so spending a frame on it would only cost the reader bandwidth. The replay paths
       // drop the same events (notNoiseSql), so live and replayed transcripts agree. Published
       // as one batch: the other replicas hear of it once, not once per event (publishBatch). A merged
       // call tells them itself (ingestLinkEventCall), so only this replica is left. Alone, the batch is
