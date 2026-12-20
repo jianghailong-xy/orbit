@@ -6,9 +6,9 @@
 .first-run-guide h1, .first-run-guide h2 { margin: 0; font-size: 1.125rem; }
 .first-run-guide > header a { color: var(--text-2); }
 .first-run-thread { width: min(100%, 740px); margin: auto; padding: 24px clamp(12px, 3vw, 32px); box-sizing: border-box; }
-.first-run-thread ol { display: flex; gap: 12px; padding: 0; list-style-position: inside; margin: 0 0 14px; }
-.first-run-thread li { flex: 1; border-bottom: 3px solid var(--border-subtle); padding: 0 0 8px; color: var(--text-2); }
-.first-run-thread li[aria-current] { border-color: var(--guide); color: var(--guide-strong); }
+.first-run-thread > ol { display: flex; gap: 12px; padding: 0; list-style-position: inside; margin: 0 0 14px; }
+.first-run-thread > ol > li { flex: 1; border-bottom: 3px solid var(--border-subtle); padding: 0 0 8px; color: var(--text-2); }
+.first-run-thread > ol > li[aria-current] { border-color: var(--guide); color: var(--guide-strong); }
 .first-run-cloud, .first-run-model { padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; }
 .first-run-cloud span { margin-right: auto; color: var(--text-2); }
 .first-run-thread p { line-height: 1.6; }
