@@ -37,7 +37,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
@@ -2365,21 +2365,6 @@ export function HomePage() {
             Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
             while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
-        </section>
-
-        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">
-            Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and works with Orbit Cloud.</span>
-          </h2>
-          <div className="home-faq">
-            {HOME_FAQ.map((item) => (
-              <article key={item.question} className="home-faq-item">
-                <h3>{item.question}</h3>
-                <p>{item.answer}</p>
-              </article>
-            ))}
-          </div>
         </section>
 
         <section className="home-close">

@@ -205,8 +205,8 @@ func TestRestoreAbsentCheckoutClearsPriorSourceRefusalOnRetry(t *testing.T) {
 	if _, ok := f.pool.activatePrepared(claim1, nil); !ok {
 		t.Fatal("activatePrepared first claim")
 	}
-	if claim1.SourceRefusal == nil || claim1.SourceRefusal.Code != sourceRefusalWorktreeRequired {
-		t.Fatalf("expected WORKTREE_REQUIRED on first attempt, got %+v", claim1.SourceRefusal)
+	if claim1.SourceRefusal == nil || claim1.SourceRefusal.Code != sourceRefusalCheckoutFailed {
+		t.Fatalf("expected CHECKOUT_FAILED on first attempt, got %+v", claim1.SourceRefusal)
 	}
 
 	// Free the branch and retry: restore must succeed AND clear the latched SourceRefusal on the supervisor.

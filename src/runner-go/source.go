@@ -53,6 +53,11 @@ const (
 	sourceRefusalShaUnavailable       = "BASE_SHA_UNAVAILABLE"
 	sourceRefusalDependencyNotLanded  = "DEPENDENCY_BASE_NOT_LANDED"
 	sourceRefusalWorktreeRequired     = "WORKTREE_REQUIRED"
+	// G7 (§10.1): the isolation configuration was fine but the checkout itself would not stand —
+	// a full disk, a stale path in the way, a `git worktree add` error, an old checkout that
+	// could not be retired or restored. Split from WORKTREE_REQUIRED (G6, the configuration
+	// causes) because the fix differs: making room on this machine, not enabling isolation.
+	sourceRefusalCheckoutFailed       = "CHECKOUT_FAILED"
 )
 
 var fullSha = regexp.MustCompile(`^[0-9a-f]{40}$`)

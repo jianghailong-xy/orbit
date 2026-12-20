@@ -217,7 +217,7 @@ func TestRunnerDeclaresCodelessCheckout(t *testing.T) {
 }
 
 func TestCodelessCheckoutFailsClosedInsteadOfFallingBackToShared(t *testing.T) {
-	t.Run("retireCheckout failure refuses with WORKTREE_REQUIRED", func(t *testing.T) {
+	t.Run("retireCheckout failure refuses with CHECKOUT_FAILED", func(t *testing.T) {
 		t.Setenv("ORBIT_HOME", t.TempDir())
 		repo := initRepo(t)
 		otherRepo := initRepo(t)
@@ -237,12 +237,12 @@ func TestCodelessCheckoutFailsClosedInsteadOfFallingBackToShared(t *testing.T) {
 		if execDir != "" || job.Detached != nil || job.IsolationStatus == isoSharedNoGit {
 			t.Fatalf("codeless checkout fell back to shared on retire failure: execDir=%q detached=%v isolation=%q", execDir, job.Detached, job.IsolationStatus)
 		}
-		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
-			t.Fatalf("expected WORKTREE_REQUIRED refusal, got %+v", job.SourceRefusal)
+		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed {
+			t.Fatalf("expected CHECKOUT_FAILED refusal, got %+v", job.SourceRefusal)
 		}
 	})
 
-	t.Run("addSessionCheckout failure refuses with WORKTREE_REQUIRED", func(t *testing.T) {
+	t.Run("addSessionCheckout failure refuses with CHECKOUT_FAILED", func(t *testing.T) {
 		t.Setenv("ORBIT_HOME", t.TempDir())
 		repo := initRepo(t)
 		// Block git's worktrees admin directory so `git worktree add --detach` fails deterministically.
@@ -255,8 +255,8 @@ func TestCodelessCheckoutFailsClosedInsteadOfFallingBackToShared(t *testing.T) {
 		if execDir != "" || job.Detached != nil || job.IsolationStatus == isoSharedNoGit {
 			t.Fatalf("codeless checkout fell back to shared on add failure: execDir=%q detached=%v isolation=%q", execDir, job.Detached, job.IsolationStatus)
 		}
-		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
-			t.Fatalf("expected WORKTREE_REQUIRED refusal, got %+v", job.SourceRefusal)
+		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed {
+			t.Fatalf("expected CHECKOUT_FAILED refusal, got %+v", job.SourceRefusal)
 		}
 		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
 			t.Fatal("failed codeless checkout left base ref behind")

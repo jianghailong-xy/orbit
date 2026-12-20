@@ -70,6 +70,8 @@ object SessionRunStart {
             "The commit is pinned, so the machine that was going to start from it has to have it."
         "ENABLE_ISOLATION" -> "The runner couldn't make an isolated checkout" to
             "This run needed its own worktree on the pinned commit, and the workspace wouldn't give it one."
+        "FIX_RUNNER_CHECKOUT" -> "The runner couldn't create or restore this run's checkout" to
+            "A full disk or a stale path on that machine stopped it — nothing about the run's baseline is wrong."
         "BIND_CODEBASE" -> "This project has no repository bound to it" to
             "A task that produces code starts from a commit, and nothing says which repository this project's code lives in."
         "FIX_WORKSPACE_REPO" -> "This workspace's checkout isn't this project's repository" to
@@ -102,8 +104,11 @@ object SessionRunStart {
                 "into that repository, then start it. " + again
             "ENABLE_ISOLATION" -> "The runner could not create a separate worktree at the pinned commit: check that " +
                 "this workspace's workDir is a git repository and that worktree isolation is not turned off, " +
-                "and work through the `git worktree add` error in " +
-                "the runner's own words above, then start it. " + again
+                "then start it. " + again
+            "FIX_RUNNER_CHECKOUT" -> "The runner could not create or restore this run's checkout: its disk may be full, a stale " +
+                "directory may be in the way at its worktree path, or `git worktree add` failed for the " +
+                "reason in the runner's own words above. Free space or clear the stale path on that " +
+                "machine, then start it. " + again
             else -> "Fix it as ${fixAction.orEmpty()} says, then start it. " + again
         }
     }

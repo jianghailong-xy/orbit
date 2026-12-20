@@ -22,7 +22,7 @@ const codelessCheckoutCapabilityV1 = "codeless-checkout/v1"
 // setupCodelessCheckout is setupCheckout for a CodelessCheckout run whose workDir is a git repository: the
 // detached checkout, re-attached when this session's is already there. A repository with no commit runs in
 // the workDir, as a run with a branch would; any failure to retire an unrelated checkout, move aside non-git
-// residue, or add the detached checkout fails closed with WORKTREE_REQUIRED rather than falling back to the
+// residue, or add the detached checkout fails closed with CHECKOUT_FAILED rather than falling back to the
 // shared workDir.
 func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
@@ -52,12 +52,12 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 			return execDir
 		}
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this session's and could not be retired: %v", wtPath, err))
 		}
 	case NonGitResidue:
 		if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
 		}
 		_, _ = git(repoRoot, "worktree", "prune")
@@ -73,7 +73,7 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "--detach", wtPath, base)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 			fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: base, RepoDir: repoRoot, Session: job.SessionID}

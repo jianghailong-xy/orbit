@@ -8,7 +8,7 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
 import { welcomeAgentPrompt } from './lib/welcomeCopy';
@@ -186,25 +186,12 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'cloud',
       'anywhere',
       'pricing',
-      'faq',
     ]);
+    expect(container.querySelector('#faq')).toBeNull();
     expect(container.querySelector('.home-close h2')?.textContent).toBe('Start in Orbit Cloud.');
     expect(container.querySelector('.home-close p')?.textContent).toBe(
       'Sign up and start your first session with nothing to install. Add your own machines whenever you want.',
     );
-  });
-
-  it('renders every visible FAQ item matching the structured data source', async () => {
-    await visit('/');
-
-    const faqItems = [...container.querySelectorAll('#faq .home-faq-item')];
-    expect(faqItems).toHaveLength(HOME_FAQ.length);
-    expect(
-      faqItems.map((el) => ({
-        question: el.querySelector('h3')?.textContent,
-        answer: el.querySelector('p')?.textContent,
-      })),
-    ).toEqual(HOME_FAQ);
   });
 
   it('is the front page whatever query the link to it carried', async () => {

@@ -1,5 +1,6 @@
 import { WarningFilled } from '@ant-design/icons';
 import {
+  CHECKOUT_REFUSAL_CODES,
   dispatchRefusalNextStep,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
@@ -259,12 +260,19 @@ const RESOLVED_SOURCE_STATES = new Set(['SELECTED', 'PINNED', 'REFUSED']);
  * tasks/task-dispatch-refusal.ts reads the same string off the same row). Both are the same fact to
  * this card, and the code decides which gate it stopped at — exactly as the task's own timeline
  * says it. The Legacy gate is the server's: a session with no resolved SOURCE never had one to
- * refuse, so an error that merely looks like a code is not read as one.
+ * refuse AT RESOLUTION, so an error that merely looks like a resolution code is not read as one —
+ * but the checkout gate's two codes CAN be its, because its worktree setup refuses with exactly
+ * those. There WORKTREE_REQUIRED is only ever an older runner spelling CHECKOUT_FAILED (the
+ * Legacy path degrades rather than refusing when isolation is off), so its next step is the
+ * checkout fix, never "enable isolation".
  */
 function sourceRefused(session: NeverStartedSession, error: string): NeverStartedFacts | null {
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error);
+  const resolved = RESOLVED_SOURCE_STATES.has(session.sourceState ?? '');
   const byCode =
-    said && RESOLVED_SOURCE_STATES.has(session.sourceState ?? '') && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
+    said
+    && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
+    && (resolved || (CHECKOUT_REFUSAL_CODES as readonly string[]).includes(said[1]!))
       ? { code: said[1] as SourceRefusalCode, reason: said[2]!.trim() }
       : null;
   if (session.sourceState !== 'REFUSED' && !byCode) return null;
@@ -274,9 +282,13 @@ function sourceRefused(session: NeverStartedSession, error: string): NeverStarte
     session.sourceRef ?? (typeof detail?.ref === 'string' ? detail.ref : null);
   // The server's own pairing wins (it is the one that froze the refusal); the table it wrote that
   // from is the shared one, so the checkout shape — whose pairing only the task's record carries —
-  // gets the same advice rather than a second, narrower mapping invented on this side.
+  // gets the same advice rather than a second, narrower mapping invented on this side. One
+  // re-pairing, for the compat case the comment above names: on a Legacy session WORKTREE_REQUIRED
+  // is an old runner's CHECKOUT_FAILED, so the table's ENABLE_ISOLATION would point at a
+  // configuration this session never had.
   const fixAction: SourceFixAction | string | null =
-    detail?.fixAction ?? (code ? SOURCE_FIX_ACTIONS[code] : null);
+    detail?.fixAction
+    ?? (code === 'WORKTREE_REQUIRED' && !resolved ? 'FIX_RUNNER_CHECKOUT' : code ? SOURCE_FIX_ACTIONS[code] : null);
   return {
     cause: 'SOURCE_REFUSED',
     subject: subjectLine(code, ref),

@@ -1995,7 +1995,7 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 		job := pinnedJob(repo, "s-add-fails", head)
 		// A ref D/F conflict keeps branchExists(job.Branch) false while making `git worktree add -b` fail.
 		mustGit(t, repo, "branch", job.Branch+"/conflict")
-		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalWorktreeRequired)
+		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalCheckoutFailed)
 		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
 			t.Error("a refused checkout left its base ref behind")
 		}

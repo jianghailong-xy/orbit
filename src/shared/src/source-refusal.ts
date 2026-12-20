@@ -52,8 +52,14 @@ export function dispatchRefusalNextStep(
       return (
         'The runner could not create a separate worktree at the pinned commit: check that '
         + `this workspace's workDir is a git repository and that worktree isolation is not turned off, `
-        + 'and work through the `git worktree add` error in '
-        + `the runner's own words above, then start it. ${again}`
+        + `then start it. ${again}`
+      );
+    case 'FIX_RUNNER_CHECKOUT':
+      return (
+        `The runner could not create or restore this run's checkout: its disk may be full, a stale `
+        + 'directory may be in the way at its worktree path, or `git worktree add` failed for the '
+        + `reason in the runner's own words above. Free space or clear the stale path on that `
+        + `machine, then start it. ${again}`
       );
     default:
       return `Fix it as ${refusal.fixAction} says, then start it. ${again}`;
