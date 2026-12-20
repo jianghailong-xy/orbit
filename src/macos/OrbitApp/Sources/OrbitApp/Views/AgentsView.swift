@@ -233,13 +233,13 @@ struct WorkspaceNavigationRow: View {
                     .accessibilityLabel(managedRow.detail.map { "\(managedRow.label) — \($0)" } ?? managedRow.label)
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
-                    .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .font(.orbitMeta.weight(.medium)).monospacedDigit()
+                    .padding(.horizontal, 7)
                     .frame(height: 20)
                     #if os(macOS)
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
-                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHoverStrong))
                     #endif
             }
         }
