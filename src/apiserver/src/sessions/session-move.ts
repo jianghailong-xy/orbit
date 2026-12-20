@@ -119,12 +119,8 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   if (s.taskId) return refuse(MOVE_REFUSAL.TASK);
   if (s.importSourceCwd != null) return refuse(MOVE_REFUSAL.IMPORTING);
   if (s.runtime === null) return refuse(MOVE_REFUSAL.ENGINE_UNKNOWN);
-  // How their conversations would carry over has not been verified. Cursor CLI's loading a session in
-  // another directory is unverified (docs/cursor-runtime-contract.md §17.1).
-  if (
-    s.runtime === AgentProvider.OPENCODE ||
-    s.runtime === AgentProvider.CURSOR
-  ) {
+  // OpenCode's handoff has not been implemented yet.
+  if (s.runtime === AgentProvider.OPENCODE) {
     return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
   }
   const ended = isReleased(s);

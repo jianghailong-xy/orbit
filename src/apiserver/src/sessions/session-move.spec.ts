@@ -217,6 +217,19 @@ test('a DeepSeek Harness session can leave its workspace when idle or released, 
   assert.equal(moveTargetRefusal(moved, noDsh), "Mac mini can't run DeepSeek Harness");
 });
 
+test('a Cursor CLI session can move by handoff when idle or released', () => {
+  const cursor = { runtime: AgentProvider.CURSOR };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(cursor)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...cursor, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...cursor, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  for (const sameRunner of [true, false]) {
+    assert.equal(moveIsHandoff(AgentProvider.CURSOR, sameRunner), true);
+    const moved = { ...cursor, assignedRunnerId: sameRunner ? 'destination' : 'source' };
+    assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+    assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  }
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs

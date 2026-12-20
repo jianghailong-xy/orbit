@@ -68,6 +68,8 @@ type cursorRunOptions struct {
 	title string
 	// runtimeSessionID is a conversation the session has already had.
 	runtimeSessionID string
+	seedFromRecord   *SessionHandoffSeed
+	maxSeq           int
 	blobs            map[string]string // attachments the control plane serves, by id
 	// sameHome runs in the HOME and ORBIT_HOME the test already set up, and execDir in the checkout it
 	// names: a later process of the session finds what an earlier one left.
@@ -218,7 +220,8 @@ func runCursorSession(t *testing.T, opts cursorRunOptions) cursorRun {
 		title = "Cursor test session"
 	}
 	job := &ClaimedSession{SessionID: sessionID, Provider: providerCursor, Title: title, TaskID: opts.taskID,
-		RuntimeSessionID: opts.runtimeSessionID, Agent: AgentExecConfig{Provider: providerCursor, Env: env}}
+		RuntimeSessionID: opts.runtimeSessionID, SeedFromRecord: opts.seedFromRecord, MaxSeq: opts.maxSeq,
+		Agent: AgentExecConfig{Provider: providerCursor, Env: env}}
 	if opts.naming {
 		job.Naming = &SessionNamingJob{Description: "the session's opening request"}
 	}
@@ -1180,6 +1183,65 @@ func TestCursorACPRuntimeSessionIDPersisted(t *testing.T) {
 			t.Fatalf("the runtime session id became %q", run.job.RuntimeSessionID)
 		}
 	})
+}
+
+func TestCursorACPSeededMove(t *testing.T) {
+	const fact = "Silver Kestrel 9286"
+	first, then := cursorTurns(cursorMessage("turn-1", "What was the code?"), cursorMessage("turn-2", "Thanks"))
+	run := runCursorSession(t, cursorRunOptions{
+		recording: "multi-turn-tools-default/turns", runtimeSessionID: "old-conversation",
+		seedFromRecord: &SessionHandoffSeed{Workspace: "old-ws", Branch: "orbit/old"},
+		maxSeq:         2, first: first, then: then,
+		serve: func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/api/runner/sessions/"+cursorTestSessionID+"/events" {
+				return false
+			}
+			_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: []StoredEvent{
+				{Seq: 1, Type: evUser, Payload: map[string]interface{}{"text": "Remember " + fact}},
+				{Seq: 2, Type: evAssistant, Payload: map[string]interface{}{"text": "Noted."}},
+				{Seq: 3, Type: evUser, Payload: map[string]interface{}{"text": "Outside the handoff"}},
+			}})
+			return true
+		},
+	})
+	if len(run.fake.requests(t, "session/new")) != 1 || len(run.fake.requests(t, "session/load")) != 0 ||
+		run.job.RuntimeSessionID != "<UUID_8>" || run.job.SeedFromRecord != nil {
+		t.Fatalf("seeded claim did not start fresh and consume the seed: methods=%v, job=%+v", run.methods(t), run.job)
+	}
+	prompts := run.fake.requests(t, "session/prompt")
+	if len(prompts) != 2 {
+		t.Fatalf("want two prompts, got %d", len(prompts))
+	}
+	for i, prompt := range prompts {
+		params := prompt.Message["params"].(map[string]interface{})
+		blocks := params["prompt"].([]interface{})
+		text := asString(blocks[0].(map[string]interface{})["text"])
+		if i == 0 {
+			if !strings.Contains(text, fact) || !strings.Contains(text, "old-ws") || strings.Contains(text, "Outside the handoff") {
+				t.Fatalf("first block does not carry the bounded record: %s", text)
+			}
+		} else if strings.Contains(text, fact) || strings.Contains(text, "moved-session-record") {
+			t.Fatalf("handoff repeated: %s", text)
+		}
+	}
+	for _, turn := range []struct{ id, text string }{{"turn-1", "What was the code?"}, {"turn-2", "Thanks"}} {
+		users := run.of(turn.id, evUser)
+		if len(users) != 1 || users[0]["text"] != turn.text {
+			t.Fatalf("user event changed: %v", users)
+		}
+	}
+	count := 0
+	for _, event := range run.events {
+		if event.typ == evSystem && event.payload["subtype"] == sessionHandoffSubtype {
+			count++
+			if event.payload["sessionId"] != run.job.RuntimeSessionID {
+				t.Fatalf("handoff reported wrong conversation: %v", event.payload)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("want one handoff event, got %d", count)
+	}
 }
 
 // Cursor CLI is driven over JSON-RPC and takes nothing mid-turn: the runtime table says so, nothing
