@@ -234,39 +234,7 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		return d.writeBehindNamed(k, parent, op, b, path, flags)
 	}
 	if op == opRename || op == opUnlink || op == opRmdir {
-		child, e := d.lookup(k, parent, path)
-		if e != 0 {
-			return nil, e
-		}
-		b.ID = child.Gen.ID
-		_, e = d.pathMutation(k, op, b, path, false, func(_ *replyBody, id mountFileID) {
-			n := d.cache.find(path)
-			if n == nil || n.Gen.ID != id {
-				return
-			} // A watcher already reported the removal or a replacement at this name.
-			if op == opRename {
-				to := d.cache.find(b.ToParent)
-				if to != nil && (n.parent != to || n.Name != b.ToName) {
-					d.cache.remove(to.children[b.ToName])
-					delete(n.parent.children, n.Name)
-					d.cache.changed(n)
-					d.cache.treeBytes -= nodeBytes(n.mountProtoEntry)
-					n.parent, n.Name = to, b.ToName
-					d.cache.treeBytes += nodeBytes(n.mountProtoEntry)
-					if to.children == nil {
-						to.children = make(map[string]*mountNode)
-					}
-					to.children[n.Name] = n
-					if to.dirLRU == nil {
-						to.dirLRU = d.cache.dirs.PushFront(to)
-					}
-				}
-			} else {
-				d.cache.remove(n)
-				d.cache.forgetTrust(path)
-			}
-		})
-		return nil, e
+		return d.removeOrRenameNow(k, parent, op, b, path)
 	}
 	var child *mountNode
 	made := false // the reply named the new object's id
@@ -309,4 +277,41 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		out = append(out, opened...)
 	}
 	return out, 0
+}
+
+// removeOrRenameNow sends an UNLINK, RMDIR or RENAME and answers it with the runner's reply.
+func (d *mountDaemon) removeOrRenameNow(k *fuseCall, parent *mountNode, op uint16, b *requestBody, path mountPath) ([]byte, unix.Errno) {
+	child, e := d.lookup(k, parent, path)
+	if e != 0 {
+		return nil, e
+	}
+	b.ID = child.Gen.ID
+	_, e = d.pathMutation(k, op, b, path, false, func(_ *replyBody, id mountFileID) {
+		n := d.cache.find(path)
+		if n == nil || n.Gen.ID != id {
+			return
+		} // A watcher already reported the removal or a replacement at this name.
+		if op == opRename {
+			to := d.cache.find(b.ToParent)
+			if to != nil && (n.parent != to || n.Name != b.ToName) {
+				d.cache.remove(to.children[b.ToName])
+				delete(n.parent.children, n.Name)
+				d.cache.changed(n)
+				d.cache.treeBytes -= nodeBytes(n.mountProtoEntry)
+				n.parent, n.Name = to, b.ToName
+				d.cache.treeBytes += nodeBytes(n.mountProtoEntry)
+				if to.children == nil {
+					to.children = make(map[string]*mountNode)
+				}
+				to.children[n.Name] = n
+				if to.dirLRU == nil {
+					to.dirLRU = d.cache.dirs.PushFront(to)
+				}
+			}
+		} else {
+			d.cache.remove(n)
+			d.cache.forgetTrust(path)
+		}
+	})
+	return nil, e
 }

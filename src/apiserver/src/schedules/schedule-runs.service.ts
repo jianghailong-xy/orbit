@@ -98,7 +98,7 @@ import {
   scheduleStartCheck,
   type StartPlan,
 } from './schedule-start-check';
-import { nextDueAt, parseRule, type ScheduleRule } from './schedule-time';
+import { nextDueAt, parseRule, slotRunEarly, type ScheduleRule } from './schedule-time';
 import {
   SCHEDULE_CLOCK,
   SCHEDULE_LOCK_NAMESPACE,
@@ -486,6 +486,14 @@ export class ScheduleRunsService {
           // §8.5: the planned end by count is reached; nothing starts past it.
           await tx.scheduleRun.update({ where: { id: runId }, data: { state: 'CANCELLED', endedAt: now, notBeforeAt: null } });
           return { outcome: 'CANCELLED' };
+        }
+        if ((run.trigger === 'SCHEDULED' || run.trigger === 'CATCH_UP') && (await this.ranEarly(tx, schedule.id, run.plannedAt))) {
+          // §8.4: the owner's Run now just before this slot already did its work.
+          await tx.scheduleRun.update({
+            where: { id: runId },
+            data: { state: 'SKIPPED', failureReason: 'RAN_EARLY', endedAt: now, notBeforeAt: null },
+          });
+          return { outcome: 'SKIPPED' };
         }
         // Computed under the lock, so a session another replica opens for this run after this commits is never one.
         const named = await tx.session.findMany({ where: { scheduleRunId: runId }, select: { id: true, ownerId: true } });
@@ -1135,8 +1143,17 @@ export class ScheduleRunsService {
           }
         }
         await this.skipQueued(tx, scheduleId, now);
+        // §8.4: the owner's press just before the next slot runs that slot early; any other press is an extra run.
+        const coversSlotAt = byOwner && schedule.state === 'ACTIVE'
+          ? slotRunEarly(parseRule(schedule.rule), schedule.timezone, schedule.nextDueAt, now, {
+            startAt: schedule.startAt,
+            endAt: schedule.endAt,
+          })
+          : null;
         return tx.scheduleRun.create({
-          data: { scheduleId, scheduleRevision: schedule.revision, plannedAt: now, trigger: 'MANUAL', state: 'QUEUED', byOwner },
+          data: {
+            scheduleId, scheduleRevision: schedule.revision, plannedAt: now, trigger: 'MANUAL', state: 'QUEUED', byOwner, coversSlotAt,
+          },
         });
       },
       loggedRetry(this.logger, 'scheduleRuns.runNow'),
@@ -1654,6 +1671,14 @@ export class ScheduleRunsService {
   }
 
   /** The overlap rule: the run already waiting gives its place to the newer one. */
+  /** §8.4: whether an owner's Run now that covered this slot ended well, so the slot's work is done. */
+  private async ranEarly(tx: Tx, scheduleId: string, slot: Date): Promise<boolean> {
+    const covering = await tx.scheduleRun.count({
+      where: { scheduleId, trigger: 'MANUAL', coversSlotAt: slot, state: { in: ['NO_CHANGE', 'CHANGED'] } },
+    });
+    return covering > 0;
+  }
+
   private async skipQueued(tx: Tx, scheduleId: string, now: Date): Promise<void> {
     await tx.scheduleRun.updateMany({
       where: { scheduleId, state: 'QUEUED' },

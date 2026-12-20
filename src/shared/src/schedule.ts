@@ -38,11 +38,12 @@ export type ScheduleRunState = (typeof SCHEDULE_RUN_STATES)[number];
 
 /**
  * §7.2, plus OVER_BUDGET, which S2d adds for a MISSED run. RUN_LIMIT names runs that failed before the run limit was
- * removed (migration 1850); no run fails for it now.
+ * removed (migration 1850); no run fails for it now. RAN_EARLY names a slot SKIPPED because an owner's Run now just
+ * before it did its work (§8.4).
  */
 export const SCHEDULE_FAILURE_REASONS = [
   'RUNNER_UNAVAILABLE', 'RUNNER_FULL', 'QUOTA', 'ENGINE_CRASHED_BEFORE_START', 'REPORTED_FAILED', 'NO_REPORT', 'ENGINE_CRASHED',
-  'APPROVAL_TIMEOUT', 'RUN_LIMIT', 'CANCELLED_BY_OWNER', 'OVER_BUDGET', 'LANDING_FAILED',
+  'APPROVAL_TIMEOUT', 'RUN_LIMIT', 'CANCELLED_BY_OWNER', 'OVER_BUDGET', 'LANDING_FAILED', 'RAN_EARLY',
 ] as const;
 export type ScheduleFailureReason = (typeof SCHEDULE_FAILURE_REASONS)[number];
 
@@ -183,6 +184,15 @@ export const SCHEDULE_COPY = {
     draftShort: 'draft',
     /** A schedule row's last-run line (scheduleLastRunLine): "Last run yesterday 10:00 · Passed · …". */
     lastRun: 'Last run {when}',
+    /**
+     * A Run now's row (docs/mocks/schedule-run-now-covers-slot, §8.4): one that covers a slot names it, under way and
+     * once it ended well; any other is an extra run. A scheduled run waiting behind one under way says for which.
+     */
+    inPlaceOf: 'Run now, in place of {time}',
+    inPlaceOfShort: 'In place of {time}',
+    ranEarly: 'Ran early, in place of {time}',
+    extraRun: 'Extra run',
+    waitingBehind: 'waiting for the {time} run to end',
   },
   tags: {
     failedInARow: 'Failed {count} in a row',
@@ -190,6 +200,7 @@ export const SCHEDULE_COPY = {
     failed: 'Failed',
     known: 'Known',
     new: 'New',
+    waiting: 'Waiting',
   },
   /** Every run state's label, for the history and a past row's tag. */
   runStates: {
@@ -218,10 +229,12 @@ export const SCHEDULE_COPY = {
     CANCELLED_BY_OWNER: 'was stopped by you',
     OVER_BUDGET: 'was over what you allowed this week',
     LANDING_FAILED: 'could not land on main',
+    RAN_EARLY: 'ran early by Run now',
   },
   /** A run's reasonText as the server writes it (ScheduleRunView.reasonText), for the reasons whose sentence is shared. */
   runReasonTexts: {
     OVER_BUDGET: 'Not started: it had already started as many scheduled runs in the past 7 days as you allowed.',
+    RAN_EARLY: 'Ran early by Run now',
   },
   /** A failure that reported what went wrong says it, in the failure card and its push (one line, 120 characters). */
   failureReasonsWithSummary: {
@@ -683,6 +696,11 @@ export interface ScheduleRunView {
    * (docs/condition-triggers-design.md §7); [] for none. Absent from a server that predates it.
    */
   refusedCommands?: string[];
+  /**
+   * The slot an owner's Run now runs early (§8.4): its row reads "Run now, in place of 10:00". Null for any other
+   * run, and absent from a server that predates it.
+   */
+  coversSlotAt?: string | null;
 }
 
 /** A schedule as the list and the inspector read it. */
@@ -1645,16 +1663,16 @@ export interface ScheduleCircleView {
 
 /**
  * A run's circle. A CHANGED run is `new` when its finding was new (its key's first run is this run), else a grey
- * tick tagged Known.
+ * tick tagged Known. A queued run waiting behind one under way is tagged Waiting.
  */
 export function scheduleRunCircle(
   run: Pick<ScheduleRunView, 'state'>,
-  opts: { newFinding?: boolean } = {},
+  opts: { newFinding?: boolean; behind?: boolean } = {},
 ): ScheduleCircleView {
   const label = C.runStates[run.state];
   switch (run.state) {
     case 'QUEUED':
-      return { circle: 'open', mark: 'clock', tag: null };
+      return { circle: 'open', mark: 'clock', tag: opts.behind ? { tone: 'mute', text: C.tags.waiting } : null };
     case 'RUNNING':
       return { circle: 'running', mark: null, tag: null };
     case 'AWAITING_APPROVAL':
@@ -1862,6 +1880,50 @@ export function scheduleRunLine(
   return parts.join(C.separator);
 }
 
+/**
+ * A run's row on the timeline, second line (docs/mocks/schedule-run-now-covers-slot): a run under way reads as its
+ * schedule's row (scheduleRowLine) with how long it has run, except a Run now, which says what it is: "Run now, in
+ * place of 10:00 · orbit-ws02 · running for 3 min" when it covers a slot, "Extra run · …" otherwise. A scheduled run
+ * waiting behind another says so: "… · waiting for the 08:30 run to end". An ended run reads scheduleRunLine, and a
+ * covering run that ended well names the slot it ran in place of first.
+ */
+export function scheduleRunRowLine(
+  schedule: Pick<ScheduleView, 'rule' | 'workspaceName' | 'accessLevel' | 'state' | 'heldReason'>,
+  run: Pick<ScheduleRunView, 'state' | 'trigger' | 'coversSlotAt' | 'summary' | 'failureReason' | 'reasonText'>,
+  opts: {
+    timezone: string;
+    agentName?: string | null;
+    runningMinutes?: number | null;
+    /** The run under way that this one waits behind. */
+    ahead?: Pick<ScheduleRunView, 'plannedAt'> | null;
+    notified?: boolean;
+    phone?: boolean;
+  },
+): string {
+  const slot = run.coversSlotAt ? localParts(new Date(run.coversSlotAt), opts.timezone).time : null;
+  if (!IN_PROGRESS.includes(run.state)) {
+    const line = scheduleRunLine(run, { notified: opts.notified });
+    const ranEarly = slot && (run.state === 'NO_CHANGE' || run.state === 'CHANGED');
+    return ranEarly ? [scheduleFill(C.row.ranEarly, { time: slot }), line].join(C.separator) : line;
+  }
+  if (run.trigger === 'MANUAL') {
+    const parts = [slot
+      ? scheduleFill(opts.phone ? C.row.inPlaceOfShort : C.row.inPlaceOf, { time: slot })
+      : C.row.extraRun];
+    if (!opts.phone && schedule.workspaceName) parts.push(schedule.workspaceName);
+    if (opts.runningMinutes != null) {
+      parts.push(scheduleFill(opts.phone ? C.row.runningShort : C.row.runningFor, { minutes: opts.runningMinutes }));
+    }
+    return parts.join(C.separator);
+  }
+  const line = opts.phone
+    ? schedulePhoneRowLine(schedule, { runningMinutes: opts.runningMinutes })
+    : scheduleRowLine(schedule, { agentName: opts.agentName, runningMinutes: opts.runningMinutes });
+  if (run.state !== 'QUEUED' || !opts.ahead) return line;
+  const behind = scheduleFill(C.row.waitingBehind, { time: localParts(new Date(opts.ahead.plannedAt), opts.timezone).time });
+  return [line, behind].join(C.separator);
+}
+
 /** A schedule row's last-run line (docs/mocks/schedule-last-run ②): the dot's tone, then its parts. */
 export interface ScheduleLastRunLine {
   tone: ScheduleTagTone;
@@ -1913,7 +1975,8 @@ export type ScheduleTimelineGroupKey = 'TODAY' | 'TOMORROW' | 'DAY' | 'LATER' | 
 
 export type ScheduleTimelineItem =
   | { kind: 'SCHEDULE'; schedule: ScheduleListRow; at: string | null }
-  | { kind: 'RUN'; schedule: ScheduleListRow; run: ScheduleRunView; at: string }
+  /** `ahead`: the run under way this queued one waits behind (docs/mocks/schedule-run-now-covers-slot ④). */
+  | { kind: 'RUN'; schedule: ScheduleListRow; run: ScheduleRunView; at: string; ahead?: ScheduleRunView }
   | { kind: 'DRAFT'; card: ScheduleCreateCard; at: string };
 
 export interface ScheduleTimelineGroup {
@@ -1931,11 +1994,15 @@ const NO_ROW: readonly ScheduleRunState[] = ['SKIPPED', 'CANCELLED'];
 
 /**
  * The runs the timeline shows: one per schedule (owner 2026-12-04), its most recent. That is the one under way when
- * there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one is
- * MISSED, the streak of MISSED runs it ends, which scheduleCollapseMissed draws as one row. Skipped and cancelled
- * runs are never shown.
+ * there is one, else the latest of today's ended runs; when that one is MISSED, the streak of MISSED runs it ends,
+ * which scheduleCollapseMissed draws as one row. Skipped and cancelled runs are never shown. A queued run waiting
+ * behind a started one is shown too, with that run as `ahead` (docs/mocks/schedule-run-now-covers-slot ④), unless
+ * the started one is a Run now covering its slot (§8.4): that slot runs only if the Run now fails.
  */
-function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleRunView) => boolean): ScheduleRunView[] {
+function timelineRuns(
+  runs: readonly ScheduleRunView[],
+  isToday: (run: ScheduleRunView) => boolean,
+): Array<{ run: ScheduleRunView; ahead?: ScheduleRunView }> {
   const bySchedule = new Map<string, ScheduleRunView[]>();
   for (const run of runs) {
     if (NO_ROW.includes(run.state)) continue;
@@ -1943,23 +2010,29 @@ function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleR
     bySchedule.set(run.scheduleId, [...(bySchedule.get(run.scheduleId) ?? []), run]);
   }
   const planned = (r: ScheduleRunView) => Date.parse(r.plannedAt);
-  const out: ScheduleRunView[] = [];
+  const out: Array<{ run: ScheduleRunView; ahead?: ScheduleRunView }> = [];
   for (const list of bySchedule.values()) {
     list.sort((a, b) => planned(b) - planned(a));
-    const live = list.find((r) => r.state !== 'QUEUED' && IN_PROGRESS.includes(r.state))
-      ?? list.find((r) => r.state === 'QUEUED');
-    if (live) {
-      out.push(live);
+    const started = list.find((r) => r.state !== 'QUEUED' && IN_PROGRESS.includes(r.state));
+    const queued = list.find((r) => r.state === 'QUEUED');
+    if (started) {
+      out.push({ run: started });
+      const covered = queued && started.coversSlotAt && planned(queued) === Date.parse(started.coversSlotAt);
+      if (queued && !covered) out.push({ run: queued, ahead: started });
+      continue;
+    }
+    if (queued) {
+      out.push({ run: queued });
       continue;
     }
     const latest = list[0]!;
     if (latest.state !== 'MISSED') {
-      out.push(latest);
+      out.push({ run: latest });
       continue;
     }
     for (const r of list) {
       if (r.state !== 'MISSED') break;
-      out.push(r);
+      out.push({ run: r });
     }
   }
   return out;
@@ -1972,7 +2045,8 @@ function timelineRuns(runs: readonly ScheduleRunView[], isToday: (run: ScheduleR
  *     the day of its next run, a draft on the day of its first. A run under way (queued, running or waiting for an
  *     approval) appears on its planned day; a run that has ended appears on today's list when it was planned today
  *     (docs/mocks/schedule-last-run D4); earlier ones are told by their schedule's last-run line (scheduleLastRunLine).
- *     A schedule shows one run, its most recent, and never a skipped or cancelled one (timelineRuns).
+ *     A schedule shows one run, its most recent, and never a skipped or cancelled one; a run waiting behind one under
+ *     way is shown beside it (timelineRuns).
  *   * Paused: the schedules that do not run, held before paused; a held one has no next run to be placed on.
  *
  * There is no group of errors (owner 2026-11-19): the page lists the schedules, and a failing one is tagged on its own
@@ -2008,9 +2082,9 @@ export function scheduleTimeline(input: {
     if (card.when.firstRunAt) place({ kind: 'DRAFT', card, at: card.when.firstRunAt });
   }
   const isToday = (run: ScheduleRunView) => localParts(new Date(run.plannedAt), timezone).dayNumber === today;
-  for (const run of timelineRuns(input.runs ?? [], isToday)) {
+  for (const { run, ahead } of timelineRuns(input.runs ?? [], isToday)) {
     const schedule = byId.get(run.scheduleId);
-    if (schedule) place({ kind: 'RUN', schedule, run, at: run.plannedAt });
+    if (schedule) place({ kind: 'RUN', schedule, run, at: run.plannedAt, ...(ahead ? { ahead } : {}) });
   }
 
   const byTime = (a: ScheduleTimelineItem, b: ScheduleTimelineItem) =>

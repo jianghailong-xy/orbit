@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { judgeEnvelopeChange, widenedParts, type Envelope } from './schedule-envelope';
-import { instantOfLocal, mergeRule, nextDueAt, parseRule, ruleCommandHash, runsPerWeek, type ScheduleRule } from './schedule-time';
+import { instantOfLocal, mergeRule, nextDueAt, parseRule, ruleCommandHash, runsPerWeek, slotRunEarly, type ScheduleRule } from './schedule-time';
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 
@@ -283,4 +283,33 @@ test('envelope order: CHECK_ONLY < OPEN_PR < LAND; widening needs Allow, narrowi
     assert.equal(judgeEnvelopeChange(env({ accessLevel }), env({ accessLevel }), env({ accessLevel: 'LAND' }), 'SESSION').inside, false);
     assert.equal(judgeEnvelopeChange(env({ accessLevel: 'LAND' }), env({ accessLevel: 'LAND' }), env({ accessLevel }), 'SESSION').inside, true);
   }
+});
+
+// ----- Run now in place of the next slot (design §8.4) -----
+
+test('slotRunEarly: a daily slot is covered from 1 hour before it, not a minute earlier', () => {
+  const rule = parseRule({ kind: 'DAILY', time: '10:00' });
+  const slot = new Date('2026-12-17T02:00:00Z'); // 10:00 in Shanghai
+  assert.equal(iso(slotRunEarly(rule, 'Asia/Shanghai', slot, new Date('2026-12-17T01:53:00Z'))), slot.toISOString());
+  assert.equal(iso(slotRunEarly(rule, 'Asia/Shanghai', slot, new Date('2026-12-17T01:00:00Z'))), slot.toISOString());
+  assert.equal(slotRunEarly(rule, 'Asia/Shanghai', slot, new Date('2026-12-17T00:59:00Z')), null);
+  assert.equal(slotRunEarly(rule, 'Asia/Shanghai', null, new Date('2026-12-17T01:53:00Z')), null, 'no next slot');
+});
+
+test('slotRunEarly: every 30 minutes covers at most 15 minutes ahead; the last slot of a window keeps the hour', () => {
+  const rule = parseRule({ kind: 'EVERY', minutes: 30, time: '09:00', until: '18:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] });
+  const slot = new Date('2026-12-17T02:30:00Z'); // Thu 10:30 in Shanghai
+  assert.equal(iso(slotRunEarly(rule, 'Asia/Shanghai', slot, new Date('2026-12-17T02:16:00Z'))), slot.toISOString());
+  assert.equal(slotRunEarly(rule, 'Asia/Shanghai', slot, new Date('2026-12-17T02:14:00Z')), null);
+  const last = new Date('2026-12-17T10:00:00Z'); // 18:00, the next slot is the morning after
+  assert.equal(iso(slotRunEarly(rule, 'Asia/Shanghai', last, new Date('2026-12-17T09:05:00Z'))), last.toISOString());
+  const ended = { endAt: last };
+  assert.equal(iso(slotRunEarly(rule, 'Asia/Shanghai', last, new Date('2026-12-17T09:05:00Z'), ended)), last.toISOString(), 'no slot after it: the hour');
+});
+
+test('slotRunEarly: a ONCE slot and a WHEN rule are never covered', () => {
+  const once = parseRule({ kind: 'ONCE', at: '2026-12-17T10:00' });
+  assert.equal(slotRunEarly(once, 'Asia/Shanghai', new Date('2026-12-17T02:00:00Z'), new Date('2026-12-17T01:53:00Z')), null);
+  const when = { kind: 'WHEN' } as unknown as ScheduleRule;
+  assert.equal(slotRunEarly(when, 'Asia/Shanghai', new Date('2026-12-17T02:00:00Z'), new Date('2026-12-17T01:53:00Z')), null);
 });

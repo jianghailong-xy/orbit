@@ -1,6 +1,7 @@
 import { Controller, Get, Headers, UseGuards } from '@nestjs/common';
 import { Prisma, Runner } from '@prisma/client';
-import { usedRunnerEngines } from '../common/runner-engines';
+import type { RunnerEngineAccount, RunnerEngineHealth } from '@orbit/shared';
+import { engineSignIn, usedRunnerEngines } from '../common/runner-engines';
 import { runnerOs } from '../common/runner-platform';
 import { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
@@ -26,6 +27,24 @@ const ORCHESTRATION_RUNNER_SELECT = {
   accountPauses: true,
   defaultRemoved: true,
 } as const satisfies Prisma.RunnerSelect;
+
+/** How runner_list names an account: the label Orbit shows for it, never its email. */
+function accountLabel(account: RunnerEngineAccount): string {
+  if (account.name) return account.name;
+  if (account.id === 'default') return 'Default';
+  return account.formerDefault ? 'Former default' : account.id;
+}
+
+/** One installed engine as runner_list shows it: signed in at all (engineSignIn), and each account where they disagree. */
+function engineView(entry: RunnerEngineHealth) {
+  const accounts = entry.accounts ?? [];
+  const disagree = new Set(accounts.map((account) => account.auth)).size > 1;
+  return {
+    engine: entry.engine,
+    auth: engineSignIn(entry),
+    ...(disagree ? { accounts: accounts.map((account) => ({ label: accountLabel(account), auth: account.auth })) } : {}),
+  };
+}
 
 type OrchestrationRunnerRecord = Prisma.RunnerGetPayload<{ select: typeof ORCHESTRATION_RUNNER_SELECT }> & {
   _count: { workspaces: number };
@@ -76,7 +95,9 @@ export class RunnerRunnersController {
    * Whitelisted, like the workspace list's view: no credential, key or environment reaches the model
    * invoking MCP. `online` is decided by the rule every reader uses (runners/runner-presence.ts), so it
    * answers as the web runner list does. `os` and `engines` are what the runner's heartbeats reported,
-   * and are left out when it has reported none; `engines` holds the installed ones only.
+   * and are left out when it has reported none; `engines` holds the installed ones only. An engine's `auth` is
+   * whether any of its accounts is signed in (engineSignIn), not Default's alone; where its accounts disagree,
+   * each is listed by the label Orbit gives it, never its email.
    */
   private toOrchestrationView(runner: OrchestrationRunnerRecord, now: number) {
     const os = runnerOs(runner.capabilities);
@@ -91,9 +112,7 @@ export class RunnerRunnersController {
       lastHeartbeatAt: runnerPresentAt(runner),
       maxConcurrent: runner.maxConcurrent,
       ...(os ? { os } : {}),
-      ...(engines
-        ? { engines: engines.filter((entry) => entry.installed).map(({ engine, auth }) => ({ engine, auth })) }
-        : {}),
+      ...(engines ? { engines: engines.filter((entry) => entry.installed).map(engineView) } : {}),
       workspaceCount: runner._count.workspaces,
     };
   }
