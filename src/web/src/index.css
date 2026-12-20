@@ -30828,7 +30828,8 @@ button.project-open-item-action:disabled {
   /* The home's line was the head's; Activity has its own head and status row (as on a phone). */
   .wk-page--railed.wk-page--activity > .wk-home-state { display: none; }
   .wk-page--railed > .wk-layout { display: contents; }
-  .wk-page--railed > .wk-home-state, .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; }
+  .wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }
+  .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }
   .wk-page--railed > .wk-layout > .wk-dir-col { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column;
                                                 top: -24px; height: var(--app-vh, 100vh); max-height: none; overflow: hidden;
                                                 margin: -24px 0 -24px -32px; padding: 16px 0 0 24px;
@@ -32180,8 +32181,10 @@ button.agent-progress-agent:hover {
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 @media (min-width: 961px) {
-  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1; }
-  .wk-page--railed > .wk-home-state { padding-right: 108px; }
+  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }
+  .wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state {
+    display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 0 12px; padding-right: 120px;
+  }
 }
 @media (max-width: 960px) {
   .wk-page > .wk-chat-corner { order: 0; }
