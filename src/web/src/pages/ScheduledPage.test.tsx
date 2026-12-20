@@ -205,7 +205,8 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     // No Show past runs switch: today's ended runs are always listed (docs/mocks/schedule-last-run D4). The filter, then
     // the page's Chat button at the row's end (docs/scheduled-chat-design.md D1).
     expect(host.querySelector('.sched-tools [role="switch"]')).toBeNull();
-    expect(host.querySelector('.sched-tools')!.textContent).toBe('All workspaces ▾Chat');
+    expect(host.querySelector('.sched-tools')!.textContent).toBe('All workspaces ▾');
+    expect(host.querySelector('.sched-head [data-schedule-chat]')!.textContent).toBe('Chat');
   });
 
   it('groups Today, Tomorrow, the days of the week, then Paused, in the viewer’s zone: no group of errors', async () => {

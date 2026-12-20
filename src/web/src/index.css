@@ -32124,12 +32124,6 @@ button.agent-progress-agent:hover {
    its left; narrower than 1440 the app sidebar shows as its icon rail for it (C2). Narrower than 1200 the panel lies
    over the page and the directory folds into the Contents drawer. The page's foot keeps 88 clear so the button never
    sits on its last line. */
-.wk-chat-host.has-fab .wk-page,
-.wk-chat-host.has-fab .wk-drawer { padding-bottom: 88px; }
-/* Beside the directory's column the clearance is the main column's: on the page it would stop the column short of the
-   window's foot when the page scrolls to its end. */
-.wk-chat-host.has-fab .wk-page--railed { padding-bottom: 0; }
-.wk-chat-host.has-fab .wk-page--railed .wk-main { padding-bottom: 88px; }
 /* Where it docks the panel is a column of the page (board docs/mocks/wiki-rail 03 Ⓑ): beside the page, inside the
    shared .panel-row frame; before the chats are read an empty slot of its width keeps the page from moving when it
    comes. .wk-chat-host always owns the Wiki page's panel surface and scroll container (or stays bare for multi-panel
@@ -32151,19 +32145,47 @@ button.agent-progress-agent:hover {
 .wk-chat-host.is-fold .wk-page .wk-contents-btn { display: inline-flex; }
 .wk-chat-host .wk-dc-page { position: relative; }
 
-.wk-chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 6; width: 52px; height: 52px; padding: 0; border: 0;
-               border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-               background: var(--brand); color: #fff; font-size: 23px;
-               box-shadow: 0 6px 18px rgba(51, 112, 255, .35), 0 2px 6px rgba(31, 35, 41, .16); }
-.wk-chat-fab:hover { background: var(--brand-strong); }
-.wk-chat-fab:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-.wk-chat-fab-ring { position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
-                    border: 3px solid rgba(51, 112, 255, .18); border-top-color: var(--brand); animation: runner-spin 1.1s linear infinite; }
-.wk-chat-fab-badge { position: absolute; top: -3px; right: -3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 5px;
-                     border: 2px solid #fff; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
-                     font-size: 11px; font-weight: 700; line-height: 1; color: #fff; }
-.wk-chat-fab-badge.amb { background: var(--warning-solid); }
-.wk-chat-fab-badge.ok { background: var(--success-solid); font-size: 9px; padding: 0; }
+/* Unified right-sidebar Chat toggle (docs/mocks/page-chat-trigger/01-desktop-board.html). */
+.page-chat-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--page-chat-btn-h, 32px); padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-raised); color: var(--text-1); font: inherit; font-size: 13.5px; font-weight: 500;
+  white-space: nowrap; cursor: pointer; position: relative; flex: none;
+}
+.page-chat-btn:hover { border-color: var(--brand-border); background: var(--bg-hover); }
+.page-chat-btn[aria-pressed='true'] {
+  border-color: var(--brand-border); background: var(--brand-tint); color: var(--brand); font-weight: 600;
+}
+.page-chat-btn[aria-pressed='true']:hover { background: var(--brand-tint-hover); }
+.page-chat-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.page-chat-btn-ic { font-size: 14px; flex: none; }
+.page-chat-btn-ring {
+  display: block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; flex: none;
+  border: 2px solid var(--brand-border); border-top-color: var(--brand); animation: runner-spin 1.1s linear infinite;
+}
+.page-chat-btn-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+  padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--warning-solid); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+.page-chat-btn-updated {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+  border-radius: 999px; background: var(--success-solid); color: #fff; font-size: 9px; line-height: 1;
+}
+
+/* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views). */
+.wk-chat-corner {
+  position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
+  pointer-events: none; height: 0; overflow: visible;
+}
+.wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+@media (min-width: 961px) {
+  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1; }
+  .wk-page--railed > .wk-home-state { padding-right: 108px; }
+}
+@media (max-width: 960px) {
+  .wk-page > .wk-chat-corner { order: 0; }
+}
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
                  --side-panel-z: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
@@ -32184,8 +32206,7 @@ button.agent-progress-agent:hover {
 .wk-chat-ib { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
               border-radius: 6px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
 .wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
-/* Drive's quiet panel draws its + as the session header draws ⋯ and Share (SessionHeaderIcons). */
-.wk-chat-ib.is-header { width: 30px; height: 30px; color: var(--text-1); font-size: 18px; }
+.wk-chat-ib.is-active { background: var(--brand-tint); color: var(--brand); }
 .wk-chat-ib:disabled { color: var(--text-4); cursor: default; }
 /* The history the title opens over the whole panel (board 45 ④). */
 .wk-chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -32405,9 +32426,11 @@ button.agent-progress-agent:hover {
 .wk-banner.wk-chat-banner { display: flex; margin-top: 10px; }
 :root[data-theme='dark'] .wk-dc-body .wk-snap { background: rgba(51, 112, 255, .2); box-shadow: inset 0 -2px 0 rgba(120, 160, 255, .7); }
 :root[data-theme='dark'] .wk-chat-host .wk-dc-body ::selection { background: rgba(51, 112, 255, .45); }
-:root[data-theme='dark'] .wk-chat-fab-badge { border-color: var(--bg-raised); }
 @media (max-width: 639px) {
-  .wk-chat-fab { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px; font-size: 25px; }
+  .page-chat-btn { width: 32px; padding: 0; }
+  .page-chat-btn-label { display: none; }
+  .page-chat-btn-count,
+  .page-chat-btn-updated { position: absolute; top: -4px; right: -4px; box-shadow: 0 0 0 1.5px var(--bg-raised); }
 }
 
 /* Feishu groups (docs/feishu-bot-design.md §8.1): the confirm page and the settings list. */
@@ -33990,14 +34013,6 @@ td > .routing-report-tier + .model-routing-flag {
   --panel-gap: 0px;
   --panel-radius: 0px;
 }
-
-/* Drive's Agents button (board drive-web 01 ①④): pressed while the chat panel is open; a white ring while work runs. */
-.files-agents.is-open, .files-agents.is-open:hover:where(:not(:disabled)) { background: var(--orbit-control-primary-active); }
-.files-agents-ring { display: block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%;
-                     border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: runner-spin 1.1s linear infinite; }
-.files-agents-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
-                      padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--warning-solid); color: #fff;
-                      font-size: 11px; font-weight: 700; line-height: 1; }
 
 /* The controls of a pending upload row: small text buttons at the list's scale. */
 .files-pending-actions { display: inline-flex; gap: 8px; margin-left: 6px; }
