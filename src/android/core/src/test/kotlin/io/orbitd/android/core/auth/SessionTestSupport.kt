@@ -53,6 +53,10 @@ internal class MemoryEmails : EmailStore {
         if (fail) throw SecureStorageException()
         values[server] = email
     }
+    override suspend fun forget(server: String) {
+        if (fail) throw SecureStorageException()
+        values -= server
+    }
 }
 internal class MemoryData : SessionDataStore {
     val values = mutableMapOf<Triple<AccountKey, DataKind, String>, ByteArray>()
