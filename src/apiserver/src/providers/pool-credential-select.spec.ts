@@ -239,3 +239,54 @@ test('(5) nothing can run: nothing is chosen, and the session keeps the credenti
   // the gateway answers with its limit rather than as a pool with no account.
   assert.deepEqual(choose(pool({ accounts, keys: dead }), PIA), { chosen: null, next: on('a1', null), notice: null });
 });
+
+test('(6) accounts whose plan does not include the requested model are skipped in favour of paid accounts or API keys', () => {
+  const free = account('free-1', { plan: 'free', models: ['gpt-5.6-luna', 'gpt-6-luna'], modelsPlan: 'free' });
+  const paid = account('paid-2', { plan: 'pro', models: ['gpt-6.3-astra', 'gpt-5.6-luna'], modelsPlan: 'pro' });
+  const k1 = key('k1', OLGA);
+
+  // Fresh session asking for gpt-6.3-astra skips the older free account and picks the paid account.
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free, paid], keys: [k1] }), { ownerId: OLGA, ...on(null, null) }, NOW, 'gpt-6.3-astra'),
+    { chosen: on('paid-2', null), next: on('paid-2', null), notice: null },
+  );
+
+  // Session previously on free-1 moves off it to paid-2 with a plan-mismatch switch notice.
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free, paid], keys: [k1] }), { ownerId: OLGA, ...on('free-1', null) }, NOW, 'gpt-6.3-astra'),
+    {
+      chosen: on('paid-2', null),
+      next: on('paid-2', null),
+      notice: 'Switched to paid-2@chatgpt.invalid — free-1@chatgpt.invalid is on the free plan, which does not include gpt-6.3-astra',
+    },
+  );
+
+  // Only a free account and an API key: gpt-6.3-astra falls back to the key (and stays on it), while
+  // gpt-5.6-luna runs on the free account first.
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free], keys: [k1] }), { ownerId: OLGA, ...on('free-1', null) }, NOW, 'gpt-6.3-astra'),
+    {
+      chosen: on(null, 'k1'),
+      next: on(null, 'k1'),
+      notice: 'Switched to k1-key — free-1@chatgpt.invalid is on the free plan, which does not include gpt-6.3-astra',
+    },
+  );
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free], keys: [k1] }), { ownerId: OLGA, ...on(null, 'k1') }, NOW, 'gpt-6.3-astra'),
+    { chosen: on(null, 'k1'), next: on(null, 'k1'), notice: null },
+  );
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free], keys: [k1] }), { ownerId: OLGA, ...on(null, 'k1') }, NOW, 'gpt-5.6-luna'),
+    {
+      chosen: on('free-1', null),
+      next: on('free-1', null),
+      notice: 'Switched to free-1@chatgpt.invalid — your ChatGPT accounts come first',
+    },
+  );
+
+  // Only a free account and no key: nothing can run gpt-6.3-astra, so chosen is null and the session stays on free-1.
+  assert.deepEqual(
+    choosePoolCredential(pool({ accounts: [free], keys: [] }), { ownerId: OLGA, ...on('free-1', null) }, NOW, 'gpt-6.3-astra'),
+    { chosen: null, next: on('free-1', null), notice: null },
+  );
+});

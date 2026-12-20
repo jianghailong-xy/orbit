@@ -268,7 +268,7 @@ public enum ScheduleDisplay {
     public static func collapseMissedItems(_ items: [TimelineItem]) -> [TimelineRowItem] {
         var bySchedule: [String: [(TimelineItem, ScheduleRunView)]] = [:]
         for item in items {
-            if case .run(let s, let run, _) = item { bySchedule[s.id, default: []].append((item, run)) }
+            if case .run(let s, let run, _, _) = item { bySchedule[s.id, default: []].append((item, run)) }
         }
         var streakOf: [String: [(TimelineItem, ScheduleRunView)]] = [:]
         for list in bySchedule.values {
@@ -286,7 +286,7 @@ public enum ScheduleDisplay {
         var out: [TimelineRowItem] = []
         var done: Set<String> = []
         for item in items {
-            guard case .run(let s, _, _) = item, let streak = streakOf[item.id] else { out.append(.item(item)); continue }
+            guard case .run(let s, _, _, _) = item, let streak = streakOf[item.id] else { out.append(.item(item)); continue }
             let key = streak[0].0.id
             if !done.insert(key).inserted { continue }
             out.append(.missed(s, runs: streak.map(\.1), at: streak[streak.count - 1].0.at ?? ""))
@@ -416,11 +416,11 @@ public enum ScheduleDisplay {
     }
 
     /// A run's circle. A run that passed or changed is a green tick (docs/mocks/schedule-last-run D7); a CHANGED one
-    /// is tagged New when its finding was new, else Known.
-    public static func runCircle(state: String, newFinding: Bool = false) -> CircleView {
+    /// is tagged New when its finding was new, else Known. A queued run waiting behind one under way is tagged Waiting.
+    public static func runCircle(state: String, newFinding: Bool = false, behind: Bool = false) -> CircleView {
         let label = C.runStates[state] ?? state
         switch state {
-        case "QUEUED": return CircleView(.open, .clock)
+        case "QUEUED": return CircleView(.open, .clock, behind ? Tag(tone: .mute, text: C.Tags.waiting) : nil)
         case "RUNNING": return CircleView(.running)
         case "AWAITING_APPROVAL": return CircleView(.held, .alert, Tag(tone: .held, text: label))
         case "NO_CHANGE": return CircleView(.new, .check, Tag(tone: .new, text: label))
@@ -577,6 +577,41 @@ public enum ScheduleDisplay {
         return parts.joined(separator: C.separator)
     }
 
+    /// A run's row on the timeline, second line (the shared `scheduleRunRowLine`, docs/mocks/schedule-run-now-covers-slot):
+    /// a run under way reads as its schedule's row (`rowLine`, or `phoneRowLine` on a phone) with how long it has run,
+    /// except a Run now, which says what it is: "Run now, in place of 10:00 · orbit-ws02 · running for 3 min" when it
+    /// covers a slot, "Extra run · …" otherwise. A scheduled run waiting behind another (`ahead`) says so: "… · waiting
+    /// for the 08:30 run to end". An ended run reads `runLine`, and a covering run that ended well names the slot it
+    /// ran in place of first.
+    public static func runRowLine(_ schedule: ScheduleView, _ run: ScheduleRunView, timezone: String,
+                                  agentName: String? = nil, runningMinutes: Int? = nil, ahead: ScheduleRunView? = nil,
+                                  notified: Bool = false, phone: Bool = false) -> String {
+        let slot = run.coversSlotAt.flatMap(parse).map { localParts($0, timezone: timezone).time }
+        if !inProgress.contains(run.state) {
+            let line = runLine(state: run.state, summary: run.summary, failureReason: run.failureReason,
+                               reasonText: run.reasonText, notified: notified)
+            guard let slot, run.state == "NO_CHANGE" || run.state == "CHANGED" else { return line }
+            return [fill(C.Row.ranEarly, ["time": slot]), line].joined(separator: C.separator)
+        }
+        if run.trigger == "MANUAL" {
+            var parts = [slot.map { fill(phone ? C.Row.inPlaceOfShort : C.Row.inPlaceOf, ["time": $0]) } ?? C.Row.extraRun]
+            if !phone, let name = schedule.workspaceName, !name.isEmpty { parts.append(name) }
+            if let runningMinutes {
+                parts.append(fill(phone ? C.Row.runningShort : C.Row.runningFor, ["minutes": String(runningMinutes)]))
+            }
+            return parts.joined(separator: C.separator)
+        }
+        let line = phone
+            ? phoneRowLine(rule: schedule.rule, workspaceName: schedule.workspaceName, accessLevel: schedule.accessLevel,
+                           state: schedule.state, heldReason: schedule.heldReason, runningMinutes: runningMinutes)
+            : rowLine(rule: schedule.rule, workspaceName: schedule.workspaceName, accessLevel: schedule.accessLevel,
+                      state: schedule.state, heldReason: schedule.heldReason, agentName: agentName,
+                      runningMinutes: runningMinutes)
+        guard run.state == "QUEUED", let ahead, let at = parse(ahead.plannedAt) else { return line }
+        return [line, fill(C.Row.waitingBehind, ["time": localParts(at, timezone: timezone).time])]
+            .joined(separator: C.separator)
+    }
+
     /// A schedule row's last-run line (docs/mocks/schedule-last-run ②), the shared `ScheduleLastRunLine`.
     public struct LastRunLine: Equatable, Sendable {
         public let tone: TagTone
@@ -628,7 +663,8 @@ public enum ScheduleDisplay {
 
     public enum TimelineItem: Equatable, Sendable, Identifiable {
         case schedule(ScheduleView, at: String?)
-        case run(ScheduleView, ScheduleRunView, at: String)
+        /// `ahead`: the run under way this queued one waits behind (docs/mocks/schedule-run-now-covers-slot ④).
+        case run(ScheduleView, ScheduleRunView, at: String, ahead: ScheduleRunView? = nil)
         case draft(ScheduleCard, at: String)
         /// A task that starts when its condition holds (condition-triggers board ④ ①).
         case task(ScheduleWaitingTask)
@@ -636,7 +672,7 @@ public enum ScheduleDisplay {
         public var at: String? {
             switch self {
             case .schedule(_, let at): return at
-            case .run(_, _, let at), .draft(_, let at): return at
+            case .run(_, _, let at, _), .draft(_, let at): return at
             case .task: return nil
             }
         }
@@ -644,7 +680,7 @@ public enum ScheduleDisplay {
         public var id: String {
             switch self {
             case .schedule(let s, _): return "schedule-\(s.id)"
-            case .run(_, let r, _): return "run-\(r.id)"
+            case .run(_, let r, _, _): return "run-\(r.id)"
             case .draft(let c, _): return "draft-\(c.id)"
             case .task(let t): return "task-\(t.id)"
             }
@@ -666,29 +702,39 @@ public enum ScheduleDisplay {
     static let noRow: Set<String> = ["SKIPPED", "CANCELLED"]
 
     /// The runs the timeline shows (schedule.ts timelineRuns): one per schedule (owner 2026-12-04), its most recent.
-    /// That is the one under way when there is one (a started run before a queued one behind it), else the latest of
-    /// today's ended runs; when that one is MISSED, the streak of MISSED runs it ends, which `collapseMissedItems`
-    /// draws as one row. Skipped and cancelled runs are never shown.
-    static func timelineRuns(_ runs: [ScheduleRunView], isToday: (ScheduleRunView) -> Bool) -> [ScheduleRunView] {
+    /// That is the one under way when there is one, else the latest of today's ended runs; when that one is MISSED,
+    /// the streak of MISSED runs it ends, which `collapseMissedItems` draws as one row. Skipped and cancelled runs are
+    /// never shown. A queued run waiting behind a started one is shown too, with that run as `ahead`
+    /// (docs/mocks/schedule-run-now-covers-slot ④), unless the started one is a Run now covering its slot (§8.4):
+    /// that slot runs only if the Run now fails.
+    static func timelineRuns(_ runs: [ScheduleRunView],
+                             isToday: (ScheduleRunView) -> Bool) -> [(run: ScheduleRunView, ahead: ScheduleRunView?)] {
         var order: [String] = []
         var bySchedule: [String: [ScheduleRunView]] = [:]
         for run in runs where !noRow.contains(run.state) && (inProgress.contains(run.state) || isToday(run)) {
             if bySchedule[run.scheduleId] == nil { order.append(run.scheduleId) }
             bySchedule[run.scheduleId, default: []].append(run)
         }
-        var out: [ScheduleRunView] = []
+        var out: [(run: ScheduleRunView, ahead: ScheduleRunView?)] = []
         for id in order {
             let list = bySchedule[id]!.sorted {
                 (parse($0.plannedAt) ?? .distantPast) > (parse($1.plannedAt) ?? .distantPast)
             }
-            if let live = list.first(where: { $0.state != "QUEUED" && inProgress.contains($0.state) })
-                ?? list.first(where: { $0.state == "QUEUED" }) {
-                out.append(live)
+            let started = list.first(where: { $0.state != "QUEUED" && inProgress.contains($0.state) })
+            let queued = list.first(where: { $0.state == "QUEUED" })
+            if let started {
+                out.append((started, nil))
+                let slot = started.coversSlotAt.flatMap(parse)
+                if let queued, slot == nil || slot != parse(queued.plannedAt) { out.append((queued, started)) }
+                continue
+            }
+            if let queued {
+                out.append((queued, nil))
                 continue
             }
             guard let latest = list.first else { continue }
-            if latest.state != "MISSED" { out.append(latest); continue }
-            for r in list { if r.state != "MISSED" { break }; out.append(r) }
+            if latest.state != "MISSED" { out.append((latest, nil)); continue }
+            for r in list { if r.state != "MISSED" { break }; out.append((r, nil)) }
         }
         return out
     }
@@ -699,7 +745,8 @@ public enum ScheduleDisplay {
     /// its name, Later, Paused (held before paused: a held one has no next run to be placed on). A schedule appears on
     /// the day of its next run, a draft on the day of its first; a run under way on its planned day, an ended one on
     /// today's when it was planned today (docs/mocks/schedule-last-run D4; earlier ones are its schedule's
-    /// `lastRunLine`); a schedule shows one run, its most recent, never a skipped or cancelled one (`timelineRuns`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
+    /// `lastRunLine`); a schedule shows one run, its most recent, never a skipped or cancelled one, and a run waiting behind one under
+    /// way beside it (`timelineRuns`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
     /// schedule is tagged on its own row (`scheduleCircle(_:runs:)`). Ended schedules appear nowhere; empty groups are
     /// left out; a day is in time order.
     public static func timeline(schedules: [ScheduleView], runs: [ScheduleRunView] = [], drafts: [ScheduleCard] = [],
@@ -748,9 +795,9 @@ public enum ScheduleDisplay {
         let isToday: (ScheduleRunView) -> Bool = { run in
             parse(run.plannedAt).map { localParts($0, timezone: timezone).dayNumber == today } ?? false
         }
-        for run in timelineRuns(runs, isToday: isToday) {
+        for (run, ahead) in timelineRuns(runs, isToday: isToday) {
             guard let schedule = byID[run.scheduleId] else { continue }
-            place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
+            place(.run(schedule, run, at: run.plannedAt, ahead: ahead), run.plannedAt)
         }
 
         func byTime(_ a: (Int, TimelineItem), _ b: (Int, TimelineItem)) -> Bool {

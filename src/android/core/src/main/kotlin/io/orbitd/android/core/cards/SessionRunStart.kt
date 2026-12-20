@@ -41,7 +41,7 @@ object SessionRunStart {
      * out (the runner's `region` on GET /runners) — the place a region refusal names, never read out of its sentence. */
     fun card(detail: JsonObject, runnerName: String? = null, runnerVersion: String? = null, region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Card? {
-        refusalCard(detail.text("sourceState"), detail.text("sourceRefusalCode"), detail.obj("sourceRefusalDetail"))?.let { return it }
+        refusalCard(detail.text("sourceState"), detail.text("sourceRefusalCode"), detail.obj("sourceRefusalDetail"), runnerName)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         if (!machineReasonStands(status)) return null
         return machineCard(detail.text("error"), runnerName, runnerVersion, status, region, nowMs, zone, detail.text("engineStartedAt"))
@@ -53,9 +53,16 @@ object SessionRunStart {
     /** What the runner said, in whichever key it used — blank counts as unsaid (`SourceRefusalDetail.said`). */
     fun said(detail: JsonObject?): String? = listOf(detail?.text("stderr"), detail?.text("reason")).firstNotNullOfOrNull { it?.trim()?.ifEmpty { null } }
 
-    fun refusalCard(sourceState: String?, code: String?, detail: JsonObject?): Card? {
+    fun refusalCard(sourceState: String?, code: String?, detail: JsonObject?, runnerName: String? = null): Card? {
         if (sourceState != refusedState) return null
-        val (why, body) = refusalProse(detail?.text("fixAction"))
+        val fixAction = detail?.text("fixAction")
+        if (fixAction == "CLONE_WORKSPACE_REPO") {
+            val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
+            return Card("The work folder on $machine is not a git checkout of the project’s repository.",
+                nextStep(fixAction, detail?.text("ref")), listOfNotNull(code, said(detail)),
+                listOf(Action(Kind.CHAT_ABOUT_THIS, chatAction)), "No engine ran — the task is still open.")
+        }
+        val (why, body) = refusalProse(fixAction)
         return Card(why, body, listOfNotNull(code, detail?.text("ref"), said(detail)),
             listOf(Action(Kind.START_IT_AGAIN, startItAgain), Action(Kind.CHAT_ABOUT_THIS, chatAction)),
             "No engine ran — the task is still open.")
@@ -75,7 +82,10 @@ object SessionRunStart {
         "FIX_WORKSPACE_REPO" -> "This workspace's checkout isn't this project's repository" to
             "The run starts from the project's repository, and the machine it was handed checks out a different one."
         "RETRY_OR_FIX_CREDENTIALS" -> "The runner couldn't reach the repository" to
-            "Asking the authority for this ref failed — the network, the credentials or the remote itself."
+            "Asking the authority for this ref failed — the network or the credentials."
+        "CLONE_WORKSPACE_REPO" -> "The work folder is not a git checkout of the project’s repository." to nextStep(fixAction, null)
+        "FIX_WORKSPACE_REMOTE" -> "This checkout has no matching git remote" to
+            "The project reads from a git remote that is not configured in this machine's checkout."
         "FIX_CODEBASE_CONFIG" -> "This project's repository binding isn't usable" to
             "A ref name or a commit in it is written in a form the server won't resolve."
         else -> "This run's baseline couldn't be resolved" to
@@ -104,7 +114,12 @@ object SessionRunStart {
                 "this workspace's workDir is a git repository and that worktree isolation is not turned off, " +
                 "and work through the `git worktree add` error in " +
                 "the runner's own words above, then start it. " + again
-            else -> "Fix it as ${fixAction.orEmpty()} says, then start it. " + again
+            "RETRY_OR_FIX_CREDENTIALS" -> "The runner could not reach the repository or its credentials were refused. Check the network " +
+                "connection and the runner's git credentials for this repository, then start it. " + again
+            "CLONE_WORKSPACE_REPO" -> "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
+            "FIX_WORKSPACE_REMOTE" -> "The checkout on this machine does not have the git remote this project reads from. Add the " +
+                "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
+            else -> "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

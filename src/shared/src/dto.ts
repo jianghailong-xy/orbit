@@ -1277,6 +1277,10 @@ export interface AgentDirProbe {
   /** Local origin clone URL with credentials removed. Omitted if origin is absent or cannot
    *  be read; the server may use it to fill an empty repo_url, never overwrite one. */
   repoUrl?: string;
+  /** Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+   *  Omitted when unknown (older runner, missing/non-git dir, or failed probe); `{}` when probed
+   *  with no remotes configured. */
+  gitRemotes?: Record<string, string>;
   /** Free bytes on the filesystem holding this directory, as available to an unprivileged
    *  writer. Reported per working directory rather than per machine because one runner's
    *  agents can sit on different mounts, and the only number that can gate a run is the one

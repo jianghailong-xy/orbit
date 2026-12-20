@@ -717,6 +717,9 @@ final class LandingPolicyTests: XCTestCase {
 
         let queued = try agentFirst(#"{"id":"q","state":"AWAITING_OWNER","candidateTreeSha":"t","approvalQueued":true}"#)
         XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(queued), "The owner already approved it")
+        XCTAssertEqual(InlineLandingCopy.stateBadge(queued), OwnerReviewLandingCopy.approved)
+        XCTAssertEqual(InlineLandingCopy.stages(for: queued).last, .init(id: "land", label: InlineLandingCopy.stageLand, state: .pending))
+        XCTAssertEqual(OwnerReviewLanding.stages(for: queued, mode: .ownerReview).last, .init(id: "land", label: InlineLandingCopy.stageLand, state: .pending))
 
         let held = try agentFirst(#"{"id":"h","state":"AWAITING_OWNER","reviewHolder":"COORDINATOR"}"#)
         XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(held), "The coordinator holds it; its question is counted")

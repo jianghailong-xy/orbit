@@ -682,7 +682,23 @@ object LandingPolicyCopy {
     const val changeDeclinedOutcome = "Declined landing policy change"
     const val changeStaleNote = "The landing policy changed since this proposal was filed."
     const val changeNone = "None"
+    const val changeShowMore = "Show more"
+    const val changeShowLess = "Show less"
     fun authorityLabel(authority: String) = if (authority == LandingAuthorities.AUTOMATIC) automatic else askMe
+
+    /** Lines a folded policy text and a folded reason keep. */
+    const val foldedPolicyLines = 6
+    const val foldedReasonLines = 4
+
+    /**
+     * Whether the card folds a whole policy text (Proposed / Previous) under Show more, so its buttons stay near
+     * its title on a phone. Decided from the text, the same thresholds as web and Mac/iOS. The Changes view never
+     * folds: its marked stretch is what the owner approves (docs/mocks/landing-policy-diff).
+     */
+    fun policyTextFolds(text: String): Boolean = folds(text, foldedPolicyLines, 320)
+    fun reasonFolds(text: String): Boolean = folds(text, foldedReasonLines, 240)
+    private fun folds(text: String, lines: Int, characters: Int) =
+        text.length > characters || text.split('\n').size > lines
 }
 
 /** Web OWNER_REVIEW_LANDING_COPY, shared by the Android review and decline states. */
@@ -740,6 +756,7 @@ object LandingOwnerReviewCopy {
     const val agents = "Agents"
     const val nothingForYouNotInNeedsYou = "Nothing for you to do · not in Needs you"
     // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+    const val approved = "Approved"
     const val approvedWaitsForLine = "Approved · lands after the landing ahead"
     const val movedOn = "This landing moved on"
     const val movedOnLine = "A newer landing of this work took its place."

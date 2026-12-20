@@ -4,6 +4,8 @@ import {
   describeNote,
   failureFollowsAnsweredMessage,
   hasTypedUserMessageInWindow,
+  lastEchoedUserAttachmentRefs,
+  lastTypedMessageEnded,
   lastTypedUserMessage,
   lastTypedUserMessageText,
   splitRecordedNote,
@@ -357,5 +359,34 @@ describe('failureFollowsAnsweredMessage', () => {
     expect(failureFollowsAnsweredMessage([
       ...answered, { type: 'assistant', payload: { text: LIMIT, parentToolUseId: 'toolu_1' } },
     ])).toBe(false);
+  });
+});
+
+describe('lastEchoedUserAttachmentRefs and lastTypedMessageEnded', () => {
+  it('preserves mime and name metadata off the latest echoed user turn', () => {
+    const events = [
+      {
+        type: 'user',
+        payload: {
+          text: 'migrate this',
+          attachments: [{ id: 'att-1', mime: 'image/png', name: 'help.png' }],
+        },
+      },
+    ];
+    expect(lastEchoedUserAttachmentRefs(events)).toEqual([{ id: 'att-1', mime: 'image/png', name: 'help.png' }]);
+  });
+
+  it('reports whether the latest echoed user turn has already ended', () => {
+    const user = { type: 'user', payload: { text: 'first question' } };
+    expect(lastTypedMessageEnded([])).toBe(false);
+    expect(lastTypedMessageEnded([user])).toBe(false);
+    expect(lastTypedMessageEnded([user, { type: 'turn_end', payload: { subtype: 'success' } }])).toBe(true);
+    expect(
+      lastTypedMessageEnded([
+        user,
+        { type: 'turn_end', payload: { subtype: 'success' } },
+        { type: 'user', payload: { text: 'second question' } },
+      ]),
+    ).toBe(false);
   });
 });

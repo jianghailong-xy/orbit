@@ -42,11 +42,12 @@ import (
 )
 
 const (
-	agyACPInitTimeout     = 30 * time.Second
-	agyACPConfigTimeout   = 15 * time.Second
-	agyACPSteerQueueDepth = 32
-	agyACPAuthRequiredErr = -32000
-	agyACPNotFoundErr     = -32002
+	agyACPBootstrapTimeout   = 45 * time.Second
+	agyACPOpenSessionTimeout = 60 * time.Second
+	agyACPConfigTimeout      = 20 * time.Second
+	agyACPSteerQueueDepth    = 32
+	agyACPAuthRequiredErr    = -32000
+	agyACPNotFoundErr        = -32002
 )
 
 var (
@@ -821,10 +822,10 @@ func (d *agyACPDriver) spawn() error {
 		}
 	}()
 
-	initCtx, cancelInit := context.WithTimeout(d.ctx, agyACPInitTimeout)
-	defer cancelInit()
+	bootCtx, cancelBoot := context.WithTimeout(d.ctx, agyACPBootstrapTimeout)
+	defer cancelBoot()
 
-	if _, err := client.request(initCtx, "initialize", map[string]interface{}{
+	if _, err := client.request(bootCtx, "initialize", map[string]interface{}{
 		"protocolVersion": 1,
 		"clientCapabilities": map[string]interface{}{
 			"session": map[string]interface{}{"compaction": map[string]interface{}{}},
@@ -835,14 +836,17 @@ func (d *agyACPDriver) spawn() error {
 	}
 
 	if !google {
-		if _, err := client.request(initCtx, "authenticate", map[string]interface{}{
+		if _, err := client.request(bootCtx, "authenticate", map[string]interface{}{
 			"methodId": "gemini-api-key",
 		}); err != nil {
 			return fmt.Errorf("authenticate agy acp: %w", err)
 		}
 	}
 
-	sessionID, err := d.openSession(initCtx, client, google)
+	openCtx, cancelOpen := context.WithTimeout(d.ctx, agyACPOpenSessionTimeout)
+	defer cancelOpen()
+
+	sessionID, err := d.openSession(openCtx, client, google)
 	if err != nil {
 		return err
 	}
@@ -854,8 +858,13 @@ func (d *agyACPDriver) spawn() error {
 	d.launchedGoogle = google
 	d.trustedHooks = trusted
 
-	if err := d.applySessionConfig(initCtx); err != nil {
-		logln("antigravity acp:", d.job.SessionID+":", "applying initial session config:", err)
+	cfgCtx, cancelCfg := context.WithTimeout(d.ctx, agyACPConfigTimeout)
+	defer cancelCfg()
+
+	if err := d.applySessionConfig(cfgCtx); err != nil {
+		d.client = nil
+		d.sessionID = ""
+		return err
 	}
 
 	ready = true
@@ -1001,8 +1010,9 @@ func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, go
 // classifyGoogleACPError is what a failed session/new or session/resume says of the Google sign-in, nil
 // when it is not about it. agy answers a refused sign-in and one it could not check alike; its log tells
 // them apart (agySignInCheckUnanswered). When Google never answers, agy checks twice and gives up on
-// each after 15 s (1.5.31, google-acp-check-ends.json), which outlasts agyACPInitTimeout: no reply by
-// then is the network's doing too, if the log says the first check went unanswered.
+// each after 15 s (1.5.31, google-acp-check-ends.json); if a caller's deadline expires before agy replies
+// (for example under heavy disk I/O), no reply by then is the network's doing too, if the log says the
+// first check went unanswered.
 func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, google bool) error {
 	if !google {
 		return nil
@@ -1068,6 +1078,10 @@ func (d *agyACPDriver) applySessionConfig(ctx context.Context) error {
 				"sessionId": d.sessionID,
 				"modelId":   modelID,
 			}); err2 != nil {
+				var callErr *agyACPCallError
+				if !errors.As(err2, &callErr) {
+					return fmt.Errorf("session/set_model: %w", err2)
+				}
 				return fmt.Errorf("set model %q: %w", base, err)
 			}
 			return nil
@@ -2049,9 +2063,16 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 	d.refusedConfig = nil
 
+	numTurns := 1
+	if turn.ownerReqID == "" {
+		// No `session/prompt` was sent (spawn or prompt dispatch failed before the turn ran), so
+		// report 0 turns to avoid poisoning `(numTurns > 0, runtimeSessionId == "")` -> MISSING_CONTEXT.
+		numTurns = 0
+	}
+
 	endPayload := map[string]interface{}{
 		"subtype":       subtype,
-		"numTurns":      1,
+		"numTurns":      numTurns,
 		"costUsd":       0,
 		"contextTokens": turn.contextTokens,
 	}
@@ -2068,7 +2089,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		Result:           strings.TrimSpace(turn.allText.String()),
 		Error:            errText,
 		Subtype:          subtype,
-		NumTurns:         1,
+		NumTurns:         numTurns,
 		Usage:            &usage,
 		RuntimeSessionID: currentRuntimeSessionID(d.job),
 		IsolationStatus:  d.job.IsolationStatus,
@@ -2153,7 +2174,8 @@ func runAntigravityACPSessionProcess(
 		d.signOut()
 		return stFailed, true, false
 	} else if errors.Is(err, errAgySignInUnchecked) {
-		logln("antigravity acp: agy for", job.SessionID, "could not check Google sign-in (network error); next turn retries")
+		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
+		return stFailed, true, false
 	} else if errors.As(err, new(agyHooksTrustNeeded)) {
 		logln("antigravity acp:", job.SessionID+":", "the checkout's hooks.json needs the owner's approval; the first turn asks")
 	} else if err != nil {

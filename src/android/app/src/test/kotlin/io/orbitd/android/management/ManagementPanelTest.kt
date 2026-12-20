@@ -231,6 +231,45 @@ class ManagementPanelTest {
         compose.runOnIdle { assertEquals(1, signedOut) }
     }
 
+    /** Delete Account, under Sign out, says what deleting does before it is done (iOS's words), shows the server's reason when it
+     * refuses and stays signed in; the row is there only where the app can delete the account. */
+    @Test fun deleteAccountAsksFirstAndShowsTheServersReasonWhenRefused() {
+        val api = api()
+        var attempts = 0
+        var withDelete by mutableStateOf(false)
+        compose.setContent {
+            SettingsScreen(api, io.orbitd.android.navigation.OrbitRoute(io.orbitd.android.navigation.Destination.SETTINGS), revision, {}, {},
+                logout = {}, changed = {}, workspaceDeleted = {}, deviceAlerts = { true }, notifications = {}, about = {},
+                deleteAccount = if (!withDelete) null else ({
+                    if (++attempts == 1) throw io.orbitd.android.core.net.ApiError.parse(409,
+                        """{"code":"ACCOUNT_LAST_ADMIN","message":"You are this server's only administrator"}""".encodeToByteArray())
+                }))
+        }
+        await("Fixture")
+        compose.onNode(hasText("Sign out") and hasClickAction()).performScrollTo()
+        compose.onAllNodesWithText(DeleteAccountCopy.ROW).assertCountEquals(0)
+        withDelete = true
+        val row = hasText(DeleteAccountCopy.ROW) and hasClickAction() and !hasAnyAncestor(isDialog())
+        compose.onNode(row).performScrollTo().performClick()
+        compose.onNodeWithText(DeleteAccountCopy.TITLE).assertExists()
+        compose.onNodeWithText(DeleteAccountCopy.MESSAGE).assertExists()
+        compose.onNode(hasText("Cancel") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.runOnIdle { assertEquals("Cancel deletes nothing", 0, attempts) }
+
+        compose.onNode(row).performScrollTo().performClick()
+        compose.onNode(hasText(DeleteAccountCopy.CONFIRM) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(DeleteAccountCopy.FAILED).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("You are this server's only administrator").assertExists()
+        compose.onNode(hasText("OK") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.onAllNodesWithText(DeleteAccountCopy.FAILED).assertCountEquals(0)
+
+        compose.onNode(row).performScrollTo().performClick()
+        compose.onNode(hasText(DeleteAccountCopy.CONFIRM) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { attempts == 2 }
+        compose.waitForIdle()
+        compose.onAllNodesWithText(DeleteAccountCopy.FAILED).assertCountEquals(0)
+    }
+
     private fun hasCustomAction(label: String) = SemanticsMatcher("has custom action $label") { node ->
         node.config.getOrNull(SemanticsActions.CustomActions)?.any { action -> action.label == label } == true
     }

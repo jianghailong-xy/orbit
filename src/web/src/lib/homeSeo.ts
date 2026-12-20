@@ -34,10 +34,10 @@ function formatEngineList(): string {
 }
 
 /**
- * Visible FAQ on the homepage (`#faq`) and the exact source of the page's `FAQPage` JSON-LD.
+ * Visible FAQ on `/help` (`#faq`) and the exact source of its `FAQPage` JSON-LD.
  * Keeping both in one place ensures structured data always matches what visitors read.
  */
-export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
+export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit?',
     answer:
@@ -123,20 +123,24 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
         publisher: { '@id': `${HOME_ORIGIN}/#organization` },
       },
       softwareApp,
-      {
-        '@type': 'FAQPage',
-        '@id': `${HOME_ORIGIN}/#faq`,
-        url: `${HOME_ORIGIN}/#faq`,
-        mainEntity: HOME_FAQ.map((item) => ({
-          '@type': 'Question',
-          name: item.question,
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: item.answer,
-          },
-        })),
-      },
     ],
+  };
+}
+
+export function buildHelpFaqJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    '@id': `${HOME_SEO.helpUrl}#faq`,
+    url: HOME_SEO.helpUrl,
+    mainEntity: HELP_FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
   };
 }
 

@@ -1163,3 +1163,24 @@
 [data-theme='dark'] .candidate-owner-brief-head { color: #93c5fd; }
 [data-theme='dark'] .candidate-on-main-badge,
 [data-theme='dark'] .candidate-status-pill.is-agents-fixing { color: #cbd5e1; background: rgba(148, 163, 184, 0.18); border-color: rgba(148, 163, 184, 0.35); }
+
+/* A long policy text or reason folds under Show more, so the card's buttons stay near its title on a phone. */
+.landing-policy-change-text.is-folded {
+  max-height: 132px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.landing-policy-change-reason-folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.landing-policy-change-fold {
+  align-self: flex-start;
+  margin-top: 4px;
+}

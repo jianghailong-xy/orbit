@@ -228,9 +228,18 @@ final class WatchStripCopyParityTests: XCTestCase {
         let rows: [Row]
         let fold: [Fold]
         let sessionWords: [String: String]
+        let sessionFacts: [SessionFacts]
         let landingWords: [String: String]
         let landingSuccess: [String]
         let openCoordinator: String
+    }
+
+    private struct SessionFacts: Decodable {
+        let `case`: String
+        let status: String
+        let facts: [String: AnyJSON]
+        let word: String
+        let tone: String
     }
 
     /// Any JSON value, kept as the Foundation object the watch fixture is built from.
@@ -244,6 +253,8 @@ final class WatchStripCopyParityTests: XCTestCase {
                 value = array.map(\.value)
             } else if let string = try? c.decode(String.self) {
                 value = string
+            } else if let flag = try? c.decode(Bool.self) {
+                value = flag
             } else if let number = try? c.decode(Int.self) {
                 value = number
             } else {
@@ -385,6 +396,31 @@ final class WatchStripCopyParityTests: XCTestCase {
                 return object
             }()]).targets[0]
             XCTAssertEqual(WatchProjection.stripGlyph(target)?.label, word, state)
+        }
+    }
+
+    /// A session target whose standing carries its row's facts is worded as that row words it: a
+    /// parked session a wake will resume says Will resume, never "Waiting for your reply" (board
+    /// docs/mocks/session-display-three-states). The browser's `sessionTargetStanding`.
+    func testASessionTargetWithFactsIsWordedAsItsRow() throws {
+        let f = try fixture()
+        XCTAssertFalse(f.sessionFacts.isEmpty)
+        let tones: [String: SessionStatusGlyph.Tone] = [
+            "amber": .warning, "red": .error, "grey": .neutral, "green": .success, "brand": .brand,
+        ]
+        for c in f.sessionFacts {
+            let target = WatchFixture.watch(targets: [{
+                var object = WatchFixture.target("S0", kind: "SESSION")
+                var standing: [String: Any] = c.facts.mapValues(\.value)
+                standing["status"] = c.status
+                standing["running"] = c.status == "RUNNING"
+                standing["queued"] = c.status == "QUEUED"
+                object["targetStatus"] = standing
+                return object
+            }()]).targets[0]
+            let glyph = WatchProjection.stripGlyph(target)
+            XCTAssertEqual(glyph?.label, c.word, c.case)
+            XCTAssertEqual(glyph?.tone, tones[c.tone], c.case)
         }
     }
 

@@ -429,6 +429,7 @@ func startAgyProcess(ctx context.Context, job *ClaimedSession, execDir, geminiDi
 // agyTurn is the Orbit turn agy is running.
 type agyTurn struct {
 	turnID       string
+	sent         bool
 	acknowledged bool
 	// text is each agent_response step's streamed text, by step index; all is the turn's text so far.
 	text map[int]*strings.Builder
@@ -1117,6 +1118,7 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 		return
 	}
 	d.lastFrame = append(frame, '\n')
+	d.turn.sent = true
 	d.proc.send(d.lastFrame)
 }
 
@@ -1189,9 +1191,13 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		return
 	}
 	status, subtype, errText, resultText := d.settleTurn(turn, result, failure)
+	numTurns := 1
+	if status == stFailed && (!turn.sent || (d.proc != nil && !d.proc.initialized && currentRuntimeSessionID(d.job) == "")) {
+		numTurns = 0
+	}
 	d.emit(evTurnEnd, withAntigravityContextWindow(map[string]interface{}{
 		"subtype":  subtype,
-		"numTurns": 1, // agy's num_turns counts the whole conversation
+		"numTurns": numTurns, // agy's num_turns counts the whole conversation
 		// agy reports no cost.
 		"costUsd":       0,
 		"contextTokens": turn.contextTokens,
@@ -1204,7 +1210,7 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		Result:           resultText,
 		Error:            errText,
 		Subtype:          subtype,
-		NumTurns:         1,
+		NumTurns:         numTurns,
 		Usage:            &usage,
 		RuntimeSessionID: currentRuntimeSessionID(d.job),
 		IsolationStatus:  d.job.IsolationStatus,
@@ -1363,8 +1369,8 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		d.signOut()
 		return stFailed, true, false
 	} else if errors.Is(err, errAgySignInUnchecked) {
-		// As when the session's own agy meets it (processExited): the first turn tries again.
-		logln("antigravity: agy for", job.SessionID, "could not check this runner's Google sign-in (a network error); the next turn tries again")
+		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
+		return stFailed, true, false
 	} else if err != nil {
 		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
 		return stFailed, true, false

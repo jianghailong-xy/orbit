@@ -28,6 +28,7 @@ import {
   scheduleMissedText,
   scheduleRunCircle,
   scheduleRunLine,
+  scheduleRunRowLine,
   scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
@@ -380,13 +381,13 @@ export function ScheduledPage(): JSX.Element {
       return {
         key: `run:${run.id}`,
         schedule,
-        circle: scheduleRunCircle(run, { newFinding: facts.newFinding }),
+        circle: scheduleRunCircle(run, { newFinding: facts.newFinding, behind: !!item.ahead }),
         title: schedule.title,
-        line: underWay
-          ? scheduleRowLine(schedule, { agentName: schedule.agentName, runningMinutes: minutes })
-          : scheduleRunLine(run, { notified: facts.notified }),
+        line: scheduleRunRowLine(schedule, run, {
+          timezone, agentName: schedule.agentName, runningMinutes: minutes, ahead: item.ahead, notified: facts.notified,
+        }),
         end: underWay ? endOf(schedule, now, timezone) : null,
-        repeats: underWay && scheduleRuleRepeats(schedule.rule),
+        repeats: underWay && run.trigger !== 'MANUAL' && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
         selected: selection?.kind === 'schedule' && selection.run === run.id,
@@ -1512,7 +1513,9 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
             const what = failed
               ? scheduleRunLine(run)
-              : [view.tag?.text ?? C.runStates[run.state], run.key].filter(Boolean).join(' ');
+              : run.state === 'SKIPPED' && run.reasonText
+                ? [C.runStates.SKIPPED, run.reasonText].join(C.separator)
+                : [view.tag?.text ?? C.runStates[run.state], run.key].filter(Boolean).join(' ');
             const path = scheduleRunSessionPath(run);
             return (
               <div key={`run:${run.id}`} className="sched-history-row" data-history="run">

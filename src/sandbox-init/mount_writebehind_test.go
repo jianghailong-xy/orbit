@@ -110,7 +110,7 @@ func TestMountW3UpFrontRefusals(t *testing.T) {
 	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte("CON.txt\x00")...), unix.EINVAL)
 	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte("trail.\x00")...), unix.EINVAL)
 	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte("foo~1\x00")...), unix.EINVAL)
-	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte(".git\x00")...), unix.EROFS)
+	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte(".git\x00")...), unix.EACCES) // no `.git` in TREE: the runner has no view and hides the name
 	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte("git~1\x00")...), unix.EACCES)
 	r.call(t, fCreate, 1, append(words32(unix.O_CREAT|unix.O_EXCL, 0644, 0, 0), []byte("a.secret\x00")...), unix.EACCES)
 	r.call(t, fMkdir, 1, append(words32(0755, 0), []byte("build\x00")...), unix.EACCES)
