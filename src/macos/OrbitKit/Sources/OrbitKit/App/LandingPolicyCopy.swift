@@ -1110,8 +1110,6 @@ public enum LandingPolicyChangeCopy {
     public static let noPreviousPolicy = "No policy sealed yet."
     public static let foot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
     public static let reason = "Why"
-    public static let showMore = "Show more"
-    public static let showLess = "Show less"
 
     public static func outcomeLine(_ request: OwnerRequest) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
