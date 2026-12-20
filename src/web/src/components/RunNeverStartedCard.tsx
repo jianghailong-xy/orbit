@@ -1,6 +1,7 @@
 import { WarningFilled } from '@ant-design/icons';
 import {
   dispatchRefusalNextStep,
+  isConnectionFailureText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   SOURCE_FIX_ACTIONS,
@@ -407,7 +408,8 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       foot: MACHINE_COPY.waitingFoot,
     };
   }
-  if (antigravity === 'needsKey' || SIGNED_OUT_SENTENCE.test(error)) {
+  // A dropped or blocked connection can open with the same "Failed to authenticate"; the credentials are fine there.
+  if (antigravity === 'needsKey' || (SIGNED_OUT_SENTENCE.test(error) && !isConnectionFailureText(error))) {
     const ready = !!input.signedIn && sessionRunStateOf(session) !== 'QUEUED';
     return {
       cause: 'ENGINE_SIGNED_OUT',
@@ -502,6 +504,8 @@ export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | n
   if (input.session.queuedReason === 'WORKSPACE_CLONING') return null;
   // Held by Keep Free: a wait that ends once the runner reports space, which the queued notice says.
   if (input.session.queuedReason === 'disk_below_floor') return null;
+  // Held by its Cloud Runner's memory: the same kind of wait, said by the same notice.
+  if (input.session.queuedReason === 'runner_memory_low') return null;
   if (input.session.queuedReason === 'WORKSPACE_CLONE_FAILED') return cloneFailed(input);
   // Nothing failed and nothing said why: a session merely waiting to be claimed is not a story, and
   // this card would be inventing one. Failed with no words at all IS the story (the engine exited
