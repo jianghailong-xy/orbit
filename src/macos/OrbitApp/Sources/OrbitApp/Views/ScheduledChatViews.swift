@@ -330,11 +330,17 @@ struct ScheduledChatDetail: View {
                     // The same card as the Wiki's and Drive's (`WikiChatSideCard`), filling the detail column.
                     WikiChatSideCard(chat: chat, scope: ScheduledChatLogic.scope)
                         .accessibilityIdentifier("scheduled-chat-panel")
+                } else if let column = app.scheduled?.column {
+                    // A row's page, which a phone pushes (docs/mocks/schedule-run-session-ios, "Elsewhere 1"). The list
+                    // beside it presents the sheets.
+                    NavigationStack { ScheduleColumnPage(column: column, presents: false) }
                 } else {
                     placeholder
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
+            // The column has one occupant (design D2): a row picked while the chat holds it closes the chat.
+            .onChange(of: app.scheduled?.rowPicks) { _, _ in if chat.presented { chat.closeByOwner() } }
             .scheduledChatLive(chat, sheet: false)
         } else {
             placeholder

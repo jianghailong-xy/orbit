@@ -467,7 +467,8 @@ private struct CompactSections: View {
         // SCHEDULED — the timeline and its bottom panel.
         case .scheduled:
             NavigationStack {
-                ScheduledPage()
+                // A row pushes its page here: a run's session, or the schedule's Not started column.
+                ScheduledPage(pushesColumn: true)
                     .drawerToggle(open: openDrawer)
                     .refreshable { await model.scheduled?.load() }
             }

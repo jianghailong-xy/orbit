@@ -116,7 +116,7 @@
 <div class="board">
 <h1>Scheduled on iPhone: tapping a row opens its session first, as on web</h1>
 <p class="lead">
-Follows the web boards <code>schedule-run-session/01-board</code> (a run's row opens that run's session) and <code>02-not-started</code> (an upcoming schedule's row opens a "Not started" card over the schedule's change conversation). Today on iPhone every row opens the schedule's sheet (③, your Dec 18 screenshot) and the session is two taps further down, at History › Today 09:00. With this change the session comes first, and <b>Schedule ›</b> in its bar opens today's sheet, unchanged. The data is from your screenshot: "Harness-caused session failures daily check", Daily 09:00, orbit-ws01, Check only, with today's run still under way. Dashed red marks what is new.
+Follows the web boards <code>schedule-run-session/01-board</code> (a run's row opens that run's session) and <code>02-not-started</code> (an upcoming schedule's row opens a "Not started" card over the schedule's change conversation). Today on iPhone every row opens the schedule's sheet (③, your Dec 18 screenshot) and the session is two taps further down, at History › Today 09:00. With this change the session comes first, and <b>Schedule</b> in its bar opens today's sheet, unchanged. The data is from your screenshot: "Harness-caused session failures daily check", Daily 09:00, orbit-ws01, Check only, with today's run still under way. Dashed red marks what is new.
 </p>
 
 <!-- Row 1: tap a run -> its session -> Schedule -> today's sheet -->
@@ -151,7 +151,7 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
       <div class="nav new">
         <div class="pill">‹</div>
         <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span class="run">Running for 6 min</span> · orbit-ws01 · Codex</span></div>
-        <div class="pill tint">Schedule ›</div>
+        <div class="pill tint">Schedule</div>
       </div>
       <div class="strip">📅 Run of “Harness-caused session failures daily check”, started 09:00 · Check only</div>
       <div class="ubub">Goal: a daily read-only check of production Orbit sessions that failed because of the harness (Orbit's runner, its engi…</div>
@@ -186,7 +186,7 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
       </div>
       <div class="home"></div>
     </div>
-    <div class="cap"><b>Schedule ›</b> opens today's sheet over the session, as it is now. Close drops back into the session. Its History rows still open a run's session.</div>
+    <div class="cap"><b>Schedule</b> opens today's sheet over the session, as it is now. Close drops back into the session. Its History rows still open a run's session.</div>
   </div>
 </div>
 
@@ -199,7 +199,7 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
       <div class="nav new">
         <div class="pill">‹</div>
         <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span class="ok">New</span> · ran 14 min · orbit-ws01 · Codex</span></div>
-        <div class="pill tint">Schedule ›</div>
+        <div class="pill tint">Schedule</div>
       </div>
       <div class="strip">📅 Run of “Harness-caused session failures daily check”, planned 09:00 · Check only</div>
       <div class="ubub">Goal: a daily read-only check of production Orbit sessions that failed because of the harness…</div>
@@ -223,7 +223,7 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
       <div class="nav">
         <div class="pill">‹</div>
         <div class="mid"><b>Harness-caused session failures…</b><span>Tomorrow 09:00 · <b style="display:inline;font-size:12px;color:#000">Not started</b> · orbit-ws01 · Codex</span></div>
-        <div class="pill tint">Schedule ›</div>
+        <div class="pill tint">Schedule</div>
       </div>
       <div class="strip">📅 Changes to “Harness-caused session failures daily check” · you can undo each one</div>
       <div class="ns new">
@@ -251,7 +251,7 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
       <div class="nav">
         <div class="pill">‹</div>
         <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span style="color:var(--amber);font-weight:600">Missed</span></span></div>
-        <div class="pill tint">Schedule ›</div>
+        <div class="pill tint">Schedule</div>
       </div>
       <div class="ns" style="margin-top:14px">
         <div class="hd"><span class="dot"></span>Didn't run</div>
@@ -270,8 +270,8 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
     <div class="step">Elsewhere</div>
     <div class="notes" style="margin:0">
       <ol>
-        <li><b>iPad, regular width:</b> the session takes the inspector's column beside the list, as the web's 560 px run pane does. Schedule › swaps that column to today's inspector.</li>
-        <li><b>A run's push notification:</b> already lands on the session. It now has the same bar, so Schedule › is one tap away.</li>
+        <li><b>iPad, regular width:</b> the session takes the inspector's column beside the list, as the web's 560 px run pane does. Schedule swaps that column to today's inspector.</li>
+        <li><b>A run's push notification:</b> already lands on the session. It now has the same bar, so Schedule is one tap away.</li>
         <li><b>Swipe and long-press on a row</b> (Run now, Pause, Rename, Delete, Stop) stay as they are. They act on the schedule without opening anything.</li>
         <li><b>The chat sheet's change lines</b> (‹ Chat) still open the sheet, since they are about the schedule, not a run.</li>
         <li><b>macOS</b> already does this in its column (<code>ScheduleRunPane</code>, <code>ScheduleNotStartedPane</code> in ScheduledMacColumn.swift). The iPhone page reuses both under a navigation bar. Android follows in a later change.</li>
@@ -283,9 +283,9 @@ Follows the web boards <code>schedule-run-session/01-board</code> (a run's row o
 <div class="notes">
   <h3>Decisions (the recommendation is in green)</h3>
   <ol>
-    <li><b>D1 How the session opens:</b> <span class="rec">pushed onto Scheduled, with ‹ back</span>, as the web board's "Elsewhere 2" planned. The other way is a large sheet, but then Schedule › would open a sheet over a sheet.</li>
+    <li><b>D1 How the session opens:</b> <span class="rec">pushed onto Scheduled, with ‹ back</span>, as the web board's "Elsewhere 2" planned. The other way is a large sheet, but then Schedule would open a sheet over a sheet.</li>
     <li><b>D2 Upcoming schedule rows (③):</b> <span class="rec">the Not started card over the change conversation, as web</span>, or keep today's sheet for them and change only run rows (①②④).</li>
-    <li><b>D3 The bar's right button:</b> <span class="rec">Schedule ›</span>, which opens today's sheet. There is no Open ↗, because on a phone this page already is the session.</li>
+    <li><b>D3 The bar's right button:</b> <span class="rec">Schedule</span>, which opens today's sheet, with no › (on a phone a chevron means a new page, and this is a sheet; the web and the Mac keep Schedule ›). There is no Open ↗, because on a phone this page already is the session.</li>
     <li><b>D4 The sheet itself:</b> <span class="rec">unchanged</span>. It is only reached second now.</li>
   </ol>
 </div>
