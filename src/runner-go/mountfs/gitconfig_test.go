@@ -1,8 +1,10 @@
 package mountfs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -38,4 +40,127 @@ func TestGitConfigCheckedAtMostEveryWindow(t *testing.T) {
 	now = now.Add(-time.Hour) // a clock stepped back never holds a stale answer
 	mustOK(t, os.WriteFile(file, []byte("x"), 0o644))
 	step(0, 4)
+}
+
+func hasComputedPath(computed [][]string, want []string) bool {
+	for _, c := range computed {
+		if slices.Equal(c, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// Absent relative program or hook paths cause gitConfig to watch existing ancestor directories
+// (including root itself). Unrelated child mutations update a directory's mtime/size and must not
+// force a git config reload, while creating the configured path, editing a config file, or
+// replacing an ancestor with a symlink must still reload.
+func TestGitConfigDoesNotReloadOnWatchedDirMutations(t *testing.T) {
+	root := t.TempDir()
+	cfgDir := t.TempDir()
+	cfgFile := filepath.Join(cfgDir, "gitconfig")
+	mustOK(t, os.WriteFile(cfgFile, []byte("initial"), 0o644))
+	now := time.Unix(2000, 0)
+	reads := 0
+	raw := []byte("file:" + cfgFile + "\x00filter.lfs.clean\ngit-lfs clean -- %f\x00file:" + cfgFile + "\x00core.hooksPath\nhooks\x00")
+	g := &gitConfig{
+		root:        root,
+		configFiles: []string{cfgFile},
+		now:         func() time.Time { return now },
+		list:        func() ([]byte, error) { reads++; return raw, nil },
+	}
+	computed, err := g.current()
+	mustOK(t, err)
+	if reads != 1 {
+		t.Fatalf("initial reads = %d, want 1", reads)
+	}
+	if _, ok := g.watched[root]; !ok {
+		t.Fatalf("expected root %q in watched map, got %v", root, g.watched)
+	}
+	if !hasComputedPath(computed, []string{"git-lfs"}) || !hasComputedPath(computed, []string{"hooks"}) {
+		t.Fatalf("computed = %v, want git-lfs and hooks", computed)
+	}
+
+	// Mutate unrelated children in root to change root's mtime and size.
+	for i := 0; i < 20; i++ {
+		mustOK(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("file_%02d.txt", i)), []byte("x"), 0o644))
+	}
+	mustOK(t, os.Remove(filepath.Join(root, "file_00.txt")))
+	now = now.Add(gitCheckEvery)
+	if _, err := g.current(); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Fatalf("reads after unrelated root mutations = %d, want 1", reads)
+	}
+
+	// Creating the absent configured path itself must trigger a reload.
+	mustOK(t, os.WriteFile(filepath.Join(root, "hooks"), []byte("h"), 0o644))
+	now = now.Add(gitCheckEvery)
+	if _, err := g.current(); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("reads after creating hooks = %d, want 2", reads)
+	}
+
+	// Editing the watched config file must still trigger a reload.
+	mustOK(t, os.WriteFile(cfgFile, []byte("initial-modified-longer"), 0o644))
+	now = now.Add(gitCheckEvery)
+	if _, err := g.current(); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 3 {
+		t.Fatalf("reads after editing cfgFile = %d, want 3", reads)
+	}
+
+	t.Run("symlink-ancestor-replacement", func(t *testing.T) {
+		sroot := t.TempDir()
+		realDir := filepath.Join(sroot, "real")
+		mustOK(t, os.Mkdir(realDir, 0o755))
+		subLink := filepath.Join(sroot, "sub")
+		if err := os.Symlink(realDir, subLink); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		mustOK(t, os.Remove(subLink))
+
+		snow := time.Unix(3000, 0)
+		sreads := 0
+		scfg := filepath.Join(t.TempDir(), "gitconfig")
+		mustOK(t, os.WriteFile(scfg, []byte("s"), 0o644))
+		sraw := []byte("file:" + scfg + "\x00core.hooksPath\nsub/hooks\x00")
+		sg := &gitConfig{
+			root:        sroot,
+			configFiles: []string{scfg},
+			now:         func() time.Time { return snow },
+			list:        func() ([]byte, error) { sreads++; return sraw, nil },
+		}
+		sc, err := sg.current()
+		mustOK(t, err)
+		if sreads != 1 || !hasComputedPath(sc, []string{"sub", "hooks"}) {
+			t.Fatalf("initial reads=%d computed=%v", sreads, sc)
+		}
+
+		// Unrelated file creation in sroot does not reload.
+		mustOK(t, os.WriteFile(filepath.Join(sroot, "unrelated.txt"), []byte("u"), 0o644))
+		snow = snow.Add(gitCheckEvery)
+		if _, err := sg.current(); err != nil {
+			t.Fatal(err)
+		}
+		if sreads != 1 {
+			t.Fatalf("reads after unrelated file = %d, want 1", sreads)
+		}
+
+		// Replacing absent sub with a symlink to real triggers reload and resolves real/hooks.
+		mustOK(t, os.Symlink(realDir, subLink))
+		snow = snow.Add(gitCheckEvery)
+		sc, err = sg.current()
+		mustOK(t, err)
+		if sreads != 2 {
+			t.Fatalf("reads after symlink creation = %d, want 2", sreads)
+		}
+		if !hasComputedPath(sc, []string{"real", "hooks"}) {
+			t.Fatalf("computed after symlink = %v, want real/hooks", sc)
+		}
+	})
 }
