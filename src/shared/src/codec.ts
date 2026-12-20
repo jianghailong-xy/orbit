@@ -872,6 +872,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'mergeOperationOwner',
   'commitOperationId',
   'commitOperationOwner',
+  // `runner.worktree_reclaim_id` (migration 2322): opaque compare-and-swap correlation token echoed as `operationId`
+  // between runner and apiserver, never exposed as a public row address.
+  'worktreeReclaimId',
   // Deployment and coordinator epochs are equality identities, not rows with a public lookup
   // surface. Translating one would make a heartbeat bind to another expectation or let a logical
   // clock/RunEvent appear to belong to a different lease generation.
