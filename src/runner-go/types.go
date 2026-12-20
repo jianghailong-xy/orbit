@@ -548,6 +548,9 @@ type HeartbeatResponse struct {
 	// A "clean up this checkout" the user asked for after seeing it reported wedged. Nil on older
 	// control planes and whenever no repair is in flight. Redelivered until we report an outcome.
 	RepoCleanupRequest *RepoCleanupCommand `json:"repoCleanupRequest,omitempty"`
+	// A fenced on-demand sweep of this runner's session checkouts. Redelivered until its result is
+	// accepted; the relay deduplicates it by OperationID and retries an unacknowledged result.
+	WorktreeReclaimRequest *WorktreeReclaimCommand `json:"worktreeReclaimRequest,omitempty"`
 	// Main checkout reads and actions (docs/main-checkout-git-contract.md §10), each handed out
 	// once and answered at /runner/main-checkout/:id/{snapshot,result}. Only to a runner that
 	// declares main-checkout-git/v1.

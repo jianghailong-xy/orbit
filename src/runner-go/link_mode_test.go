@@ -436,9 +436,10 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
-	// (landing_step_sandbox.go); less /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 62 {
-		t.Errorf("the controller has %d routes; 62 since the abandoned-checkout inventory was removed", n)
+	// (landing_step_sandbox.go), and since 2026-12-20 the worktree reclaim result; less /complete,
+	// since the cleanup after the cut-over.
+	if n := len(guarded) + len(open); n != 63 {
+		t.Errorf("the controller has %d routes; 63 since the worktree reclaim result was added", n)
 	}
 }
 
@@ -457,11 +458,11 @@ func TestLinkDaemonRouteMatchesAsTheControllerRoutes(t *testing.T) {
 		"POST /runner/notify":                               "",
 		"GET /runner/providers":                             "",
 		"GET /runner/agents":                                "",
-		"GET /runner/workspaces/w/machines":                  "",
-		"POST /runner/workspaces/w/machines":                 "",
-		"PATCH /runner/workspaces/w/machines/m":              "",
-		"DELETE /runner/workspaces/w/machines/m":             "",
-		"POST /runner/workspaces/w/machines/reorder":         "",
+		"GET /runner/workspaces/w/machines":                 "",
+		"POST /runner/workspaces/w/machines":                "",
+		"PATCH /runner/workspaces/w/machines/m":             "",
+		"DELETE /runner/workspaces/w/machines/m":            "",
+		"POST /runner/workspaces/w/machines/reorder":        "",
 		"POST /runner/tasks/abc/comments":                   "",
 		"GET /runner/release?latest=1":                      "",
 		"POST /runner/register":                             "",

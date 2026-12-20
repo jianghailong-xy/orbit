@@ -1974,6 +1974,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// same way and stored beside the floor, with the checkouts the sweep has removed since it was
 	// measured (checkoutStorage). No budget is the floor's rule as it was.
 	var storage checkoutStorage
+	var worktreeGCForReclaim *worktreeSweeper
+	var worktreeReclaimReady atomic.Bool
+	worktreeReclaims := newWorktreeReclaimRelay(
+		func() bool {
+			return worktreeReclaimReady.Load() && startupVolume.ready() && !pool.isDrainingForUpdate()
+		},
+		func(cmd WorktreeReclaimCommand) WorktreeReclaimResult {
+			return reclaimWorktreesOnDemand(t, pool, worktreeGCForReclaim, &storage, cmd)
+		},
+		t.worktreeReclaimResult,
+	)
 	// Whether session checkouts here are cloned from their workspace's checkout or written out by git: the worktrees
 	// root's filesystem is probed at start, so that the log says which before the first checkout is made. A checkout
 	// made later probes again only on a filesystem not probed yet (clone_checkout.go).
@@ -3057,6 +3068,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				}
 				repoHealth.refresh() // report the repaired state on the next heartbeat, not in a minute
 			}
+			// A requested reclaim runs beside the heartbeat under the same sweeper mutex as the schedule.
+			worktreeReclaims.start(resp.WorktreeReclaimRequest, &heartbeatOps)
 			// Main checkout reads and actions (main_checkout_actions.go). Each is handed out once
 			// and runs on its own goroutine, so a Move of many files never holds the heartbeat up;
 			// the checkout's lock serializes the ones on one checkout, and with merges into it.
@@ -3509,6 +3522,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The reclaim's sessions are still being started in the background (startupStarts), and one not
 	// started yet has no supervisor either: the claim loop arms the sweeper once they all have.
 	worktreeGC := worktreeSweeper{interval: worktreeGCInterval, armed: reclaimed && !reclaimSkipped && startupStarts.finished()}
+	worktreeGCForReclaim = &worktreeGC
+	worktreeReclaimReady.Store(worktreeGC.armed)
 	pool.setOnCheckoutIdle(worktreeGC.nudgeResumable)
 	defer pool.setOnCheckoutIdle(nil)
 	armOnceStarted := reclaimed && !reclaimSkipped && !worktreeGC.armed
@@ -3568,6 +3583,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
 				gcUploads(t, pool.ids())
+				worktreeReclaimReady.Store(true)
 			}
 		}
 		// Sessions set aside by an earlier reclaim have authoritative rows but no local
@@ -3612,6 +3628,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			if len(skipped) == 0 {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
+				worktreeReclaimReady.Store(true)
 			}
 		}
 		// It reads the RUNNING rows alone, which a late claim is (reclaimClaimedSessions): a page, where the whole

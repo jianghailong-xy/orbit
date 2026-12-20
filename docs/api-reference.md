@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 628 |
+| `user` | 630 |
 | `admin` | 50 |
-| `runner` | 290 |
+| `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1020** |
+| **Total** | **1025** |
 
 ## Public routes
 
@@ -501,6 +501,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runners/:id/self-update` | path `id` | `RunnersController.requestSelfUpdate` |
 | `POST` | `/api/runners/:id/self-update/now` | body `Object`; path `id` | `RunnersController.updateSelfNow` |
 | `POST` | `/api/runners/:id/self-update/postpone` | body `Object`; path `id` | `RunnersController.postponeSelfUpdate` |
+| `GET` | `/api/runners/:id/worktree-reclaim` | path `id`; query `operationId` | `RunnersController.worktreeReclaim` |
+| `POST` | `/api/runners/:id/worktree-reclaim` | body `Object`; path `id` | `RunnersController.requestWorktreeReclaim` |
 | `GET` | `/api/runners/device/:userCode` | path `userCode` | `RunnersController.deviceInfo` |
 | `POST` | `/api/runners/device/:userCode/approve` | path `userCode` | `RunnersController.approveDevice` |
 | `POST` | `/api/runners/device/:userCode/deny` | path `userCode` | `RunnersController.denyDevice` |
@@ -971,6 +973,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/runners/:id` | path `id` | `RunnerDeleteController.deleteRunner` |
 | `GET` | `/api/runner/runners/:id/engine-install` | path `id` | `RunnerEngineInstallController.engineInstallState` |
 | `POST` | `/api/runner/runners/:id/engine-install` | body `RequestEngineInstallDto`; path `id` | `RunnerEngineInstallController.requestEngineInstall` |
+| `GET` | `/api/runner/runners/:id/worktree-reclaim` | path `id`; query `operationId` | `RunnerWorktreeReclaimController.read` |
+| `POST` | `/api/runner/runners/:id/worktree-reclaim` | body `Object`; path `id` | `RunnerWorktreeReclaimController.request` |
 | `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
 | `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
 | `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
@@ -1129,6 +1133,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.updateMachine` |
 | `POST` | `/api/runner/workspaces/:id/machines/reorder` | body `Object`; path `id` | `RunnerAgentsController.reorderMachines` |
 | `GET` | `/api/runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId` | path `runId`, `sessionId`, `workspaceId` | `RunnerSubagentsController.syncRefSweepEligibility` |
+| `POST` | `/api/runner/worktree-reclaim-result` | body `Object` | `RunnerApiController.worktreeReclaimResult` |
 
 ## Channel routes
 
