@@ -2424,11 +2424,22 @@ extension LandingCandidateReceiptView {
                 .fixedSize(horizontal: false, vertical: compact)
                 .accessibilityIdentifier("landing-unrun-checks")
         } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
-            Label(seal, systemImage: "checkmark")
+            if compact {
+                // A wrapped Label puts its continuation line under the icon; the HStack keeps a hanging indent.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark")
+                    Text(seal).fixedSize(horizontal: false, vertical: true)
+                }
                 .font(.orbitMono)
                 .foregroundStyle(.green)
-                .lineLimit(compact ? nil : 1)
-                .fixedSize(horizontal: false, vertical: compact)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(seal)
+            } else {
+                Label(seal, systemImage: "checkmark")
+                    .font(.orbitMono)
+                    .foregroundStyle(.green)
+                    .lineLimit(1)
+            }
         }
     }
 
