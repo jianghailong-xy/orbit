@@ -241,7 +241,7 @@ struct MainView: View {
                     }
                 }
 
-                // Window-level controls only. The update-status pill joins the trailing cluster in its own task.
+                // Window-level controls only, the update-status pill among them when Sparkle has an update.
                 // Drawn above Settings' edge-peek drawer and below `DriveFileViewer` and `WorkspaceDrawerHost`.
                 MacWindowBarControls(collapsed: !sidebarOpen, fullScreen: macWindowFullScreen,
                                      toggleSidebar: toggleMacSidebar)
@@ -1105,11 +1105,13 @@ enum MacChromeLayout {
     }
 }
 
-/// The grey window bar's shell controls: the stationary sidebar toggle, session search, and the right-hand
-/// Project Sessions toggle. The blank row itself is a window-drag surface; the AppKit click-through bridge lets
-/// each button receive its click through the title bar.
+/// The grey window bar's shell controls: the stationary sidebar toggle, session search, the app-update status pill
+/// when Sparkle has an update, and the right-hand Project Sessions toggle. The blank row itself is a window-drag
+/// surface; the AppKit click-through bridge lets each button receive its click through the title bar.
 private struct MacWindowBarControls: View {
     @Environment(AppModel.self) private var model
+    /// Sparkle's update state (`UpdaterModel.status`); absent where no updater is in the environment.
+    @Environment(AppUpdateStatus.self) private var update: AppUpdateStatus?
     let collapsed: Bool
     let fullScreen: Bool
     let toggleSidebar: () -> Void
@@ -1131,6 +1133,10 @@ private struct MacWindowBarControls: View {
             SidebarSearchButton { model.searchOpen = true }
                 .background(MacWindowBarDragArea(identifier: NSUserInterfaceItemIdentifier("orbit.windowBarSearchDragArea")))
             Spacer(minLength: 0)
+            if let update, update.phase != .none {
+                MacWindowBarUpdatePill(phase: update.phase, install: update.installAndRelaunch)
+                    .background(MacWindowBarDragArea(identifier: MacWindowBarUpdatePill.dragAreaID))
+            }
             MacWindowBarRightPanelButton(shown: shown, isEnabled: projectID != nil) {
                 guard let projectID else { return }
                 model.toggleMacProjectColumn(projectID: projectID, session: session)
@@ -1142,6 +1148,55 @@ private struct MacWindowBarControls: View {
         .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: fullScreen))
         .padding(.trailing, MacChromeLayout.windowBarTrailingInset)
         .padding(.top, MacChromeLayout.toggleTopY)
+    }
+}
+
+/// The window bar's app-update status, a quiet capsule like a native toolbar's status item: "Downloading update" with
+/// a small spinner while Sparkle downloads, then "Restart to update", which installs and relaunches through Sparkle's
+/// own immediate-installation block. While downloading it is not a button, so a press on it still moves the window.
+struct MacWindowBarUpdatePill: View {
+    static let dragAreaID = NSUserInterfaceItemIdentifier("orbit.windowBarUpdatePillDragArea")
+    static let height: CGFloat = 24
+
+    let phase: AppUpdateStatus.Phase
+    let install: () -> Void
+    @State private var hovering = false
+
+    private var label: some View {
+        HStack(spacing: 6) {
+            if phase == .downloading {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: "arrow.down.circle")
+                    .font(.orbitChromeLabel)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+            }
+            Text(phase.title ?? "")
+                .font(.orbitChromeLabel)
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: Self.height)
+        .background(Capsule(style: .continuous).fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgRaised))
+        .overlay(Capsule(style: .continuous).strokeBorder(OrbitTokens.Palette.border, lineWidth: 0.5))
+    }
+
+    var body: some View {
+        if phase == .ready {
+            Button(action: install) { label.contentShape(Capsule(style: .continuous)) }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help("Install the update and relaunch Orbit")
+                .accessibilityLabel(phase.title ?? "")
+                .accessibilityIdentifier("window-bar-update-pill")
+        } else {
+            label
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(phase.title ?? "")
+                .accessibilityIdentifier("window-bar-update-pill")
+        }
     }
 }
 
