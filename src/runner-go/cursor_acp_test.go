@@ -1187,22 +1187,22 @@ func TestCursorACPRuntimeSessionIDPersisted(t *testing.T) {
 
 func TestCursorACPSeededMove(t *testing.T) {
 	const fact = "Silver Kestrel 9286"
+	serveRecord := func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/runner/sessions/"+cursorTestSessionID+"/events" {
+			return false
+		}
+		_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: []StoredEvent{
+			{Seq: 1, Type: evUser, Payload: map[string]interface{}{"text": "Remember " + fact}},
+			{Seq: 2, Type: evAssistant, Payload: map[string]interface{}{"text": "Noted."}},
+			{Seq: 3, Type: evUser, Payload: map[string]interface{}{"text": "Outside the handoff"}},
+		}})
+		return true
+	}
 	first, then := cursorTurns(cursorMessage("turn-1", "What was the code?"), cursorMessage("turn-2", "Thanks"))
 	run := runCursorSession(t, cursorRunOptions{
 		recording: "multi-turn-tools-default/turns", runtimeSessionID: "old-conversation",
 		seedFromRecord: &SessionHandoffSeed{Workspace: "old-ws", Branch: "orbit/old"},
-		maxSeq:         2, first: first, then: then,
-		serve: func(w http.ResponseWriter, r *http.Request) bool {
-			if r.URL.Path != "/api/runner/sessions/"+cursorTestSessionID+"/events" {
-				return false
-			}
-			_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: []StoredEvent{
-				{Seq: 1, Type: evUser, Payload: map[string]interface{}{"text": "Remember " + fact}},
-				{Seq: 2, Type: evAssistant, Payload: map[string]interface{}{"text": "Noted."}},
-				{Seq: 3, Type: evUser, Payload: map[string]interface{}{"text": "Outside the handoff"}},
-			}})
-			return true
-		},
+		maxSeq:         2, first: first, then: then, serve: serveRecord,
 	})
 	if len(run.fake.requests(t, "session/new")) != 1 || len(run.fake.requests(t, "session/load")) != 0 ||
 		run.job.RuntimeSessionID != "<UUID_8>" || run.job.SeedFromRecord != nil {
@@ -1241,6 +1241,23 @@ func TestCursorACPSeededMove(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("want one handoff event, got %d", count)
+	}
+
+	// Cursor can answer end_turn with a usage-limit failure instead of a reply. A later claim
+	// must still seed in that case.
+	first, then = cursorTurns(cursorMessage("failed-turn", "What was the code?"))
+	failed := runCursorSession(t, cursorRunOptions{
+		recording: "background-shell-and-commit/background", runtimeSessionID: "old-conversation",
+		seedFromRecord: &SessionHandoffSeed{Workspace: "old-ws"},
+		maxSeq:         2, first: first, then: then, serve: serveRecord,
+	})
+	if len(failed.completions) != 1 || failed.completions[0].Status != stFailed || failed.job.SeedFromRecord == nil {
+		t.Fatalf("failed prompt consumed the seed: completions=%+v, seed=%+v", failed.completions, failed.job.SeedFromRecord)
+	}
+	for _, event := range failed.events {
+		if event.typ == evSystem && event.payload["subtype"] == sessionHandoffSubtype {
+			t.Fatalf("failed prompt reported a delivered handoff: %v", event.payload)
+		}
 	}
 }
 
