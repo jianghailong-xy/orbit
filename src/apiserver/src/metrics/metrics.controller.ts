@@ -4,6 +4,7 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { renderBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { renderDbConflictMetrics } from '../common/db-conflict-metrics';
 import { renderHttpRequestMetrics } from '../common/http-request-metrics';
+import { renderProcessMetrics, startProcessMetrics } from '../common/process-metrics';
 import { renderDriveDirectMetrics } from '../drive/drive-direct-metrics';
 import { FilesService } from '../files/files.service';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
@@ -13,6 +14,7 @@ import { renderRunnerHintsMetrics } from '../realtime/runner-hints-metrics';
 import { renderLinkHeartbeatMetrics } from '../runner-api/link-heartbeat-metrics';
 import { renderRunEventSeqConflictMetrics } from '../runner-api/run-event-seq-conflicts';
 import { renderCodexResetMetrics } from '../runners/codex-reset-metrics';
+import { renderOpenListSinceMetrics } from '../sessions/open-list-since-metrics';
 import { renderWatchMetrics } from '../watches/watch-metrics';
 import { renderWikiModelMetrics } from '../wiki/wiki-model-metrics';
 import { type CapacitySources, capacitySourcesFrom, renderCapacityMetrics } from './capacity-metrics';
@@ -48,6 +50,8 @@ export class MetricsController {
     @Optional() files?: FilesService,
   ) {
     this.capacity = capacitySourcesFrom(runtime, sandboxGate, files?.config);
+    // From boot rather than the first scrape, in every process that serves the metrics and in no other.
+    startProcessMetrics();
   }
 
   /**
@@ -76,8 +80,10 @@ export async function renderMetrics(prisma?: PrismaService, capacity?: CapacityS
   return renderDbConflictMetrics() + renderCodexResetMetrics() + renderLinkHeartbeatMetrics() + renderRunEventSeqConflictMetrics()
     + renderRunnerHintsMetrics()
     + renderHttpRequestMetrics()
+    + renderProcessMetrics()
     + renderBackgroundLoopMetrics()
     + renderDriveDirectMetrics()
+    + renderOpenListSinceMetrics()
     + (await renderWatchMetrics(prisma))
     + (await renderWikiModelMetrics(prisma))
     + (await renderFleetMetrics(prisma))

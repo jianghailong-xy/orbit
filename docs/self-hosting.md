@@ -438,6 +438,9 @@ task.
 | Metric | What it is |
 | --- | --- |
 | `orbit_http_request_duration_seconds` | A histogram of the time from a request reaching the apiserver to its answer being written, labelled `route` (the template, such as `/api/sessions/:id`, never the URL; `unmatched` when no route matched), `method` (`GET`, `POST` and the other five, or `other`) and `status` (`2xx` to `5xx`, or `other`). Recorded when the answer is written, so the status is the one sent, 500s from a failed handler included. Past 1,024 label combinations, new ones are counted in one `overflow` series. |
+| `orbit_event_loop_delay_p50_seconds`, `orbit_event_loop_delay_p99_seconds`, `orbit_event_loop_delay_max_seconds` | How late this process's event loop ran a timer due every 10 ms: the median, the 99th percentile and the longest, over the last 30 to 60 seconds. A scrape resets nothing, so any number of scrapers read the same figures, and one that scrapes at least every 30 seconds sees every stall. |
+| `orbit_event_loop_seconds_total{state}` | A counter of the time this process's event loop has been `active` (running code) and `idle` (waiting for events). Its utilization, from 0 to 1 for each apiserver: `rate(orbit_event_loop_seconds_total{state="active"}[5m]) / ignoring(state) sum without (state) (rate(orbit_event_loop_seconds_total[5m]))`. |
+| `orbit_process_cpu_seconds_total{mode}` | A counter of this process's CPU time, `user` and `system`. It covers every thread, garbage collection included, so its rate can pass 1 while the event loop's utilization cannot. |
 | `orbit_background_loop_tick_duration_seconds{loop}` | A histogram of how long each tick of a heavy background loop took, failed ticks included. `loop` is one of `reaper_sweep`, `task_reconcile`, `auto_retry`, `landing_candidate_reaper`, `project_rollup_rebuild`, `open_list_hints`, `owner_request_hints`, `sandbox_exec_settle`, `managed_runner_worker`, `sandbox_worker` and `watch_evaluator`. `reaper_sweep` also covers the reaper's hourly purge: once an hour it records one tick for the purge, whose items are the rows it deleted across its four tables. The series count from when the process started: a process that never ran a loop reports 0 ticks for it, and an apiserver that held the sweeps' lock and lost it keeps its totals, which stop moving. |
 | `orbit_background_loop_items_total{loop}` | What those ticks handled. An item differs by loop (sessions examined, rows claimed, hints sent): `src/apiserver/src/common/background-loop-metrics.ts` says which for each. |
 | `orbit_background_loop_failed_ticks_total{loop}` | Ticks that threw, or in which one of the loop's passes failed and was logged. |
@@ -1835,19 +1838,41 @@ calls over several apiservers. It sends each call, whether a request, a heartbea
 apiserver in `LINK_INTERNAL_API_URLS`. A call that is safe to send again goes to the next apiserver when one cannot be
 reached.
 
-The web gateway sends two kinds of request to every apiserver, once the deployment mounts its routes for several
-apiservers (below):
+The web gateway sends these requests to every apiserver, once the deployment mounts its routes for several
+apiservers (`gateway/several-apiservers/server/routes.conf`, below):
 
 - **Session streams** (`GET /api/sessions/:id/events`, the transcript a person watches as it is written), by session.
+- **Guest streams** (`GET /api/guest-sessions/:id/stream`), by session, so a guest's stream reaches the apiserver its
+  owner's streams of that session reach.
+- **Public link streams** (`GET /api/shared/:token/stream` and `GET /api/shared/:token/sessions/:id/stream`), by the
+  link's token.
 - **Link tokens** (`POST /api/runner/link-token`), to the apiserver with the fewest requests in flight. A runner asks for
   one when it connects and about once an hour after, and every runner asks at once when they all restart after a
   release.
+- **Sandbox execs** (`GET /api/sandboxes/:id/exec`, a WebSocket held for as long as its command runs), to the apiserver
+  with the fewest in flight. Any apiserver serves one, since the counts of attached clients are kept in PostgreSQL.
 
-It sends everything else a person does to the first apiserver. A Codex "Sign in with ChatGPT" runs its sign-in in the
-process that started it, so all of one person's other requests must reach that same process. While the first apiserver
-is stopping or stopped, as an upgrade recreates it, those requests go to the others
+It sends everything else a person does to the first apiserver, with the others as its backup. A Codex "Sign in with
+ChatGPT" runs its sign-in in the process that started it, so all of one person's other requests must reach that same
+process. The one exception is the managed runner browser's viewer (`GET /api/runners/:id/browser/vnc`): it goes to the
+first apiserver alone, with no backup, so while that apiserver is stopping or stopped the viewer fails until it is back.
+Only a release's handover moves it (`gateway/nginx.conf`).
+
+The same routing keeps on one process what each apiserver holds in its own memory:
+
+- **The sign-in limiters**, such as the password login's budgets of wrong passwords (`auth/auth.service.ts`). Each
+  apiserver process counts on its own, as every limiter there does, so on one process the limits hold as written. The
+  public links' rate limit is the exception: it also counts the opens of a link's streams, which reach the apiserver
+  the link's token hashes to, so a link's budget is counted on the first apiserver and on that one.
+- **The Open list's delta cursors** (`GET /sessions?view=open&since=`, `sessions/open-list-delta.ts`). The snapshot a
+  cursor names lives in the process that issued it. A cursor another process does not hold is answered with the whole
+  list and a fresh cursor, so a client always recovers, but each such poll downloads the whole list.
+
+While the first apiserver is stopping or stopped, as an upgrade recreates it, those requests go to the others
 (`gateway/several-apiservers/first/`), and back to the first once it answers again. A sign-in that was under way when it
-stopped has to be started again.
+stopped has to be started again. The others share those requests in turn, so with three or more apiservers the
+limiter counts and cursors are split across them while the first is away. When the requests come back to the recreated
+first apiserver, its counts and cursors start over too.
 
 **Runners on the link.** Several apiservers need every runner to work over the [runner link](#runner-link), as every
 runner of this release does.
@@ -1881,8 +1906,10 @@ services:
   name and health check. It builds nothing and runs the image the first one builds.
 - **Migrations.** It starts only once the first apiserver is healthy. So the first applies any pending migrations, and
   the second finds none: its log says `No pending migrations to apply`.
-- **The web gateway's routes** are the two files in `gateway/several-apiservers/`. `gateway/nginx.conf` includes them
-  only where that directory is mounted, so a deployment that does not mount it sends every request to the first
+- **The web gateway's routes** are the three files in `gateway/several-apiservers/`: `server/routes.conf` (the routes
+  that go to every apiserver), `http/upstreams.conf` (their upstreams, and the first apiserver's with its backups) and
+  `first/fallback.conf` (which sends the first apiserver's requests to that upstream). `gateway/nginx.conf` includes
+  them only where that directory is mounted, so a deployment that does not mount it sends every request to the first
   apiserver. They reach the apiservers by `orbit-apiservers`, a name that `docker-compose.yml` gives the apiserver and
   that `apiserver-2` takes with the rest of its definition. The web gateway looks the name up every 10 seconds.
   `apiserver` still names the first apiserver alone.
@@ -2022,10 +2049,30 @@ several processes they repeat work but do nothing twice:
 memory of the apiserver that took the call. So with several apiservers, a session's recap still asks its model once per two-minute
 window, one turn's tool approvals ring the owner's phone once, and an agent's `notify` rings it at most once a minute.
 
-**The reaper, the task scheduler's sweep and the auto-retry sweep** run in one apiserver at a time:
+**The leader's jobs** run in one apiserver at a time, the leader:
+
+- **The reaper**, every 30 seconds: it brings back to Open the filed sessions with a question waiting on their owner,
+  reaps the runs of runners gone silent, and pushes an owner whose runner went offline without saying so. Its hourly
+  purge also deletes the sessions whose time in Trash is up, the lapsed runner link revocations, the rows of apiserver
+  processes gone more than a day, and the mass disconnections that hold nothing any more.
+- **The task scheduler's sweep** (the tasks' reconcile tick), every 60 seconds: among other steps, it replaces the
+  runs held for a lost runner, starts the tasks that are ready and the scheduled tasks that are due, and gives a stalled
+  task list a foreman.
+- **The auto-retry sweep**, every 30 seconds: it sends a message again once its wait is up, after a failure that
+  sending it again fixes, such as a quota running out, a provider error, or a runner that went away mid-turn.
+- **The pull request door's re-read**, every minute: it reads again the pull requests a landing waits on, and acts on
+  GitHub's answer.
+- **The adaptive model tiers' job**, hourly: it evaluates the tiers once their last evaluation is a day old.
+- **The file retention sweep**, hourly: it carries out the files' expiry and deletes the bytes nothing holds.
+- **The weekly file scrub** (Sunday 03:00 UTC), which checks the stored files against their rows.
+- **The account purge**, hourly: it erases the accounts closed long enough ago.
+- **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
+  wikis in Trash that are due.
+- **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
-  `now runs the reaper, the task sweep and the auto-retry sweep`. The others ask for the lock every 5 seconds.
+  `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the
+  lock every 5 seconds.
 - **Takeover.** When that apiserver stops or loses the database, the lock is released with its connection, and another
   apiserver takes it within a few seconds. For its first 3 minutes the new one reaps no session for a silent runner,
   as an apiserver that has just started does.
@@ -2033,6 +2080,10 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
   failed to write a runner's heartbeat, and reports there every 10 seconds. The reaper reads every other apiserver's
   row. So it reaps no session for a silent runner while another apiserver's heartbeat writes are failing, or while
   another apiserver has stopped reporting.
+
+The rest of the work of the services above (Feishu's inbox and outbox workers, for example) runs in every
+apiserver. The [wiki worker](#wiki-system-model)'s timers, its model probe, its request queue and its job runs, are in
+the `wiki-worker` process, not in any apiserver.
 
 **Antigravity's pasted sign-in code and the Cursor key check** are held in the memory of the apiserver that took them.
 The apiserver a runner's heartbeat lands on asks that one for them over the runner link's NATS, so they reach the runner
@@ -2042,7 +2093,7 @@ whichever apiserver the link gateway hands its heartbeats to.
 the apiserver, and this section says how each works:
 
 - Every runner works over the runner link.
-- The reaper, the task scheduler's sweep and the auto-retry sweep run in one apiserver at a time.
+- The leader's jobs run in one apiserver at a time.
 - Antigravity's pasted sign-in code and the Cursor key check reach the runner from any apiserver.
 - Recaps, approval alerts and agents' notifications are decided on the database rows they are about.
 - An upgrade recreates every apiserver.

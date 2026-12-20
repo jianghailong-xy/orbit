@@ -282,7 +282,7 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("Color.accentColor.opacity(0.12)"), "the light blue ground, on the label")
         XCTAssertTrue(chip.contains("Text(smart ? \"✦ \" : \"\")"), "the Mac's title carries the ✦")
         // On the Mac the light blue ground of a routed model is painted on the control.
-        XCTAssertTrue(macMenu.contains("Color.accentColor.opacity(0.12)"))
+        XCTAssertTrue(macMenu.contains("Color.accentColor.opacity(toolbarFocus == .model ? 0.18 : 0.12)"))
     }
 
     /// The account's switch (preferences.modelRouting, on by default) hides all of it while off — web

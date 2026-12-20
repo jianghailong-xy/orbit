@@ -369,6 +369,9 @@ func (a fileSig) same(b fileSig) bool {
 	if a.info == nil || b.info == nil {
 		return a.info == nil && b.info == nil
 	}
+	if a.info.IsDir() && b.info.IsDir() {
+		return os.SameFile(a.info, b.info)
+	}
 	return os.SameFile(a.info, b.info) && a.info.Size() == b.info.Size() && a.info.ModTime().Equal(b.info.ModTime())
 }
 
@@ -466,7 +469,10 @@ func (g *gitConfig) current() ([][]string, error) {
 				add(target)
 			}
 		case gitKeyProgram:
-			if word := firstWord(value); word != "" {
+			// A bare command name without a path separator (e.g. core.editor = vim,
+			// credential.helper = store) is resolved on PATH or as a git builtin, not
+			// against the worktree root.
+			if word := firstWord(value); word != "" && strings.ContainsAny(word, "/\\") {
 				add(g.abs(word, g.root))
 			}
 		}
