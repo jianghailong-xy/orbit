@@ -171,6 +171,9 @@ describe('/download public route and entry points', () => {
     expect(container.querySelectorAll('.login-icon').length).toBe(1);
     expect(container.textContent).not.toContain('Back to Orbit');
     expect(container.textContent).not.toContain('GitHub');
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.querySelector('.download-footer > span')?.textContent).toBe('Orbit');
 
     expect(
       Array.from(container.querySelectorAll('.download-nav-links a')).map((a) => ({
@@ -270,6 +273,9 @@ describe('/download public route and entry points', () => {
         href: a.getAttribute('href'),
       })),
     ).toEqual([{ text: 'Download apps', href: '/download' }]);
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.querySelector('.login-footer > span')?.textContent).toBe('Orbit');
 
     act(() => root!.unmount());
     root = null;
