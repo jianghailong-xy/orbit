@@ -617,7 +617,9 @@ struct SessionFolderPage: View {
         }
         .sheet(item: $movingSession) { s in
             if let workspace = app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID) {
-                SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? []).environment(app)
+                SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],
+                                 folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)
+                    .environment(app)
             }
         }
         // Keep the page's rows fresh while it is the page on screen: pushing it cancels the list

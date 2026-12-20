@@ -195,11 +195,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let workspaceMove = try slice(agents, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(workspaceMove.contains("agents.agent(s.agent?.id ?? s.agentId ?? agent.id)"))
-        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions)"))
+        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,"))
         let folder = code(try appSource("Views/SessionFolderPage.swift"))
         let folderMove = try slice(folder, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(folderMove.contains("app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID)"))
-        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [])"))
+        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],"))
+        XCTAssertTrue(folderMove.contains(
+            "folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)"))
     }
 
     /// Owner 2026-11-14: the waiting member's conversation opens at the top of its card. The model

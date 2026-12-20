@@ -53,6 +53,13 @@ extension Array where Element == SessionListingPage {
     /// Every session row the pages hold: each session entry's, and each project entry's coordinator.
     public var rows: [Session] { flatMap { $0.entries.compactMap(\.row) } }
 
+    /// The first page's folder tallies by folder id: what the list's folder rows count. Nil when there is
+    /// no first page or it carries none (a folder page's).
+    public var folderCounts: [String: Int]? {
+        guard let folders = first?.folders else { return nil }
+        return Dictionary(folders.map { ($0.folderId, $0.rowCount) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Whether the pages hold `id` as an entry of their own: a session entry, or a project's coordinator.
     public func holdsEntry(_ id: String) -> Bool {
         contains { $0.entries.contains { $0.row?.id == id } }

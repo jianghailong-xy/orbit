@@ -1042,7 +1042,9 @@ struct AgentPanes: View {
         // over the list the row is in (docs/session-folders-move-design.md §4).
         .sheet(item: $movingSession) { s in
             if let workspace = agents.agent(s.agent?.id ?? s.agentId ?? agent.id) {
-                SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions).environment(app)
+                SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,
+                                 folderCounts: agents.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)
+                    .environment(app)
             }
         }
         // New Folder… (the ≡ menu, or the Mac's toolbar): the system's prompt names it, it lands at the top of this list,

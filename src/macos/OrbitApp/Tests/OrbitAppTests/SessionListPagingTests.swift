@@ -269,6 +269,31 @@ final class SessionListPagingTests: XCTestCase {
         XCTAssertEqual(held(agents, folder), ids("F", 0..<80), "back on the list, the folder keeps its pages")
     }
 
+    /// The workspace's Completed list loads the 40 newest sessions, none of them filed; its folder rows are the
+    /// server's tallies, so F and G are listed at their full counts with no row of theirs loaded, and the Move
+    /// panel counts them as those rows do.
+    func testAWorkspacesFolderRowsAndMoveCountsAreTheServersTallies() async {
+        let agents = model()
+        await agents.loadSessions(workspace, reset: true)
+        XCTAssertEqual(held(agents, workspace), ids("N", 0..<40))
+
+        let folders = [SessionFolder(id: "F", workspaceId: "W1", name: "Folder"),
+                       SessionFolder(id: "G", workspaceId: "W1", name: "Group")]
+        let listing = SessionListInputs(workspaceID: "W1", sessions: [], pages: agents.pages(workspace),
+                                        placements: agents.placements(workspace), accountSessions: [], allSessions: [],
+                                        folders: folders, projects: [], watches: [:], view: .completed,
+                                        searching: false, runnerOffline: false)
+            .pagedListing(line: { SessionLine.make(for: $0, live: true) })
+        XCTAssertEqual(listing?.folders.map(\.id), ["F", "G"])
+        XCTAssertEqual(listing?.folders.map(\.sessionCount), [90, 2])
+
+        let moved = agents.pages(workspace)!.rows[0]
+        let options = SessionMoveLogic.folderOptions(for: moved, workspaceID: "W1", folders: folders,
+                                                     listed: agents.pages(workspace)!.rows,
+                                                     folderCounts: agents.pages(workspace)?.folderCounts)
+        XCTAssertEqual(options.map(\.sessionCount), [nil, 90, 2])
+    }
+
     func testAMoveOutOfAFolderTakesTheRowAndItsCount() async {
         let agents = model()
         await agents.loadSessions(workspace, reset: true)
