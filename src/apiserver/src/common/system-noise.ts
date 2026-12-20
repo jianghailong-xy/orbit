@@ -7,8 +7,8 @@ import { RunEventType } from '@orbit/shared';
  * a compaction boundary and a derived `enginePhase` to a compaction status, and sends
  * task_started / task_progress on as the live-only `task_progress` event instead. So a runtime's
  * progress reports (`thinking_tokens`, `status`, …) come out as bare pings that nothing renders,
- * and those are dropped before they are stored (see `isNoiseSystemEvent`). Codex's `system`
- * events are made by the runner itself, not mapped from Codex messages. A bare `init` or `resumed`
+ * and those are dropped before they are stored (see `isNoiseSystemEvent`). Codex sends no
+ * `system` message: the runner builds Codex's `system` events itself. A bare `init` or `resumed`
  * is still kept: runtimeInitSessionId reads the runtime's own session id off them, and `resumed`
  * clears the running background/sub-workspace sets.
  */

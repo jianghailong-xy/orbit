@@ -57,7 +57,7 @@ import { MEANINGFUL_SYSTEM_SUBTYPES, PING_KEYS, notNoiseSql } from './system-noi
  *     holding the right values.
  *
  * What this file deliberately does NOT do is model the jsonb operators in JS and compare verdicts
- * per payload: that would be a fourth copy of the predicate, which is the disease rather than the
+ * per payload: that would be one more copy of the predicate, which is the disease rather than the
  * cure. The SQL's spelling is the authority here, and the function's meaning for a payload is
  * already covered by system-noise.spec.ts.
  */
