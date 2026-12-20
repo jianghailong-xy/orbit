@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,4 +214,76 @@ func TestRunnerDeclaresCodelessCheckout(t *testing.T) {
 	if !strings.Contains(runnerCapabilitiesV1, codelessCheckoutCapabilityV1) {
 		t.Fatalf("capabilities %q do not declare %s", runnerCapabilitiesV1, codelessCheckoutCapabilityV1)
 	}
+}
+
+func TestCodelessCheckoutFailsClosedInsteadOfFallingBackToShared(t *testing.T) {
+	t.Run("retireCheckout failure refuses with WORKTREE_REQUIRED", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", t.TempDir())
+		repo := initRepo(t)
+		otherRepo := initRepo(t)
+		wtPath := filepath.Join(worktreesDir(), "s-codeless-retire-fail")
+		if err := os.MkdirAll(worktreesDir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mustGit(t, otherRepo, "worktree", "add", "-b", "orbit/other", wtPath, "HEAD")
+		mustGit(t, otherRepo, "worktree", "lock", wtPath)
+
+		prev := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(_, _ string) error { return errors.New("injected retire rename failure") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prev })
+
+		job := codelessJob("s-codeless-retire-fail")
+		execDir := setupWorktree(job, repo)
+		if execDir != "" || job.Detached != nil || job.IsolationStatus == isoSharedNoGit {
+			t.Fatalf("codeless checkout fell back to shared on retire failure: execDir=%q detached=%v isolation=%q", execDir, job.Detached, job.IsolationStatus)
+		}
+		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+			t.Fatalf("expected WORKTREE_REQUIRED refusal, got %+v", job.SourceRefusal)
+		}
+	})
+
+	t.Run("addSessionCheckout failure refuses with WORKTREE_REQUIRED", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", t.TempDir())
+		repo := initRepo(t)
+		// Block git's worktrees admin directory so `git worktree add --detach` fails deterministically.
+		if err := os.WriteFile(filepath.Join(repo, ".git", "worktrees"), []byte("not-a-dir\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		job := codelessJob("s-codeless-add-fail")
+		execDir := setupWorktree(job, repo)
+		if execDir != "" || job.Detached != nil || job.IsolationStatus == isoSharedNoGit {
+			t.Fatalf("codeless checkout fell back to shared on add failure: execDir=%q detached=%v isolation=%q", execDir, job.Detached, job.IsolationStatus)
+		}
+		if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+			t.Fatalf("expected WORKTREE_REQUIRED refusal, got %+v", job.SourceRefusal)
+		}
+		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
+			t.Fatal("failed codeless checkout left base ref behind")
+		}
+	})
+
+	t.Run("non-git residue is moved aside cleanly before creating detached checkout", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", t.TempDir())
+		repo := initRepo(t)
+		wtPath := filepath.Join(worktreesDir(), "s-codeless-residue")
+		writeUnder(t, wtPath, "left/notes.txt", "keep\n")
+
+		job := codelessJob("s-codeless-residue")
+		execDir := setupWorktree(job, repo)
+		if execDir != wtPath || job.SourceRefusal != nil || job.Detached == nil || worktreeState(wtPath) != ValidWorktree {
+			t.Fatalf("execDir=%q refusal=%+v detached=%v state=%v", execDir, job.SourceRefusal, job.Detached, worktreeState(wtPath))
+		}
+		if _, err := os.Stat(filepath.Join(wtPath, "left/notes.txt")); !os.IsNotExist(err) {
+			t.Fatalf("quarantined residue must not remain in codeless checkout: %v", err)
+		}
+		matches, err := filepath.Glob(filepath.Join(worktreesDir(), retiredCheckoutPrefix+"s-codeless-residue-*"))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("expected one quarantined _retired-* dir, got %v (err %v)", matches, err)
+		}
+		got, err := os.ReadFile(filepath.Join(matches[0], "left/notes.txt"))
+		if err != nil || string(got) != "keep\n" {
+			t.Fatalf("quarantined file = %q (err %v), want %q", string(got), err, "keep\n")
+		}
+	})
 }
