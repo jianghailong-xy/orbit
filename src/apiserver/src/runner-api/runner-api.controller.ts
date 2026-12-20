@@ -11574,7 +11574,8 @@ export class RunnerApiController {
         // on the task beside it — the generic note says to run the task again, which is the one
         // thing that cannot help (tasks/task-dispatch-refusal.ts). The project's own exception item
         // for the refusal is opened here too (SR50: a checkout refusal names an unresolved code line
-        // exactly as a resolution refusal does, and the project is where "work has stopped" is read).
+        // exactly as a resolution refusal does — except CHECKOUT_FAILED, a machine's own problem
+        // with no line to fix, which `raiseSourceUnresolvedBlocker` records on the task alone).
         if (effectiveStatus === RunStatus.FAILED) {
           const refused = readDispatchRefusal(dto.error, current);
           if (refused) {
