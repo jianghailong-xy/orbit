@@ -86,7 +86,8 @@
 #                        so a partial install is never at the path a worktree links to
 #   <lock-hash>.users/   one symlink per worktree that borrowed the entry; its mtime is the last use
 #
-# An entry is read like the main checkout's node_modules: nothing here writes into a published one.
+# An entry is borrowed like the main checkout's node_modules: this script does not write into a
+# published one, and a tool that caches under the root node_modules shares that cache, as it does there.
 # Before a new install, entries nobody used for a day are removed, unless a worktree in .users still
 # links to them. Deleting the whole directory by hand is safe only when no worktree links into it.
 # Where the cache cannot be written (a file sandbox), npm ci installs privately in this tree.
@@ -196,6 +197,12 @@ prepare_shared_install() {
     mkdir "$stage" && stage_manifests "$stage" || die "could not stage this tree's manifests in $stage"
     install_in "$stage" || { rm -rf "$stage"; die "shared npm ci failed"; }
     satisfied_by "$stage" || { rm -rf "$stage"; die "shared npm ci did not satisfy this tree's lockfile"; }
+    # The one lifecycle script worth running: it downloads Prisma's schema engine into the package.
+    # Left out, the first `prisma generate` does it, which here is several worktrees writing one file.
+    if [ -d "$stage/node_modules/@prisma/engines" ]; then
+      ( cd "$stage" && npm rebuild @prisma/engines --no-audit --no-fund ) ||
+        echo "==> could not fetch Prisma's engine now; prisma will fetch it on first use"
+    fi
     # npm makes these only for packages it could not hoist; the links below need all three.
     mkdir -p "$stage/src/apiserver/node_modules" "$stage/src/shared/node_modules" "$stage/src/web/node_modules"
     # An entry that stopped satisfying its own lockfile is moved aside, not emptied in place.
