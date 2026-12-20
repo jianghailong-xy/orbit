@@ -16,6 +16,49 @@ public enum UndeliveredRetry {
         return "\(tid)|\(displayPrompt)|\(attIDs)"
     }
 
+    /// The newest message the runner echoed that opened a turn: a steer joined one, so it opened none.
+    public static func newestEcho(in state: TranscriptState) -> UserBubble? {
+        for item in state.items.reversed() {
+            if case .user(let b) = item, !b.pending, !b.undelivered, !b.steer { return b }
+        }
+        return nil
+    }
+
+    /// Whether the window itself says what a failed session failed on (web `failureIsOfNewestEcho`): its
+    /// newest echoed turn is still open and the session's error is the one failure after it. Otherwise a
+    /// later message may have failed before its echo, and only the server knows that message.
+    public static func failureIsOfNewestEcho(in state: TranscriptState, error: String?) -> Bool {
+        guard let echo = newestEcho(in: state),
+              let at = state.items.lastIndex(where: {
+                  if case .user(let b) = $0 { return b.id == echo.id }
+                  return false
+              }) else { return false }
+        if let seq = echo.opensTurn?.seq ?? echo.seq, state.turnEnds.contains(where: { $0.seq > seq }) { return false }
+        let said = error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if said.isEmpty { return true }
+        var failures: [String] = []
+        for item in state.items[(at + 1)...] {
+            switch item {
+            case .error(_, let message), .authError(_, let message): failures.append(message)
+            case .autoRetry(let notice): failures += Array(repeating: notice.message, count: notice.times ?? 1)
+            default: break
+            }
+        }
+        return failures.count == 1 && failures[0].trimmingCharacters(in: .whitespacesAndNewlines) == said
+    }
+
+    /// Whether `turnId`, the turn the server would re-send, was sent after a turn that never wrote its
+    /// end (its runner went away) and was lost before its own echo: the newest echo is another turn's.
+    public static func followsCrashedTurn(in state: TranscriptState, turnId: String?) -> Bool {
+        guard let key = turnId.map(PublicID.storageKey),
+              let newest = newestEcho(in: state)?.turnId.map(PublicID.storageKey), newest != key,
+              state.agentTurnId.map(PublicID.storageKey) != key else { return false }
+        return !state.items.contains {
+            if case .user(let b) = $0 { return b.turnId.map(PublicID.storageKey) == key }
+            return false
+        }
+    }
+
     /// Build the undelivered bubble to render above a pre-echo failure card, or nil when nothing
     /// qualifies (running/queued session, retry already in flight, echo already landed, or buried
     /// turn outside the loaded tail window).
@@ -65,7 +108,8 @@ public enum UndeliveredRetry {
         let isPreEchoOpening = echoedUsers.isEmpty && !state.hasMoreOlder && (numTurns ?? 0) == 0
         let isPreInboxFollowUp = retryTurnKey != nil
             && state.agentTurnId.map(PublicID.storageKey) != retryTurnKey
-            && (state.latestUserTurnEnded || state.failureFollowsAnsweredMessage)
+            && (state.latestUserTurnEnded || state.failureFollowsAnsweredMessage
+                || followsCrashedTurn(in: state, turnId: retryMessage.turnId))
         guard isPreEchoOpening || isPreInboxFollowUp else { return nil }
 
         let candidate = UserBubble(id: bubbleID,

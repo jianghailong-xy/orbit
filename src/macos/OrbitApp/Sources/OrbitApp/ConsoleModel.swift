@@ -4697,6 +4697,20 @@ final class ConsoleModel {
     private(set) var serverRetryText = ""
     private(set) var serverRetryDisplayPrompt = ""
     private(set) var serverRetryTurnID: String?
+    /// The newest echoed message when the server was asked: an answer read before a newer echo names a
+    /// message that echo replaced (web keys its query by the same echo).
+    private var serverRetryEchoKey: String?
+    private var newestEchoKey: String? { UndeliveredRetry.newestEcho(in: state).map { $0.turnId ?? $0.id } }
+    /// The session failed and its window does not say on what: a later message may have been lost before
+    /// its echo, so the server is asked even when the window holds words of the reader's.
+    private var failureNeedsServerRetry: Bool {
+        sessionStatus == .failed && !UndeliveredRetry.failureIsOfNewestEcho(in: state, error: sessionError)
+    }
+    /// The server's answer is a message lost after the newest one on screen, so a retry re-sends that one.
+    private var serverRetryIsLostMessage: Bool {
+        sessionStatus == .failed && serverRetryEchoKey == newestEchoKey
+            && UndeliveredRetry.followsCrashedTurn(in: state, turnId: serverRetryTurnID)
+    }
     private(set) var dismissedUndeliveredKey: String?
     /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
     /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
@@ -4723,7 +4737,8 @@ final class ConsoleModel {
     }
 
     var undeliveredRetryBubble: UserBubble? {
-        UndeliveredRetry.bubble(status: sessionStatus,
+        guard serverRetryEchoKey == newestEchoKey else { return nil }
+        return UndeliveredRetry.bubble(status: sessionStatus,
                                 sourceState: sessionSourceState,
                                 numTurns: sessionNumTurns,
                                 state: state,
@@ -4748,12 +4763,14 @@ final class ConsoleModel {
     /// own re-send, so only the server's chooser can say what it carries — and may say there is
     /// nothing at all) or none at all.
     ///
-    /// Read off the window alone, deliberately: it decides whether to ask, so it must not depend on
-    /// the answer the asking produces.
+    /// Read off the window, deliberately: it decides whether to ask, so it must not depend on the answer
+    /// the asking produces. The one exception is a message lost after a crashed turn, whose asking has a
+    /// gate of its own (`failureNeedsServerRetry`).
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
             && !state.failureFollowsAnsweredMessage
             && !(sessionStatus == .failed && state.latestUserTurnEnded)
+            && !serverRetryIsLostMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when
@@ -4775,10 +4792,13 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
+        let echo = newestEchoKey
+        if serverRetryMessage != nil, serverRetryEchoKey != echo { clearServerRetryCache() }
+        guard !retryWordsAreTheReaders || failureNeedsServerRetry, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
               serverRetrySender == nil, !serverNothingToResend else { return }
         guard serverRetryDisplayPrompt.isEmpty, serverRetryTurnID == nil else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
+        serverRetryEchoKey = echo
         serverRetryText = answer?.text ?? ""
         serverRetryDisplayPrompt = answer?.effectiveDisplayPrompt ?? ""
         serverRetryTurnID = answer?.turnId
@@ -4793,6 +4813,8 @@ final class ConsoleModel {
     /// here without the text flashing through the input field on its way out — and without a draft
     /// the user is part-way through typing having to be moved aside and put back.
     func retryLastMessage() async {
+        guard !sending, !retryInFlight else { return }
+        if failureNeedsServerRetry { await refreshRetryText() }
         // The bubble when this client holds one: its words AND the files they went out with, off
         // the same bubble. When it holds none — a first run before its user echo, or a run whose
         // message is thousands of events behind the window — the server's answer supplies both.

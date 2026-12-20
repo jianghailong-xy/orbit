@@ -132,6 +132,35 @@ final class UndeliveredRetryTests: XCTestCase {
         XCTAssertLessThan(u2, err)
     }
 
+    /// Web's "stands after a crashed turn that never wrote its end, when the next message was lost".
+    func testAMessageLostAfterACrashedTurnStandsAfterItAndIsTheOneRetried() throws {
+        var reducer = TranscriptReducer()
+        reducer.apply(RunEvent(seq: 1, type: .user, turnId: "t1", payload: .object(["text": .string("part 1")])))
+        reducer.apply(RunEvent(seq: 2, type: .assistant, turnId: "t1", payload: .object(["text": .string("halfway")])))
+        XCTAssertFalse(UndeliveredRetry.failureIsOfNewestEcho(in: reducer.state, error: "runner offline"))
+        let lost = RetryMessage(text: "part 2", turnId: "t2")
+        XCTAssertTrue(UndeliveredRetry.followsCrashedTurn(in: reducer.state, turnId: "t2"))
+        XCTAssertFalse(UndeliveredRetry.followsCrashedTurn(in: reducer.state, turnId: "t1"))
+        let bubble = try XCTUnwrap(UndeliveredRetry.bubble(
+            status: .failed, sourceState: nil, numTurns: 1, state: reducer.state, retryMessage: lost))
+        let ids = TranscriptRows.build(state: reducer.state, statusCards: [], canPageOlder: false,
+                                       showWorkingIndicator: false, undeliveredRetry: bubble).map(\.id)
+        let halfway = try XCTUnwrap(ids.firstIndex { $0 != UndeliveredRetry.bubbleID && $0 == reducer.state.items.last?.id })
+        XCTAssertLessThan(halfway, try XCTUnwrap(ids.firstIndex(of: UndeliveredRetry.bubbleID)))
+
+        // The echoed turn's own failure is explained by the window, and marks nothing.
+        reducer.apply(RunEvent(seq: 3, type: .error, turnId: "t1", payload: .object(["message": .string("boom")])))
+        XCTAssertTrue(UndeliveredRetry.failureIsOfNewestEcho(in: reducer.state, error: "boom"))
+        XCTAssertNil(UndeliveredRetry.bubble(
+            status: .failed, sourceState: nil, numTurns: 1, state: reducer.state,
+            retryMessage: RetryMessage(text: "part 1", turnId: "t1")))
+
+        let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(console.contains("&& !serverRetryIsLostMessage"),
+                      "a retry would re-send the crashed turn's message instead of the lost one")
+        XCTAssertTrue(console.contains("guard serverRetryEchoKey == newestEchoKey else { return nil }"))
+    }
+
     func testDeduplicationGuardsDismissalAndNonUserExclusions() {
         let retry = RetryMessage(text: "hello", attachments: [png], turnId: "t-open")
         let empty = TranscriptState()
