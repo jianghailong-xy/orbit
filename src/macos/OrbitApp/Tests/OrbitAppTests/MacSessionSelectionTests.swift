@@ -240,8 +240,10 @@ final class MacSessionSelectionTests: XCTestCase {
         let rowRect = table.rect(ofRow: 3)
         let leftGutter = host.convert(NSPoint(x: rowRect.minX + 4, y: rowRect.midY), from: table)
         let rightGutter = host.convert(NSPoint(x: rowRect.maxX - 4, y: rowRect.midY), from: table)
+        let topFlush = host.convert(NSPoint(x: rowRect.midX, y: rowRect.minY + 0.5), from: table)
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: leftGutter), "selected row left gutter")
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: rightGutter), "selected row right gutter")
+        assertBrandTint(try samplePixel(in: rep, host: host, pointInHost: topFlush), "selected row top edge flush with preceding hairline")
     }
 
     func testEquatableSessionListEntryRowMarksSelectedSession() throws {

@@ -319,7 +319,6 @@ extension View {
             .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                     .fill(OrbitListRowBackgroundModifier.fill(selected: selected, hovered: hovered))
-                    .padding(.vertical, 1)
             )
             .contentShape(Rectangle())
         #else

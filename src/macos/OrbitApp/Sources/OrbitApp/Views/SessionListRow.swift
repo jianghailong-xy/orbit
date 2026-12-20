@@ -294,7 +294,6 @@ private struct MacSessionRowHighlight: ViewModifier {
             )
             .frame(width: OrbitTextScale.points(68))
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-            .padding(.vertical, 1)
             .allowsHitTesting(false)
 
             if let hoverMenuItems {
