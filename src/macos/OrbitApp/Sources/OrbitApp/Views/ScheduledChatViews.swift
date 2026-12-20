@@ -14,23 +14,38 @@ import OrbitKit
 // MARK: - what the conversation draws
 
 private struct ScheduledChatOpenScheduleKey: EnvironmentKey {
-    static let defaultValue: ((String) -> Void)? = nil
+    static let defaultValue: EquatableAction<String>? = nil
+}
+
+/// An answer with the links of its drawn Run now cards taken out. It holds the cards' schedules rather than a closure,
+/// so a redraw that changes none of them leaves the transcript's rows alone.
+struct AssistantTextFilter: Equatable {
+    /// Each answer's schedules whose cards are drawn, by the answer's id (`ScheduledChatTranscript.drawn`).
+    let drawn: [String: Set<String>]
+
+    func callAsFunction(_ bubble: AssistantBubble) -> AssistantBubble {
+        guard let ids = drawn[bubble.id] else { return bubble }
+        var shown = bubble
+        shown.text = ScheduledChatLogic.withoutDrawnOffers(bubble.text, drawn: ids)
+        shown.streamingText = ScheduledChatLogic.withoutDrawnOffers(bubble.streamingText, drawn: ids)
+        return shown
+    }
 }
 
 private struct AssistantTextFilterKey: EnvironmentKey {
-    static let defaultValue: ((AssistantBubble) -> AssistantBubble)? = nil
+    static let defaultValue: AssistantTextFilter? = nil
 }
 
 extension EnvironmentValues {
     /// Set inside a Scheduled chat: a change line's schedule name opens the schedule as the page does (board 4 ③).
-    var scheduledChatOpenSchedule: ((String) -> Void)? {
+    var scheduledChatOpenSchedule: EquatableAction<String>? {
         get { self[ScheduledChatOpenScheduleKey.self] }
         set { self[ScheduledChatOpenScheduleKey.self] = newValue }
     }
 
     /// Set inside a Scheduled chat: an answer as the transcript draws it, its Run now links taken out where their
     /// cards stand (`ScheduledChatLogic.withoutDrawnOffers`).
-    var assistantTextFilter: ((AssistantBubble) -> AssistantBubble)? {
+    var assistantTextFilter: AssistantTextFilter? {
         get { self[AssistantTextFilterKey.self] }
         set { self[AssistantTextFilterKey.self] = newValue }
     }
@@ -38,33 +53,23 @@ extension EnvironmentValues {
 
 /// A Scheduled chat's transcript (`runNow` set): each Run now card after its answer, in the place of the link it stands
 /// for — the answer's words drop that link, so the offer reads once; a change line's name opens its schedule on the
-/// page; and a Run now link no card stands for does nothing of its own. Any other chat's transcript is left as it is.
+/// page; and a Run now link no card stands for does nothing (`TranscriptHost`'s `openURL` discards it). Any other
+/// chat's transcript is left as it is.
 private struct ScheduledChatTranscript: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     let runNow: [ScheduledChatLogic.RunNowCard]?
 
     func body(content: Content) -> some View {
         if let runNow {
             let app = app
-            let openURL = openURL
             let byID = Dictionary(runNow.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let drawn = Self.drawn(runNow)
             content
                 .environment(\.transcriptChatCards, TranscriptChatCards(
                     cards: runNow.map { TranscriptChatCard(id: $0.id, turnId: $0.turnID) },
                     render: { id in byID[id].map { AnyView(ScheduledRunNowOffer(card: $0)) } ?? AnyView(EmptyView()) }))
-                .environment(\.assistantTextFilter, { bubble in
-                    guard let ids = drawn[bubble.id] else { return bubble }
-                    var shown = bubble
-                    shown.text = ScheduledChatLogic.withoutDrawnOffers(bubble.text, drawn: ids)
-                    shown.streamingText = ScheduledChatLogic.withoutDrawnOffers(bubble.streamingText, drawn: ids)
-                    return shown
-                })
-                .environment(\.scheduledChatOpenSchedule, { id in app.openScheduleFromChat(id) })
-                .environment(\.openURL, OpenURLAction { url in
-                    if url.scheme != ScheduledChatLogic.runNowScheme { openURL(url) }
-                    return .handled
+                .environment(\.assistantTextFilter, AssistantTextFilter(drawn: Self.drawn(runNow)))
+                .environment(\.scheduledChatOpenSchedule, EquatableAction(id: ObjectIdentifier(app)) { id in
+                    app.openScheduleFromChat(id)
                 })
         } else {
             content

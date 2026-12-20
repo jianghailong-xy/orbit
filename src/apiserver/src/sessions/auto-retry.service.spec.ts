@@ -5,6 +5,7 @@ import { CONTINUE_MESSAGE, type PlanUsageSnapshot } from '@orbit/shared';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService, RetryClaimLost } from './auto-retry.service';
+import { resumeBlockedRefusal } from './session-recovery';
 import { retryRecords } from './session-request';
 import type { SessionsService } from './sessions.service';
 import { AUTO_RETRY_TURN_KEY_PREFIX } from './watch-turn-key';
@@ -1562,4 +1563,58 @@ test('retryMessage returns the attachments of the turn it re-sends, including a 
   });
   await chatOpening.sweep(NOW);
   assert.deepEqual(resumedAttachments, [['copy-1']], 'sweep also carries a chat opening turn’s images');
+});
+
+test('sweep disarms non-Claude MISSING_CONTEXT immediately without calling resume or burning attempts', async () => {
+  const { service, rows, resumed, settled } = makeService([
+    row({
+      status: RunStatus.FAILED,
+      provider: 'antigravity',
+      numTurns: 1,
+      runtimeSessionId: null,
+      retryAttempts: 1,
+    }),
+  ]);
+
+  await service.sweep(NOW);
+
+  assert.deepEqual(resumed, [], 'never calls resume on a permanently unresumable session');
+  assert.equal(rows[0].retryAt, null, 'retry is disarmed immediately');
+  assert.equal(rows[0].retryAttempts, 1, 'no attempt was spent');
+  assert.deepEqual(settled(), ['session-1'], 'settlement is announced once');
+});
+
+test('sweep still resumes Claude rows that qualify for runtimeSessionId repair', async () => {
+  const { service, rows, resumed } = makeService([
+    row({
+      status: RunStatus.FAILED,
+      provider: 'claude',
+      numTurns: 1,
+      runtimeSessionId: null,
+      retryAttempts: 0,
+    }),
+  ]);
+
+  await service.sweep(NOW);
+
+  assert.equal(resumed.length, 1, 'Claude runtime-repair row is handed to resume()');
+  assert.equal(rows[0].retryAttempts, 1);
+});
+
+test('sweep gives up its claim without re-arming when resume throws a retryPolicy:NEVER refusal', async () => {
+  const { service, rows, settled } = makeService(
+    [row({ status: RunStatus.FAILED, provider: 'antigravity', numTurns: 0, runtimeSessionId: null, retryAttempts: 1 })],
+    {
+      resume: async () => {
+        throw resumeBlockedRefusal('MISSING_CONTEXT', 'session-1');
+      },
+    },
+  );
+
+  await service.sweep(NOW);
+
+  assert.equal(rows[0].retryAt, null, 'does not re-arm backoff on retryPolicy:NEVER');
+  assert.equal(rows[0].retryClaimedAt, null, 'drops the claim');
+  assert.equal(rows[0].retryAttempts, 1, 'hands back the claimed attempt');
+  assert.deepEqual(settled(), ['session-1'], 'announces settlement');
 });

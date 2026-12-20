@@ -68,6 +68,18 @@ describe('a refused SOURCE', () => {
     expect(card.actions).toEqual(['start-again', 'chat-about']);
   });
 
+  it('names the non-git folder, machine and repair without a retry action', () => {
+    const card = facts({ ...REFUSED, sourceRefusalCode: 'SOURCE_WORK_DIR_NOT_GIT',
+      sourceRefusalDetail: { fixAction: 'CLONE_WORKSPACE_REPO', reason: 'The work folder /repo is not a git checkout.' },
+    });
+    const copy = JSON.stringify(card);
+    for (const part of ['/repo', 'longdeMac-mini.local', 'Clone the project repository', 'remove the project’s codebase binding']) {
+      expect(copy).toContain(part);
+    }
+    expect(copy).not.toMatch(/CLONE_WORKSPACE_REPO|credential|retry|again/i);
+    expect(card.actions).toEqual(['chat-about']);
+  });
+
   it('gives the next step the task’s timeline gives, verbatim', () => {
     // The one sentence, from the one function the apiserver writes its comment and the
     // coordinator's message with — a second phrasing here is what this asserts against.

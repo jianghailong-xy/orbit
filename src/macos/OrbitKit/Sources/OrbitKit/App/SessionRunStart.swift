@@ -153,6 +153,8 @@ public enum SessionRunStart {
         "PROJECT_CODEBASE_UNBOUND": "BIND_CODEBASE",
         "BASE_REPO_MISMATCH": "FIX_WORKSPACE_REPO",
         "SOURCE_AUTHORITY_UNREACHABLE": "RETRY_OR_FIX_CREDENTIALS",
+        "SOURCE_REMOTE_MISSING": "FIX_WORKSPACE_REMOTE",
+        "SOURCE_WORK_DIR_NOT_GIT": "CLONE_WORKSPACE_REPO",
         "BASE_REF_NOT_FOUND": "FIX_REF",
         "BASE_SHA_UNAVAILABLE": "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED": "SYNC_INTEGRATION_LINE",
@@ -232,7 +234,8 @@ public enum SessionRunStart {
                                      code: sourceRefusalCode,
                                      detail: sourceRefusalDetail,
                                      status: status,
-                                     taskId: taskId) {
+                                     taskId: taskId,
+                                     runnerName: runnerName) {
             return refused
         }
         guard machineReasonStands(status: status) else { return nil }
@@ -312,7 +315,8 @@ public enum SessionRunStart {
                             code: String?,
                             detail: SourceRefusalDetail?,
                             status: RunStatus = .failed,
-                            taskId: String? = nil) -> Card? {
+                            taskId: String? = nil,
+                            runnerName: String? = nil) -> Card? {
         let byCode = checkoutRefusal(sourceState: sourceState, error: error)
         guard sourceState == refusedState || byCode != nil else { return nil }
         let effectiveCode = code ?? byCode?.code
@@ -337,6 +341,14 @@ public enum SessionRunStart {
         let footer = isTask
             ? "No engine ran — the task is still open."
             : (status == .failed ? endedFoot : waitingFoot)
+        if fixAction == "CLONE_WORKSPACE_REPO" {
+            return Card(why: "The work folder on \(machineName(runnerName)) is not a git checkout of the project’s repository.",
+                        body: nextStep(fixAction: fixAction, ref: ref),
+                        lines: lines,
+                        actions: [Action(kind: .chatAboutThis, label: chatAction)],
+                        footer: footer,
+                        cause: .sourceRefused)
+        }
         return Card(why: prose.why,
                     body: prose.body,
                     lines: lines,
@@ -369,7 +381,12 @@ public enum SessionRunStart {
                     "The run starts from the project's repository, and the machine it was handed checks out a different one.")
         case "RETRY_OR_FIX_CREDENTIALS":
             return ("The runner couldn't reach the repository",
-                    "Asking the authority for this ref failed — the network, the credentials or the remote itself.")
+                    "Asking the authority for this ref failed — the network or the credentials.")
+        case "CLONE_WORKSPACE_REPO":
+            return ("The work folder is not a git checkout of the project’s repository.", nextStep(fixAction: fixAction, ref: nil))
+        case "FIX_WORKSPACE_REMOTE":
+            return ("This checkout has no matching git remote",
+                    "The project reads from a git remote that is not configured in this machine's checkout.")
         case "FIX_CODEBASE_CONFIG":
             return ("This project's repository binding isn't usable",
                     "A ref name or a commit in it is written in a form the server won't resolve.")
@@ -421,8 +438,16 @@ public enum SessionRunStart {
                 + "this workspace's workDir is a git repository and that worktree isolation is not turned off, "
                 + "and work through the `git worktree add` error in "
                 + "the runner's own words above, then start it. " + again
+        case "RETRY_OR_FIX_CREDENTIALS":
+            return "The runner could not reach the repository or its credentials were refused. Check the network "
+                + "connection and the runner's git credentials for this repository, then start it. " + again
+        case "CLONE_WORKSPACE_REPO":
+            return "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
+        case "FIX_WORKSPACE_REMOTE":
+            return "The checkout on this machine does not have the git remote this project reads from. Add the "
+                + "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
         default:
-            return "Fix it as \(fixAction ?? "") says, then start it. " + again
+            return "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

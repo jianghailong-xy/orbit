@@ -232,6 +232,12 @@ describe('isRetryableApiErrorText', () => {
     expect(isNetworkIssueErrorText(null)).toBe(false);
     // Spelled twice for the parity checks: the two must stay equal.
     expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(NETWORK_ISSUE_ERROR_PREFIX);
+    // Runner's unreachable Google sign-in check is also retried as a network issue.
+    const googleCheck =
+      'Antigravity could not check its Google sign-in: agy could not reach Google (a network error). The sign-in may still be valid — check this runner\'s network, then try again.';
+    expect(isRetryableApiErrorText(googleCheck)).toBe(true);
+    expect(isNetworkIssueErrorText(googleCheck)).toBe(true);
+    expect(isDroppedConnectionErrorText(googleCheck)).toBe(false);
   });
 
   it('retries Antigravity exiting abnormally before finishing the turn or during ACP startup', () => {
@@ -246,17 +252,23 @@ describe('isRetryableApiErrorText', () => {
       'failed to start Antigravity: session/new: context deadline exceeded';
     const acpResume =
       'failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn';
+    const acpSetMode =
+      'failed to start Antigravity: session/set_mode(accept-edits): context deadline exceeded';
+    const acpSetModel =
+      'failed to start Antigravity: session/set_model: context deadline exceeded';
     const acpNoSession =
       'failed to start Antigravity: agy acp returned no sessionId';
     const geminiDir =
       'failed to start Antigravity: prepare the private Gemini directory: input/output error';
     const sendPrompt =
       'send prompt to Antigravity: write |1: broken pipe';
-    for (const error of [code2, cleanExit, killed, acpInit, acpAuth, acpNew, acpResume, acpNoSession, geminiDir, sendPrompt]) {
+    for (const error of [code2, cleanExit, killed, acpInit, acpAuth, acpNew, acpResume, acpSetMode, acpSetModel, acpNoSession, geminiDir, sendPrompt]) {
       expect(isRetryableApiErrorText(error)).toBe(true);
       expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
       expect(isAntigravityExitedErrorText(error)).toBe(true);
     }
+    // An explicit model rejection is not an abnormal exit or transient timeout.
+    expect(isRetryableApiErrorText('failed to start Antigravity: set model "bad-model": unknown model')).toBe(false);
     // Policy refusals, missing binaries and ordinary replies mentioning the sentence are not abnormal exits.
     expect(isAntigravityExitedErrorText('failed to start Antigravity: Antigravity CLI ("agy") not found')).toBe(false);
     expect(isRetryableApiErrorText('failed to start Antigravity: Antigravity CLI ("agy") not found')).toBe(false);

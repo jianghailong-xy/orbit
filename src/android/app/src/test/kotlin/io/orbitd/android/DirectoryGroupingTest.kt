@@ -98,7 +98,7 @@ class DirectoryGroupingTest {
     @Test fun anEndTheRunnerNeverConfirmedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "endReason" to "user_ended")))
 
-    @Test fun aFailedSessionWithoutRetryIsNotUnderNeedsYou() {
+    @Test fun aRealFailureIsNotUnderNeedsYou() {
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")))
         assertEquals("Yesterday", directoryGroups(listOf(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")),
             SessionView.OPEN, Grouping.RECENCY, now, ZoneId.of("UTC")).first().title)
@@ -107,7 +107,7 @@ class DirectoryGroupingTest {
     @Test fun aFailureBeingRetriedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "retryAt" to "2026-10-04T01:00:00Z")))
 
-    @Test fun factsAbsentAlsoKeepsFailuresOutOfNeedsYou() {
+    @Test fun factsAbsentAFailureIsNotUnderNeedsYou() {
         assertFalse(needsYou(failed("a", "endReason" to "user_ended")))
         assertFalse(needsYou(failed("a", "retryAt" to "2026-10-04T01:00:00Z")))
     }

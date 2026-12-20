@@ -965,8 +965,9 @@ async function run(h: Harness, ownerId: string, taskId: string, status: 'RUNNING
 /**
  * Every read says where each target stands, in its own list's words, so the strip above a composer
  * says it without a read per target: a task by its status with the task list's two overlays — a run
- * going, or one queued with none going — and a session by its run state. A target this account cannot
- * read stands nowhere, exactly as it has no title.
+ * going, or one queued with none going — and a session by its run state, with the phase facts its own
+ * row carries: a parked session a wake-up will resume says WAKE, so no client words it "Waiting for your
+ * reply". A target this account cannot read stands nowhere, exactly as it has no title.
  */
 test('a watch carries where each target stands, as its own list says it', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
@@ -979,6 +980,12 @@ test('a watch carries where each target stands, as its own list says it', { skip
   await run(h, owner.id, busy, 'RUNNING');
   await run(h, owner.id, waiting, 'PENDING');
   const parked = await session(h, owner.id, { status: 'AWAITING_INPUT' });
+  const resumes = await session(h, owner.id, { status: 'AWAITING_INPUT' });
+  await h.sql.query(
+    `INSERT INTO "session_scheduled_wakeup" ("id", "session_id", "state", "delay_seconds", "reason", "prompt", "due_at")
+     VALUES (gen_random_uuid(), $1, 'PENDING', 600, 'check the deploy', 'check the deploy', now() + interval '10 minutes')`,
+    [resumes],
+  );
   const live = await session(h, owner.id, { status: 'RUNNING' });
 
   type Standing = { targetResourceId: string; targetStatus: unknown };
@@ -987,8 +994,8 @@ test('a watch carries where each target stands, as its own list says it', { skip
   const overSessions = await create(
     h,
     owner,
-    watchBody(sessions([parked, live]), { predicate: ALL_SETTLED }),
-    'a watch over two sessions',
+    watchBody(sessions([parked, resumes, live]), { predicate: ALL_SETTLED }),
+    'a watch over three sessions',
   );
 
   const created = standing(overTasks.targets);
@@ -996,9 +1003,20 @@ test('a watch carries where each target stands, as its own list says it', { skip
   assert.deepEqual(created.get(busy), { status: 'OPEN', running: true, queued: false }, 'a run going');
   assert.deepEqual(created.get(waiting), { status: 'OPEN', running: false, queued: true }, 'a run queued');
   assert.deepEqual(created.get(done), { status: 'DONE', running: false, queued: false }, 'its own status');
+  const held = { released: false, lastTurnOutcome: null, holdReason: null, endReason: null, workFinished: false };
+  const liveStanding = { status: 'RUNNING', running: true, queued: false, phase: 'RUNNING', waitingOn: null, ...held };
   const bySession = standing(overSessions.targets);
-  assert.deepEqual(bySession.get(parked), { status: 'AWAITING_INPUT', running: false, queued: false });
-  assert.deepEqual(bySession.get(live), { status: 'RUNNING', running: true, queued: false });
+  assert.deepEqual(
+    bySession.get(parked),
+    { status: 'AWAITING_INPUT', running: false, queued: false, phase: 'IDLE', waitingOn: null, ...held },
+    'parked with nothing to wake it',
+  );
+  assert.deepEqual(
+    bySession.get(resumes),
+    { status: 'AWAITING_INPUT', running: false, queued: false, phase: 'IDLE', waitingOn: 'WAKE', ...held },
+    'parked, and a wake-up will resume it: not waiting on anybody',
+  );
+  assert.deepEqual(bySession.get(live), liveStanding);
 
   // The list reads the same, and a task moved to another account stands nowhere, like its title.
   await h.sql.query(`UPDATE "task" SET "owner_id" = $2 WHERE "id" = $1`, [idle, other.id]);
@@ -1007,7 +1025,7 @@ test('a watch carries where each target stands, as its own list says it', { skip
   const listed = standing((list.body as Array<{ targets: Standing[] }>).flatMap((w) => w.targets));
   assert.equal(listed.get(idle), null, "a target of another account's stands nowhere");
   assert.deepEqual(listed.get(busy), { status: 'OPEN', running: true, queued: false });
-  assert.deepEqual(listed.get(live), { status: 'RUNNING', running: true, queued: false });
+  assert.deepEqual(listed.get(live), liveStanding);
 });
 
 /**

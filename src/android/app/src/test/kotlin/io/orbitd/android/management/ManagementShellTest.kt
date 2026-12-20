@@ -67,6 +67,18 @@ class ManagementShellTest {
         assertEquals(listOf("PATCH workspaces/${fixture.WORKSPACE}"), fixture.writes("workspaces/${fixture.WORKSPACE}"))
     }
 
+    @Test fun aWorkspaceNameTypedIsSavedWhenTheFormGoesAndIsThereWhenItOpensAgain() {
+        signIn()
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().performTextReplacement("Typed name")
+        back()
+        await("Fixture session")
+        compose.pickFromSessionOptions("Settings")
+        name("Typed name")
+        assertEquals(listOf("PATCH workspaces/${fixture.WORKSPACE}"), fixture.writes("workspaces/${fixture.WORKSPACE}"))
+    }
+
     @Test fun theRunnerNamePageStartsFromTheServerAndNeverWritesAnOldDraftBack() {
         signIn()
         runnerNamePage()
@@ -99,8 +111,8 @@ class ManagementShellTest {
         signIn()
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(runnerRow()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(runnerRow()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
         // A meter: `0 of 2 running`; Edit opens the dialog that changes the limit.
         compose.onNodeWithText("0 of 2 running").performScrollTo()
@@ -126,8 +138,8 @@ class ManagementShellTest {
         signIn()
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(runnerRow()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(runnerRow()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
         compose.onNodeWithText("0 of 2 running").performScrollTo()
         compose.onNode(hasContentDescription("Edit Max Concurrent")).performClick()
@@ -144,8 +156,8 @@ class ManagementShellTest {
         compose.onAllNodes(hasText(RunnerCopy.UPDATE_RUNNER_NOW)).assertCountEquals(0)
         back()
         fixture.selfUpdate = "enabled"
-        compose.waitUntil(60_000) { compose.onAllNodes(runnerRow()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(runnerRow()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         compose.waitUntil(60_000) { compose.onAllNodes(hasText(RunnerCopy.UPDATE_RUNNER_NOW) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText(RunnerCopy.UPDATE_RUNNER_NOW) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(60_000) { fixture.calls.contains("POST runners/${fixture.RUNNER}/self-update") }
@@ -186,12 +198,13 @@ class ManagementShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("directory-list").fetchSemanticsNodes().isNotEmpty() }
     }
-    private fun runnerRow() = hasText("Old alias") and hasText("running", substring = true) and hasClickAction()
+    /** The machine's own row on Settings: a workspace's row under Workspaces names the same machine. */
+    private fun machineRow() = hasText("Old alias") and hasText("running", substring = true) and hasClickAction()
     private fun runnerPage() {
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(runnerRow()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(runnerRow()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
     }
     private fun runnerNamePage() {
