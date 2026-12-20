@@ -26,6 +26,12 @@ final class TranslationWiringTests: XCTestCase {
         let bubbles = try source(app + "Views/Console/MessageBubbles.swift")
         XCTAssertTrue(bubbles.contains("SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: flipped && !bilingual)"))
         XCTAssertTrue(bubbles.contains("SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage,"))
+        // Hover-only accepted Cancel sits before the always-shown translation foot so an invisible
+        // "· Cancel" does not push "Sent to the agent in English · Hide original" off the bubble's
+        // trailing edge at rest on macOS.
+        let cancelRange = try XCTUnwrap(bubbles.range(of: "if let acceptedCancelPress {"))
+        let footRange = try XCTUnwrap(bubbles.range(of: "if delivered, footInline {"))
+        XCTAssertLessThan(cancelRange.lowerBound, footRange.lowerBound)
         XCTAssertTrue(bubbles.contains("PlatformPasteboard.copyString(words)"), "copy hands back the words on screen")
         XCTAssertTrue(bubbles.contains("SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,"))
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,"))

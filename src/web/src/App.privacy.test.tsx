@@ -311,12 +311,45 @@ describe('the account deletion page at /delete-account', () => {
     expect(article.textContent).toContain('Within 30 days');
     expect([...article.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io?subject=Delete%20my%20Orbit%20account'],
+      ['Delete your data', '/delete-data'],
       ['Privacy Policy', '/privacy'],
     ]);
     // The same frame as the policy; its footer's Privacy link is not this page.
     const privacy = [...container.querySelectorAll('.privacy-footer a')].find((a) => a.textContent === 'Privacy');
     expect(privacy?.getAttribute('href')).toBe('/privacy');
     expect(privacy?.getAttribute('aria-current')).toBeNull();
+  });
+});
+
+describe('the data deletion page at /delete-data', () => {
+  it('opens signed out, at its own address, without asking the server anything first', async () => {
+    await visit('/delete-data');
+
+    expect(addressBar()).toBe('/delete-data');
+    expect(container.querySelector('h1')?.textContent).toBe('Delete your Orbit data');
+    expect(container.querySelector('input[type="password"]'), 'a login form').toBeNull();
+    expect(requests).toEqual([]);
+    expect(sentTo).toEqual([]);
+    expect(document.title).toBe('Delete your Orbit data — Orbit');
+  });
+
+  it('says how to delete data while keeping the account, as Google Play asks of a delete data URL', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/delete-data');
+
+    const article = container.querySelector('article')!;
+    expect([...article.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Delete it yourself',
+      'Ask us to delete it',
+      'What is kept',
+    ]);
+    expect(article.textContent).toContain('without deleting your Orbit account');
+    expect(article.textContent).toContain('deleted permanently after 30 days');
+    expect([...article.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['privacy@orbitd.io', 'mailto:privacy@orbitd.io?subject=Delete%20my%20Orbit%20data'],
+      ['Delete your account', '/delete-account'],
+      ['Privacy Policy', '/privacy'],
+    ]);
   });
 });
 
