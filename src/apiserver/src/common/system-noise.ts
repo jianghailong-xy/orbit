@@ -20,14 +20,22 @@ export const MEANINGFUL_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set(['init', 
 export const PING_KEYS: ReadonlySet<string> = new Set(['model', 'subtype', 'sessionId']);
 
 /**
- * Is this a `system` event carrying nothing anyone could use? These are ~92% of all stored
- * run_events and three quarters of every transcript page, which both inflates the bytes a client
- * downloads on open and — because pages are capped by event *count* — starves the tail page of
- * real content (a 200-event page holds ~47 things the user could actually see).
+ * Is this a progress ping: a `system` event carrying nothing anyone could use? A runtime emits
+ * these many times a second while it works (`thinking_tokens`, `status`, …), and the payload holds
+ * only `model` / `subtype` / `sessionId`, with a subtype other than `init` or `resumed`.
  *
- * They are still PERSISTED in full: run_event stays the complete archive of what the runtime
- * emitted. This predicate gates only what crosses the wire — the live broadcast and the two read
- * paths (see `notNoiseSql`, which must select exactly the complement of this function).
+ * A ping is not stored. The runner drops it at source (src/runner-go/link_events_kind.go: its fate
+ * is `linkDropped`, and it takes no seq), and the server drops it at ingest
+ * (runner-api.controller.ts: `const storable = durable.filter((e) => !isNoiseSystemEvent(e))`,
+ * since 2026-09-18). The same predicate gates the live broadcast, and `notNoiseSql`, which must
+ * select exactly the complement of this function, keeps the rows stored before that date out of
+ * the read paths.
+ *
+ * The rule for whoever adds an event producer: `run_event` holds durable events, and a ping is not
+ * one. An event that carries only model / subtype / sessionId is a ping and is never stored, so a
+ * `system` event that must be stored, or read back later, has to carry a key that says something:
+ * the coordinator context boundaries (`compact_boundary`, `compact_summary`, `context_compacted`)
+ * are stored because the runner adds `provider` to them.
  *
  * Keyed on the payload's SHAPE, not on a list of known-boring subtypes. Codex streams its
  * stderr as `system` events with no subtype at all (codex.go / codex_appserver.go) — "No
