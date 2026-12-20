@@ -207,13 +207,9 @@ fun NewSessionComposer(
                             onPick = { id, folder -> replace(route.copy(workspaceId = id, folderId = folder)) },
                         )
                         if (machines.size > 1) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
                             MachinePill(machines, recommended, picked, preview, LocalManagedRunnerStatus.current, enabled = choosable) { machine ->
                                 model.pickMachine(machine?.runnerId)
-                            }
-                            picked?.let {
-                                Text(WorkspaceMachinesCopy.overrideLine(ComposerMachine.name(it)), Modifier.padding(top = 6.dp),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

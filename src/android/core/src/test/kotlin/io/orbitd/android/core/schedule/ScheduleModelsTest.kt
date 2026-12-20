@@ -61,6 +61,15 @@ class ScheduleModelsTest {
         assertEquals(1, t.revision)
     }
 
+    /** A Run now names the slot it covers (§8.4); a server that predates it, or a null, leaves it null. */
+    @Test fun aRunReadsTheSlotItCovers() {
+        val base = "\"id\":\"r\",\"scheduleId\":\"s\",\"plannedAt\":\"2025-11-14T01:53:00.000Z\",\"trigger\":\"MANUAL\",\"state\":\"RUNNING\""
+        assertEquals("2025-11-14T02:00:00.000Z",
+            ScheduleRunView.parse(json("""{$base,"coversSlotAt":"2025-11-14T02:00:00.000Z"}"""))!!.coversSlotAt)
+        assertNull(ScheduleRunView.parse(json("""{$base,"coversSlotAt":null}"""))!!.coversSlotAt)
+        assertNull(ScheduleRunView.parse(json("""{$base}"""))!!.coversSlotAt)
+    }
+
     @Test fun oneBadElementIsDroppedNeverTheList() {
         val detail = ScheduleDetailResponse.parse(json("""{"schedule":{"id":"a","title":"A","rule":{"kind":"DAILY","time":"09:00"},"workspaceId":"w"},
             "recentRuns":[{"id":"r1","scheduleId":"a","plannedAt":"p","state":"CHANGED"},{"id":"r2"}],

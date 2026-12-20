@@ -31,7 +31,7 @@ import { SessionsService } from './sessions.service';
  * a build another read made (`sharedOpenList` keeps one for 5 s). It prints the medians and asserts the page
  * is what it should be: forty entries, the folder rows, and a small fraction of the whole list's bytes. Then, with a
  * failed session and a retrying one deep in the list, that the first page holds every row the web draws above the
- * days (Pinned, Needs you, Working), however long ago it was listed.
+ * days (Pinned, Needs you, Working), however long ago it was listed, and that the failure is not one of them.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-listing-scale.pg.spec.ts
  */
@@ -212,8 +212,8 @@ test(`first page of the listing vs the whole Open list on ${SESSIONS} Open sessi
   assert.ok(page!.next, 'more pages follow');
   assert.ok(listing[0].bytes * 10 < full[0].bytes, `the first page (${listing[0].bytes} B) is under a tenth of the whole list (${full[0].bytes} B)`);
 
-  // Deep in the list, among the oldest rows of their own: a failure nobody retries (Needs you) and one a retry is
-  // armed for (Working).
+  // Deep in the list, among the oldest rows of their own: a failure nobody retries (in its date bucket, not Needs you,
+  // since only an approval or owner decision needs you) and one a retry is armed for (Working).
   const deep = rows.filter((r, i) => i >= PROJECTS * (MEMBERS + 1) && !r.folderId && !r.pinnedAt && r.turnState === null
     && !(r.runningBgJobs as string[]).length).slice(0, 2);
   await h.db.session.update({
@@ -240,7 +240,7 @@ test(`first page of the listing vs the whole Open list on ${SESSIONS} Open sessi
   };
   t.diagnostic(`attention rows: ${JSON.stringify(sections)}`);
   console.log(`SESSION_LISTING_ATTENTION ${JSON.stringify(sections)}`);
-  assert.ok(attention.some((r) => r.id === uuidToBase62(deep[0].id!) && listingRowNeedsOwner(r)), 'the failure needs you');
+  assert.ok(!attention.some((r) => r.id === uuidToBase62(deep[0].id!)), 'the failure stays in its date bucket');
   assert.ok(attention.some((r) => r.id === uuidToBase62(deep[1].id!) && listingRowIsWorking(r)), 'the retry is working');
   assert.ok(attention.length > 10 && attention.length < 40, `${attention.length} attention rows fit one page`);
   assert.deepEqual(attention.filter((r) => !onFirst.has(r.id)).map((r) => r.id), [], 'every attention row is on the first page');

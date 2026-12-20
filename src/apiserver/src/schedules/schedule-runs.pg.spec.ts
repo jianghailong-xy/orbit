@@ -13,7 +13,7 @@
  *     turn has no delivered_at; consecutive failures counted and the schedule never paused;
  *   * §7.2: a session a full runner holds waits for its slot until the catch-up deadline (RUNNER_FULL past it);
  *     one held by anything else keeps the 10-minute RUNNER_UNAVAILABLE rule;
- *   * §8.4: Run now and Stop this run.
+ *   * §8.4: Run now and Stop this run; an owner's press within the hour runs the next slot early.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/schedules/schedule-runs.pg.spec.ts
  *
@@ -54,6 +54,7 @@ import {
   type ScheduleRunSessionPort,
 } from './schedule-runs.service';
 import { readRunSessions } from './schedule-run-session-reading';
+import { scheduleView, scheduleViewNames } from './schedule-views';
 import { SchedulesService, type ScheduleActor, type ScheduleCreateInput } from './schedules.service';
 import { wordOf } from '../test-support/session-word';
 
@@ -223,6 +224,12 @@ async function runningRun(w: World, over: Partial<ScheduleCreateInput> = {}) {
   const run = await runOf(started[0].runId);
   await delivered(run.sessionId!, clockNow);
   return { schedule, run, sessionId: run.sessionId! };
+}
+
+/** The schedule's nextDueAt as the list reports it (§8.4: a slot a Run now covers is not the next run). */
+async function viewNextDue(w: World, scheduleId: string): Promise<string | null> {
+  const row = await scheduleOf(scheduleId);
+  return scheduleView(row, new Map(), await scheduleViewNames(db as never, w.ownerId, [row])).nextDueAt;
 }
 
 function code(error: unknown): string | undefined {
@@ -1711,6 +1718,82 @@ test('§8.4 Run now writes a MANUAL run under the overlap rule, works when PAUSE
   assert.equal(after.state, 'PAUSED');
   await schedules.remove(w.owner, s.id);
   await refusedWith(runs.runNow(w.owner, s.id), 'SCHEDULE_ENDED');
+});
+
+test('§8.4 the owner\'s Run now within the hour covers the next slot: the view moves on, and the slot is SKIPPED (RAN_EARLY) once the press ended well', { skip }, async () => {
+  reset();
+  at('2026-11-14T00:00:00Z');
+  const w = await world('run-early');
+  const s = await created(w, { maxRuns: 5 });
+  assert.equal(s.nextDueAt?.toISOString(), '2026-11-14T02:00:00.000Z');
+  at('2026-11-14T01:53:00Z');
+  const press = await runs.runNow(w.owner, s.id);
+  assert.equal(press.coversSlotAt?.toISOString(), '2026-11-14T02:00:00.000Z', 'it covers 10:00');
+  assert.equal(await viewNextDue(w, s.id), '2026-11-15T02:00:00.000Z', 'the schedule\'s next run is tomorrow at once');
+  const running = await runOf(press.id);
+  assert.equal(running.state, 'RUNNING');
+  await delivered(running.sessionId!, clockNow);
+  // Still running when 10:00 comes: the slot fires and waits behind it.
+  at('2026-11-14T02:00:00Z');
+  await fireAndStart(s.id);
+  let all = await runsOf(s.id);
+  assert.deepEqual(all.map((r) => [r.trigger, r.state]), [['MANUAL', 'RUNNING'], ['SCHEDULED', 'QUEUED']]);
+  await runs.report(w.ownerId, running.sessionId!, { outcome: 'NO_CHANGE', summary: 'nothing to bump' });
+  all = await runsOf(s.id);
+  assert.deepEqual(all.map((r) => [r.state, r.failureReason]), [['NO_CHANGE', null], ['SKIPPED', 'RAN_EARLY']], 'one run today');
+  assert.equal(opened.length, 1, 'the slot opened no session');
+  assert.equal(await viewNextDue(w, s.id), '2026-11-15T02:00:00.000Z');
+  assert.equal((await scheduleOf(s.id)).state, 'ACTIVE');
+  const started = await db.scheduleRun.count({ where: { scheduleId: s.id, startedAt: { not: null } } });
+  assert.equal(started, 1, 'the skipped slot is not a start (maxRuns, §8.5)');
+});
+
+test('§8.4 a covered slot runs when the press fails or is stopped, and the view gives the slot back at once', { skip }, async () => {
+  reset();
+  at('2026-11-14T00:00:00Z');
+  const w = await world('run-early-fails');
+  const s = await created(w);
+  at('2026-11-14T01:30:00Z');
+  const press = await runs.runNow(w.owner, s.id);
+  assert.equal(await viewNextDue(w, s.id), '2026-11-15T02:00:00.000Z');
+  await runs.stopRun(w.owner, press.id);
+  assert.equal(await viewNextDue(w, s.id), '2026-11-14T02:00:00.000Z', 'a stopped press covers nothing');
+  at('2026-11-14T02:00:00Z');
+  const { started } = await fireAndStart(s.id);
+  assert.equal(started[0]?.outcome, 'STARTED', '10:00 runs as usual');
+});
+
+test('§8.4 a press more than an hour before the slot, or by a token, is an extra run; the slot still runs after it', { skip }, async () => {
+  reset();
+  at('2026-11-14T00:00:00Z');
+  const w = await world('run-extra');
+  const s = await created(w);
+  at('2026-11-14T00:59:00Z');
+  const early = await runs.runNow(w.owner, s.id);
+  assert.equal(early.coversSlotAt, null, '61 minutes ahead covers nothing');
+  assert.equal(await viewNextDue(w, s.id), '2026-11-14T02:00:00.000Z');
+  await runs.stopRun(w.owner, early.id);
+  at('2026-11-14T01:53:00Z');
+  const pat = await runs.runNow({ kind: 'PAT', ownerId: w.ownerId }, s.id);
+  assert.equal(pat.coversSlotAt, null, 'a token never covers a slot');
+  const running = await runOf(pat.id);
+  await delivered(running.sessionId!, clockNow);
+  at('2026-11-14T02:00:00Z');
+  await fireAndStart(s.id);
+  await runs.report(w.ownerId, running.sessionId!, { outcome: 'NO_CHANGE', summary: 'nothing' });
+  const slot = (await runsOf(s.id)).find((r) => r.trigger === 'SCHEDULED')!;
+  assert.equal(slot.state, 'RUNNING', 'the slot starts once the extra run ends');
+});
+
+test('§8.4 a press on a paused schedule covers nothing', { skip }, async () => {
+  reset();
+  at('2026-11-14T00:00:00Z');
+  const w = await world('run-early-paused');
+  const s = await created(w);
+  await schedules.pause(w.owner, s.id);
+  at('2026-11-14T01:53:00Z');
+  const press = await runs.runNow(w.owner, s.id);
+  assert.equal(press.coversSlotAt, null);
 });
 
 test('§8.4 Stop this run: CANCELLED (CANCELLED_BY_OWNER), its session interrupted, the schedule unchanged, and the next queued run starts', { skip }, async () => {

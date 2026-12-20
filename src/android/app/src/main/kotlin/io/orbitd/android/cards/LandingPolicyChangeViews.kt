@@ -16,6 +16,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -148,12 +149,19 @@ fun LandingPolicyChangeCard(
         }
         // The change comes first; the coordinator's reason for it follows (docs/mocks/landing-policy-diff).
         if (whyText.isNotBlank()) {
-            Text(
-                "${LandingPolicyCopy.changeReasonLead}: “$whyText”",
-                Modifier.testTag("$tag:why"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = secondary,
-            )
+            val folds = LandingPolicyCopy.reasonFolds(whyText)
+            var open by remember(request.id) { mutableStateOf(false) }
+            Column {
+                Text(
+                    "${LandingPolicyCopy.changeReasonLead}: “$whyText”",
+                    Modifier.testTag("$tag:why"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondary,
+                    maxLines = if (folds && !open) LandingPolicyCopy.foldedReasonLines else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (folds) FoldButton(open, "$tag:why-fold") { open = !open }
+            }
         }
         failure?.let {
             Text(
@@ -228,6 +236,7 @@ private enum class PolicyView { CHANGES, PROPOSED, PREVIOUS }
 private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
     val diff = remember(previous, proposed) { LandingPolicyDiff.of(previous, proposed) }
     var view by remember(previous, proposed) { mutableStateOf(PolicyView.CHANGES) }
+    var open by remember(previous, proposed) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (diff !is LandingPolicyDiff.Changed) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -239,7 +248,7 @@ private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
             if (diff == LandingPolicyDiff.First) {
                 Text(LandingPolicyCopy.changeNoPreviousPolicy, style = MaterialTheme.typography.bodySmall, color = secondary)
             }
-            PolicyBox(AnnotatedString(proposed), highlight = true, tag = "$tag:proposed")
+            FoldingPolicyBox(proposed, highlight = true, open = open, tag = "$tag:proposed") { open = !open }
         }
         return
     }
@@ -267,8 +276,8 @@ private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
         }
         when (view) {
             PolicyView.CHANGES -> PolicyBox(marked(diff.clauses), highlight = true, tag = "$tag:changes")
-            PolicyView.PROPOSED -> PolicyBox(AnnotatedString(proposed), highlight = true, tag = "$tag:proposed")
-            PolicyView.PREVIOUS -> PolicyBox(AnnotatedString(previous), highlight = false, tag = "$tag:previous")
+            PolicyView.PROPOSED -> FoldingPolicyBox(proposed, highlight = true, open = open, tag = "$tag:proposed") { open = !open }
+            PolicyView.PREVIOUS -> FoldingPolicyBox(previous, highlight = false, open = open, tag = "$tag:previous") { open = !open }
         }
     }
 }
@@ -300,8 +309,28 @@ private fun marked(clauses: List<LandingPolicyDiff.Clause>): AnnotatedString {
     }
 }
 
+/** A whole policy text: cut to a few lines with Show more while it is long and not opened. */
 @Composable
-private fun PolicyBox(body: AnnotatedString, highlight: Boolean, tag: String) {
+private fun FoldingPolicyBox(text: String, highlight: Boolean, open: Boolean, tag: String, onToggle: () -> Unit) {
+    val folds = LandingPolicyCopy.policyTextFolds(text)
+    Column {
+        PolicyBox(
+            AnnotatedString(text), highlight, tag,
+            maxLines = if (folds && !open) LandingPolicyCopy.foldedPolicyLines else Int.MAX_VALUE,
+        )
+        if (folds) FoldButton(open, "$tag-fold", onToggle)
+    }
+}
+
+@Composable
+private fun FoldButton(open: Boolean, tag: String, onToggle: () -> Unit) {
+    TextButton(onClick = onToggle, Modifier.testTag(tag), contentPadding = PaddingValues(horizontal = 0.dp)) {
+        Text(if (open) LandingPolicyCopy.changeShowLess else LandingPolicyCopy.changeShowMore)
+    }
+}
+
+@Composable
+private fun PolicyBox(body: AnnotatedString, highlight: Boolean, tag: String, maxLines: Int = Int.MAX_VALUE) {
     val accent = MaterialTheme.colorScheme.primary
     val bg = if (highlight) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
     val border = if (highlight) accent.copy(alpha = 0.30f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
@@ -314,5 +343,7 @@ private fun PolicyBox(body: AnnotatedString, highlight: Boolean, tag: String) {
             .testTag(tag),
         style = MaterialTheme.typography.bodySmall,
         color = if (highlight) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
     )
 }

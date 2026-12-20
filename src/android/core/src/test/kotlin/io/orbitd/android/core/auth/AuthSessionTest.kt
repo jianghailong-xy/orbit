@@ -277,6 +277,38 @@ class AuthSessionTest {
         assertNull(h.credentials.value)
     }
 
+    @Test fun deletingTheAccountSendsDeleteUsersMeThenSignsOutAndForgetsItsEmail() = runTest {
+        val h = Harness(this)
+        val handle = h.seed()
+        h.emails.values[serverA.value] = "alice@example.test"
+        h.emails.values[serverB.value] = "alice@other.test"
+        h.handler = { ApiResponse(200, """{"closed":true,"purgeBy":"2027-01-19T00:00:00.000Z"}""".encodeToByteArray()) }
+        h.client.deleteAccount(handle)
+        runCurrent()
+        val delete = h.requests.single { it.api.path == listOf("users", "me") }
+        assertEquals(HttpMethod.DELETE, delete.api.method)
+        assertEquals(tokens().accessToken, delete.accessToken)
+        assertEquals(AuthState.SignedOut(serverA, SignOutReason.USER), h.client.state.value)
+        assertNull(h.credentials.value)
+        // Only the deleted account's server forgets its email.
+        assertEquals(mapOf(serverB.value to "alice@other.test"), h.emails.values)
+    }
+
+    @Test fun aRefusedDeletionThrowsAndLeavesTheSessionAndItsEmail() = runTest {
+        val h = Harness(this)
+        val handle = h.seed()
+        h.emails.values[serverA.value] = "alice@example.test"
+        h.handler = {
+            ApiResponse(409, """{"code":"ACCOUNT_LAST_ADMIN","message":"You are this server's only administrator"}""".encodeToByteArray())
+        }
+        val error = runCatching { h.client.deleteAccount(handle) }.exceptionOrNull() as ApiError
+        assertEquals("ACCOUNT_LAST_ADMIN", error.code)
+        assertEquals(listOf("You are this server's only administrator"), error.messages)
+        assertTrue(h.client.state.value is AuthState.SignedIn)
+        assertEquals(tokens(), h.credentials.value!!.credentials)
+        assertEquals("alice@example.test", h.emails.values[serverA.value])
+    }
+
     @Test fun corruptOrMismatchedRestoreFailsClosedAndCleansOrphanData() = runTest {
         for (corrupt in listOf(false, true)) {
             val h = Harness(this)

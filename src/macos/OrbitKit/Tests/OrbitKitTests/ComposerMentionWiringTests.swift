@@ -63,4 +63,25 @@ final class ComposerMentionWiringTests: XCTestCase {
         XCTAssertTrue(menu.contains("ComposerReferences.highlightRange(in: title, query: query)"))
         XCTAssertFalse(menu.contains("system(size"), "ComposerRefMenuView must use Font.orbit* tokens")
     }
+
+    /// Composer chips and inline message references match the web format: blue text after the
+    /// kind's icon, with no pill background or border.
+    func testReferenceRenderingUsesKindIconWithoutPill() throws {
+        let composer = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        XCTAssertTrue(composer.contains("static func symbolImage(for kind: ComposerReferenceKind"))
+        XCTAssertTrue(composer.contains(".foregroundColor: UIColor.clear"))
+        let lmStart = try XCTUnwrap(composer.range(of: "private final class ComposerChipLayoutManager"))
+        let lmEnd = try XCTUnwrap(composer.range(of: "private struct GrowingTextEditor"))
+        let lmBody = String(composer[lmStart.lowerBound..<lmEnd.lowerBound])
+        XCTAssertFalse(lmBody.contains("UIBezierPath(roundedRect:"), "ComposerChipLayoutManager must not draw a pill")
+
+        let selectable = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("ComposerReferenceKind.from(url: link)"))
+        XCTAssertTrue(selectable.contains("referenceIcon("))
+        XCTAssertTrue(selectable.contains("referenceIconAttachment("))
+
+        let proseChips = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProseChips.swift")
+        XCTAssertFalse(proseChips.contains("nsReferenceFill"), "ProseChips must not draw a pill for Orbit references")
+        XCTAssertFalse(proseChips.contains("system(size"), "ProseChips must not use Font.system(size:)")
+    }
 }

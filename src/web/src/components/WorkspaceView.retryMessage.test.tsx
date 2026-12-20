@@ -224,6 +224,43 @@ describe('the Retry button on a run that a provider outage killed', { timeout: 6
     expect(card().textContent).toContain(BURIED_MESSAGE);
   });
 
+  it('carries the attachments returned by retry-message when the window holds no echoed user bubble', async () => {
+    const attId = encodeId('0195c0de-0000-7000-8000-0000000000f1');
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({
+      text: BURIED_MESSAGE,
+      attachments: [{ id: attId, mime: 'image/png', name: 'mockup.png' }],
+    });
+    vi.mocked(getSession).mockResolvedValue({ ...SESSION, startedAt: '2026-09-17T18:32:20Z' } as never);
+    vi.mocked(resumeSession).mockResolvedValue({
+      turnId: 'turn-retry-img', seq: 3_010, kind: 'message' as never, placement: 'accepted',
+    } as never);
+    await mount([
+      {
+        seq: 1,
+        type: 'error',
+        payload: {
+          message:
+            'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error',
+        },
+      },
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(() => expect(retryButton()).not.toBeNull(), { timeout: 20_000, interval: 20 });
+    });
+    await act(async () => {
+      retryButton()!.click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(vi.mocked(resumeSession).mock.calls.length).toBe(1), {
+        timeout: 20_000,
+        interval: 20,
+      });
+    });
+    expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(BURIED_MESSAGE);
+    expect(vi.mocked(resumeSession).mock.calls[0][3]).toEqual([attId]);
+  });
+
   // A limit that killed a turn nobody sent: there are no words of the reader's to re-send, and the
   // server says so. What the card offers then is Continue — and, because the sentence is the
   // platform's rather than theirs, the card quotes it under the button it will go out from.

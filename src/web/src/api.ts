@@ -1050,7 +1050,7 @@ export interface ActiveSessionTurn extends TurnCards {
   delivery?: 'failed' | 'unconfirmed';
   deliveryCode?: string;
   deliveryReason?: string;
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   /** The control plane wrote this turn itself — an acceptance round, a task's brief, a wake, a
    *  delivery — so nobody typed its words. Absent on every turn somebody sent. */
   authoredByOrbit?: true;
@@ -1435,8 +1435,19 @@ export const unpinSession = (sessionId: string) =>
 // re-send, so a re-send is not what this session is waiting on: the card swaps its verb for
 // Continue (`CONTINUE_MESSAGE`, @orbit/shared) instead of offering a Retry that has nothing to
 // carry. Empty `text` without it means the sweep re-sends a reply or confirmation turn itself.
+export interface SessionRetryAttachment {
+  id: string;
+  mime?: string;
+  name?: string;
+}
+
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: boolean }>(
+  api<{
+    text: string;
+    attachments?: SessionRetryAttachment[];
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: boolean;
+  }>(
     `/sessions/${sessionId}/retry-message`,
   );
 
@@ -1451,7 +1462,7 @@ export const getSessionRetryMessage = (sessionId: string) =>
 // goes where the session is, which is what a Retry pressed with nothing chosen must do.
 export const resendSessionRetryMessage = (
   sessionId: string,
-  identity: { provider?: string; account?: string } = {},
+  identity: { provider?: string; account?: string; model?: string } = {},
 ) =>
   api<{ turnId: string; placement?: string }>(`/sessions/${sessionId}/retry-message`, {
     method: 'POST',

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Scheduled on iPhone: a row opens its session first</title>
+<style>
+  :root { --tint: #3E69F6; --label: #000; --l2: rgba(60,60,67,.6); --l3: rgba(60,60,67,.3); --sep: rgba(60,60,67,.18);
+          --group: #F2F2F7; --cell: #fff; --green: #248A3D; --green-bg: rgba(52,199,89,.14); --red: #D70015;
+          --amber: #C2710C; --amber-bg: rgba(255,149,0,.14); --new: rgba(225,29,72,.9); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ECEEF2; font: 14px/1.5 Inter, -apple-system, "Helvetica Neue", sans-serif; color: #1d1d1f; }
+  .board { width: 1880px; padding: 36px 40px 48px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .lead { color: #555; max-width: 1640px; margin: 0 0 28px; }
+  code { font: 12.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 4px; border-radius: 4px; }
+  .step { font-weight: 600; font-size: 15px; margin: 0 0 12px; }
+  .num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: #E5484D; color: #fff; font-size: 13px; margin-right: 6px; }
+  .step small { font-weight: 400; color: #666; font-size: 14px; }
+  .phones { display: flex; gap: 44px; align-items: flex-start; margin-bottom: 36px; }
+  .ph-wrap { width: 393px; flex: none; }
+  .cap { font-size: 13px; color: #555; margin-top: 14px; }
+  .arrow { align-self: center; font-size: 30px; color: #E5484D; margin: 0 -26px; }
+
+  .phone { width: 393px; height: 852px; position: relative; overflow: hidden; border-radius: 48px; background: #fff;
+           box-shadow: 0 18px 44px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.08); color: var(--label);
+           font: 17px/22px -apple-system, Inter, "Helvetica Neue", sans-serif; letter-spacing: -.01em; }
+  .status { height: 54px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 30px 6px 46px; font-size: 16px; font-weight: 600; }
+  .status .r { font-size: 12px; letter-spacing: .02em; }
+  .home { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: #000; z-index: 20; }
+  .new { outline: 2px dashed #E5484D; outline-offset: 3px; border-radius: 10px; }
+
+  /* nav bar */
+  .nav { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .pill { height: 44px; min-width: 44px; border-radius: 22px; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.12);
+          display: flex; align-items: center; justify-content: center; padding: 0 14px; font-size: 16px; color: #000; flex: none; }
+  .pill.tint { color: var(--tint); font-weight: 500; }
+  .nav .mid { flex: 1; min-width: 0; text-align: center; }
+  .nav .mid b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav .mid > span { display: block; font-size: 12px; line-height: 15px; color: var(--l2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run { color: var(--tint); font-weight: 600; }
+  .ok { color: var(--green); font-weight: 600; }
+
+  /* scheduled list */
+  .lt { padding: 6px 20px 0; }
+  .lt h2 { font-size: 34px; line-height: 40px; margin: 0; font-weight: 700; color: var(--tint); display: flex; justify-content: space-between; }
+  .lt h2 i { font-style: normal; color: var(--l3); font-weight: 600; }
+  .chip { display: inline-block; margin: 8px 0 4px; border: 1px solid var(--sep); border-radius: 14px; padding: 2px 10px; font-size: 13px; }
+  .gh { padding: 16px 20px 6px; font-size: 17px; font-weight: 700; }
+  .gh small { font-weight: 400; color: var(--l2); font-size: 13px; margin-left: 6px; }
+  .row { display: flex; gap: 12px; padding: 10px 20px 10px 20px; position: relative; }
+  .row + .row::before { content: ''; position: absolute; left: 54px; right: 0; top: 0; height: .5px; background: var(--sep); }
+  .row.sel { background: rgba(62,105,246,.08); }
+  .c { width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid var(--l3); flex: none; margin-top: 1px; position: relative; }
+  .c.spin { border-color: var(--tint); border-right-color: transparent; }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t b { display: block; font-weight: 400; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t span { display: block; font-size: 13px; line-height: 17px; color: var(--l2); }
+  .row .tm { font-size: 13px; color: var(--l2); }
+  .tap { position: absolute; right: 70px; top: 18px; width: 34px; height: 34px; border-radius: 17px; background: rgba(229,72,77,.25); border: 2px solid #E5484D; }
+
+  /* session */
+  .strip { margin: 6px 14px 0; border: 1px solid var(--sep); border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 18px; color: var(--l2); background: #FAFAFC; }
+  .ubub { margin: 14px 14px 0 60px; background: #EEF2FE; border-radius: 18px; padding: 10px 14px; font-size: 15px; line-height: 20px; }
+  .atext { margin: 14px 18px 0; font-size: 15px; line-height: 21px; }
+  .tool { margin: 6px 18px 0; display: flex; gap: 6px; font-size: 13px; color: var(--l2); white-space: nowrap; overflow: hidden; }
+  .tool b { color: #000; font-weight: 600; }
+  .tool code { background: none; padding: 0; color: var(--l2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .tool .s { margin-left: auto; color: var(--green); }
+  .tool .s.go { color: var(--tint); }
+  .working { margin: 10px 18px 0; font-size: 14px; color: var(--l2); }
+  .report { margin: 14px 14px 0; border: 1px solid var(--sep); border-left: 3px solid var(--green); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 19px; }
+  .report b { display: block; margin-bottom: 2px; }
+  .composer { position: absolute; left: 12px; right: 12px; bottom: 30px; border: 1px solid var(--sep); border-radius: 22px; padding: 12px 14px 10px; background: #fff;
+              box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+  .composer .ph { color: var(--l3); font-size: 16px; }
+  .composer .bar { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--l2); }
+  .composer .bar i { font-style: normal; border: 1px solid var(--sep); border-radius: 10px; padding: 1px 8px; }
+  .send { margin-left: auto; width: 30px; height: 30px; border-radius: 15px; background: #000; color: #fff; display: grid; place-items: center; font-size: 14px; }
+
+  /* not-started card */
+  .ns { margin: 12px 14px 0; border: 1px solid var(--sep); border-radius: 14px; padding: 12px 14px; background: #fff; font-size: 14px; line-height: 19px; }
+  .ns .hd { font-weight: 600; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+  .dot { width: 7px; height: 7px; border-radius: 4px; background: var(--l3); flex: none; transform: translateY(-1px); }
+  .kv { display: grid; grid-template-columns: 64px 1fr; gap: 3px 10px; margin-top: 8px; }
+  .kv span { color: var(--l2); }
+  .kv div { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .btns { display: flex; gap: 10px; margin-top: 12px; }
+  .btn { flex: 1; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 15px; background: var(--group); color: var(--tint); }
+  .btn.p { background: var(--tint); color: #fff; }
+  .tail { margin: 10px 18px 0; font-size: 13px; line-height: 18px; color: var(--l2); }
+
+  /* the sheet (today's, unchanged) */
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.18); }
+  .sheet { position: absolute; left: 0; right: 0; top: 64px; bottom: 0; background: var(--group); border-radius: 36px 36px 0 0; padding: 10px 16px 0; }
+  .grab { width: 36px; height: 5px; border-radius: 3px; background: rgba(60,60,67,.3); margin: 0 auto 10px; }
+  .sheet .top { display: flex; justify-content: space-between; }
+  .sheet h3 { font-size: 22px; line-height: 27px; margin: 14px 4px 2px; }
+  .sheet .meta { font-size: 13px; color: var(--l2); margin: 0 4px 10px; }
+  .cell { background: #fff; border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; font-size: 15px; }
+  .cell small { display: block; color: var(--l2); font-size: 12px; }
+  .cell big { font-size: 22px; font-weight: 700; }
+  .sbtns { display: flex; gap: 8px; margin-bottom: 12px; }
+  .sbtns div { flex: 1; height: 40px; border-radius: 12px; background: #fff; color: var(--tint); display: grid; place-items: center; font-size: 15px; }
+  .sbtns div.p { background: var(--tint); color: #fff; }
+  .sl { font-size: 12px; color: var(--l2); margin: 0 4px 4px; letter-spacing: .03em; }
+  .hrow { display: flex; justify-content: space-between; align-items: center; }
+  .hrow a { color: var(--tint); font-size: 14px; }
+
+  .notes { background: #fff; border-radius: 14px; padding: 18px 22px; margin-bottom: 24px; max-width: 1800px; }
+  .notes h3 { margin: 0 0 8px; font-size: 16px; }
+  .notes ol { margin: 0; padding-left: 20px; }
+  .notes li { margin: 4px 0; }
+  .rec { color: #1a7f37; font-weight: 600; }
+  .grey { color: #777; }
+</style>
+
+<div class="board">
+<h1>Scheduled on iPhone: tapping a row opens its session first, as on web</h1>
+<p class="lead">
+Follows the web boards <code>schedule-run-session/01-board</code> (a run's row opens that run's session) and <code>02-not-started</code> (an upcoming schedule's row opens a "Not started" card over the schedule's change conversation). Today on iPhone every row opens the schedule's sheet (③, your Dec 18 screenshot) and the session is two taps further down, at History › Today 09:00. With this change the session comes first, and <b>Schedule</b> in its bar opens today's sheet, unchanged. The data is from your screenshot: "Harness-caused session failures daily check", Daily 09:00, orbit-ws01, Check only, with today's run still under way. Dashed red marks what is new.
+</p>
+
+<!-- Row 1: tap a run -> its session -> Schedule -> today's sheet -->
+<div class="step"><span class="num">1</span>Tap today's run row <small>: the run's session is pushed onto Scheduled, live, with its composer</small></div>
+<div class="phones">
+  <div class="ph-wrap">
+    <div class="phone">
+      <div class="status"><span>9:06</span><span class="r">4G ▮▮</span></div>
+      <div class="nav"><div class="pill">☰</div><div class="mid"></div><div class="pill" style="color:var(--tint)">💬</div></div>
+      <div class="lt"><h2>Scheduled <i>1</i></h2><span class="chip">All workspaces ▾</span></div>
+      <div class="gh">Today <small>Fri, Dec 18</small></div>
+      <div class="row sel">
+        <div class="c spin"></div>
+        <div class="t"><b>Harness-caused session failures daily check</b><span>↻ Daily 09:00 · orbit-ws01 · running for 6 min</span></div>
+        <div class="tm">09:00</div>
+        <div class="tap"></div>
+      </div>
+      <div class="gh">Tomorrow <small>Sat, Dec 19</small></div>
+      <div class="row">
+        <div class="c"></div>
+        <div class="t"><b>Harness-caused session failures daily check</b><span>↻ Daily 09:00 · orbit-ws01 · Check only</span></div>
+        <div class="tm">09:00</div>
+      </div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">The run row (Today) and the schedule row (Tomorrow) are already two rows. Today both open the same sheet.</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="ph-wrap">
+    <div class="phone">
+      <div class="status"><span>9:06</span><span class="r">4G ▮▮</span></div>
+      <div class="nav new">
+        <div class="pill">‹</div>
+        <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span class="run">Running for 6 min</span> · orbit-ws01 · Codex</span></div>
+        <div class="pill tint">Schedule</div>
+      </div>
+      <div class="strip">📅 Run of “Harness-caused session failures daily check”, started 09:00 · Check only</div>
+      <div class="ubub">Goal: a daily read-only check of production Orbit sessions that failed because of the harness (Orbit's runner, its engi…</div>
+      <div class="atext">Reading yesterday's failed sessions and sorting harness failures from the agents' own errors.</div>
+      <div class="tool">› <b>Bash</b> <code>orbit session list --state failed --since 24h --json</code><span class="s">✓</span></div>
+      <div class="tool">› <b>Bash</b> <code>orbit session get 01a2…c4 --events --tail 40</code><span class="s">✓</span></div>
+      <div class="tool">› <b>Grep</b> <code>context deadline exceeded</code><span class="s go">◌</span></div>
+      <div class="working">Working…</div>
+      <div class="composer new"><div class="ph">Message the run…</div><div class="bar"><i>+</i><i>Auto</i><i>GPT-5.5 · high</i><span class="send">■</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">The session page's own transcript and composer, as tapping a session anywhere else draws them. A message here goes into the running turn. The bar carries the row's facts (when · state · where · engine). <b>‹</b> goes back to Scheduled.</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="ph-wrap">
+    <div class="phone">
+      <div class="status"><span>9:06</span><span class="r">4G ▮▮</span></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="top"><div class="pill">Close</div><div class="pill">•••</div></div>
+        <h3>Harness-caused session failures daily check</h3>
+        <div class="meta">↻ Daily 09:00 · Asia/Singapore · orbit-ws01 · Check only</div>
+        <div class="cell"><small>Next run</small><big>Tomorrow 09:00</big></div>
+        <div class="sbtns"><div class="p">Run now</div><div>Pause</div><div>Change…</div></div>
+        <div class="sl">WHAT WAS ASKED</div>
+        <div class="cell">Create a scheduled task to check production data every day (failed sessions online that were caused by the harness…)</div>
+        <div class="sl">THIS MONTH</div>
+        <div class="cell">1 run · 6 min<small>Allowed: up to 7 runs a week</small></div>
+        <div class="sl">HISTORY</div>
+        <div class="cell"><div class="hrow"><span>Today 09:00<small>Running</small></span><a>›</a></div></div>
+      </div>
+      <div class="home"></div>
+    </div>
+    <div class="cap"><b>Schedule</b> opens today's sheet over the session, as it is now. Close drops back into the session. Its History rows still open a run's session.</div>
+  </div>
+</div>
+
+<!-- Row 2: finished run, upcoming row, no session -->
+<div class="phones">
+  <div class="ph-wrap">
+    <div class="step"><span class="num">2</span>A finished run <small>: the report card at the end</small></div>
+    <div class="phone">
+      <div class="status"><span>9:20</span><span class="r">4G ▮▮</span></div>
+      <div class="nav new">
+        <div class="pill">‹</div>
+        <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span class="ok">New</span> · ran 14 min · orbit-ws01 · Codex</span></div>
+        <div class="pill tint">Schedule</div>
+      </div>
+      <div class="strip">📅 Run of “Harness-caused session failures daily check”, planned 09:00 · Check only</div>
+      <div class="ubub">Goal: a daily read-only check of production Orbit sessions that failed because of the harness…</div>
+      <div class="tool" style="margin-top:14px">› <b>Bash</b> <code>orbit session list --state failed --since 24h --json</code><span class="s">✓</span></div>
+      <div class="tool">+ 9 more steps</div>
+      <div class="atext">3 of yesterday's 11 failed sessions were the harness's: all three are “failed to initialize codex app-server: context deadline exceeded” on orbit-ws03.</div>
+      <div class="report">
+        <b>✓ Reported New · you were notified</b>
+        3 harness failures, all codex app-server start timeouts on orbit-ws03.
+      </div>
+      <div class="composer"><div class="ph">Ask about this run…</div><div class="bar"><i>+</i><i>Auto</i><i>GPT-5.5 · high</i><span class="send">↑</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">Sample result, made up for the drawing. Sending here wakes the ended session, as on the session page.</div>
+  </div>
+
+  <div class="ph-wrap">
+    <div class="step"><span class="num">3</span>Tap tomorrow's row <small>: a "Not started" card</small></div>
+    <div class="phone">
+      <div class="status"><span>9:20</span><span class="r">4G ▮▮</span></div>
+      <div class="nav">
+        <div class="pill">‹</div>
+        <div class="mid"><b>Harness-caused session failures…</b><span>Tomorrow 09:00 · <b style="display:inline;font-size:12px;color:#000">Not started</b> · orbit-ws01 · Codex</span></div>
+        <div class="pill tint">Schedule</div>
+      </div>
+      <div class="strip">📅 Changes to “Harness-caused session failures daily check” · you can undo each one</div>
+      <div class="ns new">
+        <div class="hd"><span class="dot"></span>Not started · next run tomorrow 09:00, in 23 h 40 min</div>
+        <div class="kv">
+          <span>Does</span><div>Every day at 09:00 Singapore time I check production Orbit sessions that failed because of the harness…</div>
+          <span>When</span><div>Every day at 09:00 · Asia/Singapore</div>
+          <span>Runs in</span><div>orbit-ws01 · Codex agent</div>
+          <span>May</span><div>Check only</div>
+          <span>Last</span><div>Today 09:00 · <span class="ok">New</span> · <span style="color:var(--tint)">Open run ›</span></div>
+        </div>
+        <div class="btns"><div class="btn p">Run now</div><div class="btn">Pause</div></div>
+      </div>
+      <div class="tail">I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow.</div>
+      <div class="composer"><div class="ph">Say what to change…</div><div class="bar"><i>+</i><i>Auto</i><i>Claude Opus 5.5</i><span class="send">↑</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">The web's 02-not-started column, on the phone. Nothing is created by tapping. The first message opens the change conversation, as Change… does. <b>Run now</b> pushes that run's session in place of this page (as ①).</div>
+  </div>
+
+  <div class="ph-wrap">
+    <div class="step"><span class="num">4</span>A run with no session <small>: missed or skipped</small></div>
+    <div class="phone">
+      <div class="status"><span>9:20</span><span class="r">4G ▮▮</span></div>
+      <div class="nav">
+        <div class="pill">‹</div>
+        <div class="mid"><b>Harness-caused session failures…</b><span>Today 09:00 · <span style="color:var(--amber);font-weight:600">Missed</span></span></div>
+        <div class="pill tint">Schedule</div>
+      </div>
+      <div class="ns" style="margin-top:14px">
+        <div class="hd"><span class="dot"></span>Didn't run</div>
+        <div style="margin-top:6px">orbit-ws01 was offline at 09:00 and stayed offline for the hour the run may start in.</div>
+        <div style="margin-top:8px;font-size:13px;color:var(--l2)">Next run tomorrow 09:00</div>
+        <div class="btns"><div class="btn p">Run now</div><div class="btn">Pause</div></div>
+      </div>
+      <div class="tail">Then the change conversation and its composer, as ③.</div>
+      <div class="composer"><div class="ph">Say what to change…</div><div class="bar"><i>+</i><i>Auto</i><i>Claude Opus 5.5</i><span class="send">↑</span></div></div>
+      <div class="home"></div>
+    </div>
+    <div class="cap">As on web: a run that never had a session draws the not-started column, its card saying what happened to that run.</div>
+  </div>
+
+  <div class="ph-wrap" style="width:440px">
+    <div class="step">Elsewhere</div>
+    <div class="notes" style="margin:0">
+      <ol>
+        <li><b>iPad, regular width:</b> the session takes the inspector's column beside the list, as the web's 560 px run pane does. Schedule swaps that column to today's inspector.</li>
+        <li><b>A run's push notification:</b> already lands on the session. It now has the same bar, so Schedule is one tap away.</li>
+        <li><b>Swipe and long-press on a row</b> (Run now, Pause, Rename, Delete, Stop) stay as they are. They act on the schedule without opening anything.</li>
+        <li><b>The chat sheet's change lines</b> (‹ Chat) still open the sheet, since they are about the schedule, not a run.</li>
+        <li><b>macOS</b> already does this in its column (<code>ScheduleRunPane</code>, <code>ScheduleNotStartedPane</code> in ScheduledMacColumn.swift). The iPhone page reuses both under a navigation bar. Android follows in a later change.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>Decisions (the recommendation is in green)</h3>
+  <ol>
+    <li><b>D1 How the session opens:</b> <span class="rec">pushed onto Scheduled, with ‹ back</span>, as the web board's "Elsewhere 2" planned. The other way is a large sheet, but then Schedule would open a sheet over a sheet.</li>
+    <li><b>D2 Upcoming schedule rows (③):</b> <span class="rec">the Not started card over the change conversation, as web</span>, or keep today's sheet for them and change only run rows (①②④).</li>
+    <li><b>D3 The bar's right button:</b> <span class="rec">Schedule</span>, which opens today's sheet, with no › (on a phone a chevron means a new page, and this is a sheet; the web and the Mac keep Schedule ›). There is no Open ↗, because on a phone this page already is the session.</li>
+    <li><b>D4 The sheet itself:</b> <span class="rec">unchanged</span>. It is only reached second now.</li>
+  </ol>
+</div>
+</div>

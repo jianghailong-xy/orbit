@@ -43,13 +43,13 @@ final class MenuBarWiringTests: XCTestCase {
                        "MenuBarContent must use translucent glass tokens rather than opaque web fills/borders")
     }
 
-    func testMenuBarIconUsesMultiAgentOrbitTemplateGlyph() throws {
+    func testMenuBarIconUsesMonochromeOrbitTerminalTemplateGlyph() throws {
         let icon = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/MenuBarIcon.swift")
 
         XCTAssertTrue(icon.contains("image.isTemplate = true"),
                       "MenuBarIcon must stay a monochrome template NSImage for light and dark menu bars")
-        XCTAssertTrue(icon.contains("ctx.addArc(") && icon.contains("sat1Angle") && icon.contains("sat2Angle"),
-                      "MenuBarIcon must draw the Multi-Agent Orbit dual-satellite orbital mark")
+        XCTAssertTrue(icon.contains("arc.addArc(") && icon.contains("satAngle") && icon.contains("CGPath(roundedRect:"),
+                      "MenuBarIcon must draw the monochrome single-color orbital terminal mark")
         XCTAssertFalse(icon.contains("windingRule = .evenOdd"),
                        "Old robot-head cutout geometry should be replaced by the orbital mark")
     }

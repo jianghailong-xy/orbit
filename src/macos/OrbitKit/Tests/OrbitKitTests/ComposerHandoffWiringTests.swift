@@ -389,7 +389,7 @@ final class ComposerHandoffWiringTests: XCTestCase {
                       "the prompt goes in front of what was typed, and alone when nothing was")
         XCTAssertTrue(console.contains("|| canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }"),
                       "Send lights with nothing typed while an ask is armed")
-        XCTAssertTrue(console.contains("guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {"),
+        XCTAssertTrue(console.contains("guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || carriesOverrideAttachments || replyContext?.target.sendsAlone == true)) else {"),
                       "and the send itself lets it through")
     }
 }

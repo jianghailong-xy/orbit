@@ -113,6 +113,7 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
                     onClick = { menu = false; current?.let { actions.trash(it, back) } })
             }
         }
+        if (!isVideo) DriveChatButton(store)
     })
     Box(Modifier.fillMaxSize().testTag("drive-file")) {
         if (shown == null) {

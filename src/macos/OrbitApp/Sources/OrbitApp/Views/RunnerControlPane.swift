@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import OrbitKit
 
@@ -5,16 +6,17 @@ import OrbitKit
 /// and logs inside the main Settings shell.
 struct SettingsMacThisMacPage: View {
     @Environment(AppModel.self) private var model
+    /// Inside Settings, the in-column back bar returns to the machine page; only the standalone
+    /// `RunnerManagerWindow` needs an inline "Open in Orbitd" button.
+    var onOpenMachinePage: ((String) -> Void)? = nil
 
     var body: some View {
         if let control = model.runnerControl {
             RunnerControlPane(
                 control: control,
                 accountEmail: model.user?.email,
-                onOpenMachinePage: { runnerID in
-                    model.selectedRunnerID = runnerID
-                    model.selectedSection = .runners
-                }
+                displayName: control.resolvedDisplayName(in: model.runners?.runners ?? []),
+                onOpenMachinePage: onOpenMachinePage
             )
         } else {
             ContentUnavailableView("Sign in to manage this Mac",
@@ -27,15 +29,28 @@ struct SettingsMacThisMacPage: View {
 /// window is currently open). Shares the exact same `RunnerControlPane` and `RunnerControl`.
 struct RunnerManagerWindow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            SettingsMacThisMacPage()
+            SettingsMacThisMacPage(onOpenMachinePage: openMachineInMainWindow)
                 .navigationTitle("This Mac")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .frame(minWidth: 640, minHeight: 540)
+    }
+
+    private func openMachineInMainWindow(_ runnerID: String) {
+        model.route(to: .runner(runnerID))
+        NSApp.activate(ignoringOtherApps: true)
+        if let main = NSApp.windows.first(where: { ($0.isVisible || $0.isMiniaturized) && OrbitApp.isMainWindow($0) }) {
+            main.deminiaturize(nil)
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: OrbitApp.mainWindowID)
+        }
+        dismiss()
     }
 }
 
@@ -45,6 +60,7 @@ struct RunnerManagerWindow: View {
 struct RunnerControlPane: View {
     let control: RunnerControl
     let accountEmail: String?
+    let displayName: String
     var onOpenMachinePage: ((String) -> Void)? = nil
 
     @State private var enrollName: String
@@ -56,9 +72,11 @@ struct RunnerControlPane: View {
     @State private var confirmingDisconnect = false
 
     init(control: RunnerControl, accountEmail: String? = nil,
+         displayName: String? = nil,
          onOpenMachinePage: ((String) -> Void)? = nil) {
         self.control = control
         self.accountEmail = accountEmail
+        self.displayName = displayName ?? control.config?.name ?? control.defaultRunnerName
         self.onOpenMachinePage = onOpenMachinePage
         _enrollName = State(initialValue: control.defaultRunnerName)
         _proxyEnabled = State(initialValue: control.proxyConfig.isEnabled)
@@ -111,14 +129,21 @@ struct RunnerControlPane: View {
         .onChange(of: noProxy) { _, _ in control.clearProxyError() }
         .onChange(of: bypassOrbitServer) { _, _ in control.clearProxyError() }
         .orbitConfirmation(
-            "Disconnect “\(control.config?.name ?? "this Mac")”?",
+            "Disconnect “\(displayName)”?",
             isPresented: $confirmingDisconnect
         ) {
             Button("Disconnect", role: .destructive) { Task { await control.unregister() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Stops the background service, removes ~/.orbit/config.json, and removes this Mac from your Orbit account.")
+            Text(disconnectDetailText)
         }
+    }
+
+    private var disconnectDetailText: String {
+        if control.matchesCurrentServer && !control.serverRunnerMissing {
+            return "Stops the background service, removes ~/.orbit/config.json, removes this Mac from your account, and deletes its local-folder workspaces. GitHub workspaces stay on GitHub."
+        }
+        return "Stops the background service and removes ~/.orbit/config.json from this Mac. Does not modify your current Orbit account."
     }
 
     private func syncDraftFromControl() {
@@ -172,7 +197,7 @@ struct RunnerControlPane: View {
         ) {
             SettingsMacCard {
                 SettingsMacRow(
-                    title: control.config?.name ?? control.defaultRunnerName,
+                    title: displayName,
                     description: runnerMetaLine,
                     first: true
                 ) {
@@ -245,7 +270,7 @@ struct RunnerControlPane: View {
                     ) {
                         Button { openMachine(runnerID) } label: {
                             HStack(spacing: 4) {
-                                Text("Open \(control.config?.name ?? control.defaultRunnerName)")
+                                Text("Open \(displayName)")
                                 Image(systemName: "chevron.right").font(.orbitChevronFine)
                             }
                         }
@@ -431,15 +456,17 @@ struct RunnerControlPane: View {
     }
 
     private var disconnectSection: some View {
-        SettingsMacCard {
-            SettingsMacRow(
-                title: "Disconnect this Mac",
-                description: "Stops the background service, removes ~/.orbit/config.json, and removes this Mac from your Orbit account.",
-                first: true
-            ) {
-                Button("Disconnect…") { confirmingDisconnect = true }
-                    .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
-                    .disabled(control.isBusy)
+        SettingsMacSection(title: SettingsCopy.dangerZone, titleColor: OrbitTokens.Palette.error) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: "Disconnect this Mac",
+                    description: disconnectDetailText,
+                    first: true
+                ) {
+                    Button("Disconnect…") { confirmingDisconnect = true }
+                        .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                        .disabled(control.isBusy)
+                }
             }
         }
     }

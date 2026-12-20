@@ -115,10 +115,16 @@ internal object AutoRetryLogic {
         // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped connection it does not
         // say nothing ran, so the card does not promise that (web parity).
         val unreachable = !quota && EngineErrors.isNetworkIssueErrorText(notice.message)
+        // Antigravity exiting abnormally mid-turn or during ACP handshake (web parity).
+        val exited = !quota && EngineErrors.isAntigravityExitedErrorText(notice.message)
+        // Runner filesystem error while inspecting the checkout before starting (web parity).
+        val checkoutInspect = !quota && EngineErrors.isCheckoutInspectErrorText(notice.message)
+        val runnerLocal = dropped || unreachable || exited || checkoutInspect
         val runner = runnerName?.takeIf { it.isNotEmpty() }?.let { "“$it”" }
 
         val title = when { gaveUp -> "Auto-retry gave up"; quota -> window.first; dropped -> "Connection dropped"
-            unreachable -> "Can’t reach Google"; else -> "Provider unavailable" }
+            unreachable -> "Can’t reach Google"; exited -> "Antigravity exited unexpectedly"
+            checkoutInspect -> "Couldn’t read the checkout"; else -> "Provider unavailable" }
         // Why there is no Retry, said where it would have been: the failure landed on a turn nobody sent.
         val nothingToSend = if (quota) "Nothing to re-send — the limit landed on a turn that wasn’t yours."
             else "Nothing to re-send — the failure landed on a turn that wasn’t yours."
@@ -127,6 +133,8 @@ internal object AutoRetryLogic {
                 else if (dropped) "Tried $attempts times — the connection to Google still drops. Check " +
                     (runner?.let { "$it’s" } ?: "the runner’s") + " network, then retry."
                 else if (unreachable) "Tried $attempts times — ${runner ?: "the runner"} still can’t reach Google. Check its network, then retry."
+                else if (exited) "Tried $attempts times — Antigravity keeps exiting on ${runner ?: "the runner"}. Check its memory and disk space, then retry."
+                else if (checkoutInspect) "Tried $attempts times — ${runner ?: "the runner"} still can’t read the checkout. Check its disk, then retry."
                 else "Tried $attempts times — the API is still failing. Over to you."
             quota -> {
                 val on = runnerName?.let { if (it.isEmpty()) "" else " on “$it”" }.orEmpty()
@@ -141,6 +149,10 @@ internal object AutoRetryLogic {
                 "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN."
                 else if (unreachable) "${runner ?: "This runner"} couldn’t reach Google’s server — nothing about your message caused it. " +
                     "If this keeps happening, check that machine’s proxy or VPN."
+                else if (exited) "Antigravity stopped on ${runner ?: "this runner"} before finishing the turn — nothing about your message caused it. " +
+                    "If this keeps happening, check that machine’s memory and disk space."
+                else if (checkoutInspect) "${runner ?: "This runner"} hit a filesystem error while checking the checkout before starting — " +
+                    "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk."
                 else "The $provider API could not answer — nothing about your message caused it.") +
                 when { continues -> " $nothingToSend"; needsYou -> " Auto-retry is off."; else -> "" }
         }
@@ -160,10 +172,12 @@ internal object AutoRetryLogic {
                 else (if (continues) "Continue" else "Retry now"),
             retryNowNote = if (!offered) null else if (armed) (if (quota) "The quota hasn’t reset yet — this will likely fail again."
                 else if (dropped || unreachable) "The connection may still drop — this could fail again."
+                else if (exited) "The runner may still be under load — this could fail again."
+                else if (checkoutInspect) "The disk error may not have cleared — this could fail again."
                 else "The API may still be failing — this could fail again.") else if (continues) "Sends “$continueMessage”" else null,
             quotesRetryText = live && !firing && hasRetryText && !notice.afterUserMsg && taken == null,
             takenOver = taken,
-            offersOtherModel = offered && !quota && !dropped && !unreachable,
+            offersOtherModel = offered && !quota && !runnerLocal,
         )
     }
 

@@ -147,6 +147,7 @@ ScheduleRun
   heldReason?                                          why a HELD run's start checks failed, §6.1
   notBeforeAt?                                         a QUEUED run starts no earlier: a retry's wait, §7.2
   capacityHeldAt?                                      last seen waiting on a full runner, run or batch, §7.2
+  coversSlotAt?                                        a MANUAL run the owner pressed just before a slot: that slot, §8.4
 
 ScheduleFinding
   scheduleId, key, firstRunId?, lastSeenRunId?, notifiedAt?, links[]
@@ -265,7 +266,8 @@ replicas cannot both pass), **the schedule's automatic runs (every trigger but M
 (below), whose planned slot (`plannedAt`) lies after the same local time 7 days before this run's own slot, in the
 schedule's time zone.** No Run now is in this count: the rhythm the owner approved always runs, however often anyone
 pressed Run now that week (2026-11-23: six presses in three days had cost a daily schedule its next three slots). Run
-now has its own count, §8.4. The window is on planned slots, not start times, so how late a start is (the worker's pass,
+now has its own count, §8.4. That is about the budget only: an owner's press just before a slot may still run that
+slot early (§8.4), which costs the slot nothing. The window is on planned slots, not start times, so how late a start is (the worker's pass,
 a runner back after an outage) never moves a run into or out of it: a rule inside its envelope never trips it, and a
 rule moved to "a few minutes from now" still gives each run its own slot. It is local time, not 7×24 hours, so a
 week across a daylight-saving change is still a week. At `envelope.runsPerWeek` or more, the slot is not started: it is MISSED with
@@ -298,6 +300,10 @@ A worker reads `Schedule WHERE state = 'ACTIVE' AND nextDueAt <= now()`. For eac
    reaches it (§8.5).
 3. Apply overlap: when a run is RUNNING or AWAITING_APPROVAL, the new run is QUEUED. When one is already QUEUED, the
    older queued run becomes SKIPPED and the new one takes its place. There is never more than one waiting.
+
+A slot an owner's Run now covers (§8.4) fires and waits like any other. When it is about to start, it is SKIPPED
+(`failureReason = RAN_EARLY`) if the covering run ended NO_CHANGE or CHANGED; otherwise (that run failed, was stopped
+or never started) it starts as if nobody had pressed.
 
 A QUEUED run starts when the run ahead of it ends. Starting a run (§6) happens outside this transaction, and is
 where the weekly budget is enforced (§4): a slot fires as usual, and its run is MISSED (`OVER_BUDGET`) instead of
@@ -804,7 +810,7 @@ Each is a `ScheduleRevision` with `changedBy = RUN` and **Undo**. A run asking t
 | --- | --- |
 | Pause | ACTIVE → PAUSED, `nextDueAt` = NULL, a QUEUED run becomes CANCELLED. A RUNNING run continues. |
 | Resume | PAUSED or HELD → ACTIVE, next slot after now. From HELD the §6.1 checks run first. Slots missed while paused are not caught up. |
-| Run now | Writes a MANUAL run under the overlap rule, recording whether the owner pressed it (`by_owner`). Allowed when PAUSED; refused when ENDED. The owner's own press (the owner-interactive channel) always starts and counts toward no budget. A session's or a personal access token's press counts toward a budget of its own: the same window, the same delivered-or-live rule and the same `envelope.runsPerWeek` as §4, over those presses alone, and over it the press is refused (`SCHEDULE_OVER_BUDGET`). A token is what an agent with a shell on the runner holds, so exempting it would let the budget be passed without the owner. No press takes an automatic slot's place (§4). A run's own session cannot press Run now at all (`SCHEDULE_RUN_SESSION_SCOPE`), so the loop the weekly count guards against is a rule moved to "a few minutes from now", which §4 bounds. Presses still count toward a planned end by count (`maxRuns`, §8.5). |
+| Run now | Writes a MANUAL run under the overlap rule, recording whether the owner pressed it (`by_owner`). Allowed when PAUSED; refused when ENDED. The owner's own press (the owner-interactive channel) always starts and counts toward no budget. A session's or a personal access token's press counts toward a budget of its own: the same window, the same delivered-or-live rule and the same `envelope.runsPerWeek` as §4, over those presses alone, and over it the press is refused (`SCHEDULE_OVER_BUDGET`). A token is what an agent with a shell on the runner holds, so exempting it would let the budget be passed without the owner. No press uses an automatic run's budget (§4). An owner's press may run the next slot early (below); every other press is an extra run, and a press made while a run already waits takes that waiting run's place (§5's overlap rule). A run's own session cannot press Run now at all (`SCHEDULE_RUN_SESSION_SCOPE`), so the loop the weekly count guards against is a rule moved to "a few minutes from now", which §4 bounds. Presses still count toward a planned end by count (`maxRuns`, §8.5). |
 | Stop this run | Interrupts the run's session, run → CANCELLED (`CANCELLED_BY_OWNER`). The schedule is unchanged. |
 | Delete | ENDED (`DELETED`), a QUEUED run is cancelled, a RUNNING one continues. Runs and findings are kept. |
 | Rename | Sets `title` alone (§8.4 *Rename*). Refused when ENDED. |
@@ -827,6 +833,24 @@ its own: an agent renames with `schedule_update({title})`, as before.
   inspector title becomes a field in place (Return or leaving it saves, Esc cancels); on iOS the system alert with
   one text field, the current name selected, Save off while empty or unchanged; Android follows iOS with a dialog.
 
+**Run now in place of the next slot** (owner 2026-12-17, board `docs/mocks/schedule-run-now-covers-slot/`). A press
+made shortly before a slot meant "run it now, not at 10", and an extra run ran the same work twice, back to back.
+
+- The owner's own press **covers** the next slot when that slot is at most **1 hour** away, and at most half the gap
+  from it to the slot after it (15 minutes for "every 30 min"; 1 hour when it is the last slot). The run records it
+  (`coversSlotAt`). The schedule must be ACTIVE with a timed rule other than `ONCE`: a `ONCE` slot names a moment, a
+  `WHEN` schedule has no slot, and a paused one fires none.
+- A press by a session or a personal access token never covers a slot: it is always an extra run, so an agent cannot
+  move the rhythm the owner approved.
+- The covered slot is decided at its start, not at the press (§5): skipped (`RAN_EARLY`) when the covering run ended
+  NO_CHANGE or CHANGED, started otherwise. A press that fails, is stopped or never starts loses the day nothing.
+- While the covering run is under way or has succeeded, the schedule's view reports the first slot it does not cover as
+  `nextDueAt`, so the schedule's row moves to its following slot at the press; it moves back if the run fails. The
+  worker keeps reading the real column.
+- A SKIPPED `RAN_EARLY` slot is not a start (§8.5) and counts toward no budget (§4).
+- Not covered: a slot that must run at its exact time loses that run when pressed within the window. No opt-out for
+  now (D5 of the board).
+
 ### 8.5 Planned end
 
 A schedule may stop on its own, by time, by count, or by whichever comes first:
@@ -836,7 +860,7 @@ A schedule may stop on its own, by time, by count, or by whichever comes first:
   zone.
 - **`maxRuns`** (new, optional, at least 1, on every kind of rule): the schedule stops after this many runs have
   **started**. Starts are counted as §4 counts them: runs of every trigger (SCHEDULED, CATCH_UP and MANUAL) that
-  actually started, a retried undelivered start counted once; SKIPPED, MISSED, HELD and CANCELLED-before-start runs
+  actually started, a retried undelivered start counted once; SKIPPED (including a slot run early, §8.4), MISSED, HELD and CANCELLED-before-start runs
   are not counted. The count is over the schedule's whole life. "Check the next 10 releases" or "the next 3 mornings"
   is `maxRuns`.
 
@@ -947,7 +971,12 @@ As decided in revision 3, modelled on Reminders' *Scheduled* list:
 - **Missed slots, collapsed:** in a run list (the inspector's history, `GET /api/schedules/:id/runs` as clients draw
   it) consecutive MISSED runs of one schedule, with no other run between them, are one row: "16 slots missed,
   01:00–08:30" (the first and last `plannedAt`, local; with dates when they span days: "Nov 19, 22:00–Nov 20, 06:30").
-  A single MISSED run is its own row as before. The row expands to the runs it covers, and the reason line is the
+  A single MISSED run is its own row as before.
+- **Run now rows** (board `docs/mocks/schedule-run-now-covers-slot/`): a run that covers a slot says so on its row,
+  "Run now, in place of 10:00 · orbit-ws02 · running for 3 min", and once it ended well "Ran early, in place of 10:00 ·
+  …"; any other MANUAL run reads "Extra run". A scheduled run waiting behind a run under way gets its own row, tagged
+  **Waiting**, "… · waiting for the 08:30 run to end", unless the run ahead covers it. The skipped slot has no row; the
+  inspector's history reads "Skipped · Ran early by Run now". The row expands to the runs it covers, and the reason line is the
   newest run's (§5.2, §4). The rows stay one per slot on the server: collapsing is drawing, done the same on every
   client by a shared function.
 - **Inspector** (beside the list on web and macOS, a sheet on iOS): the read-back sentence, next run, last result,

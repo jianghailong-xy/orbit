@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseOpenCodeModelCatalog(t *testing.T) {
@@ -189,5 +190,41 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 		if len(bytes.TrimSpace(out)) > 0 {
 			t.Fatalf("opencode serve left running: %s", out)
 		}
+	}
+}
+
+func TestOpenCode2ModelCatalogOverridesAmbientPassword(t *testing.T) {
+	dir := t.TempDir()
+	passwordPath := filepath.Join(dir, "password")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		password, err := os.ReadFile(passwordPath)
+		user, pass, ok := r.BasicAuth()
+		if err != nil || !ok || user != "opencode" || pass != string(password) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/model/default" {
+			_, _ = w.Write([]byte(`{"data":{"id":"model","providerID":"provider"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"model","providerID":"provider","name":"Model","enabled":true,"limit":{"context":123}}]}`))
+	}))
+	defer srv.Close()
+	// OpenCode 2.5+ prefers OPENCODE_PASSWORD when both variables are present.
+	bin := writeFakeBin(t, dir, providerOpenCode, `printf '%s' "${OPENCODE_PASSWORD:-$OPENCODE_SERVER_PASSWORD}" > "$PASSWORD_PATH"
+printf 'server listening on %s\n' "$SERVER_URL"
+exec sleep 30`)
+	t.Setenv("OPENCODE_PASSWORD", "ambient-password")
+	t.Setenv("PASSWORD_PATH", passwordPath)
+	t.Setenv("SERVER_URL", srv.URL)
+	t.Cleanup(func() { rememberOpenCode2Catalog(nil, "") })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	models, err := fetchOpenCode2ModelCatalog(ctx, bin, dir, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 || models[0].Value != "provider/model" {
+		t.Fatalf("models = %#v", models)
 	}
 }

@@ -121,7 +121,7 @@ export function probeReportsSignedIn(
  *  older one only reports on its next heartbeat, so this is a check-in (30s) plus the probe, with
  *  room for one missed heartbeat. */
 const PROBE_POLL_MS = 4000;
-const PROBE_WAIT_MS = 90_000;
+export const PROBE_WAIT_MS = 90_000;
 
 /** What the parked tab shows until the CLI prints its URL, so it doesn't read as a dead popup. */
 const WAITING_PAGE = `<!doctype html><meta charset="utf-8"><title>Signing in…</title>
@@ -155,6 +155,8 @@ export function RunnerSignIn({
   engine = 'claude',
   account,
   accountName,
+  since,
+  hidden,
   onDone,
   onSignedIn,
   onUseApiKey,
@@ -169,6 +171,13 @@ export function RunnerSignIn({
   /** Sign in a NEW account, which the runner adds under this name. The button waits for one: a
    *  blank name would read as no account at all, which is the runner's own login. */
   accountName?: string;
+  /** When the failure this card answers happened (ISO 8601). A finished sign-in on this runner,
+   *  engine and account started at or after `since` is this failure's recovery — even when it was
+   *  completed on Machines & models or before this page remounted. */
+  since?: string | null;
+  /** Hide the relay controls once the parent card itself draws the signed-in state, while keeping
+   *  this component mounted so its probe catch-up poll and viewer cleanup finish. */
+  hidden?: boolean;
   onDone?: () => void;
   /** Told once this card reports the sign-in it watched as done, so the row it opened under can say so
    *  before the runner list catches up. */
@@ -320,7 +329,11 @@ export function RunnerSignIn({
   // The same goes for the other accounts of this engine: a card for one says nothing about
   // another's sign-in. A card adding an account owns only the sign-in it started, because until the runner
   // names the slot it added, that sign-in names no account at all.
-  const ownAccount = adding ? startedHere : account === undefined || s?.account === account;
+  const ownAccount = adding
+    ? startedHere
+    : account === undefined
+      ? !s?.account || s.account === 'default'
+      : (s?.account ?? 'default') === account;
   const mine = !s?.engine || (s.engine === engine && ownAccount);
   const reported = mine ? (s?.status ?? null) : null;
   const page = signInPage(s?.url);
@@ -331,10 +344,20 @@ export function RunnerSignIn({
   // attempt rather than whether that machine's credentials are good now. A card raised by a later
   // failure would open on "Signed in — this runner is ready" left over from a sign-in that has
   // since expired or been logged out — the one thing it must never claim while the engine is
-  // signed out. So an outcome is only reported if this card watched the sign-in that produced it;
-  // one already finished when the card arrives is history, and the card opens on its button, the
-  // same as for a runner that has never signed in from the browser.
-  const status = refused ? 'failed' : watched || inFlight(reported) ? reported : null;
+  // signed out. So an outcome is only reported if this card watched the sign-in that produced it,
+  // or if `since` proves the sign-in started at or after the failure (and the probe agrees or is
+  // still inside its catch-up window); an older outcome is history, and the card opens on its button.
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  const loginAtMs = s?.at ? Date.parse(s.at) : Number.NaN;
+  const checkSinceProbe = !adding && reported === 'done' && !watched && Number.isFinite(sinceMs) && Number.isFinite(loginAtMs) && loginAtMs >= sinceMs;
+  const sinceRunners = useQuery({
+    ...runnersQuery(),
+    enabled: checkSinceProbe,
+  }).data as ProbedRunner[] | undefined;
+  const completedSince =
+    checkSinceProbe
+    && (probeReportsSignedIn(sinceRunners, runnerId, engine, account) || Date.now() - loginAtMs < PROBE_WAIT_MS);
+  const status = refused ? 'failed' : watched || completedSince || inFlight(reported) ? reported : null;
   const failure = refused ? SIGN_IN_LINK_REFUSED : s?.message;
   const err = (start.error ?? submit.error) as Error | undefined;
 
@@ -546,6 +569,8 @@ export function RunnerSignIn({
     const tick = setInterval(() => setClock(Date.now()), 30_000);
     return () => clearInterval(tick);
   }, [cursorLink]);
+
+  if (hidden) return null;
 
   if (status === 'done') {
     return (

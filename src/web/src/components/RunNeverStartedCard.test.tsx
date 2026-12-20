@@ -68,6 +68,18 @@ describe('a refused SOURCE', () => {
     expect(card.actions).toEqual(['start-again', 'chat-about']);
   });
 
+  it('names the non-git folder, machine and repair without a retry action', () => {
+    const card = facts({ ...REFUSED, sourceRefusalCode: 'SOURCE_WORK_DIR_NOT_GIT',
+      sourceRefusalDetail: { fixAction: 'CLONE_WORKSPACE_REPO', reason: 'The work folder /repo is not a git checkout.' },
+    });
+    const copy = JSON.stringify(card);
+    for (const part of ['/repo', 'longdeMac-mini.local', 'Clone the project repository', 'remove the project’s codebase binding']) {
+      expect(copy).toContain(part);
+    }
+    expect(copy).not.toMatch(/CLONE_WORKSPACE_REPO|credential|retry|again/i);
+    expect(card.actions).toEqual(['chat-about']);
+  });
+
   it('gives the next step the task’s timeline gives, verbatim', () => {
     // The one sentence, from the one function the apiserver writes its comment and the
     // coordinator's message with — a second phrasing here is what this asserts against.
@@ -242,6 +254,21 @@ describe('a session with no SOURCE refusal', () => {
     ).toBeNull();
   });
 
+  it('leaves a retryable startup or checkout inspection error to Transcript’s AutoRetryCard even when retryAt is null', () => {
+    expect(
+      runNeverStarted(
+        input({
+          status: 'FAILED',
+          numTurns: 0,
+          engineStartedAt: null,
+          retryAt: null,
+          error:
+            'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error',
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it('says nothing at all about a session that is merely waiting to be claimed', () => {
     expect(runNeverStarted(input({ status: 'QUEUED', numTurns: 0, engineStartedAt: null }))).toBeNull();
   });
@@ -370,5 +397,21 @@ describe('the card as it is drawn', () => {
     expect(html).toContain('The runner holding this session went offline');
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
+  });
+
+  it('flips a signed-out run to ready and promotes Send it again once signed back in', () => {
+    const refused =
+      'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+    const before = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused });
+    expect(before.why).toBe('Claude Code needs authentication');
+    expect(before.actions).toEqual(['open-providers', 'send-again']);
+
+    const after = facts(
+      { status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused },
+      { runnerName: 'Orbit Cloud', signedIn: true },
+    );
+    expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
+    expect(after.body).toBe('This runner is ready. Send your message again to continue.');
+    expect(after.actions).toEqual(['send-again', 'open-providers']);
   });
 });

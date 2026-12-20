@@ -123,7 +123,7 @@ final class SessionDisplayTests: XCTestCase {
     }
 
     func testRow11_StatusFAILEDReleasedByAFailedTurn_FactsPresent() throws {
-        try assertDrawn(row: 11, state: .idle, marks: [.failed], icons: [.failed], group: "Needs you")
+        try assertDrawn(row: 11, state: .idle, marks: [.failed], icons: [.failed], group: "")
     }
 
     func testRow12_StatusFAILEDReleasedByAFailedTurn_FactsAbsent() throws {

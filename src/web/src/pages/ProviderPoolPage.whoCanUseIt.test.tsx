@@ -466,6 +466,7 @@ describe('a Codex pool, as its owner and as somebody they added read it', { time
     expect(container.querySelectorAll('[aria-label^="Manage "]')).toHaveLength(0);
     expect(button('Delete pool')).toBeNull();
     expect(button('Leave pool')).not.toBeNull();
+    expect(text(container.querySelector('.settings-section--danger .settings-section-title'))).toBe('Danger Zone');
     expect(text(container.querySelector('.pool-danger-note'))).toBe('Your keys leave with you.');
   });
 

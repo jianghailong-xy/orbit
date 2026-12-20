@@ -51,6 +51,8 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DownloadPage } from './pages/DownloadPage';
+import { DeleteAccountPage } from './pages/DeleteAccountPage';
+import { DeleteDataPage } from './pages/DeleteDataPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { SetupPage } from './pages/SetupPage';
 import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
@@ -300,6 +302,9 @@ export function App() {
       {/* The privacy policy, which Google's consent screen and the login page link to: public, and the
           same page signed out or in. */}
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* How to delete an account and its data: Google Play's account deletion URL, public like the policy. */}
+      <Route path="/delete-account" element={<DeleteAccountPage />} />
+      <Route path="/delete-data" element={<DeleteDataPage />} />
       {/* Public native client download page (Mac, iPhone/iPad, Android): works signed out or in. */}
       <Route path="/download" element={<DownloadPage />} />
       {/* The help center (docs/mocks/help-center board 01 §3–4): its own window, drawn as Settings is, and public —

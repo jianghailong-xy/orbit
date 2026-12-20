@@ -356,10 +356,10 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(field()!.getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
   });
 
-  it('opens at the card that needs the owner when the round button opens the chat (design §3)', async () => {
+  it('opens at the card that needs the owner when the Chat button opens the chat', async () => {
     chats = { ...chats, fab: { needsYou: 1, working: false, updated: 0 } };
     await open('/wiki/orbit/d/session-runtime');
-    await press(document.querySelector('.wk-chat-fab'));
+    await press(document.querySelector('[data-wiki-chat]'));
     expect(where()).toBe('/wiki/orbit/d/session-runtime?chat=S1chat');
     expect(scrolled).toContain('D1');
     expect(panel()!.querySelector('.wk-draft-card')!.className).toContain('focus');

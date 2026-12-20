@@ -209,7 +209,7 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                     }
                 }
                 WikiModeLogic.SettingsSection.TRASH -> {
-                    item(key = "trash-header") { WikiPlanSectionHead(section.title) }
+                    item(key = "trash-header") { WikiPlanSectionHead(section.title, color = MaterialTheme.colorScheme.error) }
                     item(key = "trash") {
                         WikiCard(Modifier.testTag("wiki-settings-move-to-trash")) {
                             SettingsButtonRow(WikiModeCopy.trashOpen, "wiki-settings-move-to-trash-open", busy, destructive = true, onClick = actions.moveToTrash)

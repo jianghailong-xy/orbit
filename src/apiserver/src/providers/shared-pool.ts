@@ -170,7 +170,7 @@ export async function mintSubagentPoolLoginToken(
  * gateway, and no key or login of the pool is in the job. The gateway sends it on to the Codex CLI's own
  * endpoint for the pool's credential, so the model space is the CLI's (followsRuntimeCatalog).
  */
-export function sharedPoolExecRow(sessionToken: string): ModelProviderRow {
+export function sharedPoolExecRow(sessionToken: string, offeredModels?: readonly string[] | null): ModelProviderRow {
   return {
     runtime: AgentProvider.CODEX,
     baseUrl: poolGatewayUrl(),
@@ -180,6 +180,7 @@ export function sharedPoolExecRow(sessionToken: string): ModelProviderRow {
     presetSlug: 'openai',
     followsPreset: true,
     enabled: true,
+    ...(offeredModels && offeredModels.length > 0 ? { offeredModels } : {}),
   };
 }
 

@@ -86,7 +86,7 @@ class WikiSettingsFixtureTest {
      * has the Trash row, `counts[].row`), `page.deleteSwipe` iOS's swipe action and `page.close` the web dialog's button. */
     @Test fun moveToTrashAndTrashSayTheFixturesWords() {
         val trash = settings.fobj("trash")
-        assertEquals(settings.fstrings("sections").last(), trash.fstr("title"))
+        assertEquals(settings.fstrings("sections").last(), WikiModeCopy.dangerZone)
         assertEquals(trash.fstr("title"), WikiModeCopy.trashTitle)
         assertEquals(trash.fstr("open"), WikiModeCopy.trashOpen)
         assertEquals(trash.fstr("confirm"), WikiModeCopy.trashConfirm)

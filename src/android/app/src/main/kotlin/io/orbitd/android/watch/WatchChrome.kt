@@ -18,10 +18,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.R
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.realtime.PagePoll
@@ -59,7 +61,18 @@ internal object WatchIcons {
         "checkmark.circle.fill" -> checkCircleFill
         "xmark.circle.fill" -> xmarkCircleFill
         "minus.circle" -> minusCircle
+        "eye" -> eye
         else -> checkCircle
+    }
+
+    /** A session mark's glyph, as the session list draws that mark (`SessionDisplayViews`); null for a run-state symbol. */
+    fun markDrawable(name: String): Int? = when (name) {
+        "hand.raised.fill" -> R.drawable.ic_mark_needs_you
+        "xmark" -> R.drawable.ic_mark_failed
+        "arrow.clockwise" -> R.drawable.ic_mark_retrying
+        "pause", "person.crop.circle.badge.clock" -> R.drawable.ic_mark_on_hold
+        "wifi.slash" -> R.drawable.ic_mark_runner_unreachable
+        else -> null
     }
 }
 
@@ -168,7 +181,9 @@ internal fun WatchSessionStatusPill(glyph: WatchSessionGlyph) {
     Row(Modifier.background(color.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val symbol = glyph.symbol
+        val mark = symbol?.let(WatchIcons::markDrawable)
         if (symbol == null) WatchPillSpinner(color)
+        else if (mark != null) Icon(painterResource(mark), null, Modifier.size(11.dp), tint = color)
         else Icon(WatchIcons.symbol(symbol), null, Modifier.size(11.dp), tint = color)
         Text(glyph.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

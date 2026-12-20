@@ -8,7 +8,7 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
 import { welcomeAgentPrompt } from './lib/welcomeCopy';
@@ -179,19 +179,19 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-page header')).not.toBeNull();
     expect(container.querySelector('.home-page main')).not.toBeNull();
     expect(container.querySelector('.home-page footer')).not.toBeNull();
-  });
-
-  it('renders every visible FAQ item matching the structured data source', async () => {
-    await visit('/');
-
-    const faqItems = [...container.querySelectorAll('#faq .home-faq-item')];
-    expect(faqItems).toHaveLength(HOME_FAQ.length);
-    expect(
-      faqItems.map((el) => ({
-        question: el.querySelector('h3')?.textContent,
-        answer: el.querySelector('p')?.textContent,
-      })),
-    ).toEqual(HOME_FAQ);
+    expect([...container.querySelectorAll('.home-sec')].map((s) => s.id)).toEqual([
+      'machines',
+      'agents',
+      'projects',
+      'cloud',
+      'anywhere',
+      'pricing',
+    ]);
+    expect(container.querySelector('#faq')).toBeNull();
+    expect(container.querySelector('.home-close h2')?.textContent).toBe('Start in Orbit Cloud.');
+    expect(container.querySelector('.home-close p')?.textContent).toBe(
+      'Sign up and start your first session with nothing to install. Add your own machines whenever you want.',
+    );
   });
 
   it('is the front page whatever query the link to it carried', async () => {
@@ -212,11 +212,29 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
+    expect(
+      [...container.querySelectorAll('.home-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.home-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
     expect(hrefOf('GitHub')).toEqual([]);
     expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
     const hrefs = [...container.querySelectorAll('.home-page a')].map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.textContent).not.toMatch(/self[- ]?host/i);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {
@@ -380,6 +398,30 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.textContent).toContain('Nine engines, chosen per session.');
   });
 
+  it('shows the work-from-anywhere experience on computer and phone simultaneously', async () => {
+    await visit('/');
+
+    const anywhere = container.querySelector('#anywhere');
+    expect(anywhere).not.toBeNull();
+    expect(anywhere!.querySelector('h2')?.textContent).toContain('Work from anywhere.');
+
+    const deviceLabels = [...anywhere!.querySelectorAll('.home-device-col > .home-note > b')].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(deviceLabels).toEqual(['On your computer.', 'On your phone.']);
+
+    // One desktop window and one phone handset share the same live Coordinator session without duplicate mobile frames.
+    expect(anywhere!.querySelectorAll('.home-desktop')).toHaveLength(1);
+    expect(anywhere!.querySelectorAll('.home-handset')).toHaveLength(1);
+    expect(anywhere!.querySelector('.home-desktop')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset')?.textContent).toContain('Queued for next turn');
+    expect(anywhere!.textContent).toContain('One live workspace, every screen.');
+    expect(anywhere!.textContent).toContain('Your laptop can stay closed.');
+    expect(hrefOf('downloads page')).toEqual(['/download']);
+    expect(requests).toEqual([]);
+  });
+
   it('shows Free, Pro and Team plans with their limits and links', async () => {
     await visit('/');
 
@@ -394,14 +436,52 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
     expect(pricing!.textContent).toContain('Own logins · $0 markup');
     expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    expect(pricing!.textContent).toContain('Cloud Machine');
+    expect(pricing!.textContent).toContain('2 cores · 4 GiB · 256 GiB disk');
+    expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk');
+    expect(pricing!.textContent).toContain('4c · 8 GiB · 512 GiB disk / seat');
+    expect(pricing!.textContent).not.toContain('Cloud Runner');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
-    expect(pricing!.textContent).toContain('1 TiB · shared Drive');
+    expect(pricing!.textContent).toContain('1 TiB / seat · shared pool');
+    expect(pricing!.textContent).toContain('100 core-h / mo · then $0.04/core-h');
+    expect(pricing!.textContent).toContain('200 core-h/seat pooled · +$0.04/core-h');
+    expect(pricing!.textContent).toContain('$0.04 per core-hour');
+    expect(pricing!.textContent).toContain('$15/ month');
+    expect(pricing!.textContent).toContain('$20/ seat / month');
+    expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
+    expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Start with Pro')).toEqual(['/login']);
     expect(hrefOf('Request early access')).toEqual(['/login']);
-    expect(hrefOf('self-hosting guide')).toEqual(['/help']);
+    expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
+  });
+
+  it('scrolls #pricing into view when opened via /#pricing from /download', async () => {
+    const scrolledIds: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolledIds.push(this.id);
+      },
+    });
+    try {
+      await visit('/download');
+      const pricingLink = [...container.querySelectorAll('.download-nav-links a')].find(
+        (a) => a.textContent?.trim() === 'Pricing',
+      ) as HTMLAnchorElement | undefined;
+      expect(pricingLink).toBeTruthy();
+
+      await act(async () => {
+        pricingLink!.click();
+      });
+
+      expect(window.location.pathname + window.location.hash).toBe('/#pricing');
+      expect(scrolledIds).toContain('pricing');
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {
@@ -412,7 +492,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect(selected()).toEqual(['A project']);
     expect(drawing().textContent).toContain('Billing API v2');
-    expect(drawing().querySelectorAll('.home-node')).toHaveLength(6);
+    const nodes = [...drawing().querySelectorAll('.home-node')] as HTMLElement[];
+    expect(nodes).toHaveLength(6);
+    for (const node of nodes) {
+      expect(node.style.top).toMatch(/^calc\(\d+(?:\.\d+)?% - var\(--home-node-h, 76px\) \/ 2\)$/);
+    }
 
     await openTab('Your machines');
     expect(selected()).toEqual(['Your machines']);
@@ -421,11 +505,24 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     await openTab('Orbit Cloud');
     expect(drawing().textContent).toContain('sandbox_create');
+    expect(drawing().textContent).toContain('sandbox_stop');
+
+    const cloudSection = container.querySelector('#cloud');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('A cloud development environment ready when you sign up');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
+    expect(cloudSection?.querySelectorAll('.home-cloud-bridge .home-cloud-lane')).toHaveLength(2);
+    expect(cloudSection?.querySelectorAll('.home-cloud-stage .home-cloud-vstem')).toHaveLength(3);
+    expect(cloudSection?.querySelector('.home-cloud-pill--out')?.textContent).toContain('outputs persist to ~/Drive');
+    expect(cloudSection?.querySelector('.home-cloud-drive .home-panel-head-right')?.textContent).toBe('Web & Phone');
+    expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
+    expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
     expect(container.querySelector('.home-caption')?.textContent).toBe(
-      'Six sessions open, three of them waiting on you, each saying what it wants. A drawing with demo data.',
+      'Six sessions open, three of them waiting on you, each saying what it wants.',
     );
   });
 
@@ -435,11 +532,12 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     const pin = container.querySelector('.home-pin') as HTMLDivElement;
     const stage = pin.firstElementChild as HTMLDivElement;
 
-    // Mirror a 900px desktop viewport: 60px sticky nav, 356px hero above the pin, 4 stretches of 0.75 * 900px = 675px.
+    // Mirror a 900px desktop viewport where the natural-height stage (755px) sits below the 60px sticky nav
+    // with slack beneath it, plus 356px hero above the pin and 4 stretches of 495px.
     const PIN_TOP = 356;
     const STICK_AT = 60;
-    const STAGE_HEIGHT = 840;
-    const TRAVEL = 4 * 675;
+    const STAGE_HEIGHT = 755;
+    const TRAVEL = 4 * 495;
     stage.style.top = `${STICK_AT}px`;
     Object.defineProperty(pin, 'offsetHeight', { value: STAGE_HEIGHT + TRAVEL, configurable: true });
     Object.defineProperty(stage, 'offsetHeight', { value: STAGE_HEIGHT, configurable: true });
@@ -483,6 +581,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
     expect(selected()).toEqual(['What needs you']);
+    // The final scene lands at the end of the pinned travel so the engines strip sits directly below the stage.
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + TRAVEL));
 
     // One more Space leaves the pinned stage cleanly to the engines strip and sections below.
     const afterPin = PIN_TOP - STICK_AT + TRAVEL + STAGE_HEIGHT;
@@ -510,7 +610,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     // Starting late inside "A project" (where native Space's ~860px jump used to skip "Orbit Cloud" straight to
     // "Your machines"), pressing Space once moves strictly to "Orbit Cloud".
-    page.scrollTop = 860;
+    page.scrollTop = 700;
     await act(async () => {
       page.dispatchEvent(new Event('scroll'));
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -531,15 +631,72 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await press({ key: ' ', code: 'Space' });
     expect(scrolledTo.slice(countBefore)).toEqual([
       Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1,
-      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1,
+      Math.ceil(PIN_TOP - STICK_AT + TRAVEL),
     ]);
     autoApplyScroll = true;
+
+    // When a short viewport caps the stage at max-height (so the window may need vertical panning), the final
+    // scene still lands at the start of its stretch so the reader sees the top of the window first.
+    Object.defineProperty(stage, 'offsetHeight', { value: 900 - STICK_AT, configurable: true });
+    Object.defineProperty(pin, 'offsetHeight', { value: 900 - STICK_AT + TRAVEL, configurable: true });
+    page.dispatchEvent(new Event('wheel'));
+    page.scrollTop = Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1;
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(selected()).toEqual(['Your machines']);
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1);
 
     // Space on a focused interactive button is left untouched for native activation.
     const tab = container.querySelector('[role="tab"]') as HTMLButtonElement;
     tab.focus();
     const buttonEvent = await press({ key: ' ', code: 'Space' }, tab);
     expect(buttonEvent.defaultPrevented).toBe(false);
+  });
+
+  it('switches scenes in place without scroll-jacking when the hero is unpinned on mobile', async () => {
+    await visit('/');
+    const page = container.querySelector('.home-page') as HTMLDivElement;
+    const pin = container.querySelector('.home-pin') as HTMLDivElement;
+    const stage = pin.firstElementChild as HTMLDivElement;
+    const win = container.querySelector('.home-window') as HTMLDivElement;
+
+    // On mobile/tablet (<= 1020px), CSS removes the sticky pin travel so pin and stage match height.
+    Object.defineProperty(pin, 'offsetHeight', { value: 980, configurable: true });
+    Object.defineProperty(stage, 'offsetHeight', { value: 980, configurable: true });
+    win.scrollTop = 120;
+
+    const scrollToSpy = vi.fn();
+    page.scrollTo = scrollToSpy as typeof page.scrollTo;
+
+    await openTab('Orbit Cloud');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('sandbox_create');
+    expect(pin.dataset.heroShrink).toBeUndefined();
+    expect((container.querySelector('.home-window') as HTMLDivElement).scrollTop).toBe(0);
+
+    await openTab('Your machines');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('Add a machine');
+
+    // Resizing from a panned state into the unpinned layout resets any leftover inner scrollTop.
+    const activeWin = container.querySelector('.home-window') as HTMLDivElement;
+    activeWin.scrollTop = 90;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(activeWin.scrollTop).toBe(0);
+
+    // Space stays native when the hero is not pinned.
+    const space = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(space);
+    });
+    expect(space.defaultPrevented).toBe(false);
   });
 
   it('is only the root: any other address of the app still asks for a sign-in and comes back', async () => {

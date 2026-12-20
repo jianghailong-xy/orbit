@@ -1450,12 +1450,16 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
   `attached`); a runner that can answers with DRAIN `id = 0` (again after each reattach), and says with `seq = 2`
   that it takes batches. A read-only mount never writes behind. Either side older: §6.4.1 as first built.
 - **The answer.** CREATE, MKDIR, SYMLINK, WRITE, SETATTR, UNLINK, RMDIR, RENAME and an `O_TRUNC` OPEN are checked
-  against the daemon's tree first: a name the runner would refuse, `.git` and the `.git` view (§3.4), an excluded
-  name, a symlink target out of the root, an existing name, a non-empty directory, a read-only mount, and room past the
+  against the daemon's tree first: a name the runner would refuse, `.git` and the `.git` view (§3.4; EROFS with the
+  view, EACCES without one), an excluded name, S22's fixed denied names at any depth and a symlink target among them
+  (EACCES, EPERM for the target; `contracts/sandbox-mount/v1/denied-names.json` holds both sides to one list), a
+  symlink target out of the root, an existing name, a non-empty directory, a read-only mount, and room past the
   runner's last STATFS are refused at once, at the call. What passes is applied to the daemon's cache, written to the
-  journal and the ledger, and answered. A process reads its own changes at once. The runner's rules (§3, the denied
-  paths, §4's caps and floor, the session's mode) are still the runner's and still enforced there: a change they refuse
-  is refused **after** the call returned.
+  journal and the ledger, and answered. A process reads its own changes at once. A **directory's** RENAME is not
+  written behind: the journal is drained, the RENAME sent, and the caller answered with the runner's reply, so that
+  §3.4's `EXDEV` reaches `mv`; the journal takes nothing until it comes. The runner's rules (§3, the denied paths
+  computed from git's configuration, §4's caps and floor, the session's mode) are still the runner's and still
+  enforced there: a change they refuse is refused **after** the call returned.
 - **Room at the call** (amended 2026-12-17). The runner's STATFS reports the room above its floor (§6.7.5). On
   2026-12-17 a runner's disk reached the floor while the daemon's last reading was old or missing (it read STATFS only
   when a process asked), so 606 creates and writes were answered and then refused after the fact: the command saw
@@ -2385,11 +2389,13 @@ same constants, and `docs/agent-tools-guide.md`). In the guide's own layout, say
 > about 13 ms. A first read waits for its bytes at the link's rate; later reads are served from memory.
 >
 > **Changes are written behind.** A create, write, rename or delete is answered once the sandbox has queued it, and
-> reaches the runner behind it. The sandbox refuses at once what it can tell the runner would refuse. The mounting
-> session's `bg_run` and `orbit sandbox exec` report a command's exit only once its changes are on the runner. A
-> change the runner refused afterwards (a read-only path such as `.claude/`, no space left, a cap) is named in the
-> command's output; changes that never reached the worktree are named and the command exits 255; if the sandbox
-> could not say which, a notice in the session names them later. `fsync` in the sandbox does not wait for the runner.
+> reaches the runner behind it. The sandbox refuses at once what it can tell the runner would refuse, a read-only
+> name such as `.claude/` included; a directory's rename waits for the runner, so that `mv` can fall back to copying.
+> The mounting session's `bg_run` and `orbit sandbox exec` report a command's exit only once its changes are on the
+> runner. A change the runner refused afterwards (a path git's configuration makes read-only, no space left, a cap) is
+> named in the command's output; changes that never reached the worktree are named and the command exits 255; if the
+> sandbox could not say which, a notice in the session names them later. `fsync` in the sandbox does not wait for the
+> runner.
 >
 > **Git is read-only.** `git status`, `git diff` and `git log` work in `/mnt/worktree`; `git commit`, `git add`,
 > `git checkout` and every other command that writes the repository fail with "Read-only file system". Commit on the

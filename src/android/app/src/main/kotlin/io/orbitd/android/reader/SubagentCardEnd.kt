@@ -26,6 +26,7 @@ import io.orbitd.android.core.cards.BackgroundWakeCard
 import io.orbitd.android.core.cards.SubagentFinished
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.text.markdownInline
+import io.orbitd.android.text.orbitReferenceInlineContent
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
@@ -181,7 +182,8 @@ internal fun SubagentFoldedEnd(run: SubagentRun, modifier: Modifier = Modifier, 
     if (tone == SubagentEnd.Tone.OK) {
         val summary = run.resultSummary?.ifEmpty { null } ?: return
         Text(markdownInline(summary), modifier.testTag("subagent-ending"), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            inlineContent = orbitReferenceInlineContent(MaterialTheme.colorScheme.primary))
         return
     }
     Column(modifier.testTag("subagent-ending"), verticalArrangement = Arrangement.spacedBy(2.dp)) {

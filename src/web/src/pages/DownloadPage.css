@@ -1,5 +1,5 @@
 /* ---- Download (/download): public client download page, styled in the same visual language as
-   HomePage and LoginPage — flat theme canvas, matching top bar and footer, editorial heading, crisp
+   HomePage and LoginPage — flat theme canvas, matching top bar, editorial heading, crisp
    bordered cards, and monochrome pill CTAs. ---- */
 .download-page {
   min-height: var(--app-vh);
@@ -76,8 +76,7 @@
   font-weight: 500;
 }
 
-.download-nav-links a:hover,
-.download-footer a:hover {
+.download-nav-links a:hover {
   color: var(--text-1);
 }
 
@@ -426,26 +425,6 @@
   border-radius: 999px;
 }
 
-/* ---- Footer: mirrors .home-footer and .login-footer ---- */
-.download-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 26px;
-  padding: 20px 0 28px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.download-footer nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin-left: auto;
-  color: var(--text-2);
-}
-
 @media (max-width: 860px) {
   .download-shell {
     padding: 36px 24px 40px;
@@ -490,10 +469,6 @@
 
   .download-hero-sub {
     font-size: 15px;
-  }
-
-  .download-footer nav {
-    margin-left: 0;
   }
 }
 

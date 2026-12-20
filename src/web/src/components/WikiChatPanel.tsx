@@ -27,6 +27,7 @@ import {
   EllipsisOutlined,
   FileOutlined,
   FolderOutlined,
+  HistoryOutlined,
   LoadingOutlined,
   PlusOutlined,
   ReadOutlined,
@@ -141,7 +142,6 @@ import {
   sendWikiChatTurn,
   wikiChatCapped,
   wikiChatCardOf,
-  wikiChatDocks,
   wikiChatHistoryGroups,
   wikiChatHistoryLine,
   wikiChatOffline,
@@ -178,7 +178,6 @@ import {
   type ConfiguredProvider,
 } from '../lib/workspaceDefaults';
 import { wikiEntryPath, type WikiSpaceRow } from '../lib/wiki';
-import { HeaderNewIcon } from './SessionHeaderIcons';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import { sessionResumeBlockedReasonOf, sessionSendBlockedMessage, sessionSendDispositionOf } from '../lib/sessionCapabilities';
 import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
@@ -233,12 +232,12 @@ export interface ChatOrigin {
   /** The history the title opens, one page at a time, searched by title; absent, the Wiki space's or the Drive chats. */
   history?: (q: string) => ChatHistoryOptions;
   /**
-   * Drive's quiet panel (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): no ↗, and no ✕ where it docks (the page's Agents
-   * button opens and closes it); no Runs on line; a new chat's examples alone, over the composer; the session page's
-   * whole composer (owner 12-02: the mode and the model stay), with no chips. What a message carries is said instead in
-   * one grey line under the box, `scope` of the attachments: `In all of Drive`, `In Scans · 3 files selected`.
+   * Optional scope footer rendered under the composer in place of attachment chips (Drive: `In all of Drive`,
+   * `In Scans · 3 files selected`). Also suppresses the redundant `Runs on Orbit Cloud` banner.
    */
-  quiet?: { scope: (attachments: WikiChatAttachments) => string | null };
+  scopeFooter?: (attachments: WikiChatAttachments) => string | null;
+  /** How a new chat's example prompts render: `'bullets'` (default, under emptyHint) or `'cards'` (Drive's outlined rows). */
+  exampleStyle?: 'bullets' | 'cards';
 }
 
 /** One page of a chats history at a time, by its offset. */
@@ -256,7 +255,8 @@ const noHistory = (q: string): ChatHistoryOptions => ({
  * The panel the round button opens (design §4.1, board 42 ①): docked on the right of the page, or over it, or a
  * sheet, by the window's width (`wikiChatLayout`). Its head is the chat's title — pressed, the space's chats —
  * then `+` a new chat, `↗` the full session page, `✕` hide it (the chat goes on). A new chat's one line under the
- * head is Runs in, the workspace alone (board 43 ②); once the chat runs no workspace is shown, as on the session page.
+ * head is Runs in, the workspace alone (board 43 ②), but not a Wiki chat's, which runs in the account's default workspace
+ * (owner 12-18); once the chat runs no workspace is shown, as on the session page.
  * The conversation is the session page's own (`SessionConversation`, with the approval cards answerable here), and
  * so is the composer (`SessionComposer`, board 43 ② ④ ⑤): the page and the selection are the first chips of its
  * attachment row, and everything else in it — pictures and files, the slash menu, the mode, the model with its effort
@@ -313,9 +313,8 @@ export function WikiChatPanel({
   const chatTitle = (fresh ? null : (session.data?.title || row?.title)) || WIKI_CHAT_NEW;
   const [history, setHistory] = useState(false);
   const viewed = view !== null;
-  const quiet = origin.quiet !== undefined;
-  // While the history shows, the title names it (board 45 ④ ①); on the quiet panel a view's title is the menu's too.
-  const title = history ? WIKI_CHAT_HISTORY_TITLE : quiet && viewed ? view.title : chatTitle;
+  // While the history shows, the title names it (board 45 ④ ①); while an inline view (Drive Activity) shows, its title is the menu's too.
+  const title = history ? WIKI_CHAT_HISTORY_TITLE : viewed ? view.title : chatTitle;
   const count = activity?.count ?? 0;
   const pick = (picked: string) => {
     setHistory(false);
@@ -351,54 +350,64 @@ export function WikiChatPanel({
         </button>
       )}
       <div className="wk-chat-head">
-        {viewed && !quiet ? (
-          <span className="wk-chat-title is-static"><span className="t">{view.title}</span></span>
-        ) : (
-          <Tooltip content={origin.copy.history} side="bottom" align="start">
+        <Tooltip content={origin.copy.history} side="bottom" align="start">
+          <button
+            type="button"
+            className="wk-chat-title"
+            aria-expanded={history}
+            onClick={() => setHistory((open) => !open)}
+          >
+            <span className="t">{title}</span>
+            {count > 0 && (
+              <span className="wk-chat-count" aria-label={`${count} need you`}>
+                {count > 99 ? '99+' : count}
+              </span>
+            )}
+            <CaretDownOutlined className="caret" />
+          </button>
+        </Tooltip>
+        {activity && (
+          <Tooltip content={activity.label} side="bottom">
             <button
               type="button"
-              className="wk-chat-title"
-              aria-expanded={history}
-              onClick={() => setHistory((open) => !open)}
+              className={`wk-chat-ib${viewed && !history ? ' is-active' : ''}`}
+              aria-label={activity.label}
+              aria-pressed={viewed && !history}
+              data-chat-activity=""
+              onClick={() => {
+                setHistory(false);
+                if (viewed) view?.onLeave?.();
+                else activity.onOpen();
+              }}
             >
-              <span className="t">{title}</span>
-              {count > 0 && (
-                <span className="wk-chat-count" aria-label={`${count} need you`}>
-                  {count > 99 ? '99+' : count}
-                </span>
-              )}
-              <CaretDownOutlined className="caret" />
+              <HistoryOutlined />
             </button>
           </Tooltip>
         )}
         <Tooltip content={WIKI_CHAT_NEW} side="bottom">
-          <button type="button" className={`wk-chat-ib${quiet ? ' is-header' : ''}`} aria-label={WIKI_CHAT_NEW} onClick={() => pick(WIKI_CHAT_NEW_PARAM)}>
-            {quiet ? <HeaderNewIcon /> : <PlusOutlined />}
+          <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_NEW} onClick={() => pick(WIKI_CHAT_NEW_PARAM)}>
+            <PlusOutlined />
           </button>
         </Tooltip>
-        {!quiet && (
-          <Tooltip content={WIKI_CHAT_OPEN_SESSION} side="bottom">
-            <button
-              type="button"
-              className="wk-chat-ib"
-              aria-label={WIKI_CHAT_OPEN_SESSION}
-              disabled={fresh || history || viewed}
-              onClick={() => navigate(`/sessions/${encodeId(sessionId!)}`)}
-            >
-              <ArrowRightOutlined />
-            </button>
-          </Tooltip>
-        )}
-        {(!quiet || !wikiChatDocks(layout)) && (
-          <Tooltip content={WIKI_CHAT_CLOSE} side="bottom" align="end">
-            <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_CLOSE} onClick={onClose}>
-              <CloseOutlined />
-            </button>
-          </Tooltip>
-        )}
+        <Tooltip content={WIKI_CHAT_OPEN_SESSION} side="bottom">
+          <button
+            type="button"
+            className="wk-chat-ib"
+            aria-label={WIKI_CHAT_OPEN_SESSION}
+            disabled={fresh || history || viewed}
+            onClick={() => navigate(`/sessions/${encodeId(sessionId!)}`)}
+          >
+            <ArrowRightOutlined />
+          </button>
+        </Tooltip>
+        <Tooltip content={WIKI_CHAT_CLOSE} side="bottom" align="end">
+          <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_CLOSE} onClick={onClose}>
+            <CloseOutlined />
+          </button>
+        </Tooltip>
       </div>
       {viewed && !history && <div className="wk-chat-view">{view.body}</div>}
-      {history && (quiet || !viewed) && (
+      {history && (
         <WikiChatHistory
           origin={origin}
           current={viewed ? null : chat}
@@ -446,7 +455,7 @@ const SESSION_ORIGIN: ChatOrigin = {
   listKey: ['session-chat'],
   create: () => Promise.reject(new Error('This conversation already exists.')),
   turnContext: () => undefined,
-  quiet: { scope: () => null },
+  scopeFooter: () => null,
 };
 
 /**
@@ -1264,7 +1273,8 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && !lead && (
+      {/* A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18). */}
+      {runsIn?.kind === 'chosen' && !lead && !origin.space && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick
@@ -1283,7 +1293,7 @@ function WikiChatNew({
         <div className="wk-chat-note">{wikiChatOffline(machine.runner ? machineNameOf(machine.runner) : runsIn.workspace.runner)}</div>
       )}
       {runsIn?.kind === 'choose' && <WikiChatChoose title={origin.copy.chooseWorkspace ?? ''} choices={runsIn.choices} onPick={setPicked} />}
-      {frame?.kind === 'composer' && !origin.quiet && (
+      {frame?.kind === 'composer' && !origin.scopeFooter && (
         <div className="wk-chat-run">
           <span className="k">{DRIVE_CHAT_CLOUD_COPY.runsOnCloud}</span>
         </div>
@@ -1295,7 +1305,7 @@ function WikiChatNew({
           <DriveChatCloudMessage frame={frame} />
         ) : runsIn?.kind === 'none' || list === null ? (
           <div className="wk-chat-empty">{origin.copy.noWorkspace}</div>
-        ) : origin.quiet ? (
+        ) : origin.exampleStyle === 'cards' ? (
           // Drive's quiet panel: the examples alone, over the composer (board drive-chat 03 ② ②).
           origin.copy.examples && draft.text === '' && canStart && (
             <ul className="wk-chat-examples is-rows">
@@ -1358,7 +1368,7 @@ function WikiChatNew({
             {...sharedComposerProps(draft, toolbar, modelMenu)}
             selectedId={null}
             canAttach={cloud ? open : !!workspace && online}
-            attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
+            attachmentsBefore={origin.scopeFooter ? null : wikiChatChips(attachments, dispatch)}
             composerPlaceholder={origin.copy.placeholder}
             offeredSuggestion={null}
             acceptSuggestion={() => undefined}
@@ -1393,9 +1403,9 @@ function WikiChatNew({
   );
 }
 
-/** The quiet panel's one grey line under the box: what a message carries (board drive-chat 03 ② ④). */
+/** The scope line under the composer: what a message carries (board drive-chat 03 ② ④). */
 function WikiChatScope({ origin, attachments }: { origin: ChatOrigin; attachments: WikiChatAttachments }) {
-  const scope = origin.quiet?.scope(attachments) ?? null;
+  const scope = origin.scopeFooter?.(attachments) ?? null;
   if (scope === null) return null;
   return (
     <div className="wk-chat-scope">
@@ -1665,8 +1675,8 @@ export function WikiChatSession({
         ? null
         : (text: string, files?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[]) => {
             const body = text.trim();
-            if (!body) return;
-            draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
+            if (!body && !files?.length) return;
+            if (body) draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
             draft.stageRestored(files);
             setTimeout(() => draft.taRef.current?.focus(), 0);
           },
@@ -2069,7 +2079,7 @@ export function WikiChatSession({
             {...sharedComposerProps(draft, toolbar, modelMenu)}
             selectedId={sessionId}
             canAttach={live && online}
-            attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
+            attachmentsBefore={origin.scopeFooter ? null : wikiChatChips(attachments, dispatch)}
             composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}
             offeredSuggestion={offeredSuggestion}
             acceptSuggestion={acceptSuggestion}

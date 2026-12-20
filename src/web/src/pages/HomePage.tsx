@@ -9,6 +9,7 @@ import {
   DownOutlined,
   DownloadOutlined,
   FolderOutlined,
+  LaptopOutlined,
   MessageOutlined,
   QrcodeOutlined,
   UnorderedListOutlined,
@@ -33,14 +34,14 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
-import { AppleMark, OrbitAppIcon } from './LoginPage';
+import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
 const INTERACTIVE_FOR_SPACE =
@@ -49,13 +50,18 @@ const EDITABLE_FOR_PAGE =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
 const TARGET_TTL_MS = 1000;
 
-type PinSpan = { start: number; travel: number; stageHeight: number };
+type PinSpan = { start: number; travel: number; stageHeight: number; stageFits: boolean };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud runner asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  {
+    id: 'cloud',
+    label: 'Orbit Cloud',
+    caption:
+      'A session on your cloud machine claims a 4-core sandbox on demand, runs the suite, writes the report to Drive and returns the compute.',
+  },
   { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
@@ -137,6 +143,36 @@ const MACHINES: Array<{ name: string; os: string }> = [
   { name: 'Orbit Cloud', os: 'cloud' },
 ];
 
+const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
+const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
+
+/** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
+function OrbitHomeMark() {
+  return (
+    <svg className="home-logo" viewBox="0 0 64 64" fill="none" role="img" aria-label="Orbit">
+      <g transform="rotate(-28 32 32)">
+        <g stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" fill="none">
+          <path d="M 39.207 16.911 A 28.400 15.600 0 0 1 51.022 20.416" />
+          <path d="M 60.372 31.306 A 28.400 15.600 0 0 1 45.289 45.787" />
+          <path d="M 24.793 47.089 A 28.400 15.600 0 0 1 18.711 18.213" />
+        </g>
+        <circle cx="57.076" cy="24.676" r="4.6" fill="currentColor" />
+      </g>
+      <rect x="18" y="19.5" width="28" height="25" rx="7" stroke="currentColor" strokeWidth="3.6" fill="none" />
+      <path
+        d="M 24.8 27.4 L 30.0 32.0 L 24.8 36.6"
+        stroke="currentColor"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <line x1="33.2" y1="36.0" x2="39.4" y2="36.0" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function Sidebar({ on }: { on: string }) {
   const item = (label: string, icon: ReactNode) => (
     <div className={`home-item${on === label ? ' home-item--on' : ''}`}>
@@ -147,7 +183,7 @@ function Sidebar({ on }: { on: string }) {
   return (
     <aside className="home-side">
       <div className="home-side-app">
-        <OrbitAppIcon />
+        <OrbitHomeMark />
         Orbit
       </div>
       {item('Sessions', <MessageOutlined />)}
@@ -168,14 +204,14 @@ function Sidebar({ on }: { on: string }) {
   );
 }
 
-/** The project's tasks: where each one sits in the graph, in pixels down and percent across, and what it shows. */
-const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; top: number; detail: ReactNode }> = [
-  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', top: 209, detail: 'Done · evidence confirmed' },
-  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', top: 79, detail: <Chip>build-server · Codex</Chip> },
-  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', top: 209, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
-  { title: 'Build and test the iOS client', state: 'run', left: '35%', top: 339, detail: <Chip>mac-studio · Claude Code</Chip> },
-  { title: 'Update the API docs', state: 'idle', left: '67.8%', top: 144, detail: 'Waits for 1 task' },
-  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', top: 294, detail: 'Waits for 3 tasks' },
+/** The project's tasks: where each one sits in the graph (percent across, and vertical midpoint in the 494-unit viewBox). */
+const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> = [
+  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', midY: 247, detail: 'Done · evidence confirmed' },
+  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
+  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
+  { title: 'Build and test the iOS client', state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
+  { title: 'Update the API docs', state: 'idle', left: '67.8%', midY: 182, detail: 'Waits for 1 task' },
+  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', midY: 332, detail: 'Waits for 3 tasks' },
 ];
 
 function ProjectScene() {
@@ -199,7 +235,7 @@ function ProjectScene() {
           </div>
         </div>
         <div className="home-graph">
-          {/* Each edge leaves a task's right side at its middle (38px down) and enters the next column the same way. */}
+          {/* Each edge leaves a task's right side at its vertical midpoint and enters the next column the same way. */}
           <svg viewBox="0 0 100 494" preserveAspectRatio="none" aria-hidden="true">
             <path className="home-edge--done" d="M32.2 247 H33.6 V117 H35" />
             <path className="home-edge--done" d="M32.2 247 H35" />
@@ -210,7 +246,14 @@ function ProjectScene() {
             <path d="M65 377 H66.4 V332 H67.8" />
           </svg>
           {TASKS.map((t) => (
-            <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
+            <div
+              key={t.title}
+              className={`home-node home-node--${t.state}`}
+              style={{
+                left: t.left,
+                top: `calc(${((t.midY / 494) * 100).toFixed(4)}% - var(--home-node-h, 76px) / 2)`,
+              }}
+            >
               <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
@@ -281,30 +324,68 @@ function MachinesScene() {
             <span>4 sessions</span>
           </div>
         </div>
+        <div className="home-specs">
+          <div className="home-spec">
+            <span>Host</span>
+            <strong>Ubuntu 24.04 · 16 cores</strong>
+          </div>
+          <div className="home-spec">
+            <span>Connection</span>
+            <strong>Outbound · runner v0.4.2</strong>
+          </div>
+          <div className="home-spec">
+            <span>Workspaces</span>
+            <strong>3 git checkouts ready</strong>
+          </div>
+          <div className="home-spec">
+            <span>Toolchains</span>
+            <strong>Docker · Postgres 16 · Go</strong>
+          </div>
+        </div>
         <div className="home-rows">
+          <div className="home-list-group">Active &amp; scheduled sessions</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>Codex</Chip>
+            <span className="home-row-sub">billing-api · orbit/webhooks-queue</span>
             <span className="home-row-right">Running · 12 min</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Fix the flaky checkout test</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">billing-api · orbit/fix-checkout</span>
             <span className="home-row-right">Running · 3 min</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">infra · awaiting secret</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row">
             <Dot />
             <b>Nightly dependency check</b>
             <Chip>OpenCode</Chip>
+            <span className="home-row-sub">docs-site · main</span>
             <span className="home-row-right">Scheduled · finished 02:10</span>
+          </div>
+          <div className="home-list-group">Attached workspaces</div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/billing-api</b>
+            <Chip>3 worktrees</Chip>
+            <span className="home-row-sub">git@github.com:acme/billing-api</span>
+            <span className="home-row-right">2 running · clean</span>
+          </div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/infra</b>
+            <Chip>1 worktree</Chip>
+            <span className="home-row-sub">staging environment &amp; runners</span>
+            <span className="home-row-right">1 waiting on you</span>
           </div>
         </div>
         <div className="home-foot">
@@ -357,14 +438,20 @@ function CloudScene() {
         <div className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
-          <Step tool="sandbox_create">A Linux sandbox of its own, ready in 40s</Step>
-          <Step>Started Postgres 16 inside the sandbox</Step>
-          <Step>Ran 214 tests: 212 passed, 2 failed</Step>
+          <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
+          <Step>Started Postgres 16 and ran 214 tests: 212 passed, 2 failed</Step>
           <Step tool="drive_put">Reports/pg16-run.md</Step>
+          <Step tool="sandbox_stop">Returned the sandbox compute (disk kept 30 days)</Step>
           <p className="home-say">
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
-            fix I would make. The sandbox stops with this session and is kept for 30 days.
+            fix I would make. The sandbox is stopped and its compute returned.
           </p>
+          <div className="home-talk-artifact">
+            <FolderOutlined />
+            <b>Reports/pg16-run.md</b>
+            <Chip>~/Drive</Chip>
+            <span className="home-row-right">212 passed · 2 failed</span>
+          </div>
         </div>
         <Composer placeholder="Reply" />
       </section>
@@ -377,7 +464,11 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <div className="home-stack-head">Cloud Runner</div>
+          <div className="home-stack-head">Cloud Machine</div>
+          <div className="home-row">
+            <span className="home-meta">Environment</span>
+            <span className="home-row-right home-row-right--strong">repos, sign-ins &amp; 9 CLIs</span>
+          </div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -388,14 +479,14 @@ function CloudScene() {
           </div>
           <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
-            <Dot kind="run" />
-            <Chip>linux</Chip>
-            <span className="home-row-right">running · 6 min</span>
+            <Dot />
+            <Chip>linux · 4 cores</Chip>
+            <span className="home-row-right">returned · disk kept 30d</span>
           </div>
           <div className="home-row">
             <Dot />
             <Chip>android</Chip>
-            <span className="home-row-right">stopped · kept 30 days</span>
+            <span className="home-row-right">returned after APK check</span>
           </div>
           <div className="home-stack-head">Drive</div>
           <div className="home-row">
@@ -431,37 +522,48 @@ function YouScene() {
           </div>
         </div>
         <div className="home-rows">
+          <div className="home-list-group">Waiting on you</div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Billing API v2 · coordinator</b>
+            <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">v1 webhook deprecation choice</span>
             <span className="home-row-right home-row-right--wait">Decision for you</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
+            <Chip>build-server · Claude Code</Chip>
+            <span className="home-row-sub">staging SSH deploy key</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
             <Dot kind="wait" />
             <b>Per-key rate limits on the API</b>
+            <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">3 acceptance checks ready</span>
             <span className="home-row-right home-row-right--wait">Confirm for you</span>
           </div>
+          <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">worker retry &amp; dead-letter tests</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Integration tests on Postgres 16</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">4-core Linux sandbox · 214 specs</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Build and test the iOS client</b>
             <Chip>mac-studio · Claude Code</Chip>
+            <span className="home-row-sub">Xcode Simulator · 148 passed</span>
             <span className="home-row-right">Running</span>
           </div>
         </div>
@@ -919,9 +1021,11 @@ function MachineInstallBar() {
  */
 export function HomePage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
-  const current = SCENES.find((s) => s.id === scene)!;
+  const sceneIndex = SCENES.findIndex((s) => s.id === scene);
+  const current = SCENES[sceneIndex >= 0 ? sceneIndex : 0]!;
 
   const visitor = useMemo(
     () =>
@@ -985,10 +1089,10 @@ export function HomePage() {
     return () => page.removeEventListener('scroll', onScroll);
   }, []);
 
-  // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
-  // stretch the page is in picks the scene. On desktop, the window starts slightly larger and chrome-free
-  // directly under the CTAs, then shrinks into the framed stage as the hero copy scrolls off. On a phone a
-  // scene is taller than the window, so through its stretch the window's own content moves top to bottom.
+  // On desktop, the hero's window stays put below the nav while the page scrolls through one stretch per scene,
+  // starting slightly larger and chrome-free directly under the CTAs and shrinking into the framed stage as the
+  // hero copy scrolls off. On narrower screens, CSS disables the sticky travel so the stacked window renders in
+  // full without clipping and the tabs switch scenes in place.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
@@ -996,6 +1100,7 @@ export function HomePage() {
     canShrink: boolean;
     maxScale: number;
     lift0: number;
+    baseRadius: number;
   }) | null>(null);
 
   /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
@@ -1019,25 +1124,40 @@ export function HomePage() {
     const winW = windowRef.current?.offsetWidth ?? 0;
     const availW = page.clientWidth - 32;
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
-    const maxScale = canShrink ? Math.max(1, Math.min(1.13, availW / winW)) : 1;
+    const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const matEl = stage.querySelector('.home-stage-mat') as HTMLElement | null;
+    const matPadTop = matEl ? parseFloat(getComputedStyle(matEl).paddingTop) || 0 : 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
-    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
-    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const rawWinMarginTop = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).marginTop) : NaN;
+    const winMarginTop = Number.isFinite(rawWinMarginTop) ? rawWinMarginTop : 16;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + winMarginTop : 0;
+    const baseRadius = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).borderTopLeftRadius) || 12 : 12;
+    const lift0 = canShrink ? -Math.max(0, stagePadTop + matPadTop + scenesSlot - 12) : 0;
+    const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
+    const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;
     const layout = {
       start,
       travel,
       stageHeight: stage.offsetHeight,
+      stageFits,
       canShrink: canShrink && maxScale > 1.005,
       maxScale,
       lift0,
+      baseRadius,
     };
     pinLayoutRef.current = layout;
     return layout;
   };
 
-  const sceneTop = (span: PinSpan, index: number): number =>
-    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  const sceneTop = (span: PinSpan, index: number): number => {
+    // On the last scene, land at the end of the sticky travel whenever the stage fits with room below it so
+    // the engines strip sits right under the caption instead of a full scene-stretch away on tall viewports.
+    if (index === SCENES.length - 1 && span.stageFits) {
+      return Math.ceil(span.start + span.travel);
+    }
+    return Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  };
 
   const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
     const along = (scrollTop - span.start) / span.travel;
@@ -1055,13 +1175,14 @@ export function HomePage() {
     pin.style.removeProperty('--home-win-radius');
   };
 
-  const followScroll = (remeasure = false) => {
+  const followScroll = (remeasure = false, syncScene = true) => {
     const page = pageRef.current;
     const pin = pinRef.current;
     if (!page || !pin) return;
     const span = remeasure || !pinLayoutRef.current ? measurePin() : pinLayoutRef.current;
     if (!span) {
       resetHeroShrink(pin);
+      if (windowRef.current) windowRef.current.scrollTop = 0;
       return;
     }
 
@@ -1075,7 +1196,7 @@ export function HomePage() {
       const eased = 1 - Math.pow(1 - rawSettle, 3);
       const scale = 1 + (1 - eased) * (span.maxScale - 1);
       const lift = (1 - eased) * span.lift0;
-      const radius = 12 + (1 - eased) * 4;
+      const radius = span.baseRadius + (1 - eased) * 4;
       const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
       pin.dataset.heroShrink = 'true';
       pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
@@ -1090,7 +1211,9 @@ export function HomePage() {
     const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
-    setScene(SCENES[index].id);
+    if (syncScene) {
+      setScene(SCENES[index].id);
+    }
     const win = windowRef.current;
     if (!win) return;
     // The scene's top holds for the first part of its stretch and its bottom for the last.
@@ -1201,10 +1324,15 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker,
-  // and re-sync win.scrollTop whenever a new scene mounts.
+  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker.
   useLayoutEffect(() => {
-    followScroll(true);
+    followScroll(true, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-sync win.scrollTop whenever a new scene mounts without re-triggering scene switches.
+  useLayoutEffect(() => {
+    followScroll(false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
 
@@ -1230,19 +1358,26 @@ export function HomePage() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!hash) return;
+    const id = decodeURIComponent(hash.slice(1));
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
+
   return (
     <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
       <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitHomeMark />
               Orbit
             </Link>
             <div className="home-nav-links">
-              <a href="#pricing">Pricing</a>
-              <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
+              <Link to="/help">Docs</Link>
+              <a href="#pricing">Pricing</a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -1263,9 +1398,8 @@ export function HomePage() {
             Distributed machines. Collaborating agents. <span>Complex projects.</span>
           </h1>
           <p className="home-sub">
-            Orbit links the computers you register and its own cloud into one control plane—turning large engineering
-            goals into a task graph with a coordinator, pooled model accounts, and verified landing, so agents work in
-            parallel 24 hours a day and bring you only the decisions that are yours.
+            Orbit links your machines and its cloud into one control plane—coding agents run project graphs in parallel
+            and bring you only the decisions that are yours.
           </p>
           <HeroCta
             visitor={visitor}
@@ -1277,25 +1411,39 @@ export function HomePage() {
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
-              <div className="home-scenes">
-                <div className="home-seg" role="tablist" aria-label="What the picture shows">
-                  {SCENES.map((s, i) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={s.id === scene}
-                      onClick={() => showScene(i)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
+              <div className="home-stage-mat">
+                <div className="home-scenes">
+                  <div className="home-stage-meta" aria-hidden="true">
+                    <span className="home-wdots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>Orbit Control Plane</span>
+                  </div>
+                  <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                    {SCENES.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={s.id === scene}
+                        onClick={() => showScene(i)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="home-stage-step" aria-hidden="true">
+                    <span className="home-mono">{`0${sceneIndex + 1} / 0${SCENES.length}`}</span>
+                    <span>Scroll or Space</span>
+                  </div>
                 </div>
+                <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                  <SceneView />
+                </div>
+                <p className="home-caption">{current.caption}</p>
               </div>
-              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
-                <SceneView />
-              </div>
-              <p className="home-caption">{current.caption} A drawing with demo data.</p>
             </div>
           </div>
 
@@ -1318,8 +1466,7 @@ export function HomePage() {
           <h2>
             Every machine you have.{' '}
             <span>
-              Register a Mac, a Linux server or a Windows PC with one command, or hand the job to the agent already on
-              it.
+              Register a Mac, Linux or Windows machine with one command, or let an agent set it up.
             </span>
           </h2>
           <MachineInstallBar />
@@ -1360,8 +1507,8 @@ export function HomePage() {
                 Ready to take sessions and delegated tasks
                 <span className="home-row-right">2 sessions</span>
               </div>
-              <div className="home-row">
-                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
+              <div className="home-panel-foot">
+                Approving a machine is always your step — an agent cannot do it for you
               </div>
             </div>
             <div className="home-panel">
@@ -1401,7 +1548,7 @@ export function HomePage() {
               <div className="home-row">
                 <Dot kind="on" />
                 <b>Orbit Cloud</b>
-                <span className="home-meta">Cloud Runner</span>
+                <span className="home-meta">Cloud Machine</span>
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
                   <Chip>Kimi Code</Chip>1 session
@@ -1434,7 +1581,7 @@ export function HomePage() {
         <section className="home-sec" id="agents">
           <h2>
             Many agents, working at once.{' '}
-            <span>Each session has its own engine, machine and checkout, so ten of them do not step on each other.</span>
+            <span>Each session gets its own engine, machine and checkout, so ten of them never step on each other.</span>
           </h2>
           <div className="home-two">
             <div className="home-panel">
@@ -1515,8 +1662,7 @@ export function HomePage() {
           <h2>
             Give them a project, not a prompt.{' '}
             <span>
-              A goal, what counts as done, and a coordinator that splits the work, starts it in order and checks what
-              comes back.
+              A coordinator splits the goal into a task graph, dispatches the work in order and checks what comes back.
             </span>
           </h2>
           <div className="home-two">
@@ -1554,7 +1700,14 @@ export function HomePage() {
                 </span>
               </div>
               <div className="home-row">
-                <span className="home-meta">Checked by the coordinator, then confirmed by you</span>
+                <CheckOutlined />
+                Rate-limit headers pass Postgres 16 suite
+                <span className="home-row-right">
+                  <Chip>214 / 214 passed</Chip>
+                </span>
+              </div>
+              <div className="home-panel-foot">
+                Checked by the coordinator, then confirmed by you
               </div>
             </div>
             <div className="home-panel">
@@ -1639,258 +1792,523 @@ export function HomePage() {
           <h2>
             Orbit Cloud.{' '}
             <span>
-              A runner, sandboxes and a drive, there the moment you sign up, working beside your own machines.
+              A cloud development environment ready when you sign up, and elastic compute your agents use on demand and
+              return at any time.
             </span>
           </h2>
-          <div className="home-three">
-            <div>
-              <div className="home-panel">
+          <div className="home-cloud-stage">
+            <div className="home-cloud-left">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
-                  <b>Cloud Runner</b>
+                  <b>Cloud Machine</b>
                   <span className="home-tag home-tag--ok">
                     <Dot kind="on" />
                     Awake
                   </span>
                 </div>
-                <div className="home-row">
-                  <span className="home-meta">Checkouts</span>
-                  <span className="home-row-right home-row-right--strong">3 repositories</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Engine sign-ins</span>
-                  <span className="home-row-right home-row-right--strong">kept on its volume</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">When idle</span>
-                  <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Wakes on</span>
-                  <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
+                <div className="home-cloud-body">
+                  <div className="home-cloud-kicker">Your cloud dev environment</div>
+                  <div className="home-cloud-engines" aria-hidden="true">
+                    {CLOUD_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                    {CLOUD_MORE_ENGINES > 0 && <span className="home-cloud-more">+{CLOUD_MORE_ENGINES}</span>}
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Persistent disk</span>
+                    <strong>3 repos · sign-ins · ~/Drive</strong>
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Lifecycle</span>
+                    <strong>Sleeps idle · wakes on task</strong>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Cloud Runner.</b> A runner of your own, so the first session needs no machine at all.
-              </p>
-            </div>
-            <div>
-              <div className="home-panel">
-                <div className="home-panel-head">
-                  <b>Sandboxes</b>
-                  <span className="home-panel-head-right">2 kept</span>
+              <div className="home-cloud-card home-cloud-card--local">
+                <div className="home-cloud-local">
+                  <div className="home-cloud-local-top">
+                    <LaptopOutlined />
+                    <b>Your own machines</b>
+                    <Chip>mac-studio</Chip>
+                  </div>
+                  <div className="home-cloud-local-sub">Local agents can burst into cloud sandboxes too</div>
                 </div>
-                <div className="home-row">
+              </div>
+            </div>
+
+            <div className="home-cloud-bridge" aria-hidden="true">
+              <svg className="home-cloud-svg--h" viewBox="0 0 148 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-claim"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--brand)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                  <marker
+                    id="home-cloud-arr-return"
+                    viewBox="0 0 8 8"
+                    refX="1"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 7 1 L 1 4 L 7 7"
+                      fill="none"
+                      stroke="var(--success-solid)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 68 C 54 68, 92 90, 146 90"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 0 206 C 54 206, 92 174, 146 174"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 2 228 C 54 228, 92 222, 148 222"
+                  fill="none"
+                  stroke="var(--success-solid)"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3.5"
+                  markerStart="url(#home-cloud-arr-return)"
+                />
+              </svg>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line x1="6" y1="0" x2="6" y2="55" stroke="var(--brand)" strokeWidth="1.6" />
+                  <path
+                    d="M 2.5 50.5 L 6 56.5 L 9.5 50.5"
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--claim">
+                  <span className="home-cloud-arr-v">↓ </span>claim on demand
+                  <span className="home-cloud-arr-h"> →</span>
+                </span>
+              </div>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line
+                    x1="6"
+                    y1="3"
+                    x2="6"
+                    y2="58"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3.5"
+                  />
+                  <path
+                    d="M 2.5 7.5 L 6 1.5 L 9.5 7.5"
+                    fill="none"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--return">
+                  <span className="home-cloud-arr-h">← </span>
+                  <span className="home-cloud-arr-v">↑ </span>return any time
+                </span>
+              </div>
+            </div>
+
+            <div className="home-cloud-pool">
+              <div className="home-cloud-pool-head">
+                <b>Elastic Sandboxes</b>
+                <span className="home-tag home-tag--live">
                   <Dot kind="run" />
-                  <b>Integration tests on Postgres 16</b>
+                  12 cores active
+                </span>
+              </div>
+              <div className="home-cloud-meter" aria-hidden="true">
+                {CLOUD_POOL_SEGMENTS.map((tone, idx) => (
+                  <i key={idx} className={`home-cloud-seg home-cloud-seg--${tone}`} />
+                ))}
+              </div>
+              <div className="home-cloud-nodes">
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Postgres 16 integration suite</b>
+                    <span className="home-cloud-spec">8 CPU · 32 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>linux · root</Chip>
+                    <span>
+                      from Cloud Machine<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Chip>linux</Chip>
-                  <span className="home-meta">running · 6 min</span>
-                  <span className="home-row-right">stops with its session</span>
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Smoke-test Windows installer</b>
+                    <span className="home-cloud-spec">4 CPU · 16 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>windows 11</Chip>
+                    <span>
+                      from mac-studio<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Dot />
-                  <b>Check the Android release build</b>
-                </div>
-                <div className="home-row">
-                  <Chip>android</Chip>
-                  <span className="home-meta">stopped</span>
-                  <span className="home-row-right">kept 30 days · wake</span>
+                <div className="home-cloud-sb home-cloud-sb--returned">
+                  <div className="home-cloud-sb-top">
+                    <CheckOutlined />
+                    <b>Android release APK</b>
+                    <span className="home-cloud-spec home-cloud-spec--returned">0 CPU · returned</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>android</Chip>
+                    <span>
+                      <span className="home-cloud-sub-extra">compute </span>freed 2m ago
+                    </span>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Sandbox.</b> A separate environment an agent asks for when its tests need a real database, another
-                Linux or an Android emulator.
-              </p>
             </div>
-            <div>
-              <div className="home-panel">
+
+            <div className="home-cloud-out" aria-hidden="true">
+              <svg className="home-cloud-svg--h" viewBox="0 0 54 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-out"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="5.5"
+                    markerHeight="5.5"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--text-3)"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 100 C 24 100, 28 138, 52 138"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+                <path
+                  d="M 0 228 C 24 228, 28 192, 52 192"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  strokeDasharray="3.5 3.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+              </svg>
+              <svg className="home-cloud-vstem" viewBox="0 0 12 48" width="12" height="48">
+                <line x1="6" y1="0" x2="6" y2="45" stroke="var(--border)" strokeWidth="1.5" />
+                <path
+                  d="M 2.5 40.5 L 6 46.5 L 9.5 40.5"
+                  fill="none"
+                  stroke="var(--text-3)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="home-cloud-pill home-cloud-pill--out">↓ outputs persist to ~/Drive</span>
+            </div>
+
+            <div className="home-cloud-drive">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
                   <b>Drive</b>
                   <span className="home-mono">~/Drive</span>
-                  <span className="home-panel-head-right">Upload</span>
+                  <span className="home-panel-head-right">Web &amp; Phone</span>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Specs</b>
-                  <span className="home-row-right">2 items · today</span>
+                <div className="home-cloud-files">
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext">MD</span>
+                    <div className="home-cloud-file-info">
+                      <b>Specs/billing-v2.md</b>
+                      <span>From your phone</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--report">RPT</span>
+                    <div className="home-cloud-file-info">
+                      <b>Reports/pg16-run.md</b>
+                      <span>From Linux sandbox</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--bin">APK</span>
+                    <div className="home-cloud-file-info">
+                      <b>Builds/orbit-0.4.2.apk</b>
+                      <span>From Android sandbox</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Reports</b>
-                  <span className="home-row-right">written by an agent · today</span>
-                </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Assets</b>
-                  <span className="home-row-right">1 item · yesterday</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Kept until someone deletes it</span>
-                </div>
-              </div>
-              <p className="home-note">
-                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud runner, a file browser on
-                the web and your phone.
-              </p>
-            </div>
-          </div>
-          <p className="home-aside">
-            Running Orbit yourself? The cloud runner, sandboxes and the drive are parts of the server, off until you turn
-            them on.
-          </p>
-        </section>
-
-        <section className="home-sec" id="you">
-          <h2>
-            Only the decisions that are yours.{' '}
-            <span>Agents keep working until they need a choice, a key or a yes, then ask once, wherever you are.</span>
-          </h2>
-          <div className="home-you">
-            <div className="home-cards">
-              <RequestCard kind="Decision for you">
-                <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
-                <Choices recommended="Keep it for one release" other="Remove it now" />
-              </RequestCard>
-              <RequestCard kind="Key needed">
-                <p>The new staging deploy key, to finish rotating it.</p>
-                <div className="home-field">Paste the key</div>
-                <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Provide key</span>
-                </div>
-              </RequestCard>
-              <RequestCard kind="Steps for you">
-                <p>Only the account holder can do this part.</p>
-                <ol>
-                  <li>Open App Store Connect</li>
-                  <li>Accept the updated agreement</li>
-                </ol>
-                <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Mark done</span>
-                </div>
-              </RequestCard>
-              <RequestCard kind="Confirm for you">
-                <p>Confirm this task is done?</p>
-                <ul>
-                  <li>
-                    <CheckOutlined />
-                    Requests over the limit get a 429
-                  </li>
-                  <li>
-                    <CheckOutlined />
-                    Limits are counted per API key
-                  </li>
-                </ul>
-                <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Confirm done</span>
-                  <span className="home-btn">Chat about this</span>
-                </div>
-              </RequestCard>
-            </div>
-            <div className="home-phone">
-              <div className="home-phone-bar">
-                <span>9:41</span>
-              </div>
-              <div className="home-notice">
-                <div className="home-notice-top">
-                  <OrbitAppIcon />
-                  Orbit
-                  <span>now</span>
-                </div>
-                <b>Decision for you</b>
-                <div>Billing API v2: keep the v1 webhook endpoint for one more release, or remove it now?</div>
-              </div>
-              <div className="home-phone-head">Open</div>
-              <div className="home-row">
-                <Dot kind="wait" />
-                <div>
-                  <b>Billing API v2 · coordinator</b>
-                  <span className="home-row-right--wait">Decision for you</span>
-                </div>
-              </div>
-              <div className="home-row">
-                <Dot kind="wait" />
-                <div>
-                  <b>Rotate the staging deploy key</b>
-                  <span className="home-row-right--wait">Key needed</span>
-                </div>
-              </div>
-              <div className="home-row">
-                <Dot kind="wait" />
-                <div>
-                  <b>Per-key rate limits on the API</b>
-                  <span className="home-row-right--wait">Confirm for you</span>
-                </div>
-              </div>
-              <div className="home-row">
-                <Dot kind="run" />
-                <div>
-                  <b>Move webhooks to the job queue</b>
-                  <span className="home-meta">Running on build-server</span>
-                </div>
-              </div>
-              <div className="home-row">
-                <Dot kind="run" />
-                <div>
-                  <b>Build and test the iOS client</b>
-                  <span className="home-meta">Running on mac-studio</span>
-                </div>
+                <div className="home-cloud-drive-foot">Outlives returned sandboxes</div>
               </div>
             </div>
           </div>
           <div className="home-points">
             <p>
-              <b>No separate inbox.</b>
-              A request waits in the session that asked, and that session's row says what it wants.
+              <b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents:
+              repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any
+              message, task or schedule, even with your laptop closed.
             </p>
             <p>
-              <b>The card is the approval.</b>
-              You answer on the card, and that answer is the only way through. An agent cannot approve for you.
+              <b>Sandboxes: elastic compute on demand.</b>
+              Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
+              Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
+              return them as soon as the job is done.
             </p>
             <p>
-              <b>In your pocket.</b>
-              Apps for iPhone, Android and Mac. A notification opens the session with its card in view.
+              <b>Drive: shared files that stay put.</b>
+              Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at{' '}
+              <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.
             </p>
           </div>
         </section>
 
-        <section className="home-sec" id="open">
-          <h2>
-            Open source, and yours to run.{' '}
-            <span>MIT licensed. Use it here on orbitd.io, or put the server on your own machine and keep everything there.</span>
+        <section className="home-sec" id="anywhere" aria-labelledby="anywhere-heading">
+          <h2 id="anywhere-heading">
+            Work from anywhere.{' '}
+            <span>
+              One live workspace on Mac, web and phone—step away from your desk while your machines keep running.
+            </span>
           </h2>
-          <div className="home-points home-points--four">
+          <div className="home-anywhere">
+            <div className="home-device-col">
+              <div className="home-desktop">
+                <div className="home-desktop-bar" aria-hidden="true">
+                  <span className="home-wdots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="home-desktop-title">Orbit</span>
+                  <span className="home-handset-net">Mac &amp; Web · Live</span>
+                </div>
+                <div className="home-desktop-split">
+                  <div className="home-desktop-list">
+                    <div className="home-mhead">
+                      <b>Billing API v2</b>
+                      <span className="home-meta home-mhead-right">1 needs you</span>
+                    </div>
+                    <div className="home-desktop-rows">
+                      <div className="home-desktop-row home-item--on">
+                        <Dot kind="wait" />
+                        <div>
+                          <b>Coordinator</b>
+                          <span className="home-row-right--wait">Merge to main?</span>
+                        </div>
+                      </div>
+                      <div className="home-desktop-row">
+                        <Dot kind="on" />
+                        <div>
+                          <b>Per-key rate limits</b>
+                          <span className="home-meta">Confirmed done</span>
+                        </div>
+                      </div>
+                      <div className="home-desktop-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>Webhooks job queue</b>
+                          <span className="home-meta">build-server · Codex</span>
+                        </div>
+                      </div>
+                      <div className="home-desktop-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>Postgres 16 suite</b>
+                          <span className="home-meta">Orbit Cloud · Claude</span>
+                        </div>
+                      </div>
+                      <div className="home-desktop-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>Mobile client update</b>
+                          <span className="home-meta">mac-studio · Claude</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="home-desktop-foot">
+                      <FolderOutlined />
+                      <span>Drive · 3 reports today</span>
+                    </div>
+                  </div>
+                  <div className="home-desktop-detail">
+                    <div className="home-mhead">
+                      <b>Billing API v2 · Coordinator</b>
+                      <span className="home-tag home-tag--ok">
+                        <Dot kind="on" />
+                        Checks green
+                      </span>
+                    </div>
+                    <div className="home-mbody">
+                      <div className="home-me home-me--desk">
+                        Ship Billing API v2 across build-server, mac-studio and Orbit Cloud, and ask before merging to
+                        main.
+                      </div>
+                      <p className="home-work">3 machines working · candidate 8c4e12a verified</p>
+                      <p className="home-msay home-msay--top">
+                        Rate limits and the Postgres 16 migration passed policy checks in an Orbit Cloud sandbox. Ready
+                        to land while webhooks finish on <code>build-server</code>.
+                      </p>
+                      <div className="home-mfile">
+                        <FolderOutlined />
+                        <b>Reports/pg16-run.md</b>
+                        <span className="home-row-right">214 / 214 passed</span>
+                      </div>
+                      <RequestCard kind="Ready to land">
+                        <p>
+                          Merge <code>orbit/billing-v2</code> into <code>main</code>?
+                        </p>
+                        <div className="home-opts">
+                          <span className="home-btn home-btn--pri">Merge to main</span>
+                          <span className="home-btn">Inspect diff</span>
+                        </div>
+                      </RequestCard>
+                    </div>
+                    <div className="home-mcomposer">
+                      <span>Message the coordinator</span>
+                      <div className="home-mcomposer-row">
+                        <span>+</span>
+                        <span>Auto</span>
+                        <span className="home-mono">Claude Code</span>
+                        <span className="home-send">
+                          <ArrowUpOutlined />
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p className="home-note">
+                <b>On your computer.</b> Plan projects, inspect diffs and read Drive reports side by side in the native
+                Mac app or any desktop browser.
+              </p>
+            </div>
+
+            <div className="home-device-col home-device-col--phone">
+              <div className="home-handset">
+                <div className="home-handset-bar" aria-hidden="true">
+                  <span>9:41</span>
+                  <span className="home-handset-net">5G</span>
+                </div>
+                <div className="home-mhead">
+                  <span className="home-crumb">‹ Billing API v2</span>
+                  <b>Coordinator</b>
+                  <span className="home-tag home-tag--ok">
+                    <Dot kind="on" />
+                    Synced
+                  </span>
+                </div>
+                <div className="home-mbody">
+                  <p className="home-work home-work--top">3 machines working · candidate 8c4e12a</p>
+                  <div className="home-mfile home-mfile--top">
+                    <FolderOutlined />
+                    <b>Reports/pg16-run.md</b>
+                    <span className="home-row-right">214 / 214</span>
+                  </div>
+                  <RequestCard kind="Ready to land">
+                    <p>
+                      Merge <code>orbit/billing-v2</code> into <code>main</code>?
+                    </p>
+                    <div className="home-opts">
+                      <span className="home-btn home-btn--pri">Merge to main</span>
+                      <span className="home-btn">Inspect diff</span>
+                    </div>
+                  </RequestCard>
+                  <div className="home-mtray">
+                    <div className="home-mtray-top">
+                      <Dot kind="wait" />
+                      <span>Queued for next turn</span>
+                      <span className="home-mtray-act">Steer</span>
+                    </div>
+                    <p>After merge, cap webhook retry backoff at 5m.</p>
+                  </div>
+                </div>
+                <div className="home-mcomposer">
+                  <span>Reply or share a screenshot</span>
+                  <div className="home-mcomposer-row">
+                    <span>+</span>
+                    <span className="home-mono">Claude Code</span>
+                    <span className="home-send">
+                      <ArrowUpOutlined />
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p className="home-note">
+                <b>On your phone.</b> Open the same live stream away from your desk to answer approvals, share a
+                screenshot or steer a running turn.
+              </p>
+            </div>
+          </div>
+          <div className="home-points">
             <p>
-              <b>The record outlives the run.</b>
-              Plans, history and decisions belong to the server, not to an agent's memory.
+              <b>One live workspace, every screen.</b>
+              Keep the same session open on your computer and your phone at once. Answer a card on your phone and it
+              settles on your desktop immediately.
             </p>
             <p>
-              <b>Work happens where the access is.</b>
-              Agents run on machines you chose, with the access those machines already have.
+              <b>Your laptop can stay closed.</b>
+              Agents run on your registered machines and Orbit Cloud, never on the client device. Shut your laptop, step
+              out, and every task keeps moving.
             </p>
             <p>
-              <b>People hold the ruler.</b>
-              What counts as done, and what may reach main, is written by you.
-            </p>
-            <p>
-              <b>The agent is a user too.</b>
-              Agents work on the same record you do, through tools of their own, and every change they make
-              returns a receipt.
+              <b>Full control in your pocket.</b>
+              Start sessions, attach photos, switch models, steer a running turn and read Drive reports—not a read-only
+              status feed.
             </p>
           </div>
           <p className="home-aside">
-            Worth knowing first: Orbit is pre-1.0, and orbitd.io is run on a best-effort basis with no uptime promise.
-            An agent on a machine you register acts with that account's access, so give a shared machine an account of
-            its own.
+            Available in any browser and as native apps for Mac, iPhone, iPad and Android on the{' '}
+            <Link to="/download">downloads page</Link>.
           </p>
         </section>
 
-        <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
+        <section className="home-sec home-sec--band" id="pricing" aria-labelledby="pricing-heading">
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Your engines run on your own logins with zero markup. Start free on your machines, add Orbit Cloud
-              capacity as you grow, or share a workspace with your team.
+              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -1916,8 +2334,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB · 256 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -1947,17 +2365,14 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">
-                    <Dot kind="run" />
-                    Pre-1.0 pricing
-                  </span>
+                  <span className="home-tag home-tag--live">Most popular</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>$15</strong>
-                  <span>/ month · $20 after 1.0</span>
+                  <span>/ month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
+                  Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
                 </p>
               </div>
               <div className="home-plan-rows">
@@ -1970,12 +2385,12 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -2004,7 +2419,7 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$29</strong>
+                  <strong>$20</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
@@ -2021,12 +2436,12 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB / seat</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h / seat pooled</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
@@ -2034,7 +2449,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB / seat · shared pool</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
@@ -2066,30 +2481,14 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Prefer to run Orbit on your own servers? The full server is MIT licensed and free to self-host — see the{' '}
-            <Link to="/help">self-hosting guide</Link>. When you opt into a monthly spend cap on Pro or Team, extra
-            sandbox compute is $0.06 per core-hour.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
+            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 
-        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">
-            Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and fits hosted or self-hosted setups.</span>
-          </h2>
-          <div className="home-faq">
-            {HOME_FAQ.map((item) => (
-              <article key={item.question} className="home-faq-item">
-                <h3>{item.question}</h3>
-                <p>{item.answer}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
         <section className="home-close">
-          <h2>Start with one machine.</h2>
-          <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
+          <h2>Start in Orbit Cloud.</h2>
+          <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
           <ClosingCta
             visitor={visitor}
             clients={clients}
@@ -2100,11 +2499,14 @@ export function HomePage() {
         </main>
 
         <footer className="home-footer">
-          <span>Orbit is open source under the MIT licence.</span>
+          <span className="home-footer-brand">
+            <OrbitHomeMark />
+            Orbit
+          </span>
           <nav aria-label="More">
-            <a href="#pricing">Pricing</a>
-            <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
+            <Link to="/help">Docs</Link>
+            <a href="#pricing">Pricing</a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>

@@ -48,13 +48,51 @@ export function folderDropVerdict(
   return current === target.folderId ? 'here' : 'move';
 }
 
-/** The drag under way, for drop targets outside the list (the sidebar's workspace rows): a drag's
- *  data can only be read on drop, so whether a row would take it is asked of this. */
+/** How far the pointer must move from pointerdown before a click becomes a session drag (px). */
+export const SESSION_DRAG_THRESHOLD = 6;
+
+/** The drag under way, for drop targets outside the list (the sidebar's workspace rows). */
 let activeDrag: (DraggedSession & { with?: DraggedSession[] }) | null = null;
 export const setActiveSessionDrag = (drag: (DraggedSession & { with?: DraggedSession[] }) | null): void => {
   activeDrag = drag;
+  if (!drag) setHoveredWorkspaceDrop(null);
 };
 export const activeSessionDrag = (): (DraggedSession & { with?: DraggedSession[] }) | null => activeDrag;
+
+/** Which sidebar workspace row is currently hovered as a valid drop target for the active session drag. */
+let hoveredWorkspaceId: string | null = null;
+const workspaceHoverListeners = new Set<(workspaceId: string | null) => void>();
+const workspaceDropHandlers = new Map<string, (session: DraggedSession) => void>();
+
+export const setHoveredWorkspaceDrop = (workspaceId: string | null): void => {
+  if (hoveredWorkspaceId === workspaceId) return;
+  hoveredWorkspaceId = workspaceId;
+  for (const listener of workspaceHoverListeners) listener(workspaceId);
+};
+
+export const hoveredWorkspaceDrop = (): string | null => hoveredWorkspaceId;
+
+export const subscribeWorkspaceDropHover = (listener: (workspaceId: string | null) => void): (() => void) => {
+  workspaceHoverListeners.add(listener);
+  return () => { workspaceHoverListeners.delete(listener); };
+};
+
+export const registerWorkspaceDropHandler = (
+  workspaceId: string,
+  handler: (session: DraggedSession) => void,
+): (() => void) => {
+  workspaceDropHandlers.set(workspaceId, handler);
+  return () => {
+    if (workspaceDropHandlers.get(workspaceId) === handler) workspaceDropHandlers.delete(workspaceId);
+  };
+};
+
+export const dispatchWorkspaceDrop = (workspaceId: string, session: DraggedSession): boolean => {
+  const handler = workspaceDropHandlers.get(workspaceId);
+  if (!handler) return false;
+  handler(session);
+  return true;
+};
 
 /** Whether a workspace's sidebar row takes the dragged session: one session (rows picked together
  *  each need their own confirmation, so only Move… takes them), from another workspace. */

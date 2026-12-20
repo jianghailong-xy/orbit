@@ -55,7 +55,7 @@ class SessionListOrderFixtureTest {
 
     @Test fun anOwnerMeaningfulChangeMovesTheRow() {
         val moved = rows().map { if (it.id == "work-ci") it.copy(status = "AWAITING_INPUT", pendingApprovals = 1, listedAt = "2026-11-20T11:00:00.000Z") else it }
-        assertEquals(listOf("work-ci", "needs-question", "needs-blocked", "needs-failed"),
+        assertEquals(listOf("work-ci", "needs-question", "needs-blocked"),
             groups(moved).first { it.title == "Needs you" }.sessions.map { it.id })
     }
 }

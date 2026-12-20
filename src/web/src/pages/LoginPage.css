@@ -1,5 +1,5 @@
-/* ---- Login (/login): styled in the same visual language as HomePage — flat canvas, matching top bar
-   and footer, editorial heading, crisp bordered card, high-contrast monochrome CTA pill, and quiet
+/* ---- Login (/login): styled in the same visual language as HomePage — flat canvas, matching top
+   bar, editorial heading, crisp bordered card, high-contrast monochrome CTA pill, and quiet
    bordered secondary pills. Scoped to .login-view so EnrollPage (.login-page.enroll-page) keeps its own
    layout in index.css. ---- */
 .login-view {
@@ -75,8 +75,7 @@
   font-size: 14px;
 }
 
-.login-nav-links a:hover,
-.login-view .login-footer a:hover {
+.login-nav-links a:hover {
   color: var(--text-1);
 }
 
@@ -335,26 +334,6 @@
   text-wrap: balance;
 }
 
-/* ---- Footer: mirrors .home-footer ---- */
-.login-view .login-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 26px;
-  padding: 20px 0 28px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.login-footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin-left: auto;
-  color: var(--text-2);
-}
-
 @media (max-width: 700px) {
   .login-nav-links {
     display: none;
@@ -382,10 +361,6 @@
   /* 16px avoids iOS Safari zooming into focused inputs. */
   .login-field input {
     font-size: 16px;
-  }
-
-  .login-footer-links {
-    margin-left: 0;
   }
 }
 

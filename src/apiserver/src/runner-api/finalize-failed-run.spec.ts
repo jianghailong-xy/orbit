@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RunStatus } from '@orbit/shared';
+import { API_ERROR_RETRY_BACKOFF_MS, MAX_API_ERROR_RETRIES, RunStatus } from '@orbit/shared';
 import { RunStatus as SharedRunStatus, type RunFinalizeRequest } from '@orbit/shared';
 import { RunnerApiController } from './runner-api.controller';
 import { noSessionRequests } from '../test-support/prisma-transaction-double';
@@ -18,7 +18,7 @@ const SIGNED_OUT_ERROR =
   'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
 
 function makeController(
-  current: { numTurns: number; retryAt?: Date | null; provider?: string; workspaceId?: string },
+  current: { numTurns: number; retryAt?: Date | null; retryAttempts?: number; provider?: string; workspaceId?: string },
   pendingCurrentWork = false,
   /** What the runner reports, and the session's workspace, for a refusal only the snapshot can time. */
   quota: { planUsage?: unknown; engines?: unknown; workspace?: { env: unknown; codexAccount: string | null } } = {},
@@ -44,6 +44,7 @@ function makeController(
         provider: current.provider ?? 'claude',
         workspaceId: current.workspaceId ?? null,
         retryAt: current.retryAt ?? null,
+        retryAttempts: current.retryAttempts ?? 0,
         numTurns: current.numTurns,
       }),
       // Read by the reaper, which needs to know which runner-hosted jobs are still up before it
@@ -180,6 +181,37 @@ test('an ordinary failure arms nothing', async () => {
   await finalize(h.controller, { status: SharedRunStatus.FAILED, error: SIGNED_OUT_ERROR });
 
   assert.equal(h.updates[0].retryAt, undefined, 'signing in is a human action, not a wait');
+});
+
+test('a retryable pre-inbox startup failure arms the transient backoff ladder at finalize until spent', async () => {
+  const inspectError =
+    'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error';
+  const acpExitError =
+    'failed to start Antigravity: initialize agy acp: Antigravity exited with code 2 before finishing the turn';
+
+  for (const error of [inspectError, acpExitError]) {
+    const before = Date.now();
+    const h = makeController({ numTurns: 1, provider: 'antigravity' });
+    await finalize(h.controller, { status: SharedRunStatus.FAILED, error });
+    const armed = h.updates[0].retryAt as Date;
+    assert.ok(armed instanceof Date, `expected retryAt armed for ${error}`);
+    const delay = armed.getTime() - before;
+    assert.ok(
+      delay >= API_ERROR_RETRY_BACKOFF_MS[0] && delay <= API_ERROR_RETRY_BACKOFF_MS[0] * 1.3,
+      `expected first transient backoff step, got ${delay}ms`,
+    );
+  }
+
+  const spent = makeController({ numTurns: 1, provider: 'antigravity', retryAttempts: MAX_API_ERROR_RETRIES });
+  await finalize(spent.controller, { status: SharedRunStatus.FAILED, error: inspectError });
+  assert.equal(spent.updates[0].retryAt, undefined, 'no further retry once the transient budget is spent');
+
+  const refusal = makeController({ numTurns: 0, provider: 'antigravity' });
+  await finalize(refusal.controller, {
+    status: SharedRunStatus.FAILED,
+    error: "refusing to start Antigravity: the checkout's /repo/.agents/hooks.json may run commands outside Orbit's permission policy",
+  });
+  assert.equal(refusal.updates[0].retryAt, undefined, 'a policy refusal is not retried');
 });
 
 test('a retry armed while the session was running is never overwritten at the end', async () => {
