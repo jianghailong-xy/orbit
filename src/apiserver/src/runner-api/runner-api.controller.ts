@@ -12008,13 +12008,46 @@ export class RunnerApiController {
             runtimeSessionId: true,
             assignedRunnerId: true,
             branch: true,
+            openedBy: true,
           },
         })
       : [];
-    const keep = new Set(keepRows.map((r) => r.id));
+    // Detached read-only landing sessions (LANDING_VERIFIER and POLICY_GATE) leave completedAt null
+    // and branch null after submitting their report or verdict. A finished/idle verifier is never
+    // resumed (retries allocate a new session id); an idle policy gate is only resumed while a
+    // candidate in PREPARING/PLANNING/VERIFYING/JUDGING still names it as policySessionId.
+    const isIdleLandingSession = (r: (typeof keepRows)[number]) => {
+      const turn = turnStateOf(r);
+      return turn !== 'QUEUED' && turn !== 'IN_FLIGHT' && (r.startedAt != null || r.finishedAt != null);
+    };
+    const idlePolicyGateIds = keepRows
+      .filter((r) => r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r))
+      .map((r) => r.id);
+    const livePolicyGateIds = new Set(
+      idlePolicyGateIds.length
+        ? (
+            await this.prisma.projectLandingCandidate.findMany({
+              where: {
+                ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
+                policySessionId: { in: idlePolicyGateIds },
+                state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+              },
+              select: { policySessionId: true },
+            })
+          )
+            .map((c) => c.policySessionId)
+            .filter((id): id is string => id !== null)
+        : [],
+    );
+    const keptRows = keepRows.filter((r) => {
+      if (r.openedBy === 'LANDING_VERIFIER' && isIdleLandingSession(r)) return false;
+      if (r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r) && !livePolicyGateIds.has(r.id)) return false;
+      return true;
+    });
+    const keep = new Set(keptRows.map((r) => r.id));
     return {
       removable: ids.filter((id) => !keep.has(id)),
-      resumable: keepRows.flatMap((r) =>
+      resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
     };
