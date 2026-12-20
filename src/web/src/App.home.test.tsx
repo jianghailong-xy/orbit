@@ -188,6 +188,10 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'pricing',
       'faq',
     ]);
+    expect(container.querySelector('.home-close h2')?.textContent).toBe('Start in Orbit Cloud.');
+    expect(container.querySelector('.home-close p')?.textContent).toBe(
+      'Sign up and start your first session with nothing to install. Add your own machines whenever you want.',
+    );
   });
 
   it('renders every visible FAQ item matching the structured data source', async () => {

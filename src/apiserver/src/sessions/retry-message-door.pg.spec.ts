@@ -30,6 +30,8 @@ const BURIED_SESSION = '01a0b1c1-0000-7000-8000-00000000e005';
 const WORDLESS_SESSION = '01a0b1c1-0000-7000-8000-00000000e006';
 const ANSWERED_SESSION = '01a0b1c1-0000-7000-8000-00000000e007';
 const UNANSWERED_SESSION = '01a0b1c1-0000-7000-8000-00000000e008';
+const CHAT_OPENING_IMAGE_SESSION = '01a0b1c1-0000-7000-8000-00000000e00d';
+const UNSEEDED_OPENING_IMAGE_SESSION = '01a0b1c1-0000-7000-8000-00000000e00e';
 
 /** What the person actually said, at seq 1. Never the session's `prompt`, which is seeded with
  *  different text below so a fallback to it cannot pass for having found this. */
@@ -352,4 +354,54 @@ scenario('a follow-up turn reaped as runtime not initialized before /inbox retur
   const answer = await autoRetry.retryMessage(OWNER_ID, REAPED_FOLLOWUP_IMAGE_SESSION);
   assert.equal(answer.text, followupChinese);
   assert.deepEqual(answer.attachments, [{ id: att2.rows[0].id, mime: 'image/png', name: 'followup.png' }]);
+});
+
+scenario('a chat seq-1 opening turn without initial- prefix and an unseeded opening upload both return their attachments', async () => {
+  await admin.query(
+    `INSERT INTO "session"("id","owner_id","creator_id","workspace_id","assigned_runner_id",
+                           "title","prompt","provider","turn_state","num_turns","started_at",
+                           "runtime_session_id","retry_attempts","last_turn_outcome","error","updated_at","finished_at")
+     VALUES ($1::uuid,$2::uuid,$2::uuid,$3::uuid,$4::uuid,'wiki chat',$5::text,
+             'antigravity',NULL,0,clock_timestamp(),gen_random_uuid(),0,'FAILED','antigravity runtime not initialized',
+             clock_timestamp(),clock_timestamp())`,
+    [CHAT_OPENING_IMAGE_SESSION, OWNER_ID, WORKSPACE_ID, RUNNER_ID, 'Move the content in the image to the help page.'],
+  );
+  const { rows: chatTurn } = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","display_prompt","translation_state","translation_lang","status","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'chat-client-uuid-1','Move the content in the image to the help page.','把图里的内容移到帮助页。','DONE','zh-Hans','ANSWERED','FAILED')
+     RETURNING id`,
+    [CHAT_OPENING_IMAGE_SESSION],
+  );
+  const { rows: chatUploaded } = await admin.query<{ id: string }>(
+    `INSERT INTO "attachment"("id","owner_id","session_id","turn_id","mime_type","size_bytes","file_name","data")
+     VALUES (gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'image/png',8,'chat.png','\\x89504e470d0a1a0a'::bytea)
+     RETURNING id`,
+    [OWNER_ID, CHAT_OPENING_IMAGE_SESSION, chatTurn[0].id],
+  );
+
+  assert.deepEqual(await autoRetry.retryMessage(OWNER_ID, CHAT_OPENING_IMAGE_SESSION), {
+    text: '把图里的内容移到帮助页。',
+    attachments: [{ id: chatUploaded[0].id, mime: 'image/png', name: 'chat.png' }],
+  });
+
+  await admin.query(
+    `INSERT INTO "session"("id","owner_id","creator_id","workspace_id","assigned_runner_id",
+                           "title","prompt","provider","turn_state","num_turns","started_at",
+                           "runtime_session_id","retry_attempts","last_turn_outcome","error","updated_at","finished_at")
+     VALUES ($1::uuid,$2::uuid,$2::uuid,$3::uuid,$4::uuid,'unseeded',$5::text,
+             'antigravity',NULL,0,clock_timestamp(),gen_random_uuid(),0,'FAILED','antigravity runtime not initialized',
+             clock_timestamp(),clock_timestamp())`,
+    [UNSEEDED_OPENING_IMAGE_SESSION, OWNER_ID, WORKSPACE_ID, RUNNER_ID, 'Move the content in the image to the help page.'],
+  );
+  const { rows: unseededUploaded } = await admin.query<{ id: string }>(
+    `INSERT INTO "attachment"("id","owner_id","session_id","turn_id","mime_type","size_bytes","file_name","data")
+     VALUES (gen_random_uuid(),$1::uuid,$2::uuid,NULL,'image/png',8,'draft.png','\\x89504e470d0a1a0a'::bytea)
+     RETURNING id`,
+    [OWNER_ID, UNSEEDED_OPENING_IMAGE_SESSION],
+  );
+
+  assert.deepEqual(await autoRetry.retryMessage(OWNER_ID, UNSEEDED_OPENING_IMAGE_SESSION), {
+    text: 'Move the content in the image to the help page.',
+    attachments: [{ id: unseededUploaded[0].id, mime: 'image/png', name: 'draft.png' }],
+  });
 });

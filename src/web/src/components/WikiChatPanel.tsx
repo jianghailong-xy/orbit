@@ -1667,8 +1667,8 @@ export function WikiChatSession({
         ? null
         : (text: string, files?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[]) => {
             const body = text.trim();
-            if (!body) return;
-            draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
+            if (!body && !files?.length) return;
+            if (body) draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
             draft.stageRestored(files);
             setTimeout(() => draft.taRef.current?.focus(), 0);
           },
