@@ -513,7 +513,7 @@ struct AuthErrorCardView: View {
     @Environment(\.openURL) private var openURL
 
     private var remedy: EngineAuth.Remedy { EngineAuth.remedy(forProvider: console.provider, googleLogin: console.runnerAntigravity?.googleLogin) }
-    private var retryText: String { console.lastUserMessageText }
+    private var retryText: String { console.retryMessageText }
 
     var body: some View {
         if let settled {
@@ -535,6 +535,7 @@ struct AuthErrorCardView: View {
         }
         .padding(10)
         .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .task { await console.refreshRetryText() }
     }
 
     private func settledRow(_ settled: TranscriptSettlement.Auth) -> some View {
@@ -685,7 +686,10 @@ struct AntigravityRepairCardView: View {
         }
         .padding(10)
         .composerBandWash(.orange, opacity: 0.08)
-        .task { await console.refreshAntigravityRepairContext() }
+        .task {
+            await console.refreshAntigravityRepairContext()
+            if repair == .needsKey { await console.refreshRetryText() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await console.refreshAntigravityRepairContext() } }
         }
@@ -749,5 +753,6 @@ struct DshRepairCardView: View {
         .padding(10)
         .composerBandWash(.orange, opacity: 0.08)
         .accessibilityIdentifier("dsh-repair-\(repair.rawValue)")
+        .task { if repair.isKeyProblem { await console.refreshRetryText() } }
     }
 }

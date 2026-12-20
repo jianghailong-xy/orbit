@@ -62,6 +62,7 @@ struct SessionRunStartCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .composerBandWash(.orange, opacity: 0.08)
         .accessibilityIdentifier("session-run-start")
+        .task(id: console.sessionID) { await console.refreshRetryText() }
         .orbitConfirmation(ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER, isPresented: $choosingProvider) {
             ForEach(otherProviders) { choice in
                 Button(SessionProviderChoices.providerName(on: console.engine, choice)) {
