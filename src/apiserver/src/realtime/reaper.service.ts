@@ -595,14 +595,14 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * (docs/drive-design.md §2.8): the row would go with the session, and nobody asked for that. A person who empties
    * Trash by hand (`SessionsService.purge`) is asking for exactly that, and gets it.
    */
-  private async purgeTrash(tick: LoopTick): Promise<void> {
+  private async purgeTrash(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_MS);
     const where = { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } };
     // Whose sessions go: their files go with them, and each account's stored usage is flagged for it
     // (drive/drive-usage-sql.ts).
     const owners = await this.prisma.session.findMany({ where, select: { ownerId: true }, distinct: ['ownerId'] });
     const res = await this.prisma.session.deleteMany({ where });
-    tick.handled(res.count);
+    tick?.handled(res.count);
     await flagDriveUsage(this.prisma, owners.map((session) => session.ownerId));
     if (res.count > 0) {
       this.log.log(`purged ${res.count} trashed session(s) past ${TRASH_RETENTION_DAYS}-day retention`);
@@ -614,9 +614,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * every token minted with those credentials has expired, so they can refuse nothing. Runs whether
    * or not the link is configured, because the trigger that writes them runs either way.
    */
-  private async purgeLapsedLinkRevocations(tick: LoopTick): Promise<void> {
+  private async purgeLapsedLinkRevocations(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - RUNNER_LINK_REVOCATION_WINDOW_MS);
-    tick.handled((await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } })).count);
+    tick?.handled((await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } })).count);
   }
 
   /**
@@ -624,18 +624,18 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * process writes its own every ten seconds, so these are processes that have gone, long past any hold
    * they could put on the reaping (`silenceHold`).
    */
-  private async purgeGoneProcesses(tick: LoopTick): Promise<void> {
+  private async purgeGoneProcesses(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - GONE_PROCESS_RETENTION_MS);
-    tick.handled((await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } })).count);
+    tick?.handled((await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } })).count);
   }
 
   /**
    * Delete the mass disconnections that can hold nothing any more (migration 0450): every runner whose last beat falls
    * in one has been silent for longer than MASS_DISCONNECT_HOLD_MS, or has been heard again. Sweeps read none of them.
    */
-  private async purgeLapsedMassDisconnects(tick: LoopTick): Promise<void> {
+  private async purgeLapsedMassDisconnects(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - MASS_DISCONNECT_HOLD_MS);
-    tick.handled((await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } })).count);
+    tick?.handled((await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } })).count);
   }
 
   /**

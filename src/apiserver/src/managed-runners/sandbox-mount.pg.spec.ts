@@ -585,7 +585,7 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
 
   const sbx = await runningSandbox();
   const deploymentId = (await sql.query(`SELECT deployment_id FROM managed_sandbox WHERE id = $1`, [sbx.id])).rows[0].deployment_id as string;
-  const settler = new SandboxExecService(null as never, prisma as never, null as never, null as never, { enabled: true, lifecycle: { deploymentId, kube: { exec: directExec } } } as never);
+  const settler = new SandboxExecService(null as never, prisma as never, null as never, null as never, { enabled: true, lifecycle: { deploymentId, kube: { exec: directExec }, sandbox: {} } } as never);
   const m1 = mountId();
   let held!: ExecClient;
 
@@ -795,7 +795,7 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
     resetBackgroundLoopMetrics();
     await settler.settle();
     const ticked = loopTicks('sandbox_exec_settle');
-    assert.deepEqual([ticked.count, ticked.items], [1, unheld], 'one timed tick, its items the rows it read');
+    assert.deepEqual([ticked.count, ticked.items, ticked.failed], [1, unheld, 0], 'one timed tick that did not fail, its items the rows it read');
     let row = await mountRow(m4);
     assert.deepEqual([row.state, row.attached_count, row.ended_at], ['RUNNING', 0, null], 'a live mount is not given up');
     // An apiserver killed in the deploy leaves its attachment on the row; once it has stopped beating, settle clears it.
