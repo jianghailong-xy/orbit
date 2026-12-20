@@ -1848,18 +1848,25 @@ apiservers (`gateway/several-apiservers/server/routes.conf`, below):
 
 It sends everything else a person does to the first apiserver, with the others as its backup. A Codex "Sign in with
 ChatGPT" runs its sign-in in the process that started it, so all of one person's other requests must reach that same
-process. The same routing keeps on one process what each apiserver holds in its own memory:
+process. The one exception is the managed runner browser's viewer (`GET /api/runners/:id/browser/vnc`): it goes to the
+first apiserver alone, with no backup, so while that apiserver is stopping or stopped the viewer fails until it is back.
+Only a release's handover moves it (`gateway/nginx.conf`).
 
-- **The sign-in and abuse limiters**, such as the password login's budgets of wrong passwords
-  (`auth/auth.service.ts`) and the public links' rate limit. Each apiserver process counts on its own, so on one
-  process the limits hold as written.
+The same routing keeps on one process what each apiserver holds in its own memory:
+
+- **The sign-in limiters**, such as the password login's budgets of wrong passwords (`auth/auth.service.ts`). Each
+  apiserver process counts on its own, as every limiter there does, so on one process the limits hold as written. The
+  public links' rate limit is the exception: it also counts the opens of a link's streams, which reach the apiserver
+  the link's token hashes to, so a link's budget is counted on the first apiserver and on that one.
 - **The Open list's delta cursors** (`GET /sessions?view=open&since=`, `sessions/open-list-delta.ts`). The snapshot a
   cursor names lives in the process that issued it. A cursor another process does not hold is answered with the whole
   list and a fresh cursor, so a client always recovers, but each such poll downloads the whole list.
 
 While the first apiserver is stopping or stopped, as an upgrade recreates it, those requests go to the others
 (`gateway/several-apiservers/first/`), and back to the first once it answers again. A sign-in that was under way when it
-stopped has to be started again; limiter counts and cursors start over there.
+stopped has to be started again. The others share those requests in turn, so with three or more apiservers the
+limiter counts and cursors are split across them while the first is away. When the requests come back to the recreated
+first apiserver, its counts and cursors start over too.
 
 **Runners on the link.** Several apiservers need every runner to work over the [runner link](#runner-link), as every
 runner of this release does.
@@ -1893,8 +1900,10 @@ services:
   name and health check. It builds nothing and runs the image the first one builds.
 - **Migrations.** It starts only once the first apiserver is healthy. So the first applies any pending migrations, and
   the second finds none: its log says `No pending migrations to apply`.
-- **The web gateway's routes** are the two files in `gateway/several-apiservers/`. `gateway/nginx.conf` includes them
-  only where that directory is mounted, so a deployment that does not mount it sends every request to the first
+- **The web gateway's routes** are the three files in `gateway/several-apiservers/`: `server/routes.conf` (the routes
+  that go to every apiserver), `http/upstreams.conf` (their upstreams, and the first apiserver's with its backups) and
+  `first/fallback.conf` (which sends the first apiserver's requests to that upstream). `gateway/nginx.conf` includes
+  them only where that directory is mounted, so a deployment that does not mount it sends every request to the first
   apiserver. They reach the apiservers by `orbit-apiservers`, a name that `docker-compose.yml` gives the apiserver and
   that `apiserver-2` takes with the rest of its definition. The web gateway looks the name up every 10 seconds.
   `apiserver` still names the first apiserver alone.
@@ -2040,10 +2049,11 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
   reaps the runs of runners gone silent, and pushes an owner whose runner went offline without saying so. Its hourly
   purge also deletes the sessions whose time in Trash is up, the lapsed runner link revocations, the rows of apiserver
   processes gone more than a day, and the mass disconnections that hold nothing any more.
-- **The task scheduler's sweep** (the tasks' reconcile tick): it replaces the runs held for a lost runner, starts the
-  tasks that are ready and the scheduled tasks that are due, and gives a stalled task list a foreman.
-- **The auto-retry sweep**: it sends again the message of a turn that failed on a quota or a provider error, once
-  its wait is up.
+- **The task scheduler's sweep** (the tasks' reconcile tick), every 60 seconds: among other steps, it replaces the
+  runs held for a lost runner, starts the tasks that are ready and the scheduled tasks that are due, and gives a stalled
+  task list a foreman.
+- **The auto-retry sweep**, every 30 seconds: it sends a message again once its wait is up, after a failure that
+  sending it again fixes, such as a quota running out, a provider error, or a runner that went away mid-turn.
 - **The pull request door's re-read**, every minute: it reads again the pull requests a landing waits on, and acts on
   GitHub's answer.
 - **The adaptive model tiers' job**, hourly: it evaluates the tiers once their last evaluation is a day old.
