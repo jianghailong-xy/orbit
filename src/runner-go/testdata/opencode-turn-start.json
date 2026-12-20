@@ -1,0 +1,11 @@
+{
+  "events": [
+    {
+      "type": "user",
+      "payload": {
+        "text": "deploy it"
+      }
+    }
+  ],
+  "generatedBy": "src/runner-go/opencode_turn_start_test.go, with ORBIT_UPDATE_OPENCODE_TURN_START=1"
+}
