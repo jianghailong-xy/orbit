@@ -47,7 +47,8 @@ final class MacSessionSelectionTests: XCTestCase {
         var body: some View {
             List(selection: selection) {
                 TitledListSection {
-                    ForEach(sessions) { session in
+                    ForEach(Array(sessions.enumerated()), id: \.element.id) { idx, session in
+                        let nextID = idx + 1 < sessions.count ? sessions[idx + 1].id : nil
                         if usePlainSessionRow {
                             SessionRow(
                                 session: session,
@@ -55,7 +56,8 @@ final class MacSessionSelectionTests: XCTestCase {
                                 scope: .open,
                                 onTag: {},
                                 onShare: {},
-                                onMove: nil
+                                onMove: nil,
+                                nextSessionID: nextID
                             )
                         } else {
                             SessionListEntryRow(
@@ -67,6 +69,7 @@ final class MacSessionSelectionTests: XCTestCase {
                                 navigation: .selection,
                                 drag: drag,
                                 dropTargets: false,
+                                nextSessionID: nextID,
                                 onTag: { _ in },
                                 onShare: { _ in },
                                 onMove: { _ in }
@@ -241,9 +244,13 @@ final class MacSessionSelectionTests: XCTestCase {
         let leftGutter = host.convert(NSPoint(x: rowRect.minX + 4, y: rowRect.midY), from: table)
         let rightGutter = host.convert(NSPoint(x: rowRect.maxX - 4, y: rowRect.midY), from: table)
         let topFlush = host.convert(NSPoint(x: rowRect.midX, y: rowRect.minY + 0.5), from: table)
+        let aboveTopLeftCorner = host.convert(NSPoint(x: rowRect.minX + 13, y: rowRect.minY - 0.5), from: table)
+        let aboveCenter = host.convert(NSPoint(x: rowRect.midX, y: rowRect.minY - 0.5), from: table)
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: leftGutter), "selected row left gutter")
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: rightGutter), "selected row right gutter")
-        assertBrandTint(try samplePixel(in: rep, host: host, pointInHost: topFlush), "selected row top edge flush with preceding hairline")
+        assertBrandTint(try samplePixel(in: rep, host: host, pointInHost: topFlush), "selected row top edge")
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: aboveTopLeftCorner), "row above selected must hide hairline above rounded corner")
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: aboveCenter), "row above selected must hide bottom hairline")
     }
 
     func testEquatableSessionListEntryRowMarksSelectedSession() throws {

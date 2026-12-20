@@ -18,6 +18,10 @@ struct SessionListRow<Content: View>: View {
     /// Set for a project row in the workspace's session list so the Mac keeps that row highlighted
     /// while any member of its project is open in the conversation pane (web `ProjectEntryRow`).
     let projectID: String?
+    /// The next row in the same section on macOS, so this row hides its bottom hairline whenever
+    /// the row immediately below it draws a rounded selection or hover pill.
+    let nextSessionID: String?
+    let nextProjectID: String?
     let navigation: SessionRowNavigation
     /// What a tap opens. Nil opens the subject itself: through the `List`'s selection in the
     /// three-column shell, through `AppModel.openSessionRow` in the compact one. A project row passes
@@ -41,7 +45,9 @@ struct SessionListRow<Content: View>: View {
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     #endif
 
-    init<Menu: View>(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
+    init<Menu: View>(subject: Session, projectID: String? = nil,
+         nextSessionID: String? = nil, nextProjectID: String? = nil,
+         navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
          leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
@@ -50,6 +56,8 @@ struct SessionListRow<Content: View>: View {
          @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
         self.projectID = projectID
+        self.nextSessionID = nextSessionID
+        self.nextProjectID = nextProjectID
         self.navigation = navigation
         self.onOpen = onOpen
         self.leading = leading
@@ -88,7 +96,9 @@ struct SessionListRow<Content: View>: View {
         // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
-        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu, hoverMenuItems: hoverMenuItems))
+        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID,
+                                         nextSessionID: nextSessionID, nextProjectID: nextProjectID,
+                                         menu: menu, hoverMenuItems: hoverMenuItems))
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -222,18 +232,26 @@ private struct MacSessionRowHighlight: ViewModifier {
     let sessionStorageKey: String
     let projectID: String?
     let projectStorageKey: String?
+    let nextSessionID: String?
+    let nextSessionStorageKey: String?
+    let nextProjectStorageKey: String?
     let menu: () -> AnyView
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
     @State private var menuOpen = false
     @State private var hoverID = UUID()
 
-    init(sessionID: String, projectID: String?, menu: @escaping () -> AnyView,
+    init(sessionID: String, projectID: String?,
+         nextSessionID: String?, nextProjectID: String?,
+         menu: @escaping () -> AnyView,
          hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?) {
         self.sessionID = sessionID
         self.sessionStorageKey = PublicID.storageKey(sessionID)
         self.projectID = projectID
         self.projectStorageKey = projectID.map(PublicID.storageKey)
+        self.nextSessionID = nextSessionID
+        self.nextSessionStorageKey = nextSessionID.map(PublicID.storageKey)
+        self.nextProjectStorageKey = nextProjectID.map(PublicID.storageKey)
         self.menu = menu
         self.hoverMenuItems = hoverMenuItems
     }
@@ -249,9 +267,23 @@ private struct MacSessionRowHighlight: ViewModifier {
         return PublicID.storageKey(selectedProjectID) == projectStorageKey
     }
 
+    /// True when the row directly below this one draws a rounded selection or hover pill, so this
+    /// row hides its bottom hairline instead of letting square hairline ends overhang those corners.
+    private var nextRowHighlighted: Bool {
+        if let nextSessionStorageKey {
+            if let pick, let nextSessionID, pick.ids.contains(nextSessionID) { return true }
+            if app.isHighlightedRow(storageKey: nextSessionStorageKey) { return true }
+            if OrbitExclusiveRowHover.isSessionHovered(storageKey: nextSessionStorageKey) { return true }
+        }
+        guard let nextProjectStorageKey, let selectedID = app.selectedAgentSessionID else { return false }
+        guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
+        return PublicID.storageKey(selectedProjectID) == nextProjectStorageKey
+    }
+
     func body(content: Content) -> some View {
         let selected = isSelected
         let activeHover = hovering || menuOpen
+        let showHairline = !selected && !activeHover && !nextRowHighlighted
         content
             .orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)
             .overlay(alignment: .trailing) {
@@ -260,7 +292,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !selected && !activeHover {
+                if showHairline {
                     Rectangle()
                         .fill(OrbitTokens.Palette.bgHover)
                         .frame(height: 1)
@@ -271,6 +303,14 @@ private struct MacSessionRowHighlight: ViewModifier {
                 hovering = inside
                 let hovering = $hovering
                 OrbitExclusiveRowHover.set(hoverID, hovering: inside) { hovering.wrappedValue = false }
+            }
+            .onChange(of: activeHover) { _, active in
+                OrbitExclusiveRowHover.setSessionHovered(storageKey: sessionStorageKey, active: active)
+            }
+            .onDisappear {
+                if hovering || menuOpen {
+                    OrbitExclusiveRowHover.setSessionHovered(storageKey: sessionStorageKey, active: false)
+                }
             }
             .onChange(of: hoverProbeID) { _, id in
                 if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
@@ -355,6 +395,8 @@ struct SessionListEntryRow: View {
     let drag: SessionDragState
     /// Whether the list offers somewhere to drop a row (folder rows, or a folder's page head).
     let dropTargets: Bool
+    var nextSessionID: String? = nil
+    var nextProjectID: String? = nil
     let onTag: (Session) -> Void
     let onShare: (Session) -> Void
     let onMove: (Session) -> Void
@@ -378,6 +420,8 @@ struct SessionListEntryRow: View {
         SessionListRow(
             subject: rowSubject,
             projectID: project?.projectId,
+            nextSessionID: nextSessionID,
+            nextProjectID: nextProjectID,
             navigation: navigation,
             onOpen: project.map { row in { openProjectRow(row) } },
             draggable: rowDraggable,
@@ -469,5 +513,7 @@ extension SessionListEntryRow: Equatable {
             && lhs.navigation == rhs.navigation
             && lhs.drag === rhs.drag
             && lhs.dropTargets == rhs.dropTargets
+            && lhs.nextSessionID == rhs.nextSessionID
+            && lhs.nextProjectID == rhs.nextProjectID
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import Observation
 import UniformTypeIdentifiers
 import OrbitKit
 #if os(macOS)
@@ -1163,6 +1164,11 @@ private struct TableHighlightRemover: NSViewRepresentable {
     }
 }
 
+@Observable
+fileprivate final class SessionRowHoverCell {
+    var active = false
+}
+
 /// Keeps hover chrome on at most one list row at a time. Inside a `List` (`NSTableView`),
 /// SwiftUI's `.onHover` can miss a row's exit event (a fast pointer, a scroll under a still
 /// pointer, a menu taking the mouse), which left several rows drawn as hovered at once. A row
@@ -1170,6 +1176,8 @@ private struct TableHighlightRemover: NSViewRepresentable {
 @MainActor
 enum OrbitExclusiveRowHover {
     private static var owner: (id: UUID, clear: () -> Void)?
+    private static var sessionHoverCells: [String: SessionRowHoverCell] = [:]
+    private static var activeSessionKeys: Set<String> = []
 
     static func set(_ id: UUID, hovering: Bool, clear: @escaping () -> Void) {
         if hovering {
@@ -1177,6 +1185,27 @@ enum OrbitExclusiveRowHover {
             owner = (id, clear)
         } else if owner?.id == id {
             owner = nil
+        }
+    }
+
+    /// Per-row hover cell so the row immediately above a hovered or menu-open session row hides
+    /// its bottom hairline without redrawing any other row in the list.
+    static func isSessionHovered(storageKey: String) -> Bool {
+        if let cell = sessionHoverCells[storageKey] { return cell.active }
+        let cell = SessionRowHoverCell()
+        cell.active = activeSessionKeys.contains(storageKey)
+        sessionHoverCells[storageKey] = cell
+        return cell.active
+    }
+
+    static func setSessionHovered(storageKey: String, active: Bool) {
+        if active {
+            activeSessionKeys.insert(storageKey)
+        } else {
+            activeSessionKeys.remove(storageKey)
+        }
+        if let cell = sessionHoverCells[storageKey], cell.active != active {
+            cell.active = active
         }
     }
 }
