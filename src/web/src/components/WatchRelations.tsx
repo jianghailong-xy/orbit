@@ -16,6 +16,7 @@ import {
   expiryLabel,
   isLiveWatch,
   progressOf,
+  sessionTargetStanding,
   stripCounts,
   stripLine,
   stripStaleLine,
@@ -263,7 +264,7 @@ const SESSION_TARGET_TONE: Record<string, string> = {
 /**
  * Where a target itself stands, in the pill its own list uses: a task's `TaskStatusPill`, so one task
  * reads the same word and colour on this strip, in Tasks created here and in the task list; a session
- * by its run state, in its header's word. Nothing when the watch carries no standing for it.
+ * as its own row words it (`sessionTargetStanding`). Nothing when the watch carries no standing for it.
  */
 function WatchTargetPill({ target }: { target: WatchTargetView }) {
   const standing = target.targetStatus;
@@ -283,11 +284,13 @@ function WatchTargetPill({ target }: { target: WatchTargetView }) {
       </span>
     );
   }
-  const tone = SESSION_TARGET_TONE[standing.status] ?? 'cancelled';
+  // Worded as its own row words it; from an older server, and once released, by its run state.
+  const display = sessionTargetStanding(standing);
+  const tone = display?.tone ?? SESSION_TARGET_TONE[standing.status] ?? 'cancelled';
   return (
     <span className={`status-pill ${tone}`}>
       {tone === 'running' ? <LoadingOutlined spin /> : <span className="status-dot" />}
-      {SESSION_TARGET_WORDS[standing.status] ?? standing.status}
+      {display?.word ?? SESSION_TARGET_WORDS[standing.status] ?? standing.status}
     </span>
   );
 }

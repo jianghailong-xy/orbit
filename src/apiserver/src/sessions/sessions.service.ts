@@ -515,6 +515,7 @@ import {
   changedFileCount,
   handoffAfterMove,
   mergeTargetOf,
+  moveConversation,
   moveIsHandoff,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
@@ -1764,11 +1765,21 @@ export class SessionsService {
       if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
       await this.assertOwnedRunner(ownerId, legacyRunnerId);
     }
+    const sourceRemote = source.columns.sourceState !== 'UNBOUND' && source.columns.sourceRefAuthority === 'REMOTE'
+      ? (source.columns.sourceCodebaseId
+          ? (await this.prisma.projectCodebase.findUnique({
+              where: { id: source.columns.sourceCodebaseId },
+              select: { remoteName: true },
+            }))?.remoteName ?? 'origin'
+          : 'origin')
+      : undefined;
     const input: SessionStartInput = {
       ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
+      sourceRemote,
+      sourceRepoUrl: source.columns.sourceRepoUrl ?? undefined,
     };
     const ownerPick = opts?.credential?.kind === 'LOGIN' || opts?.credential?.kind === 'PAT';
     const start = selectMachine
@@ -14777,9 +14788,8 @@ export class SessionsService {
           runnerOnline: w.runner ? runnerIsOnline(w.runner) : false,
           workDir: w.workDir,
           reason: moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, w),
-          // The same runner carries the conversation to the new directory as it is; another one
-          // rebuilds it from Orbit's record (§5.2).
-          conversation: sameRunner ? 'continues' : 'rebuilt',
+          // Carried as it is, rebuilt, or handed over to a new conversation: the engine's to say (§5.2).
+          conversation: moveConversation(runtime, sameRunner),
           folders: foldersOf(w.id),
           // Where a new coordinator could open instead, when the conversation cannot come along: the
           // landing conditions `coordinatorLanding` and `sessions.create` hold a workspace to.

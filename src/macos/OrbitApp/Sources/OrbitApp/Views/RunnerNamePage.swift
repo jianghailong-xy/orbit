@@ -24,6 +24,7 @@ struct RunnerNamePage: View {
 private struct RunnerNameForm: View {
     let runners: RunnersModel
     let runner: Runner
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
@@ -41,7 +42,15 @@ private struct RunnerNameForm: View {
                     .submitLabel(.done)
                     .onSubmit {
                         save()
+                        #if os(macOS)
+                        if !model.settingsPresented, model.nav.path.last == .runnerName(runnerID: runner.id) {
+                            model.nav.pop()
+                        } else {
+                            dismiss()
+                        }
+                        #else
                         dismiss()
+                        #endif
                     }
             } footer: {
                 Text("Leave empty to use the machine name (\(RunnerPageFormat.defaultName(runner))).")
@@ -68,6 +77,14 @@ private struct RunnerNameForm: View {
         guard seeded, !saved, typed != RunnerPageFormat.displayName(runner) else { return }
         saved = true
         let id = runner.id
-        Task { await runners.rename(id, typed) }
+        let fallback = RunnerPageFormat.defaultName(runner)
+        Task {
+            await runners.rename(id, typed)
+            #if os(macOS)
+            if let control = model.runnerControl, control.matchesLocalRunner(id) {
+                control.syncLocalConfigName(typed.isEmpty ? fallback : typed)
+            }
+            #endif
+        }
     }
 }

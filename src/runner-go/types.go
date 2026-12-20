@@ -239,6 +239,10 @@ type AgentDirProbe struct {
 	IsGitRepo bool   `json:"isGitRepo"`
 	// Local origin URL without credentials. Missing origin or failed probe leaves this empty.
 	RepoURL string `json:"repoUrl,omitempty"`
+	// Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+	// Nil when not probed (older runner, missing/non-git dir, or failed probe) -> "unknown".
+	// Non-nil empty map ({}) when git remote succeeded with no remotes -> all remotes "missing".
+	GitRemotes *map[string]string `json:"gitRemotes,omitempty"`
 	// Free/total bytes of the filesystem holding WorkDir. Per directory, not per machine: one
 	// runner's agents can sit on different mounts, and the only figure that can gate a run is
 	// the one for the filesystem it will actually write to. Omitted when the path is missing or
@@ -315,6 +319,9 @@ type EngineAccountReport struct {
 	// The site this account's login is on, "mainland-cn" (kimi.com) or "global" (kimi.ai); omitted
 	// when it has none (kimi_region.go). Kimi only: the engine's own kimiRegion stays Default's.
 	KimiRegion string `json:"kimiRegion,omitempty"`
+	// Beside an "unknown" Auth: this machine's login Keychain refused to be read, so the check could
+	// not see a login kept there (claudeStoredSignedIn). Claude on macOS only; omitted otherwise.
+	KeychainUnreadable bool `json:"keychainUnreadable,omitempty"`
 }
 
 // EngineUpdateReport is the updater's last word on one engine, carried alongside that engine's

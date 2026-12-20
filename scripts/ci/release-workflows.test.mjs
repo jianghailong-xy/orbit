@@ -276,7 +276,7 @@ test('a v* tag push runs every job; a failed DMG blocks publishing and a failed 
     assert.equal(selection('push', ref, '', { failed: ['dmg'] }).publish, false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['android-publish'], false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['play-publish'], false);
-    // A failed R2 upload blocks publish so gh-pages never advertises a dl.orbitd.io URL before it exists.
+    // A failed R2 upload blocks publish so the GitHub Release is not published before dl.orbitd.io has the binaries and feeds.
     assert.equal(selection('push', ref, '', { failed: ['r2-publish'] }).publish, false);
     // A failed Android build does not hold the macOS release back: the bundle is still verified and
     // published, and only the Android attachment is skipped.
@@ -339,14 +339,8 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   assert.match(r2Clients, /--cache-control "public, max-age=60"/);
   assert.match(r2Clients, /--if-match "\$etag"/);
   assert.match(r2Clients, /--if-none-match "\*"/);
-  // publish mirrors that entry into gh-pages as it stands at publish time, and merges again if it lost a race.
-  const merge = step('publish', 'Merge the appcast into GitHub Pages');
-  assert.match(merge, /git clone --quiet --depth 1 --branch gh-pages/);
-  assert.match(merge, /node scripts\/sparkle-appcast\.mjs merge --feed "\$pages\/appcast\.xml"/);
-  assert.match(merge, /--release "\$RUNNER_TEMP\/supply-chain\/appcast\.xml"/);
-  assert.match(merge, /git -C "\$pages" push --quiet origin HEAD:gh-pages/);
-  assert.match(merge, /reset --quiet --hard FETCH_HEAD/);
-  assert.doesNotMatch(job('publish'), /peaceiris|SPARKLE_ED_PRIVATE_KEY/);
+  // Sparkle appcast publishing lives exclusively on Cloudflare R2 (dl.orbitd.io/appcast.xml), not gh-pages.
+  assert.doesNotMatch(job('publish'), /gh-pages|github\.io\/orbit\/appcast\.xml|peaceiris|SPARKLE_ED_PRIVATE_KEY/);
   for (const name of ['r2-publish', 'publish']) {
     const guard = job(name).match(/^    if: (.+)$/m)?.[1];
     assert.ok(guard, `${name} has no guard`);

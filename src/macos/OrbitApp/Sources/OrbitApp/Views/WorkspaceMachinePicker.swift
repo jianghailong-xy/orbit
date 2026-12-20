@@ -130,34 +130,37 @@ struct ComposerMachinePill: View {
                     }
                 }
             } label: { isOpen in
-                HStack(spacing: 5) {
-                    Image(systemName: copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
-                        .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
-                    Text(copy.label)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text2)
-                    if console.explicitMachine != nil {
-                        Image(systemName: "pin.fill")
-                            .font(.orbitMicroLabel)
+                MaxWidthLayout(maxWidth: 224) {
+                    HStack(spacing: 5) {
+                        Image(systemName: copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
+                            .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
+                        Text(copy.label)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text2)
+                        if console.explicitMachine != nil {
+                            Image(systemName: "pin.fill")
+                                .font(.orbitMicroLabel)
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.orbitChevron)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
-                    Image(systemName: "chevron.down")
-                        .font(.orbitChevron)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
+                    // The Mode pill's own padding and fill: both are `.composer-pill`s on the web.
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isOpen ? OrbitTokens.Palette.fillMuted
+                                  : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onHover { hovering = $0 }
                 }
-                // The Mode pill's own padding and fill: both are `.composer-pill`s on the web.
-                .padding(.horizontal, 13)
-                .padding(.vertical, 4)
-                .frame(maxWidth: 224)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isOpen ? OrbitTokens.Palette.fillMuted
-                              : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .onHover { hovering = $0 }
             }
+            // The toolbar's HStack uses 8pt spacing, while web's `.composer-toolbar` uses `gap: 4px`.
+            .padding(.leading, -4)
             .accessibilityLabel(copy.accessibility)
             .help(copy.help)
             // After the model's 1: on a full row the model keeps its name longest, then the machine's.
@@ -167,6 +170,26 @@ struct ComposerMachinePill: View {
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)
+    }
+}
+
+/// CSS `max-width`: hugs its child's natural width and caps it at `maxWidth` instead of
+/// expanding to fill the cap as SwiftUI's `.frame(maxWidth:)` does.
+private struct MaxWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let capped = ProposedViewSize(
+            width: proposal.width.map { min($0, maxWidth) } ?? maxWidth,
+            height: proposal.height
+        )
+        return child.sizeThatFits(capped)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 #endif

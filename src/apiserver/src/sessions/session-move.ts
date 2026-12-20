@@ -5,7 +5,7 @@
  * the rows it has locked — judge by the same rules and give the same reasons. The reasons are
  * English sentences the clients show exactly as they are.
  */
-import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed, type SessionMoveTarget } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
 import { makeBranchName } from './naming';
@@ -236,6 +236,13 @@ export function moveIsHandoff(runtime: AgentProvider, sameRunner: boolean): bool
   if (runtime === AgentProvider.CLAUDE) return false;
   if (runtime === AgentProvider.CODEX || runtime === AgentProvider.PI) return !sameRunner;
   return true;
+}
+
+/** How the Move panel says the conversation comes along (SessionMoveTarget.conversation), from the same rule the move
+ *  itself follows. An engine nobody can tell cannot move, so what is said of it is never shown. */
+export function moveConversation(runtime: AgentProvider | null, sameRunner: boolean): SessionMoveTarget['conversation'] {
+  if (runtime !== null && moveIsHandoff(runtime, sameRunner)) return 'handedOver';
+  return sameRunner ? 'continues' : 'rebuilt';
 }
 
 /**

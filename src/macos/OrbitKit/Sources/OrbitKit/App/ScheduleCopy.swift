@@ -238,6 +238,8 @@ public enum ScheduleCopy {
     }
     public enum RunPane {
         public static let schedule = "Schedule ›"
+        /// A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page.
+        public static let phoneSchedule = "Schedule"
         public static let openSession = "Open ↗"
         public static let took = "ran {minutes} min"
         public static let placeholder = "Ask about this run…"
@@ -609,6 +611,7 @@ public enum ScheduleCopy {
         "inspector.draftMeta": ScheduleCopy.Inspector.draftMeta,
         "inspector.openRun": ScheduleCopy.Inspector.openRun,
         "runPane.schedule": ScheduleCopy.RunPane.schedule,
+        "runPane.phoneSchedule": ScheduleCopy.RunPane.phoneSchedule,
         "runPane.openSession": ScheduleCopy.RunPane.openSession,
         "runPane.took": ScheduleCopy.RunPane.took,
         "runPane.placeholder": ScheduleCopy.RunPane.placeholder,

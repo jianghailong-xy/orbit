@@ -2978,8 +2978,9 @@ struct ComposerView: View {
         }
     }
 
-    /// A video from Photos: uploaded to the drive's root through Drive's resumable queue (it shows in
-    /// Drive's Uploads), then its path on the agent's mount goes into the draft, as Drive's picker puts it.
+    /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
+    /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
+    /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
     private func attachVideo(_ item: PhotosPickerItem) async {
         guard let drive = app.drive, drive.shown else {
             console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
@@ -2989,13 +2990,9 @@ struct ComposerView: View {
             console.statusMessage = "Couldn\u{2019}t read that video"
             return
         }
-        let name = media.url.lastPathComponent
-        console.showTransientStatus("Uploading \(name) to Drive\u{2026}")
-        guard let entry = await drive.uploadToRoot(media.url) else {
-            console.statusMessage = "Couldn\u{2019}t upload \(name) to Drive"
-            return
+        console.attachDriveVideo(file: media.url) { url in
+            await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
-        insertDrivePaths([DriveLogic.agentPath(entryPath: entry.path, name: entry.name)])
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that

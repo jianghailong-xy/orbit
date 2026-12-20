@@ -569,6 +569,9 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(reasons[pub(ws.old)], 'Update old-box to move sessions here');
     // sleepy seeds a new thread from Orbit's record: the conversation is handed over there (test 10).
     assert.equal(reasons[pub(ws.nap)], null);
+    const conversations = Object.fromEntries((shown.json.targets as Json[]).map((w) => [w.workspaceId, w.conversation]));
+    assert.equal(conversations[pub(ws.sibling)], 'continues');
+    assert.equal(conversations[pub(ws.nap)], 'handedOver');
 
     await refused(codex, ws.site, "mac-mini can't run Codex", 'target');
     await refused(codex, ws.old, 'Update old-box to move sessions here', 'target');
@@ -605,6 +608,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   await t.test('Kimi starts from the record even in another workspace on the same runner', async () => {
     const id = await conversation('Kimi', { provider: 'kimi', providerBuiltin: true });
     const before = await row(id);
+    const there = ((await targetsOf(id)).json.targets as Json[]).find((w) => w.workspaceId === pub(ws.sibling));
+    assert.equal(there?.conversation, 'handedOver', 'the panel does not say the conversation carries over as it is');
     const moved = await move(id, { workspaceId: pub(ws.sibling) });
     assert.equal(moved.status, 201, moved.text);
     const after = await row(id);

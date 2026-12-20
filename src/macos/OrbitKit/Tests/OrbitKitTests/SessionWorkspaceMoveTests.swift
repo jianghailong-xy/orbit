@@ -169,8 +169,11 @@ final class SessionWorkspaceMoveTests: XCTestCase {
                                         runnerOnline: false, workDir: "/Users/me/wikids", conversation: .rebuilt)
         XCTAssertEqual(SessionMoveCopy.targetFooter(rebuilt),
                        "Another runner (mac-mini). The conversation is rebuilt from Orbit’s record, its earlier "
-                       + "parts summarized for the agent. The agent works in /Users/me/wikids from your next "
+                       + "parts summarized if it is long. The agent works in /Users/me/wikids from your next "
                        + "message. mac-mini is offline: your next message waits for it.")
+        let handed = SessionMoveTarget(workspaceId: "w4", name: "y", runnerName: "box", conversation: .handedOver)
+        XCTAssertEqual(SessionMoveCopy.targetFooter(handed),
+                       "It runs on box. The agent starts a new conversation with Orbit’s record of this one.")
         let bare = SessionMoveTarget(workspaceId: "w3", name: "x", runnerName: "box", conversation: nil)
         XCTAssertEqual(SessionMoveCopy.targetFooter(bare), "It runs on box.")
     }
@@ -197,7 +200,7 @@ final class SessionWorkspaceMoveTests: XCTestCase {
                                         unmergedFiles: 0, mergeTarget: "main", targets: [rebuilt])
         XCTAssertEqual(SessionMoveCopy.confirmMessage(merged, to: rebuilt, from: "orbit"),
                        "The conversation moves with it. Your next message continues it in site.\n\n"
-                       + "Earlier parts of the conversation are summarized for the agent.\n\n"
+                       + "The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized.\n\n"
                        + "Changes made so far stay on branch orbit/fix-1 in orbit.")
 
         let one = SessionMoveTargets(branch: "orbit/fix-1", changedFiles: 4, unmergedFiles: 1,
@@ -211,6 +214,16 @@ final class SessionWorkspaceMoveTests: XCTestCase {
         for answer in [clean, shared] {
             XCTAssertFalse(SessionMoveCopy.confirmMessage(answer, to: rebuilt, from: "orbit").contains("branch"))
         }
+    }
+
+    /// An engine that starts a new conversation there says what the agent is given of this one.
+    func testTheConfirmationOfAHandoff() throws {
+        let wire = Data(#"{"targets":[{"workspaceId":"w2","name":"site","conversation":"handedOver"}]}"#.utf8)
+        let answer = try JSONDecoder().decode(SessionMoveTargets.self, from: wire)
+        XCTAssertEqual(answer.targets[0].conversation, .handedOver)
+        XCTAssertEqual(SessionMoveCopy.confirmMessage(answer, to: answer.targets[0], from: "orbit"),
+                       "The conversation moves with it. Your next message continues it in site.\n\n"
+                       + "The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized.")
     }
 
     func testTheProgressAndTheToast() {

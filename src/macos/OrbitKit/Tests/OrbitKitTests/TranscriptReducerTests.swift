@@ -1423,7 +1423,8 @@ final class TranscriptReducerTests: XCTestCase {
     }
 
     /// Translated while the runner is full: the listing says DONE long before the runner's echo can,
-    /// and the bubble kept in the conversation drops its "Translating…" chip on that listing.
+    /// and the bubble kept in the conversation drops its "Translating…" chip and adopts the
+    /// translated English `content` so bilingual / "Show original" do not repeat the original words.
     func testHeldSendTakesTheListingsTranslationBeforeItsEcho() {
         var r = TranscriptReducer()
         r.addOptimisticUser(clientTurnId: "c1", text: "先给我效果图")
@@ -1438,8 +1439,12 @@ final class TranscriptReducerTests: XCTestCase {
                            placement: "accepted", translation: done),
         ], knownBefore: r.state.listedTurnIDs)
         XCTAssertEqual(r.state.items.count, 1)
-        XCTAssertEqual(r.state.items[0].asUser?.translation?.state, .done)
-        XCTAssertEqual(r.state.items[0].asUser?.pending, true, "still waiting on its echo")
+        let bubble = r.state.items[0].asUser
+        XCTAssertEqual(bubble?.translation?.state, .done)
+        XCTAssertEqual(bubble?.text, "Show me the mockup first", "adopts the translated text so bilingual does not repeat the original")
+        XCTAssertEqual(SessionTranslation.shownUserText(bubble?.text ?? "", bubble?.translation, flipped: false), "先给我效果图")
+        XCTAssertEqual(SessionTranslation.userEnglish(bubble?.text ?? "", bubble?.translation, bilingual: true), "Show me the mockup first")
+        XCTAssertEqual(bubble?.pending, true, "still waiting on its echo")
         XCTAssertTrue(r.state.queued.isEmpty && r.state.accepted.isEmpty, "drawn once")
     }
 

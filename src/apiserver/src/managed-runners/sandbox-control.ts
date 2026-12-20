@@ -679,10 +679,11 @@ export class SandboxControl {
 
   /**
    * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
-   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the account's total count;
+   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
    * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
-   *   within each), with each row's total core-hours computed from its runs.
+   *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
+   *   run is left out of this list and of `total`.
    */
   async accountPage(
     caller: SandboxCaller,
@@ -692,7 +693,10 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     const parsed = parseAccountSandboxPageQuery(query);
     const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
-    const total = await this.prisma.managedSandbox.count({ where: baseWhere });
+    // One still waiting for its first run (queued, or on its way up) is not history yet: Running and pending shows it,
+    // and All sandboxes and its count leave it out until it has run. One that ended without running stays.
+    const startedWhere = { ...baseWhere, NOT: { hasRun: false, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } } };
+    const total = await this.prisma.managedSandbox.count({ where: startedWhere });
 
     let rows: ManagedSandbox[];
     let nextCursor: string | null = null;
@@ -719,7 +723,7 @@ export class SandboxControl {
         ({ states, after, take }) =>
           this.prisma.managedSandbox.findMany({
             where: {
-              ...baseWhere,
+              ...startedWhere,
               state: { in: [...states] },
               ...(after
                 ? {

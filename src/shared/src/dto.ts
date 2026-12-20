@@ -78,9 +78,11 @@ export interface SessionMoveTarget {
   /** Null when the session can move here; otherwise why not, in English, shown as it is. */
   reason: string | null;
   /** How the agent's memory of the conversation comes along: `continues` — the same runner carries
-   *  it over as it is; `rebuilt` — another runner rebuilds it from Orbit's record, the earlier part
-   *  summarized. */
-  conversation: 'continues' | 'rebuilt';
+   *  it over as it is; `rebuilt` — another runner rebuilds Claude's own conversation from Orbit's
+   *  record, without most tool output and with the earlier part summarized when it is long;
+   *  `handedOver` — the engine starts a new conversation, whichever runner it is on, and its first
+   *  message carries a rendering of that record. */
+  conversation: 'continues' | 'rebuilt' | 'handedOver';
   /** The folders the session can be filed in there. */
   folders: SessionMoveFolder[];
   /** The session is a project's coordinator and a new coordinator for that project could open here
@@ -1276,6 +1278,10 @@ export interface AgentDirProbe {
   /** Local origin clone URL with credentials removed. Omitted if origin is absent or cannot
    *  be read; the server may use it to fill an empty repo_url, never overwrite one. */
   repoUrl?: string;
+  /** Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+   *  Omitted when unknown (older runner, missing/non-git dir, or failed probe); `{}` when probed
+   *  with no remotes configured. */
+  gitRemotes?: Record<string, string>;
   /** Free bytes on the filesystem holding this directory, as available to an unprivileged
    *  writer. Reported per working directory rather than per machine because one runner's
    *  agents can sit on different mounts, and the only number that can gate a run is the one
@@ -2852,6 +2858,10 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code on macOS only, beside an `unknown` auth: the machine's login Keychain refused to be
+   *  read (locked, or behind a dialog no one answered), so the sign-in check could not see a login kept
+   *  there. Not a sign-out. */
+  keychainUnreadable?: true;
   /** Claude Code only: this added slot holds the account that was the Default before a Set as default
    *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
    *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */
@@ -4079,7 +4089,7 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
-  /** The seed-from-record flag (migration 2313): the session was moved by handoff and its new conversation has not
+  /** The seed-from-record flag (migration 2321): the session was moved by handoff and its new conversation has not
    *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
    *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
    *  every other claim. */

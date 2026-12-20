@@ -11,6 +11,7 @@ import {
   uuidToBase62,
   type WatchDeliveryView,
   type WatchPredicate,
+  type WatchSessionTargetStatusView,
   type WatchTargetView,
   type WatchView,
 } from '@orbit/shared';
@@ -21,6 +22,7 @@ import {
   SESSION_TARGET_WORDS,
   STRIP_OPEN_COORDINATOR,
   landingTargetWord,
+  sessionTargetStanding,
   TTL_CHOICES,
   ago,
   createWatch,
@@ -687,6 +689,7 @@ describe('the Watching strip, in the words both clients say', () => {
       line: string;
     }>;
     sessionWords: Record<string, string>;
+    sessionFacts: Array<{ case: string; status: string; facts: Record<string, unknown>; word: string; tone: string }>;
     landingWords: Record<string, string>;
     landingSuccess: string[];
     openCoordinator: string;
@@ -748,6 +751,18 @@ describe('the Watching strip, in the words both clients say', () => {
 
   it('words a session target the way its own header does', () => {
     expect(SESSION_TARGET_WORDS).toEqual(fixture.sessionWords);
+  });
+
+  it('words a session target with its facts as its own row does, never "Waiting for your reply" over a wake', () => {
+    // The pill classes (index.css `.status-pill`) in the fixture's tones.
+    const toneOf: Record<string, string> = { awaiting: 'amber', failed: 'red', todo: 'grey', queued: 'grey', running: 'brand' };
+    for (const c of fixture.sessionFacts) {
+      const standing = { status: c.status, running: c.status === 'RUNNING', queued: c.status === 'QUEUED', ...c.facts };
+      const display = sessionTargetStanding(standing as WatchSessionTargetStatusView);
+      expect(display?.word ?? SESSION_TARGET_WORDS[c.status], c.case).toBe(c.word);
+      // A released session with no mark is the run state's pill, which the word above already holds.
+      if (display) expect(toneOf[display.tone], c.case).toBe(c.tone);
+    }
   });
 
   it('words a landing target by its landing, as every client does', () => {

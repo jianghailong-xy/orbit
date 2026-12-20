@@ -7,44 +7,7 @@ import XCTest
 /// logic itself is `WikiChatLogic`'s, tested beside this.
 ///
 /// Every check is a failure, never an `XCTSkip`, when the file or the line it reads goes missing.
-final class WikiChatWiringTests: XCTestCase {
-
-    private static let app = "src/macos/OrbitApp/Sources/OrbitApp/"
-
-    private struct Missing: Error, CustomStringConvertible {
-        let file: String
-        var description: String { "\(file) was not found above this test file." }
-    }
-
-    private func source(_ file: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(Self.app + file)
-            if FileManager.default.fileExists(atPath: candidate.path) { return try String(contentsOf: candidate, encoding: .utf8) }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw Missing(file: Self.app + file)
-    }
-
-    /// A source without its comment lines.
-    private func code(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-    }
-
-    private func slice(_ text: String, from start: String, to end: String) throws -> String {
-        let lower = try XCTUnwrap(text.range(of: start), "no `\(start)`")
-        let upper = try XCTUnwrap(text.range(of: end, range: lower.upperBound..<text.endIndex), "no `\(end)` after `\(start)`")
-        return String(text[lower.lowerBound..<upper.upperBound])
-    }
-
-    private func assertOrder(_ text: String, _ literals: [String], _ what: String, line: UInt = #line) {
-        let positions = literals.map { text.range(of: $0)?.lowerBound }
-        XCTAssertFalse(positions.contains(nil), "\(what): lost \(literals.filter { text.range(of: $0) == nil })", line: line)
-        let found = positions.compactMap { $0 }
-        XCTAssertEqual(found, found.sorted(), "\(what) is no longer in the order \(literals)", line: line)
-    }
+final class WikiChatWiringTests: XCTestCase, WiringTestCase {
 
     // MARK: the panel's place
 
@@ -54,7 +17,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// between 320 and half of it, as the web's docked panel (owner 11-11). On an iPad that column is a card the shell
     /// stands beside the whole split view, at the default width.
     func testThePanelIsATwoHeightSheetOnAPhoneAndTheThirdColumnElsewhere() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         let sheet = try slice(host, from: "if compact {", to: "} else {")
         assertOrder(sheet, [".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
@@ -68,24 +31,22 @@ final class WikiChatWiringTests: XCTestCase {
         XCTAssertFalse(host.contains(".inspector("), "the iPad's chat went back inside the page's column")
         XCTAssertTrue(host.contains("return hSize == .compact && !besideShell"),
                       "a sheet exactly where the width is compact, never beside the iPad's shell")
-        let shell = code(try source("Views/MainView.swift"))
+        let shell = code(try appSource("Views/MainView.swift"))
         XCTAssertTrue(shell.contains(".environment(\\.wikiChatBesideShell, true)"))
         XCTAssertTrue(shell.contains("WikiChatSideCard(chat: open.chat, scope: open.space.id,\n                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))"))
         // The deployment target is iOS 17, where every one of these exists.
-        let project = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("src/ios/project.yml"), encoding: .utf8)
+        let project = try repoSource("src/ios/project.yml")
         XCTAssertTrue(project.contains("deploymentTarget: \"17.0\""))
     }
 
     /// The panel is hung where every page of the Wiki section is: the iPhone's Wiki stack, and the wide shells' Wiki
     /// detail pane — so the third column stands beside whichever page the detail shows.
     func testThePanelIsHungOnTheWikiSectionInBothShells() throws {
-        let compact = code(try source("Views/CompactShell.swift"))
+        let compact = code(try appSource("Views/CompactShell.swift"))
         let stack = try slice(compact, from: "case .wiki:\n            NavigationStack(path: $model.nav.path) {", to: "case .runners:")
         assertOrder(stack, ["WikiHomeView(rowNavigation: .push)", "default:                      EmptyView()", ".wikiChatHost()"],
                     "the iPhone's Wiki stack")
-        let main = code(try source("Views/MainView.swift"))
+        let main = code(try appSource("Views/MainView.swift"))
         let detail = try slice(main, from: "struct SectionDetail: View {", to: "struct ComingSoon: View {")
         XCTAssertTrue(detail.contains("case .wiki:\n            WikiDetailPane().wikiChatHost()"))
         // The chat as a column makes the Wiki directory, page and chat (design §9's third column): the source list
@@ -109,7 +70,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// Where the panel is the third column a Wiki page opens with it shown, once the chats are read, on a turn to or
     /// from Settings and on a change of width; ✕ is kept per space on the device and the button undoes it (Q1 A).
     func testThePanelOpensWithTheWikiAndRemembersX() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         assertOrder(host, ["await chat.load(spaceID: space.id)",
                            "chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)",
@@ -120,7 +81,7 @@ final class WikiChatWiringTests: XCTestCase {
                       "a change of width folds or brings back a panel the page opened")
         let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "struct WikiChatHistoryList: View {")
         XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close) { chat.closeByOwner() }"))
-        let model = code(try source("WikiChatModel.swift"))
+        let model = code(try appSource("WikiChatModel.swift"))
         assertOrder(model, ["func openFromButton(spaceID: String) {", "setHiddenByOwner(spaceID, false)",
                             "func closeByOwner() {", "setHiddenByOwner(spaceID, true)",
                             "func openByDefault(spaceID: String, settingsOnTop: Bool) {",
@@ -134,7 +95,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// The column's title opens the space's chats over the whole panel (Q3 A): a search, Open and Completed (Q4 A),
     /// a row's ⋯ and context menu with the session list's four actions and Undo; a phone's sheet keeps its menu.
     func testTheTitleOpensTheHistoryOverThePanel() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "struct WikiChatHistoryList: View {")
         assertOrder(panel, ["if chat.history != nil {", "WikiChatHistoryList(chat: chat)",
                             "if compact { historyMenu } else { historyTitle }", "chat.toggleHistory()"], "the title and the list")
@@ -152,14 +113,14 @@ final class WikiChatWiringTests: XCTestCase {
     /// tap-to-expand grabber bar; expanding to `.large` reveals the title switcher (with its chevron), a dedicated New
     /// Session compose button, and Close.
     func testCompactSheetHidesHeaderWhenCollapsedAndRevealsControlsWhenExpanded() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "struct WikiChatHistoryList: View {")
         assertOrder(panel, ["private var showsHeader: Bool { !compact || expanded }",
                             "if showsHeader {", "head", "} else {", "collapsedGrabberBar",
                             "private var collapsedGrabberBar: some View {", "onExpand?()"],
                     "header visibility and collapsed grabber bar")
         let head = try slice(panel, from: "private var head: some View {", to: "private var historyTitle: some View {")
-        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "if chat.origin != .drive {")
+        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "headButton(\"arrow.right\"")
         assertOrder(newChatBranch, ["if compact {",
                                     "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
                                     "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
@@ -171,39 +132,38 @@ final class WikiChatWiringTests: XCTestCase {
         XCTAssertTrue(menu.contains("Image(systemName: \"chevron.down\")"), "compact switcher displays its chevron")
         XCTAssertFalse(menu.contains("if !compact"), "compact switcher chevron is no longer hidden")
 
-        let scheduled = code(try source("Views/ScheduledChatViews.swift"))
+        let scheduled = code(try appSource("Views/ScheduledChatViews.swift"))
         let scheduledSheet = try slice(scheduled, from: "private struct ScheduledChatSheetHost: ViewModifier {", to: "extension View {")
         assertOrder(scheduledSheet, ["WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: true,",
                                      "expanded: detent == .large, onExpand: { detent = .large })"],
                     "scheduled compact sheet expansion wiring")
     }
 
-    // MARK: the round button
+    // MARK: the unified top-right Chat toggle
 
-    /// The button stands at the bottom right of every page of a space but its Settings, folded away while the
-    /// panel shows (design §3): 56 across and 16 from the edges on a phone, 52 and 24 wider; it opens the chat that
-    /// needs the owner, at its card. The line a rewrite floats stands at the bottom left beside it.
+    /// Wiki mounts the shared top-right `PageChatButton` (overlay on macOS, toolbar on iOS) with no bottom-right FAB
+    /// and no 88pt bottom clearance; the updated rewrite pill still floats at bottom-leading when folded.
     func testTheButtonIsOnEveryPageButSettings() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         XCTAssertTrue(host.contains("WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true)"))
-        assertOrder(host, [".overlay(alignment: .bottomTrailing) {", "if shown && !chat.presented {",
-                           "WikiChatFab(look: chat.fab(space.id),", "chat.openFromButton(spaceID: space.id)",
+        assertOrder(host, [".overlay(alignment: .topTrailing) {", "if shown {",
+                           "PageChatButton(", "chat.openFromButton(spaceID: space.id)",
                            ".overlay(alignment: .bottomLeading) {", "if shown && !chat.presented, let card = chat.updatedCard {",
-                           "WikiChatUpdatedPill(card: card, chat: chat, space: space)"], "the button and the line")
-        XCTAssertTrue(host.contains("CGFloat(compact ? WikiChatLogic.Fab.phoneInset : WikiChatLogic.Fab.wideInset)"))
-        XCTAssertTrue(host.contains("diameter: CGFloat(compact ? WikiChatLogic.Fab.phoneDiameter : WikiChatLogic.Fab.wideDiameter)"))
-        let fab = try slice(views, from: "struct WikiChatFab: View {", to: "struct WikiChatHost: ViewModifier {")
-        assertOrder(fab, ["Circle()", ".fill(Color.accentColor)", "if look.state == .working {", ".trim(from: 0, to: 0.3)",
-                          "case .needsYou:", "Text(\"\\(look.count)\")", ".background(Color.orange, in: Capsule())",
-                          "case .updated:", "Image(systemName: \"checkmark\")", ".background(Color.green, in: Circle())"],
-                    "the button's four looks")
-        XCTAssertTrue(fab.contains(".accessibilityLabel(look.label)"), "its words are the web's hover")
-        // Every page's foot keeps 88 clear for it, the pages inset rather than the button moved.
-        assertOrder(host, ["let clear = content.safeAreaInset(edge: .bottom, spacing: 0) {",
-                           "Color.clear.frame(height: shown ? CGFloat(WikiChatLogic.Fab.footClearance) : 0)",
-                           "return presented(clear, chat: chat, space: space)", ".overlay(alignment: .bottomTrailing) {"],
-                    "the foot kept clear")
+                           "WikiChatUpdatedPill(card: card, chat: chat, space: space)"], "the top-right toggle and updated pill")
+        XCTAssertFalse(views.contains("struct WikiChatFab"), "retired bottom-right FAB")
+        XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
+
+        let buttonFile = code(try source("Views/PageChatButton.swift"))
+        XCTAssertTrue(buttonFile.contains("struct PageChatButton: View {"))
+        let pill = try slice(buttonFile, from: "private var pillBody: some View {", to: "private var compactBody: some View {")
+        assertOrder(pill, ["leadingGlyph", "if needsYouCount > 0 {", "countBadge", "} else if showUpdated {", "updatedBadge"],
+                    "orthogonal needs-you + updated badge slots")
+        let glyph = try slice(buttonFile, from: "private var leadingGlyph: some View {", to: "private var countBadge: some View {")
+        assertOrder(glyph, ["if working {", "ProgressView()", "} else {", "Image(systemName: glyphName)"],
+                    "the working spinner replaces the bubble glyph")
+        XCTAssertTrue(buttonFile.contains("\"sparkles\""), "the Agent glyph")
+        XCTAssertTrue(buttonFile.contains("struct WikiChatToolbarButton: View {"), "iOS top-bar Chat button")
     }
 
     // MARK: the conversation
@@ -211,41 +171,53 @@ final class WikiChatWiringTests: XCTestCase {
     /// The conversation is the session page's own transcript (design §9), handed what its rows ask the page around
     /// them for — a missing observable object is a crash on screen, not a compile error.
     func testTheConversationIsTheSessionPagesTranscript() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         // The initializer sits beside `TranscriptView` in the file that defines it: an initializer
         // for that struct declared in another file crashes Xcode 27's IRGen on the private
         // `HeldScroll` (see ConsoleView.swift's note).
-        let transcript = code(try source("Views/Console/ConsoleView.swift"))
+        let transcript = code(try appSource("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
-        let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        let panel = try slice(views, from: "private struct WikiChatRunningBody: View {", to: "if waking {")
+        let column = try slice(code(try appSource("Views/ScheduledMacColumn.swift")),
+                               from: "private struct ScheduleColumnSession: View {", to: "ComposerBand {")
         // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
         XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
-        XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
-        // The panel and the session page give the transcript its surroundings through the one `TranscriptHost`,
-        // so neither can fall behind the other; neither host builds them itself.
-        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".transcriptHost(console)"],
-                    "the transcript's surroundings")
-        let console = code(try source("Views/Console/ConsoleView.swift"))
+        for host in [panel, column] {
+            XCTAssertFalse(host.contains("showsStatusBar"), "the panel's transcript draws no state band")
+        }
+        // The panels and the session page give the transcript its surroundings through the one `TranscriptHost`,
+        // outermost, so none can fall behind the others; no host builds them itself.
+        assertOrder(panel, ["TranscriptView(wikiChat: console)", ".scheduledChatTranscript(",
+                            ".environment(\\.transcriptChatCards,", ".transcriptHost(console)\n                if waking {"],
+                    "the chat panel's transcript")
+        assertOrder(column, ["TranscriptView(wikiChat: console)", ".environment(\\.scheduleHeadCard, headCard)",
+                             ".transcriptHost(console)\n                ComposerBand {"],
+                    "a schedule run's transcript")
+        let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: "DelayedConsoleProgressView()")
-        XCTAssertTrue(body.contains(".transcriptHost(console)"), "the session page applies the same host")
-        for host in [conversation, body] {
+        assertOrder(body, ["AnyView(transcriptAndBand(console, navTitleWidth: navTitleWidth))",
+                           ".transcriptHost(console)\n            } else {"], "the session page's transcript")
+        XCTAssertTrue(console.contains("TranscriptView("), "the session page draws the transcript")
+        for host in [panel, column, body] {
             for key in ["ApprovalReviewSheet(", "\\.sessionImagePreview", "\\.taskActivity", "\\.openURL",
-                        ".sessionTranslation(", "\\.openApprovalReview"] {
+                        "\\.translationActions", "\\.openApprovalReview"] {
                 XCTAssertFalse(host.contains(key), "\(key) is TranscriptHost's to give, not a host's")
             }
         }
+        // Nor does the Scheduled chat's modifier, inside the host: the host's `openURL` discards a Run now link.
+        XCTAssertFalse(code(try appSource("Views/ScheduledChatViews.swift")).contains("\\.openURL"))
         // Every observable object a transcript row reads is handed down.
-        let transcriptHost = code(try source("Views/Console/TranscriptHost.swift"))
+        let transcriptHost = code(try appSource("Views/Console/TranscriptHost.swift"))
         for object in [".environment(console.attachments)", ".environment(console.createdTasks)"] {
             XCTAssertTrue(transcriptHost.contains(object), "TranscriptHost hands \(object) down")
         }
         // The panel's chat streams while it shows: the console focus falls back to it.
-        let model = code(try source("AppModel.swift"))
+        let model = code(try appSource("AppModel.swift"))
         XCTAssertTrue(model.contains("let id = focusedConsoleSessionID ?? (selectedSection == .wiki ? wikiChat?.focusedSessionID\n            : selectedSection == .drive ? driveChat?.focusedSessionID : nil)"))
         XCTAssertTrue(model.contains("wikiChat = WikiChatModel(baseURL: url, tokenStore: tokenStore)"))
         let arm = try slice(model, from: "case .wiki:\n", to: "case .folders:")
         XCTAssertTrue(arm.contains("wikiChat?.nudge()"), "a card made, replaced or pressed is read again")
-        let chat = code(try source("WikiChatModel.swift"))
+        let chat = code(try appSource("WikiChatModel.swift"))
         XCTAssertTrue(chat.contains("presented && chat != WikiChatLogic.newChat ? chat : nil"))
         XCTAssertTrue(views.contains(".onChange(of: chat.focusedSessionID) { _, _ in model.syncConsoleFocus() }"))
     }
@@ -255,7 +227,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// go once the server took the message; a new chat's draft makes the chat through the wiki's own door, with the
     /// files staged and what the toolbar shows.
     func testTheComposerIsTheSessionPagesComposer() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
         assertOrder(composer, ["ComposerBand(side: wide ? 12 : 16, foot: wide ? 12 : .composerBandFoot) {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
@@ -277,7 +249,7 @@ final class WikiChatWiringTests: XCTestCase {
                             "chip(remove: WikiChatCopy.remove(quote.first), cross: { chat.crossQuote() })",
                             ".accessibilityLabel(remove)"], "the page and the selection, each with its cross")
         // The chips lead the composer's own attachment row, above the words and the toolbar.
-        let composerView = code(try source("Views/ComposerView.swift"))
+        let composerView = code(try appSource("Views/ComposerView.swift"))
         assertOrder(composerView, ["ComposerAttachmentsView(console: console, leading: leadingAttachments)", "inputField",
                                    "toolbar\n"], "the composer card")
         let row = try slice(composerView, from: "struct ComposerAttachmentsView: View {", to: "private func attachmentChip(")
@@ -285,7 +257,7 @@ final class WikiChatWiringTests: XCTestCase {
                           "ForEach(console.pendingAttachments)"], "the attachment row")
         XCTAssertTrue(composerView.contains("if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }"))
         // Every send from the composer — Send, Return, held to queue, Stop and send — carries the page and the selection.
-        let console = code(try source("ConsoleModel.swift"))
+        let console = code(try appSource("ConsoleModel.swift"))
         let send = try slice(console, from: "func send(authoritative: RunStatus? = nil,", to: "} catch {")
         assertOrder(send, ["wikiContext: WikiChatContext? = nil, driveContext: DriveChatContext? = nil,\n              accepted onAccepted: (@MainActor () -> Void)? = nil) async {",
                            "let wikiContext = wikiContext ?? (fromComposer ? wikiChat?.context() : nil)",
@@ -305,7 +277,7 @@ final class WikiChatWiringTests: XCTestCase {
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
         XCTAssertTrue(console.contains("&& !pendingAttachments.isEmpty && wikiChat?.create == nil"),
                       "a new chat's files never go without words")
-        let chat = try slice(code(try source("WikiChatModel.swift")),
+        let chat = try slice(code(try appSource("WikiChatModel.swift")),
                              from: "func create(spaceID: String, workspaceID: String?, _ first: WikiChatLogic.FirstMessage) async -> Bool {",
                              to: "func press(_ card: WikiChatDraftView")
         assertOrder(chat, ["WikiChatLogic.createRequest(", "first, workspaceId: workspaceID, context: context,",
@@ -318,9 +290,9 @@ final class WikiChatWiringTests: XCTestCase {
     }
 
     /// Runs in is a new chat's alone and holds the workspace alone — the model and the mode are the composer's
-    /// toolbar's — on a phone too; a chat that runs shows no workspace, as the session page (board 43 ② ④).
+    /// toolbar's — on a phone too, and a Wiki chat draws none (owner 12-18); a chat that runs shows no workspace, as the session page (board 43 ② ④).
     func testRunsInIsANewChatsAndHoldsTheWorkspaceAlone() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let new = try slice(views, from: "private struct WikiChatNewBody: View {", to: "private func choose(")
         assertOrder(new, ["case .chosen(let workspace, _, let choices)?:",
                           "if chat.origin != .wiki { runsInLine(workspace, choices: choices) }",
@@ -343,14 +315,14 @@ final class WikiChatWiringTests: XCTestCase {
     /// paragraph's sentences (design §9, docs/wiki-comment-to-session-design.md §5); the sentences tapped go into the
     /// composer as the quote.
     func testAskIsOnAParagraphAndItsSentencesAreTapped() throws {
-        let page = code(try source("Views/WikiDocView.swift"))
+        let page = code(try appSource("Views/WikiDocView.swift"))
         let blocks = try slice(page, from: "private func blockView(", to: "private func askRequest(")
         XCTAssertEqual(blocks.components(separatedBy: ".modifier(WikiDocAsk(request: askRequest(block, section: section), ask: actions.ask))").count - 1,
                        2, "a paragraph and a list item each offer Ask")
         let ask = try slice(page, from: "private struct WikiDocAsk: ViewModifier {", to: "struct WikiDocCode: View {")
         assertOrder(ask, ["content.contextMenu {", "ask(request)", "Label(WikiChatCopy.ask, systemImage: \"ellipsis.bubble\")"],
                     "the paragraph's menu")
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let sheet = try slice(views, from: "struct WikiChatAskSheet: View {", to: "struct WikiDraftCardSlot: View {")
         assertOrder(sheet, ["WikiChatLogic.quote(docSlug: request.docSlug, order: request.sentences, picked: picked)",
                             "Button(WikiChatCopy.ask) {", "if let quote { chat.quote(quote) }",
@@ -364,7 +336,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// off its answer (contract `chat.drafts.toolResult`), a shell's `orbit wiki draft …` too, and its result fetched
     /// whole like `session_create`'s.
     func testACardIsDrawnFromTheDraftingCallsAnswer() throws {
-        let cards = code(try source("Views/Console/ToolCards.swift"))
+        let cards = code(try appSource("Views/Console/ToolCards.swift"))
         XCTAssertTrue(cards.contains("return WikiChatLogic.draftID(toolName: card.name, command: card.input[\"command\"]?.stringValue, result: result)"))
         XCTAssertTrue(cards.contains("|| WikiChatLogic.isDraftingCall(card.name, command: card.input[\"command\"]?.stringValue)"))
         let body = try slice(cards, from: "if let payload = sessionCreate {", to: "} else if showsHeader {")
@@ -377,7 +349,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// lines, the rows, Sources, Rewrites and Similar — then a draft's own press full width over the rest, what a press
     /// that did not go said, and the line under an applied card with its own buttons.
     func testTheCardIsTheWebsCard() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let card = try slice(views, from: "struct WikiDraftCardView: View {", to: "struct WikiDraftEditForm: View {")
         assertOrder(card, ["let look = WikiChatLogic.cardLook(card)", "let face = WikiChatLogic.cardFace(card)",
                            "stateLine(look)", "if let note = look.note {", "if look.inReview {", "Button(note) { open(.review) }",
@@ -412,7 +384,7 @@ final class WikiChatWiringTests: XCTestCase {
                            "case .review:                    leave { go(.wikiReview) }"], "what a card's links open")
         // A press that did not go is said in its card, in the web's words — a plan card's change the plan's gate refused
         // with every error the gate found under the reason (C12).
-        let model = code(try source("WikiChatModel.swift"))
+        let model = code(try appSource("WikiChatModel.swift"))
         XCTAssertTrue(model.contains("if press != .seen { pressFailures[key] = WikiChatLogic.pressRefusal(error) }"))
         // A plan card opens its first document on the plan page (C12, C17), as the web's Open in Plan does.
         assertOrder(slot, ["case .openInPlan:",
@@ -431,7 +403,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// A plan page attaches its document, and at one of its sections that section too (C12), by the logic the web's
     /// page hook mirrors (`WikiChatLogic.planPage`).
     func testAPlanPageAttachesItsDocumentAndTheSectionItShows() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let follow = try slice(views, from: "private func follow(_ node: NavNode?, chat: WikiChatModel, space: WikiSpace) {",
                                to: "private func presented<Page: View>(")
         assertOrder(follow, ["case .wikiPlanDoc(let slug, _)?:", "chat.follow(spaceID: space.id, page: .plan(docSlug: slug, label: number ?? slug))",
@@ -443,7 +415,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// A section written since the reader last looked wears Updated beside its title, its new sentences a green
     /// line (board 42 ⑤, third phone), and Updated opens See changes, as the web's does; See changes is the web's.
     func testUpdatedIsBesideTheSectionAndSeeChangesComparesItsSentences() throws {
-        let page = code(try source("Views/WikiDocView.swift"))
+        let page = code(try appSource("Views/WikiDocView.swift"))
         let heading = try slice(page, from: "private func sectionHeading(_ section: WikiDocSection) -> some View {", to: "private func blockView(")
         assertOrder(heading, ["Text(section.title)", "if WikiChatLogic.sectionUpdated(section.change, seen: seen) {",
                               "if let seeChanges = actions.seeChanges { present { seeChanges(section) } }",
@@ -452,7 +424,7 @@ final class WikiChatWiringTests: XCTestCase {
         // The sections an open card would rewrite are marked before the press (board 42 ②).
         assertOrder(page, ["sectionHeading(section)", "if would.contains(WikiChatLogic.sectionID(doc: doc.slug, key: section.key)) {",
                            "Label(WikiChatCopy.cardWouldRewrite, systemImage: \"pencil.line\")"], "a section an open card would rewrite")
-        let screens = code(try source("Views/WikiDocScreens.swift"))
+        let screens = code(try appSource("Views/WikiDocScreens.swift"))
         assertOrder(screens, ["let key = WikiChatLogic.seenKey(space: slug, doc: address.slug)",
                               "seen = stored > 0 ? stored : now", "UserDefaults.standard.set(now, forKey: key)"],
                     "the document's stamp: the look before this one, else this visit's start")
@@ -462,7 +434,7 @@ final class WikiChatWiringTests: XCTestCase {
                       "the page chip's section is read off the line where the page shows it")
         XCTAssertTrue(screens.contains("docSlug: doc.slug, sectionKey: section.key, place: place, versionID: section.change?.versionId)], draftID: nil)"),
                       "Updated opens the write it names")
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let changes = try slice(views, from: "private struct WikiSeeChangesSection: View {", to: "private func sentence(")
         assertOrder(changes, ["WikiChatLogic.seeChanges(", "case .same:", "nothing(WikiChatCopy.seeChangesSame)",
                               "case .failed:", "nothing(WikiChatCopy.seeChangesFailed)", "case .none:",
@@ -472,14 +444,14 @@ final class WikiChatWiringTests: XCTestCase {
                               "Text(WikiChatCopy.seeChangesSame)"], "See changes")
         let sheet = try slice(views, from: "struct WikiSeeChangesSheet: View {", to: "private struct WikiSeeChangesSection: View {")
         assertOrder(sheet, ["WikiChatCopy.seeChangesTitle(target.sections[0].place)", "chat.markSeen(card)"], "See changes' sheet")
-        let model = code(try source("WikiChatModel.swift"))
+        let model = code(try appSource("WikiChatModel.swift"))
         XCTAssertTrue(model.contains("let sections = WikiChatLogic.seeChangesSections(rewrite).compactMap { section -> Section? in"))
     }
 
     /// A chat in Trash, or ended and not about to be retried, takes no more messages: the composer's place says so and
     /// offers a new chat (C8 review, the web's `WIKI_CHAT_ENDED` and `WIKI_CHAT_TRASHED`).
     func testAnEndedChatSaysSoInsteadOfTheComposer() throws {
-        let views = code(try source("Views/WikiChatViews.swift"))
+        let views = code(try appSource("Views/WikiChatViews.swift"))
         let running = try slice(views, from: "private struct WikiChatRunningBody: View {", to: "private struct WikiChatEndedLine: View {")
         assertOrder(running, ["if let ended = endedLine(console) {", "WikiChatEndedLine(text: ended) { chat.newChat() }",
                               "WikiChatComposer(chat: chat, console: console)",
@@ -489,7 +461,7 @@ final class WikiChatWiringTests: XCTestCase {
 
     /// W's chat part is one amber line on Activity, after the proposals', opening the chat that holds the rewrite.
     func testActivityDrawsTheChatsLineOfW() throws {
-        let activity = code(try source("Views/WikiActivityView.swift"))
+        let activity = code(try appSource("Views/WikiActivityView.swift"))
         XCTAssertTrue(activity.contains(".environment(\\.wikiChatBanner, WikiChatLogic.waitingBanner(WikiSpaceLogic.chatWaiting(wiki.spaces)))"))
         let bands = try slice(activity, from: "case .reviewBanner, .planBanners, .otherPlanBanners:", to: "case .runs:")
         assertOrder(bands, ["WikiActivityBannerRow(banner: banner) { actions.openBanner(banner) }",
