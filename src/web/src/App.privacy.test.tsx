@@ -285,6 +285,41 @@ describe('the privacy policy at /privacy', () => {
   });
 });
 
+describe('the account deletion page at /delete-account', () => {
+  it('opens signed out, at its own address, without asking the server anything first', async () => {
+    await visit('/delete-account');
+
+    expect(addressBar()).toBe('/delete-account');
+    expect(container.querySelector('h1')?.textContent).toBe('Delete your Orbit account');
+    expect(container.querySelector('input[type="password"]'), 'a login form').toBeNull();
+    expect(requests).toEqual([]);
+    expect(sentTo).toEqual([]);
+    expect(document.title).toBe('Delete your Orbit account — Orbit');
+  });
+
+  it('gives the steps, what is deleted and what is kept, as Google Play asks of an account deletion URL', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/delete-account');
+
+    const article = container.querySelector('article')!;
+    expect([...article.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'How to delete it',
+      'What is deleted',
+      'What is kept',
+    ]);
+    expect(article.textContent).toContain('open Settings and choose Delete Account');
+    expect(article.textContent).toContain('Within 30 days');
+    expect([...article.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['privacy@orbitd.io', 'mailto:privacy@orbitd.io?subject=Delete%20my%20Orbit%20account'],
+      ['Privacy Policy', '/privacy'],
+    ]);
+    // The same frame as the policy; its footer's Privacy link is not this page.
+    const privacy = [...container.querySelectorAll('.privacy-footer a')].find((a) => a.textContent === 'Privacy');
+    expect(privacy?.getAttribute('href')).toBe('/privacy');
+    expect(privacy?.getAttribute('aria-current')).toBeNull();
+  });
+});
+
 describe('the login page', () => {
   it('links Pricing and Privacy on orbitd.io, and the Privacy link opens /privacy', async () => {
     currentHostname = 'orbitd.io';
