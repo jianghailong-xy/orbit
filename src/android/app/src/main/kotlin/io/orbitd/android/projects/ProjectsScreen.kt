@@ -589,8 +589,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         }
         val statusActions = ProjectPage.menuStatusActions(status, started)
         ProjectPageListLogic.rows.forEach { block -> when (block) {
-            ProjectPageRow.HEADER -> tracked.add("header") { Header(state, doc, connected, menu = {
-                OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems }
+            ProjectPageRow.HEADER -> tracked.add("header") { Header(state, doc, connected,
+                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems } },
+                menu = {
                 Box {
                     TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = ProjectPage.MenuAction.moreLabel }) {
                         Text("⋯", style = MaterialTheme.typography.titleLarge) }
@@ -811,16 +812,18 @@ private class TrackedListScope(private val scope: LazyListScope, private val key
 }
 
 @Composable
-private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean, menu: @Composable () -> Unit) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean, openItems: @Composable () -> Unit, menu: @Composable () -> Unit) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(doc.text("title").orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             menu()
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = ProjectDoc.status(doc) == "OPEN" && ProjectDoc.started(doc) != false
             Chip(ProjectDoc.statusLabel(doc), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
             if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDone.readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
+            Spacer(Modifier.weight(1f))
+            openItems()
         }
         if (ProjectDoc.status(doc) == "DONE") Text(ProjectDone.provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size), Modifier.testTag("project-done-by"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1222,13 +1225,13 @@ private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: In
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         var more by remember { mutableStateOf(false) }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = openCoordinator, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("project-coordinator")) {
+                            Button(onClick = openCoordinator, enabled = enabled, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp).testTag("project-coordinator")) {
                                 Text(ProjectPage.coordinatorPress(finished, waiting), maxLines = 1)
                             }
                             Box {
                                 FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
+                                    modifier = Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 36.dp).testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
                                 OrbitDropdownMenu(more, { more = false }) {
                                     DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
                                         Text(CoordinatorChange.button)

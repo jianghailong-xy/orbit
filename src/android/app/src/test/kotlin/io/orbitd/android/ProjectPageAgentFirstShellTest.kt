@@ -89,6 +89,7 @@ class ProjectPageAgentFirstShellTest {
         ]"""
         ProjectShell.configRevision = 1
         ProjectShell.lineIdle = true
+        ProjectShell.crossings = "[]"
     }
 
     @Test fun runningProjectDrawsAgentFirstOrderFoldedGoalStatusLineCoordinatorRowAndCalmOpenItems() {
@@ -134,17 +135,6 @@ class ProjectPageAgentFirstShellTest {
         compose.onNodeWithTag("project-goal-toggle").performClick()
         compose.waitForIdle()
 
-        // Open coordinator split menu and verify its two items.
-        compose.onNodeWithTag("project-coordinator-more").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("project-coordinator-change").assertExists()
-        compose.onNode(hasText(CoordinatorChange.button) and hasAnyAncestor(hasTestTag("project-coordinator-change")), useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("project-coordinator-replace").assertExists()
-        compose.onNode(hasText(ProjectPage.startNewCoordinator) and hasAnyAncestor(hasTestTag("project-coordinator-replace")), useUnmergedTree = true).assertExists()
-        shot("android-coordinator-menu")
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-
         // Verify lower order: Task graph before Acceptance criteria, both before Details, Details before integration line / How it runs / Instructions / Tasks.
         scrollTo("project-criteria")
         val graphVisible = exists(hasText("Task graph"))
@@ -159,15 +149,29 @@ class ProjectPageAgentFirstShellTest {
         compose.onNodeWithTag("details-link:instructions").assertExists()
         shot("android-running-details")
 
-        // Header ⋯ menu on a started project with tasks: Record as done…, Record as cancelled…, NO Start project…, NO Delete project….
+        // Scroll back to top and open coordinator split menu to verify its two items.
         compose.onNodeWithTag("project-detail").performScrollToIndex(0)
         compose.waitForIdle()
+        compose.onNodeWithTag("project-coordinator-more").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-coordinator-change").assertExists()
+        compose.onNode(hasText(CoordinatorChange.button) and hasAnyAncestor(hasTestTag("project-coordinator-change")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("project-coordinator-replace").assertExists()
+        compose.onNode(hasText(ProjectPage.startNewCoordinator) and hasAnyAncestor(hasTestTag("project-coordinator-replace")), useUnmergedTree = true).assertExists()
+        shot("android-coordinator-menu")
+    }
+
+    @Test fun startedProjectWithTasksHeaderMenuOmitsStartAndDelete() {
+        openProjectPage()
+        await { exists(hasTestTag("project-open-items-calm")) }
+
         compose.onNodeWithContentDescription(ProjectPage.MenuAction.moreLabel).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Record as done…").assertExists()
         compose.onNodeWithText("Record as cancelled…").assertExists()
         compose.onNodeWithText("Start project…").assertDoesNotExist()
         compose.onNodeWithText("Delete project…").assertDoesNotExist()
+        shot("android-running-menu")
     }
 
     @Test fun unstartedEmptyProjectOffersStartAndDeleteInHeaderMenuAndHidesHowItRuns() {
