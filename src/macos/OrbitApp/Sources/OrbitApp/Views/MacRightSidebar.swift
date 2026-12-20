@@ -119,7 +119,7 @@ struct MacRightSidebarDocked<Content: View>: View {
             .padding(.top, MacChromeLayout.windowBarHeight)
             .frame(width: width)
             .frame(maxHeight: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(MacPanelBelowBarShape(radius: radius))
             .background { MacPanelSurface(radius: radius).padding(.top, MacChromeLayout.windowBarHeight) }
     }
 }

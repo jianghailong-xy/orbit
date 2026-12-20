@@ -36,7 +36,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
 
         XCTAssertTrue(
-            panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))")
+            panelBody.contains(".clipShape(MacPanelBelowBarShape(radius: panelRadius))")
                 && panelBody.contains(".background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }"),
             "MacPagePanel's white card starts under the 44pt window bar (y = 52pt) and clips all four corners at panelRadius (12pt)"
         )

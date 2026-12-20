@@ -1327,6 +1327,17 @@ enum MacWindowBarClickThrough {
     }
 }
 
+/// Clips a panel's contents to the white card below the fixed window-bar band, including all four rounded corners.
+struct MacPanelBelowBarShape: Shape {
+    var radius: CGFloat = OrbitTokens.Radius.panel
+
+    func path(in rect: CGRect) -> Path {
+        let bar = min(MacChromeLayout.windowBarHeight, rect.height)
+        return RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .path(in: CGRect(x: rect.minX, y: rect.minY + bar, width: rect.width, height: rect.height - bar))
+    }
+}
+
 /// A sidebar row's icon (`.tp-ico`): 16pt, grey, the brand colour on the selected row.
 private struct SidebarIcon: View {
     let systemImage: String
@@ -2084,7 +2095,7 @@ struct MacPagePanel: View {
             // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             // Inside the card's four 12pt corners, from the window bar, as `page` lays out every other list.
-            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+            .clipShape(MacPanelBelowBarShape(radius: OrbitTokens.Radius.panel))
             .padding(.top, MacChromeLayout.windowBarTop)
             .background { panelCard }
             SectionDetail(section: section)
@@ -2248,7 +2259,7 @@ struct MacPagePanel: View {
                    maxHeight: .infinity, alignment: .leading)
             // Content and column dividers clip cleanly inside all four 12pt rounded corners of the card, which starts
             // under the window bar (y = 52pt); every column's head is inside the card too.
-            .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+            .clipShape(MacPanelBelowBarShape(radius: panelRadius))
             .background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }
 
             if scheduleColumn {
@@ -2279,7 +2290,7 @@ struct MacPagePanel: View {
                     )
                     .padding(.top, MacChromeLayout.windowBarHeight)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+                    .clipShape(MacPanelBelowBarShape(radius: panelRadius))
                     .background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }
                 } else {
                     let maxDocked = CGFloat(max(FilePreviewLogic.columnMinWidth, layout.maxDockedWidth))

@@ -84,7 +84,7 @@ final class MacChromeLayoutTests: XCTestCase {
                     .padding(.top, MacChromeLayout.windowBarHeight)
                     .frame(width: 200)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+                .clipShape(MacPanelBelowBarShape())
                 .background { MacPanelSurface().padding(.top, MacChromeLayout.windowBarHeight) }
                 .padding(.top, OrbitTokens.Space.panelGap)
                 .padding(.trailing, OrbitTokens.Space.panelGap)

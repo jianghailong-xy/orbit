@@ -116,7 +116,7 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                 }
                 .padding(.top, MacChromeLayout.windowBarHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+                .clipShape(MacPanelBelowBarShape())
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
                         .fill(OrbitTokens.Palette.bgBase)
