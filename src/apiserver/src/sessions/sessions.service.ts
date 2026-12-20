@@ -5179,6 +5179,7 @@ export class SessionsService {
       this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
         SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
                s.created_at AS "createdAt", s.last_turn_at AS "lastTurnAt",
+               s.title, s.updated_at AS "updatedAt",
                COALESCE(s.completed_at, s.archived_at) AS "completedAt",
                (${sessionProjectMembershipSql('s')} ->> 'projectId') AS "projectId",
                -- What the row's attention section reads (Open only): the words and facts readSessionPhaseFields
@@ -5329,7 +5330,8 @@ export class SessionsService {
   ): Promise<ListingSession[]> {
     const place = (s: ListingScoped, row: ListingRowFacts | null): ListingSession => ({
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
-      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
+      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId,
+      title: s.title, updatedAt: s.updatedAt, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
     const [cards, decisions, sandboxQueued] = await Promise.all([
