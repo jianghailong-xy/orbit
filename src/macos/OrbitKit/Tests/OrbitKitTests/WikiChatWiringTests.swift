@@ -154,7 +154,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         XCTAssertFalse(views.contains("struct WikiChatFab"), "retired bottom-right FAB")
         XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
 
-        let buttonFile = code(try source("Views/PageChatButton.swift"))
+        let buttonFile = code(try appSource("Views/PageChatButton.swift"))
         XCTAssertTrue(buttonFile.contains("struct PageChatButton: View {"))
         let pill = try slice(buttonFile, from: "private var pillBody: some View {", to: "private var compactBody: some View {")
         assertOrder(pill, ["leadingGlyph", "if needsYouCount > 0 {", "countBadge", "} else if showUpdated {", "updatedBadge"],
