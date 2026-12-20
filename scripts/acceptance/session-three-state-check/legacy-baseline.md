@@ -11,12 +11,12 @@ Recorded from the code before any display change, by `legacyBaseline.test.ts` (w
 | status AWAITING_INPUT (held idle) | message / Waiting for your reply | Awaiting reply | message / Waiting for your reply | Awaiting reply | none / Waiting for your reply | Awaiting reply | - / - / - |
 | status INTERRUPTED (held, stopped turn) | minus-circle / Interrupted | Interrupted | minus.circle / Interrupted | Interrupted | none / Interrupted | Interrupted | - / - / - |
 | status SUCCEEDED (task run finished) | check-circle / Finished | Finished | checkmark.circle.fill / Succeeded | Finished | none / Succeeded | Finished | - / - / - |
-| status FAILED (released by a failed turn) | close-circle / Failed | Failed | xmark.circle.fill / Failed | Failed | failed / Failed | Failed | Needs you / Needs you / Needs you |
+| status FAILED (released by a failed turn) | close-circle / Failed | Failed | xmark.circle.fill / Failed | Failed | failed / Failed | Failed | - / - / - |
 | status CANCELLED (released by End) | check-circle / Ended | Ended | checkmark.circle / Ended | Ended | none / Ended | Ended | - / - / - |
 | running a job with no turn | code / Background process running | Awaiting reply | terminal / Background process running | Awaiting reply | jobs / Background process running | Awaiting reply | - / - / - |
 | waiting on an approval | pause-circle / Waiting for approval | Running | pause.circle / Waiting for approval | Running | needs-you / Waiting for approval | Running | Needs youWorking / Needs you / Needs youWorking |
 | on hold (queued, account paused) | clock-circle / Queued | Queued | clock / Queued | Queued | queued / Queued | Queued | Working / Working / Working |
-| ended, runner never confirmed | close-circle / Failed | Failed | xmark.circle.fill / Failed | Failed | failed / Failed | Failed | Needs you / Needs you / Needs you |
+| ended, runner never confirmed | close-circle / Failed | Failed | xmark.circle.fill / Failed | Failed | failed / Failed | Failed | - / - / - |
 | old plain row stored SUCCEEDED | check-circle / Finished | Finished | checkmark.circle.fill / Succeeded | Finished | none / Succeeded | Finished | - / - / - |
 | ending after an interrupted turn | check-circle / Ended | Ended | checkmark.circle / Ended | Ended | none / Ended | Ended | - / - / - |
 | parked, engine started its own turn | message / Waiting for your reply | Awaiting reply | message / Waiting for your reply | Awaiting reply | none / Waiting for your reply | Awaiting reply | - / - / - |

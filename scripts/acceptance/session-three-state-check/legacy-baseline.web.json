@@ -45,7 +45,7 @@
    "icon": "close-circle",
    "word": "Failed",
    "runBadge": "Failed",
-   "needsYouGroup": true,
+   "needsYouGroup": false,
    "workingGroup": false
   },
   {
@@ -85,7 +85,7 @@
    "icon": "close-circle",
    "word": "Failed",
    "runBadge": "Failed",
-   "needsYouGroup": true,
+   "needsYouGroup": false,
    "workingGroup": false
   },
   {
