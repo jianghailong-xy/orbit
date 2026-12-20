@@ -183,6 +183,17 @@ func TestAntigravityGoogleSessionReadsHowTheCheckEnded(t *testing.T) {
 					}
 					return
 				}
+				if mode == "default" {
+					// In asking modes, the approval gate check runs at boot and fails fast with
+					// the unreachable message (never marking the runner signed out).
+					if status := s.wait(t); status != stFailed || signOuts.Load() != 0 {
+						t.Fatalf("session ended %s, re-probes = %d", status, signOuts.Load())
+					}
+					if errs := s.eventsOf(evError); len(errs) != 1 || errs[0]["message"] != antigravityGoogleUnreachableMessage {
+						t.Fatalf("errors = %v", errs)
+					}
+					return
+				}
 				s.start(t, 1)
 				s.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "hello"}
 				if got := s.completion(t, "t1"); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
@@ -872,14 +883,11 @@ func TestAntigravityGoogleSessionApprovalCheckSignedOut(t *testing.T) {
 		signOuts := countEngineSignOuts(t)
 		job := &ClaimedSession{SessionID: "s-gate-offline", Provider: providerAntigravity, Agent: AgentExecConfig{PermissionMode: "acceptEdits"}}
 		s := startGoogleAgySession(t, job, googleAgyEnds(t, job, 1, measured.Stdout, measured.Stderr, measured.ExitCode, measured.Cases["network_proxy_refused"].LogLines))
-		s.start(t, 1)
-		s.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "hello"}
-		if got := s.completion(t, "t1"); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
-			t.Fatalf("t1 = %+v", got)
+		if status := s.wait(t); status != stFailed {
+			t.Fatalf("session ended %s, want FAILED (boot fail-fast on network error)", status)
 		}
-		s.inbox <- RunInboxResponse{TurnID: "e1", Kind: "end"}
-		if status := s.wait(t); status != stSucceeded {
-			t.Fatalf("session ended %s", status)
+		if errs := s.eventsOf(evError); len(errs) != 1 || errs[0]["message"] != antigravityGoogleUnreachableMessage || isAuthError(asString(errs[0]["message"])) {
+			t.Fatalf("errors = %v", errs)
 		}
 		if n := signOuts.Load(); n != 0 {
 			t.Fatalf("re-probe asked %d times for a network failure", n)
@@ -918,7 +926,7 @@ func TestAntigravityACPReadsHowTheSignInCheckEnded(t *testing.T) {
 				if !ok {
 					t.Fatal("not recorded")
 				}
-				late := recorded.ReplySeconds > agyACPInitTimeout.Seconds()
+				late := recorded.ReplySeconds > agyACPOpenSessionTimeout.Seconds()
 				ctx, cancel := context.WithCancel(context.Background())
 				if late {
 					ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -947,6 +955,26 @@ func TestAntigravityACPReadsHowTheSignInCheckEnded(t *testing.T) {
 			})
 		}
 	}
+	// If the caller's deadline expires before agy replies while the log already recorded an
+	// unanswered sign-in check, openSession still classifies it as errAgySignInUnchecked.
+	t.Run("deadline_with_unanswered_check", func(t *testing.T) {
+		recorded := measured.Cases["network_no_answer"]
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+			<-ctx.Done()
+			time.Sleep(50 * time.Millisecond)
+			return nil, &measured.Reply.Error
+		})
+		client.logFile = filepath.Join(t.TempDir(), "agy.log")
+		if err := os.WriteFile(client.logFile, []byte(strings.Join(recorded.LogLines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := &agyACPDriver{job: &ClaimedSession{SessionID: "s-acp-check-deadline"}}
+		if _, err := d.openSession(ctx, client, true); !errors.Is(err, errAgySignInUnchecked) {
+			t.Fatalf("openSession = %v, want errAgySignInUnchecked", err)
+		}
+	})
 	// A start that runs out of time for another reason is not put down to the network.
 	ctx, cancel := context.WithTimeout(context.Background(), 0)
 	defer cancel()

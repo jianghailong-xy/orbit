@@ -420,36 +420,38 @@ private struct CompactSections: View {
             NavigationStack(path: $model.nav.path) {
                 WikiHomeView(rowNavigation: .push)
                     .drawerToggle(open: openDrawer)
+                    .wikiChatToolbar()
                     .navigationDestination(for: NavNode.self) { node in
-                        switch node {
-                        case .wikiEntry(let entryID): WikiEntryView(entryID: entryID, rowNavigation: .push)
-                        // A task cited by an entry's source or a document's footnote is pushed over
-                        // the page that cited it, so the back swipe returns to that page.
-                        case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
-                        case .wikiReview:             WikiReviewView()
-                        case .wikiActivity:           WikiActivityView()
-                        case .wikiSettings:           WikiSettingsView()
-                        case .wikiTrash:              WikiTrashView()
-                        case .wikiRun(let changesetID): WikiRunView(changesetID: changesetID)
-                        case .wikiJob(let jobID):     WikiJobView(jobID: jobID)
-                        case .wikiArticle(let topic, let part):
-                            WikiArticleScreen(address: WikiArticleAddress(topic: topic, part: part))
-                        case .wikiBrowse:             WikiBrowseScreen()
-                        case .wikiIndex:              WikiIndexScreen()
-                        case .wikiDoc(let slug, let section):
-                            WikiDocScreen(address: WikiDocAddress(slug: slug, section: section), rowNavigation: .push)
-                        case .wikiPlan(let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version))
-                        case .wikiPlanDoc(let slug, let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug))
-                        case .wikiPlanSection(let slug, let index, let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug, section: index))
-                        default:                      EmptyView()
+                        Group {
+                            switch node {
+                            case .wikiEntry(let entryID): WikiEntryView(entryID: entryID, rowNavigation: .push)
+                            // A task cited by an entry's source or a document's footnote is pushed over
+                            // the page that cited it, so the back swipe returns to that page.
+                            case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
+                            case .wikiReview:             WikiReviewView()
+                            case .wikiActivity:           WikiActivityView()
+                            case .wikiSettings:           WikiSettingsView()
+                            case .wikiTrash:              WikiTrashView()
+                            case .wikiRun(let changesetID): WikiRunView(changesetID: changesetID)
+                            case .wikiJob(let jobID):     WikiJobView(jobID: jobID)
+                            case .wikiArticle(let topic, let part):
+                                WikiArticleScreen(address: WikiArticleAddress(topic: topic, part: part))
+                            case .wikiBrowse:             WikiBrowseScreen()
+                            case .wikiIndex:              WikiIndexScreen()
+                            case .wikiDoc(let slug, let section):
+                                WikiDocScreen(address: WikiDocAddress(slug: slug, section: section), rowNavigation: .push)
+                            case .wikiPlan(let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version))
+                            case .wikiPlanDoc(let slug, let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug))
+                            case .wikiPlanSection(let slug, let index, let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug, section: index))
+                            default:                      EmptyView()
+                            }
                         }
+                        .wikiChatToolbar()
                     }
             }
-            // The wiki chat on every page of this stack but Settings: its round button, its two-height sheet
-            // and the line a rewrite floats (docs/wiki-chat-design.md §9).
             .wikiChatHost()
 
         // DOCUMENTS — the drive's top level → a folder, a file's page, its earlier versions, Trash or Storage
@@ -467,7 +469,8 @@ private struct CompactSections: View {
         // SCHEDULED — the timeline and its bottom panel.
         case .scheduled:
             NavigationStack {
-                ScheduledPage()
+                // A row pushes its page here: a run's session, or the schedule's Not started column.
+                ScheduledPage(pushesColumn: true)
                     .drawerToggle(open: openDrawer)
                     .refreshable { await model.scheduled?.load() }
             }
@@ -1415,7 +1418,48 @@ struct NavigationDrawer: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu { workspaceContextMenu(agent) }
         .drawerRow()
+    }
+
+    /// A workspace row's long-press menu (docs/mocks/mobile-workspace-settings ⑧; docs/mocks/workspace-row-menu):
+    /// reuses OrbitKit's `WorkspaceRowMenuItem` for parity with Android, macOS, and web.
+    @ViewBuilder
+    private func workspaceContextMenu(_ agent: Agent) -> some View {
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button {
+                    Task { await model.managedRunner?.wake(for: agent) }
+                } label: {
+                    Label("Wake Machine", systemImage: "bolt")
+                }
+                .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button {
+                    open(.workspace(agentID: agent.id))
+                    model.newSessionInCurrentAgent()
+                } label: {
+                    Label("New Session", systemImage: "plus")
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button {
+                    close()
+                    model.nav.openWorkspaceSettings(agent.id, opensAddMachine: true)
+                } label: {
+                    Label("Add Machine…", systemImage: "desktopcomputer")
+                }
+            case .settings:
+                Button {
+                    close()
+                    model.nav.openWorkspaceSettings(agent.id)
+                } label: {
+                    Label("Settings…", systemImage: "gearshape")
+                }
+            }
+        }
     }
 
     /// Jump straight to an agent from the drawer: mirror the Agents-list selection (a real switch

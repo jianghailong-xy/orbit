@@ -1,6 +1,8 @@
 import { WarningFilled } from '@ant-design/icons';
 import {
   dispatchRefusalNextStep,
+  isRetryableApiErrorText,
+  isUsageLimitErrorText,
   SOURCE_FIX_ACTIONS,
   SOURCE_REFUSAL_CODES,
   type RunnerRegionView,
@@ -174,6 +176,8 @@ export interface NeverStartedInput {
   region?: RunnerRegionView | null;
   /** The GitHub repository its workspace clones, `owner/name`, and why the clone failed, for WORKSPACE_CLONE_FAILED. */
   clone?: { repository: string | null; error: string | null } | null;
+  /** Whether the engine/account a signed-out run failed on is now signed in and ready to retry. */
+  signedIn?: boolean;
 }
 
 /** The engine's product name, from the one table that keeps them (lib/runnerEngines). */
@@ -257,7 +261,7 @@ const RESOLVED_SOURCE_STATES = new Set(['SELECTED', 'PINNED', 'REFUSED']);
  * says it. The Legacy gate is the server's: a session with no resolved SOURCE never had one to
  * refuse, so an error that merely looks like a code is not read as one.
  */
-function sourceRefused(session: NeverStartedSession, error: string): NeverStartedFacts | null {
+function sourceRefused(session: NeverStartedSession, error: string, runnerName?: string | null): NeverStartedFacts | null {
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error);
   const byCode =
     said && RESOLVED_SOURCE_STATES.has(session.sourceState ?? '') && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
@@ -277,10 +281,13 @@ function sourceRefused(session: NeverStartedSession, error: string): NeverStarte
     cause: 'SOURCE_REFUSED',
     subject: subjectLine(code, ref),
     detail: refusalDetailText(detail) ?? byCode?.reason ?? null,
-    why: sourceRefusalWhy(fixAction),
+    why: fixAction === 'CLONE_WORKSPACE_REPO'
+      ? `The work folder on ${runnerName || 'this runner'} is not a git checkout of the project’s repository.`
+      : sourceRefusalWhy(fixAction),
     body: null,
     next: fixAction ? dispatchRefusalNextStep({ fixAction, ref }) : null,
-    actions: session.taskId ? ['start-again', 'chat-about'] : ['send-again', 'chat-about'],
+    actions: fixAction === 'CLONE_WORKSPACE_REPO' ? ['chat-about']
+      : session.taskId ? ['start-again', 'chat-about'] : ['send-again', 'chat-about'],
     foot: sessionRunStateOf(session) === 'FAILED' ? MACHINE_COPY.endedFoot : MACHINE_COPY.waitingFoot,
   };
 }
@@ -401,17 +408,27 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
     };
   }
   if (antigravity === 'needsKey' || SIGNED_OUT_SENTENCE.test(error)) {
+    const ready = !!input.signedIn && sessionRunStateOf(session) !== 'QUEUED';
     return {
       cause: 'ENGINE_SIGNED_OUT',
       subject: null,
       detail: null,
-      why:
-        antigravity === 'needsKey'
+      why: ready
+        ? `${engineName(runtime)} is signed in${input.runnerName ? ` on “${input.runnerName}”` : ''}`
+        : antigravity === 'needsKey'
           ? MACHINE_COPY.antigravityAuthWhy
           : `${engineName(runtime)} needs authentication`,
-      body: antigravity === 'needsKey' ? MACHINE_COPY.antigravityAuthBody : error,
+      body: ready
+        ? task
+          ? 'This runner is ready. Start it again to run the task.'
+          : 'This runner is ready. Send your message again to continue.'
+        : antigravity === 'needsKey'
+          ? MACHINE_COPY.antigravityAuthBody
+          : error,
       next: null,
-      actions: ['open-providers', task ? 'start-again' : 'send-again'],
+      actions: ready
+        ? [task ? 'start-again' : 'send-again', 'open-providers']
+        : ['open-providers', task ? 'start-again' : 'send-again'],
       foot: MACHINE_COPY.waitingFoot,
     };
   }
@@ -446,6 +463,9 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       foot: MACHINE_COPY.offlineFoot,
     };
   }
+  // A failure that Transcript already renders as an AutoRetryCard (a spent quota or a retryable
+  // engine/startup error) owns its own card even on a 0-turn run whose auto-retry is off or spent.
+  if (isUsageLimitErrorText(error) || isRetryableApiErrorText(error)) return null;
   // Nothing named a cause and the run is over: the engine was started and never said anything.
   // Claimed only for a run that produced no turn at all, which is what makes "died before it could
   // read your message" a fact rather than a reading of the silence.
@@ -473,7 +493,7 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
  */
 export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | null {
   const error = typeof input.session.error === 'string' ? input.session.error.trim() : '';
-  const refused = sourceRefused(input.session, error);
+  const refused = sourceRefused(input.session, error, input.runnerName);
   if (refused) return refused;
   if (!applies(input.session)) return null;
   // Held by its workspace's clone (docs/github-workspace-design.md §6). Still cloning is a wait that ends by itself, which

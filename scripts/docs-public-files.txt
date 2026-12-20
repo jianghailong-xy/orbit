@@ -10,7 +10,6 @@ docs/dependency-security.md
 docs/design-partner-case-study-template.md
 docs/development.md
 docs/first-run.md
-docs/github-pages.md
 docs/human-only-authority.md
 docs/launch-copy.md
 docs/launch-tracking.md

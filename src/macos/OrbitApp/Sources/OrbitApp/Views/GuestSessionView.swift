@@ -747,6 +747,9 @@ struct GuestConversationPage: View {
     @Namespace private var composerPreviewNS
     @State private var composerPreviewTarget: ImagePreviewTarget?
     #if os(macOS)
+    private enum GuestToolbarFocus: Hashable { case attach, send }
+    @FocusState private var toolbarFocus: GuestToolbarFocus?
+    @State private var attachHovering = false
     @State private var pasteMonitor: Any?
     @State private var pasteFocus = GuestPasteFocus()
     #elseif os(iOS)
@@ -1186,6 +1189,9 @@ struct GuestConversationPage: View {
                     conversation.useOptimization(edit: false)
                     return .handled
                 }
+                if conversation.promptOptimizer.isOptimizing {
+                    return .handled
+                }
                 guard conversation.promptOptimizer.tabOptimizes(on: PromptOptimizer.isOn(app.user),
                                                                 text: conversation.draft) else { return .ignored }
                 conversation.optimizePrompt()
@@ -1226,6 +1232,9 @@ struct GuestConversationPage: View {
             }
             sendButton
         }
+        #if os(macOS)
+        .focusEffectDisabled()
+        #endif
     }
 
     /// ✦ shows when the guest's own switch is on and the box holds a draft (the owner's rule); while a
@@ -1245,10 +1254,20 @@ struct GuestConversationPage: View {
             if conversation.sending {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    #if os(macOS)
+                    .padding(2)
+                    .background(
+                        Circle().fill(toolbarFocus == .send ? OrbitTokens.Palette.bgHover : Color.clear)
+                    )
+                    #endif
             }
         }
         .buttonStyle(.borderless)
+        #if os(macOS)
+        .focused($toolbarFocus, equals: .send)
+        #endif
         .disabled(!conversation.canSend)
         .keyboardShortcut(.return, modifiers: .command)
         .contextMenu {
@@ -1294,8 +1313,17 @@ struct GuestConversationPage: View {
             Task { await attachPhotos(items); pickedPhotos = [] }
         }
         #else
-        Button { pickImages() } label: { attachGlyph }
-            .buttonStyle(.borderless)
+        Button { pickImages() } label: {
+            attachGlyph
+                .padding(2)
+                .background(
+                    Circle().fill((attachHovering || toolbarFocus == .attach) ? OrbitTokens.Palette.bgHover : Color.clear)
+                )
+                .contentShape(Circle())
+                .onHover { attachHovering = $0 }
+        }
+            .buttonStyle(.plain)
+            .focused($toolbarFocus, equals: .attach)
             .help("Attach images")
             .accessibilityLabel("Attach images")
         #endif

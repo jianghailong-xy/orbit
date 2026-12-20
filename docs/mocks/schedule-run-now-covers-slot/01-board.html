@@ -1,0 +1,174 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/Scheduled.css">
+<style>
+body { margin: 0; background: #eef0f3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; padding: 28px; width: 1440px; box-sizing: border-box; }
+.b-title { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #555; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
+.b-cols { display: flex; gap: 24px; align-items: flex-start; }
+.b-panel { flex: 1; min-width: 0; }
+.b-cap { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.b-cap small { font-weight: 400; color: #666; font-size: 13px; }
+.b-win { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-win .sched-list { padding: 22px 28px 26px; overflow: visible; }
+.b-note { font-size: 13px; color: #444; line-height: 1.55; margin: 10px 2px 0; }
+.b-dec { background: #fff; border-radius: 10px; padding: 16px 20px; margin-top: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.b-dec h3 { margin: 0 0 8px; font-size: 16px; }
+.b-dec ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; }
+.b-dec li { margin-bottom: 6px; }
+.b-rec { color: #1a7f37; font-weight: 600; }
+.b-mark { outline: 2px dashed #e5484d; outline-offset: 2px; border-radius: 4px; }
+.b-ghost { opacity: .45; }
+.b-hidden { outline: 2px dashed #f59f00; outline-offset: 2px; border-radius: 4px; }
+.b-strip { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: #666; margin: 0 0 6px; }
+.b-strip b { color: #222; }
+/* inspector sketch */
+.b-insp { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); padding: 18px 22px; font-size: 13.5px; }
+.b-insp h4 { margin: 0 0 2px; font-size: 17px; }
+.b-insp .b-meta { color: var(--text-3); font-size: 12.5px; margin-bottom: 10px; }
+.b-btn { display: inline-block; border: 1px solid var(--border); border-radius: 7px; padding: 4px 12px; font-size: 13px; margin-right: 6px; background: var(--bg-base); }
+.b-btn.is-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+.sched-run-now-started b { font-weight: 600; color: var(--text-1); }
+/* phone sketch */
+.b-phone { width: 393px; background: var(--bg-base); border-radius: 36px; box-shadow: 0 1px 6px rgba(0,0,0,.18); padding: 20px 0 18px; flex: none; }
+.b-phone .sched-list { padding: 4px 16px 0; overflow: visible; }
+</style></head>
+<body>
+<h1 class="b-title">Scheduled: an owner's Run now just before a slot runs that slot early, instead of adding a second run</h1>
+<p class="b-sub">Hand-drawn board on the shipped <code>index.css</code> tokens and <code>Scheduled.css</code> classes; no new class. Data is made up except the Dependabot schedule. "Now" is Thu Dec 17, 09:53, and the owner just pressed Run now on a schedule due every day at 10:00. Proposal from the design review of <code>docs/scheduled-tasks-design.md</code> §4, §5, §8.4.</p>
+
+<div class="b-cols">
+  <!-- ① TODAY -->
+  <div class="b-panel">
+    <div class="b-cap">① Today <small>— the press adds an extra run; the 10:00 slot still fires, waits behind it and runs right after</small></div>
+    <div class="b-win"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main · running for 0 min</div></span><span class="sched-row-time">09:53</span></span></div>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main</div><div class="sched-row-line sched-row-last" data-tone="new"><i></i><span>Last run yesterday 10:00 · <b>Changed</b> · Five bumps are committed, one commit each</span></div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 18</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-row-time">02:00</span></span></div>
+      </section>
+    </div></div>
+    <div class="b-strip" style="margin-top:14px"><b>At 10:00</b> the first run is still working</div>
+    <div class="b-win"><div class="sched-list" style="padding-top:10px">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main · running for 7 min</div></span><span class="sched-row-time">09:53</span></span></div>
+        <div class="sched-row b-hidden b-ghost"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">QUEUED behind the 09:53 run · not drawn today</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">• The 10:00 row looks like a mistake: the owner meant "run it now, not at 10".<br>
+    • At 10:00 the slot is QUEUED and hidden (<code>timelineRuns</code> draws only the live run), then starts as soon as the first one reports: the same work twice, and on a landing schedule possibly before the first run's merge.</p>
+  </div>
+
+  <!-- ② PROPOSED, at the press -->
+  <div class="b-panel">
+    <div class="b-cap">② Proposed (recommended), at the press <small>— the next slot is under an hour away, so the press covers it: the run says so, and the schedule's next run moves to tomorrow</small></div>
+    <div class="b-win"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">Run now, in place of 10:00 · orbit-ws02 · running for 0 min</div></span><span class="sched-row-time">09:53</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 18</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">• The schedule's row leaves Today at the press: the server reports the first slot not covered as the next run, so shipped clients move it without a client change.<br>
+    • The run's row says what it replaces: "Run now, in place of 10:00".<br>
+    • The schedule's row has no last-run line while its run is under way (§9.2, as today).<br>
+    • Under the hood the 10:00 slot still fires and waits. It is SKIPPED (<code>RAN_EARLY</code>) when it is about to start, and only if the covering run ended Passed or Changed.</p>
+  </div>
+</div>
+
+<div class="b-cols" style="margin-top:28px">
+  <!-- ③ AFTER -->
+  <div class="b-panel">
+    <div class="b-cap">③ After the run <small>— success: one run today, the slot is gone; failure: the 10:00 slot comes back and runs</small></div>
+    <div class="b-strip"><b>Passed or Changed</b> (10:12)</div>
+    <div class="b-win"><div class="sched-list" style="padding-top:10px">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">Ran early, in place of 10:00 · Two bumps committed, landed on main</div></span><span class="sched-tag" data-tone="new">Changed</span><span class="sched-row-time">09:53</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 18</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <div class="b-strip" style="margin-top:14px"><b>Failed</b> (10:04)</div>
+    <div class="b-win"><div class="sched-list" style="padding-top:10px">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">Run now · gh: authentication failed</div></span><span class="sched-tag" data-tone="fail">Failed</span><span class="sched-row-time">09:53</span></span></div>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main · running for 0 min</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">• The skipped 10:00 slot gets no row of its own; the inspector's history reads "10:00 · Skipped · Ran early at 09:53" (D3).<br>
+    • A failed, stopped or never-started press covers nothing: the slot runs as if nobody had pressed. Pressed after 10:00, it starts at once.</p>
+  </div>
+
+  <!-- ④ EXTRA RUN -->
+  <div class="b-panel">
+    <div class="b-cap">④ A press that covers nothing <small>— pressed at 08:30, more than an hour before the slot: an extra run, and it says so</small></div>
+    <div class="b-win"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">Extra run · orbit-ws02 · running for 4 min</div></span><span class="sched-row-time">08:30</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <div class="b-strip" style="margin-top:14px"><b>Still running at 10:00</b> — the slot waits, and now it is drawn</div>
+    <div class="b-win"><div class="sched-list" style="padding-top:10px">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">Extra run · orbit-ws02 · running for 1 h 30 min</div></span><span class="sched-row-time">08:30</span></span></div>
+        <div class="sched-row b-mark"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Every day at 10:00 · orbit-ws02 · waiting for the 08:30 run to end</div></span><span class="sched-tag" data-tone="mute">Waiting</span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">• The window is 1 hour, or half the gap to the slot after it when that is shorter (15 min for "Every 30 min").<br>
+    • Presses by an agent's session or an access token never cover a slot: they are always "Extra run", so an agent cannot move the rhythm the owner approved.<br>
+    • The waiting row fixes the hidden QUEUED run of ① in every case, covered or not.</p>
+  </div>
+</div>
+
+<div class="b-cols" style="margin-top:28px">
+  <!-- ⑤ INSPECTOR -->
+  <div class="b-panel" style="flex:1.25">
+    <div class="b-cap">⑤ The inspector, right after the press <small>— the Run now confirmation says which of the two happened</small></div>
+    <div class="b-insp">
+      <h4>Dependabot PR fix-and-land</h4>
+      <div class="b-meta">↻ Every day at 10:00 · orbit-ws02 · Edit and land on main</div>
+      <div><span class="b-btn is-primary">Run now</span><span class="b-btn">Pause</span><span class="b-btn">Change…</span></div>
+      <div class="sched-run-now">
+        <div class="sched-run-now-started b-mark"><span>✓</span><span><b>Running now, in place of 10:00.</b> Next run: tomorrow 10:00. If this run fails, 10:00 runs as usual.</span></div>
+      </div>
+      <div class="b-meta" style="margin:14px 0 4px">Pressed at 08:30 instead:</div>
+      <div class="sched-run-now">
+        <div class="sched-run-now-started"><span>✓</span><span><b>Extra run started.</b> The 10:00 run still happens.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑥ PHONE -->
+  <div class="b-panel" style="flex:1">
+    <div class="b-cap">⑥ Phones (iOS / Android) with ② <small>— the same rows, one line each</small></div>
+    <div class="b-phone"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 17</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">In place of 10:00 · running for 0 min</div></span><span class="sched-row-time">09:53</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 18</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependabot PR fix-and-land</span><div class="sched-row-line">↻ Daily 10:00 · orbit-ws02</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+    </div></div>
+  </div>
+</div>
+
+<div class="b-dec">
+  <h3>Decisions (recommendation in green)</h3>
+  <ol>
+    <li><b>D1 Rule:</b> <span class="b-rec">an owner's press covers the next slot when it is at most 1 hour away (and no more than half the gap to the slot after it)</span>. Other options: a separate "Run the next one now" action beside Run now; or keep Run now as an extra run and fix only the copy (④'s "Extra run" and "Waiting").</li>
+    <li><b>D2 When the covered slot is dropped:</b> <span class="b-rec">when it is about to start, and only if the covering run ended Passed or Changed</span>; a failed, stopped or never-started press leaves it to run. The other option drops it at the press, which loses the day's run when the press fails.</li>
+    <li><b>D3 The skipped slot on the list:</b> <span class="b-rec">no row; the run's own row says "Ran early, in place of 10:00", and the inspector's history keeps "Skipped · Ran early at 09:53"</span>. The other option lists a muted ticked 10:00 row under Today.</li>
+    <li><b>D4 Who covers:</b> <span class="b-rec">only the owner's own press</span>; an agent's session or a token always makes an extra run, under its own budget as today.</li>
+    <li><b>D5 Exact-time schedules:</b> <span class="b-rec">no opt-out for now</span>. A check that must run at 10:00 itself loses that run when pressed within the hour; the other option adds "Also run at 10:00" to the confirmation in ⑤.</li>
+    <li><b>D6 Not covered by this rule:</b> one-off schedules (their only slot is a set moment) and condition schedules (no next slot); a paused schedule's press stays extra.</li>
+    <li><b>D7 Scope:</b> <span class="b-rec">server, spec and all four clients together</span>; the "Waiting" row of ④ ships with it.</li>
+  </ol>
+</div>
+</body></html>

@@ -14,6 +14,8 @@ import { accountOnRunner, DEFAULT_ACCOUNT } from '../providers/account';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { withKeyGatewayToken } from '../providers/key-gateway';
 import { codexPoolUnavailableReason } from '../providers/codex-login';
+import { keyCanRun as poolKeyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
+import { loginCanRun } from '../providers/pool-login-select';
 import { choosePoolCredential } from '../providers/pool-credential-select';
 import { isPoolCandidate, poolUnavailableReason } from '../providers/pool-admission';
 import { choosePoolMember } from '../providers/pool-select';
@@ -133,20 +135,24 @@ export async function sessionProviderExec(
       memberRow = chosen.row;
       poolMember = { providerId: chosen.row.id, label: chosen.row.label };
     } else {
-      const { poolId, credential, label } = chosen.codex;
+      const { poolId, credential, label, offeredModels } = chosen.codex;
       const token = await mintSubagentPoolLoginToken(
         tx, { poolId, userId: session.ownerId, sessionId: session.id }, credential, new Date(),
       );
-      memberRow = sharedPoolExecRow(token);
+      memberRow = sharedPoolExecRow(token, offeredModels);
       poolMember = credential.accountId !== null ? { accountId: credential.accountId, label } : { keyId: credential.keyId, label };
     }
   }
+  const poolModelContext = {
+    runtimeDefaultModels: session.assignedRunner?.runtimeDefaultModels,
+    modelCatalog: session.assignedRunner?.modelCatalog,
+  };
   const customRow = isBuiltinProvider(session.provider, session.providerBuiltin)
     ? keyRow
     : (keyRow ?? memberRow ??
-      (await queue.resolveLoginPool(tx, session, session.provider!, false, engine)) ??
+      (await queue.resolveLoginPool(tx, session, session.provider!, false, engine, poolModelContext)) ??
       (await queue.resolvePoolMember(tx, session, session.provider!)) ??
-      (await queue.resolveSharedPool(tx, session, session.provider!)));
+      (await queue.resolveSharedPool(tx, session, session.provider!, false, poolModelContext)));
   // As on the claim: a Claude pool of the owner's own that none of its members can run re-spawns on
   // the Claude default, as the line resolvePoolMember owed says; any other slug nothing holds is refused.
   const poolFallback = !customRow && !isBuiltinProvider(session.provider, session.providerBuiltin)
@@ -208,6 +214,7 @@ interface SubagentCodexCredential {
   poolId: string;
   label: string;
   credential: { accountId: string; keyId: null } | { accountId: null; keyId: string };
+  offeredModels?: string[] | null;
 }
 
 /** What choosing a member reads of ProviderPlanUsageService: each member's cached quota and its standing. */
@@ -249,7 +256,7 @@ export async function subagentPoolMember(
   if (!pool) return { refusal: `${slug} names no provider or account pool this account has` };
   if (pool.engine === AgentProvider.CODEX) {
     if (engine !== AgentProvider.CODEX) return { refusal: `${slug} is a Codex account pool, which runs a SubAgent on codex only` };
-    return subagentCodexCredential(tx, ownerId, pool, now);
+    return subagentCodexCredential(tx, ownerId, pool, model, now);
   }
   const rows = pool.members.map((member) => ({ ...member.provider, pausedUntil: member.pausedUntil }));
   const candidates = rows.filter(isPoolCandidate).map((row) => {
@@ -286,26 +293,57 @@ async function subagentCodexCredential(
   tx: Prisma.TransactionClient,
   ownerId: string,
   pool: { id: string; label: string; ownKeyFirst: boolean },
+  model: string | null,
   now: Date,
 ): Promise<{ codex: SubagentCodexCredential } | { refusal: string }> {
   const logins = (await tx.poolCodexLogin.findMany({
     where: { poolId: pool.id },
     orderBy: [{ createdAt: 'asc' }, { accountId: 'asc' }],
-    select: { accountId: true, userId: true, email: true, state: true, spentUntil: true, throttledUntil: true, pausedUntil: true, usage: true },
+    select: {
+      accountId: true, userId: true, email: true, state: true, spentUntil: true, throttledUntil: true, pausedUntil: true,
+      usage: true, plan: true, models: true, modelsPlan: true,
+    },
   })).map((login) => ({ ...login, usage: login.usage as PlanUsageSnapshot | null }));
   const keys = await sharedPoolKeyCandidates(tx, pool.id, now);
+  const offeredModels = poolOfferedModels(
+    logins.map((login) => ({
+      state: login.state, plan: login.plan ?? null, models: login.models, modelsPlan: login.modelsPlan ?? null,
+    })),
+    poolKeyCanRun(keys),
+  );
   const { chosen } = choosePoolCredential(
     { ownerId, accounts: logins, keys, ownKeyFirst: pool.ownKeyFirst },
     { ownerId, accountId: null, keyId: null },
     now,
+    model,
   );
   if (chosen?.accountId) {
     const login = logins.find((l) => l.accountId === chosen.accountId)!;
-    return { codex: { poolId: pool.id, label: login.email ?? login.accountId, credential: { accountId: login.accountId, keyId: null } } };
+    return {
+      codex: {
+        poolId: pool.id,
+        label: login.email ?? login.accountId,
+        credential: { accountId: login.accountId, keyId: null },
+        offeredModels,
+      },
+    };
   }
   if (chosen?.keyId) {
     const key = keys.find((k) => k.id === chosen.keyId)!;
-    return { codex: { poolId: pool.id, label: key.label, credential: { accountId: null, keyId: key.id } } };
+    return {
+      codex: {
+        poolId: pool.id,
+        label: key.label,
+        credential: { accountId: null, keyId: key.id },
+        offeredModels,
+      },
+    };
+  }
+  const asked = model?.trim();
+  if (asked && logins.some((login) => loginCanRun(login, now))) {
+    return {
+      refusal: `${asked} is not included in the plans of the available ChatGPT accounts on "${pool.label}"`,
+    };
   }
   const account = logins.find((login) => login.state === 'ACTIVE') ?? logins[0] ?? null;
   return {

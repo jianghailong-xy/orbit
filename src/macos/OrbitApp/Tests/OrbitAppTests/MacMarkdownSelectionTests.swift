@@ -305,6 +305,38 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(codeChipTexts, ["android-build"])
     }
 
+    func testInlineOrbitReferencesRenderKindIconInBrandColorWithNoPillAndCopyCleanly() throws {
+        let taskID = PublicID.toPublic("0195a3c0-1234-7000-8000-000000000001")
+        let sessionID = PublicID.toPublic("0195a3c0-1234-7000-8000-000000000002")
+        let seg = ProseSegment(
+            text: "Check [Fix login](orbit-task:\(taskID)) and [Deploy](orbit-session:\(sessionID)).",
+            role: .body,
+            markdown: true,
+            codeBackground: true
+        )
+        let built = SelectableText.buildAttributedString(segments: [seg], defaultInk: .transcript)
+
+        // No pill chip underlay on Orbit references.
+        var chipCount = 0
+        built.enumerateAttribute(.orbitProseChip, in: NSRange(location: 0, length: built.length), options: []) { value, _, _ in
+            if value != nil { chipCount += 1 }
+        }
+        XCTAssertEqual(chipCount, 0, "Orbit references must render without a pill underlay")
+
+        // Leading icon attachment before each reference, dropped on Copy.
+        var iconAttachmentCount = 0
+        built.enumerateAttribute(.attachment, in: NSRange(location: 0, length: built.length), options: []) { value, range, _ in
+            guard value is NSTextAttachment else { return }
+            iconAttachmentCount += 1
+            XCTAssertEqual(built.attribute(.orbitDropOnCopy, at: range.location, effectiveRange: nil) as? Bool, true)
+            XCTAssertNotNil(built.attribute(.link, at: range.location, effectiveRange: nil))
+        }
+        XCTAssertEqual(iconAttachmentCount, 2, "each inline Orbit reference should carry its kind's leading icon")
+
+        // Copy strips the icon attachments and thin spaces cleanly.
+        XCTAssertEqual(MacSelectableTextView.plainText(for: built), "Check Fix login and Deploy.")
+    }
+
     func testConsecutiveHeadingsUseCompactGapSemiboldWeightAndTableBold() throws {
         let md = """
         ## app55 半小时同步（15:32 SGT）

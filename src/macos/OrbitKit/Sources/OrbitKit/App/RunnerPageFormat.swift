@@ -720,6 +720,9 @@ public enum RunnerPageFormat {
         /// Cursor CLI only: the plan the account is on, as Cursor names it (`Free`, `Pro`), said before its
         /// directory (board iOS 2 ③, web's `Free plan · ~/.orbit/cursor/default`).
         public var plan: String? = nil
+        /// Claude Code on a Mac: its check came back unknown because the login Keychain would not open
+        /// (`RunnerEngineAccount.keychainUnreadable`).
+        public var keychainUnreadable: Bool = false
     }
 
     /// Every account an engine is signed into on that runner, Default first. One line for the
@@ -743,7 +746,8 @@ public enum RunnerPageFormat {
                                 auth: envKey ? nil : health.auth, envKey: envKey,
                                 signInAccount: nil, pausedUntil: own?.pausedUntil,
                                 loginExpiresAt: own?.loginExpiresAt, site: engineSite(health),
-                                plan: plan(CodexAccounts.defaultID))]
+                                plan: plan(CodexAccounts.defaultID),
+                                keychainUnreadable: health.auth == "unknown" && own?.keychainUnreadable == true)]
         }
         return accounts.map { account in
             let envKey = runsOnEnvKey(health, account: account.id, auth: account.auth)
@@ -752,7 +756,8 @@ public enum RunnerPageFormat {
                                auth: envKey ? nil : account.auth, envKey: envKey,
                                signInAccount: account.id, pausedUntil: account.pausedUntil,
                                loginExpiresAt: account.loginExpiresAt, site: KimiSite.site(of: account)?.domain,
-                               plan: plan(account.id))
+                               plan: plan(account.id),
+                               keychainUnreadable: account.auth == "unknown" && account.keychainUnreadable == true)
         }
     }
 
@@ -797,10 +802,18 @@ public enum RunnerPageFormat {
     public static func couldntCheckNote(_ health: RunnerEngineHealth, engine: String) -> String? {
         guard health.installed == true, loginEngine(engine) != nil else { return nil }
         let accounts = health.accounts ?? []
+        // An account whose Mac would not open its Keychain says so on its own row (keychainUnreadableNote).
         let unchecked = accounts.isEmpty
             ? health.auth == "unknown"
-            : accounts.contains { $0.auth == "unknown" && !runsOnEnvKey(health, account: $0.id, auth: $0.auth) }
+            : accounts.contains { $0.auth == "unknown" && $0.keychainUnreadable != true
+                && !runsOnEnvKey(health, account: $0.id, auth: $0.auth) }
         return unchecked ? RunnerPageCopy.runnerEngineCouldntCheckNote() : nil
+    }
+
+    /// Under an account whose check came back unknown because the Mac's login Keychain would not open:
+    /// what happened and the fix (board claude-keychain-unreadable ②). Nil for every other account.
+    public static func keychainUnreadableNote(_ line: AccountLine) -> String? {
+        line.auth == "unknown" && line.keychainUnreadable ? RunnerPageCopy.RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE : nil
     }
 
     /// What Add Account calls a new account until the user names it: its number on the machine,

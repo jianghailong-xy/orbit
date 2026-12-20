@@ -233,13 +233,13 @@ struct WorkspaceNavigationRow: View {
                     .accessibilityLabel(managedRow.detail.map { "\(managedRow.label) — \($0)" } ?? managedRow.label)
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
-                    .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .font(.orbitMeta.weight(.medium)).monospacedDigit()
+                    .padding(.horizontal, 7)
                     .frame(height: 20)
                     #if os(macOS)
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
-                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHoverStrong))
                     #endif
             }
         }
@@ -486,7 +486,6 @@ struct AgentPanes: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #else
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     #endif
     let agents: AgentsModel
     let agent: Agent
@@ -885,6 +884,9 @@ struct AgentPanes: View {
         // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
         // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
         .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
+        // The head row (name and view menu) sits on the window bar above the list's card, outside the list's own
+        // frame so no scrolled row shows through it.
+        .macWindowBarHeadAbove { macListHead }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -1108,9 +1110,14 @@ struct AgentPanes: View {
         // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
         // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
         let underRows = index > 0 || !foldersEmpty
+        let rows = folded?.wrappedValue == true ? [] : section.sessions
         TitledListSection {
-            ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
-                listRow(session, projects: projectRows, marks: projectMarks)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, session in
+                let next = idx + 1 < rows.count ? rows[idx + 1] : nil
+                let nextProject = next.flatMap { projectRows[$0.id] }
+                listRow(session, projects: projectRows, marks: projectMarks,
+                        nextSessionID: nextProject?.coordinator?.id ?? next?.id,
+                        nextProjectID: nextProject?.projectId)
             }
         } title: {
             Group {
@@ -1198,42 +1205,38 @@ struct AgentPanes: View {
     #endif
 
     #if os(macOS)
-    /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
-    /// name at 17 semibold with its machine's dot (or, inside a folder, `<` back, the folder's name over the
-    /// workspace's, and `⋯` for Rename… / Delete Folder…) and, at the right, the view menu ("Open ⌄"); a full-width
-    /// New session button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
-    private var macListHeader: some View {
-        let headerLeading = MacChromeLayout.headerLeading(
-            collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen,
-            natural: OrbitTokens.Space.sessionColGutter
-        )
-        return VStack(alignment: .leading, spacing: 0) {
-            if let folder {
-                macFolderHead(folder, leadingPadding: headerLeading)
-            } else {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
-                              : OrbitTokens.Palette.successSolid)
-                        .frame(width: 8, height: 8)
-                    Text(agent.name)
-                        .font(.orbitHeader)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    waitingChip
-                    Spacer(minLength: 8)
-                    scopeMenu
-                }
-                // The 44pt band centred on the web's 40pt `.session-col-head`, at the web's page top: the workspace's
-                // name 53 down the window, as the web's.
-                .frame(height: MacChromeLayout.panelHeaderHeight)
-                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
-                .padding(.leading, headerLeading)
-                .padding(.trailing, OrbitTokens.Space.sessionColGutter)
-                .padding(.top, MacChromeLayout.webPageTop)
+    /// The list's head on the window bar above the list's card (board docs/mocks/macos-web-alignment, shell row
+    /// "Session column header"; project "macOS one window bar", layout A): the workspace's name at 17 semibold with
+    /// its machine's dot (or, inside a folder, `<` back, the folder's name over the workspace's, and `⋯` for
+    /// Rename… / Delete Folder…) and, at the right, the view menu ("Open ⌄"). The list is the leftmost column, so its
+    /// head clears the traffic lights and the sidebar toggle where they share its stretch of the bar.
+    @ViewBuilder private var macListHead: some View {
+        if let folder {
+            macFolderHead(folder)
+        } else {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
+                          : OrbitTokens.Palette.successSolid)
+                    .frame(width: 8, height: 8)
+                Text(agent.name)
+                    .font(.orbitHeader)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                waitingChip
+                Spacer(minLength: 8)
+                scopeMenu
             }
+            .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+            .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)
+        }
+    }
+
+    /// The top of the list's card, under its head (`macListHead`): a full-width New session button in the brand
+    /// tint, and the search field with its ⌘K, which opens the app's session search.
+    private var macListHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     if let folder {
@@ -1264,11 +1267,12 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
-            .padding(.top, 2)
+            // The head is on the window bar now: New session keeps the column's 12pt gutter from the card's top edge.
+            .padding(.top, OrbitTokens.Space.sessionColGutter)
             .padding(.bottom, 8)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the titlebar's band, where the list's head now sits on the bar.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 
     /// `3 waiting` beside the workspace's name: every session here drawn with the waiting clock (board
@@ -1289,7 +1293,7 @@ struct AgentPanes: View {
     /// the folder's name over the workspace's, the shared view menu, and `⋯` for Rename… / Delete Folder….
     /// Dropping a dragged session row onto a user folder's head removes it from the folder (No Folder).
     @ViewBuilder
-    private func macFolderHead(_ folder: SessionFolderAddress, leadingPadding: CGFloat) -> some View {
+    private func macFolderHead(_ folder: SessionFolderAddress) -> some View {
         let head = HStack(spacing: 4) {
             Button { app.leaveFolder(folder.folderID) } label: {
                 Image(systemName: "chevron.backward")
@@ -1342,12 +1346,9 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
-        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
-        .padding(.leading, leadingPadding)
+        // Where the workspace's head sits: on the window bar above the list's card.
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
-        .padding(.top, MacChromeLayout.webPageTop)
+        .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -1971,10 +1972,13 @@ struct AgentPanes: View {
     /// `.listRowSeparator`, `.swipeActions`) emitted inside an `EquatableView` subtree on both
     /// macOS and iOS. Row content short-circuits via `.equatable()` inside `SessionListRow` instead.
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
-                                      marks: [String: SessionProjectMark]) -> some View {
+                                      marks: [String: SessionProjectMark],
+                                      nextSessionID: String? = nil,
+                                      nextProjectID: String? = nil) -> some View {
         SessionListEntryRow(
             session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: agent.id,
             navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+            nextSessionID: nextSessionID, nextProjectID: nextProjectID,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
     }
 
@@ -2015,10 +2019,12 @@ struct AgentPanes: View {
     /// draws, so the ForEach closure holds no branch of its own.
     @ViewBuilder private func tagGroupSection(_ section: SessionTagSection) -> some View {
         TitledListSection {
-            ForEach(section.sessions) { s in
+            ForEach(Array(section.sessions.enumerated()), id: \.element.id) { idx, s in
+                let nextID = idx + 1 < section.sessions.count ? section.sessions[idx + 1].id : nil
                 SessionListEntryRow(
                     session: s, project: nil, mark: nil, view: view, agentID: agent.id,
                     navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+                    nextSessionID: nextID,
                     onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
             }
         } title: {
@@ -3207,6 +3213,15 @@ struct AgentSessionRow: View {
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
     private var watching: WatchSessionSummary? { app.watches?.summary(for: session.id) }
+    /// Unsent Composer draft for this session (nil for Trash rows, the session currently being
+    /// edited, or empty composers). Reading `isHighlightedRow` first also avoids subscribing the
+    /// active row to `ObservedDraftCell` while the user types in its Composer.
+    private var draftPreview: SessionDraftPreview? {
+        if deleted || app.isHighlightedRow(storageKey: PublicID.storageKey(session.id)) {
+            return nil
+        }
+        return app.consoleRegistry?.draftPreview(for: session.id)
+    }
     // Second line: the recap / last-reply / live-state preview (mirrors the web Agent console).
     // `live` mirrors web's `openable` — false on the Trash tab (a deleted session isn't live), true
     // elsewhere — and `recaps` is the account's Session recaps switch, read from the same `me` every
@@ -3230,8 +3245,11 @@ struct AgentSessionRow: View {
     private var rowIcons: [SessionRowIcon] { SessionDisplay.rowIcons(session.displayFacts) }
     /// The row's VoiceOver value: "Idle, Interrupted", else, from an older server, `statusWord`.
     private var statusValue: String {
-        if let displayState { return SessionDisplay.spoken(displayState, marks) }
-        return SessionHeader.statusWord(for: session, watching: watching, machine: machine)
+        let base: String
+        if let displayState { base = SessionDisplay.spoken(displayState, marks) }
+        else { base = SessionHeader.statusWord(for: session, watching: watching, machine: machine) }
+        if let draftPreview { return "\(base), \(draftPreview.hint)" }
+        return base
     }
 
     var body: some View {
@@ -3279,11 +3297,20 @@ struct AgentSessionRow: View {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
                         if let projectMark { SessionProjectMarkChip(mark: projectMark) }
-                        Text(line.text).font(.orbitListSubtitle)
-                            .foregroundStyle(lineColor(line.tone)).lineLimit(1)
-                            // A full runner, run or batch: which one, and how its slots are taken.
-                            .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
-                                          delay: OrbitTooltipDefaults.textDelay)
+                        if let draft = draftPreview {
+                            SessionDraftPillView()
+                            Text(draft.text).font(.orbitListSubtitle)
+                                .italic(draft.attachmentOnly)
+                                .foregroundStyle(draft.attachmentOnly ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                                .lineLimit(1)
+                                .orbitTooltip(draft.hint, delay: OrbitTooltipDefaults.textDelay)
+                        } else {
+                            Text(line.text).font(.orbitListSubtitle)
+                                .foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                                // A full runner, run or batch: which one, and how its slots are taken.
+                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                              delay: OrbitTooltipDefaults.textDelay)
+                        }
                         if !rowMarks.isEmpty {
                             Spacer(minLength: 4)
                             SessionMarkPills(marks: rowMarks)
@@ -3308,9 +3335,18 @@ struct AgentSessionRow: View {
     #if os(iOS)
     /// Keep the waiting line until the card below the row can speak for it.
     @ViewBuilder private var preview: some View {
-        let line = line
-        if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
-            Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+        if let draft = draftPreview {
+            SessionDraftPillView()
+            Text(draft.text)
+                .font(.orbitListSubtitle)
+                .italic(draft.attachmentOnly)
+                .foregroundStyle(draft.attachmentOnly ? Color.secondary : Color.primary.opacity(0.88))
+                .lineLimit(1)
+        } else {
+            let line = line
+            if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+                Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+            }
         }
     }
 
@@ -3930,8 +3966,16 @@ struct AgentFormContent: View {
     let agents: AgentsModel
     let agent: Agent
     var opensAddMachine = false
+    /// True when hosted inside Settings (`SettingsSheet` on iOS / iPad): suppresses the modal
+    /// Done toolbar button and renders the subtitle + "Open workspace ›" header when supplied.
+    var inSettings = false
+    var subtitle: String? = nil
+    var onOpenWorkspace: (() -> Void)? = nil
+    var onDeleted: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
+
+    private enum Field: Hashable { case name, workDir, instructions }
 
     @State private var name = ""
     @State private var effort: Effort = .default
@@ -3941,12 +3985,18 @@ struct AgentFormContent: View {
     @State private var subagentsEnabled = true
     @State private var workflowsEnabled = true
     @State private var confirmingDelete = false
+    /// Tracks which workspace ID is currently seeded so `prefill()` never fires spurious PATCHes,
+    /// and holds the last persisted text values so focus-loss/submit only PATCHes actual edits.
+    @State private var seededFor: String?
+    @State private var savedName = ""
+    @State private var savedWorkDir = ""
+    @State private var savedInstructions = ""
+    @FocusState private var focusedField: Field?
     #if os(macOS)
     /// Agent Tools for this workspace (docs/mocks/agent-tools board ⑤), and whether its Edit asked for the
     /// Instructions editor, which takes the focus once the sheet has gone.
     @State private var showingAgentTools = false
     @State private var editInstructionsAfterAgentTools = false
-    @FocusState private var instructionsFocused: Bool
     #endif
 
     /// Not editable fields: an agent holds no engine or provider. This is what the project last ran
@@ -3980,11 +4030,44 @@ struct AgentFormContent: View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
         // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
         Form {
+            if inSettings && (subtitle != nil || onOpenWorkspace != nil) {
+                Section {
+                    HStack(spacing: 12) {
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.orbitListSubtitle)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        if let onOpenWorkspace {
+                            Button {
+                                flushTextEdits()
+                                onOpenWorkspace()
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text(SettingsHome.openWorkspace)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .font(.orbitListSubtitle.weight(.medium))
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+
             Section("General") {
                 TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+                    .focused($focusedField, equals: .name)
+                    .onSubmit { commitName() }
                 if !showsMachines {
                     TextField("Working directory", text: $workDir,
                               prompt: Text("/path/to/project on the runner (optional)"))
+                        .focused($focusedField, equals: .workDir)
+                        .onSubmit { commitWorkDir() }
                 }
             }
 
@@ -4018,9 +4101,7 @@ struct AgentFormContent: View {
                     TextEditor(text: $instructions)
                         .frame(minHeight: 90)
                         .font(.body)
-                        #if os(macOS)
-                        .focused($instructionsFocused)
-                        #endif
+                        .focused($focusedField, equals: .instructions)
                     Text("Added to every run's runtime instructions (optional).")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
@@ -4059,22 +4140,23 @@ struct AgentFormContent: View {
                     // here.
                     .orbitConfirmation("Delete \(agent.name)?", isPresented: $confirmingDelete) {
                         Button("Delete workspace", role: .destructive) {
-                            dismiss()
-                            Task { await agents.delete(agent.id) }
+                            let id = agent.id
+                            if let onDeleted { onDeleted() } else { dismiss() }
+                            Task { await agents.delete(id) }
                         }
                         Button("Cancel", role: .cancel) { }
                     } message: {
                         Text(agent.deleteMessage)
                     }
             } header: {
-                Text("Danger zone").foregroundStyle(.red)
+                Text(SettingsCopy.dangerZone).foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
         #if os(macOS)
         // The instructions it lays out are the ones in the editor above, so what is typed shows before Done.
         .sheet(isPresented: $showingAgentTools, onDismiss: {
-            if editInstructionsAfterAgentTools { instructionsFocused = true }
+            if editInstructionsAfterAgentTools { focusedField = .instructions }
             editInstructionsAfterAgentTools = false
         }) {
             AgentToolsSheet(
@@ -4091,22 +4173,48 @@ struct AgentFormContent: View {
         }
         #endif
         .onAppear(perform: prefill)
-        // Cancel/Done pair (the iOS editing-sheet idiom, e.g. Contacts): "Done" commits the working
-        // copy and closes, "Cancel" discards and closes — a discoverable exit that also works on
-        // macOS, where the sheet has no swipe-to-dismiss (Cancel binds to Esc, Done to Return). Done
-        // only PATCHes when something actually changed and the name is still non-empty, so opening
-        // settings to look and closing writes nothing.
+        .onChange(of: agent.id) { _, _ in prefill() }
+        .onDisappear(perform: flushTextEdits)
+        // Each control saves independently on change (docs/mocks/mobile-workspace-settings Q2 A),
+        // matching the web, macOS, and every other iOS Settings page.
+        .onChange(of: focusedField) { previous, current in
+            guard seededFor == agent.id else { return }
+            if previous == .name && current != .name { commitName() }
+            if previous == .workDir && current != .workDir { commitWorkDir() }
+            if previous == .instructions && current != .instructions { commitInstructions() }
+        }
+        .onChange(of: effort) { _, next in
+            guard seededFor == agent.id, next != prefilledEffort else { return }
+            save(UpdateAgentRequest(effort: next.rawValue))
+        }
+        .onChange(of: enabled) { _, next in
+            guard seededFor == agent.id, next != (agent.enabled ?? true) else { return }
+            save(UpdateAgentRequest(enabled: next))
+        }
+        .onChange(of: subagentsEnabled) { _, next in
+            guard seededFor == agent.id, next != (agent.subagentsEnabled ?? true) else { return }
+            save(UpdateAgentRequest(subagentsEnabled: next))
+        }
+        .onChange(of: workflowsEnabled) { _, next in
+            guard seededFor == agent.id, next != (agent.workflowsEnabled ?? true) else { return }
+            save(UpdateAgentRequest(workflowsEnabled: next))
+        }
+        // Modal sheets (`AgentSettingsSheet`) keep a single Done button to flush any focused text
+        // field and dismiss; when hosted inside `SettingsSheet`, Settings owns the bar (`< Settings` / `×`).
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { commitAndDismiss() }
+            if !inSettings {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        flushTextEdits()
+                        dismiss()
+                    }
+                }
             }
         }
     }
 
     private func prefill() {
+        seededFor = nil
         name = agent.name
         effort = prefilledEffort
         instructions = agent.appendSystemPrompt ?? ""
@@ -4114,47 +4222,47 @@ struct AgentFormContent: View {
         enabled = agent.enabled ?? true
         subagentsEnabled = agent.subagentsEnabled ?? true
         workflowsEnabled = agent.workflowsEnabled ?? true
+        savedName = agent.name
+        savedWorkDir = agent.workDir ?? ""
+        savedInstructions = agent.appendSystemPrompt ?? ""
+        seededFor = agent.id
     }
 
-    /// True when the working copy diverges from the agent as prefilled — mirrors `prefill()` field
-    /// for field so a look-and-close never fires a needless PATCH.
+    /// The workspace's stored effort normalized into the current engine's vocabulary.
     private var prefilledEffort: Effort {
         let saved = Effort(rawValue: agent.effort ?? "") ?? .default
         return AgentDefaults.normalizeEffort(saved, for: engine)
     }
 
-    private var isDirty: Bool {
-        name != agent.name
-        || effort != prefilledEffort
-        || instructions != (agent.appendSystemPrompt ?? "")
-        || (agent.machines == nil && workDir != (agent.workDir ?? ""))
-        || enabled != (agent.enabled ?? true)
-        || subagentsEnabled != (agent.subagentsEnabled ?? true)
-        || workflowsEnabled != (agent.workflowsEnabled ?? true)
+    private func commitName() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != savedName else { return }
+        savedName = trimmed
+        save(UpdateAgentRequest(name: trimmed))
     }
 
-    /// Save (only if changed and still valid) then close. An emptied name is invalid — the form was
-    /// seeded from a real name — so we discard rather than persist it.
-    private func commitAndDismiss() {
-        if isDirty && !name.trimmingCharacters(in: .whitespaces).isEmpty {
-            save()
-        }
-        dismiss()
+    private func commitWorkDir() {
+        guard agent.machines == nil else { return }
+        let trimmed = workDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != savedWorkDir else { return }
+        savedWorkDir = trimmed
+        save(UpdateAgentRequest(workDir: trimmed))
     }
 
-    private func save() {
-        let req = UpdateAgentRequest(
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            appendSystemPrompt: instructions.isEmpty ? nil : instructions,
-            // Always send the raw value ("" for Default) so picking Default actually clears a
-            // previously-set effort — omitting (nil) would leave the old value unchanged.
-            effort: effort.rawValue,
-            workDir: agent.machines == nil && !workDir.isEmpty ? workDir : nil,
-            enabled: enabled,
-            // SubAgents: each only when moved.
-            subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,
-            workflowsEnabled: workflowsEnabled != (agent.workflowsEnabled ?? true) ? workflowsEnabled : nil
-        )
+    private func commitInstructions() {
+        guard !instructions.isEmpty, instructions != savedInstructions else { return }
+        savedInstructions = instructions
+        save(UpdateAgentRequest(appendSystemPrompt: instructions))
+    }
+
+    private func flushTextEdits() {
+        guard seededFor == agent.id else { return }
+        commitName()
+        commitWorkDir()
+        commitInstructions()
+    }
+
+    private func save(_ req: UpdateAgentRequest) {
         Task { await agents.save(agent.id, req) }
     }
 }

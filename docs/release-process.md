@@ -492,8 +492,8 @@ Now, `POST /api/runners/:id/self-update`, has the runner run its update check at
 ### Native hand-off (platform-specific)
 
 ```bash
-curl -fsSL https://jianghailong-xy.github.io/orbit/appcast.xml -o "$ORBIT_RELEASE_ASSETS/appcast.xml"
-grep -E 'sparkle:(version|shortVersionString|channel)|releases/download/' "$ORBIT_RELEASE_ASSETS/appcast.xml"
+curl -fsSL https://dl.orbitd.io/appcast.xml -o "$ORBIT_RELEASE_ASSETS/appcast.xml"
+grep -E 'sparkle:(version|shortVersionString|channel)|dl\.orbitd\.io/macos/' "$ORBIT_RELEASE_ASSETS/appcast.xml"
 git rev-list --count "$ORBIT_RELEASE_SHA"
 ```
 

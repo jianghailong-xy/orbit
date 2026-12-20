@@ -10,7 +10,7 @@ import { WIKI_SYSTEM_MODEL, type WikiSystemModelErrorKind, type WikiSystemModelT
  *     is read as it streams, with Node's own fetch, and its server-sent events are parsed here:
  *     message_start, content_block_delta, message_delta (with the usage), message_stop, error.
  *   - Three things end a call early, all through one AbortController: its own budget, five minutes without
- *     a byte (idle), and the caller's signal (cancel). The text received so far is handed to the caller
+ *     a byte (idle), and the caller's signal (cancel). So does an answer stuck repeating itself (`wikiAnswerRepetition`). The text received so far is handed to the caller
  *     after every delta, and carried by the error of a call that fails — the partial the queue keeps.
  *   - A failure is classed `retryable` (5xx, 429, a connection that failed, dropped or went idle, an error the
  *     stream carries from the server itself: internal_error or a 5xx code),
@@ -56,7 +56,13 @@ export interface WikiModelAnswer {
 }
 
 /** How a call failed, beside the class the contract gives it. */
-export type WikiModelFailure = 'http' | 'connection' | 'idle' | 'timeout' | 'cancelled' | 'stream' | 'protocol';
+export type WikiModelFailure = 'http' | 'connection' | 'idle' | 'timeout' | 'cancelled' | 'stream' | 'protocol' | 'repetition';
+
+/** How the error of a call that ran out of its own budget begins: what tells its job so, from the request's row. */
+export const WIKI_MODEL_CALL_BUDGET_ERROR = 'the call ran out of its';
+
+/** How the error of a call whose answer fell into a repetition loop begins: what tells its job so, from the request's row. */
+export const WIKI_MODEL_REPETITION_ERROR = 'the answer fell into a repetition loop';
 
 export class WikiModelError extends Error {
   constructor(
@@ -208,6 +214,28 @@ class EventStream {
   }
 }
 
+/** How much an answer grows between two looks for a repetition loop. */
+const REPETITION_CHECK_CHARS = 100;
+
+/**
+ * The period an answer is stuck repeating, or null (contract `systemModel.request.repetition`). A model stuck so never
+ * recovers: production, 2026-12-18, extraction answers that were " Rau" from their first line to their 29,000th character,
+ * each holding a slot for its whole 900 s. None of the 21,601 answers of 1,000 characters or more of the two weeks before
+ * trips this; the longest anything but a loop repeated itself was 704 characters (a table's row, five times).
+ */
+export function wikiAnswerRepetition(text: string): string | null {
+  const { maxPeriodChars, minChars, minRepeats } = WIKI_SYSTEM_MODEL.repetition;
+  const tail = text.slice(-Math.max(minChars, maxPeriodChars * minRepeats));
+  for (let period = 1; period <= maxPeriodChars; period += 1) {
+    const needed = Math.max(minChars, period * minRepeats);
+    if (tail.length < needed) return null;
+    let same = period;
+    while (same < needed && tail[tail.length - 1 - same] === tail[tail.length - 1 - same + period]) same += 1;
+    if (same === needed) return tail.slice(-period);
+  }
+  return null;
+}
+
 interface StreamUsage {
   input_tokens?: unknown;
   output_tokens?: unknown;
@@ -234,6 +262,7 @@ export async function askWikiSystemModel(endpoint: WikiModelEndpoint, call: Wiki
   else call.signal?.addEventListener('abort', cancel, { once: true });
 
   let text = '';
+  let looked = 0;
   let status: number | null = null;
   let stopReason: string | null = null;
   let answeredBy: string | null = null;
@@ -276,6 +305,15 @@ export async function askWikiSystemModel(endpoint: WikiModelEndpoint, call: Wiki
       if (delta.type === 'text_delta' && typeof delta.text === 'string') {
         text += delta.text;
         call.onPartial?.(text);
+        if (text.length - looked >= REPETITION_CHECK_CHARS) {
+          looked = text.length;
+          const repeated = wikiAnswerRepetition(text);
+          // Thrown out of the read, it closes the connection, and the server stops writing.
+          if (repeated !== null) {
+            throw new WikiModelError('other', 'repetition',
+              `${WIKI_MODEL_REPETITION_ERROR}: ${JSON.stringify(repeated.slice(0, 40))} over and over, stopped at ${text.length} characters`, status, text);
+          }
+        }
       }
     } else if (type === 'message_delta') {
       const delta = (event.delta ?? {}) as { stop_reason?: unknown };
@@ -330,7 +368,8 @@ export async function askWikiSystemModel(endpoint: WikiModelEndpoint, call: Wiki
       throw new WikiModelError('retryable', 'idle', `no byte arrived for ${Math.round(idleMs / 1000)} s: disconnected`, status, text);
     }
     if (controller.signal.aborted && reason === ENDED_BY.timeout) {
-      throw new WikiModelError('other', 'timeout', `the call ran out of its ${Math.round(call.timeoutMs / 1000)} s`, status, text);
+      // A server too slow to finish a call in its budget is the platform's (contract `systemModel.request.errors.retryable`).
+      throw new WikiModelError('retryable', 'timeout', `${WIKI_MODEL_CALL_BUDGET_ERROR} ${Math.round(call.timeoutMs / 1000)} s`, status, text);
     }
     if (controller.signal.aborted && reason === ENDED_BY.cancelled) {
       throw new WikiModelError('other', 'cancelled', 'the call was cancelled', status, text);

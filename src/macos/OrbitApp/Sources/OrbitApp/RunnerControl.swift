@@ -36,6 +36,8 @@ final class RunnerControl {
     private(set) var proxyConfig: RunnerProxyConfig = .disabled
     /// Applying proxy changes to the LaunchAgent plist and reloading if running.
     private(set) var savingProxy = false
+    /// Rotating the runner token and updating ~/.orbit/config.json.
+    private(set) var rotatingToken = false
     /// Validation or file error from the last proxy edit.
     private(set) var proxyError: String?
 
@@ -94,7 +96,7 @@ final class RunnerControl {
     var hasLocalRunner: Bool { config != nil }
     var serverURLString: String { baseURL.absoluteString }
     var isStarting: Bool { enrolling || installing }
-    var isBusy: Bool { enrolling || installing || unregistering || savingProxy }
+    var isBusy: Bool { enrolling || installing || unregistering || savingProxy || rotatingToken }
 
     /// The Orbit server host name for display beside the "Bypass proxy for Orbit server" toggle.
     var orbitServerHost: String? {
@@ -105,6 +107,35 @@ final class RunnerControl {
     func matchesLocalRunner(_ runnerID: String) -> Bool {
         guard let cfg = config, matchesCurrentServer else { return false }
         return PublicID.storageKey(cfg.runnerId) == PublicID.storageKey(runnerID)
+    }
+
+    /// The server runner record belonging to this Mac on the current server, if loaded.
+    func localRunner(in runners: [Runner]) -> Runner? {
+        runners.first { matchesLocalRunner($0.id) }
+    }
+
+    /// User-visible name for this Mac, preferring the live server display name over the cached
+    /// `~/.orbit/config.json` name (which can lag after a rename via `RunnerNamePage`).
+    func resolvedDisplayName(in runners: [Runner]) -> String {
+        if let runner = localRunner(in: runners) ?? (matchesCurrentServer ? serverRunner : nil) {
+            return RunnerPageFormat.displayName(runner)
+        }
+        if let name = config?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return defaultRunnerName
+    }
+
+    /// Keep `~/.orbit/config.json`'s `name` aligned after the machine is renamed on the server.
+    func syncLocalConfigName(_ newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let cfg = config, matchesCurrentServer, cfg.name != trimmed else { return }
+        let updated = cfg.updating(name: trimmed)
+        config = updated
+        let targetPaths = paths
+        Task.detached(priority: .utility) {
+            try? RunnerEnvironment.writePrivateConfig(updated, to: targetPaths)
+        }
     }
 
     /// Reads the Mac's currently enabled manual system proxy (HTTP, HTTPS, or SOCKS5) if any.
@@ -213,6 +244,7 @@ final class RunnerControl {
                 let runner = try await api.runner(cfg.runnerId)
                 if serverRunner != runner { serverRunner = runner }
                 if serverRunnerMissing { serverRunnerMissing = false }
+                syncLocalConfigName(RunnerPageFormat.displayName(runner))
             } catch APIError.http(404, _) {
                 if serverRunner != nil { serverRunner = nil }
                 if !serverRunnerMissing { serverRunnerMissing = true }
@@ -293,6 +325,55 @@ final class RunnerControl {
         installError = nil
         message = nil
         onRunnerChanged?()
+    }
+
+    enum LocalTokenRotationOutcome {
+        case updatedAndRestarted
+        case updatedNotRunning
+        case writeFailed(token: String, reason: String)
+        case failed(String)
+    }
+
+    /// Rotate this Mac's runner token on the server, persist the new token to `~/.orbit/config.json`,
+    /// and restart `com.orbit.runner` if loaded so the local runner stays online.
+    func rotateLocalToken(using runners: RunnersModel, runnerID: String) async -> LocalTokenRotationOutcome {
+        guard let cfg = config, matchesLocalRunner(runnerID) else {
+            return .failed("This Mac is not connected to this server.")
+        }
+        guard !isBusy else {
+            return .failed("Wait for the current runner action to finish.")
+        }
+        rotatingToken = true
+        defer { rotatingToken = false }
+
+        do {
+            try RunnerEnvironment.checkConfigStorageWritable(at: paths)
+        } catch {
+            return .failed("Can't write ~/.orbit/config.json — \(error.localizedDescription)")
+        }
+
+        switch await runners.rotateToken(runnerID) {
+        case .failure(let failure):
+            return .failed(failure.reason)
+        case .success(let token):
+            let updated = cfg.updating(runnerToken: token)
+            do {
+                try RunnerEnvironment.writePrivateConfig(updated, to: paths)
+                config = updated
+            } catch {
+                return .writeFailed(token: token, reason: error.localizedDescription)
+            }
+            let installed = await Self.checkServiceInstalled(at: paths)
+            if serviceInstalled != installed { serviceInstalled = installed }
+            if installed && status.loaded {
+                let targetDomain = await Self.readDomain(paths: paths, uid: uid)
+                _ = await Self.launchctl(Launchctl.kickstartRestart(domain: targetDomain))
+                await refresh()
+                return .updatedAndRestarted
+            }
+            await refresh()
+            return .updatedNotRunning
+        }
     }
 
     /// Persist proxy settings to the LaunchAgent plist (non-destructively) and reload launchd if

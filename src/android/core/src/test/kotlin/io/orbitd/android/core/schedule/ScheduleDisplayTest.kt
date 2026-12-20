@@ -203,7 +203,8 @@ class ScheduleDisplayTest {
                     else -> null
                 }
             }
-        assertEquals(listOf("RUNNING"), shown(listOf(run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
+        // Under way: the started run and the queued one waiting behind it, not the skipped ones or today's ended one.
+        assertEquals(listOf("RUNNING", "QUEUED"), shown(listOf(run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
             run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
         assertEquals(listOf("QUEUED"), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07")))))
         assertEquals(listOf("CHANGED"), shown(listOf(run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
@@ -211,6 +212,18 @@ class ScheduleDisplayTest {
         assertEquals(emptyList<String>(), shown(listOf(run(s, "SKIPPED", sh("2025-11-14T10:00")))))
         assertEquals(listOf("MISSED x2"), shown(listOf(run(s, "MISSED", sh("2025-11-14T07:00")), run(s, "NO_CHANGE", sh("2025-11-14T08:00")),
             run(s, "MISSED", sh("2025-11-14T09:00")), run(s, "MISSED", sh("2025-11-14T10:00")))))
+    }
+
+    @Test fun aSlotWaitingBehindARunUnderWayShowsWithItUnlessARunNowCoversIt() {
+        val s = schedule(title = "Dependabot", rule = ScheduleRule.Daily("10:00"), nextDueAt = sh("2025-11-15T10:00"))
+        val extra = run(s, "RUNNING", sh("2025-11-14T08:30")).copy(trigger = "MANUAL")
+        val slot = run(s, "QUEUED", sh("2025-11-14T10:00")).copy(startedAt = null)
+        val items = ScheduleDisplay.timeline(listOf(s), listOf(extra, slot), now = now, timezone = tz)[0].items
+        val waiting = items.filterIsInstance<TimelineItem.Run>().first { it.run.state == "QUEUED" }
+        assertEquals(extra.id, waiting.ahead?.id)
+        val covering = run(s, "RUNNING", sh("2025-11-14T09:53")).copy(trigger = "MANUAL", coversSlotAt = sh("2025-11-14T10:00"))
+        val shown = ScheduleDisplay.timeline(listOf(s), listOf(covering, slot), now = now, timezone = tz)[0].items
+        assertEquals(listOf("RUNNING"), shown.filterIsInstance<TimelineItem.Run>().map { it.run.state })
     }
 
     @Test fun aDraftOnTheDayOfItsFirstRun() {
@@ -278,6 +291,30 @@ class ScheduleDisplayTest {
             line(schedule(rule = ScheduleRule.Daily("08:00"), workspaceName = "web", state = "PAUSED"), pausedAt = sh("2025-11-07T15:00")))
         assertEquals("Weekdays at 09:00 · apiserver · Check only · draft, waiting for you",
             line(schedule(rule = ScheduleRule.Weekly("09:00", listOf("MON", "TUE", "WED", "THU", "FRI"))), draft = true))
+    }
+
+    /** The shared scheduleRunRowLine cases (schedule.spec.ts, docs/mocks/schedule-run-now-covers-slot). */
+    @Test fun runNowRowsSayWhatTheyReplaceAndAWaitingSlotSaysForWhich() {
+        val s = schedule(rule = ScheduleRule.Daily("10:00"), workspaceName = "orbit-ws02", accessLevel = "LAND")
+        // A Run now under way says which slot it runs in place of, or that it is an extra run.
+        val covering = run(s, "RUNNING", sh("2025-11-14T09:53")).copy(trigger = "MANUAL", coversSlotAt = sh("2025-11-14T10:00"))
+        assertEquals("Run now, in place of 10:00 · orbit-ws02 · running for 3 min", ScheduleDisplay.runRowLine(s, covering, tz, runningMinutes = 3))
+        assertEquals("In place of 10:00 · running 3 min", ScheduleDisplay.runRowLine(s, covering, tz, runningMinutes = 3, phone = true))
+        val extra = run(s, "RUNNING", sh("2025-11-14T08:30")).copy(trigger = "MANUAL")
+        assertEquals("Extra run · orbit-ws02 · running for 3 min", ScheduleDisplay.runRowLine(s, extra, tz, runningMinutes = 3))
+        // A covering run that ended well says it ran early; a failed one reads as any failure.
+        val done = run(s, "CHANGED", sh("2025-11-14T09:53"))
+            .copy(trigger = "MANUAL", coversSlotAt = sh("2025-11-14T10:00"), summary = "Two bumps landed")
+        assertEquals("Ran early, in place of 10:00 · Two bumps landed · not notified", ScheduleDisplay.runRowLine(s, done, tz))
+        val failed = run(s, "FAILED", sh("2025-11-14T09:53"))
+            .copy(trigger = "MANUAL", coversSlotAt = sh("2025-11-14T10:00"), failureReason = "NO_REPORT")
+        assertEquals("Ended without a report", ScheduleDisplay.runRowLine(s, failed, tz))
+        // A scheduled run waiting behind another names it, and is tagged Waiting.
+        val slot = run(s, "QUEUED", sh("2025-11-14T10:00")).copy(startedAt = null)
+        assertEquals("Every day at 10:00 · orbit-ws02 · Edit and land on main · waiting for the 08:30 run to end",
+            ScheduleDisplay.runRowLine(s, slot, tz, ahead = extra))
+        assertEquals(Tag(TagTone.mute, "Waiting"), ScheduleDisplay.runCircle(slot.state, behind = true).tag)
+        assertNull(ScheduleDisplay.runCircle(slot.state).tag)
     }
 
     @Test fun pastRunLines() {

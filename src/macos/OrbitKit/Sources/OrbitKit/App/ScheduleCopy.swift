@@ -136,6 +136,13 @@ public enum ScheduleCopy {
         public static let draftShort = "draft"
         /// A schedule row's last-run line (`ScheduleDisplay.lastRunLine`).
         public static let lastRun = "Last run {when}"
+        /// A Run now's row (`ScheduleDisplay.runRowLine`, §8.4): one that covers a slot names it, under way and once it
+        /// ended well; any other is an extra run. A scheduled run waiting behind one under way says for which.
+        public static let inPlaceOf = "Run now, in place of {time}"
+        public static let inPlaceOfShort = "In place of {time}"
+        public static let ranEarly = "Ran early, in place of {time}"
+        public static let extraRun = "Extra run"
+        public static let waitingBehind = "waiting for the {time} run to end"
     }
     public enum Tags {
         public static let failedInARow = "Failed {count} in a row"
@@ -143,6 +150,7 @@ public enum ScheduleCopy {
         public static let failed = "Failed"
         public static let known = "Known"
         public static let `new` = "New"
+        public static let waiting = "Waiting"
     }
     public static let runStates: [String: String] = [
         "QUEUED": "Queued",
@@ -169,9 +177,11 @@ public enum ScheduleCopy {
         "RUN_LIMIT": "ran past its run limit",
         "CANCELLED_BY_OWNER": "was stopped by you",
         "OVER_BUDGET": "was over what you allowed this week",
+        "RAN_EARLY": "ran early by Run now",
     ]
     public static let runReasonTexts: [String: String] = [
         "OVER_BUDGET": "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
+        "RAN_EARLY": "Ran early by Run now",
     ]
     public static let failureReasonsWithSummary: [String: String] = [
         "LANDING_FAILED": "could not land on main: {summary}",
@@ -228,6 +238,8 @@ public enum ScheduleCopy {
     }
     public enum RunPane {
         public static let schedule = "Schedule ›"
+        /// A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page.
+        public static let phoneSchedule = "Schedule"
         public static let openSession = "Open ↗"
         public static let took = "ran {minutes} min"
         public static let placeholder = "Ask about this run…"
@@ -513,11 +525,17 @@ public enum ScheduleCopy {
         "row.runningShort": ScheduleCopy.Row.runningShort,
         "row.draftShort": ScheduleCopy.Row.draftShort,
         "row.lastRun": ScheduleCopy.Row.lastRun,
+        "row.inPlaceOf": ScheduleCopy.Row.inPlaceOf,
+        "row.inPlaceOfShort": ScheduleCopy.Row.inPlaceOfShort,
+        "row.ranEarly": ScheduleCopy.Row.ranEarly,
+        "row.extraRun": ScheduleCopy.Row.extraRun,
+        "row.waitingBehind": ScheduleCopy.Row.waitingBehind,
         "tags.failedInARow": ScheduleCopy.Tags.failedInARow,
         "tags.held": ScheduleCopy.Tags.held,
         "tags.failed": ScheduleCopy.Tags.failed,
         "tags.known": ScheduleCopy.Tags.known,
         "tags.new": ScheduleCopy.Tags.new,
+        "tags.waiting": ScheduleCopy.Tags.waiting,
         "runStates.QUEUED": ScheduleCopy.runStates["QUEUED"]!,
         "runStates.RUNNING": ScheduleCopy.runStates["RUNNING"]!,
         "runStates.AWAITING_APPROVAL": ScheduleCopy.runStates["AWAITING_APPROVAL"]!,
@@ -540,6 +558,8 @@ public enum ScheduleCopy {
         "failureReasons.CANCELLED_BY_OWNER": ScheduleCopy.failureReasons["CANCELLED_BY_OWNER"]!,
         "failureReasons.OVER_BUDGET": ScheduleCopy.failureReasons["OVER_BUDGET"]!,
         "runReasonTexts.OVER_BUDGET": ScheduleCopy.runReasonTexts["OVER_BUDGET"]!,
+        "failureReasons.RAN_EARLY": ScheduleCopy.failureReasons["RAN_EARLY"]!,
+        "runReasonTexts.RAN_EARLY": ScheduleCopy.runReasonTexts["RAN_EARLY"]!,
         "failureReasonsWithSummary.REPORTED_FAILED": ScheduleCopy.failureReasonsWithSummary["REPORTED_FAILED"]!,
         "heldReasons.WORKSPACE_NOT_OWNED.clause": ScheduleCopy.heldReasons["WORKSPACE_NOT_OWNED"]!.clause,
         "heldReasons.WORKSPACE_NOT_OWNED.until": ScheduleCopy.heldReasons["WORKSPACE_NOT_OWNED"]!.until,
@@ -591,6 +611,7 @@ public enum ScheduleCopy {
         "inspector.draftMeta": ScheduleCopy.Inspector.draftMeta,
         "inspector.openRun": ScheduleCopy.Inspector.openRun,
         "runPane.schedule": ScheduleCopy.RunPane.schedule,
+        "runPane.phoneSchedule": ScheduleCopy.RunPane.phoneSchedule,
         "runPane.openSession": ScheduleCopy.RunPane.openSession,
         "runPane.took": ScheduleCopy.RunPane.took,
         "runPane.placeholder": ScheduleCopy.RunPane.placeholder,

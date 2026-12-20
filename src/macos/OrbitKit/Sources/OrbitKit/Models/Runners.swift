@@ -448,6 +448,9 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
     /// Kimi only: the site this account's login is on, `mainland-cn` (kimi.com) or `global` (kimi.ai)
     /// — each account's own (`KimiSite.site(of:)`). Absent before its first sign-in.
     public let kimiRegion: String?
+    /// Claude Code on a Mac only, beside an `unknown` auth: the machine's login Keychain refused to be
+    /// read, so the check could not see a login kept there. Not a sign-out.
+    public let keychainUnreadable: Bool?
     /// Claude Code only: this added slot holds the account a Set as default moved out of ~/.claude.
     /// Unless the owner renamed it, it has no `name` and is called by `email`, else "Former default".
     public let formerDefault: Bool?
@@ -458,7 +461,7 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
                 home: String? = nil, codexHome: String? = nil,
                 fingerprintPrefix: String? = nil, pausedUntil: String? = nil,
                 loginExpiresAt: String? = nil, kimiRegion: String? = nil, activeSessions: Int? = nil,
-                formerDefault: Bool? = nil, email: String? = nil) {
+                formerDefault: Bool? = nil, email: String? = nil, keychainUnreadable: Bool? = nil) {
         self.id = id
         self.name = name
         self.auth = auth
@@ -471,6 +474,7 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
         self.activeSessions = activeSessions
         self.formerDefault = formerDefault
         self.email = email
+        self.keychainUnreadable = keychainUnreadable
     }
 }
 
@@ -484,10 +488,12 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
     public let behindSince: String?
     public let updatedAt: String?
     public let message: String?
+    /// The last update left the CLI unable to start and the runner's own repair did not bring it back.
+    public let broken: Bool?
 
     public init(status: String? = nil, at: String? = nil, okAt: String? = nil,
                 latest: String? = nil, behindSince: String? = nil,
-                updatedAt: String? = nil, message: String? = nil) {
+                updatedAt: String? = nil, message: String? = nil, broken: Bool? = nil) {
         self.status = status
         self.at = at
         self.okAt = okAt
@@ -495,6 +501,7 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
         self.behindSince = behindSince
         self.updatedAt = updatedAt
         self.message = message
+        self.broken = broken
     }
 }
 
@@ -775,10 +782,13 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
     /// Why a `failed` sign-in failed, where a card answers it differently: `expired` is the sign-in
     /// link running out before anyone signed in with it (shared `LoginFailureReason`).
     public let reason: String?
+    /// ISO 8601 instant when this sign-in started (`Runner.loginAt`), carried on `status == .done`
+    /// so an open sign-in card can distinguish a login completed after its failure from an older one.
+    public let at: String?
 
     public init(status: RunnerLoginStatus? = nil, engine: String? = nil, url: String? = nil,
                 userCode: String? = nil, message: String? = nil, account: String? = nil,
-                expiresAt: String? = nil, reason: String? = nil) {
+                expiresAt: String? = nil, reason: String? = nil, at: String? = nil) {
         self.status = status
         self.engine = engine
         self.url = url
@@ -787,6 +797,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
         self.account = account
         self.expiresAt = expiresAt
         self.reason = reason
+        self.at = at
     }
 
     /// The page at `url` a browser may be sent to, or nil: only ever an https page, whatever the runner
@@ -799,7 +810,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, engine, url, userCode, message, account, expiresAt, reason
+        case status, engine, url, userCode, message, account, expiresAt, reason, at
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -813,6 +824,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
         account = try? c.decodeIfPresent(String.self, forKey: .account)
         expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
         reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+        at = try? c.decodeIfPresent(String.self, forKey: .at)
     }
 }
 

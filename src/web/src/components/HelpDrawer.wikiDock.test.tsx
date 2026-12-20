@@ -292,7 +292,7 @@ async function open(path: string): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-fab');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-wiki-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const press = async (node: Element | null | undefined): Promise<void> => {
   expect(node).toBeTruthy();

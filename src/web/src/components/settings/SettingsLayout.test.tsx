@@ -7,7 +7,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { resetSettingsReturn } from '../../lib/settingsReturn';
-import { SettingsCard, SettingsRow, SettingsSection } from '.';
+import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '.';
 
 /**
  * Settings takes over the window (owner's choice A1, docs/mocks/settings-redesign board-2): no app
@@ -583,6 +583,24 @@ describe('the Settings building blocks', () => {
       ['Suggested replies', "Offers what you'd type next.", true],
       ['Session recaps', null, false],
     ]);
+  });
+
+  it('marks a danger SettingsSection with settings-section--danger for Danger Zone', async () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <SettingsSection title={DANGER_ZONE} danger>
+          <SettingsCard>
+            <SettingsRow title="Delete machine" />
+          </SettingsCard>
+        </SettingsSection>,
+      );
+    });
+    const section = container.querySelector('section');
+    expect(section?.className).toBe('settings-section settings-section--danger');
+    expect(section?.querySelector('.settings-section-title')?.textContent).toBe('Danger Zone');
   });
 });
 

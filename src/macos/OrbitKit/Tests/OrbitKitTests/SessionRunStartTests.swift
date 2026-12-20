@@ -31,6 +31,20 @@ final class SessionRunStartTests: XCTestCase {
                     stderr: "git: fatal: couldn't find remote ref refs/heads/project/34bZ3i4AvgJaaow5E9tH"))
     }
 
+    func testNonGitFolderNamesMachineAndFix() throws {
+        let refused = session(sourceState: "REFUSED", sourceRefusalCode: "SOURCE_WORK_DIR_NOT_GIT",
+                              sourceRefusalDetail: SourceRefusalDetail(fixAction: "CLONE_WORKSPACE_REPO",
+                                  reason: "The work folder /repo is not a git checkout."))
+        let card = try XCTUnwrap(SessionRunStart.card(for: refused, runnerName: "Machine A"))
+        let copy = ([card.why, card.body] + card.lines + card.actions.map(\.label)).joined(separator: " ")
+        for part in ["/repo", "Machine A", "Clone the project repository", "remove the project’s codebase binding"] {
+            XCTAssertTrue(copy.contains(part))
+        }
+        XCTAssertFalse(copy.contains("CLONE_WORKSPACE_REPO"))
+        XCTAssertFalse(copy.lowercased().contains("credential"))
+        XCTAssertFalse(copy.lowercased().contains("again"))
+    }
+
     func testARefusedRunDrawsTheNeverStartedCard() throws {
         let card = try XCTUnwrap(SessionRunStart.card(for: refusedBaselineSession()))
         XCTAssertEqual(SessionRunStart.title, "This run never started")
@@ -74,7 +88,7 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: nil)
             .contains("The repository had no ref for this run to start from when it was resolved:"))
         XCTAssertEqual(SessionRunStart.nextStep(fixAction: "SOMETHING_NEW", ref: nil),
-                       "Fix it as SOMETHING_NEW says, then start it. Until then, a new start meets the same refusal.")
+                       "Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal.")
     }
 
     /// The prose and the step are keyed on the same field, so a card cannot pair one action's
@@ -121,6 +135,15 @@ final class SessionRunStartTests: XCTestCase {
             + "Nothing was produced, and nothing was sent anywhere.")
         XCTAssertEqual(card.lines, ["Disconnected — runner went offline"])
         XCTAssertEqual(card.actions.map(\.kind), [.sendItAgain, .chatAboutThis])
+        XCTAssertEqual(card.actions.first?.label, "Send it again")
+    }
+
+    func testARuntimeThatNeverInitializedOffersAResend() throws {
+        let card = try XCTUnwrap(SessionRunStart.card(
+            for: session(.failed, error: "antigravity runtime not initialized"), runnerName: "Orbit Cloud"))
+        XCTAssertEqual(card.why, "The engine died before it could read your message")
+        XCTAssertEqual(card.lines, ["antigravity runtime not initialized"])
+        XCTAssertEqual(card.actions.map(\.kind), [.sendItAgain, .openRunner])
         XCTAssertEqual(card.actions.first?.label, "Send it again")
     }
 

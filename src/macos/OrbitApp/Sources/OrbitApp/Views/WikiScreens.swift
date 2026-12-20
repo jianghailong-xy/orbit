@@ -234,7 +234,7 @@ struct WikiDetailPane: View {
         #if os(macOS)
         macBody
         #else
-        standardPane
+        standardPane.wikiChatToolbar()
         #endif
     }
 

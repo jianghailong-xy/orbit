@@ -247,8 +247,10 @@ final class RunnerProxyTests: XCTestCase {
 
     func testSettingsSidebarReplacesMachinesOverviewRowWithThisMac() throws {
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains("SettingsMacPage.thisMac.title"),
-                      "SettingsMacSidebar should list This Mac under Machines")
+        XCTAssertTrue(shell.contains("LocalMacSidebarState.resolve("),
+                      "SettingsMacSidebar should render a single unified local-Mac row under Machines")
+        XCTAssertTrue(shell.contains("!(control?.matchesLocalRunner(runner.id) ?? false)"),
+                      "SettingsMacSidebar should exclude the local runner from the server runners list")
         XCTAssertTrue(shell.contains("case .thisMac: SettingsMacThisMacPage()"),
                       "SettingsMacContent should route .thisMac to SettingsMacThisMacPage")
         XCTAssertFalse(shell.contains("row(icon: SettingsMacPage.machines.symbol"),
@@ -261,12 +263,179 @@ final class RunnerProxyTests: XCTestCase {
         let detail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift")
         XCTAssertTrue(detail.contains("model.openSettings(page: .thisMac)"),
                       "Local runner detail page should cross-link to Settings -> This Mac")
+        XCTAssertTrue(detail.contains("control.rotateLocalToken("),
+                      "Local runner detail page should rotate token through RunnerControl")
+        XCTAssertTrue(detail.contains("await control.unregister()"),
+                      "Local runner detail page should disconnect through RunnerControl")
 
         let pane = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerControlPane.swift")
         XCTAssertTrue(pane.contains("SettingsMacSwitch(label: \"Use a proxy\", isOn: $proxyEnabled)"),
                       "Network proxy section should be gated by a Use a proxy toggle")
         XCTAssertTrue(pane.contains("if proxyEnabled {"),
                       "Proxy URL/No proxy/Bypass rows should only appear when the proxy toggle is on")
+    }
+
+    // MARK: - Unified LocalMacSidebarState & RunnerConfig updates
+
+    private func makeRunner(id: String = "r-local", name: String = "longdeMac-mini.local",
+                            displayName: String? = "long’s Mac mini", hostname: String? = "longdeMac-mini.local",
+                            online: Bool = true, lastHeartbeatAt: String? = nil) throws -> Runner {
+        var obj: [String: Any] = [
+            "id": id,
+            "name": name,
+            "online": online,
+        ]
+        if let displayName { obj["displayName"] = displayName }
+        if let hostname { obj["hostname"] = hostname }
+        if let lastHeartbeatAt { obj["lastHeartbeatAt"] = lastHeartbeatAt }
+        let data = try JSONSerialization.data(withJSONObject: obj)
+        return try JSONDecoder().decode(Runner.self, from: data)
+    }
+
+    func testLocalMacSidebarStateCoversAllLifecycleStates() throws {
+        let now = Date(timeIntervalSince1970: 1_770_000_000)
+        let recentHB = ISO8601DateFormatter().string(from: now.addingTimeInterval(-5))
+        let onlineRunner = try makeRunner(online: true, lastHeartbeatAt: recentHB)
+        let offlineRunner = try makeRunner(online: false, lastHeartbeatAt: nil)
+
+        // 1. Not connected
+        let notConnected = LocalMacSidebarState.resolve(
+            hasLocalRunner: false, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: false, isStarting: false, installError: nil,
+            configName: nil, localRunner: nil, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(notConnected, LocalMacSidebarState(
+            title: "This Mac", trailingTag: "Off", indicator: .notConnected, runnerID: nil
+        ))
+
+        // 2a. Connected, running, online, no attention
+        let connected = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "stale-name", localRunner: onlineRunner, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(connected, LocalMacSidebarState(
+            title: "long’s Mac mini", trailingTag: "This Mac", indicator: .online, runnerID: "r-local"
+        ))
+
+        // 2b. Connected, online, with attention items -> amber dot
+        let withAttention = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: onlineRunner, serverRunner: nil, hasAttention: true, now: now
+        )
+        XCTAssertEqual(withAttention.indicator, .attention)
+
+        // 2c. Connected, stopped locally -> grey offline dot
+        let stopped = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: false, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: onlineRunner, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(stopped.indicator, .offline)
+        XCTAssertEqual(stopped.runnerID, "r-local")
+
+        // 2d. Connected, running locally, server offline -> amber attention dot
+        let runningButOffline = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: offlineRunner, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(runningButOffline.indicator, .attention)
+
+        // 3. Connected while runners list is still loading -> uses config name, opens .thisMac until loaded
+        let loading = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: nil, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(loading, LocalMacSidebarState(
+            title: "long’s Mac mini", trailingTag: "This Mac", indicator: .online, runnerID: nil
+        ))
+
+        // 4. Server returned 404 -> amber dot, opens .thisMac
+        let missing = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: true,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: nil, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(missing, LocalMacSidebarState(
+            title: "long’s Mac mini", trailingTag: "This Mac", indicator: .attention, runnerID: nil
+        ))
+
+        // 5. Different server -> never shows green dot; tagged "Other server"
+        let otherServer = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: false, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "long’s Mac mini", localRunner: nil, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(otherServer, LocalMacSidebarState(
+            title: "This Mac", trailingTag: "Other server", indicator: .attention, runnerID: nil
+        ))
+
+        // 6. Enrolling / installing -> progress spinner
+        let starting = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: false, isStarting: true, installError: nil,
+            configName: "long’s Mac mini", localRunner: onlineRunner, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertEqual(starting.indicator, .progress)
+
+        // 7. Avoid duplicating "This Mac" tag when machine is literally named "This Mac"
+        let literalThisMac = try makeRunner(name: "This Mac", displayName: "This Mac", online: true, lastHeartbeatAt: recentHB)
+        let literalState = LocalMacSidebarState.resolve(
+            hasLocalRunner: true, matchesCurrentServer: true, serverRunnerMissing: false,
+            serviceRunning: true, isStarting: false, installError: nil,
+            configName: "This Mac", localRunner: literalThisMac, serverRunner: nil, hasAttention: false, now: now
+        )
+        XCTAssertNil(literalState.trailingTag)
+    }
+
+    func testLocalMacSidebarSearchAndSubpagePreference() throws {
+        XCTAssertTrue(LocalMacSidebarState.matches(query: "long’s Mac mini", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.matches(query: "mac-mini", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.matches(query: "This Mac", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.matches(query: "proxy", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.matches(query: LaunchAtLoginCopy.sectionTitle, title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.matches(query: LaunchAtLoginCopy.toggleTitle, title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertFalse(LocalMacSidebarState.matches(query: "unrelated-host", title: "long’s Mac mini", hostname: "mac-mini.local"))
+
+        // Local-only search terms jump straight to the local sub-page; machine name / "This Mac" opens machine root.
+        XCTAssertTrue(LocalMacSidebarState.prefersLocalSubpage(query: "proxy", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertTrue(LocalMacSidebarState.prefersLocalSubpage(query: "at login", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertFalse(LocalMacSidebarState.prefersLocalSubpage(query: "long’s Mac mini", title: "long’s Mac mini", hostname: "mac-mini.local"))
+        XCTAssertFalse(LocalMacSidebarState.prefersLocalSubpage(query: "This Mac", title: "long’s Mac mini", hostname: "mac-mini.local"))
+
+        let remote = try makeRunner(id: "r-remote", name: "HPC", displayName: "HPC", hostname: "hpc-node-01.internal")
+        XCTAssertTrue(LocalMacSidebarState.matchesRunner(remote, query: "hpc-node-01", managedRunnerID: nil))
+        XCTAssertFalse(LocalMacSidebarState.matchesRunner(remote, query: "proxy", managedRunnerID: nil))
+    }
+
+    func testRunnerConfigUpdatingPreservesFieldsAndRoundTrips() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orbit-cfg-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let paths = RunnerPaths(home: dir, plistFile: dir.appendingPathComponent("com.orbit.runner.plist"))
+
+        let original = RunnerConfig(
+            serverUrl: "https://orbitd.io",
+            runnerId: "r-1",
+            runnerToken: "tok-old",
+            name: "Old Name",
+            labels: ["gpu"],
+            maxConcurrent: 6,
+            workDir: "/tmp/work",
+            autoInstallEngines: true
+        )
+        let rotated = original.updating(name: "New Name", runnerToken: "tok-new")
+        try RunnerEnvironment.writePrivateConfig(rotated, to: paths)
+        let readBack = try XCTUnwrap(RunnerEnvironment.readConfig(at: paths))
+        XCTAssertEqual(readBack, rotated)
+        XCTAssertEqual(readBack.name, "New Name")
+        XCTAssertEqual(readBack.runnerToken, "tok-new")
+        XCTAssertEqual(readBack.labels, ["gpu"])
+        XCTAssertEqual(readBack.maxConcurrent, 6)
+        XCTAssertEqual(readBack.workDir, "/tmp/work")
+        XCTAssertEqual(readBack.autoInstallEngines, true)
     }
 
     private func repoSource(_ relativePath: String) throws -> String {

@@ -172,7 +172,8 @@ final class SettingsStackWiringTests: XCTestCase {
                       "case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)",
                       "case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)",
                       "case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)",
-                      "case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)"] {
+                      "case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)",
+                      "case .workspaceSettings(let workspaceID, let opensAddMachine):"] {
             XCTAssertTrue(destinations.contains(frame), "the sheet renders \(frame)")
         }
         XCTAssertFalse(sheet.contains("settingsRunners"), "the runners list's own frame went with the Providers page")
@@ -255,6 +256,21 @@ final class SettingsStackWiringTests: XCTestCase {
         // as its rows, each opening its record on Settings' stack — then Add machine, the page's Add sheet.
         XCTAssertTrue(list.contains("if group == .machines {"))
         XCTAssertTrue(list.contains("SettingsMachinesSection()"))
+        XCTAssertTrue(list.contains("else if group == .workspaces {"))
+        XCTAssertTrue(list.contains("SettingsWorkspacesSection()"))
+        let workspaces = try slice(list, from: "private struct SettingsWorkspacesSection: View {",
+                                   to: "private struct SettingsWorkspacePage: View {")
+        for piece in ["SettingsHome.workspacesByRecentUse(",
+                      "SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id))",
+                      "Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: \"plus\")",
+                      "SettingsHome.header(.workspaces)"] {
+            XCTAssertTrue(workspaces.contains(piece), "the Workspaces group draws \(piece)")
+        }
+        let compact = code(try appSource("Views/CompactShell.swift"))
+        XCTAssertTrue(compact.contains(".contextMenu { workspaceContextMenu(agent) }"),
+                      "iOS drawer workspace rows offer the shared WorkspaceRowMenuItem context menu")
+        XCTAssertTrue(compact.contains("WorkspaceRowMenuItem.items(for: agent"),
+                      "iOS drawer workspace menu uses OrbitKit's WorkspaceRowMenuItem")
         let machines = try slice(list, from: "private struct SettingsMachinesSection: View {", to: "private var machinesValue:")
         for piece in ["ManagedRunnerBanner(display: onboarding",
                       "ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID))",
@@ -598,9 +614,10 @@ final class SettingsStackWiringTests: XCTestCase {
         assertOrder(machines, [
             "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
             "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "!(control?.matchesLocalRunner(runner.id) ?? false)",
             "if let cloud {",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
-            "if thisMacMatches {",
+            "if showLocalMac {",
             "ForEach(own, id: \\.id) {",
         ])
         XCTAssertFalse(machines.contains("boldTitle") || machines.contains(".semibold"),

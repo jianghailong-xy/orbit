@@ -319,6 +319,8 @@ type mountDaemon struct {
 
 	// W3 write-behind state (mount_journal.go)
 	writeBehind       bool
+	gitView           bool // the runner's TREE showed `.git` at the root: its read-only view (gitPath)
+	dirRenames        int  // directory renames waiting on the runner: the journal takes nothing meanwhile
 	journalMaxOps     int
 	journalMaxBytes   int64
 	journal           []*journalEntry
@@ -924,6 +926,9 @@ func (d *mountDaemon) loadTree() {
 					return
 				}
 				count++
+				if len(pe.Path) == 1 && pe.Path[0] == ".git" && pe.Kind == entryServed && pe.Type == objTypeDir {
+					d.gitView = true
+				}
 				d.cache.put(pe.Path, mountProtoEntry{Kind: pe.Kind, Type: pe.Type, Attrs: pe.Attrs, Gen: pe.Gen, Target: pe.Target, Errno: pe.Errno}, false, false)
 			}
 		},

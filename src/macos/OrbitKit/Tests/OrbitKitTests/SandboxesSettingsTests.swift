@@ -180,10 +180,9 @@ final class SandboxesSettingsTests: XCTestCase {
         }
         XCTAssertEqual(when(row("RUNNING", start: "2026-12-17T12:40:00Z")), "Started 12:40")
         XCTAssertEqual(when(row("STARTING")), "Since 14:03")
-        XCTAssertEqual(when(row("STOPPED", start: "2026-12-17T09:12:00Z", stop: "2026-12-17T09:59:00Z")), "Ran 09:12–09:59")
-        XCTAssertEqual(when(row("STOPPED", start: "2026-12-16T13:05:00Z", stop: "2026-12-16T21:05:00Z")), "Ran Dec 16, 13:05–21:05")
-        XCTAssertEqual(when(row("STOPPED", start: "2026-12-16T22:40:00Z", stop: "2026-12-17T01:10:00Z")), "Ran Dec 16, 22:40 – Dec 17, 01:10")
-        XCTAssertEqual(when(row("PURGED", start: "2025-10-15T10:02:00Z", stop: "2025-10-15T10:44:00Z")), "Last ran Oct 15, 2025, 10:02–10:44")
+        XCTAssertEqual(when(row("STOPPED", start: "2026-12-17T09:12:00Z", stop: "2026-12-17T09:59:00Z")), "Started 09:12")
+        XCTAssertEqual(when(row("STOPPED", start: "2026-12-16T22:40:00Z", stop: "2026-12-17T01:10:00Z")), "Started Dec 16, 22:40")
+        XCTAssertEqual(when(row("PURGED", start: "2025-10-15T10:02:00Z", stop: "2025-10-15T10:44:00Z")), "Started Oct 15, 2025, 10:02")
         XCTAssertEqual(when(row("FAILED")), "Made 11:30")
         XCTAssertNil(when(row("QUEUED")))
         XCTAssertNil(when(row("FAILED", requested: nil)), "an older apiserver sends no times")

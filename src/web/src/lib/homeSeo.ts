@@ -10,7 +10,7 @@ export const HOME_SEO = {
   title: 'Orbit: distributed machines & agents for complex projects',
   ogTitle: 'Orbit — Distributed machines. Collaborating agents. Complex projects.',
   description:
-    'Connect your machines and Orbit Cloud so coding agents (Claude Code, Codex, and seven more) collaborate on complex project graphs 24 hours a day. MIT.',
+    'Connect your machines and Orbit Cloud so coding agents (Claude Code, Codex, and seven more) collaborate on complex project graphs 24 hours a day.',
   ogImage: `${HOME_ORIGIN}/og-image.png`,
   ogImageWidth: 1200,
   ogImageHeight: 630,
@@ -34,14 +34,14 @@ function formatEngineList(): string {
 }
 
 /**
- * Visible FAQ on the homepage (`#faq`) and the exact source of the page's `FAQPage` JSON-LD.
+ * Visible FAQ on `/help` (`#faq`) and the exact source of its `FAQPage` JSON-LD.
  * Keeping both in one place ensures structured data always matches what visitors read.
  */
-export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
+export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit?',
     answer:
-      'Orbit is an open-source control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.',
+      'Orbit is a control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.',
   },
   {
     question: 'Which coding agent engines does Orbit support?',
@@ -53,9 +53,9 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
       'No. You install a small runner service on a Mac, Linux server, or Windows PC with one command, and it connects outward to Orbit—no inbound ports or port forwarding required. Each engine keeps its own sign-in on that machine, and agents use the repositories, tools, and network access already there.',
   },
   {
-    question: 'What is the difference between Orbit Cloud and self-hosting?',
+    question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'orbitd.io is the hosted Orbit service with open registration; it includes a Cloud Runner, on-demand Linux and Android sandboxes, and a shared Drive, and runs pre-1.0 on a best-effort basis with no SLA. Orbit is MIT licensed, so you can also self-host the server and PostgreSQL on your own infrastructure.',
+      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -82,7 +82,6 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
     downloadUrl: HOME_SEO.downloadUrl,
     installUrl: `${HOME_ORIGIN}/login`,
     softwareHelp: HOME_SEO.helpUrl,
-    license: 'https://opensource.org/licenses/MIT',
     isAccessibleForFree: true,
     offers: {
       '@type': 'Offer',
@@ -94,9 +93,8 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Outbound-only local runners for macOS, Linux, and Windows with no open ports',
       'Parallel agent sessions with isolated git worktrees and cross-machine delegation',
       'Project task dependency graphs with coordinator and evidence-verified completion',
-      'Orbit Cloud with managed Cloud Runner, Linux and Android sandboxes, and shared Drive',
+      'Orbit Cloud with a cloud development environment (Cloud Machine), elastic on-demand Linux, Windows, and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
-      'Open source under the MIT license; hosted on orbitd.io or self-hosted via Docker Compose',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
     sameAs: HOME_REPO_URL,
@@ -125,20 +123,24 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
         publisher: { '@id': `${HOME_ORIGIN}/#organization` },
       },
       softwareApp,
-      {
-        '@type': 'FAQPage',
-        '@id': `${HOME_ORIGIN}/#faq`,
-        url: `${HOME_ORIGIN}/#faq`,
-        mainEntity: HOME_FAQ.map((item) => ({
-          '@type': 'Question',
-          name: item.question,
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: item.answer,
-          },
-        })),
-      },
     ],
+  };
+}
+
+export function buildHelpFaqJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    '@id': `${HOME_SEO.helpUrl}#faq`,
+    url: HOME_SEO.helpUrl,
+    mainEntity: HELP_FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
   };
 }
 

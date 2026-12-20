@@ -93,20 +93,19 @@ func fetchOpenCode2ModelCatalog(ctx context.Context, binPath, dir string, env []
 	password := hex.EncodeToString(secret)
 	cmd := engineCommandContext(ctx, binPath, "serve", "--hostname", "127.0.0.1", "--port", "0")
 	cmd.Dir = dir
-	cmd.Env = replaceEnv(env, map[string]string{"OPENCODE_SERVER_PASSWORD": password})
+	cmd.Env = openCodeServerAuthEnv(env, password)
+	configureSessionProcessTree(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("opencode serve: %w", err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		return nil, fmt.Errorf("opencode serve: %w", err)
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
 	listening := make(chan string, 1)
+	drainDone := make(chan struct{})
 	go func() {
+		defer close(drainDone)
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {
 			if url := openCode2ListenRe.FindString(scanner.Text()); url != "" {
@@ -119,13 +118,23 @@ func fetchOpenCode2ModelCatalog(ctx context.Context, binPath, dir string, env []
 		// Keep reading to the end so the server never blocks on a full pipe.
 		_, _ = io.Copy(io.Discard, stdout)
 	}()
+	defer func() {
+		_ = terminateSessionProcessTree(cmd)
+		select {
+		case <-drainDone:
+		case <-time.After(5 * time.Second):
+		}
+		_ = cmd.Wait()
+	}()
 	var base string
 	select {
 	case base = <-listening:
 	case <-ctx.Done():
 		return nil, fmt.Errorf("opencode serve did not start: %w", ctx.Err())
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	transport := &http.Transport{Proxy: nil}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 5 * time.Second, Transport: transport}
 	previous := -1
 	for {
 		models, err := openCode2Models(ctx, client, base+"/api/model", password)

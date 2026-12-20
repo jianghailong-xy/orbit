@@ -511,8 +511,10 @@ internal fun InlineLandingCandidateCard(
 
         // In-flight, Awaiting Owner, or Failed/Terminal card
         val isApproval = candidate.isAwaitingOwner
+        val isApprovalQueued = isApproval && candidate.approvalQueued
         val isFailed = candidate.isFailed
         val cardTint = when {
+            isApprovalQueued -> success
             reviewMode == OwnerReviewMode.UNTRUSTED -> danger
             reviewMode != null -> warning
             isApproval -> AgentTone
@@ -522,9 +524,10 @@ internal fun InlineLandingCandidateCard(
         val shape = RoundedCornerShape(12.dp)
         val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
         val statusText = buildString {
-            append(when (reviewMode) {
-                OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
-                null -> LandingCandidateCopy.statePill(candidate.state)
+            append(when {
+                isApprovalQueued -> ReviewCopy.approved
+                reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
+                reviewMode == null -> LandingCandidateCopy.statePill(candidate.state)
                 else -> ReviewCopy.needsYou
             })
             if (!candidate.isTerminal && !isApproval && elapsed != null) append(" · $elapsed")
@@ -761,10 +764,12 @@ private fun CompactLandingCandidateCard(
     var declineOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
 
     val isApproval = candidate.isAwaitingOwner
+    val isApprovalQueued = isApproval && candidate.approvalQueued
     val isDeclined = candidate.state == LandingCandidateStates.DECLINED
     val agentsFixing = candidate.isAgentsFixing
     val tint = when {
         isDeclined || agentsFixing -> muted
+        isApprovalQueued -> success
         reviewMode == OwnerReviewMode.UNTRUSTED -> danger
         reviewMode != null -> warning
         candidate.isLanded -> success
@@ -784,6 +789,7 @@ private fun CompactLandingCandidateCard(
     }
     val statusText = when {
         isDeclined -> ReviewCopy.declined
+        isApprovalQueued -> ReviewCopy.approved
         agentsFixing -> ReviewCopy.agentsFixing
         reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
         reviewMode != null -> ReviewCopy.needsYou

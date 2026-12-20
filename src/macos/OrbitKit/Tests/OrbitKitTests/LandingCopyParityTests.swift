@@ -246,6 +246,8 @@ final class LandingCopyParityTests: XCTestCase {
             ("STALE", LandingPolicyChangeCopy.stale),
             ("APPLIED", LandingPolicyChangeCopy.applied),
             ("DECLINED", LandingPolicyChangeCopy.declined),
+            ("SHOW_MORE", LandingPolicyChangeCopy.showMore),
+            ("SHOW_LESS", LandingPolicyChangeCopy.showLess),
         ]
         for (key, value) in changePairs {
             assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
@@ -389,6 +391,7 @@ final class LandingCopyParityTests: XCTestCase {
             ("AGENTS_FIXING", OwnerReviewLandingCopy.agentsFixing),
             ("AGENTS", OwnerReviewLandingCopy.agents),
             ("NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU", OwnerReviewLandingCopy.nothingForYouNotInNeedsYou),
+            ("APPROVED", OwnerReviewLandingCopy.approved),
             ("APPROVED_WAITS_FOR_LINE", OwnerReviewLandingCopy.approvedWaitsForLine),
             ("MOVED_ON", OwnerReviewLandingCopy.movedOn),
             ("MOVED_ON_LINE", OwnerReviewLandingCopy.movedOnLine),
