@@ -1441,15 +1441,19 @@ export interface SessionRetryAttachment {
   name?: string;
 }
 
+export interface SessionRetryMessage {
+  text: string;
+  /** The words as they were written, and the turn they went out on: null for an opening message no turn
+   *  was made for. Both absent from an older control plane. */
+  displayPrompt?: string;
+  turnId?: string | null;
+  attachments?: SessionRetryAttachment[];
+  sessionMessage?: SessionMessageCard;
+  nothingToResend?: boolean;
+}
+
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{
-    text: string;
-    attachments?: SessionRetryAttachment[];
-    sessionMessage?: SessionMessageCard;
-    nothingToResend?: boolean;
-  }>(
-    `/sessions/${sessionId}/retry-message`,
-  );
+  api<SessionRetryMessage>(`/sessions/${sessionId}/retry-message`);
 
 // Re-send another session's message from the failure card (docs/session-request-reply-contract.md
 // §2.1): the server re-sends it as the automatic retry would — signed by that session, with the
