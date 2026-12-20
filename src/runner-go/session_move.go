@@ -106,7 +106,7 @@ func retireCheckout(sessionID, wtPath string) error {
 	if _, err := git(common, "worktree", "move", wtPath, aside); err != nil {
 		// git refuses to move some checkouts it still tracks (one with submodules, a locked one): move
 		// the directory itself and point the repository at where it went.
-		if err := os.Rename(wtPath, aside); err != nil {
+		if err := moveCheckoutAsideFn(wtPath, aside); err != nil {
 			return err
 		}
 		_, _ = git(common, "worktree", "repair", aside)

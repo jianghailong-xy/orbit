@@ -1515,7 +1515,7 @@ func manualWorktreeCommandAllowed(operationID, leaseOwner, processOwner string) 
 // checked out.
 func settleSessionCheckout(job *ClaimedSession, execDir string) {
 	if job.WT != nil {
-		if checkoutAbsent(job.WT.Path) {
+		if worktreeState(job.WT.Path) != ValidWorktree {
 			return // a session at rest: its next claim does this (restoreAbsentCheckout)
 		}
 		uncommitParkCheckpoint(job.WT)
