@@ -271,7 +271,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(create, ["if let create = wikiChat?.create {",
                              "guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }",
                              "let made = await create(WikiChatLogic.FirstMessage(",
-                             "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
+                             "words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
                              "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
