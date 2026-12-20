@@ -162,7 +162,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let glyph = try slice(buttonFile, from: "private var leadingGlyph: some View {", to: "private var countBadge: some View {")
         assertOrder(glyph, ["if working {", "ProgressView()", "} else {", "Image(systemName: glyphName)"],
                     "the working spinner replaces the bubble glyph")
-        XCTAssertTrue(buttonFile.contains("\"bubble.left.and.bubble.right\""), "the bubble glyph")
+        XCTAssertTrue(buttonFile.contains("\"sparkles\""), "the Agent glyph")
         XCTAssertTrue(buttonFile.contains("struct WikiChatToolbarButton: View {"), "iOS top-bar Chat button")
     }
 

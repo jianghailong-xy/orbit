@@ -86,7 +86,7 @@ fun PageChatButton(
     working: Boolean,
     needsYouCount: Int,
     updated: Boolean = false,
-    label: String = "Chat",
+    label: String = "Agent",
     onClick: () -> Unit,
     buttonTag: String = "page-chat-button",
     workingTag: String = "page-chat-working",
@@ -107,7 +107,7 @@ fun PageChatButton(
                 )
             } else {
                 Icon(
-                    painterResource(R.drawable.ic_chat),
+                    painterResource(R.drawable.ic_agent),
                     null,
                     tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )

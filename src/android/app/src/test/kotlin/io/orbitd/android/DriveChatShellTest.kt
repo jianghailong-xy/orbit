@@ -141,7 +141,7 @@ class DriveChatShellTest {
         val button = compose.onNodeWithTag("drive-chat-button").fetchSemanticsNode().boundsInRoot
         val upload = compose.onNodeWithTag("drive-upload").fetchSemanticsNode().boundsInRoot
         assertTrue("the Chat button sits in the top bar above the list, leaving bottom Upload unobstructed", button.bottom < upload.top)
-        compose.onNodeWithContentDescription("Chat").assertExists()
+        compose.onNodeWithContentDescription("Agent").assertExists()
         compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("New chat")
@@ -381,7 +381,7 @@ class DriveChatShellTest {
         compose.onNodeWithTag("drive-mark:Renamed", useUnmergedTree = true).assertExists()
         // The open question counts on the button.
         await { exists("drive-chat-count") }
-        compose.onNodeWithContentDescription("Chat, 1 needs you").assertExists()
+        compose.onNodeWithContentDescription("Agent, 1 needs you").assertExists()
         compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
