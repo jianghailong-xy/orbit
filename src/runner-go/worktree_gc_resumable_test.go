@@ -2425,12 +2425,12 @@ func (s *resumableSchedule) removalsTaking(costs map[string]time.Duration) workt
 	return read()
 }
 
-// A host with nothing to take stays under its floor: one look, then an hour without one, down to the second, so
-// that what a look would find stays until the hour is up.
-func TestResumableSweepWaitsAnHourAfterALookThatFoundNothing(t *testing.T) {
+// A host with nothing to take stays under its floor: one look, then the short resumableBudgetSweepWait
+// backoff down to the second (not a 1-hour lockout), so what becomes reclaimable is picked up promptly.
+func TestResumableSweepWaitsShortBackoffAfterALookThatFoundNothingUnderFloor(t *testing.T) {
 	s := newResumableSchedule(t)
 	kept := s.checkoutTheRuleKeeps("sess-kept")
-	// The hour runs from when the look ended, however long it took.
+	// The wait runs from when the look ended, however long it took.
 	s.set(func() { s.atRequest = func([]string) { s.clock.Advance(30 * time.Second) } })
 
 	logs, looked := s.sweepAfter(0, diskUnderTheFloor())
@@ -2440,28 +2440,187 @@ func TestResumableSweepWaitsAnHourAfterALookThatFoundNothing(t *testing.T) {
 		t.Fatal("the first sweep looks")
 	}
 	requireCheckoutOnDisk(t, kept, "the rule keeps it")
-	want := resumableWaitLine + s.clock.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	want := resumableWaitLine + s.clock.Now().Add(resumableBudgetSweepWait).UTC().Format(time.RFC3339)
 	if !strings.Contains(logs, want) || strings.Count(logs, "\n") != 1 {
 		t.Fatalf("one line, saying until when (%q), got:\n%s", want, logs)
 	}
 
 	later := s.checkoutAged("sess-later", 20)
-	for elapsed := worktreeGCInterval; elapsed < time.Hour; elapsed += worktreeGCInterval {
-		logs, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor())
-		if looked || logs != "" {
-			t.Fatalf("%s into the wait it looked (%v), or logged:\n%s", elapsed, looked, logs)
-		}
+	if logs, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor()); looked || logs != "" {
+		t.Fatalf("%s into the wait it looked (%v), or logged:\n%s", worktreeGCInterval, looked, logs)
 	}
-	if _, looked := s.sweepAfter(4*time.Minute+59*time.Second, diskUnderTheFloor()); looked {
-		t.Fatal("it looked a second before the hour was up")
+	if _, looked := s.sweepAfter(resumableBudgetSweepWait-worktreeGCInterval-time.Second, diskUnderTheFloor()); looked {
+		t.Fatal("it looked a second before the short wait was up")
 	}
-	requireCheckoutOnDisk(t, later, "nothing looked for an hour")
+	requireCheckoutOnDisk(t, later, "nothing looked during the short wait")
 
 	if _, looked := s.sweepAfter(time.Second, diskUnderTheFloor()); !looked {
-		t.Fatal("the hour is up, and it did not look")
+		t.Fatal("the short wait is up, and it did not look")
 	}
-	requireCheckoutReclaimed(t, later, "the first look after the hour finds it")
+	requireCheckoutReclaimed(t, later, "the first look after the short wait finds it")
 	s.requireALookFindingNothingStartsAWait()
+}
+
+// Above the dispatch floor but still inside the proactive statfs high-watermark headroom band, a look
+// that found nothing waits the non-urgent hour (resumableSweepWait). Dropping below the real floor ends
+// that wait immediately so the sweep runs and switches to the short floor backoff if still empty.
+func TestResumableSweepWaitsAnHourInHighWatermarkBandAndWakesOnFloorDrop(t *testing.T) {
+	const gib = uint64(1 << 30)
+	// 100 GiB volume, 25 GiB floor -> 30 GiB GC high watermark. 28 GiB is above floor, below watermark.
+	inWatermarkBand := worktreeGCPressure{freeBytes: 28 * gib, totalBytes: 100 * gib, measured: true, floorMb: 25 * 1024}
+	belowRealFloor := worktreeGCPressure{freeBytes: 24 * gib, totalBytes: 100 * gib, measured: true, floorMb: 25 * 1024}
+
+	s := newResumableSchedule(t)
+	s.checkoutTheRuleKeeps("sess-kept")
+
+	logs, looked := s.sweepAfter(0, inWatermarkBand)
+	if !looked {
+		t.Fatal("in the high-watermark band, the first sweep looks")
+	}
+	want := resumableWaitLine + s.clock.Now().Add(resumableSweepWait).UTC().Format(time.RFC3339)
+	if !strings.Contains(logs, want) || !strings.Contains(logs, "still under its high watermark") {
+		t.Fatalf("expected non-urgent 1h wait (%q), got:\n%s", want, logs)
+	}
+
+	later := s.checkoutAged("sess-later", 20)
+	// Still in the proactive band at 10m (past the short backoff): stays quiet during the 1h wait.
+	if _, looked := s.sweepAfter(10*time.Minute, inWatermarkBand); looked {
+		t.Fatal("while still above the dispatch floor, it looked during the 1h watermark wait")
+	}
+	requireCheckoutOnDisk(t, later, "still waiting in the proactive band")
+
+	// Free space drops below the dispatch-blocking floor: wakes immediately and reclaims later.
+	if _, looked := s.sweepAfter(worktreeGCInterval, belowRealFloor); !looked {
+		t.Fatal("dropping below the dispatch floor must end the 1h watermark wait immediately")
+	}
+	requireCheckoutReclaimed(t, later, "woke on crossing below the dispatch floor")
+}
+
+// Recycling or parking a resident engine wakes a pending resumableWaitUntil and nudges the sweeper's
+// schedule when under disk pressure, so newly idle checkouts are reclaimed promptly instead of waiting
+// out a backoff. When not waiting under disk pressure, engine recycling does not nudge due().
+func TestResumableSweepWakesWhenResidentEngineRecyclesOrParks(t *testing.T) {
+	t.Run("engine recycle clears wait and nudges due", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		s.checkoutTheRuleKeeps("sess-kept")
+		path := s.checkoutAged("sess-warm", 5)
+		job := &ClaimedSession{SessionID: "sess-warm", Branch: "orbit/sess-warm"}
+		live, added := s.pool.register(job, func() {}, true)
+		if !added {
+			t.Fatal("register active session")
+		}
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+		gen, _, ok := s.pool.reserveEngine(live, context.Background(), context.Background())
+		if !ok {
+			t.Fatal("reserve resident engine")
+		}
+		s.pool.park(live, permit)
+		if !s.pool.checkoutDriven("sess-warm") {
+			t.Fatal("warm resident engine must keep checkoutDriven true")
+		}
+
+		// First scheduled sweep runs at T=0; warm engine keeps the checkout, so sweep enters a wait.
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		logs, looked := s.sweepAfter(0, diskUnderTheFloor())
+		if !looked || !strings.Contains(logs, resumableWaitLine) {
+			t.Fatalf("empty sweep under floor must start a wait (looked=%v):\n%s", looked, logs)
+		}
+		requireCheckoutOnDisk(t, path, "warm engine still holds checkout")
+
+		// 1 minute later (before 5m interval and before 7.5m wait): not due yet and sweep stays waiting.
+		s.clock.Advance(time.Minute)
+		if s.sweeper.due(s.clock.Now()) {
+			t.Fatal("should not be due 1m after sweep without a recycle")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); looked {
+			t.Fatal("should still be waiting before engine recycles")
+		}
+
+		// Recycle the resident engine -> nudges due() immediately and wakes sweepResumable!
+		s.pool.engineStopped(live, gen)
+		if s.pool.checkoutDriven("sess-warm") {
+			t.Fatal("after engineStopped, checkoutDriven must be false")
+		}
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("engine recycle while waiting under disk pressure must nudge due() immediately")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); !looked {
+			t.Fatal("engine recycle must wake pending resumableWaitUntil immediately")
+		}
+		requireCheckoutReclaimed(t, path, "newly cold checkout must be reclaimed promptly on wakeup")
+	})
+
+	t.Run("park without resident engine wakes wait", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		s.checkoutTheRuleKeeps("sess-kept")
+		path := s.checkoutAged("sess-active", 5)
+		job := &ClaimedSession{SessionID: "sess-active", Branch: "orbit/sess-active"}
+		live, added := s.pool.register(job, func() {}, true)
+		if !added {
+			t.Fatal("register active session")
+		}
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		logs, looked := s.sweepAfter(0, diskUnderTheFloor())
+		if !looked || !strings.Contains(logs, resumableWaitLine) {
+			t.Fatalf("empty sweep must start a wait (looked=%v):\n%s", looked, logs)
+		}
+		requireCheckoutOnDisk(t, path, "active session holds checkout")
+
+		s.clock.Advance(time.Minute)
+		s.pool.park(live, permit)
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("parking a session while waiting under disk pressure must nudge due()")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); !looked {
+			t.Fatal("parking must clear pending resumableWaitUntil")
+		}
+		requireCheckoutReclaimed(t, path, "newly parked checkout must be reclaimed promptly")
+	})
+
+	t.Run("engine recycle does not nudge when not waiting", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		job := &ClaimedSession{SessionID: "sess-roomy", Branch: "orbit/sess-roomy"}
+		live, _ := s.pool.register(job, func() {}, true)
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+		gen, _, _ := s.pool.reserveEngine(live, context.Background(), context.Background())
+		s.pool.park(live, permit)
+
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		s.clock.Advance(time.Minute)
+		s.pool.engineStopped(live, gen)
+		if s.sweeper.due(s.clock.Now()) {
+			t.Fatal("engine recycle with no pending disk-pressure wait must not nudge due() early")
+		}
+	})
 }
 
 // A wait is only for a disk that stays short. Room on it ends the wait: nothing happens while there is room, as
@@ -2516,10 +2675,10 @@ func TestResumableSweepWaitStandsWithoutRoomOnTheDisk(t *testing.T) {
 			s.startAWait()
 			later := s.checkoutAged("sess-later", 20)
 
-			if _, looked := s.sweepAfter(worktreeGCInterval, reading); looked {
+			if _, looked := s.sweepAfter(3*time.Minute, reading); looked {
 				t.Fatal("it looked during the wait")
 			}
-			if _, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor()); looked {
+			if _, looked := s.sweepAfter(3*time.Minute, diskUnderTheFloor()); looked {
 				t.Fatalf("%s ended the wait", name)
 			}
 			requireCheckoutOnDisk(t, later, name)
@@ -2577,8 +2736,10 @@ func TestResumableSweepWaitLeavesTheFirstHalfItsFiveMinutes(t *testing.T) {
 	if laps != 12 {
 		t.Fatalf("%d sweeps of the first half in an hour, want 12", laps)
 	}
-	if looks != 1 {
-		t.Fatalf("the second half looked %d times in that hour, want the one that started the wait", looks)
+	// Under belowFloor(), resumableBudgetSweepWait (7.5m) lets the second half look every other 5m lap (6 times in an hour)
+	// instead of locking it out for the whole hour, while the first half keeps its full 12 laps.
+	if looks != 6 {
+		t.Fatalf("the second half looked %d times in that hour, want 6 under the short floor backoff", looks)
 	}
 }
 
@@ -2877,11 +3038,59 @@ func TestResumableSweepBudgetStopsItBetweenCheckouts(t *testing.T) {
 
 	logs, _ = s.sweepAfter(worktreeGCInterval, s.removalsTaking(map[string]time.Duration{fourth: 10 * time.Minute}))
 
-	requireCheckoutReclaimed(t, fourth, "the last one left")
-	if strings.Contains(logs, resumableBudgetLine) || strings.Contains(logs, resumableWaitLine) {
-		t.Fatalf("nothing was left to stop before, and it took something, got:\n%s", logs)
+	requireCheckoutReclaimed(t, fourth, "the last reclaimable one left")
+	// sess-kept is still an unjudged candidate behind fourth: because the budget is checked BEFORE probing
+	// the next candidate, the sweep stops on its budget without probing sess-kept, and starts no wait.
+	if !strings.Contains(logs, "the oldest of the 1 left") {
+		t.Fatalf("expected pre-probe budget stop before unjudged sess-kept, got:\n%s", logs)
+	}
+	if strings.Contains(logs, resumableWaitLine) {
+		t.Fatalf("a sweep that stopped on its budget took something, and that started a wait:\n%s", logs)
 	}
 	s.requireALookFindingNothingStartsAWait()
+}
+
+// Once resumableSweepBudget is spent, gcResumableCheckouts stops BEFORE calling checkoutHasNothingToLose
+// or checkoutIdleSince on the next candidate (even if that candidate is dirty), so a slow probe is never
+// started after the sweep budget is already exhausted.
+func TestResumableSweepBudgetChecksBeforeProbingNextCandidate(t *testing.T) {
+	s := newResumableSchedule(t)
+	first := s.checkoutAged("sess-a-first", 60)
+	dirty := s.checkoutTheRuleKeeps("sess-b-dirty")
+	ageCheckout(t, dirty, 50)
+	clean := s.checkoutAged("sess-c-clean", 40)
+
+	var probedNothingToLose []string
+	var probedIdleSince []string
+	prevNothingToLose := checkoutHasNothingToLoseFn
+	prevIdleSince := checkoutIdleSinceFn
+	checkoutHasNothingToLoseFn = func(path, branch string, inDependencies, branchKeeps bool) bool {
+		probedNothingToLose = append(probedNothingToLose, filepath.Base(path))
+		return prevNothingToLose(path, branch, inDependencies, branchKeeps)
+	}
+	checkoutIdleSinceFn = func(path string, idle time.Duration) (time.Time, bool) {
+		probedIdleSince = append(probedIdleSince, filepath.Base(path))
+		return prevIdleSince(path, idle)
+	}
+	t.Cleanup(func() {
+		checkoutHasNothingToLoseFn = prevNothingToLose
+		checkoutIdleSinceFn = prevIdleSince
+	})
+
+	logs, _ := s.sweepAfter(0, s.removalsTaking(map[string]time.Duration{first: resumableSweepBudget}))
+
+	requireCheckoutReclaimed(t, first, "the first checkout goes and spends the full budget")
+	requireCheckoutOnDisk(t, dirty, "budget was already spent before probing this candidate")
+	requireCheckoutOnDisk(t, clean, "budget was already spent before reaching this candidate")
+	if !strings.Contains(logs, "the oldest of the 2 left") {
+		t.Fatalf("expected budget stop with 2 unprobed candidates left, got:\n%s", logs)
+	}
+	if len(probedNothingToLose) != 1 || probedNothingToLose[0] != "sess-a-first" {
+		t.Fatalf("checkoutHasNothingToLose must only probe sess-a-first before budget exhaustion, got %v", probedNothingToLose)
+	}
+	if len(probedIdleSince) != 1 || probedIdleSince[0] != "sess-a-first" {
+		t.Fatalf("checkoutIdleSince must only probe sess-a-first before budget exhaustion, got %v", probedIdleSince)
+	}
 }
 
 // The budget is read between checkouts. Here it is running already, and it is spent at this checkout's second look,
@@ -3138,6 +3347,9 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 	// the wait comes to, and nothing but sweepResumable may touch it.
 	if !strings.Contains(body, "worktreeGC := worktreeSweeper{interval: worktreeGCInterval, armed: reclaimed && !reclaimSkipped && startupStarts.finished()}\n") {
 		t.Error("a runner must start with one sweeper and no wait")
+	}
+	if !strings.Contains(body, "pool.setOnCheckoutIdle(worktreeGC.nudgeResumable)") {
+		t.Error("engine recycle and park events must nudge the sweeper when under disk pressure")
 	}
 	if got := strings.Count(body, "worktreeGC := "); got != 1 {
 		t.Errorf("a copy of the sweeper loses the wait: found %d", got)
