@@ -28,7 +28,7 @@
       "Review mode",
       "Workspaces",
       "Maintenance",
-      "Move to Trash"
+      "Danger Zone"
     ],
     "workspaces": {
       "lead": "Agents in these workspaces read this wiki, and maintenance learns from their sessions.",

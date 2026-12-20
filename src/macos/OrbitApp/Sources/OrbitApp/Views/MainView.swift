@@ -792,9 +792,11 @@ struct SectionSidebar: View {
                 return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
             }
             .onChange(of: modelSelection) { _, now in
+                // A row just clicked in this rail is already under the pointer: never scroll the list out
+                // from under the click, even if the row sits partly at an edge or its frame has not settled.
+                if rowFrames.consumeClick(now) { return }
                 // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen. A row already
-                // in view (one just clicked) leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo
-                // moved it even then.
+                // in view leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo moved it even then.
                 guard !rowFrames.inView(now) else { return }
                 proxy.scrollTo(now)
             }
@@ -1717,7 +1719,10 @@ private extension View {
     /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
     /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
     func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames) -> some View {
-        modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
+        modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) {
+            frames.recordClick(tag)
+            selection.wrappedValue = tag
+        })
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarRowFrames.space)) } action: { frames.rows[tag] = $0 }
             .onDisappear { frames.rows[tag] = nil }
             .background(
@@ -1736,6 +1741,19 @@ final class SidebarRowFrames {
     nonisolated static let space = "sidebar-scroll"
     var rows: [SidebarSelection: CGRect] = [:]
     var viewportHeight: CGFloat = 0
+    private var clickedSelection: SidebarSelection?
+
+    /// Remember that `tag` was chosen by a direct pointer click so the resulting `modelSelection` update
+    /// does not scroll the rail.
+    func recordClick(_ tag: SidebarSelection) {
+        clickedSelection = tag
+    }
+
+    /// Consumes any pending pointer click and returns `true` when `tag` matches the clicked row.
+    func consumeClick(_ tag: SidebarSelection) -> Bool {
+        defer { clickedSelection = nil }
+        return clickedSelection == tag
+    }
 
     /// The row is wholly in view: below its group's held head and above the list's bottom edge. A row not drawn
     /// (scrolled far off, or outside the list) is not.

@@ -690,7 +690,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
                 }
             }
-            FormSection(footer = RunnerCopy.REMOVE_FOOTER) {
+            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
                 TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
             }
             Spacer(Modifier.height(48.dp))

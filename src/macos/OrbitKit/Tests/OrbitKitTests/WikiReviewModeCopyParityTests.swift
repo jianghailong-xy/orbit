@@ -654,6 +654,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             ("WIKI_MAINTENANCE_EDIT", WikiModeCopy.maintenanceEdit),
             ("WIKI_SAVE", WikiModeCopy.save),
             ("WIKI_NO_WORKSPACE", WikiModeCopy.noWorkspace),
+            ("WIKI_DANGER_ZONE", WikiModeCopy.dangerZone),
             ("WIKI_TRASH_TITLE", WikiModeCopy.trashTitle),
             ("WIKI_TRASH_OPEN", WikiModeCopy.trashOpen),
             ("WIKI_TRASH_CONFIRM", WikiModeCopy.trashConfirm),
@@ -728,7 +729,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             assertSays(origins, "\(origin.rawValue): '\(WikiModeCopy.originWord(origin))'", in: Self.lib)
         }
         assertSays(origins, "maintenance: WIKI_HISTORY_MAINTENANCE", in: Self.lib)
-        assertSays(lib, "export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_TRASH_TITLE] as const;", in: Self.lib)
+        assertSays(lib, "export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_DANGER_ZONE] as const;", in: Self.lib)
         // The sentences built around a value.
         assertSays(lib, "(runs === 1 ? '1 run a day' : `${runs} ${WIKI_RUNS_A_DAY}`)", in: Self.lib)
         assertSays(lib, "days === null ? WIKI_LOOKBACK_ALL : days === 0 ? WIKI_LOOKBACK_NOW : days === 1 ? 'Last 1 day' : `Last ${days} ${WIKI_LOOKBACK_UNIT}`",

@@ -327,11 +327,11 @@ describe('workspace machine attachments', () => {
 });
 
 describe('a workspace’s Settings page', () => {
-  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger zone', async () => {
+  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger Zone', async () => {
     await mount(`/settings/workspaces/${ORBIT}`);
     expect(text(document.querySelector('.settings-header-title'))).toBe('orbit');
     expect(text(document.querySelector('.settings-header-description'))).toBe('On gpu-box · 37 sessions · last used 2h ago');
-    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
     expect($$('.settings-row-title', section('General')).map(text)).toEqual([
       'Name',
       'Machine',
@@ -371,7 +371,7 @@ describe('a workspace’s Settings page', () => {
     const drawer = Array.from(document.querySelectorAll('[role="dialog"]')).find((d) => text(d).includes('Agent tools · orbit'));
     expect(drawer).toBeTruthy();
     expect(text(drawer?.querySelector('.agent-tools-layers') ?? null)).toContain("This workspace's runtime instructions");
-    expect($$('.settings-row-title', section('Danger zone')).map(text)).toEqual(['Disable workspace', 'Delete workspace']);
+    expect($$('.settings-row-title', section('Danger Zone')).map(text)).toEqual(['Disable workspace', 'Delete workspace']);
     // No whole-form Save on this page.
     expect($$('button').some((b) => text(b) === 'Save')).toBe(false);
   });

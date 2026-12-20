@@ -456,15 +456,17 @@ struct RunnerControlPane: View {
     }
 
     private var disconnectSection: some View {
-        SettingsMacCard {
-            SettingsMacRow(
-                title: "Disconnect this Mac",
-                description: disconnectDetailText,
-                first: true
-            ) {
-                Button("Disconnect…") { confirmingDisconnect = true }
-                    .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
-                    .disabled(control.isBusy)
+        SettingsMacSection(title: SettingsCopy.dangerZone, titleColor: OrbitTokens.Palette.error) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: "Disconnect this Mac",
+                    description: disconnectDetailText,
+                    first: true
+                ) {
+                    Button("Disconnect…") { confirmingDisconnect = true }
+                        .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
+                        .disabled(control.isBusy)
+                }
             }
         }
     }

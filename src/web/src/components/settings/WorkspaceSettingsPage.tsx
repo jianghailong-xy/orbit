@@ -67,7 +67,7 @@ import {
 } from '../WorktreeIsolationDialog';
 import { WorkspaceMachinesPanel, type MachineAttachment } from './WorkspaceMachinesPanel';
 import { WorkspaceLandingSetting } from './WorkspaceLandingSetting';
-import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from './SettingsBlocks';
+import { DANGER_ZONE, SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { AgentToolsDrawer } from '../AgentToolsDrawer';
 import './Settings.css';
 
@@ -688,7 +688,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Danger zone" className="workspace-section-danger">
+      <SettingsSection title={DANGER_ZONE} danger className="workspace-section-danger">
         <SettingsCard>
           <SettingsRow
             title="Disable workspace"

@@ -30445,6 +30445,7 @@ button.project-open-item-action:disabled {
    own frame; a challenge card is a Review card with its answers swapped. */
 .wk-settings-open { font-size: 13px; color: var(--brand); text-decoration: none; white-space: nowrap; }
 .wk-settings-card { margin-bottom: 16px; }
+.wk-settings-card--danger .orbit-card-title { color: var(--error); }
 .wk-settings-hint { font-size: 12.5px; font-weight: 400; color: var(--text-3); }
 .wk-settings-lead { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
 /* The replaced group passed its unitless line height down (only its font size is 0); the spot check's title sets none. */
@@ -30462,7 +30463,6 @@ button.project-open-item-action:disabled {
 .wk-spot-d { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .wk-floors { margin-top: 12px; }
 .wk-delete { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.wk-delete .wk-maint-d { margin-top: 0; }
 .wk-delete-lines > * + * { margin-top: 12px; }
 .wk-trash-link { font-size: 13px; line-height: 20px; color: var(--text-3); }
 .wk-trash-link .orbit-button.wk-trash-open { height: auto; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; }
@@ -30828,7 +30828,8 @@ button.project-open-item-action:disabled {
   /* The home's line was the head's; Activity has its own head and status row (as on a phone). */
   .wk-page--railed.wk-page--activity > .wk-home-state { display: none; }
   .wk-page--railed > .wk-layout { display: contents; }
-  .wk-page--railed > .wk-home-state, .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; }
+  .wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }
+  .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }
   .wk-page--railed > .wk-layout > .wk-dir-col { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column;
                                                 top: -24px; height: var(--app-vh, 100vh); max-height: none; overflow: hidden;
                                                 margin: -24px 0 -24px -32px; padding: 16px 0 0 24px;
@@ -32179,12 +32180,23 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
+   right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
+.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {
+  min-height: 32px; margin-bottom: 10px; padding-right: 120px;
+}
+.wk-art-crumbrow .wk-crumb > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 961px) {
-  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1; }
-  .wk-page--railed > .wk-home-state { padding-right: 108px; }
+  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }
+  .wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state {
+    display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 0 12px; padding-right: 120px;
+  }
 }
 @media (max-width: 960px) {
   .wk-page > .wk-chat-corner { order: 0; }
+}
+@media (max-width: 639px) {
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 40px; }
 }
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
