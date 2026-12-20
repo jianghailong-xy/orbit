@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useReducer, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { sessionScheduleCardsQuery } from '../lib/schedules';
-import { CommentOutlined } from '@ant-design/icons';
 import type { SchedulePageChatResponse } from '@orbit/shared';
 import { useChatHost } from './ChatHost';
 import type { ChatOrigin } from './WikiChatPanel';
 import { meQuery, runnersQuery, sessionsQuery, workspacesQuery } from '../lib/queries';
-import { WIKI_CHAT_NO_ATTACHMENTS, sendChatTurn, wikiChatAttach, wikiChatFab, type WikiChatSchedule } from '../lib/wikiChat';
+import { WIKI_CHAT_NO_ATTACHMENTS, sendChatTurn, wikiChatAttach, type WikiChatSchedule } from '../lib/wikiChat';
 import type { ScheduleChatHost } from '../lib/scheduleChatHost';
 import {
-  SCHEDULED_CHAT_BUTTON,
   SCHEDULED_CHAT_CHOOSE_WORKSPACE,
   SCHEDULED_CHAT_HISTORY,
   SCHEDULED_CHAT_NO_HISTORY,
@@ -93,16 +91,15 @@ export function useScheduledChatPanel({
     (n, read) => n + (read.data?.cards ?? []).filter((card) => card.state === 'PENDING').length,
     0,
   );
-  const fabCounts = useMemo(
-    () => (listData ? { ...listData.fab, needsYou: listData.fab.needsYou + waitingCards } : undefined),
-    [listData, waitingCards],
-  );
+  const working = listData?.fab.working ?? false;
+  const needsYouCount = (listData?.fab.needsYou ?? 0) + waitingCards;
 
   const host = useChatHost({
     scope: me.data?.id ?? null,
     store: SCHEDULED_CHAT_STORE,
     list: { data: listData, isPending: !ready },
     shown: true,
+    needsYou: needsYouCount > 0,
     opens: 'on-press',
     toOpen,
     fixedWidth: SCHEDULED_CHAT_WIDTH,
@@ -173,34 +170,8 @@ export function useScheduledChatPanel({
     toggle: host.toggle,
     close: host.close,
     sendIntoChat,
-    /** The header button's state, read from the chats listed: a ring while a turn runs, an amber count while a card waits. */
-    button: wikiChatFab(fabCounts),
+    working,
+    needsYouCount,
     render: (children: ReactNode) => host.render(children, { origin, attachments, dispatch }),
   };
-}
-
-/**
- * The header's Chat button (board 1 ①, 3 ①): at the far right of the tools row, pressed while the panel is open. A ring
- * goes round it while a turn runs, and an amber count says how many cards wait.
- */
-export function ScheduledChatButton({
-  open,
-  onPress,
-  state = 'idle',
-  count = 0,
-}: {
-  open: boolean;
-  onPress: () => void;
-  state?: 'idle' | 'working' | 'needs_you' | 'updated';
-  count?: number;
-}): JSX.Element {
-  return (
-    <button type="button" className="sched-chat-btn" aria-pressed={open} data-schedule-chat="" data-state={state} onClick={onPress}>
-      {state === 'working' ? <span className="sched-chat-ring" data-chat-ring="" aria-hidden="true" /> : <CommentOutlined aria-hidden="true" />}
-      {SCHEDULED_CHAT_BUTTON}
-      {state === 'needs_you' && count > 0 ? (
-        <span className="sched-chat-count" data-chat-count="" aria-label={`${count} waiting`}>{count > 99 ? '99+' : count}</span>
-      ) : null}
-    </button>
-  );
 }

@@ -541,6 +541,7 @@ struct MacMenuIconTrigger: View {
     var cornerRadius: CGFloat = 10
     var font: Font = .orbitGlyph
     var foreground: Color = OrbitTokens.Palette.text1
+    var focused: Bool = false
     @State private var hovering = false
 
     var body: some View {
@@ -550,7 +551,8 @@ struct MacMenuIconTrigger: View {
             .frame(width: size, height: size)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(isOpen ? OrbitTokens.Palette.fillMuted : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+                    .fill(isOpen ? OrbitTokens.Palette.fillMuted
+                          : ((hovering || focused) ? OrbitTokens.Palette.bgHover : Color.clear))
             )
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .onHover { hovering = $0 }

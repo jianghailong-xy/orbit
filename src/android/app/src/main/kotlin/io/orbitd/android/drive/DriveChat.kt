@@ -47,7 +47,8 @@ import kotlinx.serialization.json.JsonObject
 
 /** The Drive chat's words for the page chat (web DriveChatHost's `origin.copy`). */
 val DRIVE_CHAT_ORIGIN = ChatOrigin(newChat = DriveChatCopy.NEW_CHAT, history = DriveChatCopy.HISTORY, noHistory = DriveChatCopy.NO_HISTORY,
-    placeholder = DriveChatCopy.PLACEHOLDER, examples = DriveChatCopy.EXAMPLES, openSession = null, close = DriveChatCopy.CLOSE)
+    placeholder = DriveChatCopy.PLACEHOLDER, examples = DriveChatCopy.EXAMPLES,
+    openSession = io.orbitd.android.core.schedule.ScheduledChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
 
 /** Where the owner is in Drive, as the line under the composer names it: the folder open (null id: the top level) and the file open, if one is. */
 data class DriveChatHere(val folderId: String?, val folderName: String, val fileId: String? = null, val fileName: String? = null)
@@ -178,11 +179,43 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
 }
 
 /**
- * Drive's page chat (board drive-chat 02 frames 9–12, owner Q1 A): the round button over the page's Upload, and the non-modal sheet it
- * opens. [fabBottom] is how far the button stands from the page's foot. Trash and Storage host none.
+ * Top-bar trailing Chat toggle for Drive folder and file pages
+ * (docs/mocks/page-chat-trigger/02-mobile-decisions-board.html).
  */
 @Composable
-internal fun DriveChatLayer(store: DriveStore, api: DirectoryApi, data: DirectoryData, open: (OrbitRoute) -> Unit, fabBottom: androidx.compose.ui.unit.Dp) {
+internal fun DriveChatButton(store: DriveStore) {
+    val chats = store.chat
+    val uploads by store.uploads.items.collectAsState()
+    val working = chats.working ||
+        uploads.any { it.state != DriveUploadState.DONE } ||
+        store.syncs.any { it.running }
+    val count = chats.needsYou + store.syncs.count { it.needsHandling }
+    val label = when {
+        count > 0 -> "Agent, ${DriveChatCopy.fabNeedsYou(count)}"
+        working -> "Agent, ${DriveChatCopy.FAB_WORKING}"
+        chats.updated && !chats.shown -> "Agent, ${DriveChatCopy.FAB_UPDATED}"
+        else -> "Agent"
+    }
+    PageChatButton(
+        open = chats.shown,
+        working = working,
+        needsYouCount = count,
+        updated = chats.updated,
+        label = label,
+        onClick = { if (chats.shown) chats.close() else chats.open() },
+        buttonTag = "drive-chat-button",
+        workingTag = "drive-chat-working",
+        countTag = "drive-chat-count",
+        updatedTag = "drive-chat-updated",
+    )
+}
+
+/**
+ * Drive's page chat sheet layer: keeps the chat list fresh and renders the non-modal sheet while open.
+ * Trash and Storage host none.
+ */
+@Composable
+internal fun DriveChatLayer(store: DriveStore, api: DirectoryApi, data: DirectoryData, open: (OrbitRoute) -> Unit) {
     val chats = store.chat
     // The chats read while a Drive page is up: every few seconds while one works, else twice a minute. Off the frame clock.
     LaunchedEffect(chats) {
@@ -191,12 +224,9 @@ internal fun DriveChatLayer(store: DriveStore, api: DirectoryApi, data: Director
             withContext(Dispatchers.Default) { delay(if (chats.working || chats.shown) 5_000L else 30_000L) }
         }
     }
+    if (!chats.shown) return
     Box(Modifier.fillMaxSize()) {
-        if (!chats.shown) {
-            val (state, label) = chats.fab
-            ChatFab(state, label, chats.needsYou, onClick = chats::open,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = ChatMetrics.fabEdge, bottom = fabBottom))
-        } else ChatSheet(chats.expanded, { chats.expanded = it }, chats::close) {
+        ChatSheet(chats.expanded, { chats.expanded = it }, chats::close) {
             DriveChatSheetBody(store, api, data, open)
         }
     }
@@ -213,7 +243,7 @@ private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi,
     ChatSheetHeader(DRIVE_CHAT_ORIGIN, title = if (current == null) DriveChatCopy.NEW_CHAT else row?.title?.ifBlank { null } ?: DriveChatCopy.NEW_CHAT,
         history = rows.map { ChatHistoryRow(it.sessionId, it.title.ifBlank { DriveChatCopy.NEW_CHAT }, chatDetail(it)) }, current = current,
         newChat = chats::newChat, pick = { chats.current = it },
-        openSession = null, close = chats::close)
+        openSession = current?.let { id -> { chats.close(); open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) } }, close = chats::close)
     val scope: @Composable () -> Unit = { DriveChatScope(chats) }
     val door = remember(chats) {
         ChatDoor(listOf("drive", "chats"), createBody = { text, turnId, config, attachments ->

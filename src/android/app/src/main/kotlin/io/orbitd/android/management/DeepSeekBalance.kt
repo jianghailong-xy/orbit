@@ -291,7 +291,7 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
             HorizontalDivider()
             TextButton(onClick = { editing = true }) { Text(KeyEdit.EDIT) }
         }
-        FormSection(footer = deleteFailure) {
+        FormSection(DANGER_ZONE, headerColor = Ink.red, footer = deleteFailure) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { confirmingDelete = true }, enabled = !deleting,
                     colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.DELETE) }

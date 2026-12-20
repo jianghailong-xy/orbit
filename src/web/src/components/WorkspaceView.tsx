@@ -6740,7 +6740,8 @@ export function WorkspaceView({
   };
   // Any other message accepted for the next turn whose echo has not come is as much the reader's to take
   // back (the server refuses once a runner has it): its bubble offers Cancel with its copy and time.
-  const acceptedTurnCancels = selectedTrashed
+  // Never on a terminal session (e.g. a failed un-echoed turn shown above RunNeverStartedCard).
+  const acceptedTurnCancels = selectedTrashed || runTerminal
     ? null
     : new Map(
         acceptedUserTurns.flatMap((turn) =>
@@ -8091,6 +8092,7 @@ export function WorkspaceView({
       turnId?: string;
       queuedItem?: QueuedTurn;
       created?: boolean;
+      revived?: boolean;
       assignedRunnerId?: string | null;
       /** Where the message actually landed, when the server routed it to the run that holds this
        *  session's task (`docs/session-message-routing-contract.md` §2.1). */
@@ -8291,7 +8293,13 @@ export function WorkspaceView({
                     ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
-            return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+            return {
+              id: selected.id,
+              turnId: res.turnId,
+              queuedItem,
+              revived: true,
+              clientTurnId: operation.clientTurnId,
+            };
           }
           // Try continues THIS conversation; a new session would not be that.
           if (vars.model) throw new Error(sessionSendBlockedMessage(freshReason));
@@ -8421,7 +8429,7 @@ export function WorkspaceView({
       }
     },
     onSuccess: (
-      { id, turnId, queuedItem, created, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
+      { id, turnId, queuedItem, created, revived, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
       vars,
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
@@ -8526,7 +8534,12 @@ export function WorkspaceView({
       }
       if (!vars.held && !pending) setImages([]);
       setView((current) => (current === 'all' ? current : 'open')); // a new/continued session lives in Open, which All lists too
-      if (queuedItem)
+      if (queuedItem) {
+        if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
+          );
+        }
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
             ? current.map((turn) => {
@@ -8540,7 +8553,7 @@ export function WorkspaceView({
               })
             : [...current, queuedItem],
         );
-      else {
+      } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
         // paint immediately and are replaced, by turn id (or the new session's first user event),
@@ -8549,7 +8562,9 @@ export function WorkspaceView({
           const key = turnId ?? `initial:${id}`;
           setAcceptedUserTurns((current) =>
             [
-              ...current.filter((turn) => turn.key !== key),
+              ...current.filter(
+                (turn) => turn.key !== key && !(revived && turn.sessionId === id && turn.source === 'activeSnapshot'),
+              ),
               {
                 key,
                 sessionId: id,
@@ -8560,6 +8575,10 @@ export function WorkspaceView({
                 attachments: pendingAttachmentsOf(vars),
               },
             ].slice(-32),
+          );
+        } else if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
       }

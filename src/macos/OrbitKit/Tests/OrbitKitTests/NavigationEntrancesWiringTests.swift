@@ -200,7 +200,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
                       "a session route opens the lists' spelling of its id")
 
         let manager = code(try appSource("NotificationManager.swift"))
-        let present = try slice(manager, from: "willPresent notification: UNNotification) async",
+        let present = try slice(manager, from: "willPresent notification: UNNotification,",
                                 to: "\n    }")
         XCTAssertTrue(present.contains("PublicID.storageKey(session) != focused.map(PublicID.storageKey)"),
                       "iOS: the approval card skips the session on screen, whichever spelling the push used")
@@ -208,6 +208,37 @@ final class NavigationEntrancesWiringTests: XCTestCase {
                       "macOS: the banner skips the session on screen, whichever spelling the push used")
         XCTAssertFalse(present.contains("session != focused") || present.contains("session == focused"),
                        "no comparison of the two spellings as strings is left")
+    }
+
+    /// `UNUserNotificationCenterDelegate` is an Objective-C protocol with no `@MainActor`
+    /// annotation. Implementing `didReceive` or `willPresent` with Swift's `async` bridge lets the
+    /// compiler resume on the cooperative thread pool and invoke UIKit's completion block off the
+    /// main thread — crashing in `-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]`
+    /// when a notification response arrives during a scene transition. Keep both on their explicit
+    /// `withCompletionHandler` forms and invoke every completion on the main thread.
+    func testNotificationDelegateCompletesOnMainThreadWithoutAsyncBridge() throws {
+        let manager = code(try appSource("NotificationManager.swift"))
+        let delegateSection = try slice(manager, from: "nonisolated static func runOnMain(", to: "\n}")
+
+        let didReceive = try slice(delegateSection, from: "didReceive response: UNNotificationResponse,",
+                                   to: "\n    }")
+        XCTAssertTrue(didReceive.contains("withCompletionHandler completionHandler:"),
+                      "didReceive uses the completion-handler Objective-C method, not Swift's async bridge")
+        XCTAssertTrue(didReceive.contains("Self.runOnMain"),
+                      "didReceive runs its work and completion handler on the main thread")
+        XCTAssertTrue(didReceive.contains("completionHandler()"))
+
+        let willPresent = try slice(delegateSection, from: "willPresent notification: UNNotification,",
+                                    to: "\n    }")
+        XCTAssertTrue(willPresent.contains("withCompletionHandler completionHandler:"),
+                      "willPresent uses the completion-handler Objective-C method, not Swift's async bridge")
+        XCTAssertTrue(willPresent.contains("Self.runOnMain"),
+                      "willPresent runs its work and completion handler on the main thread")
+
+        XCTAssertFalse(delegateSection.contains("didReceive response: UNNotificationResponse) async"),
+                       "didReceive must not use the async ObjC bridge")
+        XCTAssertFalse(delegateSection.contains("willPresent notification: UNNotification) async"),
+                       "willPresent must not use the async ObjC bridge")
     }
 
     func testScheduleRunUsesTheWorkspaceSessionRoute() throws {

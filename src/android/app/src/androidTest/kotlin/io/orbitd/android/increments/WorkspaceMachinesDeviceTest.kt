@@ -80,7 +80,8 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         compose.startNewSession()
         awaitTag("new-session-machine")
         await("the recommendation read") { calls.any { it == "POST workspaces/$workspace/resolve-machine" } }
-        verify("the machine pill names the recommended machine", says("new-session-machine", "mac-studio", substring = true))
+        verify("the machine pill shows Pick for me with the recommended machine",
+            says("new-session-machine", "Pick for me · mac-studio", substring = true))
         capture("wm-composer-auto")
         compose.onNodeWithTag("new-session-machine", useUnmergedTree = true).performClick(); settle()
         awaitTag("new-session-machine-menu")

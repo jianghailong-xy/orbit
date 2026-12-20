@@ -1573,6 +1573,8 @@ final class AppModel {
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
         scheduled?.inspectedFromChat = false
+        // A phone lands on the list with the schedule's sheet over it, not on a page a row pushed earlier.
+        scheduled?.column = nil
         scheduled?.inspectedID = id
     }
 

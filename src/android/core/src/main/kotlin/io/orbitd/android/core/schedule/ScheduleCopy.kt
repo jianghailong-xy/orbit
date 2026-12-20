@@ -205,6 +205,8 @@ object ScheduleCopy {
     }
     object RunPane {
         const val schedule = "Schedule ›"
+        /** A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page. */
+        const val phoneSchedule = "Schedule"
         const val openSession = "Open ↗"
         const val took = "ran {minutes} min"
         const val placeholder = "Ask about this run…"
@@ -601,6 +603,7 @@ object ScheduleCopy {
         "inspector.draftMeta" to Inspector.draftMeta,
         "inspector.openRun" to Inspector.openRun,
         "runPane.schedule" to RunPane.schedule,
+        "runPane.phoneSchedule" to RunPane.phoneSchedule,
         "runPane.openSession" to RunPane.openSession,
         "runPane.took" to RunPane.took,
         "runPane.placeholder" to RunPane.placeholder,

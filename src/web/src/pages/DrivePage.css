@@ -51,6 +51,7 @@ span.files-title-parent {
   gap: 8px;
   font-size: 14px;
   min-width: 0;
+  --page-chat-btn-h: 34px;
 }
 /* Search is 280px and is what gives way where the chat panel narrows the header. */
 .files-head-actions .files-search-box {

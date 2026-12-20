@@ -120,7 +120,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                             "private var collapsedGrabberBar: some View {", "onExpand?()"],
                     "header visibility and collapsed grabber bar")
         let head = try slice(panel, from: "private var head: some View {", to: "private var historyTitle: some View {")
-        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "if chat.origin != .drive {")
+        let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "headButton(\"arrow.right\"")
         assertOrder(newChatBranch, ["if compact {",
                                     "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
                                     "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
@@ -139,32 +139,31 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                     "scheduled compact sheet expansion wiring")
     }
 
-    // MARK: the round button
+    // MARK: the unified top-right Chat toggle
 
-    /// The button stands at the bottom right of every page of a space but its Settings, folded away while the
-    /// panel shows (design §3): 56 across and 16 from the edges on a phone, 52 and 24 wider; it opens the chat that
-    /// needs the owner, at its card. The line a rewrite floats stands at the bottom left beside it.
+    /// Wiki mounts the shared top-right `PageChatButton` (overlay on macOS, toolbar on iOS) with no bottom-right FAB
+    /// and no 88pt bottom clearance; the updated rewrite pill still floats at bottom-leading when folded.
     func testTheButtonIsOnEveryPageButSettings() throws {
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         XCTAssertTrue(host.contains("WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true)"))
-        assertOrder(host, [".overlay(alignment: .bottomTrailing) {", "if shown && !chat.presented {",
-                           "WikiChatFab(look: chat.fab(space.id),", "chat.openFromButton(spaceID: space.id)",
+        assertOrder(host, [".overlay(alignment: .topTrailing) {", "if shown {",
+                           "PageChatButton(", "chat.openFromButton(spaceID: space.id)",
                            ".overlay(alignment: .bottomLeading) {", "if shown && !chat.presented, let card = chat.updatedCard {",
-                           "WikiChatUpdatedPill(card: card, chat: chat, space: space)"], "the button and the line")
-        XCTAssertTrue(host.contains("CGFloat(compact ? WikiChatLogic.Fab.phoneInset : WikiChatLogic.Fab.wideInset)"))
-        XCTAssertTrue(host.contains("diameter: CGFloat(compact ? WikiChatLogic.Fab.phoneDiameter : WikiChatLogic.Fab.wideDiameter)"))
-        let fab = try slice(views, from: "struct WikiChatFab: View {", to: "struct WikiChatHost: ViewModifier {")
-        assertOrder(fab, ["Circle()", ".fill(Color.accentColor)", "if look.state == .working {", ".trim(from: 0, to: 0.3)",
-                          "case .needsYou:", "Text(\"\\(look.count)\")", ".background(Color.orange, in: Capsule())",
-                          "case .updated:", "Image(systemName: \"checkmark\")", ".background(Color.green, in: Circle())"],
-                    "the button's four looks")
-        XCTAssertTrue(fab.contains(".accessibilityLabel(look.label)"), "its words are the web's hover")
-        // Every page's foot keeps 88 clear for it, the pages inset rather than the button moved.
-        assertOrder(host, ["let clear = content.safeAreaInset(edge: .bottom, spacing: 0) {",
-                           "Color.clear.frame(height: shown ? CGFloat(WikiChatLogic.Fab.footClearance) : 0)",
-                           "return presented(clear, chat: chat, space: space)", ".overlay(alignment: .bottomTrailing) {"],
-                    "the foot kept clear")
+                           "WikiChatUpdatedPill(card: card, chat: chat, space: space)"], "the top-right toggle and updated pill")
+        XCTAssertFalse(views.contains("struct WikiChatFab"), "retired bottom-right FAB")
+        XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
+
+        let buttonFile = code(try appSource("Views/PageChatButton.swift"))
+        XCTAssertTrue(buttonFile.contains("struct PageChatButton: View {"))
+        let pill = try slice(buttonFile, from: "private var pillBody: some View {", to: "private var compactBody: some View {")
+        assertOrder(pill, ["leadingGlyph", "if needsYouCount > 0 {", "countBadge", "} else if showUpdated {", "updatedBadge"],
+                    "orthogonal needs-you + updated badge slots")
+        let glyph = try slice(buttonFile, from: "private var leadingGlyph: some View {", to: "private var countBadge: some View {")
+        assertOrder(glyph, ["if working {", "ProgressView()", "} else {", "Image(systemName: glyphName)"],
+                    "the working spinner replaces the bubble glyph")
+        XCTAssertTrue(buttonFile.contains("\"sparkles\""), "the Agent glyph")
+        XCTAssertTrue(buttonFile.contains("struct WikiChatToolbarButton: View {"), "iOS top-bar Chat button")
     }
 
     // MARK: the conversation
@@ -272,7 +271,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(create, ["if let create = wikiChat?.create {",
                              "guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }",
                              "let made = await create(WikiChatLogic.FirstMessage(",
-                             "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
+                             "words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
                              "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")

@@ -1096,6 +1096,8 @@ public enum LandingPolicyChangeCopy {
     public static let declinePlaceholder = "Why? The coordinator reads this."
     public static let applied = "Landing policy updated"
     public static let declined = "Declined landing policy change"
+    public static let showMore = "Show more"
+    public static let showLess = "Show less"
     public static let stale = "The landing policy changed since this proposal was filed."
     public static let proposedPolicy = "Proposed policy"
     public static let viewChanges = "Changes"

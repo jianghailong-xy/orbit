@@ -504,6 +504,10 @@ public enum SettingsCopy {
     /// already shows that one row up, so the question would only repeat it.
     public static let signOutTitle = "Sign out?"
 
+    // MARK: Danger Zone (shared heading for destructive settings sections across the system)
+
+    public static let dangerZone = "Danger Zone"
+
     // MARK: Delete account (App Store Review Guideline 5.1.1(v))
 
     public static let deleteAccount = "Delete Account"

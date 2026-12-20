@@ -28,7 +28,7 @@
 (function () {
   try {
     var p = location.pathname;
-    var bypass = ['/login', '/enroll', '/setup', '/privacy', '/download'].indexOf(p) >= 0 ||
+    var bypass = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'].indexOf(p) >= 0 ||
       p.indexOf('/s/') === 0 || p === '/help' || p.indexOf('/help/') === 0;
     var isHostedRoot = location.hostname === 'orbitd.io' && p === '/';
     var signedIn = !!localStorage.getItem('orbit_token');

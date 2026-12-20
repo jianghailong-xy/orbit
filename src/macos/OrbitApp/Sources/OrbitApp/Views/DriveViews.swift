@@ -574,11 +574,13 @@ private struct DriveListColumn: View {
             }
             .layoutPriority(1)
         }
-        // On the window bar above the list's card (project "macOS one window bar", layout A): the list is the leftmost
-        // column, so the row clears the traffic lights and the sidebar toggle where they share its stretch of the bar.
-        // The 12 under it keeps the list that far under the card's top edge.
+        // The pre-bar 44pt band centred on this 32pt head row, 30pt into the white panel.
+        // The 12 under it keeps the list on its original line.
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
+        .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter)
-        .macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)
+        .padding(.top, 25 + 5)
         .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
@@ -666,51 +668,58 @@ private struct DriveListColumn: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .help("New Folder (⇧⌘N)")
                 .disabled(model.searching)
-            headButton("Upload", glyph: "square.and.arrow.up", compact: compact) { pickUploads() }
+            headButton("Upload", glyph: "square.and.arrow.up", compact: compact, primary: true) { pickUploads() }
                 .keyboardShortcut("u", modifiers: .command)
                 .help("Upload (⌘U)")
-            agentsButton(compact: compact)
+            chatButton(compact: compact)
         }
         .fixedSize()
     }
 
-    private func headButton(_ title: String, glyph: String, compact: Bool, _ action: @escaping () -> Void) -> some View {
+    private func headButton(_ title: String, glyph: String, compact: Bool, primary: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: glyph).font(.orbitSubtext)
-                if !compact { Text(title).font(.orbitSidebarLabel) }
+                if !compact { Text(title).font(.orbitSidebarLabel.weight(primary ? .medium : .regular)) }
             }
-            .foregroundStyle(OrbitTokens.Palette.text1)
+            .foregroundStyle(primary ? Color.white : OrbitTokens.Palette.text1)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .background {
+                if primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(OrbitTokens.Palette.brand)
+                }
+            }
+            .overlay {
+                if !primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 
-    /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
-    @ViewBuilder private func agentsButton(compact: Bool) -> some View {
+    /// Unified top-right Chat toggle for Drive: reflects chats, active uploads/syncs, and items needing the owner.
+    @ViewBuilder private func chatButton(compact: Bool) -> some View {
         if let chat = app.driveChat {
-            Button {
+            let counts = chat.chatButtonCounts(DriveChatLogic.scope)
+            let working = counts.working
+                || model.uploads.contains { $0.state != .done }
+                || model.syncs.contains { $0.running }
+            let needsYou = counts.needsYou + model.syncs.filter { $0.needsHandling }.count
+            PageChatButton(
+                open: chat.presented,
+                working: working,
+                needsYouCount: needsYou,
+                compact: compact,
+                identifier: "drive-chat-button"
+            ) {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
-                    if !compact { Text("Agents").font(.orbitSidebarLabel.weight(.medium)) }
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help("Agents")
-            .accessibilityLabel("Agents")
-            .accessibilityIdentifier("drive-chat-fab")
         }
     }
 
@@ -1937,7 +1946,6 @@ struct DriveTrashPane: View {
     @State private var picked: Pick?
     @State private var open: Set<String> = []
     @State private var hovered: String?
-    @Environment(\.settingsMacHeadOnBar) private var onBar
 
     /// Which row is picked: a group, or one top item of a group of several.
     private struct Pick: Equatable {
@@ -2001,56 +2009,40 @@ struct DriveTrashPane: View {
     }
 
     /// As the Drive's head: 32 tall from the page's top, so its buttons sit under the title bar's band.
-    /// The web's head: `Storage / Trash` with the summary, and Empty Trash… at its end. Inside Settings
-    /// (`settingsMacHeadOnBar`) it stands on the window bar above the card, and the list starts the card.
-    @ViewBuilder private var head: some View {
-        if onBar {
-            Color.clear.frame(height: 12)
-                .preference(key: SettingsMacBarHeadKey.self,
-                            value: SettingsMacBarHead(leading: AnyView(path), trailing: AnyView(emptyButton)))
-        } else {
-            HStack(spacing: 12) {
-                path
-                Spacer(minLength: 0)
-                emptyButton
+    private var head: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 0) {
+                Button(action: back) { Text(DriveLogic.storage).foregroundStyle(OrbitTokens.Palette.text3) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("drive-trash-back")
+                Text(" / ").foregroundStyle(OrbitTokens.Palette.text3)
+                Text(DriveLogic.trash).foregroundStyle(OrbitTokens.Palette.text1).accessibilityAddTraits(.isHeader)
+                if !groups.isEmpty {
+                    Text(DriveLogic.trashSummary(groups))
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.leading, 11)
+                }
             }
-            .frame(height: 32)
-            .padding(.horizontal, Self.inset)
-            .padding(.bottom, 12)
-        }
-    }
-
-    private var path: some View {
-        HStack(spacing: 0) {
-            Button(action: back) { Text(DriveLogic.storage).foregroundStyle(OrbitTokens.Palette.text3) }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("drive-trash-back")
-            Text(" / ").foregroundStyle(OrbitTokens.Palette.text3)
-            Text(DriveLogic.trash).foregroundStyle(OrbitTokens.Palette.text1).accessibilityAddTraits(.isHeader)
-            if !groups.isEmpty {
-                Text(DriveLogic.trashSummary(groups))
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.leading, 11)
+            .font(.orbitPageTitle)
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Button { emptying = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash").font(.orbitSubtext)
+                    Text("Empty Trash…").font(.orbitListTitle)
+                }
+                .foregroundStyle(groups.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(groups.isEmpty)
         }
-        .font(.orbitPageTitle)
-        .lineLimit(1)
-    }
-
-    private var emptyButton: some View {
-        Button { emptying = true } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "trash").font(.orbitSubtext)
-                Text("Empty Trash…").font(.orbitListTitle)
-            }
-            .foregroundStyle(groups.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(groups.isEmpty)
+        .frame(height: 32)
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, 12)
     }
 
     private var emptyState: some View {
