@@ -2750,13 +2750,12 @@ struct LandingDeclineSheet: View {
 }
 
 /// The compact checks line: the Label's icon, then text that may wrap with its continuation lines under its first
-/// character. The gap is the one the stock Label drew at the default size and scales with Dynamic Type.
+/// character. An icon-only Label draws the icon at the size and in the box the stock style gives it, and the stock
+/// style puts its title 16pt after that box at every text size, so one line looks exactly as the stock Label did.
 private struct HangingSealLabelStyle: LabelStyle {
-    @ScaledMetric(relativeTo: .footnote) private var gap: CGFloat = 22
-
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: gap) {
-            configuration.icon
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Label { EmptyView() } icon: { configuration.icon }
             configuration.title.fixedSize(horizontal: false, vertical: true)
         }
     }
