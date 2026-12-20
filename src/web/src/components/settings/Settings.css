@@ -404,6 +404,9 @@
   font-weight: 600;
   color: var(--text-1);
 }
+.settings-section--danger .settings-section-title {
+  color: var(--error);
+}
 .settings-section-description {
   margin: -4px 0 10px;
   font-size: 13px;
@@ -1212,13 +1215,10 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12.5px;
 }
-/* A workspace's page (docs/mocks/workspace-settings-redesign): Open console beside the ⋮ menu, and a red Danger zone. */
+/* A workspace's page (docs/mocks/workspace-settings-redesign): Open console beside the ⋮ menu. */
 .workspace-header-actions {
   display: flex;
   gap: 8px;
-}
-.workspace-section-danger .settings-section-title {
-  color: var(--error);
 }
 .workspace-machine-link {
   display: inline-flex;

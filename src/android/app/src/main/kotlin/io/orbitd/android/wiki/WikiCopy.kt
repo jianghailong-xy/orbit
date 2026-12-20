@@ -228,6 +228,7 @@ internal object WikiModeCopy {
 
     // The wiki's Trash (docs/mocks/wiki-trash, the web's `WIKI_TRASH_*`): the foot of Wiki settings, the question Move to
     // Trash asks, the ways to Trash, and Trash itself.
+    const val dangerZone = "Danger Zone"
     const val trashTitle = "Move to Trash"
     const val trashNote = "It stays in Trash for 365 days and can be restored until then."
     const val trashOpen = "Move to Trash…"

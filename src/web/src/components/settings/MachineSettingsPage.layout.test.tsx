@@ -293,7 +293,7 @@ describe('a runner’s page, laid out as web.png', () => {
       'machine-capacity',
       'settings-section machine-section-workspaces',
       'settings-section machine-section-about',
-      'settings-section machine-section-delete',
+      'settings-section settings-section--danger machine-section-delete',
     ]);
     expect($('.rd-attention').getAttribute('aria-label')).toBe('Needs Attention');
     expect(sectionTitles()).toEqual([
@@ -302,7 +302,7 @@ describe('a runner’s page, laid out as web.png', () => {
       'Capacity',
       'Workspaces on this machine',
       'About This Runner',
-      'Delete machine',
+      'Danger Zone',
     ]);
     // The header: its name, a status pill with how many of its sessions run, and who it is on one line.
     expect(text($('.machine-title'))).toBe('wikova');
@@ -643,7 +643,7 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('.runner-token-box'))).toBe('orbit_rt_fresh');
   });
 
-  it('renames from the ⋯, and deletes from it or from Delete machine once asked', async () => {
+  it('renames from the ⋯, and deletes from it or from Danger Zone once asked', async () => {
     const { sent } = await mount(machine('real wikova'));
     await click((await openActions())[0]);
     expect(nameOf($('[role="dialog"]'))).toBe('Rename runner');
@@ -685,7 +685,7 @@ describe('a runner’s page, laid out as web.png', () => {
     // A row opens that workspace's own Settings page.
     await click($('.machine-workspace-row'));
     expect(text($('.settings-header-title'))).toBe('orbit');
-    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
   });
 
   it('the Mac mini, offline: when it was last seen, how to wake it, and the command that updates it', async () => {
