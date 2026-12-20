@@ -616,7 +616,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeLapsedLinkRevocations(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - RUNNER_LINK_REVOCATION_WINDOW_MS);
-    tick?.handled((await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } })).count);
+    const { count } = await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
@@ -626,7 +627,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeGoneProcesses(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - GONE_PROCESS_RETENTION_MS);
-    tick?.handled((await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } })).count);
+    const { count } = await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
@@ -635,7 +637,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeLapsedMassDisconnects(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - MASS_DISCONNECT_HOLD_MS);
-    tick?.handled((await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } })).count);
+    const { count } = await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
