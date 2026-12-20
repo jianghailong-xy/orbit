@@ -158,21 +158,21 @@ class ScheduledChats internal constructor(private val app: OrbitApplication, val
     }
 }
 
-/** The toolbar action (iOS `ScheduledChatButton`): a chat glyph, a spinner while a turn runs, an amber count while a card waits. */
+/** The toolbar action: shared `PageChatButton` with orthogonal working spinner and amber waiting count. */
 @Composable
 fun ScheduledChatButton(chats: ScheduledChats, rows: List<ScheduledChatRow>) {
     val count = chats.needsYou
-    IconButton(onClick = { chats.toggle(rows) }, Modifier.testTag("scheduled-chat-button").semantics {
-        contentDescription = if (count > 0) "${ScheduledChatCopy.BUTTON}, ${ScheduledChatCopy.waiting(count)}" else ScheduledChatCopy.BUTTON
-    }) {
-        Box {
-            if (chats.working && count == 0) CircularProgressIndicator(Modifier.size(22.dp).testTag("scheduled-chat-working"), strokeWidth = 2.dp)
-            else Icon(painterResource(R.drawable.ic_chat), null, tint = if (chats.shown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            if (count > 0) Text(if (count > 99) "99+" else "$count", Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)
-                .background(LocalOrbitColors.current.needsYou, CircleShape).padding(horizontal = 5.dp, vertical = 1.dp).testTag("scheduled-chat-count"),
-                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-    }
+    val label = if (count > 0) "${ScheduledChatCopy.BUTTON}, ${ScheduledChatCopy.waiting(count)}" else ScheduledChatCopy.BUTTON
+    io.orbitd.android.chat.PageChatButton(
+        open = chats.shown,
+        working = chats.working,
+        needsYouCount = count,
+        label = label,
+        onClick = { chats.toggle(rows) },
+        buttonTag = "scheduled-chat-button",
+        workingTag = "scheduled-chat-working",
+        countTag = "scheduled-chat-count",
+    )
 }
 
 /** The chat's sheet over the Scheduled page, while it is up; non-modal, so the list behind it still scrolls. */
