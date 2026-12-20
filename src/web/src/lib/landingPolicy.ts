@@ -114,7 +114,20 @@ export const LANDING_POLICY_CHANGE_COPY = {
   STALE: 'The landing policy changed since this proposal was filed.',
   APPLIED: 'Landing policy updated',
   DECLINED: 'Declined landing policy change',
+  SHOW_MORE: 'Show more',
+  SHOW_LESS: 'Show less',
 } as const;
+
+/**
+ * Whether the card folds a text under Show more, so its buttons stay near its title on a phone. Decided from the
+ * text, never a measured height; the same thresholds as the Mac/iOS and Android cards. The Changes view never
+ * folds: its marked stretch is what the owner approves (docs/mocks/landing-policy-diff).
+ */
+function foldsText(text: string, lines: number, characters: number): boolean {
+  return text.length > characters || text.split('\n').length > lines;
+}
+export const landingPolicyTextFolds = (text: string): boolean => foldsText(text, 6, 320);
+export const landingPolicyReasonFolds = (text: string): boolean => foldsText(text, 4, 240);
 
 // ── Copy constants: Inline Live Landing Card & Landings Window Receipts (§11.3–11.4) ──────────
 

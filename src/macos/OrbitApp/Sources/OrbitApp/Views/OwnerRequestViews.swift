@@ -920,6 +920,13 @@ private struct OwnerRequestLandingPolicyDiffView: View {
     let payload: LandingPolicyChangePayload
     let fallbackReason: String
     @State private var view: PolicyView = .changes
+    /// A long policy and a long reason are folded under Show more, so the card's buttons stay near its
+    /// title on a phone instead of a few screens down.
+    @State private var policyOpen = false
+    @State private var reasonOpen = false
+
+    private static let foldedPolicyHeight: CGFloat = 132
+    private static let foldedReasonLines = 4
 
     private enum PolicyView: Hashable { case changes, proposed, previous }
 
@@ -934,7 +941,7 @@ private struct OwnerRequestLandingPolicyDiffView: View {
                     if diff == .first {
                         Text(LandingPolicyChangeCopy.noPreviousPolicy).font(.orbitMeta).foregroundStyle(.secondary)
                     }
-                    policyBox(Text(payload.proposedPolicyText), proposed: true)
+                    policyBox(Text(payload.proposedPolicyText), proposed: true, text: payload.proposedPolicyText)
                 }
             case .changed(let summary, let clauses):
                 VStack(alignment: .leading, spacing: 6) {
@@ -957,11 +964,12 @@ private struct OwnerRequestLandingPolicyDiffView: View {
                             ForEach(Array(clauses.enumerated()), id: \.offset) { _, clause in
                                 Text(Self.marked(clause))
                             }
-                        }, proposed: true)
+                        }, proposed: true, text: nil)
                     case .proposed:
-                        policyBox(Text(payload.proposedPolicyText), proposed: true)
+                        policyBox(Text(payload.proposedPolicyText), proposed: true, text: payload.proposedPolicyText)
                     case .previous:
-                        policyBox(Text(payload.previousPolicyText).foregroundStyle(.secondary), proposed: false)
+                        policyBox(Text(payload.previousPolicyText).foregroundStyle(.secondary), proposed: false,
+                                  text: payload.previousPolicyText)
                     }
                 }
             }
@@ -978,22 +986,58 @@ private struct OwnerRequestLandingPolicyDiffView: View {
             }
             let reason = payload.reason.isEmpty ? fallbackReason : payload.reason
             if !reason.isEmpty {
-                Text("\(LandingPolicyChangeCopy.reasonLead): “\(reason)”")
-                    .font(.orbitProse)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                let folds = TaskDetailLogic.folds(reason, lines: Self.foldedReasonLines, characters: 240)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(LandingPolicyChangeCopy.reasonLead): “\(reason)”")
+                        .font(.orbitProse)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(folds && !reasonOpen ? Self.foldedReasonLines : nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if folds { foldButton($reasonOpen).accessibilityIdentifier("landing-policy-change-reason-fold") }
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("landing-policy-change-diff")
     }
 
-    private func policyBox(_ content: some View, proposed: Bool) -> some View {
+    /// `text` is what the box draws, unmarked: a long one is folded to a few lines with a fade. Changes passes nil:
+    /// its marked stretch is what the owner approves, already cut to the changed words (docs/mocks/landing-policy-diff).
+    private func policyBox(_ content: some View, proposed: Bool, text: String?) -> some View {
+        let folds = text.map { TaskDetailLogic.folds($0, lines: 6, characters: 320) } ?? false
+        let folded = folds && !policyOpen
+        return VStack(alignment: .leading, spacing: 4) {
+            framedPolicy(content
+                .font(.orbitSubtext)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxHeight: folded ? Self.foldedPolicyHeight : nil, alignment: .top)
+                .clipped()
+                .mask {
+                    if folded {
+                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7),
+                                               .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    } else {
+                        Rectangle()
+                    }
+                }, proposed: proposed)
+            if folds { foldButton($policyOpen).accessibilityIdentifier("landing-policy-change-policy-fold") }
+        }
+    }
+
+    private func foldButton(_ open: Binding<Bool>) -> some View {
+        Button(open.wrappedValue ? TaskDetailCopy.showLess : TaskDetailCopy.showMore) {
+            withAnimation(.easeOut(duration: 0.2)) { open.wrappedValue.toggle() }
+        }
+        .font(.orbitSubtext.weight(.semibold))
+        .buttonStyle(.borderless)
+    }
+
+    private func framedPolicy(_ content: some View, proposed: Bool) -> some View {
         content
-            .font(.orbitSubtext)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(proposed ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.06),
