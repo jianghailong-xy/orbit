@@ -230,6 +230,19 @@ test('a Cursor CLI session can move by handoff when idle or released', () => {
   }
 });
 
+test('an OpenCode session can leave its workspace when idle or released, and is handed over wherever it goes', () => {
+  const opencode = { runtime: AgentProvider.OPENCODE };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(opencode)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...opencode, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...opencode, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  for (const sameRunner of [true, false]) {
+    assert.equal(moveIsHandoff(AgentProvider.OPENCODE, sameRunner), true);
+    const moved = { ...opencode, assignedRunnerId: sameRunner ? 'destination' : 'source' };
+    assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+    assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  }
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs

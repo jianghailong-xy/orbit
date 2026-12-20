@@ -119,10 +119,6 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   if (s.taskId) return refuse(MOVE_REFUSAL.TASK);
   if (s.importSourceCwd != null) return refuse(MOVE_REFUSAL.IMPORTING);
   if (s.runtime === null) return refuse(MOVE_REFUSAL.ENGINE_UNKNOWN);
-  // OpenCode's handoff has not been implemented yet.
-  if (s.runtime === AgentProvider.OPENCODE) {
-    return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
-  }
   const ended = isReleased(s);
   const turn = turnStateOf(s);
   // Its end was asked for: whatever it was doing stops, and the runner releases it.
