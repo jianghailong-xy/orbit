@@ -188,6 +188,10 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'pricing',
       'faq',
     ]);
+    expect(container.querySelector('.home-close h2')?.textContent).toBe('Start in Orbit Cloud.');
+    expect(container.querySelector('.home-close p')?.textContent).toBe(
+      'Sign up and start your first session with nothing to install. Add your own machines whenever you want.',
+    );
   });
 
   it('renders every visible FAQ item matching the structured data source', async () => {
@@ -517,13 +521,17 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
+    expect(cloudSection?.querySelectorAll('.home-cloud-bridge .home-cloud-lane')).toHaveLength(2);
+    expect(cloudSection?.querySelectorAll('.home-cloud-stage .home-cloud-vstem')).toHaveLength(3);
+    expect(cloudSection?.querySelector('.home-cloud-pill--out')?.textContent).toContain('outputs persist to ~/Drive');
+    expect(cloudSection?.querySelector('.home-cloud-drive .home-panel-head-right')?.textContent).toBe('Web & Phone');
     expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
     expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
     expect(container.querySelector('.home-caption')?.textContent).toBe(
-      'Six sessions open, three of them waiting on you, each saying what it wants. A drawing with demo data.',
+      'Six sessions open, three of them waiting on you, each saying what it wants.',
     );
   });
 

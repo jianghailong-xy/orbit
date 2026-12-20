@@ -29,6 +29,9 @@ final class RunnerSignInModel {
     /// until the runner names the slot it adds, that sign-in names no account at all (web
     /// RunnerSignIn `ownAccount`).
     let adding: Bool
+    /// When the sign-in failure happened: a `done` relay started at or after this instant settled
+    /// that failure even if another device or page drove it (web `RunnerSignIn` `since`).
+    let since: Date?
 
     /// Last state read back from the relay. Nil until the first read lands.
     private(set) var relay: RunnerLoginState?
@@ -62,11 +65,12 @@ final class RunnerSignInModel {
     private static let pollInterval: TimeInterval = 2
 
     init(runnerID: String, engine: LoginEngine, account: String? = nil, adding: Bool = false,
-         baseURL: URL, tokenStore: TokenStore) {
+         since: Date? = nil, baseURL: URL, tokenStore: TokenStore) {
         self.runnerID = runnerID
         self.engine = engine
         self.account = account
         self.adding = adding
+        self.since = since
         self.api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
     }
 
@@ -80,7 +84,7 @@ final class RunnerSignInModel {
         guard let relayEngine = relay?.engine else { return true }
         guard relayEngine == engine.rawValue else { return false }
         if adding { return startedHere }
-        return account == nil || relay?.account == account
+        return EngineAuth.normalizedAccountSlot(account) == EngineAuth.normalizedAccountSlot(relay?.account)
     }
 
     /// The status this card may speak for.
@@ -89,11 +93,15 @@ final class RunnerSignInModel {
     /// attempt rather than whether that machine's credentials are good now. A card raised by a later
     /// failure would otherwise open on "Signed in — this runner is ready" left over from a sign-in
     /// that has since expired — the one thing it must never claim while the engine is signed out.
-    /// So an outcome counts only if this card watched the sign-in that produced it; one already
-    /// finished when the card appears is history, and the card opens on its button instead.
+    /// So an outcome counts only if this card watched the sign-in that produced it, or if a `done`
+    /// sign-in started at or after `since`; one finished earlier is history, and the card opens on
+    /// its button instead.
     var status: RunnerLoginStatus? {
         let reported = mine ? relay?.status : nil
         if watched || reported?.inFlight == true { return reported }
+        if reported == .done, let since, let at = relay?.at.flatMap(RelativeTime.parse), at >= since {
+            return .done
+        }
         return nil
     }
 

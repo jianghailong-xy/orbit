@@ -13,13 +13,13 @@ final class SettingsHomeTests: XCTestCase {
     // MARK: - The list
 
     /// The web Settings nav's groups and rows (`settingsIndex.ts`, `SettingsLayout.tsx`): Personal, then
-    /// Resources (Storage and Sandboxes), then Machines, then Integrations, then Providers; the pages the
-    /// app has no page for left out.
+    /// Resources (Storage and Sandboxes), then Machines, then Integrations, then Providers, then
+    /// Workspaces; the pages the app has no page for left out.
     func testTheGroupsReadAsTheWebsNavDoes() {
-        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .resources, .machines, .integrations, .providers])
-        // Providers has no header: its one row says that name. Machines' rows are the machines.
+        XCTAssertEqual(SettingsHome.Group.allCases, [.personal, .resources, .machines, .integrations, .providers, .workspaces])
+        // Providers has no header: its one row says that name. Machines' and Workspaces' rows are dynamic.
         XCTAssertEqual(SettingsHome.Group.allCases.map(SettingsHome.header),
-                       ["Personal", "Resources", "Machines", "Integrations", nil])
+                       ["Personal", "Resources", "Machines", "Integrations", nil, "Workspaces"])
         XCTAssertEqual(SettingsHome.rows(.personal),
                        [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens])
         XCTAssertEqual(SettingsHome.rows(.resources), [.storage, .sandboxes])
@@ -32,6 +32,44 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(SettingsHome.rows(.machines), [], "the view lists the machines themselves, then Add machine")
         XCTAssertEqual(MachinesAndModels.addMachine, "Add a machine")
         XCTAssertEqual(SettingsHome.rows(.providers), [.providers])
+        XCTAssertEqual(SettingsHome.rows(.workspaces), [], "the view lists the workspaces themselves, then New workspace")
+    }
+
+    func testWorkspacesGroupOrdersByRecentUseFormatsMachineAndHandlesDelete() throws {
+        func agent(_ json: String) throws -> Agent {
+            try JSONDecoder().decode(Agent.self, from: Data(json.utf8))
+        }
+        func runner(_ json: String) throws -> Runner {
+            try JSONDecoder().decode(Runner.self, from: Data(json.utf8))
+        }
+        let neverA = try agent(#"{"id":"w1","name":"never-a","runnerId":"r1"}"#)
+        let older = try agent(#"{"id":"w2","name":"older","runnerId":"r2","lastActiveAt":"2026-12-17T10:00:00Z","repoUrl":"https://github.com/acme/orbit.git"}"#)
+        let newer = try agent(#"{"id":"w3","name":"newer","runnerId":"r1","lastActiveAt":"2026-12-18T12:00:00Z","machines":[{"id":"m1","runnerId":"r1","position":0,"schedulingMode":"AUTO","workDir":"/a","cloneState":"READY"},{"id":"m2","runnerId":"r2","position":1,"schedulingMode":"AUTO","workDir":"/b","cloneState":"READY"}]}"#)
+        let neverB = try agent(#"{"id":"w4","name":"never-b"}"#)
+        let ordered = SettingsHome.workspacesByRecentUse([neverA, older, newer, neverB])
+        XCTAssertEqual(ordered.map(\.id), ["w3", "w2", "w1", "w4"])
+
+        let cloud = try runner(#"{"id":"r1","name":"managed-box","managed":true,"online":true}"#)
+        let mac = try runner(#"{"id":"r2","name":"studio-mac","online":true}"#)
+        XCTAssertEqual(SettingsHome.workspaceMachineLabel(neverA, runners: [cloud, mac], managedRunnerID: "r1"), "Orbit Cloud")
+        XCTAssertEqual(SettingsHome.workspaceMachineLabel(older, runners: [cloud, mac], managedRunnerID: "r1"), "studio-mac")
+        XCTAssertEqual(SettingsHome.workspaceMachineLabel(newer, runners: [cloud, mac], managedRunnerID: "r1"), "2 machines")
+        XCTAssertNil(SettingsHome.workspaceMachineLabel(neverB, runners: [cloud, mac], managedRunnerID: "r1"))
+
+        XCTAssertEqual(SettingsHome.workspaceSubtitle(older, runners: [cloud, mac], managedRunnerID: "r1"), "github.com/acme/orbit")
+        XCTAssertEqual(SettingsHome.workspaceSubtitle(neverA, runners: [cloud, mac], managedRunnerID: "r1"), "Orbit Cloud")
+        XCTAssertEqual(SettingsHome.openWorkspace, "Open workspace")
+
+        XCTAssertEqual(SettingsHome.pathAfterDeletingWorkspace("w3", remaining: ordered, twoColumns: false), [])
+        XCTAssertEqual(SettingsHome.pathAfterDeletingWorkspace("w3", remaining: ordered, twoColumns: true),
+                       [.workspaceSettings(workspaceID: "w2")])
+        XCTAssertEqual(SettingsHome.pathAfterDeletingWorkspace("w3", remaining: [newer], twoColumns: true),
+                       [.settingsPage(.general)])
+
+        var nav = NavState()
+        nav.openWorkspaceSettings("w2", opensAddMachine: true)
+        XCTAssertTrue(nav.settingsPresented)
+        XCTAssertEqual(nav.settingsPath, [.workspaceSettings(workspaceID: "w2", opensAddMachine: true)])
     }
 
     /// The iPad's sheet (docs/mocks/ipad-settings-split): 1000 × 764 where the window has room, kept

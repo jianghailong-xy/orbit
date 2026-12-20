@@ -1248,4 +1248,78 @@ exit 0
     assert.deepEqual((await loginRow(pool.id, pool.accountId)).models, FREE);
     assert.equal((await sessionRow(session)).poolSwitchNotice, expected);
   });
+
+  await t.test('(13) model-less sessions default within offered models, and plan refusals fail over to a paid account', async () => {
+    const pool = await world('MixedPlans');
+    await db.poolCodexLogin.update({
+      where: { poolId_accountId: { poolId: pool.id, accountId: pool.accountId } },
+      data: { plan: 'free', models: FREE, modelsPlan: 'free' },
+    });
+    // Runner reports a paid-plan default (gpt-6.3-astra): a model-less session on this free-only pool
+    // must default to an offered model rather than picking gpt-6.3-astra and failing at the backend.
+    await db.runner.update({
+      where: { id: owner.runnerId },
+      data: {
+        runtimeDefaultModels: { codex: 'gpt-6.3-astra' },
+        modelCatalog: {
+          codex: [
+            { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+            { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+          ],
+        },
+      },
+    });
+    const modelLess = await pool.sessionOf();
+    const claimedFree = await claim(owner, modelLess);
+    assert.equal(claimedFree.agent.model, 'gpt-5.6-sol');
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: modelLess }, select: { model: true } })).model, 'gpt-5.6-sol');
+
+    // Add a paid account, and simulate the free account's stored list being stale (still listing PRO)
+    // before the backend refuses gpt-6.3-astra on it.
+    const paid = await addAccount(pool.id);
+    await db.poolCodexLogin.update({
+      where: { poolId_accountId: { poolId: pool.id, accountId: paid.accountId } },
+      data: { plan: 'pro', models: PRO, modelsPlan: 'pro' },
+    });
+    await db.poolCodexLogin.update({
+      where: { poolId_accountId: { poolId: pool.id, accountId: pool.accountId } },
+      data: { plan: 'free', models: PRO, modelsPlan: 'free' },
+    });
+    listed.set(pool.accountId, FREE);
+
+    const paidSession = (await sessions.create(owner.id, {
+      prompt: 'hi',
+      title: 'paid-model',
+      workspaceId: owner.workspaceId,
+      provider: pool.slug,
+      model: 'gpt-6.3-astra',
+    })).id;
+    const firstClaim = await claim(owner, paidSession);
+    // Oldest account (pool.accountId) was picked while its stale list still claimed PRO.
+    assert.equal((await sessionRow(paidSession)).poolCodexAccountId, pool.accountId);
+
+    const said = "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.";
+    script.push(jsonAnswer(400, { detail: said }));
+    const refused = await ask(tokenOf(firstClaim));
+    assert.equal(refused.status, 400);
+    assert.equal(errorOf(refused).code, 'orbit_pool_model_not_in_plan');
+    assert.deepEqual((await loginRow(pool.id, pool.accountId)).models, FREE);
+
+    // Retry arming immediately sees the free account cannot run gpt-6.3-astra and the paid account can.
+    const before = new Date();
+    const retryAt = await queue.loginPoolRetryAt(db, {
+      ...(await sessionRow(paidSession)),
+      model: 'gpt-6.3-astra',
+    }, before);
+    assert.ok(retryAt !== null && retryAt.getTime() === before.getTime(), 'retry fires immediately to move to the paid account');
+
+    // Next claim moves the session onto the paid account with a clear plan-mismatch notice.
+    await claim(owner, paidSession);
+    const moved = await sessionRow(paidSession);
+    assert.equal(moved.poolCodexAccountId, paid.accountId);
+    assert.equal(
+      moved.poolSwitchNotice,
+      `Switched to ${paid.email} — ${pool.email} is on the free plan, which does not include gpt-6.3-astra`,
+    );
+  });
 });

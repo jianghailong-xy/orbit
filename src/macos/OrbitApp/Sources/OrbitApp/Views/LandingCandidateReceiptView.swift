@@ -879,8 +879,11 @@ struct LandingCandidateReceiptView: View {
         .accessibilityIdentifier("landing-intentionally-skipped")
     }
 
+    private var isApprovalQueued: Bool { candidate.state == .awaitingOwner && candidate.approvalQueued }
+
     private var cardFill: Color {
         if isDeclined || isAgentsFixing || candidate.isMovedOn { return Color.secondary.opacity(0.04) }
+        if isApprovalQueued { return Color.green.opacity(0.04) }
         if reviewMode == .untrusted { return Color.red.opacity(0.04) }
         if reviewMode != nil { return Color.orange.opacity(0.05) }
         if candidate.state == .landed { return Color.green.opacity(0.04) }
@@ -891,6 +894,7 @@ struct LandingCandidateReceiptView: View {
 
     private var cardBorder: Color {
         if isDeclined || isAgentsFixing || candidate.isMovedOn { return Color.secondary.opacity(0.25) }
+        if isApprovalQueued { return Color.green.opacity(0.32) }
         if reviewMode == .untrusted { return Color.red.opacity(0.32) }
         if reviewMode != nil { return Color.orange.opacity(0.35) }
         if candidate.state == .landed { return Color.green.opacity(0.32) }
@@ -929,6 +933,8 @@ struct LandingCandidateReceiptView: View {
             // The chat card marks a decline ×; the full card keeps the DECLINED minus.circle (board G).
             Image(systemName: chatCard && !isCompactPhone ? "xmark" : "minus.circle")
                 .font(.orbitSubtext.weight(chatCard ? .bold : .regular)).foregroundStyle(.secondary)
+        } else if isApprovalQueued {
+            Image(systemName: "checkmark").font(.orbitSubtext.weight(.bold)).foregroundStyle(.green)
         } else if isAgentsFixing {
             Image(systemName: "circle.lefthalf.filled").font(.orbitMeta).foregroundStyle(.secondary)
         } else if let reviewMode {
@@ -979,6 +985,7 @@ struct LandingCandidateReceiptView: View {
 
     private var headerPillText: String {
         if isDeclined { return OwnerReviewLandingCopy.declined }
+        if isApprovalQueued { return OwnerReviewLandingCopy.approved }
         if isAgentsFixing { return OwnerReviewLandingCopy.agentsFixing }
         if let reviewMode { return OwnerReviewLanding.pill(reviewMode) }
         if candidate.state == .landed { return InlineLandingCopy.gatePassed }
@@ -991,6 +998,7 @@ struct LandingCandidateReceiptView: View {
 
     private var headerPillColor: Color {
         if isDeclined || isAgentsFixing { return .secondary }
+        if isApprovalQueued { return .green }
         if reviewMode == .untrusted { return .red }
         if reviewMode != nil { return .orange }
         if candidate.state == .landed { return .green }

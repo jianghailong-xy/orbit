@@ -417,6 +417,10 @@ export interface FreeModelHelp {
   onTry?: (model: string) => void;
   /** A send is already on its way, so the button holds. */
   disabled?: boolean;
+  /** Ask the server what a retry would re-send when the loaded window holds no bubble of the reader's. */
+  onNeedRetryText?: () => void;
+  /** Whether the window holds words of the reader's own bubble to send. */
+  retryWordsAreTheReaders?: boolean;
 }
 export const FreeModelCtx = createContext<FreeModelHelp | null>(null);
 
@@ -544,9 +548,11 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  const needsRetryText = keyProblem && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
+  const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
-    if (keyProblem && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
-  }, [keyProblem, help.retryWordsAreTheReaders, help.onNeedRetryText]);
+    if (needsRetryText) onNeedRetryText?.();
+  }, [needsRetryText, onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
       <div className="chat-authfix-head">
@@ -655,9 +661,11 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  const needsRetryText = repair === 'needsKey' && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
+  const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
-    if (repair === 'needsKey' && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
-  }, [repair, help.retryWordsAreTheReaders, help.onNeedRetryText]);
+    if (needsRetryText) onNeedRetryText?.();
+  }, [needsRetryText, onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq}>
       <div className="chat-authfix-head">
@@ -3421,6 +3429,11 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
 function FreeModelCard({ node }: { node: FreeModelNode }) {
   const help = useContext(FreeModelCtx);
   const live = !node.stale && !!help?.onTry;
+  const needsRetryText = !node.stale && !!help?.onNeedRetryText && help.retryWordsAreTheReaders === false;
+  const onNeedRetryText = help?.onNeedRetryText;
+  useEffect(() => {
+    if (needsRetryText) onNeedRetryText?.();
+  }, [needsRetryText, onNeedRetryText]);
   const next = live ? openCodeFreeModelFallback(node.model) : null;
   return (
     <div className="chat-quota" data-seq={node.seq} data-needs-you={live}>
@@ -4337,7 +4350,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
       <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-undelivered">
           ⚠ {steerDeliveryState(node.delivery).label}
-          {node.delivery === 'failed' && putBack && typed && (
+          {node.delivery === 'failed' && putBack && (typed || !!node.attachmentRefs?.length) && (
             <button
               type="button"
               className="chat-undelivered-retry"

@@ -1415,7 +1415,48 @@ struct NavigationDrawer: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu { workspaceContextMenu(agent) }
         .drawerRow()
+    }
+
+    /// A workspace row's long-press menu (docs/mocks/mobile-workspace-settings ⑧; docs/mocks/workspace-row-menu):
+    /// reuses OrbitKit's `WorkspaceRowMenuItem` for parity with Android, macOS, and web.
+    @ViewBuilder
+    private func workspaceContextMenu(_ agent: Agent) -> some View {
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button {
+                    Task { await model.managedRunner?.wake(for: agent) }
+                } label: {
+                    Label("Wake Machine", systemImage: "bolt")
+                }
+                .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button {
+                    open(.workspace(agentID: agent.id))
+                    model.newSessionInCurrentAgent()
+                } label: {
+                    Label("New Session", systemImage: "plus")
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button {
+                    close()
+                    model.nav.openWorkspaceSettings(agent.id, opensAddMachine: true)
+                } label: {
+                    Label("Add Machine…", systemImage: "desktopcomputer")
+                }
+            case .settings:
+                Button {
+                    close()
+                    model.nav.openWorkspaceSettings(agent.id)
+                } label: {
+                    Label("Settings…", systemImage: "gearshape")
+                }
+            }
+        }
     }
 
     /// Jump straight to an agent from the drawer: mirror the Agents-list selection (a real switch
