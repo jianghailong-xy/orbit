@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 import XCTest
 import OrbitKit
@@ -90,13 +91,56 @@ final class MacSessionSelectionTests: XCTestCase {
     }
 
     private func firstTableView(in root: NSView) -> NSTableView? {
+        allTableViews(in: root).first
+    }
+
+    private func allTableViews(in root: NSView) -> [NSTableView] {
+        var result: [NSTableView] = []
         var queue = [root]
         while !queue.isEmpty {
             let next = queue.removeFirst()
-            if let table = next as? NSTableView { return table }
+            if let table = next as? NSTableView {
+                result.append(table)
+                continue
+            }
             queue.append(contentsOf: next.subviews)
         }
-        return nil
+        return result
+    }
+
+    private struct OverlayHarness: View {
+        let sessions: [Session]
+
+        var body: some View {
+            ZStack(alignment: .trailing) {
+                List {
+                    ForEach(0..<12, id: \.self) { index in
+                        Text("Transcript line \(index)")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .listStyle(.plain)
+
+                HarnessList(sessions: sessions, usePlainSessionRow: false)
+                    .frame(width: 320)
+            }
+            .environment(\.colorScheme, .light)
+        }
+    }
+
+    @Observable
+    fileprivate final class ExpandableState {
+        var expanded = false
+    }
+
+    private struct ExpandableHarness: View {
+        let state: ExpandableState
+        let sessions: [Session]
+
+        var body: some View {
+            HarnessList(sessions: sessions, usePlainSessionRow: false)
+                .frame(width: state.expanded ? 360 : 0)
+        }
     }
 
     private func samplePixel(in rep: NSBitmapImageRep, host: NSView, pointInHost: NSPoint) throws -> (r: Int, g: Int, b: Int) {
@@ -183,6 +227,21 @@ final class MacSessionSelectionTests: XCTestCase {
         assertWhite(try captureRowBackground(rowIndex: 1), "previously selected s1 after switch")
         assertWhite(try captureRowBackground(rowIndex: 2), "unselected s2 after switch")
         assertBrandTint(try captureRowBackground(rowIndex: 3), "newly selected s3 after switch")
+
+        // Even when the table holds focus and the row is emphasized, the outer gutters outside the
+        // rounded pill must stay white (no native blue AppKit selection rectangle).
+        window.makeFirstResponder(table)
+        if let rowView = table.rowView(atRow: 3, makeIfNecessary: false) {
+            rowView.isEmphasized = true
+        }
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let rowRect = table.rect(ofRow: 3)
+        let leftGutter = host.convert(NSPoint(x: rowRect.minX + 4, y: rowRect.midY), from: table)
+        let rightGutter = host.convert(NSPoint(x: rowRect.maxX - 4, y: rowRect.midY), from: table)
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: leftGutter), "selected row left gutter")
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: rightGutter), "selected row right gutter")
     }
 
     func testEquatableSessionListEntryRowMarksSelectedSession() throws {
@@ -191,5 +250,153 @@ final class MacSessionSelectionTests: XCTestCase {
 
     func testEquatableSessionRowMarksSelectedSession() throws {
         try verifySelectionMarksRow(usePlainSessionRow: true)
+    }
+
+    /// Regression test: a selectable `List` overlaid on top of another `List` (such as
+    /// `SessionProjectPage` overlaying `ConsoleView` in a narrow macOS window) must disable the
+    /// native highlight on the *overlay* table, never on the background transcript table.
+    func testOverlayListDisablesHighlightOnOverlayTableNotBackgroundList() throws {
+        let app = AppModel()
+        let sessions = [
+            makeSession(id: "s1", title: "First session", running: false),
+            makeSession(id: "s2", title: "Second session", running: false),
+        ]
+        app.selectedAgentSessionID = "s2"
+
+        let size = NSSize(width: 760, height: 320)
+        let host = NSHostingView(rootView: OverlayHarness(sessions: sessions).environment(app))
+        host.frame = NSRect(origin: .zero, size: size)
+        host.appearance = NSAppearance(named: .aqua)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        host.layoutSubtreeIfNeeded()
+        pumpRunLoop(0.25)
+
+        let tables = allTableViews(in: host)
+        XCTAssertEqual(tables.count, 2, "Expected background transcript List and foreground overlay List")
+        let backgroundTable = tables[0]
+        let overlayTable = tables[1]
+
+        XCTAssertNotEqual(
+            backgroundTable.identifier,
+            MacArrowKeyHandling.selectableListTableIdentifier,
+            "TableHighlightRemover must not latch onto the background transcript table"
+        )
+        XCTAssertEqual(
+            overlayTable.identifier,
+            MacArrowKeyHandling.selectableListTableIdentifier,
+            "TableHighlightRemover must tag the foreground overlay table"
+        )
+        XCTAssertEqual(
+            overlayTable.selectionHighlightStyle,
+            .none,
+            "TableHighlightRemover must disable native AppKit selection highlight on the overlay table"
+        )
+
+        window.makeFirstResponder(overlayTable)
+        if let rowView = overlayTable.rowView(atRow: 2, makeIfNecessary: false) {
+            rowView.isEmphasized = true
+        }
+        host.layoutSubtreeIfNeeded()
+
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let rowRect = overlayTable.rect(ofRow: 2)
+        let leftGutter = host.convert(NSPoint(x: rowRect.minX + 4, y: rowRect.midY), from: overlayTable)
+        let rightGutter = host.convert(NSPoint(x: rowRect.maxX - 4, y: rowRect.midY), from: overlayTable)
+        let pillPoint = host.convert(NSPoint(x: rowRect.maxX - 30, y: rowRect.maxY - 12), from: overlayTable)
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: leftGutter), "overlay selected row left gutter")
+        assertWhite(try samplePixel(in: rep, host: host, pointInHost: rightGutter), "overlay selected row right gutter")
+        assertBrandTint(try samplePixel(in: rep, host: host, pointInHost: pillPoint), "overlay selected row pill")
+    }
+
+    /// Regression test: a `List` mounted with zero width (for example while collapsed or behind an
+    /// expanded file preview) must still disable its table's native highlight once it expands.
+    func testHighlightRemoverCatchesTableAfterZeroWidthExpansion() throws {
+        let app = AppModel()
+        let state = ExpandableState()
+        let sessions = [
+            makeSession(id: "s1", title: "First session", running: false),
+            makeSession(id: "s2", title: "Second session", running: false),
+        ]
+        app.selectedAgentSessionID = "s1"
+
+        let size = NSSize(width: 360, height: 320)
+        let host = NSHostingView(rootView: ExpandableHarness(state: state, sessions: sessions).environment(app))
+        host.frame = NSRect(origin: .zero, size: size)
+        host.appearance = NSAppearance(named: .aqua)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        host.layoutSubtreeIfNeeded()
+        pumpRunLoop(0.2)
+
+        state.expanded = true
+        host.layoutSubtreeIfNeeded()
+        pumpRunLoop(0.25)
+
+        let table = try XCTUnwrap(firstTableView(in: host), "Expanded List should host an NSTableView")
+        XCTAssertEqual(table.selectionHighlightStyle, .none, "TableHighlightRemover must configure table once frame becomes non-zero")
+    }
+
+    /// Regression test: if SwiftUI or AppKit ever resets `selectionHighlightStyle` away from `.none`,
+    /// `TableHighlightRemover` restores `.none` immediately on the table and its row views.
+    func testHighlightRemoverRestoresNoneIfSelectionHighlightStyleResets() throws {
+        let app = AppModel()
+        let sessions = [
+            makeSession(id: "s1", title: "First session", running: false),
+            makeSession(id: "s2", title: "Second session", running: false),
+        ]
+        app.selectedAgentSessionID = "s1"
+
+        let size = NSSize(width: 360, height: 320)
+        let host = NSHostingView(rootView: HarnessList(sessions: sessions, usePlainSessionRow: false).environment(app))
+        host.frame = NSRect(origin: .zero, size: size)
+        host.appearance = NSAppearance(named: .aqua)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        host.layoutSubtreeIfNeeded()
+        pumpRunLoop(0.25)
+
+        let table = try XCTUnwrap(firstTableView(in: host))
+        XCTAssertEqual(table.selectionHighlightStyle, .none)
+
+        table.selectionHighlightStyle = .regular
+        XCTAssertEqual(table.selectionHighlightStyle, .none, "KVO guard must restore .none immediately on reset")
+        if let rowView = table.rowView(atRow: 1, makeIfNecessary: false) {
+            XCTAssertEqual(rowView.selectionHighlightStyle, .none, "Existing row views must also stay .none")
+        }
     }
 }
