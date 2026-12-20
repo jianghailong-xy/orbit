@@ -129,6 +129,7 @@ describe('public crawl and AI discovery assets', () => {
     expect(locs).toContain('https://orbitd.io/download');
     expect(locs).toContain('https://orbitd.io/help');
     expect(locs).toContain('https://orbitd.io/privacy');
+    expect(locs).toContain('https://orbitd.io/delete-account');
 
     for (const category of HELP_CATEGORIES) {
       const url = `https://orbitd.io/help/${category.slug}`;
