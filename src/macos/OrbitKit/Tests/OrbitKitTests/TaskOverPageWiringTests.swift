@@ -145,7 +145,8 @@ final class TaskOverPageWiringTests: XCTestCase {
         XCTAssertTrue(console.contains("overPage: opensTasksOverPage)"))
         let host = code(try source("Views/Console/TranscriptHost.swift"))
         XCTAssertTrue(host.contains("@Environment(\\.opensTasksOverPage) private var opensTasksOverPage"))
-        XCTAssertTrue(host.contains("appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)"),
+        XCTAssertTrue(host.contains("@Environment(\\.opensPagesOverConsole) private var opensPagesOverConsole"))
+        XCTAssertTrue(host.contains("appModel.openOrbitLink(url, overConsole: opensPagesOverConsole, overPage: opensTasksOverPage) ? .handled : .leaving(url)"),
                       "macOS prose links resolve through the app's door, so every transcript host sets it")
 
         let composer = code(try source("Views/ComposerView.swift"))

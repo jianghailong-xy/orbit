@@ -1859,6 +1859,7 @@ struct TranscriptView: View {
         }
         .onChange(of: console.sessionID) {
             atBottom = true; stranded = false; ruler.reset(); stuckID = nil; landing = nil
+            settledFoldsOpen.removeAll()
             console.setReadingHistory(false)
             // The reader's place went with the transcript that was on screen: the new one has
             // not been laid out yet, and the bar's direction word must not answer for the

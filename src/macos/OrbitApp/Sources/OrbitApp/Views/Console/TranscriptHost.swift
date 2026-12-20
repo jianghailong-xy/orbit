@@ -33,6 +33,8 @@ private struct TranscriptHost: ViewModifier {
     /// A wide shell: a task this conversation opens opens over it, not in the Tasks section
     /// (owner decision 2026-11-12).
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
+    /// A phone: a task link in plain `Text` pushes over the conversation rather than switching tabs.
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     /// The transcript's one full-screen image viewer (see `SessionImagePreview`): the image it's open
     /// on, and the pages it was opened over.
     @Namespace private var imagePreviewNS
@@ -68,6 +70,9 @@ private struct TranscriptHost: ViewModifier {
                 evidenceFiles = nil
                 filePreview = nil
                 approvalReviewDrafts = ApprovalReviewDrafts()
+                imagePreviewTarget = nil
+                imagePreviewPages = []
+                fetchedToolImages.byCard.removeAll()
             }
     }
 
@@ -89,7 +94,7 @@ private struct TranscriptHost: ViewModifier {
             // the flag false (every phone) this is the app's own door, word for word.
             .environment(\.openURL, OpenURLAction { [console] url in
                 if appModel.openHtmlPreviewLink(url, sessionID: console.sessionID) { return .handled }
-                return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
+                return appModel.openOrbitLink(url, overConsole: opensPagesOverConsole, overPage: opensTasksOverPage) ? .handled : .leaving(url)
             })
             // A landing card under its call says whether it waits on the owner, for the capsule.
             .environment(\.landingCardWaits, EquatableAction(id: ObjectIdentifier(console)) { [console] report in

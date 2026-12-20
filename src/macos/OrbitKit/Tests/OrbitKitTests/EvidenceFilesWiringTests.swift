@@ -97,6 +97,10 @@ final class EvidenceFilesWiringTests: XCTestCase {
         let host = try source(Self.hostPath)
         let change = try section(host, from: ".onChange(of: console.sessionID) { _, _ in", to: "approvalReviewDrafts = ApprovalReviewDrafts()")
         XCTAssertTrue(change.contains("evidenceFiles = nil"))
+        let tail = try section(host, from: "approvalReviewDrafts = ApprovalReviewDrafts()", to: "private func values<V: View>")
+        XCTAssertTrue(tail.contains("imagePreviewTarget = nil"))
+        XCTAssertTrue(tail.contains("imagePreviewPages = []"))
+        XCTAssertTrue(tail.contains("fetchedToolImages.byCard.removeAll()"))
     }
 
     // MARK: only a raster image is drawn
