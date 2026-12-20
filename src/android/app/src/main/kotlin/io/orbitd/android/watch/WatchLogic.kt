@@ -1,5 +1,7 @@
 package io.orbitd.android.watch
 
+import io.orbitd.android.directory.SessionDisplayState
+import io.orbitd.android.directory.SessionMark
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -97,6 +99,31 @@ internal data class WatchSessionGlyph(val symbol: String?, val tone: Tone, val l
             // ENDED, and a run state this build doesn't know: the safe terminal glyph.
             else -> WatchSessionGlyph("checkmark.circle", Tone.NEUTRAL, "Ended")
         }
+
+        /** A session's state as its own row draws it (OrbitKit `SessionDisplayState.glyph`). */
+        fun of(state: SessionDisplayState): WatchSessionGlyph = when (state.icon) {
+            SessionDisplayState.Icon.SPINNER -> WatchSessionGlyph(null, Tone.BRAND, state.word)
+            SessionDisplayState.Icon.CLOCK -> WatchSessionGlyph("clock", Tone.NEUTRAL, state.word)
+            SessionDisplayState.Icon.MESSAGE -> WatchSessionGlyph("message", Tone.NEUTRAL, state.word)
+        }
+
+        /** A session's mark in its own colour, under OrbitKit's symbol for it (`SessionMark.symbol`). */
+        fun of(mark: SessionMark): WatchSessionGlyph = WatchSessionGlyph(
+            when (mark) {
+                SessionMark.NEEDS_YOU -> "hand.raised.fill"
+                SessionMark.FAILED -> "xmark"
+                SessionMark.RETRYING -> "arrow.clockwise"
+                SessionMark.ON_HOLD -> "pause"
+                SessionMark.ACCOUNT_PAUSED -> "person.crop.circle.badge.clock"
+                SessionMark.RUNNER_UNREACHABLE -> "wifi.slash"
+            },
+            when (mark.tone) {
+                SessionMark.Tone.AMBER -> Tone.WARNING
+                SessionMark.Tone.RED -> Tone.ERROR
+                SessionMark.Tone.GREY -> Tone.NEUTRAL
+            },
+            mark.word,
+        )
     }
 }
 

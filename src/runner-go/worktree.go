@@ -259,13 +259,17 @@ func isDisposableResidue(wtPath string) bool {
 		if name == ".git" {
 			return errUnknown
 		}
+		rel, relErr := filepath.Rel(clean, entry)
+		if relErr != nil {
+			return relErr
+		}
 		if mode.IsDir() {
-			if checkoutDependencyDirs[name] || checkoutBuildOutput[name] {
+			if checkoutDependencyDirs[name] || checkoutIgnoredEntryIsDisposable(rel) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if mode.IsRegular() && checkoutBuildOutput[name] {
+		if mode.IsRegular() && checkoutIgnoredEntryIsDisposable(rel) {
 			return nil
 		}
 		return errUnknown
@@ -1032,14 +1036,15 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 			if remote == "" {
 				remote = "origin"
 			}
+			if remoteErr := checkSourceRemoteExists(repoRoot, remote); remoteErr != nil {
+				return refuseSourceWorktree(job, sourceRefusalRemoteMissing,
+					fmt.Sprintf("checkout at %s has no %q remote: %s", repoRoot, remote, gitStderr(remoteErr)))
+			}
 			pinRef := sourcePinRefName(job.SessionID)
 			defer func() { _, _ = git(repoRoot, "update-ref", "-d", pinRef) }()
 			if fetchErr := fetchSourcePin(repoRoot, remote, src.Ref, pinRef); fetchErr != nil {
-				code := sourceRefusalAuthorityUnreachable
-				if mentionsMissingRef(fetchErr) && !isRefLockConflict(fetchErr) {
-					code = sourceRefusalRefNotFound
-				}
-				return refuseSourceWorktree(job, code,
+				refusal := classifySourceFetchRefusal(repoRoot, remote, src.Ref, src.RefAuthority, fetchErr)
+				return refuseSourceWorktree(job, refusal.Code,
 					fmt.Sprintf("could not fetch candidate holding ref %s from %s: %s", src.Ref, remote, gitStderr(fetchErr)))
 			}
 			fetched, revErr := git(repoRoot, "rev-parse", "--verify", pinRef+"^{commit}")
@@ -2303,7 +2308,34 @@ func checkoutHeadIsCaptured(wt *Worktree) bool {
 		return false
 	}
 	named, err := detachedHeadHasNamedRef(wt.Path, head)
-	return err == nil && named
+	if err != nil {
+		return false
+	}
+	if named {
+		return true
+	}
+	// A read-only CANDIDATE_COMMIT checkout is detached at the pin stored in
+	// refs/orbit-base/<session>. After candidate settlement deletes the holding
+	// refs, that pin is no longer reachable from refs/heads, refs/remotes or
+	// refs/tags, but HEAD still names the same commit as the session base and
+	// no new work sits on the detached tip. A commit past that base stays
+	// protected: HEAD would no longer equal the recorded pin.
+	return detachedHeadMatchesSessionBase(wt, head)
+}
+
+// detachedHeadMatchesSessionBase reports whether HEAD is exactly the commit
+// recorded in refs/orbit-base/<session>. Equality, not ancestry: a checkout
+// that moved off the pin has work this session may still need.
+func detachedHeadMatchesSessionBase(wt *Worktree, head string) bool {
+	if wt == nil || wt.Session == "" || head == "" {
+		return false
+	}
+	repo := wt.RepoDir
+	if repo == "" {
+		repo = wt.Path
+	}
+	base, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(wt.Session))
+	return err == nil && base != "" && strings.EqualFold(strings.TrimSpace(head), strings.TrimSpace(base))
 }
 
 // dropEmptyChatBranch removes a wiki chat's checkout and deletes its branch when the run ends with
@@ -4377,9 +4409,11 @@ var checkoutDependencyDirs = map[string]bool{
 // only ignored entries a checkout may hold and still go (checkoutHasNothingToLose): anything else ignored
 // may be something a session wrote and means to come back to, a report or a local config, and no copy of
 // it exists. Add a name only with a reason, because whatever it names is deleted unread. A write under one of
-// these still counts as recent use (checkoutIdleSince).
+// these still counts as recent use (checkoutIdleSince). Suffix and path rules live in
+// checkoutIgnoredEntryIsDisposable: *.xcodeproj, *.tsbuildinfo, and src/runner-go/orbit.
 var checkoutBuildOutput = map[string]bool{
 	"dist":                 true,
+	"dist-bin":             true,
 	"build":                true,
 	".build":               true,
 	"target":               true,
@@ -4387,6 +4421,32 @@ var checkoutBuildOutput = map[string]bool{
 	".turbo":               true,
 	"coverage":             true,
 	"tsconfig.tsbuildinfo": true,
+	".swiftpm":             true,
+	"DerivedData":          true,
+	".kotlin":              true,
+	".gradle-user-home":    true,
+	"orbit-uploads":        true,
+	".DS_Store":            true,
+}
+
+// checkoutIgnoredEntryIsDisposable reports whether an ignored path is a rebuildable
+// dependency or build/cache output. Matching is by basename for the named lists,
+// by suffix for generated Xcode projects and TypeScript incremental state, and by
+// the repo-relative path of the runner's own `go build` binary. Unknown ignored
+// files (a local .env, notes.local, an untracked dump) stay off this list.
+func checkoutIgnoredEntryIsDisposable(entry string) bool {
+	rel := strings.TrimSuffix(filepath.ToSlash(strings.TrimSpace(entry)), "/")
+	if rel == "" {
+		return false
+	}
+	name := filepath.Base(rel)
+	if checkoutDependencyDirs[name] || checkoutBuildOutput[name] {
+		return true
+	}
+	if strings.HasSuffix(name, ".xcodeproj") || strings.HasSuffix(name, ".tsbuildinfo") {
+		return true
+	}
+	return rel == "src/runner-go/orbit"
 }
 
 // errKeepCheckout ends a walk of a checkout that has already said it stays.
@@ -4521,11 +4581,11 @@ func checkoutHasNothingToLoseReason(path, branch string, inDependencies, branchK
 			continue
 		}
 		entry, ignored := strings.CutPrefix(line, "!! ")
-		name := filepath.Base(entry)
+		name := filepath.Base(strings.TrimSuffix(entry, "/"))
 		if !ignored {
 			return "dirty"
 		}
-		if !(checkoutDependencyDirs[name] || checkoutBuildOutput[name]) {
+		if !checkoutIgnoredEntryIsDisposable(entry) {
 			return "unregenerable-files"
 		}
 		if inDependencies && checkoutDependencyDirs[name] && holdsRepository(filepath.Join(path, entry)) {

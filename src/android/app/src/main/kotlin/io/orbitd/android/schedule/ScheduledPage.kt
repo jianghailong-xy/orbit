@@ -713,7 +713,8 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                         Column(Modifier.weight(1f)) {
                             Text(whenText + if (late) "${SC.separator}${SC.Inspector.late}" else "", style = MaterialTheme.typography.bodyMedium)
                             // A slot run early (§8.4) says so beside its Skipped chip.
-                            val line = if (run.state == "SKIPPED" && !run.reasonText.isNullOrEmpty()) run.reasonText
+                            val reason = run.reasonText
+                            val line = if (run.state == "SKIPPED" && !reason.isNullOrEmpty()) reason
                             else ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified)
                             Text(line,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)

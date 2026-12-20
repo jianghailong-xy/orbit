@@ -29,6 +29,8 @@ interface InstanceStore {
 interface EmailStore {
     suspend fun load(server: String): String?
     suspend fun save(server: String, email: String)
+    /** Drops [server]'s email: its account was deleted, so its login page stops offering it. */
+    suspend fun forget(server: String)
 }
 
 data class AccountKey(val server: String, val userId: String)

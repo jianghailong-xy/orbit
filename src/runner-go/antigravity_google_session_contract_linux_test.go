@@ -189,15 +189,19 @@ func TestAntigravityACPContractNetworkFailureIsNotSignedOut(t *testing.T) {
 			job.Agent.Env = map[string]string{testOrbitMCPEnv: "1",
 				"HTTPS_PROXY": url, "https_proxy": url, "HTTP_PROXY": url, "http_proxy": url}
 			_, done := h.start(job)
-			h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Reply exactly: orbit-ok."}
-			if got := h.nextCompletion(agyContractWait); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
-				t.Fatalf("t1 = %+v", got)
-			}
-			h.inbox <- RunInboxResponse{TurnID: "end", Kind: "end"}
 			select {
 			case <-done:
 			case <-time.After(agyContractWait):
 				t.Fatal("the session loop did not return")
+			}
+			var gotErr string
+			for _, ev := range h.snapshotEvents() {
+				if ev.kind == evError {
+					gotErr = asString(ev.payload["message"])
+				}
+			}
+			if gotErr != antigravityGoogleUnreachableMessage || isAuthError(gotErr) {
+				t.Fatalf("boot error = %q, want %q", gotErr, antigravityGoogleUnreachableMessage)
 			}
 			if n := signOuts.Load(); n != 0 {
 				t.Fatalf("re-probe asked %d times for a network failure", n)
