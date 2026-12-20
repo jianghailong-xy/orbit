@@ -20,8 +20,10 @@ import (
 const codelessCheckoutCapabilityV1 = "codeless-checkout/v1"
 
 // setupCodelessCheckout is setupCheckout for a CodelessCheckout run whose workDir is a git repository: the
-// detached checkout, re-attached when this session's is already there. A repository with no commit, or a
-// checkout git will not add, runs in the workDir, as a run with a branch would in the same case.
+// detached checkout, re-attached when this session's is already there. A repository with no commit runs in
+// the workDir, as a run with a branch would; any failure to retire an unrelated checkout, move aside non-git
+// residue, or add the detached checkout fails closed with CHECKOUT_FAILED rather than falling back to the
+// shared workDir.
 func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
@@ -35,7 +37,8 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 	}
 	execDir := filepath.Join(wtPath, rel)
 
-	if isGitRepo(wtPath) {
+	switch worktreeState(wtPath) {
+	case ValidWorktree:
 		_, symErr := git(wtPath, "symbolic-ref", "--quiet", "HEAD")
 		if gitCommonDir(wtPath) == gitCommonDir(repoRoot) && symErr != nil {
 			// This run's own detached checkout, from before a restart: its work is still in it.
@@ -49,10 +52,15 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 			return execDir
 		}
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			job.IsolationStatus = isoSharedNoGit
-			logln(fmt.Sprintf("session %s — checkout %s is not this session's and could not be retired (%v); running shared", job.SessionID, wtPath, err))
-			return baseDir
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+				fmt.Sprintf("the checkout at %s is not this session's and could not be retired: %v", wtPath, err))
 		}
+	case NonGitResidue:
+		if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+				fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+		}
+		_, _ = git(repoRoot, "worktree", "prune")
 	}
 
 	base, err := git(baseDir, "rev-parse", "HEAD")
@@ -65,9 +73,8 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "--detach", wtPath, base)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
-		job.IsolationStatus = isoSharedNoGit
-		logln(fmt.Sprintf("session %s — `git worktree add --detach` failed (%v); running shared", job.SessionID, err))
-		return baseDir
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+			fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: base, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree

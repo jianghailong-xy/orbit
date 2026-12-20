@@ -61,10 +61,12 @@ class SettingsCopyParityTest {
         assertTrue("iOS heads Personal", compact.contains("case .personal: return \"$SETTINGS_PERSONAL\""))
         assertTrue("iOS heads Resources", compact.contains("case .resources: return \"$SETTINGS_RESOURCES\""))
         assertTrue("iOS heads Machines, not Providers", compact.contains("case .machines: return MachinesAndModels.machines") && compact.contains("case .providers: return nil"))
+        assertTrue("iOS heads Workspaces", compact.contains("case .workspaces: return \"$SETTINGS_WORKSPACES\""))
         assertTrue("iOS lists the machines themselves in the Machines group", compact.contains("case .machines: return []"))
+        assertTrue("iOS lists the workspaces themselves in the Workspaces group", compact.contains("case .workspaces: return []"))
         assertTrue("iOS's Personal rows", compact.contains("case .personal: return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]"))
         assertTrue("iOS's Resources rows", compact.contains("case .resources: return [.storage, .sandboxes]"))
-        listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,
+        listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, SETTINGS_WORKSPACES, SETTINGS_OPEN_WORKSPACE, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,
             SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
             assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))
         }

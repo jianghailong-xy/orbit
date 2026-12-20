@@ -128,13 +128,13 @@ class SmartSelectionGateTest {
         compose.onAllNodesWithText("Smart model selection for tasks").assertCountEquals(0)
     }
 
-    /** Done on the Agent form writes no modelRouting: the Agent has no switch of its own (owner, 2026-11-20). */
+    /** Saving the Agent form writes no modelRouting: the Agent has no switch of its own (owner, 2026-11-20). */
     @Test fun savingTheWorkspaceFormNeverWritesModelRouting() {
         val api = api()
         compose.setContent { CompositionLocalProvider(LocalSmartSelection provides true) { WorkspaceSettings(api, ManagementFixture.WORKSPACE, revision, {}, {}, {}) } }
         await("Working directory")
         compose.onNodeWithText("Name").performTextInput(" renamed")
-        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Name").performImeAction()
         compose.waitUntil(60_000) { fixture.bodies.any { it.startsWith("PATCH workspaces/") } }
         assertTrue(fixture.bodies.none { it.startsWith("PATCH workspaces/") && it.contains("modelRouting") })
     }

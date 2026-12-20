@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -271,6 +272,7 @@ func TestResumableSweepReclaimsAnIdleCleanPushedCheckoutKeepingItsBranchAndBaseR
 	if !strings.Contains(logs, "gc: reclaimed checkout sess-parked — resumable session, clean, its work on its branch, last written 20 days ago, no process or job in it; under the free-space floor; its branch and base ref are kept") {
 		t.Fatalf("each reclaimed checkout says why in one line, got:\n%s", logs)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 0 {
 		t.Fatalf("nothing may be left in the worktrees root, got %v", entries)
 	}
@@ -1516,13 +1518,13 @@ func TestARestartGoesOnAsItDidWhereAnythingElseIsTheCase(t *testing.T) {
 		{name: "its branch has gone, its base ref has not, and nothing marks its checkout away", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "update-ref", baseRefName(job.SessionID), "HEAD")
 		}},
-		{name: "an empty directory stands at its path", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
+		{name: "an empty directory stands at its path", want: outcome{true, false, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "branch", job.Branch)
 			if err := os.MkdirAll(filepath.Join(worktreesDir(), job.SessionID), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "an empty directory stands at a pinned run's path", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
+		{name: "an empty directory stands at a pinned run's path", want: outcome{true, false, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "branch", job.Branch)
 			job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, f.repo, "rev-parse", "HEAD")}
 			if err := os.MkdirAll(filepath.Join(worktreesDir(), job.SessionID), 0o755); err != nil {
@@ -1542,8 +1544,11 @@ func TestARestartGoesOnAsItDidWhereAnythingElseIsTheCase(t *testing.T) {
 
 			execDir := f.pool.setupSupervisorCheckout(job, f.repo, false)
 
-			if (execDir == path) != c.want.execDirIsCheckout || isGitRepo(path) != c.want.onDisk || job.IsolationStatus != c.want.isolation {
-				t.Fatalf("execDir %q, a checkout at %s: %v, isolation %q, refusal %+v", execDir, path, isGitRepo(path), job.IsolationStatus, job.SourceRefusal)
+			if (execDir == path) != c.want.execDirIsCheckout || (worktreeState(path) == ValidWorktree) != c.want.onDisk || job.IsolationStatus != c.want.isolation {
+				t.Fatalf("execDir %q, state at %s: %v, isolation %q, refusal %+v", execDir, path, worktreeState(path), job.IsolationStatus, job.SourceRefusal)
+			}
+			if job.SourceRefusal != nil {
+				t.Fatalf("unexpected refusal: %+v", job.SourceRefusal)
 			}
 		})
 	}
@@ -1946,9 +1951,11 @@ func TestAClaimRestoresTheCheckoutOnTheBranchItNames(t *testing.T) {
 	}
 }
 
-// A hand removal stopped halfway leaves a directory at the path, and an engine woken there works among the
-// remains. It is not the session's checkout, so the claim treats it as gone: git makes one in a directory
-// that is empty, and refuses one that is not, which ends the run with the reason.
+// A hand removal stopped halfway leaves non-git residue at the path, and an engine must never
+// wake among the remains. On an active claim, disposable residue (empty dirs, dependency/build
+// outputs) is atomically moved to _reclaiming-* for async deletion, while unknown files are
+// atomically quarantined to _retired-* so nothing is lost; in both cases a clean checkout is
+// restored at the path. If moving aside itself fails, the claim is refused and the remains stay put.
 func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 	prepare := func(t *testing.T) (*resumableFixture, string, *ClaimedSession) {
 		f := newResumableFixture(t)
@@ -1967,16 +1974,86 @@ func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 		restoreAbsentCheckout(f.pool, claim)
-		if claim.SourceRefusal != nil || !isGitRepo(path) {
-			t.Fatalf("refusal %+v, a checkout at %s: %v", claim.SourceRefusal, path, isGitRepo(path))
+		waitForAsyncWorktreeDeletes()
+		if claim.SourceRefusal != nil || worktreeState(path) != ValidWorktree {
+			t.Fatalf("refusal %+v, state at %s: %v", claim.SourceRefusal, path, worktreeState(path))
 		}
 		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
 			t.Fatalf("HEAD is on %q", got)
 		}
 	})
-	t.Run("one with something left in it", func(t *testing.T) {
+	t.Run("disposable dependency and build residue moves to _reclaiming-* and restores cleanly", func(t *testing.T) {
+		started, unblock := blockAsyncDeletes(t, nil)
+		f, path, claim := prepare(t)
+		writeUnder(t, path, "node_modules/pkg/index.js", "module.exports = 1;\n")
+		writeUnder(t, path, "src/web/node_modules/a/b.js", "export {};\n")
+		writeUnder(t, path, "dist/bundle.js", "console.log(1);\n")
+		writeUnder(t, path, "tsconfig.tsbuildinfo", "{}\n")
+		if err := os.MkdirAll(filepath.Join(path, "empty/nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		restoreAbsentCheckout(f.pool, claim)
+		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
+			t.Fatal("claim must activate its supervisor")
+		}
+		aside := awaitPath(t, started, "disposable residue async delete")
+		if prefix := reclaimingCheckoutPrefix + "sess-away-"; !strings.HasPrefix(filepath.Base(aside), prefix) {
+			t.Fatalf("expected disposable residue under %s*, got %s", prefix, aside)
+		}
+		if claim.SourceRefusal != nil || worktreeState(path) != ValidWorktree {
+			t.Fatalf("refusal %+v, state at %s: %v", claim.SourceRefusal, path, worktreeState(path))
+		}
+		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
+			t.Fatalf("HEAD is on %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(path, "node_modules")); !os.IsNotExist(err) {
+			t.Fatalf("restored checkout must not contain disposable residue: %v", err)
+		}
+		if matches, _ := filepath.Glob(filepath.Join(worktreesDir(), retiredCheckoutPrefix+"sess-away-*")); len(matches) != 0 {
+			t.Fatalf("disposable residue must not be quarantined to _retired-*, got %v", matches)
+		}
+		unblock()
+		waitForAsyncWorktreeDeletes()
+		if !checkoutAbsent(aside) {
+			t.Fatalf("expected async deleter to drain %s", aside)
+		}
+	})
+	t.Run("one with something left in it is quarantined to _retired-* and restores cleanly", func(t *testing.T) {
+		f, path, claim := prepare(t)
+		writeUnder(t, path, "left/behind.txt", "x\n")
+		restoreAbsentCheckout(f.pool, claim)
+		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
+			t.Fatal("the claim must still reach its supervisor")
+		}
+		if claim.SourceRefusal != nil {
+			t.Fatalf("unknown residue must be quarantined instead of permanently refusing: %+v", claim.SourceRefusal)
+		}
+		if worktreeState(path) != ValidWorktree {
+			t.Fatalf("expected clean checkout restored at %s, got state %v", path, worktreeState(path))
+		}
+		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
+			t.Fatalf("HEAD is on %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(path, "left/behind.txt")); !os.IsNotExist(err) {
+			t.Fatalf("no engine may start among the remains; left/behind.txt still at %s", path)
+		}
+		matches, err := filepath.Glob(filepath.Join(worktreesDir(), retiredCheckoutPrefix+"sess-away-*"))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("expected exactly one _retired-sess-away-* quarantine dir, got %v (err %v)", matches, err)
+		}
+		got, err := os.ReadFile(filepath.Join(matches[0], "left/behind.txt"))
+		if err != nil || string(got) != "x\n" {
+			t.Fatalf("quarantined file = %q (err %v), want %q", string(got), err, "x\n")
+		}
+	})
+	t.Run("residue that cannot be moved aside fails closed and leaves remains untouched", func(t *testing.T) {
 		f, path, claim := prepare(t)
 		left := writeUnder(t, path, "left/behind.txt", "x\n")
+		prev := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(_, _ string) error { return errors.New("injected rename failure") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prev })
+
 		restoreAbsentCheckout(f.pool, claim)
 		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
 			t.Fatal("the claim must still reach its supervisor, to end the run")
@@ -1985,7 +2062,7 @@ func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 			t.Fatalf("no engine may start among the remains, refusal %+v", claim.SourceRefusal)
 		}
 		if _, err := os.Stat(left); err != nil {
-			t.Fatalf("what was left there is not this runner's to remove: %v", err)
+			t.Fatalf("what was left there must stay untouched on rename failure: %v", err)
 		}
 	})
 	t.Run("a real checkout is left alone", func(t *testing.T) {
@@ -2134,7 +2211,8 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 			if pinned {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, f.repo, "rev-parse", "HEAD")}
 			}
-			writeUnder(t, filepath.Join(worktreesDir(), "sess-new"), "in/the/way.txt", "x\n")
+			// A ref D/F conflict keeps branchExists("orbit/sess-new") false while making `git worktree add -b orbit/sess-new` fail.
+			mustGit(t, f.repo, "branch", "orbit/sess-new/conflict")
 			setupWorktree(job, f.repo)
 			if out, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-new")); err == nil {
 				t.Fatalf("pinned %v: a base ref with no branch and no checkout: %s", pinned, out)
@@ -2144,7 +2222,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 	t.Run("a new branch that cannot get a checkout does not run, never shared", func(t *testing.T) {
 		f := newResumableFixture(t)
 		job := &ClaimedSession{SessionID: "sess-new", Branch: "orbit/sess-new"}
-		writeUnder(t, filepath.Join(worktreesDir(), "sess-new"), "in/the/way.txt", "x\n")
+		mustGit(t, f.repo, "branch", "orbit/sess-new/conflict")
 		if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed || job.IsolationStatus == isoSharedNoGit {
 			t.Fatalf("execDir %q, refusal %+v, isolation %q: an isolated session fell back to the shared checkout", execDir, job.SourceRefusal, job.IsolationStatus)
 		}
@@ -2189,7 +2267,9 @@ func TestTheMarkGoesWhenTheCheckoutComesBack(t *testing.T) {
 	t.Run("a sweep that could not move the checkout aside", func(t *testing.T) {
 		f := newResumableFixture(t)
 		path := f.checkout(t, "sess-parked")
-		writeUnder(t, filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+"sess-parked"), "in/the/way.txt", "x\n")
+		prevMove := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prevMove })
 		sweepOnFullDisk(f)
 		requireCheckoutOnDisk(t, path, "there was nowhere to move it")
 		requireNoMark(t, f, "sess-parked")
@@ -2219,13 +2299,24 @@ func TestResumeOnAReclaimedCheckoutSaysWhatHappenedAndWhatBringsItBack(t *testin
 		}
 	}
 	t.Run("a checkout that is there", func(t *testing.T) {
-		if err := os.MkdirAll(checkout, 0o755); err != nil {
+		repo := initRepo(t)
+		if err := os.MkdirAll(worktreesDir(), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		mustGit(t, repo, "worktree", "add", "-b", "orbit/resume-here", checkout, "HEAD")
 		t.Cleanup(func() { _ = os.RemoveAll(checkout) })
 		cmd, err := resumeCommand(sessionID, t.TempDir(), meta(providerClaude, checkout))
 		if err != nil || cmd == nil || cmd.Dir != checkout {
 			t.Fatalf("resume must go on as it did: cmd %v, err %v", cmd, err)
+		}
+	})
+	t.Run("non-git residue at the checkout path", func(t *testing.T) {
+		if err := os.MkdirAll(filepath.Join(checkout, "node_modules"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(checkout) })
+		if _, err := resumeCommand(sessionID, t.TempDir(), meta(providerClaude, checkout)); err == nil || !strings.Contains(err.Error(), "is not on this machine") {
+			t.Fatalf("non-git residue must report absent checkout notice, got: %v", err)
 		}
 	})
 	t.Run("a directory that is no checkout of this session", func(t *testing.T) {
@@ -2555,10 +2646,11 @@ func TestResumableLookThatCouldNotRunStartsNoWait(t *testing.T) {
 		{
 			name: "it could not be moved aside",
 			inTheWay: func(t *testing.T, s *resumableSchedule, path string) func() {
-				// A directory with something in it where it has to go.
-				blocker := filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+session)
-				writeUnder(t, blocker, "left", "in the way\n")
-				return func() { _ = os.RemoveAll(blocker) }
+				prevMove := moveCheckoutAsideFn
+				moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+				clear := func() { moveCheckoutAsideFn = prevMove }
+				t.Cleanup(clear)
+				return clear
 			},
 			says: "moving it aside failed",
 		},
@@ -2820,6 +2912,7 @@ func TestResumableSweepBudgetNeverCutsACheckoutShort(t *testing.T) {
 	if out := mustGit(t, s.repo, "worktree", "list"); strings.Contains(out, "sess-b-slow") {
 		t.Fatalf("git must not go on listing it:\n%s", out)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 2 {
 		t.Fatalf("nothing of it may be left behind, the root holds %v", entries)
 	}
@@ -3079,7 +3172,7 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 func TestWorktreeCreationFailureNeverFallsBackToShared(t *testing.T) {
 	f := newResumableFixture(t)
 	job := &ClaimedSession{SessionID: "sess-blocked", Branch: "orbit/sess-blocked"}
-	writeUnder(t, filepath.Join(worktreesDir(), "sess-blocked"), "in/the/way.txt", "x\n")
+	mustGit(t, f.repo, "branch", "orbit/sess-blocked/conflict")
 	execDir := setupWorktree(job, f.repo)
 	if execDir != "" || job.WT != nil || job.IsolationStatus == isoShared || job.IsolationStatus == isoSharedNoGit {
 		t.Fatalf("execDir %q, WT %+v, isolation %q: it fell back to the shared checkout", execDir, job.WT, job.IsolationStatus)

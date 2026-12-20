@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -187,9 +186,11 @@ func makeSessionCheckout(sessionID, repoRoot, wtPath, rev string, declared []str
 // removePartialCheckout takes away a checkout `git worktree add` made and populating it then failed in, with git's
 // record of it: what is left is what a failed `git worktree add` leaves.
 func removePartialCheckout(repoRoot, wtPath string) {
-	_, _ = git(repoRoot, "worktree", "remove", "--force", wtPath)
-	_ = os.RemoveAll(wtPath)
-	_, _ = git(repoRoot, "worktree", "prune")
+	if _, err := vacateWorktreeForDeletion(wtPath, worktreeDeleteOptions{
+		repoDir: repoRoot,
+	}); err != nil {
+		logln("partial checkout cleanup failed for", wtPath+":", err)
+	}
 }
 
 // plainAfterFailedClone is the arguments of the plain checkout made after cloning one failed. That attempt made the

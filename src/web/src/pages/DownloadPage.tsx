@@ -401,7 +401,7 @@ export function DownloadPage() {
 
       <div className="download-wrap">
         <footer className="download-footer">
-          <span>Orbit is open source under the MIT licence.</span>
+          <span>Orbit</span>
           <nav aria-label="More">
             <Link to="/download" aria-current="page">
               Download
