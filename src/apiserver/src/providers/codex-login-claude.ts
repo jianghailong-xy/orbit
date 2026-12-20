@@ -49,7 +49,7 @@ export async function isOwnCodexLoginPool(
  * (shared-pool.ts sharedPoolExecRow) marked `codexLogin`, so the compatibility check reads it as that pool and
  * injectedEnv hands Claude Code /api/gw/anthropic with the pool's session token — never an account's.
  */
-export function codexLoginClaudeExecRow(sessionToken: string): ModelProviderRow {
+export function codexLoginClaudeExecRow(sessionToken: string, offeredModels?: readonly string[] | null): ModelProviderRow {
   return {
     runtime: AgentProvider.CODEX,
     baseUrl: poolGatewayUrl(),
@@ -60,6 +60,7 @@ export function codexLoginClaudeExecRow(sessionToken: string): ModelProviderRow 
     followsPreset: true,
     enabled: true,
     codexLogin: true,
+    ...(offeredModels && offeredModels.length > 0 ? { offeredModels } : {}),
   };
 }
 

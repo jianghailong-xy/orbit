@@ -295,6 +295,8 @@ class InlineLandingAgentFirstFramesTest {
         assertFalse(queued.ownerMayMerge)
         for (compact in listOf(false, true)) {
             show(queued, compact = compact)
+            node("status").assertTextEquals("Approved")
+            node("stages:land").assertTextEquals("○ Land")
             node("approval-queued").assertTextEquals("✓ Approved · lands after the landing ahead")
             compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
             compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")

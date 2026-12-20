@@ -421,6 +421,27 @@ export interface SlotWindow {
   endAt?: Date | null;
 }
 
+/** §8.4: how far ahead of a slot an owner's Run now runs that slot early, at most. */
+export const RUN_EARLY_WINDOW_MS = 60 * 60_000;
+
+/**
+ * §8.4: the slot an owner's Run now at `now` runs early: `slot` (the schedule's next one) when it is at most
+ * RUN_EARLY_WINDOW_MS away and at most half the gap to the slot after it (all of the window when it is the last). A
+ * ONCE slot names a moment and a WHEN rule has none, so neither is ever covered.
+ */
+export function slotRunEarly(
+  rule: ScheduleRule,
+  timezone: string,
+  slot: Date | null,
+  now: Date,
+  window: SlotWindow = {},
+): Date | null {
+  if (!slot || rule.kind === 'ONCE' || rule.kind === 'WHEN') return null;
+  const after = nextDueAt(rule, timezone, slot, window);
+  const reach = Math.min(RUN_EARLY_WINDOW_MS, after ? (after.getTime() - slot.getTime()) / 2 : Infinity);
+  return slot.getTime() - now.getTime() <= reach ? slot : null;
+}
+
 /**
  * The first slot strictly after `after`, inside the window; null when the rule has none left (a ONCE rule whose slot
  * has passed, or a rule past its end). A WHEN rule has no slots: its condition starts its runs, and the time worker

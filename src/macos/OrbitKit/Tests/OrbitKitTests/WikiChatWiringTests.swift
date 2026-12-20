@@ -322,7 +322,8 @@ final class WikiChatWiringTests: XCTestCase {
     func testRunsInIsANewChatsAndHoldsTheWorkspaceAlone() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let new = try slice(views, from: "private struct WikiChatNewBody: View {", to: "private func choose(")
-        assertOrder(new, ["case .chosen(let workspace, _, let choices)?:\n                runsInLine(workspace, choices: choices)",
+        assertOrder(new, ["case .chosen(let workspace, _, let choices)?:",
+                          "if chat.origin != .wiki { runsInLine(workspace, choices: choices) }",
                           "WikiChatNewComposer(chat: chat, spaceID: scope, workspaceID: workspace.id)",
                           ".id(workspace.id)", "Text(WikiChatCopy.runsIn)", "WikiChatLogic.workspaceName(workspace)"],
                     "a new chat's Runs in")

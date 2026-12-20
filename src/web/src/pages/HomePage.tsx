@@ -9,6 +9,7 @@ import {
   DownOutlined,
   DownloadOutlined,
   FolderOutlined,
+  LaptopOutlined,
   MessageOutlined,
   QrcodeOutlined,
   UnorderedListOutlined,
@@ -36,7 +37,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
@@ -55,7 +56,12 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud runner asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  {
+    id: 'cloud',
+    label: 'Orbit Cloud',
+    caption:
+      'A session on your cloud machine claims a 4-core sandbox on demand, runs the suite, writes the report to Drive and returns the compute.',
+  },
   { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
@@ -136,6 +142,10 @@ const MACHINES: Array<{ name: string; os: string }> = [
   { name: 'win-dev', os: 'windows' },
   { name: 'Orbit Cloud', os: 'cloud' },
 ];
+
+const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
+const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
 function Sidebar({ on }: { on: string }) {
   const item = (label: string, icon: ReactNode) => (
@@ -357,13 +367,13 @@ function CloudScene() {
         <div className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
-          <Step tool="sandbox_create">A Linux sandbox of its own, ready in 40s</Step>
-          <Step>Started Postgres 16 inside the sandbox</Step>
-          <Step>Ran 214 tests: 212 passed, 2 failed</Step>
+          <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
+          <Step>Started Postgres 16 and ran 214 tests: 212 passed, 2 failed</Step>
           <Step tool="drive_put">Reports/pg16-run.md</Step>
+          <Step tool="sandbox_stop">Returned the sandbox compute (disk kept 30 days)</Step>
           <p className="home-say">
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
-            fix I would make. The sandbox stops with this session and is kept for 30 days.
+            fix I would make. The sandbox is stopped and its compute returned.
           </p>
         </div>
         <Composer placeholder="Reply" />
@@ -377,7 +387,11 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <div className="home-stack-head">Cloud Runner</div>
+          <div className="home-stack-head">Cloud Machine</div>
+          <div className="home-row">
+            <span className="home-meta">Environment</span>
+            <span className="home-row-right home-row-right--strong">repos, sign-ins &amp; 9 CLIs</span>
+          </div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -388,14 +402,14 @@ function CloudScene() {
           </div>
           <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
-            <Dot kind="run" />
-            <Chip>linux</Chip>
-            <span className="home-row-right">running · 6 min</span>
+            <Dot />
+            <Chip>linux · 4 cores</Chip>
+            <span className="home-row-right">returned · disk kept 30d</span>
           </div>
           <div className="home-row">
             <Dot />
             <Chip>android</Chip>
-            <span className="home-row-right">stopped · kept 30 days</span>
+            <span className="home-row-right">returned after APK check</span>
           </div>
           <div className="home-stack-head">Drive</div>
           <div className="home-row">
@@ -986,10 +1000,10 @@ export function HomePage() {
     return () => page.removeEventListener('scroll', onScroll);
   }, []);
 
-  // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
-  // stretch the page is in picks the scene. On desktop, the window starts slightly larger and chrome-free
-  // directly under the CTAs, then shrinks into the framed stage as the hero copy scrolls off. On a phone a
-  // scene is taller than the window, so through its stretch the window's own content moves top to bottom.
+  // On desktop, the hero's window stays put below the nav while the page scrolls through one stretch per scene,
+  // starting slightly larger and chrome-free directly under the CTAs and shrinking into the framed stage as the
+  // hero copy scrolls off. On narrower screens, CSS disables the sticky travel so the stacked window renders in
+  // full without clipping and the tabs switch scenes in place.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
@@ -1020,7 +1034,7 @@ export function HomePage() {
     const winW = windowRef.current?.offsetWidth ?? 0;
     const availW = page.clientWidth - 32;
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
-    const maxScale = canShrink ? Math.max(1, Math.min(1.13, availW / winW)) : 1;
+    const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
     const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
@@ -1056,13 +1070,14 @@ export function HomePage() {
     pin.style.removeProperty('--home-win-radius');
   };
 
-  const followScroll = (remeasure = false) => {
+  const followScroll = (remeasure = false, syncScene = true) => {
     const page = pageRef.current;
     const pin = pinRef.current;
     if (!page || !pin) return;
     const span = remeasure || !pinLayoutRef.current ? measurePin() : pinLayoutRef.current;
     if (!span) {
       resetHeroShrink(pin);
+      if (windowRef.current) windowRef.current.scrollTop = 0;
       return;
     }
 
@@ -1091,7 +1106,9 @@ export function HomePage() {
     const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
-    setScene(SCENES[index].id);
+    if (syncScene) {
+      setScene(SCENES[index].id);
+    }
     const win = windowRef.current;
     if (!win) return;
     // The scene's top holds for the first part of its stretch and its bottom for the last.
@@ -1202,10 +1219,15 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker,
-  // and re-sync win.scrollTop whenever a new scene mounts.
+  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker.
   useLayoutEffect(() => {
-    followScroll(true);
+    followScroll(true, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-sync win.scrollTop whenever a new scene mounts without re-triggering scene switches.
+  useLayoutEffect(() => {
+    followScroll(false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
 
@@ -1271,9 +1293,8 @@ export function HomePage() {
             Distributed machines. Collaborating agents. <span>Complex projects.</span>
           </h1>
           <p className="home-sub">
-            Orbit links the computers you register and its own cloud into one control plane—turning large engineering
-            goals into a task graph with a coordinator, pooled model accounts, and verified landing, so agents work in
-            parallel 24 hours a day and bring you only the decisions that are yours.
+            Orbit links your machines and its cloud into one control plane—coding agents run project graphs in parallel
+            and bring you only the decisions that are yours.
           </p>
           <HeroCta
             visitor={visitor}
@@ -1303,7 +1324,7 @@ export function HomePage() {
               <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
                 <SceneView />
               </div>
-              <p className="home-caption">{current.caption} A drawing with demo data.</p>
+              <p className="home-caption">{current.caption}</p>
             </div>
           </div>
 
@@ -1326,8 +1347,7 @@ export function HomePage() {
           <h2>
             Every machine you have.{' '}
             <span>
-              Register a Mac, a Linux server or a Windows PC with one command, or hand the job to the agent already on
-              it.
+              Register a Mac, Linux or Windows machine with one command, or let an agent set it up.
             </span>
           </h2>
           <MachineInstallBar />
@@ -1368,8 +1388,8 @@ export function HomePage() {
                 Ready to take sessions and delegated tasks
                 <span className="home-row-right">2 sessions</span>
               </div>
-              <div className="home-row">
-                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
+              <div className="home-panel-foot">
+                Approving a machine is always your step — an agent cannot do it for you
               </div>
             </div>
             <div className="home-panel">
@@ -1409,7 +1429,7 @@ export function HomePage() {
               <div className="home-row">
                 <Dot kind="on" />
                 <b>Orbit Cloud</b>
-                <span className="home-meta">Cloud Runner</span>
+                <span className="home-meta">Cloud Machine</span>
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
                   <Chip>Kimi Code</Chip>1 session
@@ -1442,7 +1462,7 @@ export function HomePage() {
         <section className="home-sec" id="agents">
           <h2>
             Many agents, working at once.{' '}
-            <span>Each session has its own engine, machine and checkout, so ten of them do not step on each other.</span>
+            <span>Each session gets its own engine, machine and checkout, so ten of them never step on each other.</span>
           </h2>
           <div className="home-two">
             <div className="home-panel">
@@ -1523,8 +1543,7 @@ export function HomePage() {
           <h2>
             Give them a project, not a prompt.{' '}
             <span>
-              A goal, what counts as done, and a coordinator that splits the work, starts it in order and checks what
-              comes back.
+              A coordinator splits the goal into a task graph, dispatches the work in order and checks what comes back.
             </span>
           </h2>
           <div className="home-two">
@@ -1562,7 +1581,14 @@ export function HomePage() {
                 </span>
               </div>
               <div className="home-row">
-                <span className="home-meta">Checked by the coordinator, then confirmed by you</span>
+                <CheckOutlined />
+                Rate-limit headers pass Postgres 16 suite
+                <span className="home-row-right">
+                  <Chip>214 / 214 passed</Chip>
+                </span>
+              </div>
+              <div className="home-panel-foot">
+                Checked by the coordinator, then confirmed by you
               </div>
             </div>
             <div className="home-panel">
@@ -1647,101 +1673,316 @@ export function HomePage() {
           <h2>
             Orbit Cloud.{' '}
             <span>
-              A runner, sandboxes and a drive, there the moment you sign up, working beside your own machines.
+              A cloud development environment ready when you sign up, and elastic compute your agents use on demand and
+              return at any time.
             </span>
           </h2>
-          <div className="home-three">
-            <div>
-              <div className="home-panel">
+          <div className="home-cloud-stage">
+            <div className="home-cloud-left">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
-                  <b>Cloud Runner</b>
+                  <b>Cloud Machine</b>
                   <span className="home-tag home-tag--ok">
                     <Dot kind="on" />
                     Awake
                   </span>
                 </div>
-                <div className="home-row">
-                  <span className="home-meta">Checkouts</span>
-                  <span className="home-row-right home-row-right--strong">3 repositories</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Engine sign-ins</span>
-                  <span className="home-row-right home-row-right--strong">kept on its volume</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">When idle</span>
-                  <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Wakes on</span>
-                  <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
+                <div className="home-cloud-body">
+                  <div className="home-cloud-kicker">Your cloud dev environment</div>
+                  <div className="home-cloud-engines" aria-hidden="true">
+                    {CLOUD_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                    {CLOUD_MORE_ENGINES > 0 && <span className="home-cloud-more">+{CLOUD_MORE_ENGINES}</span>}
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Persistent disk</span>
+                    <strong>3 repos · sign-ins · ~/Drive</strong>
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Lifecycle</span>
+                    <strong>Sleeps idle · wakes on task</strong>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Cloud Runner.</b> A runner of your own, so the first session needs no machine at all.
-              </p>
-            </div>
-            <div>
-              <div className="home-panel">
-                <div className="home-panel-head">
-                  <b>Sandboxes</b>
-                  <span className="home-panel-head-right">2 kept</span>
+              <div className="home-cloud-card home-cloud-card--local">
+                <div className="home-cloud-local">
+                  <div className="home-cloud-local-top">
+                    <LaptopOutlined />
+                    <b>Your own machines</b>
+                    <Chip>mac-studio</Chip>
+                  </div>
+                  <div className="home-cloud-local-sub">Local agents can burst into cloud sandboxes too</div>
                 </div>
-                <div className="home-row">
+              </div>
+            </div>
+
+            <div className="home-cloud-bridge" aria-hidden="true">
+              <svg className="home-cloud-svg--h" viewBox="0 0 148 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-claim"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--brand)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                  <marker
+                    id="home-cloud-arr-return"
+                    viewBox="0 0 8 8"
+                    refX="1"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 7 1 L 1 4 L 7 7"
+                      fill="none"
+                      stroke="var(--success-solid)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 68 C 54 68, 92 90, 146 90"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 0 206 C 54 206, 92 174, 146 174"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 2 228 C 54 228, 92 222, 148 222"
+                  fill="none"
+                  stroke="var(--success-solid)"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3.5"
+                  markerStart="url(#home-cloud-arr-return)"
+                />
+              </svg>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line x1="6" y1="0" x2="6" y2="55" stroke="var(--brand)" strokeWidth="1.6" />
+                  <path
+                    d="M 2.5 50.5 L 6 56.5 L 9.5 50.5"
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--claim">
+                  <span className="home-cloud-arr-v">↓ </span>claim on demand
+                  <span className="home-cloud-arr-h"> →</span>
+                </span>
+              </div>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line
+                    x1="6"
+                    y1="3"
+                    x2="6"
+                    y2="58"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3.5"
+                  />
+                  <path
+                    d="M 2.5 7.5 L 6 1.5 L 9.5 7.5"
+                    fill="none"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--return">
+                  <span className="home-cloud-arr-h">← </span>
+                  <span className="home-cloud-arr-v">↑ </span>return any time
+                </span>
+              </div>
+            </div>
+
+            <div className="home-cloud-pool">
+              <div className="home-cloud-pool-head">
+                <b>Elastic Sandboxes</b>
+                <span className="home-tag home-tag--live">
                   <Dot kind="run" />
-                  <b>Integration tests on Postgres 16</b>
+                  12 cores active
+                </span>
+              </div>
+              <div className="home-cloud-meter" aria-hidden="true">
+                {CLOUD_POOL_SEGMENTS.map((tone, idx) => (
+                  <i key={idx} className={`home-cloud-seg home-cloud-seg--${tone}`} />
+                ))}
+              </div>
+              <div className="home-cloud-nodes">
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Postgres 16 integration suite</b>
+                    <span className="home-cloud-spec">8 CPU · 32 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>linux · root</Chip>
+                    <span>
+                      from Cloud Machine<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Chip>linux</Chip>
-                  <span className="home-meta">running · 6 min</span>
-                  <span className="home-row-right">stops with its session</span>
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Smoke-test Windows installer</b>
+                    <span className="home-cloud-spec">4 CPU · 16 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>windows 11</Chip>
+                    <span>
+                      from mac-studio<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Dot />
-                  <b>Check the Android release build</b>
-                </div>
-                <div className="home-row">
-                  <Chip>android</Chip>
-                  <span className="home-meta">stopped</span>
-                  <span className="home-row-right">kept 30 days · wake</span>
+                <div className="home-cloud-sb home-cloud-sb--returned">
+                  <div className="home-cloud-sb-top">
+                    <CheckOutlined />
+                    <b>Android release APK</b>
+                    <span className="home-cloud-spec home-cloud-spec--returned">0 CPU · returned</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>android</Chip>
+                    <span>
+                      <span className="home-cloud-sub-extra">compute </span>freed 2m ago
+                    </span>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Sandbox.</b> A separate environment an agent asks for when its tests need a real database, another
-                Linux or an Android emulator.
-              </p>
             </div>
-            <div>
-              <div className="home-panel">
+
+            <div className="home-cloud-out" aria-hidden="true">
+              <svg className="home-cloud-svg--h" viewBox="0 0 54 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-out"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="5.5"
+                    markerHeight="5.5"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--text-3)"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 100 C 24 100, 28 138, 52 138"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+                <path
+                  d="M 0 228 C 24 228, 28 192, 52 192"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  strokeDasharray="3.5 3.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+              </svg>
+              <svg className="home-cloud-vstem" viewBox="0 0 12 48" width="12" height="48">
+                <line x1="6" y1="0" x2="6" y2="45" stroke="var(--border)" strokeWidth="1.5" />
+                <path
+                  d="M 2.5 40.5 L 6 46.5 L 9.5 40.5"
+                  fill="none"
+                  stroke="var(--text-3)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="home-cloud-pill home-cloud-pill--out">↓ outputs persist to ~/Drive</span>
+            </div>
+
+            <div className="home-cloud-drive">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
                   <b>Drive</b>
                   <span className="home-mono">~/Drive</span>
-                  <span className="home-panel-head-right">Upload</span>
+                  <span className="home-panel-head-right">Web &amp; Phone</span>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Specs</b>
-                  <span className="home-row-right">2 items · today</span>
+                <div className="home-cloud-files">
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext">MD</span>
+                    <div className="home-cloud-file-info">
+                      <b>Specs/billing-v2.md</b>
+                      <span>From your phone</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--report">RPT</span>
+                    <div className="home-cloud-file-info">
+                      <b>Reports/pg16-run.md</b>
+                      <span>From Linux sandbox</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--bin">APK</span>
+                    <div className="home-cloud-file-info">
+                      <b>Builds/orbit-0.4.2.apk</b>
+                      <span>From Android sandbox</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Reports</b>
-                  <span className="home-row-right">written by an agent · today</span>
-                </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Assets</b>
-                  <span className="home-row-right">1 item · yesterday</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Kept until someone deletes it</span>
-                </div>
+                <div className="home-cloud-drive-foot">Outlives returned sandboxes</div>
               </div>
-              <p className="home-note">
-                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud runner, a file browser on
-                the web and your phone.
-              </p>
             </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents:
+              repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any
+              message, task or schedule, even with your laptop closed.
+            </p>
+            <p>
+              <b>Sandboxes: elastic compute on demand.</b>
+              Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
+              Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
+              return them as soon as the job is done.
+            </p>
+            <p>
+              <b>Drive: shared files that stay put.</b>
+              Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at{' '}
+              <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.
+            </p>
           </div>
         </section>
 
@@ -1749,8 +1990,7 @@ export function HomePage() {
           <h2 id="anywhere-heading">
             Work from anywhere.{' '}
             <span>
-              Your computer and your phone share one live workspace—start at your desk on Mac or the web, and keep
-              steering from your phone or tablet while your machines run on.
+              One live workspace on Mac, web and phone—step away from your desk while your machines keep running.
             </span>
           </h2>
           <div className="home-anywhere">
@@ -1769,7 +2009,7 @@ export function HomePage() {
                   <div className="home-desktop-list">
                     <div className="home-mhead">
                       <b>Billing API v2</b>
-                      <span className="home-meta home-mhead-right">1 need you</span>
+                      <span className="home-meta home-mhead-right">1 needs you</span>
                     </div>
                     <div className="home-desktop-rows">
                       <div className="home-desktop-row home-item--on">
@@ -1945,12 +2185,11 @@ export function HomePage() {
           </p>
         </section>
 
-        <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
+        <section className="home-sec home-sec--band" id="pricing" aria-labelledby="pricing-heading">
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Your engines run on your own logins with zero markup. Start free on your machines, add Orbit Cloud
-              capacity as you grow, or share a workspace with your team.
+              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -1976,8 +2215,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB · 256 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -2007,13 +2246,14 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
+                  <span className="home-tag home-tag--live">Most popular</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>$15</strong>
                   <span>/ month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
+                  Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
                 </p>
               </div>
               <div className="home-plan-rows">
@@ -2026,8 +2266,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -2077,8 +2317,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB / seat</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -2127,24 +2367,9 @@ export function HomePage() {
           </p>
         </section>
 
-        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">
-            Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and works with Orbit Cloud.</span>
-          </h2>
-          <div className="home-faq">
-            {HOME_FAQ.map((item) => (
-              <article key={item.question} className="home-faq-item">
-                <h3>{item.question}</h3>
-                <p>{item.answer}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
         <section className="home-close">
-          <h2>Start with one machine.</h2>
-          <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
+          <h2>Start in Orbit Cloud.</h2>
+          <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
           <ClosingCta
             visitor={visitor}
             clients={clients}
@@ -2155,7 +2380,10 @@ export function HomePage() {
         </main>
 
         <footer className="home-footer">
-          <span>Orbit</span>
+          <span className="home-footer-brand">
+            <OrbitAppIcon />
+            Orbit
+          </span>
           <nav aria-label="More">
             <Link to="/download">Download</Link>
             <Link to="/help">Docs</Link>

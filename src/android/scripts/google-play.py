@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publish a release to Google Play through the Android Publisher API (v3), with the standard library and openssl.
 
-    google-play.py publish --package ID --track internal|production --version-code N --version-name X
+    google-play.py publish --package ID --track alpha|production --version-code N --version-name X
                            [--aab app-release.aab] [--notes-file release-notes/X.md]
 
 The service account key is read from GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (its JSON text) and never written anywhere
@@ -134,7 +134,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     command = commands.add_parser('publish')
     command.add_argument('--package', required=True)
-    command.add_argument('--track', required=True, choices=['internal', 'production'])
+    command.add_argument('--track', required=True, choices=['alpha', 'production'])
     command.add_argument('--version-code', required=True, type=int)
     command.add_argument('--version-name', required=True)
     command.add_argument('--aab')

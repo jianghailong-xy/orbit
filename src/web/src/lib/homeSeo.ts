@@ -34,10 +34,10 @@ function formatEngineList(): string {
 }
 
 /**
- * Visible FAQ on the homepage (`#faq`) and the exact source of the page's `FAQPage` JSON-LD.
+ * Visible FAQ on `/help` (`#faq`) and the exact source of its `FAQPage` JSON-LD.
  * Keeping both in one place ensures structured data always matches what visitors read.
  */
-export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
+export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit?',
     answer:
@@ -55,7 +55,7 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'No—every account includes a managed Cloud Runner that wakes on messages, tasks, or schedules, plus on-demand Linux and Android sandboxes and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
+      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -93,7 +93,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Outbound-only local runners for macOS, Linux, and Windows with no open ports',
       'Parallel agent sessions with isolated git worktrees and cross-machine delegation',
       'Project task dependency graphs with coordinator and evidence-verified completion',
-      'Orbit Cloud with managed Cloud Runner, Linux and Android sandboxes, and shared Drive',
+      'Orbit Cloud with a cloud development environment (Cloud Machine), elastic on-demand Linux, Windows, and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
@@ -123,20 +123,24 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
         publisher: { '@id': `${HOME_ORIGIN}/#organization` },
       },
       softwareApp,
-      {
-        '@type': 'FAQPage',
-        '@id': `${HOME_ORIGIN}/#faq`,
-        url: `${HOME_ORIGIN}/#faq`,
-        mainEntity: HOME_FAQ.map((item) => ({
-          '@type': 'Question',
-          name: item.question,
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: item.answer,
-          },
-        })),
-      },
     ],
+  };
+}
+
+export function buildHelpFaqJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    '@id': `${HOME_SEO.helpUrl}#faq`,
+    url: HOME_SEO.helpUrl,
+    mainEntity: HELP_FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
   };
 }
 

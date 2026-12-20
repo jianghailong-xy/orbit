@@ -932,4 +932,59 @@ test('custom-provider', async (t) => {
     });
     assert.equal(exec.model, 'gpt-5.6-sol');
   });
+
+  await t.test('a Codex pool narrows a model-less session default to the models its accounts offer', () => {
+    const freePool = row({
+      runtime: AgentProvider.CODEX,
+      presetSlug: 'openai',
+      followsPreset: true,
+      defaultModel: null,
+      sessionToken: 'orbit-gwl-test',
+      offeredModels: ['gpt-reserve', 'gpt-6-luna', 'gpt-5.6-luna'],
+    });
+    // Runner default is a paid-plan model (gpt-6.3-astra): pick the first offered model from the runner catalog.
+    assert.equal(
+      resolveProviderExec({
+        engine: AgentProvider.CODEX,
+        declaredProvider: 'codex-pool',
+        declaredProviderBuiltin: false,
+        customRow: freePool,
+        sessionModel: null,
+        runtimeDefaultModels: { codex: 'gpt-6.3-astra' },
+        modelCatalog: {
+          codex: [
+            { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+            { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
+          ],
+        },
+      }).model,
+      'gpt-5.6-luna',
+    );
+    // With no catalog overlap, fall back to the first offered model rather than a paid-plan default.
+    assert.equal(
+      resolveProviderExec({
+        engine: AgentProvider.CODEX,
+        declaredProvider: 'codex-pool',
+        declaredProviderBuiltin: false,
+        customRow: freePool,
+        sessionModel: null,
+        runtimeDefaultModels: { codex: 'gpt-6.3-astra' },
+        modelCatalog: { codex: [{ value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }] },
+      }).model,
+      'gpt-reserve',
+    );
+    // When the runner default IS offered, keep it.
+    assert.equal(
+      resolveProviderExec({
+        engine: AgentProvider.CODEX,
+        declaredProvider: 'codex-pool',
+        declaredProviderBuiltin: false,
+        customRow: { ...freePool, offeredModels: ['gpt-6.3-astra', 'gpt-5.6-luna'] },
+        sessionModel: null,
+        runtimeDefaultModels: { codex: 'gpt-6.3-astra' },
+        modelCatalog: { codex: [{ value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' }] },
+      }).model,
+      'gpt-6.3-astra',
+    );
+  });
 });

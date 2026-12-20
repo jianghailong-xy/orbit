@@ -576,7 +576,8 @@ import {
   TOMBSTONE_EVENT_TYPE,
 } from '../common/system-noise';
 import {
-  FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines,
+  engineSignIn, FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines,
+  usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
@@ -2471,7 +2472,7 @@ export class RunnerApiController {
     // Read the engine health this heartbeat is about to overwrite, but only when the incoming
     // report actually claims a signed-out engine — otherwise there is no transition to find and
     // every beat would pay for the lookup.
-    const priorEngines = signIns?.some((e) => e.installed && e.auth === 'no')
+    const priorEngines = signIns?.some((e) => e.installed && engineSignIn(e) === 'no')
       ? signInsOf(
           (
             await this.prisma.runner.findUnique({
@@ -2787,12 +2788,15 @@ export class RunnerApiController {
     // An engine that was signed in and now isn't: tell the owner while it is still news, rather
     // than letting them find out from the next session that refuses to start. Only the yes -> no
     // edge counts — 'unknown' means the probe couldn't answer, which is not a claim of a sign-out,
-    // and an engine that was already signed out was reported last beat too.
+    // and an engine that was already signed out was reported last beat too. Signed in means any of
+    // its accounts (engineSignIn): Default signing out while another account is still signed in is
+    // no news, and the last account signing out is, once.
     if (priorEngines) {
       for (const current of signIns ?? []) {
-        if (!current.installed || current.auth !== 'no') continue;
+        if (!current.installed || engineSignIn(current) !== 'no') continue;
         if (!isLoginEngine(current.engine)) continue;
-        if (priorEngines.find((was) => was.engine === current.engine)?.auth !== 'yes') continue;
+        const was = priorEngines.find((prior) => prior.engine === current.engine);
+        if (!was || engineSignIn(was) !== 'yes') continue;
         // A runner signing Antigravity into another Google account sets the one it had aside until
         // that attempt ends, so its probe reads `no` mid-sign-in — not news to whoever is signing in.
         if (current.engine === 'antigravity' && antigravitySignInUnderWay(updated)) continue;
@@ -5041,12 +5045,16 @@ export class RunnerApiController {
         }
         return pending;
       })());
+      const poolModelContext = {
+        runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
+        modelCatalog: s.assignedRunner?.modelCatalog,
+      };
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
-          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id))) ??
+          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id), poolModelContext)) ??
           (await this.queue.resolvePoolMember(this.prisma, s, declared!)) ??
-          (await this.queue.resolveSharedPool(this.prisma, s, declared!)));
+          (await this.queue.resolveSharedPool(this.prisma, s, declared!, false, poolModelContext)));
       // As on the claim: a Claude pool of the owner's own that none of its members can run is rebuilt on
       // the Claude default, as the line resolvePoolMember owed says; any other slug no enabled row holds
       // is left out, unavailable.
@@ -11363,6 +11371,26 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
@@ -11449,11 +11477,11 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       if (current.endReason === SessionEndReason.MOVED && dto.moveSyncId) {
         await recordMovePush(tx, runner.id, sessionId, 'release', dto);

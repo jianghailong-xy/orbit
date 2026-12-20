@@ -252,32 +252,25 @@ enum ScheduleTimelineRows {
                         scheduled.draftPanel = ScheduledModel.DraftPanel(sessionID: card.askedBySessionId ?? card.id,
                                                                          typed: card.intent ?? "")
                     })
-            case .run(let s, let run, _):
+            case .run(let s, let run, _, let ahead):
                 let underWay = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"].contains(run.state)
                 let facts = ScheduleDisplay.runFindingFacts(run, findings: scheduled.detail(s.id)?.findings ?? [])
                 var minutes: Int?
                 if run.state == "RUNNING", let started = run.startedAt.flatMap(ScheduleDisplay.parse) {
                     minutes = max(0, Int(now.timeIntervalSince(started) / 60))
                 }
-                let line: String
-                if !underWay {
-                    line = ScheduleDisplay.runLine(state: run.state, summary: run.summary, failureReason: run.failureReason,
-                                                   reasonText: run.reasonText, notified: facts.notified)
-                } else if wide {
-                    line = ScheduleDisplay.rowLine(rule: s.rule, workspaceName: s.workspaceName, accessLevel: s.accessLevel,
-                                                   state: s.state, heldReason: s.heldReason, agentName: s.agentName,
-                                                   runningMinutes: minutes)
-                } else {
-                    line = ScheduleDisplay.phoneRowLine(rule: s.rule, workspaceName: s.workspaceName,
-                                                        accessLevel: s.accessLevel, state: s.state,
-                                                        heldReason: s.heldReason, runningMinutes: minutes)
-                }
+                // A Run now says what it replaces, a slot waiting behind a run under way says for which
+                // (docs/mocks/schedule-run-now-covers-slot); the phone keeps its short line.
+                let line = ScheduleDisplay.runRowLine(s, run, timezone: scheduled.timezone, agentName: s.agentName,
+                                                      runningMinutes: minutes, ahead: ahead, notified: facts.notified,
+                                                      phone: !wide)
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
-                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding),
+                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, behind: ahead != nil),
                     title: s.title,
                     line: line,
-                    repeats: underWay && ScheduleDisplay.ruleRepeats(s.rule), time: scheduleClock(run.plannedAt),
+                    repeats: underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule),
+                    time: scheduleClock(run.plannedAt),
                     // A past run is drawn faint, as the web's `is-past` row.
                     draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
                     kind: .run(s, run),
@@ -1239,9 +1232,12 @@ extension ScheduleDetailPanel {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(when + (late ? "\(SC.separator)\(SC.Inspector.late)" : "")).font(.orbitSubtext)
-                        Text(ScheduleDisplay.runLine(state: run.state, summary: run.summary,
-                                                     failureReason: run.failureReason, reasonText: run.reasonText,
-                                                     notified: facts.notified))
+                        // A skipped run says why (a slot a Run now ran early: "Skipped · Ran early by Run now").
+                        Text(run.state == "SKIPPED" && !(run.reasonText ?? "").isEmpty
+                             ? [SC.runStates["SKIPPED"]!, run.reasonText!].joined(separator: SC.separator)
+                             : ScheduleDisplay.runLine(state: run.state, summary: run.summary,
+                                                       failureReason: run.failureReason, reasonText: run.reasonText,
+                                                       notified: facts.notified))
                             .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
                         if let refused = ConditionDisplay.refusedText(run) {
                             Text(refused).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(3)

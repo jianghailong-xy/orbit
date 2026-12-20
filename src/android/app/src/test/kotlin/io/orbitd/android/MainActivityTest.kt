@@ -305,6 +305,7 @@ open class TestOrbitApplication : OrbitApplication() {
         emails = object : EmailStore {
             override suspend fun load(server: String): String? = emails[server]
             override suspend fun save(server: String, email: String) { emails[server] = email }
+            override suspend fun forget(server: String) { emails -= server }
         },
     )
 }

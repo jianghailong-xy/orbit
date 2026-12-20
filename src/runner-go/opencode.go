@@ -639,11 +639,12 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// lives, is a different variable and stays put.
 	_ = os.MkdirAll(openCodeConfigDir(scratchDir), machineHomePerm)
 	env := replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
-		"PWD":                         execDir,
-		"XDG_CONFIG_HOME":             openCodeConfigDir(scratchDir),
-		"OPENCODE_CONFIG_CONTENT":     configContent,
-		"OPENCODE_CLIENT":             "orbit",
-		"OPENCODE_DISABLE_AUTOUPDATE": "1",
+		"PWD":                          execDir,
+		"XDG_CONFIG_HOME":              openCodeConfigDir(scratchDir),
+		"OPENCODE_CONFIG_CONTENT":      configContent,
+		"OPENCODE_CLIENT":              "orbit",
+		"OPENCODE_DISABLE_AUTOUPDATE":  "1",
+		"OPENCODE_DISABLE_FILEWATCHER": "1",
 		// Orbit conversations must never be published through OpenCode's sharing
 		// service. The disable flag also stops an already-shared resumed session
 		// from syncing new messages; the auto flag is cleared for older releases.
@@ -690,7 +691,37 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// terminateSessionProcessTree's ppid walk exists to catch. Stage 4 verdict.
 	env = append(env, bgJobEnvPairs(job.SessionID)...)
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
-	return browserOpenerEnv(env, job.BrowserEnabled)
+	return browserOpenerEnv(openCodeLoopbackProxyEnv(env), job.BrowserEnabled)
+}
+
+// OpenCode's private server and standalone mode both use loopback HTTP.
+func openCodeLoopbackProxyEnv(env []string) []string {
+	for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		if envValue(env, key) == "" {
+			continue
+		}
+		lower, upper := envValue(env, "no_proxy"), envValue(env, "NO_PROXY")
+		if lower == "" {
+			lower = upper
+		}
+		if upper == "" {
+			upper = lower
+		}
+		replacements := map[string]string{}
+		for key, list := range map[string]string{"no_proxy": lower, "NO_PROXY": upper} {
+			if !noProxyCovers(list, "127.0.0.1") {
+				if list != "" {
+					list += ","
+				}
+				replacements[key] = list + "127.0.0.1"
+			}
+		}
+		if len(replacements) != 0 {
+			return replaceEnv(append([]string(nil), env...), replacements)
+		}
+		break
+	}
+	return env
 }
 
 func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {
@@ -796,7 +827,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 		if srvErr == nil && running != nil {
 			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
 			attachEnv := openCodeServerAuthEnv(baseEnv, running.password)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -834,7 +865,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, false, false).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false).result
 }
 
 type openCodeExecOutcome struct {
@@ -846,7 +877,7 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attached bool, allowFallback bool) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	cmd := engineCommandContext(ctx, binPath, args...)
 	cmd.Dir = execDir
@@ -931,6 +962,7 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	// moves so a long turn's gauge isn't stuck at its pre-turn reading.
 	var ctxPing contextPinger
 	sawEvent := false
+	var attachErrMsg string
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -940,6 +972,12 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			logln("opencode emitted invalid JSON:", firstLine(line))
 			continue
+		}
+		if allowFallback && !sawEvent {
+			if msg := openCodeAttachError(event, attachURL, job.RuntimeSessionID); msg != "" {
+				attachErrMsg = msg
+				continue
+			}
 		}
 		if !sawEvent {
 			sawEvent = true
@@ -957,8 +995,11 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		applyOpenCodeCancellation(ctx, &result)
 		return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
 	}
-	if allowFallback && !sawEvent && (scanErr != nil || waitErr != nil) {
+	if attachErrMsg != "" || (allowFallback && !sawEvent && (scanErr != nil || waitErr != nil)) {
 		var reasonParts []string
+		if attachErrMsg != "" {
+			reasonParts = append(reasonParts, attachErrMsg)
+		}
 		if scanErr != nil {
 			reasonParts = append(reasonParts, scanErr.Error())
 		}
@@ -998,6 +1039,24 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		result.Result = result.Error
 	}
 	return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
+}
+
+// openCodeAttachError identifies a connection failure for the server of this turn.
+func openCodeAttachError(event map[string]interface{}, attachURL, runtimeSessionID string) string {
+	if attachURL == "" || firstString(event, "type") != "error" {
+		return ""
+	}
+	sessionID := firstString(event, "sessionID", "sessionId")
+	if sessionID != "" && sessionID != runtimeSessionID {
+		return ""
+	}
+	msg, _ := openCodeError(event["error"])
+	if msg == "Could not reach server at "+attachURL ||
+		strings.HasPrefix(msg, "Could not reach server at "+attachURL+":") ||
+		strings.HasPrefix(msg, "Server at "+attachURL+" ") {
+		return msg
+	}
+	return ""
 }
 
 func cancelledOpenCodeTurn(ctx context.Context, runtimeSessionID string) openCodeTurnResult {

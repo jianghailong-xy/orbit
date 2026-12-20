@@ -19,6 +19,7 @@ final class ConsoleRegistry {
     private let baseURL: URL
     private let tokenStore: TokenStore
     private let store: TranscriptPersisting
+    private let draftStore: SessionDraftStoring
     /// Shared image cache for user-turn attachments, injected into the transcript (one per instance
     /// so a session switch doesn't re-fetch). Seeded on send for an instant sent-image preview.
     let attachments: AttachmentImageStore
@@ -46,11 +47,22 @@ final class ConsoleRegistry {
         init(_ model: ConsoleModel? = nil) { self.model = model }
     }
 
+    @Observable
+    fileprivate final class ObservedDraftCell {
+        var preview: SessionDraftPreview?
+        init(_ preview: SessionDraftPreview? = nil) { self.preview = preview }
+    }
+
     @ObservationIgnored private var models: [String: ConsoleModel] = [:]
     /// Per-session observation boxes behind `peek(_:)` so inserting or evicting one session's
     /// `ConsoleModel` only invalidates views observing that specific session ID instead of waking
     /// unrelated views or forcing a synchronous full-graph flush during `syncConsoleFocus()`.
     @ObservationIgnored private var observedCells: [String: ObservedConsoleCell] = [:]
+    /// Per-session Composer draft texts (keyed by `PublicID.storageKey`), persisted via `draftStore`.
+    @ObservationIgnored private var savedDraftTexts: [String: String] = [:]
+    /// Per-session observation boxes behind `draftPreview(for:)` so typing in one session's
+    /// Composer invalidates only that session's list row.
+    @ObservationIgnored private var observedDraftCells: [String: ObservedDraftCell] = [:]
     /// Transcript reducers pre-decoded off the main actor (e.g. during `AppModel.restoreLaunchSnapshot`)
     /// so `makeModel(_:agentID:)` can hydrate synchronously without disk/JSON I/O on Main Thread.
     @ObservationIgnored private var preloadedReducers: [String: TranscriptReducer] = [:]
@@ -92,13 +104,54 @@ final class ConsoleRegistry {
     /// For that poll — each console reads through its own.
     private let api: APIClient
 
-    init(baseURL: URL, tokenStore: TokenStore, store: TranscriptPersisting, capacity: Int = 12) {
+    init(baseURL: URL, tokenStore: TokenStore, store: TranscriptPersisting, capacity: Int = 12,
+         draftStore: SessionDraftStoring? = nil) {
         self.baseURL = baseURL
         self.tokenStore = tokenStore
         self.store = store
+        let resolvedDraftStore = draftStore ?? SessionDraftDefaultsStore(baseURL: baseURL)
+        self.draftStore = resolvedDraftStore
+        self.savedDraftTexts = resolvedDraftStore.loadAll()
         self.attachments = AttachmentImageStore(baseURL: baseURL, tokenStore: tokenStore)
         self.lru = LRUOrder(capacity: capacity)
         self.api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    }
+
+    /// Observed per-session Composer draft preview for `AgentSessionRow` (isolated per session ID
+    /// via `ObservedDraftCell` so typing in one session never invalidates unrelated rows).
+    func draftPreview(for sessionID: String) -> SessionDraftPreview? {
+        let key = PublicID.storageKey(sessionID)
+        if let cell = observedDraftCells[key] { return cell.preview }
+        let liveModel = models[sessionID] ?? models.values.first(where: { PublicID.storageKey($0.sessionID ?? "") == key })
+        let preview: SessionDraftPreview?
+        if let liveModel {
+            preview = SessionDraftPreview.format(
+                text: liveModel.composerText,
+                attachmentMimeTypes: liveModel.pendingAttachments.map(\.mimeType)
+            )
+        } else {
+            preview = SessionDraftPreview.format(text: savedDraftTexts[key])
+        }
+        let cell = ObservedDraftCell(preview)
+        observedDraftCells[key] = cell
+        return cell.preview
+    }
+
+    private func updateDraft(sessionID: String, text: String, attachmentMimeTypes: [String]) {
+        let key = PublicID.storageKey(sessionID)
+        let keep = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if keep {
+            if savedDraftTexts[key] != text {
+                savedDraftTexts[key] = text
+                draftStore.save(savedDraftTexts)
+            }
+        } else if savedDraftTexts.removeValue(forKey: key) != nil {
+            draftStore.save(savedDraftTexts)
+        }
+        let preview = SessionDraftPreview.format(text: text, attachmentMimeTypes: attachmentMimeTypes)
+        if let cell = observedDraftCells[key] {
+            if cell.preview != preview { cell.preview = preview }
+        }
     }
 
     /// The image store of a guest view: one session's files, read through the guest door. Its own, not
@@ -405,6 +458,7 @@ final class ConsoleRegistry {
         saved.forget(sessionID)
         lru.remove(sessionID)
         store.remove(sessionID: sessionID)
+        updateDraft(sessionID: sessionID, text: "", attachmentMimeTypes: [])
     }
 
     // MARK: - internals
@@ -414,6 +468,12 @@ final class ConsoleRegistry {
         if let restored { saved.restored(sessionID, restored) }
         let model = ConsoleModel(sessionID: sessionID, agentID: agentID, baseURL: baseURL,
                                  tokenStore: tokenStore, attachments: attachments, restoring: restored)
+        if let savedDraft = savedDraftTexts[PublicID.storageKey(sessionID)], !savedDraft.isEmpty {
+            model.composerText = savedDraft
+        }
+        model.onDraftChanged = { [weak self] text, mimes in
+            self?.updateDraft(sessionID: sessionID, text: text, attachmentMimeTypes: mimes)
+        }
         model.onToast = { [weak self] request in self?.onToast(request, sessionID) }
         model.worktree.onAccepted = { [weak self] kind in self?.follow(kind, in: sessionID) }
         model.worktree.onDetail = { [weak self] detail in
