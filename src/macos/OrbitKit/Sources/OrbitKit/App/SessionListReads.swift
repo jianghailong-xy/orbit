@@ -103,6 +103,17 @@ public struct ProjectPlacement: Decodable, Equatable, Sendable {
         return Array(Set(sessions.compactMap { $0.projectMembership?.projectId })).sorted()
     }
 
+    /// The projects listing entries show, by id and sorted: each project entry's, and the ones the
+    /// session entries are members of. The listing has no Trash view to leave out.
+    public static func projectIds(in entries: [SessionListingEntry]) -> [String] {
+        Array(Set(entries.compactMap { entry in
+            switch entry {
+            case .session(let session): return session.projectMembership?.projectId
+            case .project(let project): return project.projectId
+            }
+        })).sorted()
+    }
+
     /// The rows the answers bring for the list's project grouping: coordinators, then waiting members.
     public static func sessions(_ answers: [ProjectPlacement]) -> [Session] {
         answers.compactMap(\.coordinator) + answers.flatMap(\.waiting)
