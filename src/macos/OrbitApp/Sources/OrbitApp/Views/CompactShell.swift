@@ -420,36 +420,38 @@ private struct CompactSections: View {
             NavigationStack(path: $model.nav.path) {
                 WikiHomeView(rowNavigation: .push)
                     .drawerToggle(open: openDrawer)
+                    .wikiChatToolbar()
                     .navigationDestination(for: NavNode.self) { node in
-                        switch node {
-                        case .wikiEntry(let entryID): WikiEntryView(entryID: entryID, rowNavigation: .push)
-                        // A task cited by an entry's source or a document's footnote is pushed over
-                        // the page that cited it, so the back swipe returns to that page.
-                        case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
-                        case .wikiReview:             WikiReviewView()
-                        case .wikiActivity:           WikiActivityView()
-                        case .wikiSettings:           WikiSettingsView()
-                        case .wikiTrash:              WikiTrashView()
-                        case .wikiRun(let changesetID): WikiRunView(changesetID: changesetID)
-                        case .wikiJob(let jobID):     WikiJobView(jobID: jobID)
-                        case .wikiArticle(let topic, let part):
-                            WikiArticleScreen(address: WikiArticleAddress(topic: topic, part: part))
-                        case .wikiBrowse:             WikiBrowseScreen()
-                        case .wikiIndex:              WikiIndexScreen()
-                        case .wikiDoc(let slug, let section):
-                            WikiDocScreen(address: WikiDocAddress(slug: slug, section: section), rowNavigation: .push)
-                        case .wikiPlan(let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version))
-                        case .wikiPlanDoc(let slug, let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug))
-                        case .wikiPlanSection(let slug, let index, let version):
-                            WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug, section: index))
-                        default:                      EmptyView()
+                        Group {
+                            switch node {
+                            case .wikiEntry(let entryID): WikiEntryView(entryID: entryID, rowNavigation: .push)
+                            // A task cited by an entry's source or a document's footnote is pushed over
+                            // the page that cited it, so the back swipe returns to that page.
+                            case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
+                            case .wikiReview:             WikiReviewView()
+                            case .wikiActivity:           WikiActivityView()
+                            case .wikiSettings:           WikiSettingsView()
+                            case .wikiTrash:              WikiTrashView()
+                            case .wikiRun(let changesetID): WikiRunView(changesetID: changesetID)
+                            case .wikiJob(let jobID):     WikiJobView(jobID: jobID)
+                            case .wikiArticle(let topic, let part):
+                                WikiArticleScreen(address: WikiArticleAddress(topic: topic, part: part))
+                            case .wikiBrowse:             WikiBrowseScreen()
+                            case .wikiIndex:              WikiIndexScreen()
+                            case .wikiDoc(let slug, let section):
+                                WikiDocScreen(address: WikiDocAddress(slug: slug, section: section), rowNavigation: .push)
+                            case .wikiPlan(let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version))
+                            case .wikiPlanDoc(let slug, let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug))
+                            case .wikiPlanSection(let slug, let index, let version):
+                                WikiPlanScreen(address: WikiPlanAddress(version: version, doc: slug, section: index))
+                            default:                      EmptyView()
+                            }
                         }
+                        .wikiChatToolbar()
                     }
             }
-            // The wiki chat on every page of this stack but Settings: its round button, its two-height sheet
-            // and the line a rewrite floats (docs/wiki-chat-design.md §9).
             .wikiChatHost()
 
         // DOCUMENTS — the drive's top level → a folder, a file's page, its earlier versions, Trash or Storage

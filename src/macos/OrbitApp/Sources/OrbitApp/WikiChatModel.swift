@@ -221,6 +221,14 @@ final class WikiChatModel {
         spaceID.flatMap { lists[$0] }
     }
 
+    /// Orthogonal counts (`working`, `needsYou`, `updated`) for the unified `PageChatButton` across Wiki, Drive, and Scheduled.
+    func chatButtonCounts(_ spaceID: String?) -> WikiChatFabCounts {
+        guard origin == .drive else { return list(spaceID)?.fab ?? WikiChatFabCounts() }
+        guard let read = driveRead else { return WikiChatFabCounts() }
+        let waiting = DriveChatLogic.needYou(groups: driveGroups.values.flatMap { $0 }, questions: driveQuestions.values.flatMap { $0 })
+        return WikiChatFabCounts(needsYou: read.fab.needsYou + waiting, working: read.fab.working, updated: driveUpdated ? 1 : 0)
+    }
+
     /// The round button's look, from the space's chats read; at rest before it is read. Drive's counts the held groups
     /// and the open questions beside the approvals, and its check is the drive's (`driveChatFab`).
     func fab(_ spaceID: String?) -> WikiChatLogic.FabLook {
