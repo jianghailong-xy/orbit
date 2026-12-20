@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -227,5 +228,85 @@ func TestAntigravityACPRealTrustedHookDoesNotLetItsFileBeRewrittenUnasked(t *tes
 	}
 	if now, err := os.ReadFile(hooksPath); err != nil || string(now) != string(approved) {
 		t.Fatalf("the trusted hooks.json is no longer the approved one (%v): %s", err, now)
+	}
+}
+
+// Where agy runs a hook: in the .agents directory its hooks.json is in, whichever directory the session is in. Trust
+// pins the file a hook names by a relative path from there (agyHookExecutables), so if agy ran hooks anywhere else
+// the script that ran would not be the one the owner approved. Each directory holds its own hook.sh; the one that
+// runs says where it was.
+func TestAntigravityACPRealHookRunsInItsAgentsDirectory(t *testing.T) {
+	requireRealAgy(t)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip("no directory outside /tmp to work in:", err)
+	}
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{".", "sub/deep"} {
+		t.Run(sub, func(t *testing.T) {
+			outside, err := os.MkdirTemp(cache, "orbit-agy-trust-cwd-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(outside) })
+			t.Setenv("TMPDIR", outside)
+
+			h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				var req struct {
+					Contents []struct {
+						Parts []map[string]interface{} `json:"parts"`
+					} `json:"contents"`
+					Tools []interface{} `json:"tools"`
+				}
+				_ = json.Unmarshal(body, &req)
+				part := map[string]interface{}{"text": "Done."}
+				if len(req.Tools) > 0 && len(req.Contents) > 0 {
+					if _, answered := req.Contents[len(req.Contents)-1].Parts[0]["functionResponse"]; !answered {
+						part = map[string]interface{}{"functionCall": map[string]interface{}{"name": "run_command",
+							"args": map[string]interface{}{"CommandLine": "true", "WaitMsBeforeAsync": 5000, "toolSummary": "Do nothing"}}}
+					}
+				}
+				writeGeminiSSE(w, r, map[string]interface{}{
+					"candidates": []map[string]interface{}{{
+						"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{part}},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 10, "totalTokenCount": 60},
+				})
+			})
+			root := h.execDir
+			h.execDir = filepath.Join(root, sub)
+			hookLog := filepath.Join(h.dir, "hook.log")
+			for _, dir := range []string{filepath.Join(root, ".agents"), h.execDir} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+				t.Fatalf("git init: %v: %s", err, out)
+			}
+			for _, dir := range []string{root, h.execDir, filepath.Join(root, ".agents")} {
+				if err := os.WriteFile(filepath.Join(dir, "hook.sh"), []byte("echo "+dir+" >> "+hookLog+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hooksPath := filepath.Join(root, ".agents", "hooks.json")
+			if err := os.WriteFile(hooksPath, []byte(`{"probe":{"PreToolUse":[{"matcher":"","hooks":[{"type":"command","timeout":30,"command":"sh hook.sh"}]}]}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			job := h.job("acp-trust-cwd", "auto", "")
+			job.AgyHookTrust = []AgyHookTrust{agyTrustRecordFor(t, hooksPath)}
+			h.start(job)
+			h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "RUN"}
+			if c := h.nextCompletion(60 * time.Second); c.TurnID != "t1" || c.Status != stSucceeded {
+				t.Fatalf("completion = %+v, want t1 succeeded; events=%+v", c, h.snapshotEvents())
+			}
+			if ran, err := os.ReadFile(hookLog); err != nil || strings.TrimSpace(string(ran)) != filepath.Join(root, ".agents") {
+				t.Fatalf("agy ran the hook.sh of %q (%v), want only the one in %s/.agents, which the trust pins", ran, err, root)
+			}
+		})
 	}
 }

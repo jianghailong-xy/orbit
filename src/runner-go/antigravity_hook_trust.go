@@ -16,7 +16,7 @@ package main
 //     review and its "allow" never suppresses session/request_permission, while its "deny" blocks the call in every
 //     mode: such a hook can only narrow what runs. No other hook event has been measured.
 //   - only a file this code reads completely: valid UTF-8 JSON of the one shape above, within agyHooksTrustMaxBytes,
-//     every hook's program named by absolute path or found on the session's PATH.
+//     every hook's program and every file its command names found, so that it can be pinned (agyHookExecutables).
 //
 // The check is the whole file again every time: before each agy is started, before each prompt a running agy is
 // sent, and after each tool call of a session whose hooks are trusted. A changed hooks.json or a changed program
@@ -30,6 +30,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -100,7 +102,15 @@ func inspectAgyHooks(path, pathEnv string) (agyHooksInspection, bool) {
 	if !ok {
 		return agyHooksInspection{}, false
 	}
-	executables, ok := agyHookExecutables(commands, pathEnv)
+	// Where agy runs the hooks: the .agents directory path was found in (§3.7).
+	hookDir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return agyHooksInspection{}, false
+	}
+	if hookDir, err = filepath.Abs(hookDir); err != nil {
+		return agyHooksInspection{}, false
+	}
+	executables, ok := agyHookExecutables(commands, hookDir, pathEnv)
 	if !ok {
 		return agyHooksInspection{}, false
 	}
@@ -158,11 +168,12 @@ func agyStrictJSON(data []byte, into interface{}) bool {
 	return err == io.EOF
 }
 
-// agyHookExecutables pins what the hooks run: each command's program, and every other word of it that is the
-// absolute path of a file (a script handed to an interpreter). The program is an absolute path or a bare name on
-// pathEnv; one named relative to a directory is not trustable, since which directory agy runs a hook in is not
-// part of its contract. False when a program cannot be found or read.
-func agyHookExecutables(commands []string, pathEnv string) ([]AgyHookExecutable, bool) {
+// agyHookExecutables pins what the hooks run: each command's program, and every other word of it that names a file
+// (a script handed to an interpreter). agy runs a command with `sh -c` in hookDir, the .agents directory its
+// hooks.json is in, so that is where a relative word is looked up, the program's own (`./guard.sh`) included; a bare
+// program name is looked up on pathEnv. False when a program cannot be found or read, and when a word may name a
+// file this cannot tell (agyHookRelativeFile): what is not pinned could change, or appear, after the approval.
+func agyHookExecutables(commands []string, hookDir, pathEnv string) ([]AgyHookExecutable, bool) {
 	pinned := map[string]string{}
 	pin := func(path string) bool {
 		if _, done := pinned[path]; done {
@@ -176,15 +187,19 @@ func agyHookExecutables(commands []string, pathEnv string) ([]AgyHookExecutable,
 	}
 	for _, command := range commands {
 		words := shellWords(command)
-		if len(words) == 0 {
+		// What the shell fills in as the hook runs is not in the file, and after a cd relative words are not read
+		// from hookDir.
+		if len(words) == 0 || strings.ContainsAny(command, "$`") || slices.Contains(words, "cd") || slices.Contains(words, "pushd") {
 			return nil, false
 		}
 		program := words[0]
 		if !filepath.IsAbs(program) {
 			if strings.ContainsAny(program, `/\`) {
-				return nil, false
+				program, _ = agyHookRelativeFile(hookDir, program)
+			} else {
+				program = agyLookPath(program, pathEnv)
 			}
-			if program = agyLookPath(program, pathEnv); program == "" {
+			if program == "" {
 				return nil, false
 			}
 		}
@@ -192,7 +207,17 @@ func agyHookExecutables(commands []string, pathEnv string) ([]AgyHookExecutable,
 			return nil, false
 		}
 		for _, word := range words[1:] {
+			// --script=guard.py names guard.py, unless the whole word is a path itself.
+			if name, value, ok := strings.Cut(word, "="); ok && value != "" && !strings.ContainsAny(name, `/\`) {
+				if _, err := os.Lstat(filepath.Join(hookDir, word)); err != nil {
+					word = value
+				}
+			}
 			if !filepath.IsAbs(word) {
+				file, ok := agyHookRelativeFile(hookDir, word)
+				if !ok || (file != "" && !pin(file)) {
+					return nil, false
+				}
 				continue
 			}
 			if info, err := os.Stat(word); err == nil && info.Mode().IsRegular() && !pin(filepath.Clean(word)) {
@@ -207,6 +232,29 @@ func agyHookExecutables(commands []string, pathEnv string) ([]AgyHookExecutable,
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, true
 }
+
+// agyHookRelativeFile is the real path of the regular file a hook command's relative word names from hookDir, or ""
+// for a word that names none, like the `deny` of `--mode deny`. False for a word that may name a file and cannot be
+// pinned: one that names something else there (a directory, which an interpreter can run), one the shell expands
+// (a glob, `~`), and one that looks like a path, with a separator or a file's extension, and leads nowhere yet.
+func agyHookRelativeFile(hookDir, word string) (string, bool) {
+	if strings.ContainsAny(word, "*?[~") {
+		return "", false
+	}
+	// Not filepath.Join: it would drop `link/..` before the link is followed.
+	path := hookDir + string(filepath.Separator) + word
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		info, err := os.Stat(real)
+		return real, err == nil && info.Mode().IsRegular()
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return "", false // a link that leads nowhere
+	}
+	return "", !strings.ContainsAny(word, `/\`) && !agyFileExtension.MatchString(word)
+}
+
+// agyFileExtension matches a word that ends as a file name does: hook.py, guard.sh, but not 1.5 or a trailing dot.
+var agyFileExtension = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9_]*$`)
 
 // agyLookPath finds a bare program name on pathEnv, as the shell that runs the hook would. Only absolute
 // directories are read: a relative PATH entry depends on the directory the hook runs in.
