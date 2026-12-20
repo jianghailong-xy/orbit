@@ -119,3 +119,38 @@ exec tail -f /dev/null`, RunInboxResponse{TurnID: "turn-1", Kind: "message", Con
 		t.Errorf("%s is not what the runner sends now (regenerate with ORBIT_UPDATE_OPENCODE_TURN_START=1):\n%s", openCodeTurnStartFixture, got)
 	}
 }
+
+// One row a turn says it started: the first step of a turn of several steps, and none of a turn handed out again with
+// its start already recorded. Every other step stays a progress ping, which takes no seq.
+func TestOpenCodeRecordsATurnsStartOnce(t *testing.T) {
+	const twoSteps = `printf '%s\n' '{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}'
+printf '%s\n' '{"type":"tool_use","sessionID":"ses_1","part":{"callID":"call_1","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}}'
+printf '%s\n' '{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}'
+printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"done"}}'`
+	for _, c := range []struct {
+		name           string
+		runtimeStarted bool
+		want           []string
+	}{
+		{"first delivery", false, []string{evUser, "step_start", evToolUse, evToolResult, evAssistant, evTurnEnd}},
+		{"handed out again", true, []string{evUser, evToolUse, evToolResult, evAssistant, evTurnEnd}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			for i, ev := range openCodeLinkEvents(t, twoSteps, RunInboxResponse{TurnID: "turn-1", Kind: "message",
+				Content: "deploy it", RuntimeStarted: c.runtimeStarted}, false) {
+				if ev.Seq != i+1 {
+					t.Errorf("event %d (%s) took seq %d", i+1, ev.Type, ev.Seq)
+				}
+				name := ev.Type
+				if name == evSystem {
+					name = stringField(ev.Payload, "subtype")
+				}
+				got = append(got, name)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("durable events %v, want %v", got, c.want)
+			}
+		})
+	}
+}

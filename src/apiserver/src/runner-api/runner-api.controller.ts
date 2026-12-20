@@ -6869,6 +6869,7 @@ export class RunnerApiController {
       // Who outside Orbit sent it, on the first delivery of a message only: the runner says so to the agent after the
       // words (docs/feishu-bot-design.md §8.2). A re-delivery's continuation is the platform's words, as below.
       let externalSender: ExternalMessageFrom | undefined;
+      let resumesStartedTurn = false;
       let content = t.content ?? undefined;
       if (t.kind === 'message' || t.kind === 'steer') {
         // Context derived from the Session is expanded at delivery, never written over the text
@@ -6924,6 +6925,7 @@ export class RunnerApiController {
           select: { id: true },
         }));
         if (runtimeStarted) {
+          resumesStartedTurn = true;
           // The owner's Update Now cut it (the runner's interrupt names runner_update): say so, and
           // which release, so the engine and the transcript both read it as the update's (D4).
           const updateCut = await tx.runEvent.findFirst({
@@ -7241,6 +7243,7 @@ export class RunnerApiController {
         content,
         attachments,
         ...(externalSender ? { externalSender } : {}),
+        ...(resumesStartedTurn ? { runtimeStarted: true as const } : {}),
         env: reload?.env,
         // Said on the delivery itself, because it is only ever true of THIS control plane and
         // is only needed while this one message is being answered for: a steer that provably
