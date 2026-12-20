@@ -47,9 +47,10 @@
   padding: 0 24px;
 }
 
-/* The Orbit mark without the glow the sign-in page gives it. */
-.home-page .login-icon {
-  filter: none;
+/* Monochrome Orbit mark on the homepage. */
+.home-logo {
+  display: block;
+  flex-shrink: 0;
 }
 
 .home-mono {
@@ -73,9 +74,9 @@
   letter-spacing: -0.02em;
 }
 
-.home-brand .login-icon {
-  width: 24px;
-  height: 24px;
+.home-brand .home-logo {
+  width: 28px;
+  height: 28px;
 }
 
 .home-nav-links {
@@ -472,9 +473,9 @@
   font-size: 13.5px;
 }
 
-.home-side-app .login-icon {
-  width: 18px;
-  height: 18px;
+.home-side-app .home-logo {
+  width: 22px;
+  height: 22px;
 }
 
 .home-item {
@@ -2447,9 +2448,9 @@
   font-weight: 500;
 }
 
-.home-footer-brand .login-icon {
-  width: 20px;
-  height: 20px;
+.home-footer-brand .home-logo {
+  width: 24px;
+  height: 24px;
 }
 
 .home-footer nav {

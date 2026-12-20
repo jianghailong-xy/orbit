@@ -381,7 +381,7 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                 }
             }
         }
-        FormSection(footer = page.exitBlocked ?: page.outNote) {
+        FormSection(DANGER_ZONE, headerColor = Ink.red, footer = page.exitBlocked ?: page.outNote) {
             TextButton(onClick = { confirmingExit = true }, Modifier.fillMaxWidth(), enabled = page.exitBlocked == null) {
                 Text(page.exitLabel, color = if (page.exitBlocked == null) Ink.red else Ink.muted)
             }

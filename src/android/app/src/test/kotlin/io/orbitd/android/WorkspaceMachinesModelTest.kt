@@ -1,7 +1,9 @@
 package io.orbitd.android
 
+import io.orbitd.android.composer.ComposerMachine
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.*
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -66,5 +68,46 @@ class WorkspaceMachinesModelTest {
             empty.copy(createdAt = "2026-10-08T01:00:03.000Z"),
         ))
         assertEquals("the openable one first, though newer", listOf("web", "Config"), ordered.map { it.name })
+    }
+
+    @Test fun machinePillShowsPickForMeAndFullSlotDetails() {
+        val w = github(machine("m1", "HPC"), machine("m2", "Mac mini", mode = "MANUAL"))
+        val hpc = w.machines!![0]
+        val mac = w.machines!![1]
+        val preview = ComposerMachine.Preview.of(Wire.json.decodeFromString<JsonObject>(
+            """{"machineId":"m1","machines":[{"machineId":"m1","reason":"All of its slots are busy."},{"machineId":"m2","reason":"Manual only"}],
+                "full":{"busy":8,"waiting":9,"total":8}}"""))
+
+        assertEquals(ComposerMachine.SlotUse(busy = 8, waiting = 9, total = 8), preview.full)
+        assertEquals("Pick for me · HPC", ComposerMachine.pillLabel(recommended = hpc, picked = null))
+        assertEquals("HPC", ComposerMachine.pillLabel(recommended = hpc, picked = hpc))
+        assertEquals("No machine ready", ComposerMachine.pillLabel(recommended = null, picked = null))
+
+        assertEquals(preview.full, ComposerMachine.activeFull(recommended = hpc, picked = null, preview = preview))
+        assertNull(ComposerMachine.activeFull(recommended = hpc, picked = hpc, preview = preview))
+
+        assertEquals(
+            "Now: HPC · all 8 slots busy, so it waits for one. No other machine can take it.",
+            ComposerMachine.autoDetail(recommended = hpc, picked = null, preview = preview),
+        )
+        assertEquals(
+            "Now: HPC · first ready machine in priority order",
+            ComposerMachine.autoDetail(recommended = hpc, picked = hpc, preview = preview),
+        )
+        assertEquals(
+            "Online · All 8 slots busy · 9 waiting",
+            ComposerMachine.detailLine(hpc, null, ComposerMachine.machineReason(hpc, hpc, null, preview)),
+        )
+        val noWaiting = preview.copy(full = ComposerMachine.SlotUse(busy = 4, waiting = 0, total = 4))
+        assertEquals(
+            "Online · All 4 slots busy",
+            ComposerMachine.detailLine(hpc, null, ComposerMachine.machineReason(hpc, hpc, null, noWaiting)),
+        )
+        assertEquals(
+            "Online · Manual only",
+            ComposerMachine.detailLine(mac, null, ComposerMachine.machineReason(mac, hpc, null, preview)),
+        )
+        assertEquals("Runs on HPC, picked automatically, all slots busy", WorkspaceMachinesCopy.runsAutomatically("HPC", full = true))
+        assertEquals("Runs on HPC, picked automatically", WorkspaceMachinesCopy.runsAutomatically("HPC", full = false))
     }
 }

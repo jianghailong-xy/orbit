@@ -43,6 +43,7 @@ import {
   wikiLookbackLabel,
   wikiModeFallback,
   wikiRunsADay,
+  WIKI_DANGER_ZONE,
   WIKI_TRASH_NOTE,
   WIKI_TRASH_OPEN,
   WIKI_TRASH_TITLE,
@@ -253,9 +254,12 @@ function WikiTrashCard({ space, name }: { space: WikiSpaceRow; name: string }) {
     navigate(next ? wikiSettingsPath(next.slug) : '/settings');
   });
   return (
-    <Card className="wk-settings-card" data-setting-anchor="trash" title={WIKI_TRASH_TITLE}>
+    <Card className="wk-settings-card wk-settings-card--danger" data-setting-anchor="trash" title={WIKI_DANGER_ZONE}>
       <div className="wk-delete">
-        <div className="wk-maint-d">{WIKI_TRASH_NOTE}</div>
+        <div>
+          <div className="wk-maint-t">{WIKI_TRASH_TITLE}</div>
+          <div className="wk-maint-d">{WIKI_TRASH_NOTE}</div>
+        </div>
         <Button danger onClick={() => ask(space, name)}>{WIKI_TRASH_OPEN}</Button>
       </div>
       {confirmation}

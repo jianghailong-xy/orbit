@@ -1,7 +1,11 @@
 package io.orbitd.android.composer
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.text.orbitReferenceIconRes
+import io.orbitd.android.text.orbitReferenceKind
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -192,5 +196,52 @@ class ComposerRefsTest {
         assertTrue(ComposerRefs.showsEmpty("deploy main"))
         assertTrue(!ComposerRefs.showsEmpty("deploy main now"))
         assertEquals(2 until 5, ComposerRefs.matched("a Deploy", "dep"))
+    }
+
+    @Test fun chipTransformationHidesSigilWithoutPillAndRoundTripsOffsets() {
+        val brand = Color(0xFF3370FF)
+        val refs = mapOf("Deploy main" to session, "Runner" to project)
+        val raw = "See @Deploy main and #Runner now"
+        val transformed = ChipTransformation(refs, brand).filter(AnnotatedString(raw))
+
+        assertEquals("See @\u00A0Deploy main and #\u00A0Runner now", transformed.text.text)
+        // No pill background on any span; sigil+gap is transparent, title is brand blue.
+        assertTrue(transformed.text.spanStyles.all { it.item.background == Color.Unspecified })
+        val transparentSpans = transformed.text.spanStyles.filter { it.item.color == Color.Transparent }
+        val brandSpans = transformed.text.spanStyles.filter { it.item.color == brand }
+        assertEquals(listOf("@\u00A0", "#\u00A0"), transparentSpans.map { transformed.text.text.substring(it.start, it.end) })
+        assertEquals(listOf("Deploy main", "Runner"), brandSpans.map { transformed.text.text.substring(it.start, it.end) })
+
+        // Offset mapping is monotonic, within bounds, and round-trips every original offset.
+        val map = transformed.offsetMapping
+        var prevTrans = -1
+        for (o in 0..raw.length) {
+            val t = map.originalToTransformed(o)
+            assertTrue("offset $o -> $t out of bounds", t in 0..transformed.text.length)
+            assertTrue("offset $o not monotonic", t >= prevTrans)
+            assertEquals("round-trip failed for $o", o, map.transformedToOriginal(t))
+            prevTrans = t
+        }
+        var prevOrig = -1
+        for (t in 0..transformed.text.length) {
+            val o = map.transformedToOriginal(t)
+            assertTrue("transformed $t -> $o out of bounds", o in 0..raw.length)
+            assertTrue("transformed $t not monotonic", o >= prevOrig)
+            prevOrig = o
+        }
+
+        val chips = ChipTransformation.visualChips(raw, refs)
+        assertEquals(listOf(ReferenceKind.SESSION, ReferenceKind.PROJECT), chips.map { it.kind })
+        assertEquals(listOf(4 to 6, 22 to 24), chips.map { it.sigilStart to it.sigilEnd })
+    }
+
+    @Test fun inlineOrbitReferenceSchemesResolveToKindIcons() {
+        for (kind in listOf("session", "task", "project", "list", "workspace", "machine")) {
+            assertEquals(kind, orbitReferenceKind("orbit-$kind:34TYUP5wb87XfuYCInJRY"))
+            assertTrue("missing icon for $kind", orbitReferenceIconRes(kind) != null)
+        }
+        assertNull(orbitReferenceKind("orbit-drive:34TYUP5wb87XfuYCInJRY"))
+        assertNull(orbitReferenceKind("orbit-settings:translation"))
+        assertNull(orbitReferenceKind("https://orbit.example.com/sessions/abc"))
     }
 }
