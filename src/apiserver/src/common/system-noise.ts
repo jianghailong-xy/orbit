@@ -2,13 +2,15 @@ import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
 
 /**
- * `system` subtypes anything actually reads. The runner turns each Claude Code / Codex `system`
- * message into an event holding its subtype, model and sessionId (plus whatever else that message
- * carries, claude.go), so a runtime's progress reports (`thinking_tokens`, `status`, …) come out
- * as bare pings that nothing renders; those are dropped before they are stored (see
- * `isNoiseSystemEvent`). `init`/`resumed` are the two with real consumers: runtimeInitSessionId
- * reads the runtime's own session id off them, and `resumed` clears the running
- * background/sub-workspace sets.
+ * The two `system` subtypes a bare event is kept for. For a Claude Code `system` message, claude.go
+ * copies exactly its subtype, model and sessionId and drops the rest; it adds `compactMetadata` to
+ * a compaction boundary and a derived `enginePhase` to a compaction status, and sends
+ * task_started / task_progress on as the live-only `task_progress` event instead. So a runtime's
+ * progress reports (`thinking_tokens`, `status`, …) come out as bare pings that nothing renders,
+ * and those are dropped before they are stored (see `isNoiseSystemEvent`). Codex's `system`
+ * events are made by the runner itself, not mapped from Codex messages. A bare `init` or `resumed`
+ * is still kept: runtimeInitSessionId reads the runtime's own session id off them, and `resumed`
+ * clears the running background/sub-workspace sets.
  */
 export const MEANINGFUL_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set(['init', 'resumed']);
 
@@ -29,8 +31,8 @@ export const PING_KEYS: ReadonlySet<string> = new Set(['model', 'subtype', 'sess
  * is `linkDropped`, and it takes no seq), and the server drops it at ingest
  * (runner-api.controller.ts: `const storable = durable.filter((e) => !isNoiseSystemEvent(e))`,
  * since 2026-09-18). The same predicate gates the live broadcast, and `notNoiseSql`, which must
- * select exactly the complement of this function, keeps the rows stored before that date out of
- * the read paths.
+ * select exactly the complement of this function, keeps the pings stored up to then (the newest
+ * at 2026-09-18 17:58:14Z) out of the paged and replayed reads.
  *
  * The rule for whoever adds an event producer: `run_event` holds durable events, and a ping is not
  * one. A `system` event that carries only model / subtype / sessionId, with a subtype other than

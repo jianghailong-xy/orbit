@@ -5,11 +5,13 @@ import { MEANINGFUL_SYSTEM_SUBTYPES, PING_KEYS, notNoiseSql } from './system-noi
 /**
  * The noise predicate's second copy — the one nothing guarded.
  *
- * It exists three times: `isNoiseSystemEvent` (what the live broadcast filters with),
+ * It exists four times: `isNoiseSystemEvent` (what ingest and the live broadcast filter with),
  * `notNoiseSql` (the literal SQL the four read paths interpolate verbatim —
  * sessions.controller.ts:779, sessions.service.ts:2881/2954, runner-api.controller.ts:5150), and the
  * partial index `run_event_renderable_idx`'s WHERE (migration 0069), which is that same SQL
- * materialised. system-noise-index-parity.spec.ts pins the third to the second; this file pins the
+ * materialised, and runner-go's `linkNoiseSystemEvent` (link_events_kind.go), with which the runner
+ * drops a ping at source (a bare context boundary goes on with `provider` added instead).
+ * system-noise-index-parity.spec.ts pins the third to the second; this file pins the
  * second to the first, which is the edge that was missing. system-noise.spec.ts holds the
  * function's own behaviour — what it answers for a given payload — and not its agreement with the
  * SQL.

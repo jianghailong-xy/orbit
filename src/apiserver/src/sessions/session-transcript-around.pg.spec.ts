@@ -192,7 +192,8 @@ class Transcript {
       `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES ($1,$2,$3,$4,$5,$6)`,
       [id, this.sessionId, seq, type, JSON.stringify(payload), turnId],
     );
-    // A bare progress ping is stored but never crosses the wire (common/system-noise.ts).
+    // A bare progress ping inserted here (as rows stored before 2026-09-18 17:58:14Z were) never
+    // crosses the wire (common/system-noise.ts); ingest no longer stores new ones.
     const ping = type === 'system' && Object.keys(payload as object).every((k) => ['model', 'subtype', 'sessionId'].includes(k))
       && (payload as { subtype?: string }).subtype !== 'init';
     if (!ping) this.shown.push(seq);

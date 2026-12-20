@@ -2,7 +2,8 @@
 
 **Status: ruled on 2026-12-18. The ruling below settles this proposal; everything after it is the original proposal of 2026-09-18, kept unchanged as history (its figures, line numbers and recommendations are from that date).**
 
-In the ruling section, plain dates are the author's local dates; times marked Z are UTC.
+In the ruling section, plain dates are local dates (commit dates as git records them); times marked Z, and the day
+range 2026-12-04..17, are UTC.
 
 ## Ruling, 2026-12-18
 
@@ -20,12 +21,13 @@ below). The work is carried out by the Orbit project
    production sweep.
 4. Freed space is reused in place. No `VACUUM FULL`, no `pg_repack`. A `REINDEX CONCURRENTLY` of the three affected
    indexes on production is optional and decided from the closing report.
-5. One environment switch, on by default (`ORBIT_RUN_EVENT_PING_SWEEP_MODE` in the host `.env`, `on` or `off`).
+5. One environment switch, on by default. (In the project's design it is `ORBIT_RUN_EVENT_PING_SWEEP_MODE` in the
+   host `.env`, `on` or `off`.)
 6. Pace: about 1 GB of WAL an hour, finished within a day.
 7. The OpenCode `step_start` regression is its own task. (OpenCode's `step_start` is ping-shaped, so after the ingest
    drop it was no longer stored. The re-delivery guard that looked for it, and also for a stored assistant, thinking
    or tool_use row, could then no longer tell that an OpenCode turn had started in the window before that turn's first
-   such row. The OpenCode task of the project below fixes it.)
+   such row. The OpenCode task of the project named above fixes it.)
 8. Growth of real data is reported, not acted on: no partitioning, no second store, no archive tier.
 
 ### Answers to the three questions in section 8
@@ -34,7 +36,7 @@ below). The work is carried out by the Orbit project
    (a `system` event whose payload holds only `model` / `subtype` / `sessionId`, subtype not `init` or `resumed`) is
    not one (ruling 1). This goes further than the proposal's "complete archive except pure pings". The rule is
    written in the doc comment of `isNoiseSystemEvent` in `src/apiserver/src/common/system-noise.ts`.
-2. *What happens to the stored pings?* Option B: they are deleted in place, by a background sweep (ruling 2). Not D:
+2. *What happens to the stored pings?* Option B: they are to be deleted in place, by a background sweep (ruling 2). Not D:
    there is no cold export. Unlike the proposal's B, the space is not returned to the filesystem: no `VACUUM FULL`
    or `pg_repack`; the freed heap is reused in place (ruling 4).
 3. *Is the rollup table of section 5-E needed?* No (ruling 3). A single aggregate (pings per provider, day and
@@ -43,11 +45,12 @@ below). The work is carried out by the Orbit project
 ### Options A to E
 
 - **A, ingress drop: chosen, and already done before the ruling** (see below).
-- **B, delete the stored pings in place: chosen, changed.** It is a one-pass background sweep in the apiserver, not a
-  periodic reaper job: it runs on the control-plane leader only, walks the heap once in paced batches without waiting
-  on row locks, resumes from a saved position after a restart, and once it has covered the table it records completion
-  and never scans again. It deletes only ping rows and never a session's highest-seq row (the proposal's "keep each
-  session's highest-seq row" patch). There is no age cutoff. No `VACUUM FULL` or `pg_repack` follows it.
+- **B, delete the stored pings in place: chosen, changed; being built by the project named above.** It is to be a
+  one-pass background sweep in the apiserver, not a periodic reaper job: it is to run on the control-plane leader only,
+  walk the heap once in paced batches without waiting on row locks, resume from a saved position after a restart, and,
+  once it has covered the table, record completion and never scan again. It is to delete only ping rows and never a
+  session's highest-seq row (the proposal's "keep each session's highest-seq row" patch). There is to be no age
+  cutoff, and no `VACUUM FULL` or `pg_repack` after it.
 - **C, partitioning by time: not chosen** (ruling 8).
 - **D, export then delete (cold archive): not chosen** (ruling 2).
 - **E, fold pings into counts / a `run_event_ping_rollup` table: not chosen** (ruling 3). The proposal's recommended
@@ -90,8 +93,8 @@ Stored pings:
   `context_compacted` 25; the rest other bare subtypes.
 - Ping payload bytes 1,284,707,421; average ping row 222 bytes; 12,617,945 pings carry a `turn_id`.
 - `system` rows whose payload is not a JSON object: 0. Sessions whose runtime session id is only on pings: 0.
-- Sessions whose highest-seq row is a ping: 104 (9 of them open). The sweep keeps each session's highest-seq row, so
-  at most these 104 ping rows stay: an open session that stores a new event no longer ends on its ping.
+- Sessions whose highest-seq row is a ping: 104 (9 of them open). The sweep is to keep each session's highest-seq
+  row, so at most these 104 ping rows will stay: an open session that stores a new event no longer ends on its ping.
 
 What the table grows with now (last 30 days, stored payload bytes):
 
