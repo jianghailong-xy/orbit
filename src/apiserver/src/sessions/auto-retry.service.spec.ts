@@ -1025,7 +1025,7 @@ test('a background turn failing after the person was answered continues rather t
     'the retry re-sent a message its own turn had answered');
   assert.equal(answered.rows[0].retryAt, null, 'the claimed retry was not cleared');
   assert.deepEqual(await answered.service.retryMessage('owner-1', 'session-1'),
-    { text: '', nothingToResend: true },
+    { text: '', displayPrompt: '', turnId: null, nothingToResend: true },
     'the card must be told to offer Continue rather than a dead Retry');
 
   // The paired positive: the message's own turn died on the quota, so it is still owed its retry
@@ -1533,6 +1533,8 @@ test('retryMessage returns the attachments of the turn it re-sends, including a 
   });
   assert.deepEqual(await firstRun.retryMessage('owner-1', 'session-1'), {
     text: 'opening prompt',
+    displayPrompt: 'opening prompt',
+    turnId: 'turn-seed',
     attachments: [{ id: 'att-seed', mime: 'image/png', name: 'help.png' }],
   });
 
@@ -1542,6 +1544,8 @@ test('retryMessage returns the attachments of the turn it re-sends, including a 
   });
   assert.deepEqual(await unseeded.retryMessage('owner-1', 'session-1'), {
     text: 'opening prompt',
+    displayPrompt: 'opening prompt',
+    turnId: null,
     attachments: [{ id: 'att-unseeded', mime: 'image/png', name: 'draft.png' }],
   });
 
@@ -1552,6 +1556,8 @@ test('retryMessage returns the attachments of the turn it re-sends, including a 
   });
   assert.deepEqual(await chatOpening.retryMessage('owner-1', 'session-1'), {
     text: 'migrate this mock',
+    displayPrompt: 'migrate this mock',
+    turnId: 'turn-chat-1',
     attachments: [{ id: 'att-chat', mime: 'image/png', name: 'mock.png' }],
   });
   await chatOpening.sweep(NOW);
