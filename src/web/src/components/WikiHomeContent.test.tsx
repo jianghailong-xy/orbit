@@ -228,10 +228,10 @@ describe('the Wiki home, by the confirmed plan', () => {
     await open();
     expect(words(container.querySelector('.wk-home-state'))).toBe('13 documents · 5 written');
     // Under the head, before the search: the line the status row stood in.
-    const order = ['.wk-title-row', '.wk-home-state', '.wk-search', '.wk-layout'].map((selector) =>
+    const order = ['.wk-title-row', '.wk-chat-corner', '.wk-home-state', '.wk-search', '.wk-layout'].map((selector) =>
       [...container.querySelector('.wk-page')!.children].findIndex((child) => child.matches(selector)),
     );
-    expect(order).toEqual([0, 1, 2, 3]);
+    expect(order).toEqual([0, 1, 2, 3, 4]);
   });
 
   it('lists the documents by category: each written one with its number, title and lead, into its page', async () => {

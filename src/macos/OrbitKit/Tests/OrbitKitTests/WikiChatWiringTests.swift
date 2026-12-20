@@ -154,7 +154,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         XCTAssertFalse(views.contains("struct WikiChatFab"), "retired bottom-right FAB")
         XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
 
-        let buttonFile = code(try source("Views/PageChatButton.swift"))
+        let buttonFile = code(try appSource("Views/PageChatButton.swift"))
         XCTAssertTrue(buttonFile.contains("struct PageChatButton: View {"))
         let pill = try slice(buttonFile, from: "private var pillBody: some View {", to: "private var compactBody: some View {")
         assertOrder(pill, ["leadingGlyph", "if needsYouCount > 0 {", "countBadge", "} else if showUpdated {", "updatedBadge"],
@@ -271,7 +271,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(create, ["if let create = wikiChat?.create {",
                              "guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }",
                              "let made = await create(WikiChatLogic.FirstMessage(",
-                             "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
+                             "words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
                              "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
