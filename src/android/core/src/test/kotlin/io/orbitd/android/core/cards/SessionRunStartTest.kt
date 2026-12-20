@@ -50,6 +50,9 @@ class SessionRunStartTest {
             .contains("what is missing is its landed commit on the integration line project/x:"))
         assertTrue(SessionRunStart.nextStep("SYNC_INTEGRATION_LINE", null).contains("what is missing is its landed commit on the line this run starts from:"))
         assertTrue(SessionRunStart.nextStep("FIX_REF", null).contains("The repository had no ref for this run to start from when it was resolved:"))
+        assertTrue(SessionRunStart.nextStep("FIX_RUNNER_CHECKOUT", null)
+            .startsWith("The runner could not create or restore this run's checkout:"))
+        assertTrue(SessionRunStart.nextStep("ENABLE_ISOLATION", null).contains("worktree isolation is not turned off, then start it."))
         assertEquals("Fix it as SOMETHING_NEW says, then start it. Until then, a new start meets the same refusal.",
             SessionRunStart.nextStep("SOMETHING_NEW", null))
     }
