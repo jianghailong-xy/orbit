@@ -234,7 +234,7 @@ final class WatchStripCopyParityTests: XCTestCase {
         let openCoordinator: String
     }
 
-    struct SessionFacts: Decodable {
+    private struct SessionFacts: Decodable {
         let `case`: String
         let status: String
         let facts: [String: AnyJSON]
