@@ -338,18 +338,16 @@ internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.
 internal const val NEEDS_YOU_GROUP = "section:needs-you"
 internal const val WORKING_GROUP = "section:working"
 
-/** Pending approvals, or a failure the server is not retrying. */
-internal fun DirectorySession.needsOwner() = pendingApprovals > 0 || (failedForList() && retryAt == null)
-
-/** With the session facts, the state word's own reading ([displayRunState]); from an older server, the legacy status. */
-private fun DirectorySession.failedForList() = if (phase != null && released != null) displayRunState == RunState.FAILED else status == "FAILED"
+/** Pending approvals, questions, or owner decisions waiting on this row. */
+internal fun DirectorySession.needsOwner() = pendingApprovals > 0
 
 
-/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns), otherwise the
- * legacy status; or a failure the server is retrying (web `sessionIsWorking`). */
+/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns; IDLE with
+ * `sandboxQueued` covers a parked session whose sandboxes are all waiting for room), otherwise the legacy status; or a failure
+ * the server is retrying (web `sessionIsWorking`). */
 internal fun DirectorySession.isWorkingForList() = when (phase) {
     "RUNNING", "PENDING" -> true
-    "IDLE" -> false
+    "IDLE" -> sandboxQueued
     else -> status == "RUNNING" || status == "PENDING"
 } || (status == "FAILED" && retryAt != null)
 

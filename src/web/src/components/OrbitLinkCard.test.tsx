@@ -205,11 +205,11 @@ const text = (selector: string) =>
   [...container.querySelectorAll(selector)].map((node) => node.textContent ?? '');
 
 /** One card, on its own: the four contents and the two states are each a render of this. */
-async function renderCard(linkRef: OrbitLinkRef, preview?: LinkPreview, stateWord = statusLabel) {
+async function renderCard(linkRef: OrbitLinkRef, preview?: LinkPreview, stateWord = statusLabel, compact = false) {
   await act(async () => {
     root.render(
       <MemoryRouter>
-        <OrbitLinkCard link={linkRef} preview={preview} host={HOST} stateWord={stateWord} />
+        <OrbitLinkCard link={linkRef} preview={preview} host={HOST} stateWord={stateWord} compact={compact} />
       </MemoryRouter>,
     );
   });
@@ -326,6 +326,32 @@ describe('the cards, one per kind', () => {
     );
     expect(text('.olc-line')).toEqual(['Done 0 / 4 · Open 4 · Running 2']);
     expect(text('.olc-foot-text')).toEqual([]);
+  });
+
+  // Under a "Create project" row (docs/mocks/task-create-card, A): the task card's two lines, the
+  // coordinator's state where a task's is, and an empty project says so instead of counting zeros.
+  it('draws a project in two lines when asked to', async () => {
+    const projectLink = link('project', PROJECT, `${BASE}/projects/${PROJECT}`);
+    const card = await renderCard(projectLink, previews.project(), statusLabel, true);
+    expect(card.className).toContain('is-compact');
+    expect(text('.olc-kind')).toEqual([]);
+    expect(text('.olc-foot-text')).toEqual([]);
+    expect(container.querySelector('.olc-meter')).toBeNull();
+    expect(container.querySelector('.olc-title a')?.getAttribute('href')).toBe(`/projects/${PROJECT}`);
+    expect(text('.olc-word')).toEqual(['Waiting for your reply']);
+    expect(container.querySelector('.olc-glyph')?.className).toContain('is-attention');
+    expect(text('.olc-meta')[0]).toContain('Done 7 / 8 · Open 1 · Coordinator · ');
+    expect(text('.olc-meta.is-warning')).toEqual(['1 task is ready, but nothing is running.']);
+
+    const empty = { running: 0, ready: 0, blocked: 0, awaitingVerification: 0, done: 0, failed: 0, cancelled: 0 };
+    await renderCard(
+      projectLink,
+      previews.project({ total: 0, buckets: empty, coordinatorSessionId: null, coordinator: null }),
+      statusLabel,
+      true,
+    );
+    expect(text('.olc-meta')).toEqual(['No tasks yet']);
+    expect(text('.olc-word')).toEqual([]);
   });
 
   it('draws a task list, counting the way the tasks page counts', async () => {

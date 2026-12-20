@@ -195,8 +195,9 @@ extension EnvironmentValues {
 }
 
 /// What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): the
-/// card a lone link in a reply draws, or one list for several tasks — read through the app's link
-/// cards, so it follows the task as a link's card does.
+/// card a lone link in a reply draws, or one list for several tasks, and a project in the same two
+/// lines (docs/mocks/project-create-card) — read through the app's link cards, so it follows the
+/// object as a link's card does.
 struct CreatedCardsView: View {
     let refs: [OrbitLinkRef]
     @Environment(AppModel.self) private var app: AppModel?
@@ -207,7 +208,7 @@ struct CreatedCardsView: View {
                 OrbitLinkTaskListView(refs: refs)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(refs, id: \.target.key) { OrbitLinkCardView(ref: $0) }
+                    ForEach(refs, id: \.target.key) { OrbitLinkCardView(ref: $0, compact: true) }
                 }
             }
         }

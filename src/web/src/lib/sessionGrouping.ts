@@ -3,7 +3,7 @@
 // contracts/session-list-order.fixtures.json. The time sections order each section by listedAt
 // themselves, except where the caller keeps the server's order (Completed, the landings window).
 
-import { drawnAsOpen, sessionPhaseOf, sessionRunStateOf } from './sessionState';
+import { drawnAsOpen, sessionPhaseOf } from './sessionState';
 
 /** A tag as the session list payload carries it (server-ordered: system first, then position). */
 export interface SessionTagRef {
@@ -35,6 +35,7 @@ export interface GroupableSession {
   released?: boolean | null;
   lastTurnOutcome?: string | null;
   endReason?: string | null;
+  sandboxQueued?: boolean | null;
   tags?: SessionTagRef[] | null;
 }
 
@@ -79,25 +80,18 @@ export const sessionElapsed = (iso: string, now: number = Date.now()): string =>
   return `${Math.floor(diff / 86_400)}d`;
 };
 
-/** A failure by the state word's own rule when the session facts are present (a release is a failure only when the
- *  last turn failed and nobody asked for an end); by the legacy status from an older control plane. */
-const sessionFailed = (s: GroupableSession): boolean =>
-  sessionPhaseOf(s) && typeof s.released === 'boolean'
-    ? sessionRunStateOf(s) === 'FAILED'
-    : (s.status ?? s.runStatus) === 'FAILED';
-
-/** Needs you: an approval, question or owner decision is waiting, or a failure no retry is armed for. */
+/** Needs you: an approval, question or owner decision is waiting on this row. */
 export const sessionNeedsOwner = (s: GroupableSession): boolean =>
-  (s.pendingApprovals ?? 0) > 0 || s.needsYou === true || (sessionFailed(s) && !s.retryAt);
+  (s.pendingApprovals ?? 0) > 0 || s.needsYou === true;
 
-/** Working: running or queued, or a failure the server is retrying. With the session facts, phase RUNNING (a turn
- *  or work outside one, such as a background job) or PENDING decides; without them (an older control plane) the
- *  run status does. */
+/** Working: running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or a failure the server is
+ *  retrying. With the session facts, phase RUNNING (a turn or work outside one, such as a background job), PENDING, or
+ *  IDLE with `sandboxQueued` decides; without them (an older control plane) the run status does. */
 export const sessionIsWorking = (s: GroupableSession): boolean => {
   const status = s.status ?? s.runStatus;
   const phase = sessionPhaseOf(s);
   const inFlight = phase ? phase === 'RUNNING' || phase === 'PENDING' : status === 'RUNNING' || status === 'PENDING';
-  return s.running === true || inFlight || (status === 'FAILED' && !!s.retryAt);
+  return s.running === true || inFlight || (phase === 'IDLE' && s.sandboxQueued === true) || (status === 'FAILED' && !!s.retryAt);
 };
 
 /** Actively running (not queued or waiting to retry): leads the Working section ahead of queued rows. */

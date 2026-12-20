@@ -131,6 +131,7 @@ final class OrbitLinkCopyParityTests: XCTestCase {
             ("ORBIT_LINK_RUNNING_LABEL", OrbitLinkCopy.runningLabel),
             ("ORBIT_LINK_QUEUED_LABEL", OrbitLinkCopy.queuedLabel),
             ("ORBIT_LINK_FAILED_LABEL", OrbitLinkCopy.failedLabel),
+            ("ORBIT_LINK_NO_TASKS", OrbitLinkCopy.noTasks),
         ]
         for (name, word) in pairs {
             assertDeclares(web, name, word)

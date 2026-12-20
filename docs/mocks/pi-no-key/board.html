@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pi with no API key · new-session list after this version</title>
+<!-- Design board, not shipped code. Every frame is drawn, after the web's provider menu
+     (WorkspaceView providerMenuGroups) and AuthErrorCard (Transcript.tsx); none is a capture. -->
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --ink:#17181c; --ink-2:#4d515a; --ink-3:#7c818c; --page:#e9eaee; --paper:#fff;
+    --red:#d64545; --blue:#2f6bff; --green:#2c9a55;
+    --warn:#d48806; --warn-bg:#fffbe6; --warn-line:#ffe58f;
+    --t1:#1f2329; --t2:#646a73; --t3:#8f959e; --mono:"JetBrains Mono", ui-monospace, monospace;
+  }
+  body { margin:0; width:1600px; background:var(--page); color:var(--ink);
+         font:14px/1.65 Inter, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  code { font-family:var(--mono); font-size:.86em; background:rgba(0,0,0,.06); border-radius:4px; padding:1px 4px; }
+  .part { padding:44px 52px 50px; }
+  h1 { font-size:28px; letter-spacing:-.02em; margin:0 0 10px; }
+  .lede { max-width:1480px; color:var(--ink-2); font-size:14.5px; line-height:1.8; margin:0 0 30px; }
+  .lede b { color:var(--ink); }
+  .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:36px; align-items:start; }
+  .tag { display:inline-block; font-size:11.5px; font-weight:700; letter-spacing:.06em; padding:2px 8px; border-radius:6px; margin-bottom:12px; }
+  .tag.ship { background:#e6f4ea; color:#1e7a3e; }
+  .tag.bad { background:#f0e5e5; color:#a53f3f; }
+  .tag.new { background:#e3ecff; color:#1f4fc4; }
+  h3 { font-size:16px; margin:0 0 14px; }
+  .stage { position:relative; background:#f7f8fa; border-radius:14px; padding:26px 22px; min-height:520px;
+           box-shadow:0 0 0 1px rgba(0,0,0,.06); }
+  .notes { list-style:none; margin:16px 0 0; padding:0; }
+  .notes li { display:flex; gap:10px; font-size:13.4px; line-height:1.7; color:#3b3f47; margin-bottom:8px; }
+  .notes b { color:var(--ink); }
+  .n { flex:none; width:21px; height:21px; border-radius:50%; color:#fff; background:var(--blue);
+       font:700 11px/21px var(--mono); text-align:center; margin-top:2px; }
+  .n.red { background:var(--red); } .n.green { background:var(--green); }
+  .pin { position:absolute; width:24px; height:24px; border-radius:50%; color:#fff; text-align:center;
+         font:700 12px/24px var(--mono); box-shadow:0 0 0 3px #fff, 0 2px 7px rgba(0,0,0,.28); z-index:3; }
+  .pin.blue { background:var(--blue); } .pin.red { background:var(--red); } .pin.green { background:var(--green); }
+
+  /* the new-session head and its provider menu, as the web draws them */
+  .head { display:flex; flex-direction:column; align-items:center; gap:12px; margin-bottom:12px; }
+  .mark { width:56px; height:56px; border-radius:15px; background:#111; color:#fff; display:grid; place-items:center;
+          font:700 24px/1 Inter, sans-serif; border:1px solid rgba(255,255,255,.16); box-shadow:0 8px 22px rgba(17,17,17,.30); }
+  .pill { display:flex; align-items:baseline; gap:8px; background:#eef0f3; border-radius:12px; padding:7px 14px; }
+  .pill b { font-size:19px; color:var(--t1); } .pill span { font-size:13px; color:var(--t3); }
+  .menu { background:#fff; border-radius:12px; box-shadow:0 0 0 1px rgba(0,0,0,.06), 0 14px 34px rgba(20,22,27,.14); padding:8px; }
+  .grp { font-size:12.5px; color:var(--t3); padding:8px 12px 4px; }
+  .it { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:8px; font-size:14px; color:var(--t1); }
+  .it.sel { background:#eaf1ff; }
+  .it.off { color:var(--t3); }
+  .it .chip { width:20px; height:20px; border-radius:5px; color:#fff; display:grid; place-items:center; font:700 10px/1 Inter; flex:none; }
+  .it .det { color:var(--t3); font-size:12.5px; font-family:var(--mono); }
+  .it .r { margin-left:auto; color:var(--t3); font-size:12.5px; }
+  .it .fix { margin-left:auto; color:var(--blue); font-size:12.5px; white-space:nowrap; }
+  .it .ok { margin-left:6px; color:var(--t2); }
+  .foot { font-size:12px; color:var(--t3); padding:6px 12px 6px; line-height:1.5; }
+
+  /* the transcript's sign-in card (chat-authfix) */
+  .bubble { margin-left:auto; width:max-content; background:#eaf1ff; border-radius:14px; padding:8px 14px; font-size:14px; margin-bottom:18px; }
+  .card { border:1px solid var(--warn-line); background:var(--warn-bg); border-radius:10px; padding:12px 14px; font-size:13px; }
+  .card .h { display:flex; align-items:center; gap:8px; font-weight:600; color:var(--t1); }
+  .card .h i { color:var(--warn); font-style:normal; }
+  .card .msg { margin-top:6px; color:var(--t3); font-size:12px; }
+  .card .desc { margin-top:8px; color:var(--t2); line-height:1.6; }
+  .card .go { margin-top:10px; display:inline-block; background:#fff; border:1px solid #d9d9d9; border-radius:7px; padding:4px 12px; font-size:13px; color:var(--t1); }
+  .card .go.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .card .last { margin-top:10px; color:var(--t2); font-size:12px; border-left:2px solid #e2e4e8; padding-left:8px; }
+  .card .retry { margin-top:6px; display:inline-block; border:1px solid #d9d9d9; background:#fff; border-radius:7px; padding:4px 12px; font-size:13px; }
+  .strike { text-decoration:line-through; text-decoration-color:var(--red); text-decoration-thickness:2px; }
+  .sub { font-size:15px; font-weight:700; margin:40px 0 14px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 0 0 1px rgba(0,0,0,.05); font-size:13px; }
+  th, td { text-align:left; vertical-align:top; padding:10px 14px; border-bottom:1px solid #eceef2; line-height:1.6; }
+  th { background:#f6f7f9; font-size:11.5px; letter-spacing:.05em; color:var(--ink-3); }
+  tr:last-child td { border-bottom:0; }
+</style>
+</head>
+<body>
+<div class="part">
+  <h1>Pi with no API key: the new-session list after this version</h1>
+  <p class="lede">
+    This version (<code>faa532eb98</code>) changes only <b>what the runner says after</b> Pi refuses a prompt: Pi's
+    <code>/login</code> help and doc paths become <i>"Failed to authenticate: Pi has no API key for …"</i>.
+    <b>The list itself is unchanged</b>. The runner reports Pi's sign-in as <code>unknown</code>
+    (<code>enginehealth.go</code>), so the list cannot tell that <code>~/.pi/agent</code> has no key, and still offers
+    it as runnable. <b>①</b> is what ships. <b>②</b> is where that pick still leads, with the new card copy, and its
+    remaining flaw. <b>③</b> proposes how the list could warn before the first message.
+  </p>
+
+  <div class="row">
+    <!-- ① -->
+    <div>
+      <span class="tag ship">SHIPS IN THIS VERSION · UNCHANGED</span>
+      <h3>① New session → Pi → Provider</h3>
+      <div class="stage">
+        <div class="head"><div class="mark">P</div><div class="pill"><b>Pi</b><span>Pi's own config ▾</span></div></div>
+        <div class="menu">
+          <div class="grp">On ws03</div>
+          <div class="it sel" style="position:relative"><span>Pi's own config</span><span class="det">~/.pi/agent</span><span class="r">claude-sonnet-5-5</span><span class="ok">✓</span></div>
+          <div class="grp">API keys</div>
+          <div class="it"><span class="chip" style="background:#111">O</span>OpenAI<span class="r">gpt-5.6</span></div>
+          <div class="it"><span class="chip" style="background:#4d6bfe">D</span>DeepSeek<span class="r">deepseek-v4.1</span></div>
+        </div>
+        <span class="pin red" style="left:8px; top:198px">1</span>
+      </div>
+      <ul class="notes">
+        <li><span class="n red">1</span><span><b>Still listed as runnable, and picked by default</b> (<code>landingOf</code> prefers the own config unless the workspace last ran another). The row is
+          disabled only when Pi is <i>Not installed</i> (<code>piOwnChoice</code>). An empty <code>~/.pi/agent</code>
+          looks the same as a working one.</span></li>
+      </ul>
+    </div>
+
+    <!-- ② -->
+    <div>
+      <span class="tag bad">WHERE ① LEADS · AFTER THIS VERSION</span>
+      <h3>② First message: the red line becomes a card</h3>
+      <div class="stage">
+        <div class="bubble">hi</div>
+        <div class="card" style="position:relative">
+          <div class="h"><i>⚠</i>Provider authentication failed</div>
+          <div class="msg">Failed to authenticate: Pi has no API key for the selected model. Connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner.</div>
+          <div class="desc"><span class="strike">The API key was rejected. Update it on the Machines &amp; models page, then send your message again.</span></div>
+          <div class="go"><span class="strike">Update the API key</span></div>
+          <div class="last">hi</div>
+          <div class="retry">Retry — re-send my last message</div>
+          <span class="pin green" style="left:-34px; top:34px">2</span>
+          <span class="pin red" style="left:-34px; top:96px">3</span>
+        </div>
+      </div>
+      <ul class="notes">
+        <li><span class="n green">2</span><span><b>Better than today.</b> No <code>/login</code>, no paths on the runner,
+          and one sentence saying what to do in Orbit.</span></li>
+        <li><span class="n red">3</span><span><b>Still wrong for Pi's own config.</b> <code>AuthErrorCard</code> treats any
+          provider outside <code>LOCAL_LOGIN</code> as a <i>rejected key</i>. Here no key was rejected because none
+          exists, and the button opens a key that isn't there. It needs a Pi branch (③b).</span></li>
+      </ul>
+    </div>
+
+    <!-- ③ -->
+    <div>
+      <span class="tag new">PROPOSAL · NOT BUILT</span>
+      <h3>③ The list warns before the first message</h3>
+      <div class="stage">
+        <div class="head"><div class="mark">P</div><div class="pill"><b>Pi</b><span>OpenAI ▾</span></div></div>
+        <div class="menu">
+          <div class="grp">On ws03</div>
+          <div class="it off" style="position:relative"><span>Pi's own config — No API key</span><span class="fix">Add a key →</span></div>
+          <div class="grp">API keys</div>
+          <div class="it sel"><span class="chip" style="background:#111">O</span>OpenAI<span class="r">gpt-5.6</span><span class="ok">✓</span></div>
+          <div class="it"><span class="chip" style="background:#4d6bfe">D</span>DeepSeek<span class="r">deepseek-v4.1</span></div>
+        </div>
+        <span class="pin blue" style="left:8px; top:198px">4</span>
+        <span class="pin blue" style="left:8px; top:270px">5</span>
+        <div style="margin-top:26px; font-size:12.5px; color:var(--t3)">③b · the card, for a Pi session on its own config</div>
+        <div class="card" style="margin-top:8px">
+          <div class="h"><i>⚠</i>Pi has no API key on “ws03”</div>
+          <div class="desc">Pick one of your API keys for this session, or add the provider's key to <code>~/.pi/agent</code> on that machine.</div>
+          <div class="go primary">Use an API key</div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li><span class="n">4</span><span><b>Disabled, with the reason and a way out,</b> the same row shape as
+          <i>Not installed</i> or <i>Region not supported</i>. "Add a key →" opens Machines &amp; models.</span></li>
+        <li><span class="n">5</span><span><b>The default moves to a key Pi can run.</b> If there is none, ① stays as
+          it is and ③b covers the first message.</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sub">What ③ needs</div>
+  <table>
+    <tr><th style="width:22%">PIECE</th><th>CHANGE</th><th style="width:26%">PRECEDENT</th></tr>
+    <tr><td>Runner</td><td>The engine report says when <code>~/.pi/agent</code> has neither <code>auth.json</code> credentials nor a
+      <code>models.json</code> key, and the runner has no provider key in its environment (<code>piProviderCredentialEnv</code>):
+      <code>piNoKey: true</code>.</td><td><code>openCodeNoKey</code> (runner → apiserver <code>sanitizeRunnerEngines</code>)</td></tr>
+    <tr><td>Apiserver</td><td>Passes <code>piNoKey</code> through, as it does <code>openCodeNoKey</code>.</td><td><code>runner-engines.ts:127</code></td></tr>
+    <tr><td>Web · iOS · macOS · Android</td><td><code>piOwnChoice</code> gets <code>unavailable: 'No API key'</code>. Nothing more for the default:
+      <code>landingOf</code> already skips unavailable rows. <code>AuthErrorCard</code> gets a <code>pi</code> branch (③b).</td><td><code>openCodeMissing</code>, Antigravity's <code>needsKey</code> card</td></tr>
+  </table>
+</div>
+</body>
+</html>

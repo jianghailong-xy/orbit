@@ -30,6 +30,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     parent: CoroutineScope, val target: DraftTarget? = null,
     private val seedImage: suspend (remoteId: String, loadBytes: suspend () -> ByteArray?) -> Unit = { _, _ -> },
     private val onCatalogLoaded: (ComposerCatalog) -> Unit = {},
+    private val onDraftChanged: (sessionId: String, text: String, attachmentMimeTypes: List<String>) -> Unit = { _, _, _ -> },
     private val refresh: () -> Unit = {}) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
@@ -64,6 +65,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             // A message the last run left in the outbox comes back as its Not sent bubble, with Retry and Put back: never sent again by
             // itself (owner decision 2, 2026-11-27). Update in place so a catalog or opening bubble adopted from a draft survives restore.
             mutable.update { it.copy(draft = draft, loaded = true, busy = false, error = null) }
+            syncDraftPreview(draft)
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
@@ -72,8 +74,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     }
 
     fun close() { job.cancel() }
+    private fun syncDraftPreview(draft: ComposerDraft = mutable.value.draft) {
+        if (target == null) onDraftChanged(sessionId, draft.text, draft.attachments.map { it.mime })
+    }
     private suspend fun persist() = disk.withLock {
-        auth.writeData(handle, DataKind.DRAFT, key, Wire.json.encodeToString(mutable.value.draft).encodeToByteArray())
+        val draft = mutable.value.draft
+        syncDraftPreview(draft)
+        auth.writeData(handle, DataKind.DRAFT, key, Wire.json.encodeToString(draft).encodeToByteArray())
     }
     private fun error(e: Exception) {
         mutable.update { it.copy(error = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e)
@@ -87,6 +94,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     fun edit(text: String, start: Int, end: Int, refs: Map<String, PickedReference>? = null) {
         if (!state.value.loaded) return
         mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end, refs = refs ?: it.draft.refs)) }
+        syncDraftPreview()
         launch { persist() }
     }
     fun clearError() { mutable.update { it.copy(error = null) } }

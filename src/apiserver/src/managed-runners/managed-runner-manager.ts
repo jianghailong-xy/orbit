@@ -38,6 +38,7 @@ import {
   releaseCapacity,
   reserveCapacity,
   shortDimensions,
+  storageText,
   syncCapacityPool,
   type CapacityPool,
   type ComputeAmounts,
@@ -827,6 +828,10 @@ export class ManagedRunnerManager {
    * the pool's figures change in one transaction, the pool's by a single conditional UPDATE that
    * takes nothing unless every dimension still fits (managed-runner-capacity.ts).
    *
+   * A new storage share is the volume of the mapping's size (`storageShare(mapping)`); one held is kept, whatever the
+   * size now: a resize that grows the volume raised it already, in the transaction that recorded the size
+   * (managed-runner-capacity.ts `growStorageShare`), and a smaller size never shrinks it.
+   *
    * A compute share records the size it was taken for (managed-runner-size.ts). One held for another size than the
    * mapping's now — a retry that kept it after the size changed, or a size changed between admission and the instance
    * being made (`starting` sends that one back here) — is given back and taken again at the size the instance will be
@@ -837,7 +842,7 @@ export class ManagedRunnerManager {
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
     const resized = held?.compute ? this.resizeTo(mapping) : null;
-    const needStorage = held?.storage ? null : this.backend.storageShare();
+    const needStorage = held?.storage ? null : this.backend.storageShare(mapping);
     const needCompute = held?.compute && !resized ? null : this.backend.computeShare(mapping);
     const size = this.builtSize(mapping);
     const reservation: ManagedRunnerReservation = {
@@ -1039,6 +1044,9 @@ export class ManagedRunnerManager {
           startupDeadlineAt: new Date(this.now().getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000),
         });
       }
+      // Resized to more cores: its volume grows before the instance mounts it.
+      const growing = await this.volumeGrown(mapping, storage);
+      if (growing) return growing;
       // An account without Beta updates has its Pods made from the stable release's image, where one is pinned.
       await this.backend.requireInstanceGuard(mapping, channel!);
       const begun = await this.beginOperation(mapping, 'CREATE_POD');
@@ -1155,6 +1163,27 @@ export class ManagedRunnerManager {
     const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
     if (!image) return null;
     return this.rollWhenIdle(mapping, image, `idle at a size it no longer has, to be ${sizeText(size)}`);
+  }
+
+  /**
+   * Before an instance is made: the volume as large as the mapping's storage share says (a resize to more cores raised
+   * the share, managed-runner-capacity.ts `growStorageShare`), by the backend (`growVolume`). Null when it is, and the
+   * instance is made; a wait (within the startup deadline) while the growth is asked for or under way, so no instance
+   * mounts the volume before it has grown. A growth the backend's host refuses is logged, and the instance starts on the
+   * volume as it is, the share kept: the next instance made asks again. Never shrinks.
+   */
+  private async volumeGrown(mapping: ManagedRunner, verified: VerifiedVolume): Promise<Step | null> {
+    const bytes = readReservation(mapping.reservation)?.storage?.durableBytes;
+    if (bytes === undefined || !this.backend.growVolume) return null;
+    const growth = await this.backend.growVolume(mapping, verified, bytes);
+    if (growth.state === 'ready') return null;
+    const sizes = `from ${storageText(growth.from)} to ${storageText(growth.to)}`;
+    if (growth.state === 'refused') {
+      this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.volume} ${mapping.pvcName} was not grown ${sizes}: ${growth.detail}; it starts at the size it has`);
+      return null;
+    }
+    if (growth.asked) this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.volume} ${mapping.pvcName} asked to grow ${sizes} before its instance starts`);
+    return this.waitWithin(mapping);
   }
 
   /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
@@ -2324,6 +2353,9 @@ export class ManagedRunnerManager {
       current = await this.beginOperation(current, 'CREATE_PVC');
     } else {
       if (!pool.enabled) return { mapping };
+      // Its volume is its size's: a pool volume is the profile's default size's, and only a runner of that size takes one.
+      const bytes = readReservation(mapping.reservation)?.storage?.durableBytes;
+      if (bytes === undefined || !pool.fits(bytes)) return { mapping };
       const claimed = await this.claimPooledVolume(mapping, pool);
       if (!claimed) return { mapping };
       ({ mapping: current, row } = claimed);

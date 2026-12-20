@@ -90,6 +90,7 @@ describe('the indicator’s words', () => {
     expect(runnerUpdateIndicator(runner({ drainWaiting: undefined }), 'HPC')).toBeNull();
     expect(runnerUpdateIndicator(runner({ drainWaiting: null }), 'HPC')).toBeNull();
     expect(runnerUpdateIndicator(runner({ drainWaiting: { sessions: 0, messages: 0 } }), 'HPC')).toBeNull();
+    expect(runnerUpdateIndicator(runner({ online: false, drainWaiting: { sessions: 1, messages: 0, stopping: true } }), 'Orbit Cloud')).toBeNull();
   });
 });
 

@@ -134,6 +134,7 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
     /// session is doing nothing beyond its status. `runningBgCount` is never null: nil keeps the row's.
     public let activity: String??
     public let runningBgCount: Int?
+    public let sandboxQueued: Bool?
     /// An omitted key preserves the row's count. An explicit null clears the badge.
     public let createdTasksActive: SessionCreatedTasksActive??
     /// Server-normalized state, omitted by older control planes.
@@ -241,6 +242,7 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
             ? .some(try? values.decodeIfPresent(String.self, forKey: .activity))
             : nil
         runningBgCount = try? values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+        sandboxQueued = try values.decodeIfPresent(Bool.self, forKey: .sandboxQueued)
         createdTasksActive = values.contains(.createdTasksActive)
             ? .some(try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive))
             : nil

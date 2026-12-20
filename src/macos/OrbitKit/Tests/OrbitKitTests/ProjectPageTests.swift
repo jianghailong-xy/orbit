@@ -43,9 +43,25 @@ final class ProjectPageTests: XCTestCase {
                         .contains { $0.key == "onIntegrationLine" })
     }
 
-    func testOverviewSubtitleCountsTasksAndDependencies() {
-        XCTAssertEqual(ProjectPage.overviewSubtitle(.init(taskCount: 34, edgeCount: 18)), "34 tasks · 18 dependencies")
-        XCTAssertEqual(ProjectPage.overviewSubtitle(.init(taskCount: 1, edgeCount: 1)), "1 task · 1 dependency")
+    func testTheStatusLineNamesOnlyTheLanesThatHoldWork() {
+        let b = ProjectPanoramaBuckets(running: 2, ready: 4, done: 3)
+        let cells = ProjectPage.overviewCells(b, taskCount: 9, line: nil)
+        let line = ProjectPage.statusLine(cells, taskCount: 9, started: true, paused: false)
+        XCTAssertEqual(line.total, "9 tasks")
+        XCTAssertEqual(line.counts.map(\.text), ["2 running", "4 ready", "3 done"])
+        XCTAssertEqual(line.counts.map(\.id), ["running", "ready", "done"])
+        XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 1, started: true, paused: false).total, "1 task")
+        // Ready work that waits on the owner's start, or on a pause, says so: a bare "4 ready"
+        // would read as work about to run.
+        let waiting = ProjectPage.overviewCells(b, taskCount: 9, line: nil, started: false)
+        XCTAssertEqual(ProjectPage.statusLine(waiting, taskCount: 9, started: false, paused: false)
+                        .counts.map(\.text), ["2 running", "4 ready · starts when you start", "3 done"])
+        let paused = ProjectPage.overviewCells(b, taskCount: 9, line: nil, paused: true)
+        XCTAssertEqual(ProjectPage.statusLine(paused, taskCount: 9, started: true, paused: true)
+                        .counts.map(\.text), ["2 running", "4 ready · project is paused", "3 done"])
+        XCTAssertEqual(ProjectPage.statusLine(ProjectPage.overviewCells(ProjectPanoramaBuckets(), taskCount: 0, line: nil),
+                                              taskCount: 0, started: nil, paused: false),
+                       ProjectPage.StatusLine(total: "No tasks yet", counts: []))
     }
 
     // MARK: Acceptance criteria
@@ -116,10 +132,14 @@ final class ProjectPageTests: XCTestCase {
     }
 
     func testCoordinatorRowsReadTheWayTheWebCardDoes() {
-        XCTAssertEqual(ProjectPage.coordinatorOrdinal("0"), "1st coordinator of this project")
-        XCTAssertEqual(ProjectPage.coordinatorOrdinal("1"), "2nd coordinator of this project")
-        XCTAssertEqual(ProjectPage.coordinatorOrdinal("10"), "11th coordinator of this project")
-        XCTAssertEqual(ProjectPage.coordinatorOrdinal("21"), "22nd coordinator of this project")
+        // A conversation that exists is one row; every state the owner has to fix keeps its card.
+        XCTAssertTrue(ProjectPage.coordinatorRow(status(.live, session: .init(id: "s", runState: .running))))
+        XCTAssertTrue(ProjectPage.coordinatorRow(status(.live, session: .init(id: "s", lifecycleState: .completed))))
+        XCTAssertFalse(ProjectPage.coordinatorRow(status(.live)))
+        XCTAssertFalse(ProjectPage.coordinatorRow(status(.neverOpened)))
+        XCTAssertFalse(ProjectPage.coordinatorRow(status(.trashed)))
+        XCTAssertFalse(ProjectPage.coordinatorRow(status(.unavailable)))
+        XCTAssertEqual(ProjectPage.coordinatorRowLabel, "Coordinator")
         XCTAssertEqual(ProjectPage.wakeupsLine(.init(state: "DELIVERED", at: iso(240)), now: Self.now),
                        "delivered · last 4m ago")
         XCTAssertEqual(ProjectPage.wakeupsLine(.init(state: "NONE"), now: Self.now), "none yet")
@@ -129,11 +149,6 @@ final class ProjectPageTests: XCTestCase {
                        "30 of 30 · paused")
         XCTAssertEqual(ProjectPage.selfStartedFraction(.init(selfStartedToday: 31, limit: 30)), 1)
         XCTAssertNil(ProjectPage.selfStartedFraction(.init(selfStartedToday: 3)))
-        XCTAssertEqual(ProjectPage.lastActive(.init(id: "s", startedAt: iso(3_600), finishedAt: iso(720)),
-                                              readAt: iso(0)), "last active 12m ago")
-        // Started a month ago, talked twelve minutes ago: the newest turn is what it was last active at.
-        XCTAssertEqual(ProjectPage.lastActive(.init(id: "s", startedAt: iso(2_592_000), lastTurnAt: iso(720)),
-                                              readAt: iso(0)), "last active 12m ago")
     }
 
     // MARK: Open items

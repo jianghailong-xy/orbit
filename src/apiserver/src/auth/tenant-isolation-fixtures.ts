@@ -476,7 +476,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     });
 
     const provider = async (label: string) =>
-      idOf(await as('POST', '/providers/mine', { label, baseUrl: 'https://census.invalid/v1', apiKey: `sk-${label}-0123456789` }), `provider ${label}`);
+      idOf(await as('POST', '/providers/mine', { label, baseUrl: 'https://census.invalid/v1', apiKey: `sk-${label}-0123456789`, models: [{ value: 'census-model', label: 'Census model' }] }), `provider ${label}`);
     const providerId = await provider(`${name}-provider`);
     const poolMemberId = await provider(`${name}-pool-member`);
     const poolId = idOf(await as('POST', '/providers/pools', { label: `${name} pool` }), 'a pool');
@@ -730,7 +730,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const adminProvider = async (label: string) => {
       const id = randomUUID();
       await db.modelProvider.create({
-        data: { id, slug: `${label}-${RUN}`, label, baseUrl: 'https://census.invalid/v1', apiKeyEnc: encryptSecret(`sk-${label}`) },
+        data: { id, slug: `${label}-${RUN}`, label, baseUrl: 'https://census.invalid/v1', apiKeyEnc: encryptSecret(`sk-${label}`),
+          models: [{ value: 'census-model', label: 'Census model' }] },
       });
       return id;
     };

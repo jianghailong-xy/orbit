@@ -44,27 +44,22 @@ export interface ListingRowFacts {
   released?: boolean | null;
   lastTurnOutcome?: string | null;
   endReason?: string | null;
+  sandboxQueued?: boolean | null;
 }
 
 const knownPhase = (phase: string | null | undefined): string | null =>
   typeof phase === 'string' && (SESSION_PHASES as readonly string[]).includes(phase) ? phase : null;
 
-/** `sessionFailed`: with the phase fields, a release by a failed turn nobody asked to end; else the status word. */
-const rowFailed = (row: ListingRowFacts): boolean =>
-  knownPhase(row.phase) && typeof row.released === 'boolean'
-    ? row.released && !row.endReason && row.lastTurnOutcome === 'FAILED'
-    : row.status === 'FAILED';
-
-/** `sessionNeedsOwner`: an approval, question or owner decision is waiting, or a failure no retry is armed for. */
+/** `sessionNeedsOwner`: an approval, question or owner decision is waiting on this row. */
 export const listingRowNeedsOwner = (row: ListingRowFacts): boolean =>
-  (row.pendingApprovals ?? 0) > 0 || (rowFailed(row) && !row.retryAt);
+  (row.pendingApprovals ?? 0) > 0;
 
-/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), or a failure the server
- *  is retrying. */
+/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), phase IDLE with
+ *  `sandboxQueued` (all of its sandboxes waiting for room), or a failure the server is retrying. */
 export const listingRowIsWorking = (row: ListingRowFacts): boolean => {
   const phase = knownPhase(row.phase);
   const inFlight = phase ? phase === 'RUNNING' || phase === 'PENDING' : row.status === 'RUNNING' || row.status === 'PENDING';
-  return inFlight || (row.status === 'FAILED' && !!row.retryAt);
+  return inFlight || (phase === 'IDLE' && row.sandboxQueued === true) || (row.status === 'FAILED' && !!row.retryAt);
 };
 
 /** `sessionIsRunning`: executing now (phase RUNNING, or status RUNNING without phase), rather than queued or
@@ -311,15 +306,10 @@ export function buildSessionListing(input: {
         return held ? `project:${held}` : session.id;
       }));
       const activity = input.activity;
-      const folderEndedNeeds = input.pausedCoordinatorEnded && view !== 'completed'
-        ? [...new Set(filed.map(heldBy).filter((id): id is string => id != null && input.pausedCoordinatorEnded!.has(id)))]
-            .filter((projectId) => !filed.some((s) => heldBy(s) === projectId && activity?.needsYou.has(s.id)))
-            .length
-        : 0;
       folders.push({
         folderId: folder.id,
         rowCount: rows.size,
-        needsYou: (activity ? filed.filter((session) => activity.needsYou.has(session.id)).length : 0) + folderEndedNeeds,
+        needsYou: activity ? filed.filter((session) => activity.needsYou.has(session.id)).length : 0,
         // Its dot: a session in it running, or running a task it created (the owner, 2026-11-30: a folder shows that it
         // is doing something, not how many of its tasks are).
         running: activity

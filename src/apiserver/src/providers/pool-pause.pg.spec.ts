@@ -110,7 +110,7 @@ suite('manual pool pauses: permissions, membership scope, next turn, expiry and 
   await t.test('Claude pause is membership-scoped and all-paused resolution cannot fall back to the runner', async () => {
     const provider = await db.modelProvider.create({ data: {
       ownerId: owner.id, slug: `pause-member-${randomUUID()}`, label: 'Claude account', runtime: 'claude',
-      baseUrl: 'https://api.anthropic.com', apiKeyEnc: encryptSecret('sk-ant-oat01-pause-token'), models: [],
+      baseUrl: 'https://api.anthropic.com', apiKeyEnc: encryptSecret('sk-ant-oat01-pause-token'), models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
     } });
     const first = await providers.createPool(owner.id, { label: `Pause Claude ${randomUUID()}`, providerIds: [provider.id] });
     const second = await providers.createPool(owner.id, { label: `Other Claude ${randomUUID()}`, providerIds: [provider.id] });
@@ -124,7 +124,7 @@ suite('manual pool pauses: permissions, membership scope, next turn, expiry and 
     assert.equal((await db.modelProvider.findUniqueOrThrow({ where: { id: provider.id } })).enabled, true);
     const backup = await db.modelProvider.create({ data: {
       ownerId: owner.id, slug: `pause-backup-${randomUUID()}`, label: 'Claude backup', runtime: 'claude',
-      baseUrl: 'https://api.anthropic.com', apiKeyEnc: encryptSecret('sk-ant-oat01-backup-token'), models: [],
+      baseUrl: 'https://api.anthropic.com', apiKeyEnc: encryptSecret('sk-ant-oat01-backup-token'), models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
     } });
     await providers.addPoolMember(owner.id, first.id, backup.id);
     const runner = await db.runner.create({ data: { ownerId: owner.id, name: 'pause-Claude', tokenHash: randomUUID() } });

@@ -289,7 +289,19 @@ var loginBrowserWatchTab = watchTabNavigations
 //   - every page's current address, read every loginBrowserCaptureEvery: a callback reached in another tab, or a
 //     watch that could not be kept.
 func (r *loginRelay) takeCodeFromBrowser(run *loginRun, lr LoginCommand, endpoint, tabID string, callback *url.URL, state string, paste func(string) string, taken func()) {
-	ctx, stop := context.WithCancel(run.ctx)
+	code, ok := waitForCallbackCode(run.ctx, endpoint, tabID, callback, state)
+	if !ok {
+		return
+	}
+	logln("login: code taken from the runner's browser")
+	taken()
+	r.submitCode(LoginCommand{Action: "code", Engine: lr.Engine, Account: lr.Account, Attempt: run.attempt, Code: paste(code)}, run.report)
+}
+
+// waitForCallbackCode watches the browser at endpoint, as takeCodeFromBrowser describes, until a page reaches callback
+// with state, and answers the code it carries. ok is false once ctx ends first.
+func waitForCallbackCode(ctx context.Context, endpoint, tabID string, callback *url.URL, state string) (code string, ok bool) {
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	found := make(chan string, 1)
 	offer := func(address string) {
@@ -308,12 +320,9 @@ func (r *loginRelay) takeCodeFromBrowser(run *loginRun, lr LoginCommand, endpoin
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return "", false
 		case code := <-found:
-			logln("login: code taken from the runner's browser")
-			taken()
-			r.submitCode(LoginCommand{Action: "code", Engine: lr.Engine, Account: lr.Account, Attempt: run.attempt, Code: paste(code)}, run.report)
-			return
+			return code, true
 		case <-tick.C:
 		}
 		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

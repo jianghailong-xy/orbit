@@ -566,8 +566,9 @@ export const listAccountSandboxesPage = (params?: {
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
   api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
 
-/** The account's core-hours, per calendar month and per sandbox (§9). */
-export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
+/** The account's core-hours, per calendar month, per day and per sandbox (§9): days and months in this browser's time zone. */
+export const sandboxUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/sandboxes/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -1434,8 +1435,19 @@ export const unpinSession = (sessionId: string) =>
 // re-send, so a re-send is not what this session is waiting on: the card swaps its verb for
 // Continue (`CONTINUE_MESSAGE`, @orbit/shared) instead of offering a Retry that has nothing to
 // carry. Empty `text` without it means the sweep re-sends a reply or confirmation turn itself.
+export interface SessionRetryAttachment {
+  id: string;
+  mime?: string;
+  name?: string;
+}
+
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: boolean }>(
+  api<{
+    text: string;
+    attachments?: SessionRetryAttachment[];
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: boolean;
+  }>(
     `/sessions/${sessionId}/retry-message`,
   );
 
@@ -1450,7 +1462,7 @@ export const getSessionRetryMessage = (sessionId: string) =>
 // goes where the session is, which is what a Retry pressed with nothing chosen must do.
 export const resendSessionRetryMessage = (
   sessionId: string,
-  identity: { provider?: string; account?: string } = {},
+  identity: { provider?: string; account?: string; model?: string } = {},
 ) =>
   api<{ turnId: string; placement?: string }>(`/sessions/${sessionId}/retry-message`, {
     method: 'POST',

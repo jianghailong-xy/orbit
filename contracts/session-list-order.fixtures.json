@@ -4,10 +4,10 @@
     "Input: the Open list's rows. A row with completedAt or deletedAt set is not in it (the Completed view orders by completedAt; Trash, the rows with deletedAt, is expectedTrash below).",
     "Each row goes to the FIRST section that takes it, in this order: Pinned, Needs you, Working, then one date section.",
     "Pinned: pinnedAt is set.",
-    "Needs you: needsOwner, which is pendingApprovals > 0 (a permission card, a question, an owner decision waiting on this row) OR status FAILED with no retryAt armed.",
-    "Working: phase RUNNING or PENDING when the row carries phase (RUNNING covers work outside a turn: a background job or a SubAgent still running), otherwise status RUNNING or PENDING; or status FAILED with retryAt armed (the server is retrying it).",
+    "Needs you: needsOwner, which is pendingApprovals > 0 (a permission card, a question, an owner decision waiting on this row). Failed sessions with no retry armed stay in their date section.",
+    "Working: phase RUNNING or PENDING when the row carries phase (RUNNING covers work outside a turn: a background job or a SubAgent still running), or phase IDLE with sandboxQueued true (all of its sandboxes are waiting for room), otherwise status RUNNING or PENDING; or status FAILED with retryAt armed (the server is retrying it).",
     "Every other row goes to a date section by the calendar day of listedAt (createdAt when listedAt is null), counted back from today in the reader's time zone: 0 or a future instant 'Today', 1 'Yesterday', 2–7 '2–7 days ago', 8–30 '8–30 days ago', more 'Older'.",
-    "Within every section: listedAt descending (createdAt when null), then createdAt descending, then id ascending. Within Working, running rows (phase RUNNING, or status RUNNING without phase) come before queued and retrying rows, each ordered the same way. pinnedAt counts only where the Pinned section is drawn: in every other section and view a pinned row is ordered like any other. lastTurnAt is never an order key: it is the liveness clock and moves with every streamed event.",
+    "Within every section: listedAt descending (createdAt when null), then createdAt descending, then id ascending. Within Working, running rows (phase RUNNING, or status RUNNING without phase) come before queued, sandbox-queued and retrying rows, each ordered the same way. pinnedAt counts only where the Pinned section is drawn: in every other section and view a pinned row is ordered like any other. lastTurnAt is never an order key: it is the liveness clock and moves with every streamed event.",
     "Empty sections are not drawn.",
     "With a tag filter on (expectedTagFilter: the same Open rows, as if every one carried the tag), the Pinned section is not drawn: a pinned row goes to Needs you, Working or its date section like any other. Needs you and Working stay.",
     "listedAt moves only when the session changes for its owner: it is created; a person sends it a message; a turn ends on the owner (any turn answered with nothing queued behind it, a wake-up's or another session's included; a card or question raised; an owner request filed); it ends (SUCCEEDED, FAILED, CANCELLED) or is completed. Streamed text, tool calls, background-job output, a wake-up turn's arrival, queue claims and runner reconnects do not move it.",
@@ -111,11 +111,11 @@
       "retryAt": null,
       "completedAt": null,
       "deletedAt": null,
-      "needsOwner": true,
+      "needsOwner": false,
       "listedAt": "2026-11-18T15:00:00.000Z",
       "lastTurnAt": "2026-11-18T15:00:00.000Z",
       "createdAt": "2026-09-01T00:00:00.000Z",
-      "note": "Failed with no retry armed"
+      "note": "Failed with no retry armed stays in its date section, not Needs you"
     },
     {
       "id": "work-ui-copy",
@@ -146,6 +146,23 @@
       "lastTurnAt": "2026-11-20T11:59:57.000Z",
       "createdAt": "2026-09-01T00:00:00.000Z",
       "note": "Queued counts as Working, below running rows"
+    },
+    {
+      "id": "work-sandbox-queued",
+      "status": "AWAITING_INPUT",
+      "phase": "IDLE",
+      "sandboxQueued": true,
+      "serverFacts": {"finishedAt": null, "turnState": null, "sandboxQueued": true},
+      "pinnedAt": null,
+      "pendingApprovals": 0,
+      "retryAt": null,
+      "completedAt": null,
+      "deletedAt": null,
+      "needsOwner": false,
+      "listedAt": "2026-11-20T09:00:00.000Z",
+      "lastTurnAt": "2026-11-20T11:59:56.000Z",
+      "createdAt": "2026-09-01T00:00:00.000Z",
+      "note": "Parked with its sandboxes all waiting for room (phase IDLE, sandboxQueued true): counts as Working, below running rows alongside Queued"
     },
     {
       "id": "work-retrying",
@@ -456,8 +473,7 @@
       "section": "Needs you",
       "ids": [
         "needs-question",
-        "needs-blocked",
-        "needs-failed"
+        "needs-blocked"
       ]
     },
     {
@@ -467,6 +483,7 @@
         "work-ci",
         "work-bg-job",
         "work-queued",
+        "work-sandbox-queued",
         "work-retrying"
       ]
     },
@@ -491,6 +508,7 @@
     {
       "section": "2–7 days ago",
       "ids": [
+        "needs-failed",
         "days-2",
         "days-7"
       ]
@@ -515,7 +533,6 @@
       "ids": [
         "needs-question",
         "needs-blocked",
-        "needs-failed",
         "pin-asking"
       ]
     },
@@ -527,6 +544,7 @@
         "pin-running",
         "work-bg-job",
         "work-queued",
+        "work-sandbox-queued",
         "work-retrying"
       ]
     },
@@ -551,6 +569,7 @@
     {
       "section": "2–7 days ago",
       "ids": [
+        "needs-failed",
         "days-2",
         "days-7"
       ]

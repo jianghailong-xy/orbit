@@ -7,11 +7,9 @@ import {
   ClockCircleOutlined,
   CloudOutlined,
   DesktopOutlined,
-  DisconnectOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
   FolderAddOutlined,
-  FolderOutlined,
   HolderOutlined,
   LoadingOutlined,
   LogoutOutlined,
@@ -46,7 +44,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   PlanUsage,
@@ -100,7 +98,7 @@ import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
-import { activeSessionDrag, dragCarriesSession, workspaceDropTakes, type DraggedSession } from '../lib/sessionDrag';
+import { hoveredWorkspaceDrop, registerWorkspaceDropHandler, subscribeWorkspaceDropHover, type DraggedSession } from '../lib/sessionDrag';
 import { useSessionWorkspaceDrop } from './SessionMoveModal';
 import {
   projectIsWorking,
@@ -1530,11 +1528,14 @@ export function WorkspaceStateMark({
     const title = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
     return (
       <Tooltip content={title}>
-        <DisconnectOutlined
+        <span
           className="tp-rail-offline"
+          role="img"
           aria-label={title}
-          style={{ color: 'var(--text-3)', fontSize: 16 }}
-        />
+          style={{ display: 'flex', color: 'var(--text-3)', fontSize: 16 }}
+        >
+          <SidebarNavIcon name="offline" />
+        </span>
       </Tooltip>
     );
   }
@@ -1687,35 +1688,28 @@ export function WorkspaceRow({
   // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
   const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
-  const [dropHover, setDropHover] = useState(false);
-  const takes = (e: ReactDragEvent): boolean =>
-    !!onSessionDrop && dragCarriesSession(e.dataTransfer?.types) && workspaceDropTakes(activeSessionDrag(), workspace.id);
+  const [dropHover, setDropHover] = useState(() => hoveredWorkspaceDrop() === workspace.id);
+  const sessionDropRef = useRef(onSessionDrop);
+  sessionDropRef.current = onSessionDrop;
+  const canDropSession = !!onSessionDrop;
+  useEffect(() => {
+    if (!canDropSession) {
+      setDropHover(false);
+      return;
+    }
+    setDropHover(hoveredWorkspaceDrop() === workspace.id);
+    const unsubHover = subscribeWorkspaceDropHover((id) => setDropHover(id === workspace.id));
+    const unsubDrop = registerWorkspaceDropHandler(workspace.id, (session) => sessionDropRef.current?.(session));
+    return () => {
+      unsubHover();
+      unsubDrop();
+    };
+  }, [canDropSession, workspace.id]);
   const row = (
     <div
+      data-workspace-drop-id={canDropSession ? workspace.id : undefined}
       className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}${dropHover ? ' drop-target' : ''}`}
       onClick={() => onOpen(workspace)}
-      onDragEnter={(e) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        setDropHover(true);
-      }}
-      onDragOver={(e) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (!dropHover) setDropHover(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropHover(false);
-      }}
-      onDrop={(e) => {
-        const dragged = activeSessionDrag();
-        setDropHover(false);
-        if (!takes(e) || !workspaceDropTakes(dragged, workspace.id)) return;
-        e.preventDefault();
-        onSessionDrop!(dragged);
-      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);
@@ -1726,17 +1720,16 @@ export function WorkspaceRow({
         role={offline ? 'img' : undefined}
         aria-label={offline ? offlineTitle : undefined}
       >
-        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <FolderOutlined aria-hidden="true" />}
+        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <SidebarNavIcon name="files" />}
         {showDiskBadge && <LowDiskMark className="tp-workspace-icon-disk" />}
         {managedRest(managed) && !showRunningDot && (
           <ManagedRunnerMark row={managed!} className="tp-workspace-icon-managed" />
         )}
         {offline && (
           <Tooltip content={offlineTitle}>
-            <DisconnectOutlined
-              className="tp-workspace-icon-offline"
-              aria-hidden="true"
-            />
+            <span className="tp-workspace-icon-offline" aria-hidden="true">
+              <SidebarNavIcon name="offline" />
+            </span>
           </Tooltip>
         )}
         {showWaiting && (

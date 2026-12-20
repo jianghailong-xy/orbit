@@ -1,0 +1,48 @@
+# Orbit (https://orbitd.io)
+# Public pages, docs, downloads, and /llms.txt are open to search and AI crawlers.
+# Private workspace routes, auth screens, APIs, and capability share links (/s/) are disallowed.
+
+User-agent: *
+User-agent: OAI-SearchBot
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Allow: /
+Allow: /download
+Allow: /help
+Allow: /privacy
+Allow: /llms.txt
+Disallow: /api/
+Disallow: /s/
+Disallow: /g/
+Disallow: /login
+Disallow: /enroll
+Disallow: /setup
+Disallow: /cli-login
+Disallow: /workspaces/
+Disallow: /sessions/
+Disallow: /tasks/
+Disallow: /projects/
+Disallow: /lists/
+Disallow: /settings/
+Disallow: /admin/
+Disallow: /drive/
+Disallow: /wiki/
+Disallow: /scheduled
+Disallow: /runners/
+Disallow: /providers/
+Disallow: /infrastructure
+Disallow: /shared-links
+Disallow: /secrets
+Disallow: /access-tokens
+Disallow: /profile
+Disallow: /help/questions
+Disallow: /home.html
+
+Sitemap: https://orbitd.io/sitemap.xml

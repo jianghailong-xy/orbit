@@ -62,7 +62,7 @@ internal class WikiSettingsActions(
     val moveToTrash: () -> Unit = {},
     /** The Trash row: Trash's own page. */
     val openTrash: () -> Unit = {},
-    /** Check again and run now (false), or Use this folder once confirmed (true): docs/wiki-repo-tiers-design.md §7.3. */
+    /** Check again and run now or Run now (false), or Use this folder once confirmed (true): docs/wiki-repo-tiers-design.md §7.3. */
     val runNow: (Boolean) -> Unit = {},
 )
 
@@ -80,6 +80,7 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
     workspaces: WikiSpaceWorkspaces? = null, trashed: Int = 0, health: WikiSpaceHealth? = null, now: Instant = Instant.now()) {
     val mode = WikiModeLogic.mode(space.settings)
     val repoCard = health?.let { WikiRepoCardLogic.card(it, now) }
+    val runNow = health?.let { WikiRepoCardLogic.runNow(it, now) }
     var confirmingFolder by remember { mutableStateOf(false) }
     if (confirmingFolder) {
         AlertDialog(onDismissRequest = { confirmingFolder = false }, modifier = Modifier.testTag("wiki-use-folder-dialog"),
@@ -195,6 +196,14 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                         WikiCard {
                             SettingsButtonRow(WikiModeCopy.maintenanceEdit + "…", "wiki-settings-edit", busy, onClick = actions.setUp)
                             HorizontalDivider(Modifier.padding(start = 16.dp))
+                            runNow?.let { run ->
+                                SettingsButtonRow(WikiRepoCardCopy.runNow, "wiki-settings-run-now", busy || !run.canRun) { actions.runNow(false) }
+                                run.blocked?.let {
+                                    Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("wiki-settings-run-blocked"),
+                                        style = WikiType.label, color = WikiPalette.secondary)
+                                }
+                                HorizontalDivider(Modifier.padding(start = 16.dp))
+                            }
                             SettingsButtonRow(WikiModeCopy.turnOff, "wiki-settings-turn-off", busy, destructive = true, onClick = actions.turnOff)
                         }
                     }

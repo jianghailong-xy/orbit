@@ -1,15 +1,18 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, Post, UseGuards } from '@nestjs/common';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Optional, Post, UseGuards } from '@nestjs/common';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Runner } from '@prisma/client';
-import { toUuid, type RunnerBrowserClearLoginsResponse, type RunnerBrowserOpenRequest, type RunnerBrowserOpenResponse, type RunnerBrowserStatus } from '@orbit/shared';
+import { LOGIN_BROWSER_OUTCOMES, toUuid, type LoginBrowserOutcome, type RunnerBrowserClearLoginsResponse, type RunnerBrowserOpenRequest, type RunnerBrowserOpenResponse, type RunnerBrowserStatus } from '@orbit/shared';
 
 import { ManagedRunnerBrowserEnabledGuard, ManagedRunnerBrowserService } from '../managed-runners/browser-state';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { loginCodeRelay } from '../runners/login-code-relay';
 import { PublicIdPipe } from '../common/public-id';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { accountBrowserRunner, claimBrowserClearApproval } from './runner-browser-clear-approval';
+import { LOGIN_RELAY_TIMEOUT_MS } from './runner-api.controller';
 
 /** The refusal of a sign-in request from a session that is not on the account's Orbit Cloud runner. */
 export const BROWSER_SIGN_IN_NOT_ORBIT_CLOUD = 'BROWSER_SIGN_IN_NOT_ORBIT_CLOUD';
@@ -19,6 +22,14 @@ export class BrowserSignInRequestDto {
   @IsString() @MaxLength(2048) site!: string;
   @IsString() @MaxLength(4000) reason!: string;
   @IsOptional() @IsString() @MaxLength(200) clientRequestId?: string;
+}
+
+/** POST /runner/browser/sign-in-result's body (CloudBrowserSignInResult). */
+export class CloudBrowserSignInResultDto {
+  @IsString() @MaxLength(64) runnerId!: string;
+  @IsString() @MaxLength(64) attempt!: string;
+  @IsIn(LOGIN_BROWSER_OUTCOMES as LoginBrowserOutcome[]) browser!: LoginBrowserOutcome;
+  @IsOptional() @IsString() @MaxLength(4096) code?: string;
 }
 
 /**
@@ -53,6 +64,14 @@ export class BrowserSignInRequestDto {
  *                         the owner answers. Only a session on the account's Orbit Cloud runner may: a session on any
  *                         other runner is refused 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD, since the login would be saved
  *                         in a browser that runner's agents cannot use.
+ *
+ *   POST /runner/browser/sign-in-result   the Orbit Cloud runner's answer on another runner's sign-in it was handed
+ *                         (cloudBrowserSignIns, docs/runner-browser-engine-sign-in-design.md §9), by its own credential
+ *                         and no session's: only the account's managed runner (403 otherwise), only about another runner
+ *                         of its owner (404 otherwise), only on the attempt still waiting with the browser asked for
+ *                         (`applied: false` otherwise). A code taken from the callback goes to that runner as the owner's
+ *                         paste does (RunnersService.submitLoginCode): Claude Code's on the row, Antigravity's held in
+ *                         memory (login-code-relay.ts). Never logged.
  */
 @UseGuards(ManagedRunnerBrowserEnabledGuard, RunnerAuthGuard)
 @Controller('runner/browser')
@@ -61,7 +80,44 @@ export class RunnerBrowserController {
     private readonly prisma: PrismaService,
     private readonly browser: ManagedRunnerBrowserService,
     private readonly requests: OwnerRequestsService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
+
+  @Post('sign-in-result')
+  @HttpCode(200)
+  async signInResult(@CurrentRunner() runner: Runner, @Body() dto: CloudBrowserSignInResultDto): Promise<{ ok: true; applied: boolean }> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: runner.id, ownerId: runner.ownerId }, select: { runnerId: true } });
+    if (!managed) throw new ForbiddenException('Only the account\'s Orbit Cloud runner signs another runner in from its browser');
+    let id: string;
+    try {
+      id = toUuid(dto.runnerId);
+    } catch {
+      throw new NotFoundException('No other runner of this account has this id');
+    }
+    const target = id === runner.id
+      ? null
+      : await this.prisma.runner.findFirst({
+        where: { id, ownerId: runner.ownerId },
+        select: { id: true, loginStatus: true, loginEngine: true, loginAt: true, loginBrowser: true },
+      });
+    if (!target) throw new NotFoundException('No other runner of this account has this id');
+    const waiting = target.loginStatus === 'awaiting_code' || target.loginStatus === 'awaiting_approval';
+    if (!waiting || !target.loginAt || !target.loginBrowser || target.loginAt.toISOString() !== dto.attempt) {
+      return { ok: true, applied: false };
+    }
+    const code = dto.browser === 'code-taken' && target.loginStatus === 'awaiting_code' ? dto.code?.trim() : undefined;
+    // Antigravity's code is never written down (login-code-relay.ts); Claude Code's waits on the row, as a paste does.
+    const onRow = !!code && target.loginEngine !== 'antigravity';
+    const { count } = await this.prisma.runner.updateMany({
+      where: { id: target.id, loginAt: target.loginAt, loginStatus: target.loginStatus, loginBrowser: { not: null } },
+      data: { loginBrowser: dto.browser, ...(code ? { loginMessage: null } : {}), ...(onRow ? { loginCode: code } : {}) },
+    });
+    if (count > 0 && code && !onRow) {
+      loginCodeRelay.hold(target.id, dto.attempt, code, target.loginAt.getTime() + LOGIN_RELAY_TIMEOUT_MS);
+    }
+    if (count > 0) this.realtime?.notifyRunnerWake(target.id);
+    return { ok: true, applied: count > 0 };
+  }
 
   @Get()
   async status(

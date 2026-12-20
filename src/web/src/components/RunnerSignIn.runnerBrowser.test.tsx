@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LOGIN_RUNNER_BROWSER_V1, type LoginEngine, type RunnerLoginState } from '@orbit/shared';
+import { LOGIN_CLOUD_BROWSER_V1, LOGIN_RUNNER_BROWSER_V1, type LoginEngine, type RunnerLoginState } from '@orbit/shared';
 import { RunnerSignIn } from './RunnerSignIn';
 
 /**
@@ -18,6 +18,8 @@ const { api } = await import('../api');
 const apiMock = vi.mocked(api);
 
 const RUNNER = 'runner-1';
+/** The account's Orbit Cloud runner, when the card is on another runner (§9). */
+const CLOUD = 'cloud-1';
 const CLAUDE_URL = 'https://claude.com/cai/oauth/authorize?code=true&state=S1';
 const state = (over: Partial<RunnerLoginState>): RunnerLoginState => ({
   status: null, engine: null, url: null, userCode: null, message: null, account: null, ...over,
@@ -57,8 +59,11 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 const until = (check: () => void) => act(async () => { await vi.waitFor(check, { timeout: 4000, interval: 5 }); });
 const called = (path: string) => apiMock.mock.calls.some(([p]) => p === path);
 
-/** The card on a runner that declares the capability (or not) and whose browser answers (or is absent). */
-async function mount(initial: RunnerLoginState, { engine = 'claude', declares = true, browser = true, autoStart = false }: { engine?: LoginEngine; declares?: boolean; browser?: boolean; autoStart?: boolean } = {}) {
+/** The card on a runner that declares the capability (or not) and whose browser answers (or is absent). `cloud`: the
+ *  card is on a self-hosted runner, and the browser is the account's Orbit Cloud runner's, which declares (or not) that
+ *  it signs other runners in. */
+async function mount(initial: RunnerLoginState, { engine = 'claude', declares = true, browser = true, autoStart = false, cloud = false }: { engine?: LoginEngine; declares?: boolean; browser?: boolean; autoStart?: boolean; cloud?: boolean } = {}) {
+  const browserRunner = cloud ? CLOUD : RUNNER;
   current = initial;
   opened = [];
   apiMock.mockReset();
@@ -67,8 +72,12 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
     return null;
   });
   apiMock.mockImplementation(async (path: string, options?: { method?: string }) => {
-    if (path === '/runners') return [{ id: RUNNER, capabilities: declares ? [LOGIN_RUNNER_BROWSER_V1] : [] }];
-    if (path === `/runners/${RUNNER}/browser`) {
+    if (path === '/runners') {
+      return cloud
+        ? [{ id: RUNNER, capabilities: [], managed: false }, { id: CLOUD, managed: true, capabilities: declares ? [LOGIN_RUNNER_BROWSER_V1, LOGIN_CLOUD_BROWSER_V1] : [LOGIN_RUNNER_BROWSER_V1] }]
+        : [{ id: RUNNER, capabilities: declares ? [LOGIN_RUNNER_BROWSER_V1] : [] }];
+    }
+    if (path === `/runners/${browserRunner}/browser`) {
       if (!browser) throw Object.assign(new (await import('../api')).ApiError('Not found'), { status: 404 });
       return { runnerId: RUNNER, state: 'IDLE' };
     }
@@ -105,7 +114,7 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
     // both to have been asked and answered rather than count ticks.
     await until(() => {
       expect(called('/runners')).toBe(true);
-      if (declares) expect(called(`/runners/${RUNNER}/browser`)).toBe(true);
+      if (declares) expect(called(`/runners/${browserRunner}/browser`)).toBe(true);
       expect(qc.isFetching()).toBe(0);
       // The reads can be answered a beat before React draws them: when the runner's browser is offered, wait for it.
       if (declares && browser) expect(host!.querySelector('.rsi-runner-browser')).not.toBeNull();
@@ -115,7 +124,7 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
 }
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const useButton = (card: Element) =>
-  [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === "In the runner's browser");
+  [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === "In the runner's browser" || text(b) === 'In the Orbit Cloud browser');
 /** Its text once the card has drawn it: on a loaded CI runner a part can arrive later than mount's flushes. */
 async function waitForText(card: Element, selector: string): Promise<string> {
   for (let i = 0; i < 200; i++) {
@@ -297,5 +306,44 @@ describe("Use the runner's browser on the sign-in card", () => {
     await mount(claudeLink());
     await report(state({ status: 'done', engine: 'claude' }));
     expect(opened).toEqual([]);
+  });
+});
+
+describe('Use the Orbit Cloud browser on another runner’s sign-in card (§9)', () => {
+  it('is offered on a self-hosted runner, named for the Orbit Cloud browser', async () => {
+    const card = await mount(state({ status: 'awaiting_code', engine: 'antigravity', url: 'https://accounts.google.com/o/oauth2/auth?state=G' }), { engine: 'antigravity', cloud: true });
+    expect(await waitForButton(card)).toBeDefined();
+    expect([...card.querySelectorAll('.rsi-actions > *')].map(text)).toEqual(['In this browser', 'In the Orbit Cloud browser']);
+    expect(text(card.querySelector('.rsi-runner-browser .rsi-hint'))).toBe(
+      'The Orbit Cloud browser keeps you signed in there; agents on Orbit Cloud can use it. Copy sign-in link',
+    );
+  });
+
+  it("opens the Orbit Cloud browser's tab and asks for this runner's sign-in there", async () => {
+    const card = await mount(claudeLink(), { cloud: true });
+    await act(async () => (await waitForButton(card))!.click());
+    await until(() => {
+      expect(opened).toEqual([[`/runners/${CLOUD}/browser?control=1`, `orbit-browser-${CLOUD}`]]);
+      expect(apiMock).toHaveBeenCalledWith(`/runners/${RUNNER}/browser/sign-in`, { method: 'POST' });
+      expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe('Opening the sign-in page in the Orbit Cloud browser…');
+    });
+  });
+
+  it('waits for the code from there, and says so when it could not open', async () => {
+    const card = await mount(claudeLink({ browser: 'opened' }), { cloud: true });
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe(
+      'Finish signing in in the Orbit Cloud browser. Orbit takes the code from there.',
+    );
+    act(() => root?.unmount());
+    const failed = await mount(claudeLink({ browser: 'failed' }), { cloud: true });
+    expect(await waitForText(failed, '.rsi-runner-browser .rsi-warn')).toBe(
+      "Couldn't open the sign-in page in the Orbit Cloud browser. Open it in this browser instead.",
+    );
+  });
+
+  it('is not offered when the Orbit Cloud runner cannot sign another runner in', async () => {
+    const card = await mount(claudeLink(), { cloud: true, declares: false });
+    expect(useButton(card)).toBeUndefined();
+    expect([...card.querySelectorAll('.rsi-actions > *')].map(text)).toEqual(['Open the sign-in page', 'Copy sign-in link']);
   });
 });

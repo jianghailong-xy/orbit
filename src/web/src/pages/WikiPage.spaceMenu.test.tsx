@@ -118,6 +118,6 @@ describe('the Wiki’s space menu', () => {
 
     await click(trigger());
     await click(rows().find((row) => row.textContent === 'Manage spaces'));
-    expect(at).toBe('/wiki/wikova/settings');
+    expect(at).toBe('/settings/wikis/wikova');
   });
 });

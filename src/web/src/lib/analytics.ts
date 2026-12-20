@@ -84,7 +84,7 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'plan', 'pools', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
   'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
   'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'tiers', 'trash', 'waiting',
-  'whats-new', 'wiki', 'workspaces',
+  'whats-new', 'wiki', 'wikis', 'workspaces',
 ]);
 
 /** `/s/AbC123/c/XyZ` -> `/s/:id/c/:id`. */

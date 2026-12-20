@@ -84,7 +84,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: "private func menu(", in: view), [])
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) { menu(store, document) }",
                                     in: view), ["os(iOS)"], "the phone carries it in its toolbar")
-        let head = try slice(view, from: "private func macPresses(", to: "private func macDelete(")
+        let head = try slice(view, from: "private func macPresses(", to: "private func macNeverOpened(")
         XCTAssertTrue(head.contains("menu(store, document)"), "the Mac page header draws the same menu")
     }
 

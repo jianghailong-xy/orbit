@@ -175,6 +175,15 @@
   font-size: 14px;
   text-decoration: none;
 }
+/* The Wikis group's Trash row opens a dialog, not a page: a button drawn as a row. */
+.settings-nav-row--button {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .settings-nav-row:hover {
   background: var(--bg-hover);
   color: var(--text-1);
@@ -1789,6 +1798,12 @@ button.sandbox-chart-slot {
   border-radius: 3px;
   background: var(--brand);
 }
+/* A History row's strip: when it ran, then what it holds, under its first line (no indent: the row has no share bar). */
+.sandbox-history-meters {
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  margin: 6px 0 0;
+  padding: 6px 12px;
+}
 .sandbox-meter.warn .sandbox-meter-value {
   color: var(--warning);
 }
@@ -1832,5 +1847,9 @@ button.sandbox-chart-slot {
     grid-template-columns: 1fr;
     gap: 10px;
     margin-top: 12px;
+  }
+  .sandbox-history-meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 8px;
   }
 }

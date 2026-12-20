@@ -877,11 +877,15 @@ private struct WikiChatNewBody: View {
     let scope: String
 
     var body: some View {
-        let runsIn = chat.runsIn(scope)
+        // The account's default workspace: the first of the owner's with a machine, in their own order. Held until
+        // the workspaces are read, so Runs in does not open on the remembered one and then move.
+        let runsIn = chat.origin == .wiki && app.agents == nil
+            ? nil : chat.runsIn(scope, defaultID: app.orderedAgents.first { $0.runnerId != nil }?.id)
         VStack(spacing: 0) {
             switch runsIn {
             case .chosen(let workspace, _, let choices)?:
-                runsInLine(workspace, choices: choices)
+                // A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18).
+                if chat.origin != .wiki { runsInLine(workspace, choices: choices) }
                 if !workspace.online, let machine = workspace.runner {
                     note(WikiChatCopy.offline(machine))
                 }

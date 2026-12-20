@@ -649,6 +649,13 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(content.lines[1].glyph, .warning)
         XCTAssertEqual(content.foot?.text, "Coordinator · Waiting for your reply")
         XCTAssertEqual(content.foot?.time, "30m ago")
+        // The two lines under a "Create project" row: the coordinator's state on the title's row,
+        // the counts, the coordinator and the time under it, and the stall on a line of its own.
+        let row = try XCTUnwrap(content.projectRow)
+        XCTAssertEqual(row.title, "Codex 多账户：一台机器上登录多个 Codex")
+        XCTAssertEqual(row.coordinator?.label, "Waiting for your reply")
+        XCTAssertEqual(row.facts, "Done 7 / 8 · Open 1 · Coordinator · 30m ago")
+        XCTAssertEqual(row.stalled, "1 task is ready, but nothing is running.")
 
         // Ready work with something already running is not a stall, and a project with no
         // coordinator session draws no foot at all.
@@ -663,6 +670,19 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(busyContent.lines[0].text, "Done 0 / 4 · Open 4 · Running 2")
         XCTAssertNil(busyContent.foot)
         XCTAssertEqual(busyContent.meter, [.init(role: .ready, fraction: 0.5)])
+        XCTAssertNil(busyContent.projectRow?.coordinator)
+        XCTAssertEqual(busyContent.projectRow?.facts, "Done 0 / 4 · Open 4 · Running 2")
+        XCTAssertNil(busyContent.projectRow?.stalled)
+
+        // A project just created counts nothing: it says so rather than `Done 0 / 0 · Open 0`.
+        let empty = try preview("""
+        {"kind":"project","id":"\(projectID)","state":"ok","project":{"title":"P","status":"OPEN","total":0,
+          "buckets":{"running":0,"ready":0,"blocked":0,"awaitingVerification":0,"done":0,"failed":0,"cancelled":0},
+          "coordinatorSessionId":"\(sessionID)","coordinator":\(coordinator)}}
+        """)
+        let emptyRow = OrbitLinkCardContent.preview(ref(.project, projectUUID, .pageURL(url)),
+                                                    empty, host: host, now: now).projectRow
+        XCTAssertEqual(emptyRow?.facts, "No tasks yet · Coordinator · 30m ago")
 
         // One ready task is one task, in the web's own sentence.
         let one = try preview("""

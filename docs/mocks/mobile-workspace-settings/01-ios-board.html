@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Workspaces — iPhone and iPad</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Settings · Workspaces — iPhone and iPad</h1>
+  <div class="b-sub">Board 01 · iOS · 2026-12-18. Web (<code>SettingsLayout.tsx</code>) and macOS (<code>SettingsMacShell.swift</code>) list every workspace in a <b>Workspaces</b> group in Settings. On iOS, Settings stops at Providers → Sign out, leaving workspace settings reachable only from the <code>•••</code> menu inside an open workspace (a modal <code>Cancel / Done</code> sheet), and drawer workspace rows have no context menu. This board adds <b>Workspaces</b> to Settings (phone + iPad two-column sheet), adapts the workspace page for Settings navigation, and wires OrbitKit's existing row menu to the iOS drawer.</div>
+
+  <div class="row">
+    <!-- 1 Today -->
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today: no Workspaces in Settings</div>
+      <div class="phone">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title">Settings<span class="r">✕</span></div>
+        <div class="ph-h">Personal</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>General<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row"><span class="ic">…</span>5 more</div>
+        </div>
+        <div class="ph-h">Machines <span style="text-transform:none;font-weight:400">2 of 2 online</span></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Orbit Cloud<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>studio-mac<span class="v"><span class="chev">›</span></span></div>
+          <div class="ph-row add"><span class="ic">+</span>Add machine</div>
+        </div>
+        <div class="ph-h">Integrations</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">&lt;/&gt;</span>GitHub<span class="v">@alex<span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Providers<span class="v"><span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-callout">Missing: no Workspaces group here. Opening a workspace's settings requires leaving Settings, opening that workspace, and tapping <b>••• → Workspace settings</b>.</div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row danger"><span class="ic">↪</span>Sign out</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><code>SettingsHome.swift</code> currently ends at Providers (its doc comment explicitly notes Workspaces was left out). Drawer workspace rows in <code>CompactShell.swift</code> also lack a context menu.</div>
+    </div>
+
+    <!-- 2 Proposal: Settings list -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: Workspaces group after Providers</div>
+      <div class="phone">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title">Settings<span class="r">✕</span></div>
+        <div class="ph-h">Personal · Resources · Machines · Integrations</div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic">…</span>as today</div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Providers<span class="v"><span class="chev">›</span></span></div>
+        </div>
+        <div class="ph-h">Workspaces<span class="mk" style="left:120px;top:11px">3</span></div>
+        <div class="ph-sec">
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            orbit
+            <span class="v">Orbit Cloud<span class="chev">›</span></span>
+            <span class="mk" style="right:112px;top:9px">4</span>
+          </div>
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            orbit-site
+            <span class="v">2 machines<span class="chev">›</span></span>
+          </div>
+          <div class="ph-row newrow">
+            <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+            scratch
+            <span class="v">studio-mac<span class="chev">›</span></span>
+          </div>
+          <div class="ph-row newrow add">
+            <span class="ic">+</span>New workspace
+            <span class="mk" style="left:162px;top:9px">5</span>
+          </div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec">
+          <div class="ph-row danger"><span class="ic">↪</span>Sign out</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>3</b> <code>Workspaces</code> sits right after Providers (matching web &amp; macOS; Wikis goes after it when it lands). All workspaces listed, most recently used first (<code>byRecentUse</code>), no fold. <b>4</b> Trailing muted machine name (or <code>N machines</code> when multi-machine). <b>5</b> <code>+ New workspace</code> mirrors <code>+ Add machine</code> in Machines (Q1).</div>
+    </div>
+
+    <!-- 3 Proposal: pushed workspace page -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">6</span>Proposal: a workspace's page, from Settings</div>
+      <div class="phone">
+        <div class="ph-bar"><span>9:41</span><span class="sig">5G · 82%</span></div>
+        <div class="ph-title"><span class="l">‹ Settings</span>orbit<span class="r">✕</span></div>
+        <div class="ph-sub">
+          <span>github.com/acme/orbit</span>
+          <a>Open workspace ›<span class="mk" style="left:-26px;top:-3px">7</span></a>
+        </div>
+        <div class="ph-card-h">Machines</div>
+        <div class="ph-card">
+          <div class="ph-field"><span><span class="dot"></span>Orbit Cloud · ~/orbit</span><span class="muted">Auto</span></div>
+          <div class="ph-field"><span><span class="dot"></span>studio-mac · ~/orbit</span><span class="muted">Auto</span></div>
+          <div class="ph-field" style="color:var(--accent)">+ Add machine</div>
+        </div>
+        <div class="ph-card-h">General</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Name</span><span class="muted">orbit</span></div>
+        </div>
+        <div class="ph-card-h">Landing</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Mode</span><span class="seg"><span class="on">Push as me</span><span>Pull request</span></span></div>
+        </div>
+        <div class="ph-card-h">Sessions</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Effort</span><span class="muted">Default ⌄</span></div>
+          <div class="ph-field"><span>Worktree isolation</span><span class="sw"></span></div>
+        </div>
+        <div class="ph-card-h">SubAgents · Agent environment</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>SubAgents · Workflows</span><span class="sw"></span></div>
+          <div class="ph-field"><span>Instructions · Environment</span><span class="muted">…</span></div>
+        </div>
+        <div class="ph-card-h red">Danger zone</div>
+        <div class="ph-card">
+          <div class="ph-field"><span>Disable workspace</span><span class="sw off"></span></div>
+          <div class="ph-field" style="color:var(--error)">Delete workspace</div>
+        </div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>6</b> Pushes <code>NavNode.workspaceSettings(workspaceID:)</code> on Settings' stack — reusing today's <code>AgentFormContent</code> sections without conflicting <code>Cancel / Done</code> toolbar buttons (Q2 A: each control saves on change, text on commit/blur). <b>7</b> Only from Settings: <code>Open workspace ›</code> closes the sheet and switches to that workspace.</div>
+    </div>
+
+    <!-- 5 Drawer long-press parity -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">8</span>Drawer parity: long-press row menu (Q3)</div>
+      <div class="drawer-mock">
+        <div class="dr-h"><span>Workspaces</span><span style="color:var(--accent);font-size:15px">+</span></div>
+        <div class="dr-row dim"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>orbit-prod</div>
+        <div class="dr-row lifted"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>orbit</div>
+        <div class="ctx-menu">
+          <div class="ctx-item"><span>New Session</span><span style="color:var(--text-3)">+</span></div>
+          <div class="ctx-sep"></div>
+          <div class="ctx-item"><span>Add Machine…</span><span style="color:var(--text-3);display:inline-flex"><svg class="ic-svg" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span></div>
+          <div class="ctx-item" style="background:var(--accent-bg);color:var(--accent);font-weight:600"><span>Settings…</span><span style="display:inline-flex"><svg class="ic-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></div>
+        </div>
+        <div class="dr-row dim" style="margin-top:10px"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>scratch</div>
+      </div>
+      <div class="f-cap"><b>8</b> OrbitKit already defines <code>WorkspaceRowMenuItem</code> (used on macOS and mirrored on Android's drawer long-press). Attaching <code>.contextMenu</code> to <code>NavigationDrawer.agentRow</code> lets iPhone/iPad users jump straight to any workspace's settings without opening it first.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <!-- 4 iPad two-column sheet -->
+    <div class="frame" style="width:780px">
+      <div class="f-label new"><span class="n">9</span>iPad: the two-column sheet (<code>docs/mocks/ipad-settings-split</code>)</div>
+      <div class="ipad-win">
+        <div class="ipad-list">
+          <div class="ph-h">Providers</div>
+          <div class="ph-sec">
+            <div class="ph-row"><span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>Providers</div>
+          </div>
+          <div class="ph-h">Workspaces</div>
+          <div class="ph-sec">
+            <div class="ph-row sel">
+              <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+              orbit<span class="v">Orbit Cloud</span>
+            </div>
+            <div class="ph-row">
+              <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+              orbit-site<span class="v">2 machines</span>
+            </div>
+            <div class="ph-row">
+              <span class="ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+              scratch<span class="v">studio-mac</span>
+            </div>
+            <div class="ph-row add"><span class="ic">+</span>New workspace</div>
+          </div>
+        </div>
+        <div class="ipad-detail">
+          <span class="top-x">✕</span>
+          <h3>orbit</h3>
+          <div class="ph-sub" style="padding:2px 0 12px">
+            <span>github.com/acme/orbit</span>
+            <a>Open workspace ›</a>
+          </div>
+          <div class="ph-card" style="margin:0 0 10px">
+            <div class="ph-field"><b>Machines</b><span style="color:var(--accent)">+ Add machine</span></div>
+            <div class="ph-field"><span><span class="dot"></span>Orbit Cloud · ~/orbit</span><span class="muted">Auto</span></div>
+          </div>
+          <div class="ph-card" style="margin:0 0 10px">
+            <div class="ph-field"><b>General</b><span class="muted">Name: orbit</span></div>
+            <div class="ph-field"><b>Landing</b><span class="seg"><span class="on">Push as me</span><span>Pull request</span></span></div>
+          </div>
+          <div class="ph-card" style="margin:0">
+            <div class="ph-field"><b>Sessions · SubAgents · Agent environment · Danger zone</b><span class="muted">…</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap wide"><b>9</b> In the iPad split sheet, a Workspaces row uses <code>SettingsLink</code> so it selects in the left column and shows the workspace page on the right — no modal sheet stacked over the Settings sheet, and no lost edits when switching workspaces (Q2 A).</div>
+    </div>
+
+    <!-- Rules, Files, Decisions -->
+    <div class="notes" style="flex:1">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:34%">Case</th><th>What happens</th></tr>
+        <tr><td>Row order &amp; subtitle</td><td>Most recently used first (<code>byRecentUse</code>, shared with macOS/web), no fold. Trailing text is the primary machine's display name (or <code>N machines</code> when multiple machines are attached).</td></tr>
+        <tr><td>Empty state</td><td>With no workspaces and ≥1 machine, shows <code>+ New workspace</code> (Q1 A). With no workspaces and no machines (or Q1 B when empty), the section is hidden.</td></tr>
+        <tr><td>Delete workspace (from Settings)</td><td>Phone pops back to Settings home; iPad selects the next workspace in the list, else General. From a workspace's <code>•••</code> menu: dismisses sheet and lands on next workspace as today.</td></tr>
+        <tr><td>Saving changes</td><td>Q2 A (recommended): switches &amp; pickers PATCH immediately on change; text fields (Name, Working directory, Instructions) save on commit/blur/disappear — matching web, macOS, and every other Settings page.</td></tr>
+      </table>
+
+      <h3 style="margin-top:20px">Files it would touch</h3>
+      <table>
+        <tr><th style="width:46%">File</th><th>Change</th></tr>
+        <tr><td><code>OrbitKit/App/SettingsHome.swift</code></td><td>Add <code>.workspaces</code> group after <code>.providers</code>; shared <code>byRecentUse</code> &amp; machine label helper</td></tr>
+        <tr><td><code>OrbitKit/App/Navigation.swift</code></td><td>Add <code>NavNode.workspaceSettings(workspaceID:opensAddMachine:)</code></td></tr>
+        <tr><td><code>OrbitApp/Views/SettingsSheet.swift</code></td><td>Render <code>SettingsWorkspacesSection</code>; handle <code>.workspaceSettings</code> destination + delete fallback</td></tr>
+        <tr><td><code>OrbitApp/Views/AgentsView.swift</code></td><td>Support pushed/inline mode in <code>AgentFormContent</code> (immediate save, optional <code>Open workspace ›</code>, no Cancel/Done bar clash)</td></tr>
+        <tr><td><code>OrbitApp/Views/CompactShell.swift</code></td><td>(Q3 A) Attach <code>.contextMenu</code> using <code>WorkspaceRowMenuItem</code> on <code>NavigationDrawer.agentRow</code></td></tr>
+        <tr><td><code>OrbitKitTests/SettingsCopyParityTests.swift</code> + new tests</td><td>Group order, <code>byRecentUse</code>, machine subtitle, and wiring tests</td></tr>
+      </table>
+
+      <h3 style="margin-top:20px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · Include "+ New workspace" in Settings › Workspaces?</h4>
+        <div class="opt rec"><b>A · Yes, at the foot of the Workspaces group</b> <span>(⑤) mirrors <code>+ Add machine</code> in Machines and web's <code>+</code> button</span></div>
+        <div class="opt"><b>B · No, list existing workspaces only</b> <span>drawer's <code>Workspaces +</code> already creates them; hide section when empty</span></div>
+      </div>
+      <div class="q"><h4>Q2 · Save behavior on the workspace settings page?</h4>
+        <div class="opt rec"><b>A · Save each change immediately</b> <span>matches web, macOS, and iOS/Android Settings; avoids Cancel/Done collisions in pushed &amp; iPad split views</span></div>
+        <div class="opt"><b>B · Keep Cancel / Done</b> <span>keep batch saving; show Save in the bar when dirty</span></div>
+      </div>
+      <div class="q"><h4>Q3 · Add long-press row menu (with Settings) to iOS drawer?</h4>
+        <div class="opt rec"><b>A · Yes, reuse OrbitKit's <code>WorkspaceRowMenuItem</code></b> <span>(⑧) brings iOS drawer to parity with Android, macOS, and web</span></div>
+        <div class="opt"><b>B · No, Settings screen only</b></div>
+      </div>
+      <div class="q"><h4>Q4 · Missing web fields inside Workspace Settings? <span class="badge-pill">scope</span></h4>
+        <div class="opt rec"><b>A · Ship Settings › Workspaces entry + immediate save first</b> <span>keeps today's mobile sections (Machines, General, Landing, Sessions, SubAgents, Environment, Danger zone); add newer web rows (Auto-compact, Env editing, Always allowed, Repo URL) in a follow-up</span></div>
+        <div class="opt"><b>B · Add specific web fields in this pass</b> <span>tell me which ones to include</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

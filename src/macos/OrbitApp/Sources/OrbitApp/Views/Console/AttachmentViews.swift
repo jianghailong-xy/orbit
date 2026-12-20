@@ -347,13 +347,15 @@ struct ChatAttachmentThumb: View {
 /// bubble). Fixes several thumbnails / chips overflowing one HStack off the edge of a phone screen.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    /// The gap between rows, when it differs from the one between items (CSS `gap: 4px 14px`).
+    var lineSpacing: CGFloat? = nil
     var alignment: HorizontalAlignment = .leading
     var maxPerRow: Int? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(maxWidth: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map(\.width).max() ?? 0
-        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + (lineSpacing ?? spacing) * CGFloat(max(0, rows.count - 1))
         return CGSize(width: width, height: height)
     }
 
@@ -371,7 +373,7 @@ struct FlowLayout: Layout {
                 subviews[i].place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + (lineSpacing ?? spacing)
         }
     }
 

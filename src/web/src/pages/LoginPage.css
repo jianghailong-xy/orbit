@@ -1,0 +1,407 @@
+/* ---- Login (/login): styled in the same visual language as HomePage — flat canvas, matching top bar
+   and footer, editorial heading, crisp bordered card, high-contrast monochrome CTA pill, and quiet
+   bordered secondary pills. Scoped to .login-view so EnrollPage (.login-page.enroll-page) keeps its own
+   layout in index.css. ---- */
+.login-view {
+  min-height: var(--app-vh);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-items: stretch;
+  padding: 0;
+  gap: 0;
+  background: var(--bg-base);
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  overflow-y: auto;
+  --login-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 24px 60px -20px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme='dark'] .login-view {
+  --login-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+}
+
+:where(.login-view) a,
+:where(.login-view) a:hover,
+:where(.login-view) a:active {
+  color: inherit;
+  text-decoration: none;
+}
+
+.login-wrap {
+  width: 100%;
+  max-width: 1228px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ---- Top bar: mirrors .home-bar / .home-nav so moving from / to /login holds steady ---- */
+.login-bar {
+  flex: none;
+  width: 100%;
+}
+
+.login-nav {
+  display: flex;
+  align-items: center;
+  height: 60px;
+}
+
+.login-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.login-nav-brand .login-icon {
+  width: 24px;
+  height: 24px;
+  filter: none;
+}
+
+.login-nav-links {
+  display: flex;
+  gap: 26px;
+  margin-left: 40px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.login-nav-links a:hover,
+.login-view .login-footer a:hover {
+  color: var(--text-1);
+}
+
+/* ---- Main sign-in surface ---- */
+.login-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px 56px;
+}
+
+.login-head {
+  width: 100%;
+  max-width: 396px;
+  text-align: center;
+}
+
+.login-view .login-title {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.08;
+  font-weight: 560;
+  letter-spacing: -0.038em;
+  color: var(--text-1);
+}
+
+.login-view .login-subtitle {
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  color: var(--text-2);
+}
+
+.login-form {
+  width: 100%;
+  max-width: 396px;
+  margin-top: 28px;
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--login-shadow);
+  text-align: left;
+}
+
+.login-fields {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: text;
+}
+
+.login-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+
+.login-field-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-base);
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+
+.login-field:hover .login-field-box {
+  border-color: var(--scrollbar-hover);
+}
+
+.login-field:focus-within .login-field-box {
+  border-color: var(--text-1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+
+.login-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 20px;
+  color: var(--text-1);
+}
+
+.login-field input::placeholder {
+  color: var(--text-4);
+}
+
+.login-eye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.login-eye:hover {
+  color: var(--text-1);
+}
+
+.login-error {
+  padding: 10px 12px;
+  border: 1px solid var(--error-border);
+  border-radius: 10px;
+  background: var(--error-bg);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--error);
+}
+
+/* Primary CTA: matches .home-pill--solid.home-pill--lg */
+.login-view .login-submit {
+  width: 100%;
+  height: 42px;
+  min-height: 42px;
+  margin-top: 4px;
+  border: 1px solid var(--invert-surface);
+  border-radius: 999px;
+  background: var(--invert-surface);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--invert-text);
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.login-view .login-submit:hover:not(:disabled) {
+  background: var(--invert-surface);
+  opacity: 0.88;
+}
+
+.login-view .login-submit:focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+
+.login-view .login-submit:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.login-or::before,
+.login-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Secondary OAuth pills: match .home-pill geometry and crisp border so they sit calmly beside the
+   solid monochrome Sign In pill, while preserving Apple's and Google's unaltered marks. */
+.login-apple.orbit-button,
+.login-google.orbit-button {
+  width: 100%;
+  height: 42px;
+  gap: 10px;
+  border-color: var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.login-apple.orbit-button:hover:not(:disabled),
+.login-google.orbit-button:hover:not(:disabled) {
+  border-color: var(--scrollbar-hover);
+  background: var(--bg-hover);
+  color: var(--text-1);
+  box-shadow: none;
+}
+
+.login-apple.orbit-button:active:not(:disabled),
+.login-google.orbit-button:active:not(:disabled) {
+  border-color: var(--scrollbar-hover);
+  background: var(--bg-hover-strong);
+  color: var(--text-1);
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button,
+:root[data-theme='dark'] .login-google.orbit-button {
+  border-color: var(--border);
+  background: var(--bg-base);
+  color: var(--text-1);
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button:hover:not(:disabled),
+:root[data-theme='dark'] .login-google.orbit-button:hover:not(:disabled) {
+  border-color: var(--scrollbar-hover);
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+:root[data-theme='dark'] .login-apple.orbit-button:active:not(:disabled),
+:root[data-theme='dark'] .login-google.orbit-button:active:not(:disabled) {
+  border-color: var(--scrollbar-hover);
+  background: var(--bg-hover-strong);
+  color: var(--text-1);
+}
+
+.login-apple-mark {
+  display: block;
+  width: 17px;
+  height: 17px;
+  transform: translateY(-1px);
+}
+
+.login-google-mark {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.login-signup {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ---- Footer: mirrors .home-footer ---- */
+.login-view .login-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 26px;
+  padding: 20px 0 28px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.login-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+@media (max-width: 700px) {
+  .login-nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .login-wrap {
+    padding: 0 16px;
+  }
+
+  .login-main {
+    padding: 24px 16px 40px;
+  }
+
+  .login-view .login-title {
+    font-size: 30px;
+  }
+
+  .login-form {
+    margin-top: 22px;
+    padding: 22px 18px;
+  }
+
+  /* 16px avoids iOS Safari zooming into focused inputs. */
+  .login-field input {
+    font-size: 16px;
+  }
+
+  .login-footer-links {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .login-head {
+    animation: login-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .login-form {
+    animation: login-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) 0.06s both;
+  }
+}
+
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}

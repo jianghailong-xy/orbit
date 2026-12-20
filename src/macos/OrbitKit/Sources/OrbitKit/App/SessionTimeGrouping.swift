@@ -23,7 +23,7 @@ public struct SessionTimeSection: Identifiable, Equatable, Sendable {
 public enum SessionTimeGrouping {
     /// Group a session list into ordered sections. Each session goes to the first section that
     /// takes it: "Pinned" (pinnedAt set; only when `pinnedFirst`, Open with no tag filter), "Needs
-    /// you" (pending approvals, or FAILED with no retry armed) and "Working" (phase RUNNING or
+    /// you" (pending approvals) and "Working" (phase RUNNING or
     /// PENDING, so a background job or SubAgent between turns counts; or FAILED with a retry armed),
     /// both only when `attention` (Open; defaults to `pinnedFirst`); every other session buckets by
     /// the calendar day of `listedAt ?? createdAt` into Today / Yesterday / 2–7 days ago / 8–30 days
@@ -71,19 +71,19 @@ public enum SessionTimeGrouping {
         return out
     }
 
-    /// Needs the owner: something is waiting on them, or the run failed and no retry is armed.
+    /// Needs the owner: something is waiting on them (pending approvals, questions, or owner decisions).
     private static func needsOwner(_ s: Session) -> Bool {
-        if (s.pendingApprovals ?? 0) > 0 { return true }
-        // With the session facts, the state word's own reading (an end the runner never confirmed is Ended, not
-        // Failed); from an older server, the legacy run state.
-        let failed = s.phase != nil && s.released != nil ? s.displayRunState == .failed : s.effectiveRunState == .failed
-        return failed && s.retryAt == nil
+        (s.pendingApprovals ?? 0) > 0
     }
 
-    /// Running or queued, or failed with a retry armed (the server is retrying it). With the session
-    /// facts, `phase` decides: RUNNING covers work outside a turn (a background job, a SubAgent).
+    /// Running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or failed
+    /// with a retry armed (the server is retrying it). With the session facts, `phase` decides:
+    /// RUNNING covers work outside a turn (a background job, a SubAgent), and IDLE with
+    /// `sandboxQueued` counts as Working alongside Queued.
     private static func isWorking(_ s: Session) -> Bool {
-        if let phase = s.phase, phase == .running || phase == .pending { return true }
+        if let phase = s.phase, phase == .running || phase == .pending || (phase == .idle && s.sandboxQueued == true) {
+            return true
+        }
         switch s.effectiveRunState {
         case .running, .queued: return true
         case .failed: return s.retryAt != nil

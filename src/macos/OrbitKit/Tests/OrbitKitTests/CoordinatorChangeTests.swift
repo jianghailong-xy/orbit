@@ -272,11 +272,11 @@ final class CoordinatorChangeTests: XCTestCase {
         try source("src/macos/OrbitApp/Sources/OrbitApp/\(relative)")
     }
 
-    /// The coordinator block's menu has exactly Change workspace… and Start a new coordinator, on
-    /// both platforms; the Unavailable and Trash cards open the same Change.
+    /// The coordinator row's menu has exactly Change workspace… and Start a new coordinator, each with
+    /// what it does, on both platforms; the Unavailable and Trash cards open the same Change.
     func testTheProjectPageOffersChangeWorkspace() throws {
         let view = try app("Views/ProjectsView.swift")
-        let macMenuStart = try XCTUnwrap(view.range(of: "OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {\n                                OrbitMenuAction(CoordinatorChangeCopy.button"),
+        let macMenuStart = try XCTUnwrap(view.range(of: "OrbitMenu(align: .trailing, minWidth: 300, wrapLabels: true) {\n                    OrbitMenuAction(CoordinatorChangeCopy.button, subtitle: CoordinatorChangeCopy.foot,"),
                                          "the macOS coordinator menu leads with Change workspace…")
         let macMenuEnd = try XCTUnwrap(view.range(of: "} label: { isOpen in", range: macMenuStart.upperBound..<view.endIndex))
         let macMenu = String(view[macMenuStart.lowerBound..<macMenuEnd.lowerBound])
@@ -289,10 +289,11 @@ final class CoordinatorChangeTests: XCTestCase {
                                                   range: popoverStart.upperBound..<view.endIndex))
         let popover = String(view[popoverStart.lowerBound..<popoverEnd.lowerBound])
         XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.button)"))
+        XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.foot)"), "as the web's menu says under it")
         XCTAssertTrue(popover.contains("Text(ProjectPage.startNewCoordinator)"))
         XCTAssertTrue(popover.contains("Text(ProjectPage.startNewCoordinatorDetail(finished: finished))"))
         XCTAssertEqual(popover.components(separatedBy: "Button {").count - 1, 2, "two iOS items, no more")
-        XCTAssertTrue(view.contains("iosCoordinatorMenuPopover(store, finished: finished)\n                                    .presentationCompactAdaptation(.popover)"))
+        XCTAssertTrue(view.contains("iosCoordinatorMenuPopover(store, finished: finished)\n                        .presentationCompactAdaptation(.popover)"))
         XCTAssertFalse(view.contains("primaryAction:"),
                        "the iOS coordinator options menu must open on a normal tap, never hide behind a long-press")
         for part in ["Button { pageSheet = .coordinatorChange } label: {\n                        HStack(spacing: 8) {\n                            Text(\"Workspace\")",

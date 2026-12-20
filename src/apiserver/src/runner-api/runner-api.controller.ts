@@ -154,7 +154,9 @@ import {
   InstallResult,
   LOGIN_BROWSER_OUTCOMES,
   LOGIN_FAILURE_REASONS,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
+  CloudBrowserSignIn,
   LoginCommand,
   LoginEngine,
   LoginResult,
@@ -573,7 +575,8 @@ import {
   TOMBSTONE_EVENT_TYPE,
 } from '../common/system-noise';
 import {
-  FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines,
+  engineSignIn, FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines,
+  usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
@@ -2468,7 +2471,7 @@ export class RunnerApiController {
     // Read the engine health this heartbeat is about to overwrite, but only when the incoming
     // report actually claims a signed-out engine — otherwise there is no transition to find and
     // every beat would pay for the lookup.
-    const priorEngines = signIns?.some((e) => e.installed && e.auth === 'no')
+    const priorEngines = signIns?.some((e) => e.installed && engineSignIn(e) === 'no')
       ? signInsOf(
           (
             await this.prisma.runner.findUnique({
@@ -2781,12 +2784,15 @@ export class RunnerApiController {
     // An engine that was signed in and now isn't: tell the owner while it is still news, rather
     // than letting them find out from the next session that refuses to start. Only the yes -> no
     // edge counts — 'unknown' means the probe couldn't answer, which is not a claim of a sign-out,
-    // and an engine that was already signed out was reported last beat too.
+    // and an engine that was already signed out was reported last beat too. Signed in means any of
+    // its accounts (engineSignIn): Default signing out while another account is still signed in is
+    // no news, and the last account signing out is, once.
     if (priorEngines) {
       for (const current of signIns ?? []) {
-        if (!current.installed || current.auth !== 'no') continue;
+        if (!current.installed || engineSignIn(current) !== 'no') continue;
         if (!isLoginEngine(current.engine)) continue;
-        if (priorEngines.find((was) => was.engine === current.engine)?.auth !== 'yes') continue;
+        const was = priorEngines.find((prior) => prior.engine === current.engine);
+        if (!was || engineSignIn(was) !== 'yes') continue;
         // A runner signing Antigravity into another Google account sets the one it had aside until
         // that attempt ends, so its probe reads `no` mid-sign-in — not news to whoever is signing in.
         if (current.engine === 'antigravity' && antigravitySignInUnderWay(updated)) continue;
@@ -3006,6 +3012,7 @@ export class RunnerApiController {
     let selfUpdateNow: RunnerHeartbeatResponse['selfUpdateNow'];
     let clearBrowserProfile: RunnerHeartbeatResponse['clearBrowserProfile'];
     let openBrowser: RunnerHeartbeatResponse['openBrowser'];
+    let cloudBrowserSignIns: RunnerHeartbeatResponse['cloudBrowserSignIns'];
     let regionCheckRequest: RunnerHeartbeatResponse['regionCheckRequest'];
     let forkSnapshotsOpen: RunnerHeartbeatResponse['forkSnapshotsOpen'];
     try {
@@ -3103,6 +3110,11 @@ export class RunnerApiController {
       // declares browser-open/v1 only.
       if (runnerSupportsCapability(capabilities, BROWSER_OPEN_V1)) {
         openBrowser = await this.drainBrowserOpenRequest(runner.id);
+      }
+      // The account's other runners' sign-ins the owner chose to finish in this runner's browser
+      // (docs/runner-browser-engine-sign-in-design.md §9): the whole list, to a runner that declares it.
+      if (runnerSupportsCapability(capabilities, LOGIN_CLOUD_BROWSER_V1)) {
+        cloudBrowserSignIns = await this.cloudBrowserSignIns(runner.id, updated.ownerId);
       }
       // The owner's Check again, redelivered rather than claimed: a beat that skips it costs nothing, so it is last.
       regionCheckRequest = await this.drainRegionCheckRequest(runner.id, capabilities);
@@ -3219,6 +3231,7 @@ export class RunnerApiController {
       selfUpdateNow,
       ...(clearBrowserProfile ? { clearBrowserProfile } : {}),
       ...(openBrowser ? { openBrowser } : {}),
+      ...(cloudBrowserSignIns ? { cloudBrowserSignIns } : {}),
       // Only when a claim holds a command for this process: an older runner's response stays the shape
       // it always was, and a direct caller comparing responses sees no new key.
       ...(codexRateLimitResetRequest ? { codexRateLimitResetRequest } : {}),
@@ -3608,6 +3621,34 @@ export class RunnerApiController {
     const asked = (row.browserOpenRequest ?? {}) as { sessionId?: unknown; url?: unknown };
     const sessionId = typeof asked.sessionId === 'string' ? asked.sessionId : '';
     return typeof asked.url === 'string' && asked.url !== '' ? { sessionId, url: asked.url } : { sessionId };
+  }
+
+  /**
+   * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
+   * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
+   * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
+   * other is told nothing.
+   */
+  private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    if (!managed) return undefined;
+    const now = Date.now();
+    const rows = await this.prisma.runner.findMany({
+      where: {
+        ownerId,
+        id: { not: runnerId },
+        loginBrowser: { not: null },
+        loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
+        loginAt: { gte: new Date(now - CURSOR_LOGIN_RELAY_TIMEOUT_MS) },
+      },
+      select: { id: true, loginStatus: true, loginEngine: true, loginUrl: true, loginAt: true },
+    });
+    return rows.flatMap((r): CloudBrowserSignIn[] => {
+      if (!r.loginAt || now - r.loginAt.getTime() > loginRelayTimeoutMs(r.loginEngine)) return [];
+      const head = { runnerId: r.id, attempt: r.loginAt.toISOString(), engine: (r.loginEngine as LoginEngine) ?? 'claude' };
+      if (r.loginStatus === 'done') return [{ ...head, done: true }];
+      return r.loginUrl ? [{ ...head, url: r.loginUrl }] : [];
+    });
   }
 
   private async drainBrowserClearRequest(runnerId: string): Promise<true | undefined> {
@@ -4552,7 +4593,9 @@ export class RunnerApiController {
         // How long the link at loginUrl lasts, kept while it waits and dropped with it.
         loginExpiresAt: waiting && expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
         loginReason: status === 'failed' ? reason : null,
-        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : { loginBrowser: null }),
+        // Kept with `done` too: the Orbit Cloud runner closes the tab of another runner's sign-in once it reads that
+        // runner signed in (cloudBrowserSignIns). Every reader shows it only while a link waits (loginStateOf).
+        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : status === 'done' && !refused ? {} : { loginBrowser: null }),
         // Which account is signing in. For a new one this is the first the control plane hears of
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),
@@ -4996,12 +5039,16 @@ export class RunnerApiController {
         }
         return pending;
       })());
+      const poolModelContext = {
+        runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
+        modelCatalog: s.assignedRunner?.modelCatalog,
+      };
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
-          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id))) ??
+          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id), poolModelContext)) ??
           (await this.queue.resolvePoolMember(this.prisma, s, declared!)) ??
-          (await this.queue.resolveSharedPool(this.prisma, s, declared!)));
+          (await this.queue.resolveSharedPool(this.prisma, s, declared!, false, poolModelContext)));
       // As on the claim: a Claude pool of the owner's own that none of its members can run is rebuilt on
       // the Claude default, as the line resolvePoolMember owed says; any other slug no enabled row holds
       // is left out, unavailable.
@@ -11312,6 +11359,26 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
@@ -11397,11 +11464,11 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the

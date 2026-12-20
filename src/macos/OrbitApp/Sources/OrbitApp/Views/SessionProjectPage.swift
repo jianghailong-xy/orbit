@@ -365,8 +365,8 @@ struct SessionProjectListRow: View {
             // list's own selection (the accent fill, its text on a prominent background) while its
             // coordinator or any member is the open conversation (web's `active`, the Mac's
             // `MacSessionRowHighlight`).
-            .listRowBackground(isOpenInColumnShell ? Color.accentColor : nil)
-            .environment(\.backgroundProminence, isOpenInColumnShell ? .increased : .standard)
+            .listRowBackground(holdsOpenConversation ? Color.accentColor : nil)
+            .environment(\.backgroundProminence, holdsOpenConversation ? .increased : .standard)
             #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
@@ -380,9 +380,9 @@ struct SessionProjectListRow: View {
     }
 
     #if os(iOS)
-    /// Whether the conversation beside this column shell's list is this project's coordinator or one
-    /// of its members.
-    private var isOpenInColumnShell: Bool {
+    /// Whether the conversation beside this list (the column layout, `navigation == .selection`) is
+    /// this project's coordinator or one of its members.
+    private var holdsOpenConversation: Bool {
         guard navigation == .selection, let id = app.selectedAgentSessionID,
               let projectID = app.session(id: id)?.projectMembership?.projectId else { return false }
         return PublicID.storageKey(projectID) == PublicID.storageKey(row.projectId)

@@ -13,6 +13,8 @@ export const WIKI_MAINTENANCE_JOB = {
   entriesPerSessionMax: 6,
   /** The model calls one run has in flight at once while it extracts. */
   extractConcurrency: 4,
+  /** This many of a run's sessions answered with a repetition loop stop it before its cursor moves (`maintenance.job.server.loops`). */
+  loopedSessionsMax: 3,
   /**
    * The most ops ended sessions — and, for a server run, the space's ended runs — left waiting that one
    * run of an automatic space adopts and verifies (contract `reviewModes.verification.adoption`): the rest
@@ -216,6 +218,11 @@ export interface WikiMaintenanceReport {
   unchanged: number;
   offTopic: number;
   entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
+  /**
+   * The sessions whose extraction answer fell into a repetition loop: nothing was taken from them, and the run went on
+   * (`maintenance.job.server.loops`). Absent when there was none.
+   */
+  looped?: string[];
   /** The pass that only checks the agent's notes (`maintenance.job.report`); absent from a run before it was wired in. */
   claims?: WikiMaintenanceClaimsReport;
   /**

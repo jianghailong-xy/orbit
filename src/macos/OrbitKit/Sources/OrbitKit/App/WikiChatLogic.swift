@@ -540,15 +540,16 @@ public enum WikiChatLogic {
         /// No workspace of the space runs its sessions in worktrees: nothing to choose, and no composer (the web's
         /// `none`).
         case noWorktree
-        /// Nothing remembered, or the remembered one no longer qualifies; `again` when one was remembered.
+        /// Neither the account's default nor a remembered one qualifies; `again` when one was remembered.
         case choose(choices: [WikiChatWorkspace], again: Bool)
-        /// The owner's pick here, else the remembered one.
+        /// The owner's pick here, else the account's default workspace when it is one of the choices (owner 12-18: a
+        /// new chat starts there), else the remembered one.
         case chosen(workspace: WikiChatWorkspace, remembered: Bool, choices: [WikiChatWorkspace])
     }
 
-    public static func runsIn(_ list: WikiChatList, picked: String?) -> RunsIn {
+    public static func runsIn(_ list: WikiChatList, picked: String?, defaultID: String? = nil) -> RunsIn {
         let choices = list.choices
-        if let picked, let pick = choices.first(where: { $0.id == picked }) {
+        if let pick = choices.first(where: { $0.id == picked }) ?? choices.first(where: { $0.id == defaultID }) {
             return .chosen(workspace: pick, remembered: pick.id == list.workspace?.id, choices: choices)
         }
         if let remembered = list.workspace, remembered.eligible == true {

@@ -127,6 +127,8 @@ export function sanitizeRunnerEngines(value: unknown): RunnerEngineHealth[] | nu
     const kimiRegion = entry.engine === 'kimi' && isKimiRegion(entry.kimiRegion) ? entry.kimiRegion : undefined;
     // OpenCode alone says its CLI listed no provider key — beside a yes it would contradict itself.
     const openCodeNoKey = entry.engine === 'opencode' && entry.openCodeNoKey === true && auth !== 'yes';
+    // Pi alone says its own configuration holds no credential — beside a yes it would contradict itself.
+    const piNoKey = entry.engine === 'pi' && entry.piNoKey === true && auth !== 'yes';
     byEngine.set(entry.engine, {
       engine: entry.engine,
       installed: entry.installed === true,
@@ -138,6 +140,7 @@ export function sanitizeRunnerEngines(value: unknown): RunnerEngineHealth[] | nu
       ...(planUsage ? { planUsage } : {}),
       ...(kimiRegion ? { kimiRegion } : {}),
       ...(openCodeNoKey ? { openCodeNoKey } : {}),
+      ...(piNoKey ? { piNoKey } : {}),
       ...(dsh ? { dsh } : {}),
       ...(installationError ? { installationError } : {}),
     });
@@ -511,6 +514,21 @@ export function usedRunnerEngines(runner: {
   const removed = sanitizeDefaultRemoved(runner.defaultRemoved);
   if (!engines || !removed.length) return engines;
   return engines.map((entry) => (removed.includes(entry.engine as LoginEngine) ? withoutDefault(entry) : entry));
+}
+
+/**
+ * Whether an engine is signed in on its runner at all: `yes` while any of its accounts is, else `unknown` while any
+ * may be, else `no` — every account signed out. Default's own answer (the top-level `auth`, which the heartbeat and
+ * the web API keep as Default's) is one of them. An engine that reports no accounts is its `auth`, as before accounts.
+ *
+ * What runner_list, a machine reference in a prompt and the sign-out push say of the engine. Read it off the engines
+ * as Orbit uses them (usedRunnerEngines), so a Default the owner removed from Orbit is not one of them. Whether one
+ * run can start is a question of the account it runs on instead (engineLogin).
+ */
+export function engineSignIn(entry: Pick<RunnerEngineHealth, 'auth' | 'accounts'>): RunnerEngineHealth['auth'] {
+  const answers = [entry.auth, ...(entry.accounts ?? []).map((account) => account.auth)];
+  if (answers.includes('yes')) return 'yes';
+  return answers.includes('unknown') ? 'unknown' : 'no';
 }
 
 /**

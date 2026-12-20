@@ -110,7 +110,7 @@ const LOGIN_SELECT = {
 
 /** What a refresh came to. */
 type Refreshed =
-  | { kind: 'OK'; accessToken: string }
+  | { kind: 'OK'; accessToken: string; plan?: string | null }
   | { kind: 'REFUSED'; message: string }
   | { kind: 'UNREACHABLE'; message: string }
   | { kind: 'GONE' };
@@ -328,6 +328,7 @@ export class PoolLoginGatewayService {
         const refreshed = await this.refresh(caller.poolId, login.accountId, access);
         if (refreshed.kind === 'OK') {
           access = refreshed.accessToken;
+          if (refreshed.plan !== undefined) login.plan = refreshed.plan;
         } else if (refreshed.kind !== 'UNREACHABLE' || login.expiresAt.getTime() <= now.getTime()) {
           await this.refreshFailed(res, caller, login, refreshed, answer);
           return null;
@@ -341,6 +342,7 @@ export class PoolLoginGatewayService {
           await this.refreshFailed(res, caller, login, refreshed, answer);
           return null;
         }
+        if (refreshed.plan !== undefined) login.plan = refreshed.plan;
         result = await send(refreshed.accessToken);
         if (result.response.statusCode === 401) {
           // Refused again on a token just issued: it is the login itself that is refused.
@@ -366,13 +368,22 @@ export class PoolLoginGatewayService {
    * account's is.
    */
   private async notInPlan(res: Response, caller: GatewayCaller, login: GatewayLogin, model: string, version: string | undefined) {
-    await this.readModels(caller.poolId, login.accountId, version);
+    const fresh = await this.readModels(caller.poolId, login.accountId, version);
     const current = await this.prisma.poolCodexLogin.findUnique({
       where: { poolId_accountId: { poolId: caller.poolId, accountId: login.accountId } },
-      select: { plan: true },
+      select: { plan: true, models: true, modelsPlan: true },
     });
+    // The backend just refused `model` for this account: ensure its stored list no longer claims it can run
+    // `model` (e.g. a stale `/codex/models` answer, or a failed read while a prior list stood) so a retry
+    // moves off this account onto another account or API key that can.
+    const plan = current?.plan ?? login.plan ?? null;
+    const known = fresh ?? accountModels({ state: 'ACTIVE', plan, models: current?.models, modelsPlan: current?.modelsPlan ?? null });
+    if (known && known.includes(model)) {
+      const without = known.filter((slug) => slug !== model);
+      if (without.length > 0) await this.logins.recordModels(caller.poolId, login.accountId, plan, without, new Date());
+    }
     const offered = (await readPoolOfferedModels(this.prisma, caller.poolId))?.filter((slug) => slug !== model) ?? null;
-    const message = planModelRefusalMessage(login, caller.poolLabel, current?.plan ?? login.plan ?? null, model, offered);
+    const message = planModelRefusalMessage(login, caller.poolLabel, plan, model, offered);
     await this.owe(caller, message);
     refuse(res, 400, 'orbit_pool_model_not_in_plan', message);
   }
@@ -686,7 +697,7 @@ export class PoolLoginGatewayService {
             ...(said.email ? { email: said.email } : {}),
           },
         });
-        return { kind: 'OK', accessToken: refreshed.accessToken } as const;
+        return { kind: 'OK', accessToken: refreshed.accessToken, ...(said.plan ? { plan: said.plan } : {}) } as const;
       }, { maxWait: 10_000, timeout: REFRESH_TIMEOUT_MS + 5_000 });
     } catch {
       // A database error's own words may quote what it was writing — the new pair's ciphertext — so none

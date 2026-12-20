@@ -599,10 +599,9 @@ var autoUnaskedCommands = []string{
 }
 
 // The gate's verdict on each of those commands, as a background job, on every engine and in every mode: Auto starts
-// it unasked on every engine but Pi, whose Auto keeps its routine rule; Bypass starts it; Default and Accept Edits
-// ask; Plan and Don't Ask refuse. Run on the gate itself, so nothing starts; the socket test beside it
+// it unasked on every engine; Bypass starts it; Default and Accept Edits ask; Plan and Don't Ask refuse. Run on the gate itself, so nothing starts; the socket test beside it
 // (TestBgGateAutoStartsEveryJobOverTheSocket) starts them.
-func TestBgGateAutoStartsEveryCommandOnEveryEngineButPi(t *testing.T) {
+func TestBgGateAutoStartsEveryCommandOnEveryEngine(t *testing.T) {
 	for _, command := range autoUnaskedCommands {
 		if autoRoutineCommand(command, "/work/repo", false) {
 			t.Fatalf("%q is routine; these must be commands Auto's routine rule leaves to a person", command)
@@ -629,9 +628,8 @@ func TestBgGateAutoStartsEveryCommandOnEveryEngineButPi(t *testing.T) {
 						t.Errorf("%s, %q, %q: %+v, want it started", engine, mode, command, verdict)
 					}
 				default: // Auto, and an unset mode, which is Auto
-					want := bgGateVerdict{ask: engine == providerPi}
-					if verdict != want {
-						t.Errorf("%s, Auto (%q), %q: %+v, want %+v", engine, mode, command, verdict, want)
+					if verdict != (bgGateVerdict{}) {
+						t.Errorf("%s, Auto (%q), %q: %+v, want it started", engine, mode, command, verdict)
 					}
 				}
 			}
@@ -639,7 +637,7 @@ func TestBgGateAutoStartsEveryCommandOnEveryEngineButPi(t *testing.T) {
 	}
 	// A request that sets variables of its own starts unasked in Auto too, as on Claude Code: the card it used to
 	// raise on these engines was the routine rule's, which reads a command line.
-	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity} {
+	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerPi} {
 		svc := &bgJobService{engine: engine, execDir: "/work/repo", mode: func() string { return "auto" }}
 		spec := bgJobSpec{Command: "go test ./...", Kind: bgKindJob, Env: map[string]string{"BASH_ENV": "./x"}}
 		if verdict := svc.admit(spec); verdict != (bgGateVerdict{}) {

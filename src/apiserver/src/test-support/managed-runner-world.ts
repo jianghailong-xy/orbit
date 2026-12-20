@@ -39,6 +39,8 @@ export interface WorldOptions {
   log?: ManagedRunnerManagerOptions['log'];
   /** Runner Pods receive the drive, and the managers write mount Secrets in the files namespace. */
   files?: boolean;
+  /** A runner's volume per core (the fixture's default: 10, so the profile's 2 cores are its 20 GiB floor). */
+  diskGiBPerCore?: number;
 }
 
 export function managedRunnerWorld(db: PrismaClient, options: WorldOptions = {}) {
@@ -48,6 +50,7 @@ export function managedRunnerWorld(db: PrismaClient, options: WorldOptions = {})
     capacity: options.capacity,
     clusterKey: options.clusterKey ?? `world-${randomUUID().slice(0, 8)}`,
     files: options.files,
+    diskGiBPerCore: options.diskGiBPerCore,
   });
   const cluster = installManagedRunnerAdmission(new FakeKubeCluster(profile.kubernetes.namespace, profile.files?.namespace), prisma, profile);
   const clock = { ms: Date.now() };

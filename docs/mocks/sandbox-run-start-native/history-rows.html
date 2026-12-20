@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>All sandboxes: when it ran and what it holds, on a line of its own</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1640px; padding: 26px 30px 34px; font: 13px/1.6 Inter, -apple-system, sans-serif; color: #1f2329; }
+  h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  .bsub { color: #4a4f57; margin: 0 0 18px; max-width: 1560px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  .colh { font-size: 12.5px; font-weight: 650; margin: 0 0 8px; }
+  .colh span { font-weight: 400; color: #646a73; margin-left: 6px; }
+  .a { color: #1a7f37; } .b { color: #3b5bdb; }
+  .list { background: #fff; border: 1px solid #dcdfe4; border-radius: 14px; padding: 0 18px; }
+  .lh { display: flex; justify-content: space-between; color: #4a4f57; background: #f4f5f7; margin: 0 -18px; padding: 10px 18px; border-radius: 14px 14px 0 0; font-size: 14px; }
+  .r { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid #eceef1; }
+  .r:last-child { border-bottom: 0; }
+  .m { width: 9px; height: 9px; border-radius: 50%; margin-top: 7px; border: 2px solid #34a853; }
+  .m.live { background: #34a853; } .m.off { border-color: #b8bcc3; } .m.bad { border-color: #d93025; }
+  .n { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f { font-size: 12.5px; color: #646a73; }
+  .f .fail { color: #d93025; }
+  .run { font-size: 12px; color: #646a73; margin-top: 3px; display: inline-block; }
+  .h { font-size: 14px; white-space: nowrap; }
+  .gone { opacity: .65; }
+  .bnew { outline: 2px dashed #e8590c; outline-offset: 2px; border-radius: 3px; }
+  .meters { display: grid; grid-template-columns: 1.8fr 1fr 1fr 1.5fr; gap: 12px; align-items: center; margin-top: 6px; background: #f6f7f9; border: 1px solid #eceef1; border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #646a73; }
+  .meters b { color: #1f2329; font-weight: 600; margin-left: 4px; }
+  .track { display: inline-block; width: 50px; height: 4px; background: #e3e6ea; border-radius: 2px; vertical-align: middle; margin-left: 8px; }
+  .track i { display: block; height: 4px; background: #3b6ef5; border-radius: 2px; }
+  .key { margin-top: 18px; display: grid; grid-template-columns: 200px 1fr; gap: 4px 16px; max-width: 1560px; font-size: 12.5px; color: #4a4f57; }
+  .key b { color: #1f2329; }
+  .q { margin-top: 20px; max-width: 1560px; background: #fff; border: 1px solid #d5d8dd; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #4a4f57; }
+  .q ol { margin: 4px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<section class="b-part">
+  <h1>All sandboxes: when it ran and what it holds, on a line of its own</h1>
+  <p class="bsub">
+    Today one grey line carries everything: the state, when it ran, the time left, the disk and the image, and on a long row it wraps.
+    After the change, each row has two lines under its name. The first says <b>what it is</b>: its state with the reason, the time left or
+    how long its disk is kept, and its image. The second says <b>when it ran and what it holds</b>: the time, then its cores, memory and disk.
+    The same two lines ship on iPhone, Mac and Android. Choose how the second line looks: <b>A</b> plain text, or <b>B</b> the
+    CPU · Memory · Disk strip that Running and pending already draws. Orange dashed boxes mark the new line.
+  </p>
+
+  <div class="cols">
+    <div>
+      <div class="colh a">A · Text line<span>quiet, one short line per row</span></div>
+      <div class="list">
+        <div class="lh"><span>⌄ All sandboxes</span><span>266</span></div>
+        <div class="r"><span class="m live"></span><div><div class="n">Build Android app and run workspace settings redesign tests</div>
+          <div class="f">Running · 1h 17m left · orbit-sandbox @bbe600bb5b92</div>
+          <div class="run bnew">started 12:40 · 4 cores · 16 GB · 5.8 GB of 40 GB disk</div></div><span class="h">13.27 core-hours</span></div>
+        <div class="r"><span class="m"></span><div><div class="n">Verify the abandoned checkout schema drop and apiserver type check</div>
+          <div class="f">Starting · orbit-sandbox @68ecb629791c</div>
+          <div class="run bnew">since 14:03 · 4 cores · 16 GB · 200 GB disk</div></div><span class="h">0 core-hours</span></div>
+        <div class="r"><span class="m"></span><div><div class="n">Run the web session-folder tests for expandable folders</div>
+          <div class="f">Queued: waiting for room since 14:03 · orbit-sandbox @68ecb629791c</div>
+          <div class="run bnew">2 cores · 8 GB · 20 GB disk</div></div><span class="h">0 core-hours</span></div>
+        <div class="r"><span class="m off"></span><div><div class="n">Apply the session machine move migration and run the two-machine HTTP tests</div>
+          <div class="f">Stopped: stopped by an agent · Disk kept until Jan 16, 2027 · orbit-sandbox @68ecb629791c</div>
+          <div class="run bnew">ran 09:12–09:59 · 10 cores · 40 GB · 5.6 GB of 100 GB disk</div></div><span class="h">0.79 core-hours</span></div>
+        <div class="r"><span class="m bad"></span><div><div class="n">Run the Windows installer smoke test</div>
+          <div class="f"><span class="fail">Failed: no image for win11-dev</span> · Windows · win11-dev</div>
+          <div class="run bnew">made 11:30 · 4 cores · 16 GB</div></div><span class="h">0 core-hours</span></div>
+        <div class="r gone"><span class="m off"></span><div><div class="n">Seed the drive fixtures</div>
+          <div class="f">Deleted on Nov 14, 2026: 30 days after its last stop · orbit-sandbox @5653ad480628</div>
+          <div class="run bnew">last ran Oct 15, 10:02–10:44 · 2 cores · 8 GB · 20 GB disk</div></div><span class="h">1.4 core-hours</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="colh b">B · Meter strip<span>the Running and pending strip, on every row</span></div>
+      <div class="list">
+        <div class="lh"><span>⌄ All sandboxes</span><span>266</span></div>
+        <div class="r"><span class="m live"></span><div><div class="n">Build Android app and run workspace settings redesign tests</div>
+          <div class="f">Running · 1h 17m left · orbit-sandbox @bbe600bb5b92</div>
+          <div class="meters bnew"><span>Started<b>12:40</b></span><span>CPU<b>4 cores</b></span><span>Memory<b>16 GB</b></span><span>Disk<b>5.8 / 40 GB</b><span class="track"><i style="width:15%"></i></span></span></div></div><span class="h">13.27 core-hours</span></div>
+        <div class="r"><span class="m"></span><div><div class="n">Verify the abandoned checkout schema drop and apiserver type check</div>
+          <div class="f">Starting · orbit-sandbox @68ecb629791c</div>
+          <div class="meters bnew"><span>Since<b>14:03</b></span><span>CPU<b>4 cores</b></span><span>Memory<b>16 GB</b></span><span>Disk<b>200 GB</b></span></div></div><span class="h">0 core-hours</span></div>
+        <div class="r"><span class="m"></span><div><div class="n">Run the web session-folder tests for expandable folders</div>
+          <div class="f">Queued: waiting for room since 14:03 · orbit-sandbox @68ecb629791c</div>
+          <div class="meters bnew"><span></span><span>CPU<b>2 cores</b></span><span>Memory<b>8 GB</b></span><span>Disk<b>20 GB</b></span></div></div><span class="h">0 core-hours</span></div>
+        <div class="r"><span class="m off"></span><div><div class="n">Apply the session machine move migration and run the two-machine HTTP tests</div>
+          <div class="f">Stopped: stopped by an agent · Disk kept until Jan 16, 2027 · orbit-sandbox @68ecb629791c</div>
+          <div class="meters bnew"><span>Ran<b>09:12–09:59</b></span><span>CPU<b>10 cores</b></span><span>Memory<b>40 GB</b></span><span>Disk<b>5.6 / 100 GB</b><span class="track"><i style="width:6%"></i></span></span></div></div><span class="h">0.79 core-hours</span></div>
+        <div class="r"><span class="m bad"></span><div><div class="n">Run the Windows installer smoke test</div>
+          <div class="f"><span class="fail">Failed: no image for win11-dev</span> · Windows · win11-dev</div>
+          <div class="meters bnew"><span>Made<b>11:30</b></span><span>CPU<b>4 cores</b></span><span>Memory<b>16 GB</b></span><span></span></div></div><span class="h">0 core-hours</span></div>
+        <div class="r gone"><span class="m off"></span><div><div class="n">Seed the drive fixtures</div>
+          <div class="f">Deleted on Nov 14, 2026: 30 days after its last stop · orbit-sandbox @5653ad480628</div>
+          <div class="meters bnew"><span>Last ran<b>Oct 15, 10:02–10:44</b></span><span>CPU<b>2 cores</b></span><span>Memory<b>8 GB</b></span><span>Disk<b>20 GB</b></span></div></div><span class="h">1.4 core-hours</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="key">
+    <b>First line: what it is</b><span>State and reason, then "1h 17m left" or "Disk kept until …", then the image (or the Android/Windows label). The run time and the disk move off this line.</span>
+    <b>Second line: when, and how big</b><span>When it ran, in today's words ("started 12:40", "since 14:03", "ran 09:12–09:59", "made 11:30", "last ran …"), then cores, memory and disk. Disk is "used of size" once measured, its size alone before that or once deleted; Android and Windows have no disk to show.</span>
+    <b>Queued</b><span>Its wait stays on the first line ("waiting for room since 14:03"), so its second line has only the size.</span>
+    <b>Unchanged</b><span>Running and pending above History, and the session's Sandboxes strip.</span>
+  </div>
+
+  <div class="q"><b>Open questions</b>
+    <ol>
+      <li>A (text) or B (meter strip)? B repeats the strip's box on all 266 rows, so the list grows by about a third.</li>
+      <li>"Resources" here are what the sandbox asked for (cores, memory) and the disk the sweep measured: the server keeps no live CPU or memory use to show. Is that what you meant by resource usage?</li>
+    </ol>
+  </div>
+</section>
+</body>
+</html>

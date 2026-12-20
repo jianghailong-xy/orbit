@@ -5,6 +5,7 @@ import Foundation
 /// `src/shared/src/wiki-repo-card.fixture.json` by `WikiRepoCardParityTests`.
 public enum WikiRepoCardCopy {
     public static let checkAndRun = "Check again and run now"                  // WIKI_CHECK_AND_RUN
+    public static let runNow = "Run now"                                       // WIKI_RUN_NOW
     public static let changeWorkspace = "Change workspace…"                    // WIKI_CHANGE_WORKSPACE
     public static let useFolder = "Use this folder"                            // WIKI_USE_FOLDER
     public static let dailyLimit = "Daily limit reached"                       // WIKI_DAILY_LIMIT_HIT
@@ -45,6 +46,17 @@ public struct WikiRepoCard: Equatable, Sendable {
     }
 }
 
+/// Run now at the foot of a maintenance card with nothing to set right: whether it may be pressed, and why not.
+public struct WikiRunNow: Equatable, Sendable {
+    public let canRun: Bool
+    public let blocked: String?
+
+    public init(canRun: Bool, blocked: String?) {
+        self.canRun = canRun
+        self.blocked = blocked
+    }
+}
+
 public enum WikiRepoCardLogic {
     /// The web's `wikiRepoCard`: nil while maintenance is off, or the last run read git and did not fail.
     public static func card(_ health: WikiSpaceHealth, now: Date) -> WikiRepoCard? {
@@ -70,10 +82,22 @@ public enum WikiRepoCardLogic {
         }
         let when = repo?.checkedAt ?? maintenance.lastRun?.endedAt
         let line = when.map { "\(said) · checked \(WikiHealthLogic.ago($0, now: now))" } ?? said
-        let blocked = maintenance.running != nil ? WikiRepoCardCopy.runUnderWay
-            : maintenance.dailyLimitReached ? WikiRepoCardCopy.dailyLimit : nil
+        let blocked = runBlocked(maintenance)
         return WikiRepoCard(tag: tag, tone: tone, line: line, canRun: blocked == nil, blocked: blocked,
                             useFolder: repo?.reason == "path_overlap")
+    }
+
+    private static func runBlocked(_ maintenance: WikiMaintenanceHealth) -> String? {
+        maintenance.running != nil ? WikiRepoCardCopy.runUnderWay
+            : maintenance.dailyLimitReached ? WikiRepoCardCopy.dailyLimit : nil
+    }
+
+    /// The web's `wikiRunNow`: Run now under a card with nothing to set right — whether it may be pressed and why not.
+    /// Nil while maintenance is off, or while `card` draws Check again and run now.
+    public static func runNow(_ health: WikiSpaceHealth, now: Date) -> WikiRunNow? {
+        guard health.maintenance.enabled, card(health, now: now) == nil else { return nil }
+        let blocked = runBlocked(health.maintenance)
+        return WikiRunNow(canRun: blocked == nil, blocked: blocked)
     }
 }
 

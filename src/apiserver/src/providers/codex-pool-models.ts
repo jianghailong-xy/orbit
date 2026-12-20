@@ -111,7 +111,7 @@ function modelList(models: readonly string[]): string {
 }
 
 /** "the free plan", or "a plan" when the account's plan is unknown. */
-const planName = (plan: string | null) => (plan ? `the ${plan} plan` : 'a plan');
+export const planName = (plan: string | null) => (plan ? `the ${plan} plan` : 'a plan');
 
 /**
  * Why a turn on a Codex pool's ChatGPT account failed when the backend refused its model for the account's
@@ -173,3 +173,26 @@ export async function codexPoolModelRefusal(
  */
 export const offeredModelsField = (offered: string[] | null): { offeredModels?: string[] } =>
   offered ? { offeredModels: offered } : {};
+
+/**
+ * Unwrap Orbit's own pool-gateway `orbit_pool_model_not_in_plan` JSON refusal when an older runner stored
+ * the raw HTTP 400 body as `session.error`, returning its human-readable message or null for anything else.
+ */
+export function unwrapPoolPlanRefusalError(error: string | null | undefined): string | null {
+  const trimmed = error?.trim();
+  if (!trimmed || !trimmed.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: { type?: unknown; code?: unknown; message?: unknown } } | null;
+    if (
+      parsed?.error?.type === 'orbit_gateway' &&
+      parsed.error.code === 'orbit_pool_model_not_in_plan' &&
+      typeof parsed.error.message === 'string' &&
+      parsed.error.message.trim()
+    ) {
+      return parsed.error.message.trim();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}

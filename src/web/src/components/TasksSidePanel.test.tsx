@@ -335,8 +335,8 @@ describe('TasksSidePanel workspace rows', () => {
         />,
       );
     expect(render(true)).toContain('anticon-cloud');
-    expect(render(true)).not.toContain('anticon-folder');
-    expect(render(false)).toContain('anticon-folder');
+    expect(render(true)).not.toContain('sidebar-nav-icon-files');
+    expect(render(false)).toContain('sidebar-nav-icon-files');
     expect(render(false)).not.toContain('anticon-cloud');
     expect(source).toContain('cloud={onCloud}');
   });
@@ -355,7 +355,7 @@ describe('TasksSidePanel workspace rows', () => {
     );
     expect(html).toContain('class="tp-item active"');
     expect(html).toContain('class="tp-ico tp-workspace-icon"');
-    expect(html).toContain('anticon-folder');
+    expect(html).toContain('sidebar-nav-icon-files');
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain('tp-workspace-icon-offline');
     expect(html).not.toContain('online');
@@ -634,7 +634,7 @@ describe('TasksSidePanel workspace rows', () => {
       <WorkspaceStateMark compact offline running needsYou={0} runnerLabel="wikova" />,
     );
     expect(expanded).toContain('tp-workspace-icon-offline');
-    expect(expanded).toContain('anticon-disconnect');
+    expect(expanded).toContain('sidebar-nav-icon-offline');
     expect(expanded).toContain('role="img"');
     expect(expanded).toContain('aria-label="wikova is offline"');
     expect(expanded).toContain('wikova is offline');
@@ -642,7 +642,7 @@ describe('TasksSidePanel workspace rows', () => {
     expect(expanded).not.toContain('>Offline<');
     expect(expanded).not.toContain('anticon-loading');
     expect(compact).toContain('tp-rail-offline');
-    expect(compact).toContain('anticon-disconnect');
+    expect(compact).toContain('sidebar-nav-icon-offline');
     expect(compact).not.toContain('anticon-loading');
   });
 
@@ -668,8 +668,8 @@ describe('TasksSidePanel workspace rows', () => {
     expect(compact).toContain('aria-label="2 sessions need your reply"');
     expect(expanded).not.toContain('anticon-loading');
     expect(compact).not.toContain('anticon-loading');
-    expect(expanded).toContain('anticon-disconnect');
-    expect(compact).not.toContain('anticon-disconnect');
+    expect(expanded).toContain('sidebar-nav-icon-offline');
+    expect(compact).not.toContain('sidebar-nav-icon-offline');
 
     const compactRunning = renderToStaticMarkup(
       <WorkspaceStateMark compact offline={false} running needsYou={0} />,

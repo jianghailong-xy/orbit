@@ -98,6 +98,12 @@ export interface ManagedVolume {
   readonly boundTo: string | null;
 }
 
+/** Where a volume's growth stands (`growVolume`): `from` and `to` in bytes, as the volume asked and is to be. */
+export type ManagedVolumeGrowth =
+  | { state: 'ready' }
+  | { state: 'growing'; asked: boolean; from: number; to: number }
+  | { state: 'refused'; from: number; to: number; detail: string };
+
 /** The storage behind a bound volume. */
 export interface ManagedVolumeBacking {
   /** Recorded as `pvUid` (Kubernetes: the PV UID). */
@@ -339,8 +345,12 @@ export interface ManagedRunnerBackend {
   /** The size its runners are built at when they have none of their own: the profile's (managed-runner-size.ts
    *  `profileDefaultSize`). Absent on a backend that builds every runner alike, whose runners are never resized. */
   standardSize?(): ManagedRunnerSizeAmounts;
-  /** What one data volume reserves from the pool, for as long as it exists. */
-  storageShare(): StorageAmounts;
+  /**
+   * What one data volume reserves from the pool, for as long as it exists: one of `mapping`'s size, or with no mapping,
+   * one of the profile's default size (Kubernetes: its cores × `storage.diskGiBPerCore`, managed-runner-size.ts
+   * `runnerVolumeBytes`; Docker: `storage.capacity`, whatever the size).
+   */
+  storageShare(mapping?: ManagedRunnerSized): StorageAmounts;
 
   // ── the data volume: ensured, read, retained ──
   readVolume(mapping: ManagedRunner): Promise<ManagedVolume | null>;
@@ -350,6 +360,14 @@ export interface ManagedRunnerBackend {
    * receives one.
    */
   createVolume(mapping: ManagedRunner, options?: { volumeName?: string }): Promise<ManagedVolume>;
+  /**
+   * Before an instance mounts it: the verified volume made at least `bytes`, the size its storage share records (a resize
+   * to more cores raised it, managed-runner-capacity.ts `growStorageShare`). `ready` when the storage behind it is that
+   * large already; `growing` once a growth was asked for, or while one is under way; `refused`, with what the backend
+   * was told, when its host will not grow it, and the instance starts on the volume as it is. Never shrinks. Absent
+   * where a volume keeps the size it was made with (Docker: a local volume's limit is set when it is made).
+   */
+  growVolume?(mapping: ManagedRunner, verified: VerifiedVolume, bytes: number): Promise<ManagedVolumeGrowth>;
   /** Why the volume found under the mapping's name is not its data volume, or null when it is. A recorded UID must match. */
   volumeProblem(volume: ManagedVolume, mapping: ManagedRunner): string | null;
   /** The storage a bound volume names, or null when it is not there (yet). */

@@ -57,6 +57,8 @@ export interface PersistentVolume {
     /** Ceph-CSI states the RBD `pool` and `imageName` in `volumeAttributes`. */
     csi?: { driver?: string; volumeHandle?: string; volumeAttributes?: Record<string, string> };
     persistentVolumeReclaimPolicy?: string;
+    /** The volume's size: the CSI resizer raises it once it has grown the image behind a claim asking for more. */
+    capacity?: { storage?: string };
   };
   status?: { phase?: string };
 }
@@ -260,6 +262,13 @@ export interface ManagedKubeClient {
    * refuses it any other change, and any other PV.
    */
   patchPersistentVolume?(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume>;
+  /**
+   * Raise the claim `name`'s requested storage to `storage` (a JSON Patch that tests the claim's `uid` first, so only
+   * the claim that was read is changed): a runner resized to more cores, before its next Pod mounts the volume. The
+   * CSI resizer grows the RBD image and the PV, and the kubelet the filesystem at the mount. Needs `patch` on
+   * persistentvolumeclaims and a StorageClass with `allowVolumeExpansion: true`; refused 403 without either.
+   */
+  growPersistentVolumeClaim(name: string, uid: string, storage: string): Promise<PersistentVolumeClaim>;
 }
 
 /** One exec in a Pod (`pods/exec`). */

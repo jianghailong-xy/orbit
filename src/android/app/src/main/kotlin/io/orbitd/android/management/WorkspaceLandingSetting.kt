@@ -70,7 +70,8 @@ internal fun WorkspaceLandingSetting(api: ManagementApi, workspaceId: String, wo
     val requester = remember { BringIntoViewRequester() }
     val anchored = LocalSettingsAnchor.current == "landing"
     LaunchedEffect(anchored) { if (anchored) { kotlinx.coroutines.delay(100); requester.bringIntoView() } }
-    Box(Modifier.bringIntoViewRequester(requester)) { FormSection(Words.SECTION) {
+    // A Column, not a Box: FormSection draws its header and its card one under the other.
+    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(Words.SECTION) {
         // One row (board docs/mocks/workspace-settings-redesign): the lead as its title, the two modes side by side, the chosen one's
         // words under them.
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

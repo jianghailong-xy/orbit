@@ -333,6 +333,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
     /// unknown — OpenCode's free models need none. Absent otherwise, when Orbit keys run on OpenCode,
     /// and from an older runner.
     public let openCodeNoKey: Bool?
+    /// Pi only: the runner's own Pi configuration (`~/.pi/agent` and Pi's provider variables there) holds
+    /// no credential, so a session on "Pi's own config" cannot run. `auth` stays unknown. Absent otherwise,
+    /// and from an older runner (shared `RunnerEngineHealth.piNoKey`).
+    public let piNoKey: Bool?
     /// OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
     /// (set by the server on runner views when local `auth` is not `yes`).
     public let openCodeOrbitKeys: Bool?
@@ -352,9 +356,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
                 authSource: String? = nil, planUsage: PlanUsageSnapshot? = nil,
                 installationError: String? = nil, dsh: DshRuntimeHealth? = nil, kimiRegion: String? = nil,
                 removedDefault: RunnerRemovedDefault? = nil, openCodeNoKey: Bool? = nil,
-                openCodeOrbitKeys: Bool? = nil) {
+                openCodeOrbitKeys: Bool? = nil, piNoKey: Bool? = nil) {
         self.engine = engine
         self.openCodeNoKey = openCodeNoKey
+        self.piNoKey = piNoKey
         self.openCodeOrbitKeys = openCodeOrbitKeys
         self.installationError = installationError
         self.dsh = dsh
@@ -770,10 +775,13 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
     /// Why a `failed` sign-in failed, where a card answers it differently: `expired` is the sign-in
     /// link running out before anyone signed in with it (shared `LoginFailureReason`).
     public let reason: String?
+    /// ISO 8601 instant when this sign-in started (`Runner.loginAt`), carried on `status == .done`
+    /// so an open sign-in card can distinguish a login completed after its failure from an older one.
+    public let at: String?
 
     public init(status: RunnerLoginStatus? = nil, engine: String? = nil, url: String? = nil,
                 userCode: String? = nil, message: String? = nil, account: String? = nil,
-                expiresAt: String? = nil, reason: String? = nil) {
+                expiresAt: String? = nil, reason: String? = nil, at: String? = nil) {
         self.status = status
         self.engine = engine
         self.url = url
@@ -782,6 +790,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
         self.account = account
         self.expiresAt = expiresAt
         self.reason = reason
+        self.at = at
     }
 
     /// The page at `url` a browser may be sent to, or nil: only ever an https page, whatever the runner
@@ -794,7 +803,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, engine, url, userCode, message, account, expiresAt, reason
+        case status, engine, url, userCode, message, account, expiresAt, reason, at
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -808,6 +817,7 @@ public struct RunnerLoginState: Codable, Equatable, Sendable {
         account = try? c.decodeIfPresent(String.self, forKey: .account)
         expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
         reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+        at = try? c.decodeIfPresent(String.self, forKey: .at)
     }
 }
 

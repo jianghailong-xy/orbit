@@ -483,7 +483,9 @@ describe('Runtime-reported default models', () => {
     ];
 
     expect(modelOptionsFor(CODEX, 'custom-codex', null, configured)).toEqual([]);
-    expect(defaultModelFor(CODEX, 'custom-codex', null, configured)).toBe('gpt-5.6-sol');
+    // Nor the engine's own default: a key with no model names none, and the composer says so
+    // (docs/mocks/provider-key-no-models).
+    expect(defaultModelFor(CODEX, 'custom-codex', null, configured)).toBe('');
   });
 });
 

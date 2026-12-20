@@ -443,7 +443,7 @@ function statusOf(
     if (kind === 'unknown') {
       if (!signIn) {
         if (health?.openCodeOrbitKeys) return { color: 'default', label: RUNNER_ENGINE_USES_API_KEYS };
-        if (health?.openCodeNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
+        if (health?.openCodeNoKey || health?.piNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
       }
       return { color: 'default', label: RUNNER_ENGINE_COULDNT_CHECK };
     }

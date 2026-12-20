@@ -132,8 +132,8 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
     working: listingRowIsWorking(facts),
     running: listingRowIsRunning(facts),
   });
-  // With the phase fields: a release by a failed turn nobody ended needs you, unless a retry is armed (Working).
-  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: true, working: false, running: false });
+  // Failed sessions with no retry stay out of Needs you; a failure with a retry armed is Working.
+  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'RUNNING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
     { needs: false, working: true, running: true });
   assert.deepEqual(row({ phase: 'PENDING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
@@ -142,10 +142,14 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
   assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: 'user', status: 'CANCELLED' }),
     { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: true }),
+    { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: false }),
+    { needs: false, working: false, running: false });
   // Without them (an unknown phase reads as none), the status word decides.
   assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true, running: false });
   assert.deepEqual(row({ phase: 'LATER', status: 'RUNNING' }), { needs: false, working: true, running: true });
-  assert.deepEqual(row({ status: 'FAILED' }), { needs: true, working: false, running: false });
+  assert.deepEqual(row({ status: 'FAILED' }), { needs: false, working: false, running: false });
   assert.deepEqual(row({ status: 'AWAITING_INPUT', pendingApprovals: 2 }), { needs: true, working: false, running: false });
 });
 
@@ -226,12 +230,17 @@ test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED
   };
   const failedRow: ListingRowFacts = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null };
   const retryingRow: ListingRowFacts = { ...failedRow, retryAt: new Date('2026-12-09T12:00:00Z'), status: 'FAILED' };
+  const plainFailed: ListingSession = {
+    id: 'plain-failed', folderId: null, pinnedAt: null, listedAt: newer, createdAt: newer, lastTurnAt: newer,
+    projectId: null, completedAt: null, row: failedRow,
+  };
   const built = buildSessionListing({
     view: 'open',
     workspaceId: 'here',
     folderId: null,
     sessions: [
       plain,
+      plainFailed,
       coord('c-failed', 'p-failed', null, failedRow),
       worker('w-failed', 'p-failed'),
       coord('c-retrying', 'p-retrying', null, retryingRow),
@@ -253,5 +262,6 @@ test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED
   assert.equal(byId.get('p-ended'), 1, 'COORDINATOR_ENDED paused project lands in Needs you');
   assert.equal(byId.get('p-retrying'), 4, 'retrying coordinator stays out of Needs you');
   assert.equal(byId.get('plain-newer'), 4, 'healthy newer plain session stays in Today behind Needs you');
-  assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 1, 'folder tallies COORDINATOR_ENDED project');
+  assert.equal(byId.get('plain-failed'), 4, 'failed plain session stays in its date section, not Needs you');
+  assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 0, 'folder badge counts pending approvals only, matching iOS');
 });

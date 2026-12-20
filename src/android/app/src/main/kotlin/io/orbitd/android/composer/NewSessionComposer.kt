@@ -35,6 +35,8 @@ import io.orbitd.android.directory.Folder
 import io.orbitd.android.directory.orderedWorkspaces
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.directory.WorkspaceMachinesCopy
+import io.orbitd.android.management.KeyFix
+import io.orbitd.android.management.KeyFixHandoffs
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.rememberNow
@@ -84,6 +86,15 @@ fun NewSessionComposer(
         if (!state.loaded || state.draft.text.isNotBlank()) return@LaunchedEffect
         val text = CoordinatorDraft.takeOverPrompt(title)
         model.edit(text, text.length, text.length, state.draft.refs + (title to PickedReference(ReferenceKind.PROJECT, id)))
+    }
+    // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ④; iOS NewSessionView `adoptKeyFix`): the message a key's form
+    // prepared fills an empty draft, once; over one already typed it waits above the composer, to be used or dismissed. Nothing is sent.
+    val keyFix = KeyFixHandoffs.pending
+    LaunchedEffect(keyFix, state.loaded) {
+        val fix = keyFix ?: return@LaunchedEffect
+        if (!state.loaded || state.draft.text.isNotBlank()) return@LaunchedEffect
+        model.edit(fix.text, fix.text.length, fix.text.length, emptyMap())
+        KeyFixHandoffs.pending = null
     }
     var detail by remember(target) { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -222,6 +233,11 @@ fun NewSessionComposer(
                         replace(OrbitRoute(Destination.PROJECT, projectId, origin = route.origin))
                     }
                 }
+                keyFix?.takeIf { state.loaded && state.draft.text.isNotBlank() }?.let { fix ->
+                    KeyFixReadyBar(fix.label, use = {
+                        model.edit(fix.text, fix.text.length, fix.text.length, emptyMap()); KeyFixHandoffs.pending = null
+                    }, dismiss = { KeyFixHandoffs.pending = null })
+                }
                 // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
                 ManagedRunnerAsleepLine(composerRunnerId, LocalManagedRunnerStatus.current)
                 // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
@@ -250,6 +266,21 @@ private fun CoordinatorIntentBanner(project: String?, keep: () -> Unit) {
             Icon(painterResource(R.drawable.ic_close), contentDescription = CoordinatorDraft.keep, Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** A key's fix message over a draft already typed (board provider-connect-fix-with-agent ④; iOS `keyFixStrip`): Use it puts it in the
+ * box in place of the draft, Dismiss lets it go. */
+@Composable
+private fun KeyFixReadyBar(label: String, use: () -> Unit, dismiss: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium)
+        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), MaterialTheme.shapes.medium)
+        .padding(start = 12.dp).testTag("key-fix-ready"), verticalAlignment = Alignment.CenterVertically) {
+        Text(KeyFix.ready(label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = use, modifier = Modifier.testTag("key-fix-use")) { Text(KeyFix.USE_IT) }
+        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = dismiss, modifier = Modifier.testTag("key-fix-dismiss")) { Text(KeyFix.DISMISS) }
     }
 }
 

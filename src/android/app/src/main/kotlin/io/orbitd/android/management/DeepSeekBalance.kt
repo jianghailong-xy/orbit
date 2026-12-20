@@ -205,10 +205,11 @@ internal fun providerKeyTitle(id: String): String? = keyNames[ObjectId.canonical
 /** A key page's title once it has read the key: a DeepSeek key's, and a Cursor key's (CursorKeyPage). */
 internal fun rememberProviderKeyTitle(id: String, label: String) { keyNames[ObjectId.canonical(id) ?: id] = label }
 
-/** A DeepSeek key's page: the whole DeepSeek account's balance first, then where the key runs, then the key itself with Edit key and
- * Delete key. */
+/** One of the account's own keys' page: a DeepSeek key's whole DeepSeek account's balance first, then where the key runs, then the key
+ * itself with Edit key and Delete key. Edit key's Fix with an agent hands its message to [newSession], a New Session that opens with
+ * it (docs/mocks/provider-connect-fix-with-agent). */
 @Composable
-internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: String, back: () -> Unit) {
+internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: String, back: () -> Unit, newSession: () -> Unit) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val now = rememberNow(60_000)
@@ -224,11 +225,11 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
     /** Read the key again; with [balance], its balance too — asked of DeepSeek again when [refresh]. */
     suspend fun load(balance: Boolean, refresh: Boolean = false) {
         try {
-            val found = providerObjects(api.get("providers/mine")).firstOrNull { ObjectId.same(it.text("id"), providerId) && DeepSeekBalance.applies(it) }
+            val found = providerObjects(api.get("providers/mine")).firstOrNull { ObjectId.same(it.text("id"), providerId) }
             key = found; gone = found == null; failure = null
             found?.let { rememberProviderKeyTitle(providerId, it.str("label") ?: it.text("slug")) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = personalFailure(e); return }
-        if (key != null && balance) reading = readDeepSeekBalance(api, providerId, refresh = refresh)
+        if (key?.let(DeepSeekBalance::applies) == true && balance) reading = readDeepSeekBalance(api, providerId, refresh = refresh)
     }
     LaunchedEffect(providerId, revision, rememberResumed()) { load(balance = true) }
     fun refresh() {
@@ -243,7 +244,7 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
             provider == null -> { Text(failure ?: "Loading…", Modifier.padding(24.dp), color = if (failure != null) Ink.red else Ink.muted); return@Column }
         }
         val state = DeepSeekBalance.state(reading)
-        FormSection(DeepSeekBalance.TITLE, footerContent = { BalanceFooter(state) }) {
+        if (DeepSeekBalance.applies(provider)) FormSection(DeepSeekBalance.TITLE, footerContent = { BalanceFooter(state) }) {
             when (state) {
                 DeepSeekBalance.State.Loading -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -298,14 +299,16 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
             }
         }
         Spacer(Modifier.height(48.dp))
-        if (editing) KeyEditDialog(provider, turnOffNote, save = { body ->
+        if (editing) KeyEditDialog(provider, turnOffNote, KeyEditActions(save = { body ->
             try {
                 api.patch("providers/mine/$providerId", body)
                 // A new key or endpoint may be another DeepSeek account's: its balance is asked for again.
                 load(balance = "apiKey" in body || "baseUrl" in body, refresh = true)
                 null
             } catch (e: CancellationException) { throw e } catch (e: Exception) { personalFailure(e) }
-        }, onDismiss = { editing = false })
+        }, test = { body -> keyTest { api.post("providers/test", body) } },
+            testStored = { keyTest { api.post("providers/mine/$providerId/test") } },
+            fix = { handoff -> KeyFixHandoffs.pending = handoff; newSession() }), onDismiss = { editing = false })
         if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false },
             title = { Text(KeyEdit.deleteTitle(provider.str("label") ?: provider.text("slug"))) }, text = { Text(KeyEdit.DELETE_DETAIL) },
             confirmButton = {

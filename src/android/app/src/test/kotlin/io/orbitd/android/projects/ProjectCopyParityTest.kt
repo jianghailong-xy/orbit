@@ -48,7 +48,10 @@ class ProjectCopyParityTest {
     )
 
     @Test fun projectPageWords() = assertIn(ProjectPage, swift("${kit}ProjectPage.swift", "${kit}ProjectPageSections.swift", "${views}ProjectsView.swift"),
-        composed = skipCheckKeys.keys)
+        composed = skipCheckKeys.keys + setOf(
+            // The Apple page draws the web's Agent-First layout (board docs/mocks/project-page-agent-first): Delete sits in the ⋯ menu
+            // only while no task is filed, and the finished coordinator's note is gone. Android keeps both until its own port.
+            "deletePress", "deleteTitle", "deleteMessage", "finishedCoordinatorNote"))
     @Test fun landingSkipCheckWordsMatchWeb() {
         val web = File(root, "src/web/src/components/ProjectPanoramaHeader.tsx").readText()
             .substringAfter("export const LANDING_WORDS = {").substringBefore("\n};")

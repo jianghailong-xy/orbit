@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { MoreOutlined, SearchOutlined } from '@ant-design/icons';
+import { CaretDownOutlined, CaretUpOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
+import type { SandboxAccountsUsageView, WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
 import { AccessTokenTable } from '../components/AccessTokenTable';
 import { SettingsHeader } from '../components/settings';
@@ -21,6 +21,8 @@ import { TableEmptyRow, TableFrame } from '../components/ui/Table';
 import { Textarea } from '../components/ui/Textarea';
 import { fullDate } from '../lib/accessTokens';
 import { formatBinarySize } from '../lib/drive';
+import { coreHoursLine, coreHoursNumber, monthLabel } from '../lib/sandboxRows';
+import { AdminSandboxUsageDialog, SANDBOX_USAGE } from './AdminSandboxUsageDialog';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
 import { serverCapabilitiesQuery } from '../lib/managedRunner';
@@ -137,6 +139,30 @@ const MONTH = 30 * 24 * 60 * 60 * 1000;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The account as the list names it: its name, or the part of its email before the @ while it has none. */
+/** "Dec" for the usage answer's "2026-12" (a calendar month of UTC). */
+const shortMonth = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+
+type SortDir = 'asc' | 'desc';
+/** A column's order: by what, and which way a first click goes (text A–Z, figures and dates largest or newest first). */
+interface ColumnSort {
+  value: (u: AdminUser) => string | number | null;
+  first: SortDir;
+}
+
+/** `rows` in the order `value` gives, `dir` way; an account with no value (null) last either way. */
+function sortRows(rows: readonly AdminUser[], sort: ColumnSort, dir: SortDir): AdminUser[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  return rows
+    .map((u) => ({ u, v: sort.value(u) }))
+    .sort((a, b) => {
+      if (a.v === null || b.v === null) return a.v === b.v ? 0 : a.v === null ? 1 : -1;
+      const by = typeof a.v === 'string' && typeof b.v === 'string' ? a.v.localeCompare(b.v) : Number(a.v) - Number(b.v);
+      return by * sign;
+    })
+    .map(({ u }) => u);
+}
+
 const nameOf = (u: AdminUser) => u.name.trim() || u.email.split('@')[0];
 
 /** The account: its photo (its initial while it has none), its name, a mark for you and for an administrator, and its email. */
@@ -281,7 +307,19 @@ export function AdminUsersPage() {
   // A Google-only account is offered only while Google sign-in is on: otherwise it could not sign in.
   const googleOn = useQuery(authMethodsQuery()).data?.google === true;
   // An administrator cannot disable or delete their own account, so their row does not offer it.
-  const meId = useQuery(meQuery()).data?.id;
+  const me = useQuery(meQuery()).data;
+  const meId = me?.id;
+  // The Sandbox column and its menu entry only where the server has sandboxes (GET /users/me `sandboxesAvailable`).
+  const sandboxesOn = me?.sandboxesAvailable === true;
+  const sandboxUsage = useQuery({
+    queryKey: ['admin', 'sandboxes', 'usage'],
+    queryFn: () => api<SandboxAccountsUsageView>('/admin/sandboxes/usage'),
+    enabled: sandboxesOn,
+  });
+  const sandboxHours = useMemo(
+    () => new Map((sandboxUsage.data?.accounts ?? []).map((a) => [a.userId, a.coreHours])),
+    [sandboxUsage.data],
+  );
   // A welcome email can be sent again only while this deployment's outgoing email is on.
   const emailOn = useQuery(emailSettingsQuery()).data?.on === true;
   // A Cloud Runner size is offered only while this server runs Cloud Runners.
@@ -298,6 +336,9 @@ export function AdminUsersPage() {
   const [wikiOf, setWikiOf] = useState<AdminUser | null>(null);
   const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
   const [runnerSizeOf, setRunnerSizeOf] = useState<AdminUser | null>(null);
+  const [sandboxOf, setSandboxOf] = useState<AdminUser | null>(null);
+  // The column the list is ordered by, and which way; null: the server's order.
+  const [sortBy, setSortBy] = useState<{ key: string; dir: SortDir } | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
   const [confirm, confirmation] = useConfirm();
@@ -492,6 +533,7 @@ export function AdminUsersPage() {
       { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
       { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
       ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
+      ...(sandboxesOn ? [{ key: 'sandbox-usage', label: SANDBOX_USAGE, onSelect: () => setSandboxOf(u) }] : []),
       ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: CLOUD_RUNNER_SIZE, onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
@@ -548,21 +590,48 @@ export function AdminUsersPage() {
   };
 
   const now = Date.now();
-  const columns: { key: string; title: string; className?: string; cell: (u: AdminUser) => ReactNode }[] = [
-    { key: 'user', title: 'User', cell: (u) => <UserCell user={u} you={u.id === meId} /> },
+  const columns: { key: string; title: string; className?: string; sort?: ColumnSort; cell: (u: AdminUser) => ReactNode }[] = [
+    { key: 'user', title: 'User', sort: { value: (u) => nameOf(u).toLowerCase(), first: 'asc' }, cell: (u) => <UserCell user={u} you={u.id === meId} /> },
     { key: 'signIn', title: 'Sign-in', className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
-    { key: 'status', title: 'Status', className: 'admin-users-col-status', cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
-    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', cell: (u) => <DriveCell user={u} /> },
-    { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
-    { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', cell: (u) => fullDate(u.createdAt) },
+    { key: 'status', title: 'Status', className: 'admin-users-col-status', sort: { value: (u) => (u.disabledAt ? 1 : 0), first: 'asc' }, cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
+    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', sort: { value: (u) => u.driveUsedBytes ?? null, first: 'desc' }, cell: (u) => <DriveCell user={u} /> },
+    ...(sandboxesOn
+      ? [
+          {
+            key: 'sandbox',
+            // The month by name, so the column says which month it counts: "Sandbox (Dec)".
+            title: sandboxUsage.data ? `Sandbox (${shortMonth(sandboxUsage.data.month)})` : 'Sandbox',
+            className: 'admin-users-col-sandbox',
+            sort: { value: (u: AdminUser) => (sandboxUsage.data ? (sandboxHours.get(u.id) ?? 0) : null), first: 'desc' as SortDir },
+            // This month's core-hours, short ("12.5 core-h") to fit beside Drive; 0 for an account with none. Each
+            // opens the account's months.
+            cell: (u: AdminUser) =>
+              sandboxUsage.data ? (
+                <Tooltip content={`${coreHoursLine(sandboxHours.get(u.id) ?? 0)} in ${monthLabel(sandboxUsage.data.month)}`}>
+                  <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
+                    {coreHoursNumber(sandboxHours.get(u.id) ?? 0)} core-h
+                  </button>
+                </Tooltip>
+              ) : (
+                <span className="admin-users-quiet">—</span>
+              ),
+          },
+        ]
+      : []),
+    { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', sort: { value: (u) => (u.lastActive ? Date.parse(u.lastActive.at) : null), first: 'desc' }, cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
+    { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', sort: { value: (u) => Date.parse(u.createdAt), first: 'desc' }, cell: (u) => fullDate(u.createdAt) },
     { key: 'actions', title: '', className: 'admin-users-col-actions', cell: actions },
   ];
   const all = users.data ?? [];
   const wanted = query.trim().toLowerCase();
-  const rows = useMemo(
+  const found = useMemo(
     () => (wanted ? all.filter((u) => `${u.name}\n${u.email}`.toLowerCase().includes(wanted)) : all),
     [all, wanted],
   );
+  const sorted = sortBy && columns.find((c) => c.key === sortBy.key)?.sort;
+  const rows = sorted ? sortRows(found, sorted, sortBy.dir) : found;
+  const sortOn = (key: string, sort: ColumnSort) =>
+    setSortBy((now) => (now?.key === key ? { key, dir: now.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: sort.first }));
   const admins = all.filter((u) => u.role === 'ADMIN').length;
   const disabled = all.filter((u) => u.disabledAt).length;
   const create = () =>
@@ -607,8 +676,20 @@ export function AdminUsersPage() {
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column.key} scope="col" className={column.className}>
-                  {column.title}
+                <th
+                  key={column.key}
+                  scope="col"
+                  className={column.className}
+                  aria-sort={sortBy?.key === column.key ? (sortBy.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                >
+                  {column.sort ? (
+                    <button type="button" className="admin-users-sort" onClick={() => sortOn(column.key, column.sort!)}>
+                      {column.title}
+                      {sortBy?.key === column.key && (sortBy.dir === 'asc' ? <CaretUpOutlined aria-hidden /> : <CaretDownOutlined aria-hidden />)}
+                    </button>
+                  ) : (
+                    column.title
+                  )}
                 </th>
               ))}
             </tr>
@@ -716,6 +797,9 @@ export function AdminUsersPage() {
       </Dialog>
       {wikiOf && <UserWikiDocs key={wikiOf.id} user={wikiOf} onClose={() => setWikiOf(null)} />}
       {quotaOf && <DriveQuotaDialog key={quotaOf.id} user={quotaOf} onClose={() => setQuotaOf(null)} />}
+      {sandboxOf && (
+        <AdminSandboxUsageDialog key={sandboxOf.id} user={{ ...sandboxOf, name: nameOf(sandboxOf) }} onClose={() => setSandboxOf(null)} />
+      )}
       {runnerSizeOf && <CloudRunnerSizeDialog key={runnerSizeOf.id} user={runnerSizeOf} onClose={() => setRunnerSizeOf(null)} />}
     </div>
   );

@@ -140,37 +140,39 @@ final class SessionTimeGroupingTests: XCTestCase {
         XCTAssertEqual(out.map(\.title), ["Yesterday", "Older"])
     }
 
-    // MARK: Needs you reads a failure from the session facts
+    // MARK: Failed sessions stay out of Needs you
 
     private func failed(_ fields: String) throws -> Session {
         try JSONDecoder().decode(Session.self, from: Data(#"{"id":"s","title":"s","status":"FAILED","runStatus":"FAILED","createdAt":"2026-07-08T09:00:00Z",\#(fields)}"#.utf8))
     }
-    private func needsYou(_ fields: String) throws -> Bool {
-        sections([try failed(fields)]).first?.title == "Needs you"
+    private func sectionTitle(_ fields: String) throws -> String? {
+        sections([try failed(fields)]).first?.title
     }
     private let released = #""phase":"IDLE","released":true,"lastTurnOutcome":"FAILED""#
 
     func testEndNeverConfirmedIsNotUnderNeedsYou() throws {
-        XCTAssertFalse(try needsYou(released + #","endReason":"user_ended""#))
+        XCTAssertEqual(try sectionTitle(released + #","endReason":"user_ended""#), "Today")
     }
-    func testRealFailureIsUnderNeedsYou() throws {
-        XCTAssertTrue(try needsYou(released))
+    func testFailedWithoutRetryIsNotUnderNeedsYou() throws {
+        XCTAssertEqual(try sectionTitle(released), "Today")
     }
-    func testFailureBeingRetriedIsNotUnderNeedsYou() throws {
-        XCTAssertFalse(try needsYou(released + #","retryAt":"2026-07-08T13:00:00Z""#))
+    func testFailureBeingRetriedIsUnderWorking() throws {
+        XCTAssertEqual(try sectionTitle(released + #","retryAt":"2026-07-08T13:00:00Z""#), "Working")
     }
-    func testFactsAbsentGroupsAsBefore() throws {
-        XCTAssertTrue(try needsYou(#""endReason":"user_ended""#))
-        XCTAssertFalse(try needsYou(#""retryAt":"2026-07-08T13:00:00Z""#))
+    func testFactsAbsentAlsoKeepsFailuresOutOfNeedsYou() throws {
+        XCTAssertEqual(try sectionTitle(#""endReason":"user_ended""#), "Today")
+        XCTAssertEqual(try sectionTitle(#""retryAt":"2026-07-08T13:00:00Z""#), "Working")
     }
 
     func testQueuedSessionsSortBelowRunningOnesInWorking() throws {
-        func row(_ id: String, status: String, phase: String, listedAt: String) throws -> Session {
-            try JSONDecoder().decode(Session.self, from: Data(
-                #"{"id":"\#(id)","title":"\#(id)","status":"\#(status)","phase":"\#(phase)","listedAt":"\#(listedAt)","createdAt":"2026-07-08T01:00:00Z"}"#.utf8))
+        func row(_ id: String, status: String, phase: String, listedAt: String, sandboxQueued: Bool = false) throws -> Session {
+            let extra = sandboxQueued ? #","sandboxQueued":true"# : ""
+            return try JSONDecoder().decode(Session.self, from: Data(
+                #"{"id":"\#(id)","title":"\#(id)","status":"\#(status)","phase":"\#(phase)","listedAt":"\#(listedAt)","createdAt":"2026-07-08T01:00:00Z"\#(extra)}"#.utf8))
         }
         let rows = [
             try row("q-newer", status: "PENDING", phase: "PENDING", listedAt: "2026-07-08T11:00:00Z"),
+            try row("sb-mid", status: "AWAITING_INPUT", phase: "IDLE", listedAt: "2026-07-08T10:00:00Z", sandboxQueued: true),
             try row("r-older", status: "RUNNING", phase: "RUNNING", listedAt: "2026-07-08T08:00:00Z"),
             try row("bg-older", status: "AWAITING_INPUT", phase: "RUNNING", listedAt: "2026-07-08T07:00:00Z"),
             try row("q-older", status: "PENDING", phase: "PENDING", listedAt: "2026-07-08T09:00:00Z"),
@@ -178,6 +180,6 @@ final class SessionTimeGroupingTests: XCTestCase {
         ]
         let out = sections(rows)
         XCTAssertEqual(out.map(\.title), ["Working"])
-        XCTAssertEqual(out[0].sessions.map(\.id), ["r-newer", "r-older", "bg-older", "q-newer", "q-older"])
+        XCTAssertEqual(out[0].sessions.map(\.id), ["r-newer", "r-older", "bg-older", "q-newer", "sb-mid", "q-older"])
     }
 }

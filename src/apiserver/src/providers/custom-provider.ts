@@ -41,7 +41,7 @@ import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-c
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
-import { followsRuntimeCatalog, presetDefaultModel } from './preset-overlay';
+import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
 import {
   firstRuntimeCatalogModel,
@@ -143,6 +143,10 @@ export interface ModelProviderRow {
    *  row's models are the catalogue's; an endpoint with no preset — a self-hosted server — has no
    *  catalogue anywhere, so what its owner wrote here is the only description of it there is. */
   models?: unknown;
+  /** The subset of the runtime catalogue a Codex pool's ChatGPT accounts' plans allow
+   *  (codex-pool-models.ts poolOfferedModels): when present, a model-less session defaults within
+   *  this list rather than picking a paid-plan runner default the pool cannot run. */
+  offeredModels?: readonly string[] | null;
 }
 
 /** The row's own entry for `model`, as its owner wrote it. */
@@ -875,6 +879,12 @@ export function resolveProviderExec(args: {
       engine === AgentProvider.OPENCODE || engine === AgentProvider.PI || customRow.codexLogin
         ? dialectEngine(customRow.runtime)
         : engine;
+    // A key with no model of its own has nothing to run on: the fallbacks below would hand its endpoint
+    // the engine's default (Claude Opus), which it does not serve. DeepSeek Harness lists its own catalogue
+    // whatever the key's list says, and a pool's minted row names no list at all.
+    if (space !== AgentProvider.DSH && !customRow.codexLogin && ownsNoModels(customRow)) {
+      throw new BadRequestException(noModelsRefusal(customRow.slug ?? args.declaredProvider ?? ''));
+    }
     const pin = nonBlankModel(space, sessionModel);
     const retired = retiredPin(customRow, space, args, pin);
     // A custom provider's model space is its own; never coerce it through the claude/gpt
@@ -1036,6 +1046,29 @@ export function resolveProviderExec(args: {
  * Undefined for everyone else — the runner probes its own CLI, which says nothing about what a
  * third-party vendor (DeepSeek, Moonshot, GLM…) serves.
  */
+/**
+ * The default model for a runtime-catalogue provider, narrowed to `offeredModels` when a Codex pool
+ * knows what its accounts' plans allow (codex-pool-models.ts): the runner's default when it is
+ * offered, else the first offered entry of the runner's catalogue, else the first offered model.
+ * Mirrors web `rowDefaultModel` and Swift `effectiveDefaultModel`.
+ */
+export function runtimeOfferedDefault(
+  runtime: AgentProvider,
+  offeredModels: readonly string[] | null | undefined,
+  args: { runtimeDefaultModels?: unknown; modelCatalog?: unknown },
+): string | undefined {
+  const saved = savedRuntimeDefaultModel(args.runtimeDefaultModels, runtime);
+  if (offeredModels && offeredModels.length > 0) {
+    const catalog = runtimeCatalogModels(args.modelCatalog, runtime);
+    return firstNonBlank(
+      saved && offeredModels.includes(saved) ? saved : undefined,
+      catalog?.find((entry) => offeredModels.includes(entry.value))?.value,
+      offeredModels[0],
+    );
+  }
+  return firstNonBlank(saved, firstRuntimeCatalogModel(args.modelCatalog, runtime));
+}
+
 function runtimeCatalogDefault(
   row: ModelProviderRow,
   runtime: AgentProvider,
@@ -1046,10 +1079,7 @@ function runtimeCatalogDefault(
     return savedRuntimeDefaultModel(args.runtimeDefaultModels, runtime) ??
       firstRuntimeCatalogModel(args.modelCatalog, runtime);
   }
-  return firstNonBlank(
-    savedRuntimeDefaultModel(args.runtimeDefaultModels, runtime),
-    firstRuntimeCatalogModel(args.modelCatalog, runtime),
-  );
+  return runtimeOfferedDefault(runtime, row.offeredModels, args);
 }
 
 /**

@@ -1712,22 +1712,22 @@ private struct AccountRow: View {
 
 // MARK: - A DeepSeek key
 
-/// A DeepSeek key's page: the whole DeepSeek account's balance first — the server asks DeepSeek with
-/// the stored key, which never comes to the phone — then where the key runs, then the key itself with
-/// Edit key and Delete key. What the balance comes to, and every word of it, is `DeepSeekBalance`'s; no
-/// state but DeepSeek's own answer draws an amount.
+/// One of the account's own keys' page: a DeepSeek key's whole DeepSeek account balance first — the server
+/// asks DeepSeek with the stored key, which never comes to the phone — then where the key runs, then the key
+/// itself with Edit key and Delete key. What the balance comes to, and every word of it, is
+/// `DeepSeekBalance`'s; no state but DeepSeek's own answer draws an amount.
 struct DeepSeekKeyPageView: View {
     let key: ConfiguredProvider
     /// The balance as last read; nil until the first answer.
     let reading: ProviderBalanceReading?
     /// Ask DeepSeek again.
     let refresh: () async -> Void
-    /// Save an edit of the key; why it didn't save, or nil.
-    var save: ((ProviderKeyEdit) async -> String?)? = nil
+    /// What Edit key's form asks of the server and the app.
+    var edit: ProviderKeyEditActions? = nil
     /// Delete the key; why it didn't go, or nil.
     var delete: (() async -> String?)? = nil
     @State private var refreshing = false
-    @State private var editing = false
+    @State private var editing: ConfiguredProvider?
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var deleteFailure: String?
@@ -1735,12 +1735,14 @@ struct DeepSeekKeyPageView: View {
     var body: some View {
         let state = DeepSeekBalance.state(reading)
         Form {
-            Section {
-                balance(state)
-            } header: {
-                SettingsHeader(DeepSeekBalance.title)
-            } footer: {
-                footer(state)
+            if DeepSeekBalance.applies(to: key) {
+                Section {
+                    balance(state)
+                } header: {
+                    SettingsHeader(DeepSeekBalance.title)
+                } footer: {
+                    footer(state)
+                }
             }
             // Every engine this key runs on, a row each, in the server's order (board iOS 2 ①): one key is
             // no engine's, so the page says where it can be picked rather than what it "runs on".
@@ -1768,8 +1770,8 @@ struct DeepSeekKeyPageView: View {
                 if let host = DeepSeekBalance.endpointHost(key) {
                     LabeledContent(DeepSeekBalance.endpoint, value: host)
                 }
-                if save != nil {
-                    Button(ProviderKeyEdit.edit) { editing = true }
+                if edit != nil {
+                    Button(ProviderKeyEdit.edit) { editing = key }
                 }
             } header: {
                 SettingsHeader(DeepSeekBalance.keyHeader)
@@ -1799,11 +1801,7 @@ struct DeepSeekKeyPageView: View {
         }
         .navigationTitle(key.label)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $editing) {
-            if let save {
-                ProviderKeyEditSheet(key: key, save: save)
-            }
-        }
+        .providerKeyEditSheet($editing) { _ in edit }
         .orbitConfirmation(ProviderKeyEdit.deleteTitle(key), isPresented: $confirmingDelete) {
             Button(ProviderKeyEdit.delete, role: .destructive) {
                 guard let delete else { return }
@@ -2201,108 +2199,4 @@ struct CursorKeyPageView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
-/// The edit of one of the account's own keys, from its page: its name, a new key (blank keeps the stored
-/// one, which never comes to the phone), its endpoint, its default model among the ones it lists, and
-/// whether it is on. Only what changed is sent (`ProviderKeyEdit.changes`); the server's refusal — an
-/// endpoint or key a running session still needs — stays on the sheet.
-struct ProviderKeyEditSheet: View {
-    let key: ConfiguredProvider
-    let save: (ProviderKeyEdit) async -> String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var apiKey = ""
-    @State private var endpoint: String
-    @State private var defaultModel: String?
-    @State private var enabled: Bool
-    @State private var saving = false
-    @State private var failure: String?
-
-    init(key: ConfiguredProvider, save: @escaping (ProviderKeyEdit) async -> String?) {
-        self.key = key
-        self.save = save
-        _name = State(initialValue: key.label)
-        _endpoint = State(initialValue: key.baseUrl ?? "")
-        _defaultModel = State(initialValue: key.defaultModel ?? key.models.first?.value)
-        _enabled = State(initialValue: key.enabled ?? true)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField(ProviderKeyEdit.name, text: $name)
-                        .textInputAutocapitalization(.words)
-                } header: {
-                    SettingsHeader(ProviderKeyEdit.name)
-                }
-                Section {
-                    SecureField(ProviderKeyEdit.apiKeyPlaceholder, text: $apiKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    SettingsHeader(ProviderKeyEdit.apiKeyLabel)
-                }
-                Section {
-                    TextField(ProviderKeyEdit.endpoint, text: $endpoint)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    SettingsHeader(ProviderKeyEdit.endpoint)
-                }
-                Section {
-                    if key.models.count > 1 {
-                        Picker(ProviderKeyEdit.defaultModelLabel, selection: $defaultModel) {
-                            ForEach(key.models) { model in
-                                Text(model.label.isEmpty ? model.value : model.label).tag(Optional(model.value))
-                            }
-                        }
-                    }
-                    Toggle(ProviderKeyEdit.on, isOn: $enabled)
-                } footer: {
-                    if let note = DeepSeekBalance.turnOffNote(key) { Text(note) }
-                }
-                if let failure {
-                    Section {
-                        Text(failure).foregroundStyle(.red)
-                    }
-                }
-            }
-            .navigationTitle(ProviderKeyEdit.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(ProviderKeyEdit.cancel) { dismiss() }
-                        .disabled(saving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if saving {
-                        ProgressView()
-                    } else {
-                        Button(ProviderKeyEdit.save) { submit() }
-                            .disabled(!ProviderKeyEdit.canSave(from: key, name: name, apiKey: apiKey, endpoint: endpoint,
-                                                               defaultModel: defaultModel, enabled: enabled))
-                    }
-                }
-            }
-            .interactiveDismissDisabled(saving)
-        }
-    }
-
-    private func submit() {
-        guard let edit = ProviderKeyEdit.changes(from: key, name: name, apiKey: apiKey, endpoint: endpoint,
-                                                 defaultModel: defaultModel, enabled: enabled) else { return }
-        saving = true
-        failure = nil
-        Task {
-            if let reason = await save(edit) {
-                failure = reason
-                saving = false
-            } else {
-                dismiss()
-            }
-        }
-    }
-}
-
 #endif

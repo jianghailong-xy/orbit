@@ -37,6 +37,8 @@ public enum OrbitLinkCopy {
     public static let runningLabel = "Running"
     public static let queuedLabel = "Queued"
     public static let failedLabel = "Failed"
+    /// A project with no tasks in it, in place of a progress line of zeros.
+    public static let noTasks = "No tasks yet"
 
     /// The type name on the card's first row.
     public static func typeName(_ kind: OrbitLinkKind) -> String {
@@ -166,6 +168,19 @@ public struct OrbitLinkTaskRow: Equatable, Sendable {
     }
 }
 
+/// A project as a card of two lines, under a "Create project" row (docs/mocks/project-create-card, A):
+/// the coordinator's state where a task's is, and the counts and the time under the title — the
+/// browser's compact project card (`OrbitLinkCard.tsx`), word for word.
+public struct OrbitLinkProjectRow: Equatable, Sendable {
+    public let title: String
+    /// The coordinator session's state; nil when the project has none it can show.
+    public let coordinator: SessionStatusGlyph?
+    /// `Done 3 / 8 · Open 5 · Coordinator · 4m ago`, or `No tasks yet · …` for an empty project.
+    public let facts: String
+    /// Ready work and nothing running: the project page's sentence, as a line of its own.
+    public let stalled: String?
+}
+
 /// Two or more task cards in a row, drawn as one list: what its header says.
 public struct OrbitLinkTaskList: Equatable, Sendable {
     /// The project, said once, when every row has been read and every row is filed under it.
@@ -255,6 +270,8 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
     public let wikiTrust: WikiTrust?
     /// A task that has been read, as its two-line card and its row of a task list draw it.
     public var taskRow: OrbitLinkTaskRow? = nil
+    /// A project that has been read, as its two-line card under a "Create project" row draws it.
+    public var projectRow: OrbitLinkProjectRow? = nil
 
     public init(state: State, kind: OrbitLinkKind, title: String?, pill: TaskPill?,
                 sessionGlyph: SessionStatusGlyph?, meter: [Segment], lines: [Line], foot: Foot?,
@@ -414,15 +431,28 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
         // keeps apart and the reason the lanes and the total agree.
         let open = running + ready + (buckets?.blocked ?? 0) + (buckets?.awaitingVerification ?? 0)
 
-        var lines = [Line(text: OrbitLinkCopy.progressLine(done: done, total: total, open: open,
-                                                          running: running, failed: failed))]
-        if ready > 0 && running == 0 {
-            lines.append(Line(text: OrbitLinkCopy.stalled(ready: ready), glyph: .warning, isWarning: true))
+        let progress = OrbitLinkCopy.progressLine(done: done, total: total, open: open,
+                                                  running: running, failed: failed)
+        let stalled = ready > 0 && running == 0 ? OrbitLinkCopy.stalled(ready: ready) : nil
+        var lines = [Line(text: progress)]
+        if let stalled {
+            lines.append(Line(text: stalled, glyph: .warning, isWarning: true))
         }
-        return OrbitLinkCardContent(
-            state: .ready, kind: ref.kind, title: cardTitle(project.title, ref), pill: nil, sessionGlyph: nil,
+        let title = cardTitle(project.title, ref)
+        var content = OrbitLinkCardContent(
+            state: .ready, kind: ref.kind, title: title, pill: nil, sessionGlyph: nil,
             meter: segments(done: done, ready: ready, failed: failed, total: total), lines: lines,
             foot: foot(project, now: now), path: pathLabel(ref, host: host))
+        let coordinator = project.coordinator
+        let facts = [
+            total > 0 ? progress : OrbitLinkCopy.noTasks,
+            coordinator != nil ? OrbitLinkCopy.coordinator : nil,
+            coordinator?.lastActivityAt.flatMap { RelativeTime.format($0, now: now) },
+        ].compactMap { $0 }.joined(separator: OrbitLinkCopy.separator)
+        content.projectRow = OrbitLinkProjectRow(
+            title: title, coordinator: coordinator.map { statusWord($0, now: now) },
+            facts: facts, stalled: stalled)
+        return content
     }
 
     /// The task list's tallies, which are task statuses rather than lanes: Open counts the two

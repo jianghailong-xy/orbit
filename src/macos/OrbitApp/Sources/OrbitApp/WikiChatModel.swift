@@ -691,9 +691,10 @@ final class WikiChatModel {
 
     // MARK: a new chat (contract `chat.create`)
 
-    /// Where the panel says a new chat will run, from the space's chats read.
-    func runsIn(_ spaceID: String) -> WikiChatLogic.RunsIn? {
-        list(spaceID).map { WikiChatLogic.runsIn($0, picked: pickedWorkspace) }
+    /// Where the panel says a new chat will run, from the space's chats read. A Wiki chat starts on `defaultID`, the
+    /// account's default workspace, when it may run there (owner 12-18); the other origins work out their own.
+    func runsIn(_ spaceID: String, defaultID: String?) -> WikiChatLogic.RunsIn? {
+        list(spaceID).map { WikiChatLogic.runsIn($0, picked: pickedWorkspace, defaultID: origin == .wiki ? defaultID : nil) }
     }
 
     /// Make the chat in `workspaceID` with the composer's first message — the owner's words, the page and the

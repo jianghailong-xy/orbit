@@ -15,6 +15,21 @@ final class SessionUpsertTests: XCTestCase {
         try JSONDecoder().decode(ControlSessionSummary.self, from: Data(json.utf8))
     }
 
+    func testFoldsSandboxQueueFlagFromSummaries() throws {
+        let row = try session(#"{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false}"#)
+        let omitted = try summary(#"{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false,"pendingApprovals":0}"#)
+        XCTAssertNil(row.applying(omitted).sandboxQueued)
+
+        let queued = try summary(#"{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false,"pendingApprovals":0,"sandboxQueued":true}"#)
+        let waiting = row.applying(queued)
+        XCTAssertEqual(waiting.sandboxQueued, true)
+        XCTAssertEqual(waiting.applying(omitted).sandboxQueued, true)
+        XCTAssertEqual(waiting.settingTitle("New title").sandboxQueued, true)
+
+        let cleared = try summary(#"{"id":"s1","status":"AWAITING_INPUT","phase":"IDLE","released":false,"pendingApprovals":0,"sandboxQueued":false}"#)
+        XCTAssertEqual(waiting.applying(cleared).sandboxQueued, false)
+    }
+
     func testDecodesCreatedTasksActiveOnListRows() throws {
         let active = try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":{"running":2,"queued":1}}"#)
         XCTAssertEqual(active.createdTasksActive, SessionCreatedTasksActive(running: 2, queued: 1))

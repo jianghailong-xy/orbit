@@ -28,7 +28,8 @@ Two changes remove most of that:
 The profile's `volumePool.size` (0 to 10) is how many volumes it keeps READY. Each one is a `managed_volume_pool` row
 (migration 2303), made by the worker's passes, one at a time per environment:
 
-1. A PREPARING row and its own claim, `mr-pool-<row id>`: the runners' storage class and capacity, owned by nobody,
+1. A PREPARING row and its own claim, `mr-pool-<row id>`: the runners' storage class, at the volume of the profile's
+   default size (its cores × `storage.diskGiBPerCore`, at least `storage.capacity`), owned by nobody,
    labelled `orbit.dev/volume-pool`.
 2. The PV it is provisioned. It must be the claim's, of the class, a CSI volume, **Retained**, and no runner's recorded
    volume; anything else gives the fill up.
@@ -98,13 +99,16 @@ again.
 Sizing: about two to three signups a day were measured, so 1-2 is plenty; each READY volume is one thin RBD image of
 the runners' capacity and nothing else — the init Pod runs a few seconds per fill (`runner.resources.init`), and no
 compute is reserved while volumes wait. The capacity budget (`capacity.storage`) does not count pool volumes: leave room
-for `size × storage.capacity` in its headroom if the pool's provisioned bytes matter there.
+for `size ×` one default-size volume in its headroom if the pool's provisioned bytes matter there. Only a runner of
+the profile's default size takes a pool volume; one with a size of its own has its volume provisioned on demand at
+that size.
 
 ## Turn it off, change it, clean up
 
 - **Off:** `size` 0 with the section kept. Fills under way finish; no new one starts and nothing is claimed. Remove the
   section only once no row is PREPARING or CLAIMED (`SELECT state, count(*) FROM managed_volume_pool GROUP BY 1`).
-- **A new storage class or capacity:** READY volumes of the old shape are never claimed. Delete them: for each such row,
+- **A new storage class or volume size** (`storage.capacity`, `storage.diskGiBPerCore`, or the runner's default CPU
+  limit): READY volumes of the old shape are never claimed. Delete them: for each such row,
   delete its PV (`pv_name`) and its RBD image, then the row.
 - **FAILED rows** keep their reason in `last_error`. Their claim and init Pod were deleted; a PV they were provisioned
   stays, Released and Retained, for an operator to delete with its RBD image. After three failures within an hour no new

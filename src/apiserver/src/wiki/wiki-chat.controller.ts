@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import { WIKI_CHAT_LIST_QUERY_MAX, type WikiChatListPage } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -60,7 +61,8 @@ export class WikiChatController {
     if (typeof assignedRunnerId === 'string' && assignedRunnerId.trim() === '') {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
-    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential);
+    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential,
+      senderClientOfHeaders(user.credential, request.headers));
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })

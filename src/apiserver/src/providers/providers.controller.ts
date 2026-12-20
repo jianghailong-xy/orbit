@@ -9,6 +9,7 @@ import {
   CreateModelProviderDto,
   CreateProviderPoolDto,
   TestModelProviderDto,
+  TestStoredProviderDto,
   UpdateModelProviderDto,
   UpdateProviderModelTierDto,
 } from './dto';
@@ -93,6 +94,14 @@ export class ProvidersController {
   @Post('test')
   test(@CurrentUser() user: AuthUser, @Body() dto: TestModelProviderDto) {
     return this.providers.testConnection(dto, user.userId);
+  }
+
+  // Test one of the caller's own saved keys with the key it holds, turned off or not (Test and enable;
+  // docs/mocks/provider-connect-fix-with-agent). Owner-scoped like every write; changes nothing.
+  @PatScope('workspaces:write', { workspaceConfinable: false })
+  @Post('mine/:id/test')
+  testMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: TestStoredProviderDto) {
+    return this.providers.testStored(user.userId, id, dto?.model);
   }
 
   // Check one of the caller's own Cursor keys again on a runner of theirs, and keep what Cursor answered

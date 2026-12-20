@@ -222,7 +222,7 @@ class TaskLinkCardsTest {
     /** A task a "Create task" row above already draws (docs/mocks/task-create-card, A) stays a link in the reply; another task is
      *  still a card. The created set is read off the create's receipt link. */
     @Test fun aCreatedTaskIsNotDrawnTwice() {
-        val shown = TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-project:p1")).map { it.id }.toSet()
+        val shown = TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-session:s1")).map { it.id }.toSet()
         assertEquals(setOf(a), shown)
         val markdown = "${ref(a)}\n\n${ref(b)}"
         val runs = TaskLinkPlacement.blocks(markdownParser.parse(markdown).children(), markdown, shown)
@@ -230,5 +230,62 @@ class TaskLinkCardsTest {
         assertEquals(b, (runs[1] as TaskLinkPlacement.Run.Card).ref.id)
         assertNull(TaskLinkPlacement.loneTask(ref(a), shown))
         assertEquals(b, TaskLinkPlacement.loneTask(ref(b), shown)?.id)
+    }
+
+    private val p = "01a0cca7-8609-70ed-a0e2-d4b55b832b70"
+    private fun projectRef(id: String, name: String = "Project") = "[$name](orbit-project:${ObjectId.toPublic(id)})"
+
+    /** A project on a line of its own is its card (iOS's `projectCard`), never folded into a run of tasks; one a "Create project"
+     *  row already draws stays a link. */
+    @Test fun aLoneProjectReferenceIsItsOwnCard() {
+        assertEquals(listOf("card:$p"), shape(projectRef(p)))
+        assertEquals(listOf("card:$a", "card:$p", "card:$b"), shape("${ref(a)}\n\n${projectRef(p)}\n\n${ref(b)}"))
+        assertEquals(listOf("md"), shape("See ${projectRef(p)} for the plan."))
+        assertEquals("project", TaskLinkPlacement.loneProject(projectRef(p))?.kind)
+        assertNull(TaskLinkPlacement.loneProject(projectRef(p), setOf(p)))
+        assertEquals(listOf(a, p), TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-project:${ObjectId.toPublic(p)}",
+            "orbit-session:${ObjectId.toPublic(b)}")).map { it.id })
+    }
+
+    @Test fun theProjectCopyIsOrbitKits() {
+        fun project(done: Int, running: Int, ready: Int, failed: Int, total: Int) =
+            ProjectLinkPreview("Ship it", total, done, running, ready, 0, 0, failed, null, null)
+        assertEquals("Done 7 / 8 · Open 1", TaskLinkCopy.progressLine(project(7, 0, 1, 0, 8)))
+        assertEquals("Done 3 / 10 · Open 6 · Running 2 · Failed 1", TaskLinkCopy.progressLine(project(3, 2, 4, 1, 10)))
+        assertEquals("1 task is ready, but nothing is running.", TaskLinkCopy.stalled(1))
+        assertEquals("1,200 tasks are ready, but nothing is running.", TaskLinkCopy.stalled(1200))
+        assertTrue(project(0, 0, 2, 0, 2).stalled)
+        assertFalse(project(0, 1, 2, 0, 3).stalled)
+    }
+
+    @Test fun aProjectCardIsReadAsAProjectAndDrawnWithItsLanes() {
+        val server = FakeReaderServer().apply {
+            respond = { api ->
+                if (api.path == listOf("link-previews")) ApiResponse(200, """{"previews":[{"kind":"project","id":"$p","state":"ok","project":{
+                    "title":"Wiki second reader","status":"ACTIVE","total":5,"buckets":{"running":0,"ready":2,"blocked":0,"awaitingVerification":0,
+                    "done":2,"failed":1,"cancelled":0},"coordinatorSessionId":"s","coordinator":{"id":"s","title":"c","runState":"RUNNING",
+                    "updatedAt":"2026-11-29T08:00:00Z"}}}]}""".encodeToByteArray())
+                else ApiResponse(404, "{}".encodeToByteArray())
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        val opened = mutableListOf<String>()
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                MarkdownText("Filed under:\n\n${projectRef(p)}", open = opened::add)
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Wiki second reader").fetchSemanticsNodes().isNotEmpty() }
+        val refs = Json.parseToJsonElement(server.calls.first { it.path == listOf("link-previews") }.body!!.decodeToString())
+            .jsonObject["refs"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("project"), refs.map { it["kind"]!!.jsonPrimitive.content })
+        compose.onNodeWithText("Project").assertExists()
+        compose.onNodeWithText("Done 2 / 5 · Open 2 · Failed 1").assertExists()
+        compose.onNodeWithText("2 tasks are ready, but nothing is running.").assertExists()
+        compose.onNodeWithText("Coordinator · Running").assertExists()
+        compose.onNodeWithTag("project-link-card").performClick()
+        assertEquals(listOf("orbit-project:${ObjectId.toPublic(p)}"), opened)
     }
 }

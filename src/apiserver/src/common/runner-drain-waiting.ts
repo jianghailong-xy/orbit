@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { RunnerDrainWaiting } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { type RunnerBeats, runnerIsOnline } from '../runners/runner-presence';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { runnerDrainIsStop, sanitizeRunnerSelfUpdate } from './runner-self-update';
 import { sessionHeldSql } from './session-release';
@@ -40,9 +41,20 @@ function waitingSql(runnerId: Prisma.Sql, ownerId: Prisma.Sql): Prisma.Sql {
 export async function drainWaitingOf(
   prisma: PrismaService,
   ownerId: string,
-  runners: Array<{ id: string; heartbeatDraining: boolean | null; selfUpdate: unknown }>,
+  runners: Array<{
+    id: string;
+    heartbeatDraining: boolean | null;
+    selfUpdate: unknown;
+    status?: string;
+  } & RunnerBeats>,
+  now: number = Date.now(),
 ): Promise<Map<string, RunnerDrainWaiting>> {
-  const drainingRunners = runners.filter((r) => r.heartbeatDraining === true);
+  // An offline runner's last beat may keep `heartbeat_draining = true` (read by `runnerAwayOf` as STOPPED
+  // after a clean stop or managed sleep), so a runner that is no longer online is not draining.
+  const drainingRunners = runners.filter(
+    (r) => r.heartbeatDraining === true
+      && (r.status === undefined || runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence: r.presence }, now)),
+  );
   const draining = drainingRunners.map((r) => r.id);
   // A drain that is not an update's is the runner's process stopping (docs/mocks/runner-stopping).
   const stopping = new Map(drainingRunners.map((r) => [r.id, runnerDrainIsStop(sanitizeRunnerSelfUpdate(r.selfUpdate))]));

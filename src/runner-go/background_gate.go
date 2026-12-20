@@ -18,8 +18,7 @@ import (
 //
 //	Plan, Don't Ask                             refused, with what to do instead
 //	Default, Accept Edits                       a card, showing what would run
-//	Bypass, Auto (every engine but Pi)          started
-//	Auto (Pi)                                   started if routine (autoRoutineCommand), otherwise a card
+//	Bypass, Auto                                started
 //
 // A card can take longer than this door or an engine's tool call can stay open (bgSocketTimeout, and the
 // call deadlines of envMCPCallTimeout), so a job in front of a person does not hold the call. It is
@@ -95,15 +94,8 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 		return bgGateVerdict{}
 	case "auto", "":
 		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). Auto starts a job
-		// unasked, as it runs any shell command unasked, on every engine but Pi.
-		switch s.engine {
-		case providerPi:
-			// PI's commands run in Auto's sandbox (pi_session.go); a job runs outside it, so it starts unasked only
-			// when Auto's rule for an unsandboxed command calls it routine.
-			return bgGateVerdict{ask: s.requestSetsEnv(spec) || !autoRoutineCommand(spec.Command, s.execDir, false)}
-		default:
-			return bgGateVerdict{}
-		}
+		// unasked, as it runs any shell command unasked, on every engine.
+		return bgGateVerdict{}
 	}
 	return bgGateVerdict{ask: true}
 }

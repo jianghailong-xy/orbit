@@ -415,6 +415,28 @@ export const modelOptionsFor = (
   );
 };
 
+/**
+ * Whether a key offers no model at all: its list is its own (no runner catalogue behind it, which a
+ * pool read as a provider always has) and holds nothing, with no default model named either. The
+ * server refuses to run a session on one (preset-overlay.ts ownsNoModels); the pickers list it with
+ * that said, instead of showing the engine's default as if the key served it
+ * (docs/mocks/provider-key-no-models).
+ */
+export const keyHasNoModels = (row: ConfiguredProvider): boolean =>
+  !row.modelsFromRuntime &&
+  row.runtime !== AgentProvider.DSH &&
+  !row.defaultModel?.trim() &&
+  !row.models.some((m) => m.value?.trim());
+
+/** The configured key `provider` names, when it is one that offers no model (keyHasNoModels). */
+export const noModelsKey = (
+  provider?: string | null,
+  configured?: ConfiguredProvider[] | null,
+): ConfiguredProvider | undefined => {
+  const row = configuredRow(provider, configured);
+  return row && keyHasNoModels(row) ? row : undefined;
+};
+
 /** A key's (or pool's) default on any engine that runs it: what the CLI of its own endpoint reports
  *  for a vendor it speaks to natively, beating the id shipped in the preset, else the row's own. Never
  *  the Claude default for a key on Codex's protocol: a key owns its model space. */
@@ -425,6 +447,8 @@ const rowDefaultModel = (
 ): string => {
   // A row on the retired `dsh` runtime names no model outside DeepSeek Harness; the runtime picks.
   if (row.runtime === AgentProvider.DSH) return '';
+  // A key with no model has no default either: not the engine's, which its endpoint does not serve.
+  if (keyHasNoModels(row)) return '';
   const native = nativeEngine(row.runtime);
   if (row.modelsFromRuntime) {
     const runtimeDefault = runtimeDefaultModels?.[native];

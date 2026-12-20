@@ -8,7 +8,8 @@ workload, and the renderer never applies a manifest.
 > **The .3 deployment (2026-11-16)** does not render the ext4 `runner-data` class below. It runs `runner-data-xfs`:
 > XFS, `mounter: rbd-nbd`, `parameters.reflink: enabled` from the local
 > [Ceph-CSI XFS reflink patch](../csi-xfs-reflink/README.md), `mountOptions: ["noatime","discard"]`, `Retain`,
-> 100 GiB, expansion disabled. See [the deployment record](../../../docs/managed-runner-k3s-xfs-deployment.md). The
+> 100 GiB at first; since 2026-12-18 a runner's volume follows its CPU (128 GiB per core, grown on a resize to more
+> cores), which needs expansion enabled. See [the deployment record](../../../docs/managed-runner-k3s-xfs-deployment.md). The
 > ext4 templates and `ceph_rbd.py` remain the lab/test baseline and still enforce ext4.
 
 The owner confirmed at **2026-10-04T07:26:13Z** that no non-production test cluster is currently
@@ -90,7 +91,8 @@ the owner's resolution, not permission to update it.
 ## Selected storage profile and credentials
 
 The first profile is `ReadWriteOnce`, `Filesystem`, ext4 on kernel RBD (`krbd`), `layering`, no
-mounter fallback, `Immediate` binding, `Retain`, and expansion disabled. (The .3 production deployment uses the XFS
+mounter fallback, `Immediate` binding, `Retain`, and expansion enabled (`allowVolumeExpansion: true`: a resize to
+more cores grows a runner's claim, [../README.md](../README.md#the-data-volumes-size)). (The .3 production deployment uses the XFS
 `rbd-nbd` profile instead; see the note above and the deployment record.) The Ceph-CSI `mounter`
 parameter is **`rbd`**, its kernel-mounter identifier; `krbd` describes the kernel implementation
 and is not that parameter's value. All eligible test nodes
@@ -175,7 +177,8 @@ bound PV and RBD image, with their recorded identities; there is no Pod/Job owne
 Deleting a user/runner mapping must not silently delete retained storage. `Retain` protects a
 released PV's backing asset, while normal retention keeps the PVC bound. Explicit data destruction
 is a separate authorized operation after retention/backup review; no cleanup script here deletes
-PVCs, PVs, snapshots or RBD images. Expansion remains disabled until quota and growth are verified.
+PVCs, PVs, snapshots or RBD images. Expansion only ever grows a claim, by the manager on a resize to more cores; a
+claim is never shrunk.
 
 Replication provides availability within its configured failure domain. A same-cluster RBD/CSI
 snapshot provides an earlier state within that cluster. Neither proves an independently recoverable

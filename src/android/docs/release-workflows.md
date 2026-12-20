@@ -3,9 +3,14 @@
 Android S1 uses a signed APK installed directly on Android 10–16 (minSdk 29). One
 `v*` tag ships all three clients through `release.yml`: `dmg` (macOS) creates the
 GitHub Release, `testflight` uploads iOS, `android-build` builds and signs the APK,
-and `android-publish` attaches the APK, its `.sha256` and `android-update.json` to
-that same Release. Android has no store upload, Apple tooling or dispatch entry; the
-dispatch keeps its three Apple choices, and `both` means macOS and iOS.
+`android-publish` attaches the APK, its `.sha256` and `android-update.json` to
+that same Release, and `play-publish` uploads the Play bundle `android-build` also
+made to Google Play (prerelease tags to internal testing, stable tags to production;
+see [Google Play](release.md#google-play)). Android has no Apple tooling or dispatch
+entry; the dispatch keeps its three Apple choices, and `both` means macOS and iOS.
+`play-publish` runs exactly when `android-publish` would, and also when `android-build`
+skipped an already published commit: Play then gets that commit's bundle moved to the
+tag's track.
 
 | Event / selection | `dmg` (macOS) | `testflight` (iOS) | `android-build` | `android-publish` |
 | --- | --- | --- | --- | --- |
@@ -71,6 +76,12 @@ earlier attempt is skipped only when its SHA-256 matches), then
 it. Finally it downloads every attached Android file and compares it with the
 verified one; its step summary lists them with their SHA-256. It never creates or
 edits the release, so the pre-release flag and `latest` stay what `dmg` set.
+
+`play-publish` (`needs: [publish, android-build]`, environment `google-play`,
+`contents: read`) reads only `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, a service account
+with release rights on this app. It holds no signing key and never touches the
+GitHub Release. A failed `play-publish` is re-run on its own; a re-run does not
+upload a bundle Play already holds, nor change a track that already rolls it out.
 
 The workflow keeps its `concurrency: release-${{ github.ref }}` (one run per tag).
 

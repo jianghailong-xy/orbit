@@ -194,6 +194,8 @@ async function account(
       runtime: over.runtime ?? 'claude',
       baseUrl: over.baseUrl ?? ANTHROPIC,
       apiKeyEnc: encryptSecret(key),
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
       ownerId,
     },
   });

@@ -223,8 +223,8 @@ final class ProjectDoneWiringTests: XCTestCase {
 
     // MARK: the project page and the list
 
-    /// Open items lead with the closing row; Review and Record as done… open the same card over the
-    /// page; the menu's Record as done does too on a current server; the header and the list say who
+    /// Open items lead with the coordinator's closing request; its Review and the ⋯ menu's Record as
+    /// done… open the same card over the page on a current server; the header and the list say who
     /// recorded a done project, and Ready to close while the coordinator asks.
     func testTheProjectPageAndTheListCarryTheClosingRows() throws {
         let page = try source(Self.projects)
@@ -236,7 +236,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                       "the request is not drawn twice should a server list it among the owner's rows")
         let row = code(try section(page, from: "private func doneItem(", to: "private func reviewStart("))
         XCTAssertTrue(row.contains("ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }"))
-        XCTAssertTrue(row.contains("ProjectOwnDoneRow(busy: store.busy) { pageSheet = .done }"))
+        XCTAssertFalse(page.contains("ProjectOwnDoneRow"), "the owner's own Record as done… is the ⋯ menu's, not a row")
         let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mainBranch:"))
         XCTAssertTrue(sheets.contains("case .done: ProjectDoneSheet(store: store, openTask: { taskID in"))
         let sheet = code(try section(page, from: "private struct ProjectDoneSheet: View {",
@@ -249,7 +249,9 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten)", "store.setStatus(.open)"] {
             XCTAssertTrue(sheet.contains(call), "the card over the page no longer \(call)")
         }
-        let menu = code(try section(page, from: "private func menu(", to: "OrbitMenuAction(\"Record as cancelled\""))
+        let menu = code(try section(page, from: "private func menu(",
+                                    to: "OrbitMenuAction(ProjectPage.MenuAction.cancelled.label"))
+        XCTAssertTrue(menu.contains("OrbitMenuAction(ProjectPage.MenuAction.done.label"))
         XCTAssertTrue(menu.contains("if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }"),
                       "Record as done opens the owner's door on a current server and keeps the old one on an older")
         let header = code(try section(page, from: "private func header(", to: "// MARK: open items"))
@@ -267,21 +269,19 @@ final class ProjectDoneWiringTests: XCTestCase {
             .contains("api.declineDoneRequest(projectID: self.projectID, itemID: itemID, note: note, sendAsWritten: sendAsWritten)"))
     }
 
-    /// The two rows a project page draws, in OrbitKit's words.
+    /// The row a project page draws for the coordinator's request, in OrbitKit's words. The owner's
+    /// own Record as done… is the header's ⋯ menu's, so it has no row of its own.
     func testThePageRowsSayOrbitKitsWords() throws {
         let cards = try source(Self.cards)
         let asked = code(try section(cards, from: "struct ProjectDoneRequestRow: View {",
-                                     to: "struct ProjectOwnDoneRow: View {"))
+                                     to: "// MARK: - the pieces"))
         for call in ["Text(ProjectDone.readyToClose)", "Text(ProjectDone.heading)",
                      "Text(ProjectDone.requestRowDetail(row))",
                      "Text(\"\\(ProjectPage.who(row)) · \\(ProjectPage.waitingLabel(row, now: now))\")",
                      "Text(ProjectPage.actionLabel(.review) ?? \"\")"] {
             XCTAssertTrue(asked.contains(call), "the request's row no longer draws \(call)")
         }
-        let own = code(try section(cards, from: "struct ProjectOwnDoneRow: View {", to: "// MARK: - the pieces"))
-        XCTAssertTrue(own.contains("Text(ProjectDone.recordAsDoneRow) .font(.orbitSubtext.weight(.semibold)) .foregroundStyle(.secondary)"),
-                      "nobody asked: the owner's own row is a grey hint, title and dot alike")
-        XCTAssertTrue(own.contains("Text(ProjectDone.notAskedYet)"))
+        XCTAssertFalse(cards.contains("struct ProjectOwnDoneRow"))
     }
 
     // MARK: Settings › Translation of the project's words

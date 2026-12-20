@@ -67,16 +67,20 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
 }
 
 /** Something sent with a message: where a tap opens it, what it was called (null when nobody said), and its MIME type. */
-internal data class SentFile(val source: String, val name: String?, val mime: String?)
+internal data class SentFile(val source: String, val name: String?, val mime: String?) {
+    /** A video, which the bubble plays in place (web `AttachmentVideo`, iOS `ChatAttachmentVideo`). */
+    val isVideo: Boolean get() = mime?.lowercase()?.startsWith("video/") == true
+}
 
 /** A sent image is a fitted thumbnail a tap opens; two or more wrap as a trailing-aligned square grid
  * (2×2 for four images, up to 3 columns otherwise, matching iOS `SentImageGrid`). Files are cards a tap opens. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit, hasFollowingText: Boolean = false) {
-    val (pictures, files) = sent.partition { it.mime?.startsWith("image/") == true }
+    val (pictures, others) = sent.partition { it.mime?.startsWith("image/") == true }
+    val (videos, files) = others.partition { it.isVideo }
     val images = pictures.map { it.source to (it.name ?: "Attachment") }
-    val gapBelowImages = if (hasFollowingText || files.isNotEmpty()) (SentImageGrid.BUBBLE_GAP_DP - 3).dp else 0.dp
+    val gapBelowImages = if (hasFollowingText || files.isNotEmpty() || videos.isNotEmpty()) (SentImageGrid.BUBBLE_GAP_DP - 3).dp else 0.dp
     if (images.size == 1) {
         Box(Modifier.padding(bottom = gapBelowImages)) {
             TranscriptImage(images[0].first, images[0].second, inBubble = true)
@@ -95,6 +99,7 @@ internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit, h
             }
         }
     }
+    videos.forEach { SentVideo(it, open) }
     if (files.isNotEmpty()) FlowRow(
         horizontalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp),
@@ -108,7 +113,7 @@ internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit, h
  * `.chat-file.is-card`): a badge for its kind, the name, and the kind under it.
  */
 @Composable
-private fun SentFileCard(file: SentFile, open: (String) -> Unit) {
+internal fun SentFileCard(file: SentFile, open: (String) -> Unit) {
     val resources = LocalReaderResources.current
     val kind = FileKind.of(file.name, file.mime)
     val shape = RoundedCornerShape(14.dp)

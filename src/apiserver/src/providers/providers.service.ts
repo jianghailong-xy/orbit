@@ -48,7 +48,7 @@ import {
 } from './pool-admission';
 import { readLastUsed } from './provider-last-used';
 import { selectPoolMember, spentUntil } from './pool-select';
-import { withPreset } from './preset-overlay';
+import { ownsNoModels, withPreset } from './preset-overlay';
 import { keyCredential, keyRowEngine, usableProviderScope } from './custom-provider';
 import { cursorKeyCheckers, cursorKeyCheckRelay } from './cursor-key-check-relay';
 import { RUNNER_BEATS } from '../runners/runner-presence';
@@ -509,7 +509,9 @@ export class ProvidersService {
       // provider currently offers rather than the copy stored when it was connected. Which
       // preset backs the row is the picker's business, not the caller's: dropped here, with the
       // endpoint and the key, which were read only to say which engines run it.
-      ...rows.filter((row) => row.enabled !== false).map((row) => {
+      // A key with no model of its own is not one to dispatch with (ownsNoModels): every door refuses it.
+      // The pickers still list it, from listPublic, and say so.
+      ...rows.filter((row) => row.enabled !== false && !ownsNoModels(row)).map((row) => {
         const { presetSlug, followsPreset, enabled, baseUrl, apiKeyEnc, ...view } = withPreset(row);
         return { ...view, engines: keyEngines({ ...row }), builtin: false };
       }),
@@ -1166,6 +1168,38 @@ export class ProvidersService {
   private publishChanged(ownerId: string | null, id: string): void {
     if (ownerId) this.realtime.publishForUser(ownerId, RunEventType.PROVIDER_CHANGED, id);
     else this.realtime.publishForAllUsers(RunEventType.PROVIDER_CHANGED, id);
+  }
+
+  /**
+   * Test one of the owner's own saved keys with the key it holds — turned off or not — on the model a
+   * session would get (or `model`), exactly as testConnection tests a typed one
+   * (docs/mocks/provider-connect-fix-with-agent). The web's Test and enable asks it before turning a
+   * key back on; an agent fixing a key asks it, by slug, after its change is confirmed. It changes
+   * nothing on the key, and the key never leaves this side: what the endpoint answered is handed back
+   * with every copy of it taken out, since an error body can echo the credential it was sent.
+   */
+  async testStored(ownerId: string, id: string, model?: string) {
+    const row = await this.getScoped(ownerId, id);
+    const view = withPreset(row);
+    const listed = Array.isArray(view.models) ? (view.models as Array<{ value?: unknown }>) : [];
+    const probeModel =
+      model?.trim() ||
+      view.defaultModel ||
+      listed.map((m) => (typeof m?.value === 'string' ? m.value.trim() : '')).find(Boolean) ||
+      '';
+    if (!probeModel && row.runtime !== AgentProvider.CURSOR) {
+      return { ok: false, message: 'this key has no models configured: add one before testing it', enabled: row.enabled };
+    }
+    const apiKey = decryptSecret(row.apiKeyEnc);
+    const scrub = (text: string | undefined) => (text && apiKey ? text.split(apiKey).join('[redacted]') : text);
+    const answer = await this.testConnection({ baseUrl: row.baseUrl, apiKey, model: probeModel, runtime: row.runtime }, ownerId);
+    return {
+      ...answer,
+      message: scrub(answer.message) ?? '',
+      ...(answer.note ? { note: scrub(answer.note) } : {}),
+      ...(probeModel ? { model: probeModel } : {}),
+      enabled: row.enabled,
+    };
   }
 
   /**

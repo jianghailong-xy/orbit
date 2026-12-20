@@ -2211,7 +2211,8 @@ in their runner. Choose it only where those are firewalled otherwise, or where e
 ### Their storage
 
 A managed runner keeps its sessions' checkouts on its data volume, 20 GiB by default (`storage.capacity` in
-`profile.json`). The channel stops a runner whose volume holds more than its limit (`VOLUME_OVER_LIMIT`), and the
+`profile.json`; on this Docker backend a resize does not change it — on Kubernetes the volume follows the runner's
+CPU, `storage.diskGiBPerCore`). The channel stops a runner whose volume holds more than its limit (`VOLUME_OVER_LIMIT`), and the
 runner reclaims checkouts before that:
 
 - **Against the volume, not the host's disk.** The apiserver relays the channel's latest measurement of the volume

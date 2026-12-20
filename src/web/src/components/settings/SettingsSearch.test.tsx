@@ -127,6 +127,14 @@ const KEYS = [
   { id: 'k3', slug: 'anthropic-2', label: 'Home', presetSlug: 'anthropic' },
 ];
 
+/** The account's wikis and the wikis' Trash, as `GET /wiki/spaces` and `GET /wiki/trash` answer; none by default. */
+const wikiSpace = (id: string, slug: string, repoUrlNorm: string | null, title = slug) => ({
+  id, slug, title, repoUrlNorm, rootCommitSha: null, settings: {}, pendingOps: 0,
+  createdAt: '2026-09-20T00:00:00.000Z', updatedAt: '2026-09-20T00:00:00.000Z',
+});
+let wikiSpaces: unknown = [];
+let wikiTrash: unknown = [];
+
 let container: HTMLDivElement;
 let root: Root | null = null;
 let narrow = false;
@@ -137,11 +145,18 @@ beforeEach(() => {
   localStorage.setItem('orbit_token', 'access-token');
   resetSettingsReturn();
   narrow = false;
+  wikiSpaces = [];
+  wikiTrash = [];
   apiMock.mockImplementation((async (path: string) => {
     if (path === '/runners') return RUNNERS;
     if (path === '/workspaces') return WORKSPACES;
     if (path === '/providers/mine') return KEYS;
     if (path === '/providers/pools') return [];
+    if (path === '/wiki/spaces') return wikiSpaces;
+    if (path === '/wiki/trash') return wikiTrash;
+    if (path.startsWith('/wiki/spaces/') && path.endsWith('/health')) return { entries: 0, maintenance: { look: 'off' } };
+    if (path.startsWith('/wiki/spaces/') && path.endsWith('/workspaces')) return { workspaces: [], addable: [] };
+    if (path === '/wiki/system-model') return null;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -405,6 +420,91 @@ describe('Settings search', () => {
       expect.objectContaining({ label: 'Notifications in this browser', to: '/settings/notifications', anchor: 'browserNotifications' }),
     );
     expect(hits(false).map((h) => h.anchor)).not.toContain('browserNotifications');
+  });
+});
+
+describe('Settings → Wikis (docs/mocks/wiki-settings-to-settings)', () => {
+  const twoWikis = () => [
+    wikiSpace('wOrbit', 'github-com-acme-orbit', 'github.com/acme/orbit'),
+    wikiSpace('wDocs', 'docs-folder', null, 'docs'),
+  ];
+  const wikiRows = () =>
+    [...container.querySelectorAll('[role="group"][aria-label="Wikis"] .settings-nav-row')].map((row) =>
+      row.textContent,
+    );
+
+  it('lists every wiki by name after Workspaces, then Trash with its count, and opens a wiki’s settings', async () => {
+    wikiSpaces = twoWikis();
+    wikiTrash = { spaces: [{ id: 'gone', slug: 'gone', title: 'gone', repoUrlNorm: null, deletedAt: '2026-11-07T12:00:00.000Z', purgeAt: '2027-11-07T12:00:00.000Z', entries: 3 }] };
+    await visit('/settings/general');
+    const groups = [...container.querySelectorAll('.settings-nav-groups > [role="group"]')].map((g) => g.getAttribute('aria-label'));
+    expect(groups.slice(-2)).toEqual(['Workspaces', 'Wikis']);
+    expect(wikiRows()).toEqual(['docs', 'orbit', 'Trash1']);
+
+    await click(nav()!.querySelector('a[href="/settings/wikis/github-com-acme-orbit"]'));
+    expect(container.querySelector('.settings-header-title')?.textContent).toBe('orbit');
+    expect(container.querySelector('.settings-header-description')?.textContent).toBe('github.com/acme/orbit');
+    expect(container.querySelector('.settings-nav-row.active')?.textContent).toBe('orbit');
+
+    const trashRow = [...container.querySelectorAll('[role="group"][aria-label="Wikis"] button')].find((b) => b.textContent === 'Trash1');
+    await click(trashRow);
+    expect(document.body.querySelector('.wk-trash-dialog')?.textContent).toContain('gone');
+    expect(addressBar()).toBe('/settings/wikis/github-com-acme-orbit');
+  });
+
+  it('has no Trash row while Trash is empty', async () => {
+    wikiSpaces = twoWikis();
+    wikiTrash = { spaces: [] };
+    await visit('/settings/general');
+    expect(wikiRows()).toEqual(['docs', 'orbit']);
+  });
+
+  it('draws no Wikis group with no wiki and nothing in Trash', async () => {
+    wikiTrash = { spaces: [] };
+    await visit('/settings/general');
+    expect(container.querySelector('[role="group"][aria-label="Wikis"]')).toBeNull();
+  });
+
+  it('draws no Wikis group while the server has the wiki off', async () => {
+    wikiSpaces = null;
+    wikiTrash = null;
+    await visit('/settings/general');
+    expect(container.querySelector('[role="group"][aria-label="Wikis"]')).toBeNull();
+  });
+
+  it('leads the old /wiki/:space/settings address to Settings', async () => {
+    wikiSpaces = twoWikis();
+    await visit('/wiki/github-com-acme-orbit/settings');
+    expect(addressBar()).toBe('/settings/wikis/github-com-acme-orbit');
+    expect(container.querySelector('.settings-header-title')?.textContent).toBe('orbit');
+  });
+
+  it('says so when the address names no wiki', async () => {
+    wikiSpaces = twoWikis();
+    await visit('/settings/wikis/gone');
+    expect(container.querySelector('.settings-empty')?.textContent).toBe('No wiki space by that name.');
+  });
+
+  it('finds a wiki by name or repository, and each wiki’s Review mode, opening it at that card', async () => {
+    wikiSpaces = twoWikis();
+    await visit('/settings/general');
+    await type('acme/orb');
+    expect(results()).toEqual({ Wikis: [['orbit', 'github.com/[acme/orb]it']] });
+
+    await type('review mode');
+    expect(results()).toEqual({ Wikis: [['docs · [Review mode]'], ['orbit · [Review mode]']] });
+    await click(hit('orbit · Review mode'));
+    expect(addressBar()).toBe('/settings/wikis/github-com-acme-orbit');
+    expect(litRow()).toBe('review-mode');
+  });
+
+  it('finds Maintenance by “wiki maintenance”, once per wiki', () => {
+    const wikis = [{ slug: 'a', name: 'orbit', repository: null }, { slug: 'b', name: 'docs', repository: null }];
+    const hits = searchSettings('wiki maintenance', { runners: [], keys: [], workspaces: [], wikis }).flatMap((g) => g.hits);
+    expect(hits).toEqual([
+      expect.objectContaining({ label: 'orbit · Maintenance', to: '/settings/wikis/a', anchor: 'maintenance' }),
+      expect.objectContaining({ label: 'docs · Maintenance', to: '/settings/wikis/b', anchor: 'maintenance' }),
+    ]);
   });
 });
 

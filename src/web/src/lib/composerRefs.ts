@@ -17,6 +17,10 @@
  * So the box holds a short `#<title>` the user can read, this module remembers which id that
  * title was picked for, and the full markdown link is materialised on send. The wire format is
  * unchanged; only what the person looks at is.
+ *
+ * Between the sigil and the title sits a no-break space (`CHIP_GAP`). The mirror draws the kind's
+ * icon over the two, and neither the `@` nor a `#` alone is wide enough to hold it: the icon ran
+ * back over the word before the chip.
  */
 
 export type ReferenceKind = 'list' | 'task' | 'drive' | 'session' | 'project' | 'workspace' | 'machine';
@@ -40,6 +44,15 @@ export type ReferenceSigil = '#' | '@';
 export const sigilOf = (kind: ReferenceKind): ReferenceSigil =>
   kind === 'session' || kind === 'workspace' || kind === 'machine' ? '@' : '#';
 
+/** What stands between a chip's sigil and its title: room for the icon the mirror draws there. */
+export const CHIP_GAP = '\u00a0';
+
+/** A chip as the draft holds it: its sigil, the gap, then the title it was picked by. */
+export const chipText = (kind: ReferenceKind, title: string): string => `${sigilOf(kind)}${CHIP_GAP}${title}`;
+
+/** How many characters of a chip come before its title. */
+export const CHIP_LEAD = 1 + CHIP_GAP.length;
+
 /**
  * A matcher for the recorded tokens, longest first.
  *
@@ -54,7 +67,7 @@ function tokenMatcher(refs: ReferenceMap): RegExp | null {
   if (tokens.length === 0) return null;
   // Each token with its own kind's symbol, so `@Deploy` matches a picked session and `#Deploy` a
   // picked project, and neither matches the other.
-  return new RegExp(`(${tokens.map((t) => escapeRe(sigilOf(refs[t].kind) + t)).join('|')})`, 'g');
+  return new RegExp(`(${tokens.map((t) => escapeRe(chipText(refs[t].kind, t))).join('|')})`, 'g');
 }
 
 export type Segment =
@@ -72,7 +85,7 @@ export function segmentComposer(text: string, refs: ReferenceMap): Segment[] {
   const matcher = tokenMatcher(refs);
   if (matcher) {
     for (const m of text.matchAll(matcher)) {
-      const ref = refs[m[1].slice(1)];
+      const ref = refs[m[1].slice(CHIP_LEAD)];
       spans.push({
         start: m.index,
         end: m.index + m[0].length,
@@ -96,7 +109,7 @@ export function segmentComposer(text: string, refs: ReferenceMap): Segment[] {
 }
 
 /**
- * Turn `#<title>` and `@<title>` back into the markdown links the server expands.
+ * Turn the `#` and `@` chips back into the markdown links the server expands.
  *
  * A token the user has since edited simply no longer matches anything recorded, so it travels as
  * the literal text they typed: the reference quietly does not expand, which is the failure mode
@@ -106,7 +119,7 @@ export function materializeReferences(text: string, refs: ReferenceMap): string 
   const matcher = tokenMatcher(refs);
   if (!matcher) return text;
   return text.replace(matcher, (whole, written: string) => {
-    const token = written.slice(1);
+    const token = written.slice(CHIP_LEAD);
     const ref = refs[token];
     if (!ref) return whole;
     // A drive file goes out as its path, which a Cloud agent reads from its mount (design §4.5).
@@ -144,9 +157,22 @@ export function applyReferencePick(
     // `[^#@\n]*`, not `[^\n]*`: the greedy form reaches back past an earlier sigil in the same
     // line and swallows the text between them. A replacer, not a pattern string, so a `$` in a
     // title is a `$` and not a substitution.
-    text: text.replace(queryRe(sigil), (_whole, lead: string) => `${lead}${sigil}${title} `),
+    text: text.replace(queryRe(sigil), (_whole, lead: string) => `${lead}${chipText(ref.kind, title)} `),
     refs: { ...refs, [title]: ref },
   };
+}
+
+/**
+ * The draft with a pasted URL swapped for its chip, spaced off from the text on either side as a
+ * pick's is: pasted against a word or another chip, it would otherwise read as part of it. A draft no longer holding the URL comes back as it was.
+ */
+export function replacePastedUrl(text: string, url: string, chip: string): string {
+  const at = text.indexOf(url);
+  if (at < 0) return text;
+  const end = at + url.length;
+  const before = at > 0 && !/\s/.test(text[at - 1]) ? ' ' : '';
+  const after = end < text.length && /\s/.test(text[end]) ? '' : ' ';
+  return `${text.slice(0, at)}${before}${chip}${after}${text.slice(end)}`;
 }
 
 /** The `#` (or `@`) query being typed at the caret, or null when the menu should stay closed. */
@@ -164,7 +190,9 @@ export function referenceToken(
   // A sigil followed by a title already picked under it is that chip, not a query: without this the
   // pick's own `@<title> ` reads as a new search, and the menu reopens on the session just chosen
   // (owner, 2026-11-29) — and stays open, searching prose, while words are typed after the chip.
-  const isChip = Object.entries(refs).some(([title, ref]) => sigilOf(ref.kind) === sigil && token.startsWith(title));
+  const isChip = Object.entries(refs).some(
+    ([title, ref]) => sigilOf(ref.kind) === sigil && token.startsWith(CHIP_GAP + title),
+  );
   return isChip ? null : token;
 }
 

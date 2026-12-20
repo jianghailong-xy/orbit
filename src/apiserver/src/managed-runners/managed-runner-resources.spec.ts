@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { readYaml } from '../test-support/read-yaml';
 import type { PersistentVolume, PersistentVolumeClaim } from './kube-client';
+import { storageQuantity, storageShare } from './managed-runner-capacity';
 import {
   bootstrapCredentialOf,
   buildDriveMountSecret,
@@ -67,7 +68,8 @@ test('the PVC is deploy/managed-runner/storage/pvc.template.json rendered, and n
     'storage.ownerID': OWNER,
     'storage.runnerID': RUNNER,
     'storage.className': profile.storage.className,
-    'storage.capacity': profile.storage.capacity,
+    // The claim's size: the runner's volume, the profile's 2 cores × storage.diskGiBPerCore, at least storage.capacity.
+    'storage.capacity': storageQuantity(storageShare(profile).durableBytes),
   };
   const render = (node: unknown): unknown => {
     if (typeof node === 'string') {
@@ -323,7 +325,7 @@ test('pool names derive from the canonical row id alone, and never parse as a ru
 });
 
 test('a pool claim is a data claim\'s shape under the pool\'s name, owned and annotated by nobody', () => {
-  const pool = buildVolumePoolPvc(POOL, { storageClass: profile.storage.className, capacity: profile.storage.capacity }, profile.kubernetes.namespace);
+  const pool = buildVolumePoolPvc(POOL, { storageClass: profile.storage.className, capacity: storageQuantity(storageShare(profile).durableBytes) }, profile.kubernetes.namespace);
   const data = buildManagedPvc({ ownerId: OWNER, runnerId: RUNNER, generation: 1, namespace: profile.kubernetes.namespace }, profile);
   assert.deepEqual(pool.spec, data.spec, 'the same class, size, access and mode, so a runner\'s claim can bind its PV');
   assert.equal(pool.metadata.name, volumePoolClaimName(POOL));

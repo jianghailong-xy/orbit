@@ -102,6 +102,7 @@ public extension Session {
             // to show on the row without waiting for the next snapshot. An older server sends neither.
             activity: summary.activity,
             runningBgCount: summary.runningBgCount,
+            sandboxQueued: summary.sandboxQueued,
             createdTasksActive: summary.createdTasksActive
         )
         row.phase = summary.phase
@@ -220,6 +221,7 @@ public extension Session {
                          // Doubly optional: `.some(nil)` is "doing nothing beyond its status".
                          activity: String?? = nil,
                          runningBgCount: Int? = nil,
+                         sandboxQueued: Bool? = nil,
                          createdTasksActive: SessionCreatedTasksActive?? = nil) -> Session {
         let mergedProjectId = projectId ?? self.projectId
         let mergedProjectTitle = mergedProjectId == nil ? nil : (projectTitle ?? self.projectTitle)
@@ -265,6 +267,7 @@ public extension Session {
                 recapText: recapText ?? self.recapText,
                 recapAt: recapAt ?? self.recapAt,
                 runningBgCount: runningBgCount ?? self.runningBgCount,
+                sandboxQueued: sandboxQueued ?? self.sandboxQueued,
                 createdTasksActive: createdTasksActive ?? self.createdTasksActive,
                 // Read off this row like the fields above: the summary never carries it, so an
                 // event must not be able to stop the background glyph breathing mid-job.

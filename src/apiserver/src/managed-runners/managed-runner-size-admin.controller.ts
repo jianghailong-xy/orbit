@@ -23,6 +23,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { ManagedRunnerSizeDto } from './dto';
+import { growStorageShare, readReservation, storageText } from './managed-runner-capacity';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
@@ -32,9 +33,11 @@ import {
   profileDefaultSize,
   pendingResize,
   profileMinimumSize,
+  runnerVolumeBytes,
   type ManagedRunnerSizeAmounts,
 } from './managed-runner-size';
 import { managedRunnerResizeHold } from './managed-runner-sleep';
+import { coresText } from './sandbox-sizes';
 import { managedRunnerResize, managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
 import type { ManagedRunnerReason, ManagedRunnerResize } from '@orbit/shared';
 
@@ -73,6 +76,12 @@ type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
  * its work is done (ManagedRunnerManager.resizeWhenIdle), and an asleep one wakes at it. The guards are the volume switch's
  * (managed-runner-admin.controller.ts): off, 404 MANAGED_RUNNER_DISABLED; on, an administrator only, and no personal
  * access token. A refused size is a 400 naming every problem, and nothing is read or written.
+ *
+ * Its data volume follows its cores (managed-runner-size.ts `runnerVolumeBytes`). A size whose volume is larger than the
+ * one the runner holds takes the difference from the storage pool in the same transaction that stores the size
+ * (managed-runner-capacity.ts `growStorageShare`), and the manager grows the volume before the next instance mounts it.
+ * When the pool has no room for it, the size is refused (409, saying so) and nothing is written: a size is never
+ * stored that the runner's volume cannot follow. A smaller size keeps the volume, and its share, as they are.
  */
 @UseGuards(JwtAuthGuard, ManagedRunnerEnabledGuard, AdminRoleGuard)
 @PatForbidden('ADMIN')
@@ -110,15 +119,36 @@ export class ManagedRunnerSizeAdminController {
     const email = await this.account(userId);
     const now = new Date();
     const row = await withTransactionRetry(this.prisma, async (tx) => {
+      // The row is locked first: its storage share may be raised below, and no manager writes it meanwhile.
+      await tx.$queryRaw`SELECT id FROM managed_runner WHERE owner_id = ${userId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const before = await tx.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
       if (!before) throw new ConflictException('This account has no Cloud Runner yet, so it has no size to set. It gets one when it first uses Orbit Cloud.');
       const data = size
         ? { sizeCpuMillis: size.cpuMillis, sizeMemoryMiB: size.memoryMiB, sizeSetBy: adminId, sizeSetAt: now }
         : { sizeCpuMillis: null, sizeMemoryMiB: null, sizeSetBy: null, sizeSetAt: null };
+      // Its data volume follows its cores: a larger one takes the extra storage from the pool here, or the size is refused.
+      // One holding no storage yet has its volume made at its size when it is admitted.
+      const held = readReservation(before.reservation);
+      const volume = held?.storage ? runnerVolumeBytes(profile, data) : 0;
+      const asked = held?.storage ? await growStorageShare(tx, held, volume, now) : null;
+      if (asked && 'refused' in asked) {
+        throw new ConflictException(
+          `There is no room in the storage pool to grow this Cloud Runner's data volume from ${storageText(asked.refused.from)} to `
+            + `${storageText(volume)}, which a size of ${size ? coresText(size.cpuMillis) : 'the default'} needs, so its size was not changed. `
+            + 'Choose a size with fewer cores, or have an operator add room to the pool.',
+        );
+      }
+      const growth = asked && 'grown' in asked ? asked : null;
       // A predicate write of its own columns; the revision still moves, so a manager acting on what it read before is
       // told the row changed.
-      const { count } = await tx.managedRunner.updateMany({ where: { id: before.id, deletedAt: null }, data: { ...data, revision: { increment: 1 } } });
+      const { count } = await tx.managedRunner.updateMany({
+        where: { id: before.id, deletedAt: null },
+        data: { ...data, ...(growth ? { reservation: growth.grown as unknown as Prisma.InputJsonValue } : {}), revision: { increment: 1 } },
+      });
       if (count === 0) throw new ConflictException('This account\'s Cloud Runner was removed while its size was being saved, so nothing was written.');
+      if (growth) {
+        this.log.warn(`managed runner ${before.id}: its data volume's share grown from ${storageText(growth.from)} to ${storageText(volume)} for its new size`);
+      }
       await tx.activity.create({
         data: {
           actorId: adminId,
@@ -128,7 +158,7 @@ export class ManagedRunnerSizeAdminController {
           createdAt: now,
         },
       });
-      return { ...before, ...data };
+      return { ...before, ...data, ...(growth ? { reservation: growth.grown as unknown as Prisma.JsonValue } : {}) };
     }, loggedRetry(this.log, 'managedRunners.size'));
     if (this.runtime?.available) this.runtime.worker.kick();
     return answer(userId, row, profile, await this.resize(row, profile));

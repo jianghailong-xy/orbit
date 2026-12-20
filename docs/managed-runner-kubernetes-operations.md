@@ -330,7 +330,7 @@ for, and its refusal would have to be read back from somewhere else; the call an
    {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
     "metadata": {"name": "mr-data-$R", "annotations": {"orbit.dev/owner-id": "$OWNER", "orbit.dev/runner-id": "$R"}},
     "spec": {"storageClassName": "runner-data", "accessModes": ["ReadWriteOnce"], "volumeMode": "Filesystem",
-             "resources": {"requests": {"storage": "<the profile's storage.capacity>"}}}}
+             "resources": {"requests": {"storage": "<its storage share, reservation->'storage'->>'durableBytes'>"}}}}
    EOF
    ```
 
@@ -637,8 +637,8 @@ checkouts below its floor as any runner does
 ([the rule](runner-troubleshooting.md#d-the-disk-is-short-or-a-sessions-checkout-has-gone)):
 
 - **The floor** is the owner's **Keep Free** (the runner's page, Capacity) whenever one is set. Otherwise it is a
-  quarter of the claim's size, the size admission reserved for it (the profile's `storage.capacity` when the claim
-  was made): 512 MiB of the lab's 2 GiB. The default is worked out for each heartbeat answer and never stored, so
+  quarter of the claim's size, the size admission reserved for it (its cores × the profile's
+  `storage.diskGiBPerCore`, at least `storage.capacity`, raised when a resize grows it): 512 MiB of the lab's 2 GiB. The default is worked out for each heartbeat answer and never stored, so
   the runner's page shows Keep Free only as its owner set it, and auto-run, which holds ready tasks while a runner's
   disk is under its floor, applies only that. With managed runners switched off, a runner gets no default floor.
 - **No storage budget.** A storage budget is the Docker backend's, where `statfs` cannot see a volume's limit

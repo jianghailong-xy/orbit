@@ -112,6 +112,35 @@ func TestAntigravityACPExtractInlineError(t *testing.T) {
 	}
 }
 
+// Google's "<STATUS> (code <n>): <message>" wording, as agy 1.6.0 printed it in production (2026-12-18), fails the
+// turn instead of passing as the reply.
+func TestAntigravityACPExtractInlineGoogleStatusError(t *testing.T) {
+	invalid := "INVALID_ARGUMENT (code 400): Request contains an invalid argument."
+	for _, chunk := range []string{"\n⚠ " + invalid + "\n", "⚠\ufe0f " + invalid} {
+		if got, ok := extractAgyACPInlineError(chunk); !ok || got != invalid {
+			t.Fatalf("extractAgyACPInlineError(%q) = (%q, %v)", chunk, got, ok)
+		}
+	}
+	if got, ok := extractAgyACPInlineError("⚠ " + agyEntityNotFound); !ok || got != agyEntityNotFound {
+		t.Fatalf("extractAgyACPInlineError(404) = (%q, %v)", got, ok)
+	}
+	if got := antigravityTurnFailureOf(nil, agyEntityNotFound, time.Now()).Text; got != agyEntityNotFoundText {
+		t.Fatalf("404 turn failure text = %q", got)
+	}
+	if got := antigravityTurnFailureOf(nil, invalid, time.Now()).Text; got != invalid {
+		t.Fatalf("400 turn failure text = %q", got)
+	}
+	for _, text := range []string{
+		"⚠ Note: INVALID_ARGUMENT (code 400): is what Google answers a bad request with.",
+		"⚠ invalid_argument (code 400): lowercase is not Google's status.",
+		"INVALID_ARGUMENT (code 400): Request contains an invalid argument.",
+	} {
+		if _, ok := extractAgyACPInlineError(text); ok {
+			t.Fatalf("%q was misclassified as an inline error", text)
+		}
+	}
+}
+
 func TestAntigravityACPPermissionOptions(t *testing.T) {
 	allow, deny := agyACPPermissionOptions([]interface{}{
 		map[string]interface{}{"optionId": "permit", "kind": "allow_once"},

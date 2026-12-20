@@ -1303,15 +1303,8 @@ export function ProjectDetailPage() {
             <ProjectCrossingsCard projectId={id} />
           </ProjectPageBlock>
 
-          {/* The criteria live HERE and nowhere else on this page, in the slot they always had:
-              after the goal, above the plan, and above the task list rather than buried under it,
-              because "what was it for" outranks "how far along is it". */}
-          <ProjectPageBlock name="acceptance-criteria">
-            <ProjectAcceptanceCard projectId={id} />
-          </ProjectPageBlock>
-
           <div id="project-plan" className="project-details-anchor" />
-          {/* The plan, drawn right after the criteria it serves: the picture the status line above
+          {/* The plan, ahead of the criteria it serves: the picture the status line above
               counts, before the details. Every project gets one, at any size: the section draws
               whatever the graph endpoint serves and says so when the server truncates. */}
           <ProjectPageBlock name="task-graph">
@@ -1323,6 +1316,12 @@ export function ProjectDetailPage() {
               page decides to show — it is something a chain-shaped project has. */}
           <ProjectPageBlock name="chain-progress">
             <ProjectChainProgress projectId={id} />
+          </ProjectPageBlock>
+
+          {/* The criteria live HERE and nowhere else on this page: right after the plan they
+              measure, and above the task list rather than buried under it. */}
+          <ProjectPageBlock name="acceptance-criteria">
+            <ProjectAcceptanceCard projectId={id} />
           </ProjectPageBlock>
 
           {/* After the graph, its chain-specific reading and the blockers standing in front of

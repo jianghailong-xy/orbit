@@ -2770,6 +2770,26 @@ final class TurnEndOutcomeTests: XCTestCase {
                        + "apart (or web's is no longer a single-quoted one-liner this can read)")
     }
 
+    func testFailureFollowsAnsweredMessageDetectsPreInboxFollowUpFailuresOnly() {
+        var preInbox = TranscriptReducer()
+        preInbox.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("Summarize the rules.")])))
+        preInbox.apply(RunEvent(seq: 2, type: .assistant, payload: .object(["text": .string("Here are the rules.")])))
+        preInbox.apply(RunEvent(seq: 3, type: .turnEnd, payload: .object(["subtype": .string("completed")])))
+        preInbox.apply(RunEvent(seq: 4, type: .error, payload: .object([
+            "message": .string("cannot safely inspect the checkout's .agents configuration: input/output error")
+        ])))
+        XCTAssertTrue(preInbox.state.failureFollowsAnsweredMessage)
+
+        var midTurn = TranscriptReducer()
+        midTurn.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("Check the borders.")])))
+        midTurn.apply(RunEvent(seq: 2, type: .assistant, payload: .object(["text": .string("Locating the section.")])))
+        midTurn.apply(RunEvent(seq: 3, type: .error, payload: .object([
+            "message": .string("Antigravity exited with code 2 before finishing the turn")
+        ])))
+        midTurn.apply(RunEvent(seq: 4, type: .turnEnd, payload: .object(["subtype": .string("error")])))
+        XCTAssertFalse(midTurn.state.failureFollowsAnsweredMessage)
+    }
+
     /// Web's transcript, found by walking up from this file until it is under foot — not a fixed
     /// number of `..` hops, the way the other copy-parity tests find the other end's source.
     private func webTranscript() throws -> URL {

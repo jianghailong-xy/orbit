@@ -61,7 +61,7 @@ interface Case {
 }
 const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listing.fixtures.json'), 'utf8')) as {
   defaultCreatedAt: string;
-  rows: Record<string, { status: string; phase: string; released: boolean; pendingApprovals: number }>;
+  rows: Record<string, { status: string; phase: string; released: boolean; pendingApprovals: number; sandboxQueued: boolean }>;
   cases: Case[];
 };
 
@@ -214,6 +214,21 @@ async function seed(c: Case): Promise<Seeded> {
         },
       });
     }
+    if (s.activity === 'sandboxQueued') {
+      await h.db.managedSandbox.create({
+        data: {
+          accountId: ownerId,
+          runsForSessionId: id,
+          deploymentId: 'listing-test',
+          imageRef: 'ubuntu:24.04',
+          pvcName: `pvc-${id}`,
+          cpu: 1,
+          memoryMiB: 1024,
+          diskGiB: 10,
+          state: 'QUEUED',
+        },
+      });
+    }
     // The clocks last: a settled status or a first completed_at stamps listed_at (migration 1490), and the
     // fixture names it. completed_at is already set here, so moving it does not stamp it again.
     // An archived-only row is a legacy one: since migration 0076 session_completed_at_compat mirrors each column
@@ -324,14 +339,14 @@ for (const c of FIXTURE.cases) {
       headers: { authorization: `Bearer ${s.bearer}` },
     });
     assert.equal(res.status, 200);
-    const rows = await res.json() as Array<{ id: string; status: string; phase: string; released: boolean; pendingApprovals: number }>;
+    const rows = await res.json() as Array<{ id: string; status: string; phase: string; released: boolean; pendingApprovals: number; sandboxQueued: boolean }>;
     const open = c.sessions.filter((f) => (f.workspace ?? 'here') === 'here' && (f.lifecycle ?? 'open') === 'open');
     assert.equal(rows.length, open.length);
     for (const row of rows) {
       const name = s.names.get(toUuid(row.id))!;
       const fixture = open.find((f) => f.id === name)!;
       assert.deepEqual(
-        { status: row.status, phase: row.phase, released: row.released, pendingApprovals: row.pendingApprovals },
+        { status: row.status, phase: row.phase, released: row.released, pendingApprovals: row.pendingApprovals, sandboxQueued: row.sandboxQueued },
         FIXTURE.rows[fixture.activity ?? 'none'],
         `${name}'s row`,
       );

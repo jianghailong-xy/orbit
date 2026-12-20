@@ -75,14 +75,16 @@ final class ProjectCrossingsWiringTests: XCTestCase {
         XCTAssertTrue(door.contains("body: ProjectCrossings.request(crossing, decision))"))
     }
 
-    /// Last on the page, after the tasks, where the web draws it — on the one page the Mac, the iPad
-    /// and the iPhone's compact shell all draw.
-    func testTheCardIsTheLastSectionOfTheSharedProjectPage() throws {
+    /// Among the decisions, after the blockers and before the criteria, where the web's Agent-First page
+    /// draws it — on the one page the Mac, the iPad and the iPhone's compact shell all draw.
+    func testTheCardFollowsTheBlockersOnTheSharedProjectPage() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let page = try slice(view, from: "private func page(", to: ".projectPageListStyle()")
-        let tasks = try XCTUnwrap(page.range(of: "tasksSection(store, document)"))
+        let blockers = try XCTUnwrap(page.range(of: "blockersSection(store, document, now: now)"))
         let crossings = try XCTUnwrap(page.range(of: "crossingsSection(store)"))
-        XCTAssertTrue(tasks.upperBound < crossings.lowerBound)
+        let criteria = try XCTUnwrap(page.range(of: "criteriaSection(store, document)"))
+        XCTAssertTrue(blockers.upperBound < crossings.lowerBound)
+        XCTAssertTrue(crossings.upperBound < criteria.lowerBound)
         let shell = code(try appSource("Views/CompactShell.swift"))
         XCTAssertTrue(shell.contains("case .projectDetail(let projectID, _):\n                            ProjectDetailView(projectID: projectID)"),
                       "the iPhone pushes the same page")

@@ -622,6 +622,15 @@ function walkDraft(value: unknown, prefix = 'plan.'): { plan: PlanContent; walk:
   return { plan, walk };
 }
 
+/**
+ * What this gate's schema check finds in a draft's plan, read with no database: the wiki worker runs it on a round's
+ * draft before it submits it, so that a shape the server would refuse goes back to the model in a round that can
+ * still redo it, rather than first being heard on the last.
+ */
+export function wikiPlanSchemaErrors(plan: unknown): WikiPlanGateError[] {
+  return walkDraft(plan).walk.errors.filter((e) => e.check === 'schema');
+}
+
 // ── The other three checks ──────────────────────────────────────────────────────────────────────
 
 /**

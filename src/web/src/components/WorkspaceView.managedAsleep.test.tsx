@@ -254,6 +254,53 @@ describe('a workspace on the account\'s managed runner', { timeout: 60_000 }, ()
     expect(placeholder()).not.toContain('offline');
   });
 
+  it('waking with a queued runner_offline session: shows waking up, never Runner offline or stopping beside it', async () => {
+    const queuedSession = {
+      ...HELD,
+      status: 'PENDING',
+      runState: 'QUEUED',
+      phase: 'PENDING',
+      released: false,
+      waitingOn: 'HOLD',
+      queuedReason: 'runner_offline',
+      numTurns: 0,
+      startedAt: null,
+      engineStartedAt: null,
+    };
+    const prevImpl = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, ...rest: unknown[]) => {
+      if (path.startsWith('/sessions?')) return Promise.resolve([queuedSession]) as Promise<never>;
+      return prevImpl(path, ...(rest as []));
+    });
+    const wakingRunner: Runner = {
+      ...RUNNER,
+      online: false,
+      drainWaiting: { sessions: 1, messages: 0, stopping: true },
+    };
+    await mount(managedIn('waking: starting again'), wakingRunner, queuedSession as typeof HELD);
+    await waitFor(() => {
+      expect(mounted().querySelector('.session-sub')?.textContent).toContain(MANAGED_RUNNER_COPY.short.waking);
+    });
+    expect(mounted().querySelector('.managed-runner-notice')?.getAttribute('data-kind')).toBe('waking');
+    expect(mounted().querySelector('.chat-slot-wait')).toBeNull();
+    expect(mounted().querySelector('.chat-queued-state')).toBeNull();
+    expect(mounted().querySelector('.runner-update-pill')).toBeNull();
+    expect(mounted().textContent).not.toMatch(/runner offline/i);
+
+    await act(async () => root!.unmount());
+    root = null;
+    container?.remove();
+
+    // A self-managed runner offline keeps its Runner offline row and queued banner.
+    await mount(null, wakingRunner, queuedSession as typeof HELD);
+    await waitFor(() => {
+      expect(mounted().querySelector('.session-sub')?.textContent).toContain('Runner offline');
+    });
+    expect(mounted().querySelector('.managed-runner-notice')).toBeNull();
+    expect(mounted().querySelector('.runner-update-pill')).toBeNull();
+    expect(mounted().querySelector('.chat-slot-wait')?.textContent).toContain('Runner offline');
+  });
+
   it('failed with its slow retry scheduled: the box takes a message, which queues and wakes it; with no next try it does not', async () => {
     await mount(managedIn('failed: kept running out of memory, its slow retry scheduled'));
     expect(headDot()?.getAttribute('aria-label')).toBe(MANAGED_RUNNER_COPY.short.failed);

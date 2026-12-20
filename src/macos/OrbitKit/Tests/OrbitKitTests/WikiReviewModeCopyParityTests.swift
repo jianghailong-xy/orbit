@@ -966,8 +966,10 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let page = try web(Self.page)
         assertOrder(page, ["<WikiActivityButton spaceSlug={space.slug}", "<WikiSettingsButton spaceSlug={space.slug} />"],
                     "the web head's actions")
-        // 1bbe0ee22c wraps every route in the page's own panel (docPanel); the route is the same.
-        assertSays(page, "if (route === 'settings') return docPanel(<WikiSettingsPage space={resolved} />);", in: Self.page)
+        // 80f19bc09b moved a wiki's settings into Settings → Wikis: the head's button opens that page.
+        let button = "src/web/src/components/WikiSettingsButton.tsx"
+        assertSays(try web(button), "onClick={() => navigate(wikiSettingsPath(spaceSlug))}", in: button)
+        assertSays(try web("src/web/src/App.tsx"), "<Route path=\"wikis/:space\" element={<SettingsWikiPage />} />", in: "src/web/src/App.tsx")
         let view = try native("Views/WikiView.swift")
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
         let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: query) {")

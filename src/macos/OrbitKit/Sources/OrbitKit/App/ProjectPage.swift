@@ -104,10 +104,35 @@ public enum ProjectPage {
         ]
     }
 
-    /// "7 tasks · 5 dependencies", the card's subtitle.
-    public static func overviewSubtitle(_ shape: ProjectPanorama.Shape) -> String {
-        "\(plural(shape.taskCount, "task", "tasks")) · "
-            + plural(shape.edgeCount, "dependency", "dependencies")
+    /// One count on the status line: the lane it reads, and what the line says for it.
+    public struct StatusCount: Equatable, Sendable, Identifiable {
+        public let cell: OverviewCell
+        /// "4 ready", "2 on main" — or "4 ready · starts when you start".
+        public let text: String
+        public var id: String { cell.key }
+    }
+
+    /// The overview as one line (web's `project-status-line`): the task count, then every lane that
+    /// holds something, in the lanes' order, each as its count and its own word lowercased. Ready
+    /// work that waits on the owner's start, or on a pause, says so in the line: a bare "4 ready"
+    /// would read as work about to run.
+    public struct StatusLine: Equatable, Sendable {
+        /// "9 tasks", or "No tasks yet" with no counts after it.
+        public let total: String
+        public let counts: [StatusCount]
+    }
+
+    public static let noTasksYet = "No tasks yet"
+
+    public static func statusLine(_ cells: [OverviewCell], taskCount: Int, started: Bool?,
+                                  paused: Bool) -> StatusLine {
+        guard taskCount > 0 else { return StatusLine(total: noTasksYet, counts: []) }
+        let held = started == false || paused
+        let counts = cells.filter { $0.value > 0 }.map { cell in
+            let text = "\(cell.value) \(cell.label.lowercased())"
+            return StatusCount(cell: cell, text: cell.key == "ready" && held ? "\(text) · \(cell.footnote)" : text)
+        }
+        return StatusLine(total: plural(taskCount, "task", "tasks"), counts: counts)
     }
 
     // MARK: - Work overview: the landing in flight
@@ -908,37 +933,16 @@ public enum ProjectPage {
         }
     }
 
-    /// "2nd coordinator of this project" — with the 11th/12th/13th exception.
-    public static func coordinatorOrdinal(_ generation: String?) -> String {
-        let n = (Int(generation ?? "0") ?? 0) + 1
-        let teens = n % 100
-        let suffix: String
-        if (11...13).contains(teens) {
-            suffix = "th"
-        } else {
-            switch n % 10 {
-            case 1: suffix = "st"
-            case 2: suffix = "nd"
-            case 3: suffix = "rd"
-            default: suffix = "th"
-            }
-        }
-        return "\(n)\(suffix) coordinator of this project"
+    /// Whether the coordinator is drawn as one row under the status line (web's `LiveRow`): a
+    /// conversation that exists, live or completed — where it runs, its state, its title and the
+    /// split button. Every other state (never opened, in Trash, cannot be opened) keeps the whole
+    /// card, because each is a fix the owner has to make and the card is where its sentence is.
+    public static func coordinatorRow(_ status: ProjectCoordinatorStatus) -> Bool {
+        status.state == .live && status.coordination.session != nil
     }
 
-    /// "last active 12m ago", measured against the status read's own `readAt` from the newest of
-    /// the conversation's timestamps — `lastTurnAt` being the one that moves with every turn, where
-    /// `startedAt` is written once; nil when it has none.
-    public static func lastActive(_ session: ProjectCoordinatorStatus.Session, readAt: String?) -> String? {
-        let stamps = [session.lastTurnAt, session.startedAt, session.finishedAt, session.completedAt]
-            .compactMap { $0.flatMap(RelativeTime.parse) }
-        guard let newest = stamps.max(), let now = readAt.flatMap(RelativeTime.parse) else { return nil }
-        let diff = now.timeIntervalSince(newest)
-        if diff < 60 { return "last active just now" }
-        if diff < 3_600 { return "last active \(Int(diff / 60))m ago" }
-        if diff < 86_400 { return "last active \(Int(diff / 3_600))h ago" }
-        return "last active \(Int(diff / 86_400))d ago"
-    }
+    /// The row's label, before the workspace it runs in.
+    public static let coordinatorRowLabel = "Coordinator"
 
     private static let wakeupWord: [String: String] = [
         "DELIVERED": "delivered", "QUEUED": "queued", "RETURNED": "returned", "NONE": "none yet",
@@ -993,21 +997,24 @@ public enum ProjectPage {
                                     + (done == nil ? 0 : 1))
     }
 
-    /// The page's Open items section (D3 A): drawn after the title area and before Work overview, as
-    /// web's mobile page draws `ProjectOpenItems` — whenever something is open, or the owner has a
-    /// row of their own to press (Start…, Record as done… · not asked yet), which an open project
-    /// always has once the read is in. Nil while there is nothing to draw, as web's returns null.
+    /// The page's Open items card, under the coordinator row, as web's page draws `ProjectOpenItems`:
+    /// whenever something waits on the owner, or is being fixed by its task's own session. Only what
+    /// somebody is waiting on is a row — the coordinator's requests to start and to record the
+    /// project done among them; the owner's own Start project… and Record as done… are the header's
+    /// ⋯ menu's (web 08c5f5b889). Nil while there is nothing to draw, as web's returns null.
     public struct OpenItemsSection: Equatable, Sendable {
         /// The header's detail: "0 need you · oldest first".
         public let hint: String
-        public let start: StartProject.PageRow?
-        public let done: ProjectDone.PageRow?
+        /// The coordinator's open request to start the project.
+        public let start: ProjectOpenItemRow?
+        /// The coordinator's open request to record the project done.
+        public let done: ProjectOpenItemRow?
         public let needsYou: [ProjectOpenItemRow]
         /// "Being fixed by its session" (revision 42, §12.7): landing failures in their task's own
         /// session's hands, drawn under Needs you and counted in nobody's.
         public let beingFixed: [ProjectOpenItemRow]
 
-        public init(hint: String, start: StartProject.PageRow?, done: ProjectDone.PageRow?,
+        public init(hint: String, start: ProjectOpenItemRow?, done: ProjectOpenItemRow?,
                     needsYou: [ProjectOpenItemRow], beingFixed: [ProjectOpenItemRow] = []) {
             self.hint = hint
             self.start = start
@@ -1016,8 +1023,33 @@ public enum ProjectPage {
             self.beingFixed = beingFixed
         }
 
-        /// Whether the Needs you group is drawn: anything in it, or the owner's own rows.
+        /// Whether the Needs you group is drawn: anything in it.
         public var drawsNeedsYou: Bool { !needsYou.isEmpty || start != nil || done != nil }
+    }
+
+    /// What the page's Open items block draws (web's `ProjectOpenItems` with `sayWhenEmpty`).
+    /// "Nothing needs you" is a claim, so it is said only after a read that succeeded and found
+    /// nothing, and a failed read says so with a retry in its place.
+    public enum OpenItemsBlock: Equatable, Sendable {
+        case items(OpenItemsSection)
+        /// "Nothing needs you."
+        case nothingNeedsYou
+        /// "Couldn't check what needs you." and Retry.
+        case unreadable
+    }
+
+    public static let nothingNeedsYou = "Nothing needs you."
+    public static let openItemsUnreadable = "Couldn't check what needs you."
+    public static let openItemsRetry = "Retry"
+
+    /// The block, from the open-items read and whether the last one failed; nil — nothing drawn,
+    /// nothing claimed — while the first read is on its way.
+    public static func openItemsBlock(status: ProjectStatus, started: Bool?, derivedDone: ProjectDerivedDone?,
+                                      items: ProjectOpenItemsView?, readFailed: Bool) -> OpenItemsBlock? {
+        if readFailed { return .unreadable }
+        guard items != nil else { return nil }
+        return openItemsSection(status: status, started: started, derivedDone: derivedDone, items: items)
+            .map(OpenItemsBlock.items) ?? .nothingNeedsYou
     }
 
     /// The group's heading with its count: `Being fixed by its session · 1`.
@@ -1034,11 +1066,11 @@ public enum ProjectPage {
     public static func openItemsSection(status: ProjectStatus, started: Bool?, derivedDone: ProjectDerivedDone?,
                                         items: ProjectOpenItemsView?) -> OpenItemsSection? {
         guard let items else { return nil }
-        let start = StartProject.pageRow(status: status, started: started, openItems: items)
-        let done = ProjectDone.pageRow(status: status, derivedDone: derivedDone, openItems: items)
+        let start = StartProject.pageRow(status: status, started: started, openItems: items)?.request
+        let done = ProjectDone.pageRow(status: status, derivedDone: derivedDone, openItems: items)?.request
         let needsYou = needsYouRows(items)
         let counted = needsYou.filter { $0.kind != .fusePaused }.count
-            + (start?.request == nil ? 0 : 1)
+            + (start == nil ? 0 : 1)
             + (ProjectDone.live(openItems: items, status: status.rawValue) == nil ? 0 : 1)
         let section = OpenItemsSection(
             hint: openItemsHint(needsYou: counted), start: start, done: done, needsYou: needsYou,

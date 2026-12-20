@@ -1,8 +1,9 @@
 {
-  "about": "The repository part of the Settings maintenance card (docs/wiki-repo-tiers-design.md §7.3, mock 44 part 5): for each health, the tag, the line, whether Check again and run now may be pressed and why not, and whether Use this folder is offered; null when the card has nothing to set right. Web lib/wikiRepoCard.ts, OrbitKit WikiRepoCardLogic and Android WikiRepoCardLogic are each held to it.",
+  "about": "The repository part of the Settings maintenance card (docs/wiki-repo-tiers-design.md §7.3, mock 44 part 5): for each health, the tag, the line, whether Check again and run now may be pressed and why not, and whether Use this folder is offered; null when the card has nothing to set right. runNow is Run now at the card's foot, offered only then and while maintenance is on: whether it may be pressed and why not. Web lib/wikiRepoCard.ts, OrbitKit WikiRepoCardLogic and Android WikiRepoCardLogic are each held to it.",
   "now": "2026-09-28T12:00:00.000Z",
   "copy": {
     "checkAndRun": "Check again and run now",
+    "runNow": "Run now",
     "changeWorkspace": "Change workspace…",
     "useFolder": "Use this folder",
     "useFolderTitle": "Use this folder?",
@@ -75,7 +76,11 @@
           "workerSeenAt": "2026-09-28T11:59:55.000Z"
         }
       },
-      "card": null
+      "card": null,
+      "runNow": {
+        "canRun": true,
+        "blocked": null
+      }
     },
     {
       "name": "maintenance off: no card part",
@@ -133,7 +138,8 @@
           "workerSeenAt": "2026-09-28T11:59:55.000Z"
         }
       },
-      "card": null
+      "card": null,
+      "runNow": null
     },
     {
       "name": "folder: Reading the folder, grey",
@@ -200,7 +206,8 @@
         "canRun": true,
         "blocked": null,
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "sessions, not found: Code checks paused, amber",
@@ -267,7 +274,8 @@
         "canRun": true,
         "blocked": null,
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "sessions, credentials refused: red",
@@ -334,7 +342,8 @@
         "canRun": true,
         "blocked": null,
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "wrong repository for path_overlap: Wrong folder, red, and Use this folder",
@@ -401,7 +410,8 @@
         "canRun": true,
         "blocked": null,
         "useFolder": true
-      }
+      },
+      "runNow": null
     },
     {
       "name": "wrong repository, another clone: no Use this folder",
@@ -468,7 +478,8 @@
         "canRun": true,
         "blocked": null,
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "the day used up: Check again and run now is off, Daily limit reached",
@@ -535,7 +546,8 @@
         "canRun": false,
         "blocked": "Daily limit reached",
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "a run under way: Check again and run now is off",
@@ -606,7 +618,8 @@
         "canRun": false,
         "blocked": "A run is under way",
         "useFolder": false
-      }
+      },
+      "runNow": null
     },
     {
       "name": "git, but the last run failed: Last run failed",
@@ -673,6 +686,135 @@
         "canRun": true,
         "blocked": null,
         "useFolder": false
+      },
+      "runNow": null
+    },
+    {
+      "name": "git and nothing to set right, the day used up: Run now is off, Daily limit reached",
+      "health": {
+        "spaceId": "34VR0RwUSIcaoO7ZZqv52",
+        "entries": 11689,
+        "maintenance": {
+          "look": "ok",
+          "enabled": true,
+          "lastOkAt": "2026-09-28T10:00:00.000Z",
+          "lastRunAt": "2026-09-28T10:00:00.000Z",
+          "consecutiveFailures": 0,
+          "backlog": 3,
+          "oldestPendingAt": "2026-09-28T09:00:00.000Z",
+          "lagSeconds": 10800,
+          "dailyLimitReached": true,
+          "held": null,
+          "running": null,
+          "lastRun": {
+            "sessionId": null,
+            "jobId": "34cE0job0000000000009",
+            "outcome": "succeeded",
+            "endedAt": "2026-09-28T10:00:00.000Z"
+          },
+          "lastFailure": null
+        },
+        "repo": {
+          "look": "ready",
+          "workspace": {
+            "id": "34VR0RwUSIcaoO7ZZqv5w",
+            "workDir": "~/work/app"
+          },
+          "runner": {
+            "id": "34VR0RwUSIcaoO7ZZqv5r",
+            "name": "MacBook",
+            "version": "0.1.223",
+            "capability": true,
+            "online": true
+          },
+          "pending": 0,
+          "tier": "git",
+          "reason": null,
+          "detail": null,
+          "checkedAt": "2026-09-28T10:00:00.000Z"
+        },
+        "executor": {
+          "mode": "server",
+          "serverExecutes": true
+        },
+        "systemModel": {
+          "state": "up",
+          "model": "qwen3.8-27b-fp8",
+          "since": "2026-09-28T11:00:00.000Z",
+          "checkedAt": "2026-09-28T11:59:55.000Z",
+          "workerSeenAt": "2026-09-28T11:59:55.000Z"
+        }
+      },
+      "card": null,
+      "runNow": {
+        "canRun": false,
+        "blocked": "Daily limit reached"
+      }
+    },
+    {
+      "name": "git and nothing to set right, a run under way: Run now is off",
+      "health": {
+        "spaceId": "34VR0RwUSIcaoO7ZZqv52",
+        "entries": 11689,
+        "maintenance": {
+          "look": "running",
+          "enabled": true,
+          "lastOkAt": "2026-09-28T10:00:00.000Z",
+          "lastRunAt": "2026-09-28T10:00:00.000Z",
+          "consecutiveFailures": 0,
+          "backlog": 3,
+          "oldestPendingAt": "2026-09-28T09:00:00.000Z",
+          "lagSeconds": 10800,
+          "dailyLimitReached": false,
+          "held": null,
+          "running": {
+            "sessionId": null,
+            "jobId": "34cE0job0000000000010",
+            "startedAt": "2026-09-28T11:58:00.000Z"
+          },
+          "lastRun": {
+            "sessionId": null,
+            "jobId": "34cE0job0000000000009",
+            "outcome": "succeeded",
+            "endedAt": "2026-09-28T10:00:00.000Z"
+          },
+          "lastFailure": null
+        },
+        "repo": {
+          "look": "ready",
+          "workspace": {
+            "id": "34VR0RwUSIcaoO7ZZqv5w",
+            "workDir": "~/work/app"
+          },
+          "runner": {
+            "id": "34VR0RwUSIcaoO7ZZqv5r",
+            "name": "MacBook",
+            "version": "0.1.223",
+            "capability": true,
+            "online": true
+          },
+          "pending": 0,
+          "tier": "git",
+          "reason": null,
+          "detail": null,
+          "checkedAt": "2026-09-28T10:00:00.000Z"
+        },
+        "executor": {
+          "mode": "server",
+          "serverExecutes": true
+        },
+        "systemModel": {
+          "state": "up",
+          "model": "qwen3.8-27b-fp8",
+          "since": "2026-09-28T11:00:00.000Z",
+          "checkedAt": "2026-09-28T11:59:55.000Z",
+          "workerSeenAt": "2026-09-28T11:59:55.000Z"
+        }
+      },
+      "card": null,
+      "runNow": {
+        "canRun": false,
+        "blocked": "A run is under way"
       }
     }
   ]

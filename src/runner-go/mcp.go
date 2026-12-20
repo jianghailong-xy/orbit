@@ -1790,6 +1790,19 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		return toolResult(prettyJSON(raw), false)
 
+	case "provider_test":
+		slug := getString(args, "slug")
+		if slug == "" {
+			return toolResult("slug is required", true)
+		}
+		body := map[string]interface{}{}
+		copyIfPresent(body, args, "model")
+		raw, err := s.t.testProvider(slug, body)
+		if err != nil {
+			return toolResult("test provider failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
+
 	case "provider_delete":
 		slug := getString(args, "slug")
 		if slug == "" {

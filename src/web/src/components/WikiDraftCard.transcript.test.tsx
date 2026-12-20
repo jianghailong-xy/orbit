@@ -210,7 +210,7 @@ describe('the full session page of a chat (design §7.1: the same card)', () => 
     await act(async () => host!.openPlan());
     expect(where()).toBe('/wiki/orbit/plan?chat=S1chat');
     await act(async () => host!.openSettings());
-    expect(where()).toBe('/wiki/orbit/settings');
+    expect(where()).toBe('/settings/wikis/orbit');
     await act(async () => host!.send('Draft it again.'));
     expect(writes).toHaveLength(1);
     expect(writes[0]!.path).toBe('/api/sessions/S1chat/turns/current-work-routing');

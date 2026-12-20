@@ -1404,6 +1404,8 @@ internal object RunnerPage {
         }
         if (health.text("engine") == ProviderEngines.PI) return when {
             health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
+            // Its own ~/.pi/agent holds no credential: "Pi's own config" can't run here (web `piNoKey`).
+            health.bool("piNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
             else -> RunnerCopy.USES_API_KEYS to "muted"
         }
         if (!isLoginEngine(health.text("engine"))) return null

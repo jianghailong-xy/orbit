@@ -16,11 +16,12 @@ public struct SessionDisplayFacts: Equatable, Sendable {
     public var runningBgCount: Int?
     /// A conversation whose turn runs but whose runner is not answering (`Session.runnerUnreachable`).
     public var runnerUnreachable: Bool?
+    public var sandboxQueued: Bool?
 
     public init(phase: SessionPhase?, released: Bool?, lastTurnOutcome: SessionTurnOutcome? = nil,
                 waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
                 activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
-                runnerUnreachable: Bool? = nil, holdReason: SessionHoldReason? = nil) {
+                runnerUnreachable: Bool? = nil, holdReason: SessionHoldReason? = nil, sandboxQueued: Bool? = nil) {
         self.phase = phase
         self.released = released
         self.lastTurnOutcome = lastTurnOutcome
@@ -30,28 +31,29 @@ public struct SessionDisplayFacts: Equatable, Sendable {
         self.workFinished = workFinished
         self.activity = activity
         self.runnerUnreachable = runnerUnreachable
+        self.sandboxQueued = sandboxQueued
         self.pendingApprovals = pendingApprovals
         self.runningBgCount = runningBgCount
     }
 }
 
-/// A session's state: `phase` alone, three values (the approved board,
-/// docs/mocks/session-display-three-states).
+/// A session's displayed state, including the queued sandbox treatment for a parked session.
 public enum SessionDisplayState: String, Equatable, Sendable, CaseIterable {
-    case queued, running, idle
+    case queued, running, idle, sandboxQueued
 
     public var word: String {
         switch self {
         case .queued:  return "Queued"
         case .running: return "Running"
         case .idle:    return "Idle"
+        case .sandboxQueued: return "Sandbox waiting for room"
         }
     }
 
     /// The state icon: a clock, the spinner, a speech bubble. Only Running carries a colour.
     public var glyph: SessionStatusGlyph {
         switch self {
-        case .queued:  return .init(shape: .symbol("clock"), tone: .neutral, label: word)
+        case .queued, .sandboxQueued: return .init(shape: .symbol("clock"), tone: .neutral, label: word)
         case .running: return .init(shape: .spinner, tone: .brand, label: word)
         case .idle:    return .init(shape: .symbol("message"), tone: .neutral, label: word)
         }
@@ -147,9 +149,14 @@ public enum SessionRowIcon: String, Equatable, Sendable, CaseIterable {
 public enum SessionDisplay {
     public static func hasFacts(_ f: SessionDisplayFacts) -> Bool { f.phase != nil && f.released != nil }
 
-    /// The state: `phase` alone.
+    static func sandboxQueued(_ f: SessionDisplayFacts) -> Bool {
+        f.phase == .idle && f.sandboxQueued == true
+    }
+
+    /// The state, with the clock override for a parked session waiting for sandbox room.
     public static func state(_ f: SessionDisplayFacts) -> SessionDisplayState? {
         guard hasFacts(f), let phase = f.phase else { return nil }
+        if sandboxQueued(f) { return .sandboxQueued }
         switch phase {
         case .pending: return .queued
         case .running: return .running
@@ -228,7 +235,7 @@ extension Session {
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
                             runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable,
-                            holdReason: holdReason)
+                            holdReason: holdReason, sandboxQueued: sandboxQueued)
     }
 }
 

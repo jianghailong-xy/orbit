@@ -63,12 +63,15 @@ let requests: string[] = [];
 let sentTo: string[] = [];
 /** Whether the stored session still signs in: no, and the account read and the refresh answer 401. */
 let sessionAlive = true;
+/** Hostname seen by window.location.hostname (orbitd.io serves hosted Pricing/Privacy links). */
+let currentHostname = 'localhost';
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear(); // signed out
   requests = [];
   sessionAlive = true;
+  currentHostname = 'localhost';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -106,6 +109,7 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -185,24 +189,74 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, and nothing besides', async () => {
+  it('says what the task gives, word for word, inside the homepage header and footer frame on orbitd.io', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/privacy');
 
+    const article = container.querySelector('article');
+    expect(article, 'the policy').not.toBeNull();
     expect(blocks()).toEqual(LINES);
-    expect(container.textContent).toBe(LINES.map((line) => line.replace(/^- /, '')).join(''));
+    expect(article!.textContent).toBe(LINES.map((line) => line.replace(/^- /, '')).join(''));
     // The address it gives, twice, as one a click writes to.
-    expect([...container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    expect([...article!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
     ]);
+
+    // Top navigation bar and footer mirror HomePage / DownloadPage on orbitd.io.
+    expect(
+      [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Orbit', '/'],
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
+    expect(container.querySelector('.privacy-footer > span')?.textContent).toBe('Orbit');
+    expect(
+      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
   });
 
-  it('opens the same page signed in, with nothing of the app read for it', async () => {
+  it('omits Pricing and Privacy nav/footer links off orbitd.io', async () => {
+    await visit('/privacy');
+
+    expect(
+      [...container.querySelectorAll('.privacy-nav-links a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+  });
+
+  it('opens the same page signed in, showing Open Orbit with nothing of the app read for it', async () => {
     localStorage.setItem('orbit_token', 'access-token');
     await visit('/privacy');
 
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
+    expect(
+      [...container.querySelectorAll('.privacy-nav-right a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([['Open Orbit', '/']]);
     // The theme's read of the account, as on every page; no first screen is warmed behind a splash.
     expect(requests).toEqual(['/api/users/me']);
     expect(sentTo).toEqual([]);
@@ -219,12 +273,29 @@ describe('the privacy policy at /privacy', () => {
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
     expect(localStorage.getItem('orbit_token')).toBeNull();
+    expect(
+      [...container.querySelectorAll('.privacy-nav-right a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
   });
 });
 
 describe('the login page', () => {
-  it('links the policy at its foot, and the link opens it', async () => {
+  it('links Pricing and Privacy on orbitd.io, and the Privacy link opens /privacy', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+    ]);
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Privacy');
     expect(link, 'the Privacy link').toBeTruthy();
     expect(link!.getAttribute('href')).toBe('/privacy');
@@ -234,5 +305,18 @@ describe('the login page', () => {
     await visit(link!.getAttribute('href')!);
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
+  });
+
+  it('omits Pricing and Privacy on self-hosted domains', async () => {
+    await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.login-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([['Download apps', '/download']]);
   });
 });

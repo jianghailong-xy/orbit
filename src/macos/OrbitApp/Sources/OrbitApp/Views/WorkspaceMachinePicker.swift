@@ -58,12 +58,12 @@ struct WorkspaceMachinePicker: View {
                     Text("Runs on")
                         .foregroundStyle(lineInk)
                     Image(systemName: machineIcon)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.orbitLabel.weight(.medium))
                         .foregroundStyle(lineInk)
                     Text(copy.label)
                         .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(lineInk)
                 }
                 .padding(.horizontal, 8)
@@ -242,7 +242,7 @@ private struct WorkspaceRunOnSheet: View {
             .overlay(alignment: .trailing) {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.orbitLabel.weight(.semibold))
                         .frame(width: 28, height: 28)
                         .background(Color.secondary.opacity(0.14), in: Circle())
                 }
@@ -362,7 +362,7 @@ private struct WorkspaceRunOnSheet: View {
 
     private var selectedCheck: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 15, weight: .semibold))
+            .font(.orbitGlyph.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .accessibilityHidden(true)
     }

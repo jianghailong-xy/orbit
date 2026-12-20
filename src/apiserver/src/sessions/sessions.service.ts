@@ -12,7 +12,7 @@ import { runningSessionCounts } from '../runners/runner-background-holders';
 import { WORKFLOW_RUN_VIEW_SELECT, workflowRunView } from '../runner-api/workflow-run';
 import { checkedWorkSubdir } from './work-subdir';
 import {
-  chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+  chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput, type SkippedMachineRecord,
 } from './session-machine-start';
 import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
@@ -97,7 +97,7 @@ import {
   readSessionMessageFrom,
   type ExternalTurnSender,
 } from './session-message';
-import { senderClientColumns, type TurnSenderClient } from './turn-sender-client';
+import { isAppClient, senderClientColumns, type TurnSenderClient } from './turn-sender-client';
 import {
   type ConfigChangeOrigin,
   configTurnKey,
@@ -255,7 +255,7 @@ import { reachesPastOneMcpTool } from './remember-rules';
 import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerQueuedSubagents, runnerSubagentSlots } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
-import { grantRunNow, refuseRunNowForSession } from './run-now';
+import { grantRunNow, refuseRunNowForSession, RUN_NOW_REFUSED } from './run-now';
 import { grantStartAnyway, refuseStartAnywayForSession } from './start-anyway';
 import { QueueService } from '../queue/queue.service';
 import { mergeDispatchGate } from '../projects/task-checkpoint.service';
@@ -1489,6 +1489,14 @@ export class SessionsService {
        */
       ownerSent?: boolean;
       /**
+       * The client a person opened it from (Session.openingSenderClient, migration 2313): an app (POST /sessions, a
+       * Wiki, Drive or Scheduled chat, with a login and no acting session) or Feishu. It puts the session first in its
+       * runner's queue until it runs (personWaitingSql), and an app's opening on a runner with no free slot starts over
+       * its limit (startNewSessionOverLimit). Absent for a token, a session on the owner's behalf and Orbit's own doors.
+       * Internal.
+       */
+      openingSenderClient?: TurnSenderClient;
+      /**
        * The session this start follows when the request names neither an engine nor a provider
        * (start-anchor.ts, docs/workspace-default-model-design.md §2.1): a project's coordinator for its
        * task runs, the previous coordinator for a new one, the parent for an MCP child. Null falls back
@@ -1532,6 +1540,12 @@ export class SessionsService {
        * task scheduler's CREATE plan that names it (TasksService.planWorkspaceRun).
        */
       releasesLostRun?: string;
+      /**
+       * Where a task run's frozen plan placed it, and why it did not start on the machines it passed over. The plan
+       * names its machine, so this create is an explicit pick that records nothing of its own; the record is the
+       * placement's (TasksService.runPlacement). Internal: set only by the task scheduler.
+       */
+      skippedMachines?: SkippedMachineRecord[];
     },
   ) {
     // Accepting the free-model trial is the owner's own decision, as a permission mode is.
@@ -1762,6 +1776,7 @@ export class SessionsService {
         })
       : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;
+    const skippedMachines = start.skippedMachines.length ? start.skippedMachines : opts?.skippedMachines ?? [];
     const { engine: runtime } = start.columns;
     // Validate any compose-page image refs up front (caller's, still unscoped) so a bad
     // one fails the request before a session is created. They're scoped to the session
@@ -1856,7 +1871,7 @@ export class SessionsService {
         assignedRunnerId,
         // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
         workspaceMachineId,
-        ...(start.skippedMachines.length ? { skippedMachines: start.skippedMachines } : {}),
+        ...(skippedMachines.length ? { skippedMachines } : {}),
         taskId: dto.taskId,
         folderId,
         // §13.8: what this session is ABOUT, when it is not executing it. Mutually exclusive with
@@ -1884,6 +1899,7 @@ export class SessionsService {
         parentSessionId: opts?.parentSessionId ?? null,
         creatorId: ownerId,
         ownerId,
+        openingSenderClient: opts?.openingSenderClient?.client ?? null,
         // SR28: the SOURCE selector is frozen by THIS statement, not a follow-up UPDATE. The
         // database agrees — migration 0231's freeze guard refuses every later write to these nine
         // columns, so there is no second statement that could write them.
@@ -2025,6 +2041,12 @@ export class SessionsService {
       });
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
     }
+    // A person's new conversation from the app, sent with words or files, does not wait behind a full runner. A
+    // translated opening is still HELD here, so Run now refuses it; its release asks again (releaseHeldTurn).
+    if (isAppClient(opts?.openingSenderClient?.client) && !session.taskId
+      && (dto.prompt?.trim() || attachmentIds.length > 0)) {
+      await this.startNewSessionOverLimit(ownerId, session.id);
+    }
     this.queue.notifySessionQueued(session.assignedRunnerId);
     // The run this one replaced is released: its clients are told it settled, as the reaper tells them of a run it
     // released (no `retryAt`, so the settlement is announced), and its runner, should it come back, to let go of it.
@@ -2058,6 +2080,8 @@ export class SessionsService {
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       // Read where the row is (orbit-authored-turn.ts); the row already says it as `lastUserFromOrbit`.
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       // Read by the workspace default (workspace-provider.ts), not by clients.
       openedBy: _openedBy,
       // The create request's own key, not something about the session.
@@ -2075,6 +2099,8 @@ export class SessionsService {
       titleManagedByProject: _titleManagedByProject,
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       openedBy: _openedBy,
       clientRequestId: _clientRequestId,
       ...publicSession
@@ -4157,9 +4183,9 @@ export class SessionsService {
    * workspace can be doing with nobody generating in it, and the one thing `running` deliberately
    * does not cover; a stalled job is still counted, as `stalledJobs`, so a surface can say "no output
    * for a while" rather than either hiding the work or vouching for a job that may be hung.
-   * `needsYou` (a person owes the session an answer, or it failed with no retry armed — the Session
-   * list's Needs you section) is returned separately, and a session it counts is in none of `running`, `jobs` or
-   * `stalledJobs`:
+   * `needsYou` (a person owes the session an answer — pending approvals, live background-job or sub-agent
+   * cards, or owner decisions other than `START_REQUEST`, matching iOS `NeedsYouLogic.isCounted`) is returned
+   * separately, and a session it counts is in none of `running`, `jobs` or `stalledJobs`:
    * the Session list draws that row with the waiting glyph, not the spinner or the breathing
    * terminal, and the expanded sidebar shows its activity dot beside the count — where a turn
    * blocked on you would otherwise light the dot for work that is not moving.
@@ -4190,7 +4216,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded, sandboxQueued] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, sandboxQueued] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4204,7 +4230,6 @@ export class SessionsService {
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
-      this.pausedCoordinatorEndedWorkspaces(ownerId),
       this.sandboxQueuedParkedSessions(open),
     ]);
     const counts = new Map<
@@ -4230,10 +4255,6 @@ export class SessionsService {
       if (session.workspaceId) row(session.workspaceId).queued = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
-    for (const { workspaceId, coordinatorId } of coordinatorEnded) {
-      if (coordinatorId && tallies.needsYou.has(coordinatorId)) continue;
-      row(workspaceId).needsYou += 1;
-    }
     for (const session of tallies.running) row(session.workspaceId).running += 1;
     for (const session of tallies.jobs) {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
@@ -4308,7 +4329,7 @@ export class SessionsService {
    * a folder row, the sidebar's workspace row and the row glyphs cannot say two things.
    */
   private async sessionTallies(ownerId: string, open: Prisma.SessionWhereInput) {
-    const [running, jobs, blocked, jobCards, failed] = await Promise.all([
+    const [running, jobs, blocked, jobCards] = await Promise.all([
       // Rows rather than a `groupBy`, so a session that needs you can be taken back out by id.
       // These are the sessions in flight right now — a handful even for a busy account.
       this.prisma.session.findMany({
@@ -4358,14 +4379,6 @@ export class SessionsService {
           },
         },
       }),
-      // A failure nobody is retrying: released by a failed turn, with no retry armed. Nothing runs
-      // there until somebody picks it up, so the Session list files it under Needs you
-      // (lib/sessionGrouping.ts `sessionNeedsOwner`, OrbitKit `SessionTimeGrouping.needsOwner`), and
-      // the rail counts it with the rest of that section — as its own row only; see `foldedFailures`.
-      this.prisma.session.findMany({
-        where: { ...open, ...releaseWasFailureFilter(), retryAt: null },
-        select: { id: true, workspaceId: true },
-      }),
     ]);
     // The other half of "needs you": decisions only the account owner can take, waiting on the
     // conversation they are asked on. Not an `Approval` row and deliberately never one — see
@@ -4395,14 +4408,7 @@ export class SessionsService {
     for (const session of blocked) {
       if (!session.taskId || (await visibleQuestions(this.prisma, session.approvals)).length) visibleBlocked.push(session);
     }
-    // A failed member of a project is not a row of the list: it is folded into its project's row,
-    // which a failure does not light (web lib/sessionProjects.ts, `heldBy` and the row's `waiting`),
-    // so it is in no Needs you section and the rail leaves it out too. A task run the dispatcher
-    // started, failed and left for its coordinator is the common case, and a busy project has dozens.
-    // Folded is the list's rule: in a project, unless the project's coordinator runs in another
-    // workspace, where the member stays a row of its own.
-    const folded = await this.foldedFailures(failed.map((session) => session.id));
-    for (const session of [...visibleBlocked, ...awaitingDecision, ...failed.filter((f) => !folded.has(f.id))]) {
+    for (const session of [...visibleBlocked, ...awaitingDecision]) {
       if (!session.workspaceId || needsYou.has(session.id)) continue;
       needsYou.set(session.id, session.workspaceId);
     }
@@ -4457,52 +4463,6 @@ export class SessionsService {
       jobsHere.push({ id: session.id, workspaceId: session.workspaceId, stalled: bgJobsStalled(session, nowMs) });
     }
     return { needsYou, running: runningHere, jobs: jobsHere };
-  }
-
-  /** Open projects paused because their coordinator ended (`COORDINATOR_ENDED`): their project rows sit in
-   *  Needs you so the workspace rail counts them too. */
-  private async pausedCoordinatorEndedWorkspaces(
-    ownerId: string,
-  ): Promise<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>> {
-    return this.prisma.$queryRaw<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>>(Prisma.sql`
-      SELECT p.id::text AS "projectId",
-             COALESCE(c.workspace_id, m.workspace_id)::text AS "workspaceId",
-             c.id::text AS "coordinatorId"
-        FROM project p
-        LEFT JOIN session c ON c.id = p.coordinator_session_id AND c.deleted_at IS NULL
-        LEFT JOIN LATERAL (
-          SELECT s.workspace_id
-            FROM session s
-           WHERE s.owner_id = p.owner_id
-             AND s.completed_at IS NULL AND s.archived_at IS NULL AND s.deleted_at IS NULL
-             AND s.workspace_id IS NOT NULL
-             AND s.kind = 'CONVERSATION'
-             AND (${sessionProjectMembershipSql('s')} ->> 'projectId')::uuid = p.id
-           LIMIT 1
-        ) m ON true
-       WHERE p.owner_id = ${ownerId}::uuid
-         AND p.paused_at IS NOT NULL
-         AND p.paused_reason = 'COORDINATOR_ENDED'
-         AND p.status = 'OPEN'
-         AND COALESCE(c.workspace_id, m.workspace_id) IS NOT NULL`);
-  }
-
-  /** Of these sessions, the ones the workspace list folds into a project row rather than listing
-   *  (`workspaceSessionCounts`): a non-coordinator member of a project whose coordinator is not known to run
-   *  in another workspace than the session's own. A failed coordinator puts its own project row in Needs you,
-   *  so it is never folded out. */
-  private async foldedFailures(ids: readonly string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT m.id FROM (
-        SELECT s.id, s.workspace_id, ${sessionProjectMembershipSql('s')} ->> 'projectId' AS project_id
-          FROM session s WHERE s.id = ANY(${[...ids]}::uuid[])
-      ) m
-      JOIN project p ON p.id = m.project_id::uuid
-      LEFT JOIN session c ON c.id = p.coordinator_session_id
-      WHERE (c.workspace_id IS NULL OR c.workspace_id = m.workspace_id)
-        AND (p.coordinator_session_id IS NULL OR m.id <> p.coordinator_session_id)`);
-    return new Set(rows.map((row) => row.id));
   }
 
   /** The Open list's data version; see open-list-version.ts. Only the flat list reads it, for the
@@ -5362,9 +5322,10 @@ export class SessionsService {
       lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
-    const [cards, decisions] = await Promise.all([
+    const [cards, decisions, sandboxQueued] = await Promise.all([
       this.liveCardCounts(scoped),
       readOwnerDecisionsBySession(this.prisma, ownerId, { sessionIds: scoped.map((s) => s.id) }),
+      sandboxQueuedSessions(this.prisma, scoped.map((s) => s.id)),
     ]);
     return scoped.map((s) => place(s, {
       // listOverlay's count: the cards held open for a person, plus the owner decisions on the row.
@@ -5375,6 +5336,7 @@ export class SessionsService {
       released: s.finishedAt != null,
       lastTurnOutcome: s.lastTurnOutcome,
       endReason: s.endReason,
+      sandboxQueued: sandboxQueued.has(s.id),
     }));
   }
 
@@ -6245,6 +6207,8 @@ export class SessionsService {
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       // Internal, as in `create`: the row says it as `lastUserFromOrbit`, the queue as `authoredByOrbit`.
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       // Read, never spread: answered as `chatOrigin` below.
       openedBy,
       // Read, never spread: it is the input to the count below, and a client that wants to know
@@ -9364,7 +9328,11 @@ export class SessionsService {
   ): Promise<{ turn: ConversationTurn } | { ended: true } | null> {
     let runnerId: string | null = null;
     let nextTurn: TurnState | null = null;
+    // The owner of an app's opening released here, not yet run: it starts over a full runner's limit, as it would have
+    // at create had it not waited for its translation (startNewSessionOverLimit).
+    let overLimitFor: string | null = null;
     const released = await withTransactionRetry(this.prisma, async (tx) => {
+      overLimitFor = null;
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
       if (locked.length === 0) return null;
@@ -9390,6 +9358,10 @@ export class SessionsService {
         },
       });
       runnerId = session.assignedRunnerId;
+      if (turn.clientTurnId === SessionsService.initialTurnClientId(sessionId) && session.startedAt == null
+        && session.taskId == null && isAppClient(session.openingSenderClient)) {
+        overLimitFor = session.ownerId;
+      }
       // statusAfterTurnEnqueued on the turn state (plan §2.2 #21): parked or abandoned now waits for a claim.
       const turnBefore = turnStateOf(session);
       nextTurn = turnStateAfterTurnEnqueued(turnBefore);
@@ -9401,6 +9373,7 @@ export class SessionsService {
       return { turn: updated };
     }, loggedRetry(this.logger, 'sessions.releaseHeldTurn', { transaction: { maxWait: 10_000, timeout: 30_000 } }));
     if (!released || 'ended' in released) return released;
+    if (overLimitFor && nextTurn === 'QUEUED') await this.startNewSessionOverLimit(overLimitFor, sessionId);
     if (nextTurn === 'QUEUED') {
       this.queue.notifySessionQueued(runnerId);
       await this.wakeManagedRunner(runnerId, 'turn');
@@ -14271,7 +14244,31 @@ export class SessionsService {
   async runNow(ownerId: string, id: string, actingSessionId: string | null) {
     refuseRunNowForSession(actingSessionId);
     assertEngineSessionRow(await this.get(ownerId, id)); // ownership check (404s otherwise); a landing is the platform's
-    const granted = await withTransactionRetry(this.prisma, async (tx) => {
+    const granted = await this.grantRunNowPass(ownerId, id);
+    if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
+    this.queue.notifySessionQueued(granted.runnerId);
+    return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
+  }
+
+  /**
+   * A new conversation a person opens in the app with a message, on a runner, run or batch with no free slot, starts at
+   * once over the limit, as if they had pressed Run now on it: they are waiting on its answer. Whatever Run now would
+   * refuse (a free slot, an offline or updating runner, one too old to run over its limit) leaves it queued as before,
+   * first in line for the next slot (personWaitingSql). An opening held for its translation is refused at create and
+   * asked again when it is released (releaseHeldTurn). Called before the queue is woken, so the claim that wake starts
+   * already sees the pass.
+   */
+  private async startNewSessionOverLimit(ownerId: string, id: string): Promise<void> {
+    try {
+      await this.grantRunNowPass(ownerId, id);
+    } catch (e: unknown) {
+      if ((e as { getResponse?: () => { code?: string } })?.getResponse?.()?.code === RUN_NOW_REFUSED) return;
+      this.logger.warn(`Starting new session ${id} over its runner's limit failed: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  private grantRunNowPass(ownerId: string, id: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
       // The session row first, as every turn write takes it: the seed and the pass are then one decision about it.
       const [session] = await tx.$queryRaw<Array<{
         id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string;
@@ -14280,9 +14277,6 @@ export class SessionsService {
       if (!session) throw new NotFoundException('session not found');
       return grantRunNow(tx, ownerId, id, () => this.ensurePromptSeeded(tx, session));
     }, loggedRetry(this.logger, 'sessions.runNow'));
-    if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
-    this.queue.notifySessionQueued(granted.runnerId);
-    return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
   }
 
   /**

@@ -109,6 +109,9 @@ final class ProjectDetailModel {
     private(set) var openItems: ProjectOpenItemsView?
     /// A failed first read must not leave the Open items panel spinning or claim there are none.
     private(set) var openItemsUnread = false
+    /// The last open-items read failed, whatever an earlier one answered: the page then says it
+    /// couldn't check what needs you, never "Nothing needs you" (web's `sayWhenEmpty`).
+    private(set) var openItemsReadFailed = false
     private(set) var coordinator: ProjectCoordinatorStatus?
     /// Sealed Agent-First Landing policy (`GET /projects/:id/landing-policy`).
     private(set) var landingPolicy: ProjectLandingPolicy?
@@ -218,8 +221,10 @@ final class ProjectDetailModel {
         if let items = try? await openItemsRead.value {
             openItems = items
             openItemsUnread = false
+            openItemsReadFailed = false
         } else {
             openItemsUnread = openItems == nil
+            openItemsReadFailed = true
         }
         coordinator = (try? await coordinatorRead.value) ?? coordinator
         if let graphRead {

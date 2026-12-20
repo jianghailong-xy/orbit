@@ -37,7 +37,8 @@ class WikiSettingsPageTest {
     private val calls = mutableListOf<String>()
     private val actions = WikiSettingsActions(moveToTrash = { calls += "move to trash" }, openTrash = { calls += "open trash" },
         setMode = { calls += "mode $it" }, setSpotChecks = { calls += "spot checks $it" },
-        setWorkspace = { id, inWiki -> calls += "workspace $id $inWiki" }, setUp = { calls += "set up" }, turnOff = { calls += "turn off" })
+        setWorkspace = { id, inWiki -> calls += "workspace $id $inWiki" }, setUp = { calls += "set up" }, turnOff = { calls += "turn off" },
+        runNow = { calls += "run now $it" })
 
     @Before fun quiet() { OrbitToasts.clear() }
 
@@ -102,6 +103,24 @@ class WikiSettingsPageTest {
         // A workspace this client does not hold is named by its id.
         show { WikiSettingsPage(route, space("""{"maintenance":{"enabled":true,"workspaceId":"w9"}}"""), actions = actions) }
         says("wiki-settings-workspace-row", "w9")
+    }
+
+    /** Nothing to set right (git, the last run not failed): Run now stands between Edit… and Turn off, and is off with its
+     * reason while a run is under way. */
+    @Test fun aHealthyCardOffersRunNowAndSaysWhyWhenItCannot() {
+        val on = space("""{"maintenance":{"enabled":true,"workspaceId":"w1"}}""")
+        fun health(more: String) = WikiSpaceHealth.decode(Wire.json.parseToJsonElement(
+            """{"spaceId":"sp1","entries":9,"maintenance":{"look":"ok","enabled":true,"dailyLimitReached":false$more}}"""))
+        show { WikiSettingsPage(route, on, actions = actions, health = health("")) }
+        compose.onAllNodesWithTag("wiki-settings-run-blocked").assertCountEquals(0)
+        compose.onNodeWithTag("wiki-settings-run-now").assertTextContains(WikiRepoCardCopy.runNow).performClick()
+        assertEquals(listOf("run now false"), calls)
+        show { WikiSettingsPage(route, on, actions = actions, health = health(""","running":{"sessionId":null,"jobId":"j","startedAt":"2026-12-18T00:00:00.000Z"}""")) }
+        compose.onNodeWithTag("wiki-settings-run-now").assertIsNotEnabled()
+        says("wiki-settings-run-blocked", WikiRepoCardCopy.runUnderWay)
+        // Health not read yet: no button to press blind.
+        show { WikiSettingsPage(route, on, actions = actions) }
+        compose.onAllNodesWithTag("wiki-settings-run-now").assertCountEquals(0)
     }
 
     @Test fun theWorkspacesSectionListsWhoIsInAndWritesEachSwitch() {

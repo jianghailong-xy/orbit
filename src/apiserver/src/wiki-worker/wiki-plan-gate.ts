@@ -8,6 +8,7 @@ import {
   type WikiPlanGateNote,
   type WikiPlanRepoCheck,
 } from '@orbit/shared';
+import { wikiPlanSchemaErrors } from '../wiki/wiki-plan';
 import { cutRunes, goTrimSpace } from './wiki-import-extract';
 import {
   WIKI_PLAN_IDS,
@@ -69,6 +70,12 @@ export interface WikiPlanAssembled {
 
 const SLUG = new RegExp(WIKI_SLUG_PATTERN, 'u');
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** A date the server's schema check reads as one: written YYYY-MM-DD, and a day the calendar has. */
+function calendarDate(value: string): boolean {
+  return DATE_ONLY.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+}
+
 const DOC_PATH = /^plan\.docs\[(\d+)\]/u;
 
 /** What a message would not show, as Go's wikiQuote found it: controls, format characters, separators and every space but U+0020. */
@@ -196,6 +203,12 @@ export function wikiPlanAssemble(r: WikiPlanRunState): WikiPlanAssembled {
   });
   if (extra && r.base && r.base.newFields.length > 0) a.plan.newFields = r.base.newFields;
   g.whole(slugs, keys);
+  // The server's own schema check, on what would be submitted: what the checks above say in the line format's words
+  // stays theirs, and whatever else it refuses — a section's sources, above all — is heard in this round, not the last.
+  // A path this gate already named, or one under it (a document with no body has no length either), is said once.
+  const said = a.errors.map((e) => e.path);
+  const heard = (path: string): boolean => said.some((p) => path === p || path.startsWith(`${p}.`) || path.startsWith(`${p}[`));
+  for (const e of wikiPlanSchemaErrors(a.plan)) if (!heard(e.path)) a.errors.push(e);
   if (a.repo.missing.length > WIKI_PLAN_RULES.repoMissingMax) a.repo.missing = a.repo.missing.slice(0, WIKI_PLAN_RULES.repoMissingMax);
   return a;
 }
@@ -347,10 +360,28 @@ function settleFields(a: WikiPlanAssembled, notes: WikiPlanGateNote[]): void {
         kinds += 1;
       }
       s.length = s.length >= 1 ? Math.min(s.length, R.lengthMaxChars) : SECTION_LENGTH;
-      const c = s.sources.sessions;
+      // What a section names, within what the plan keeps: no empty name, no name or list past its limit.
+      const src = s.sources;
+      const name = (value: string): string => cutRunes(goTrimSpace(value), R.textMaxChars);
+      src.docs = src.docs
+        .map((d) => ({ path: name(d.path), section: d.section === null || name(d.section) === '' ? null : name(d.section) }))
+        .filter((d) => d.path !== '')
+        .slice(0, R.listMaxItems);
+      src.code = src.code
+        .map((c) => ({ path: name(c.path), symbols: items(c.symbols) }))
+        .filter((c) => c.path !== '')
+        .slice(0, R.listMaxItems);
+      src.contracts = src.contracts.map((c) => ({ path: name(c.path) })).filter((c) => c.path !== '').slice(0, R.listMaxItems);
+      const c = src.sessions;
       if (!c) return;
-      if (c.since !== null && !DATE_ONLY.test(c.since)) c.since = null;
-      if (c.until !== null && !DATE_ONLY.test(c.until)) c.until = null;
+      c.projects = items(c.projects);
+      c.keywords = items(c.keywords);
+      c.anchorPaths = items(c.anchorPaths);
+      c.entryKinds = items(c.entryKinds);
+      c.topics = items(c.topics);
+      c.evidence = name(c.evidence);
+      if (c.since !== null && !calendarDate(c.since)) c.since = null;
+      if (c.until !== null && !calendarDate(c.until)) c.until = null;
       if (c.since !== null && c.until !== null && c.until < c.since) c.until = null;
     });
     if (doc.length.min < 1 || doc.length.max < doc.length.min || doc.length.max > R.lengthMaxChars) {

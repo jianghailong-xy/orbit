@@ -150,3 +150,39 @@ The device flows need none of this: the CLI sees the approval itself.
 2. **Server and web**: the route, the gate checks, the heartbeat command, the card's new states.
 3. **Code capture** for Claude Code, then Antigravity once its callback is confirmed.
 4. **Lab walk** per engine on the managed-runner lab (`scripts/managed-runner/lab/`), switch on and off.
+
+## 9. Any runner: the Orbit Cloud browser (v2)
+
+**Status:** decided (owner, 2026-12-17): every runner's sign-in card offers the account's Orbit Cloud browser, not only
+the Orbit Cloud runner's own; the shared profile as in Q1; web only, as in Q4.
+
+Until now the runner's browser could finish only the Orbit Cloud runner's own sign-ins. A self-hosted runner (a Mac
+mini, a workstation) still handed the owner a link and, for Claude Code and Antigravity, a code to paste. Its sign-in
+can be finished in the account's Orbit Cloud browser too: the link is opened there, and the code is taken from it
+and carried to the runner signing in as a pasted code is carried.
+
+- **The card (web).** On a runner R that is not the account's Orbit Cloud runner C, while a link waits, the card offers
+  **In the Orbit Cloud browser** where it would offer **In the runner's browser**: when the account has C, C declares
+  `login-cloud-browser/v1`, and C's browser answers (`GET /runners/C/browser`). Its line reads "The Orbit Cloud browser
+  keeps you signed in there; agents on Orbit Cloud can use it." The viewer tab it opens and **Show the browser** are
+  C's browser tab. Everything else (the states, Paste a code instead, Open it in this browser instead) is §2's.
+- **Web → server.** The same `POST /runners/:id/browser/sign-in`, now for any runner of the caller's: C's own sign-in
+  goes as before (§5); for any other R, C must declare `login-cloud-browser/v1` (409 otherwise, and 404 when the account
+  has no C). R's row gets `login_browser = requested`, and C is woken. No new column: an account has at most one C, so
+  an R with `login_browser` set is being signed in through it.
+- **Server → C.** Every heartbeat of a C that declares `login-cloud-browser/v1` carries `cloudBrowserSignIns`, the
+  whole list (an empty list included) of the account's other runners whose `login_browser` is set, with the attempt,
+  the engine, and either the link (still waiting) or `done: true` (signed in, within the relay's timeout). A runner's
+  report of `done` keeps its `login_browser` for this (the card reads it only while a link waits).
+- **C.** A new entry: reserve the browser for the owner as §3, open the link as a new tab, answer `opened` or `failed`,
+  and for Claude Code and Antigravity watch for the callback as §4. An entry that turns `done`: close its tab and end
+  the reservation. An entry that leaves the list (failed, cancelled, started again): end the reservation and keep the
+  tab, as §3 keeps a failed sign-in's.
+- **C → server.** `POST /runner/browser/sign-in-result` `{ runnerId, attempt, browser, code? }`, by C's own
+  credential: only for a runner of C's owner, other than C, whose attempt it names and whose `login_browser` is set.
+  `browser` is `opened`, `failed` or `code-taken`, written to R's row while its link waits. A `code` (with
+  `code-taken`) goes to R exactly as the owner's paste does (`RunnersService.submitLoginCode`: Claude Code's on the
+  row, Antigravity's held in memory), and R is woken. The code is never logged.
+- **Trust.** The code crosses Orbit as a pasted one does today, single-use and useless without the PKCE verifier on R.
+  What is new is that the vendor's web login used for R stays in C's profile, within reach of agents on Orbit Cloud
+  (Q1); **Clear saved logins** removes it.

@@ -1,3 +1,4 @@
+import type { TurnSenderClient } from '../sessions/turn-sender-client';
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -63,6 +64,8 @@ export class ScheduleChangeConversations {
     scheduleId: string,
     text: string,
     picks: ScheduleChangePicks = {},
+    /** The app the person wrote from: first in the runner's queue (personWaitingSql). */
+    senderClient?: TurnSenderClient,
   ): Promise<{ sessionId: string; created: boolean }> {
     const schedule = await this.schedule(user.userId, scheduleId);
     const open = await openChangeConversation(this.prisma, user.userId, scheduleId);
@@ -72,7 +75,7 @@ export class ScheduleChangeConversations {
         user.userId,
         open,
         { clientTurnId: randomUUID(), content: text.trim(), ...attachmentIds },
-        { translate: true },
+        { translate: true, senderClient },
       );
       return { sessionId: open, created: false };
     }
@@ -93,6 +96,7 @@ export class ScheduleChangeConversations {
       {
         credential: user.credential,
         runSource: SessionRunSource.SCHEDULE_CHANGE,
+        openingSenderClient: senderClient,
         changeSchedule: { scheduleId: schedule.id, opening },
       },
     );

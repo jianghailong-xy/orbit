@@ -124,6 +124,18 @@ final class WikiChatLogicTests: XCTestCase {
         let remembered = WikiChatWorkspace(id: "w2", name: "orbit-mac", runner: "austin", online: false, eligible: true)
         XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", workspace: remembered, choices: [develop, mac]), picked: nil),
                        .chosen(workspace: mac, remembered: true, choices: [develop, mac]))
+        // Started on the account's default workspace when it is one of the choices, over the remembered one; the
+        // owner's pick still wins, and a default that may not run chats is passed over.
+        XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", workspace: remembered, choices: [develop, mac]), picked: nil, defaultID: "w1"),
+                       .chosen(workspace: develop, remembered: false, choices: [develop, mac]))
+        XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", choices: [develop, mac]), picked: nil, defaultID: "w1"),
+                       .chosen(workspace: develop, remembered: false, choices: [develop, mac]))
+        XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", workspace: remembered, choices: [develop, mac]), picked: "w2", defaultID: "w1"),
+                       .chosen(workspace: mac, remembered: true, choices: [develop, mac]))
+        XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", workspace: remembered, choices: [develop, mac]), picked: nil, defaultID: "elsewhere"),
+                       .chosen(workspace: mac, remembered: true, choices: [develop, mac]))
+        XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", choices: [develop, mac]), picked: nil, defaultID: "elsewhere"),
+                       .choose(choices: [develop, mac], again: false))
         // Chosen again when the remembered one no longer qualifies.
         let gone = WikiChatWorkspace(id: "w2", name: "orbit-mac", runner: "austin", online: false, eligible: false)
         XCTAssertEqual(WikiChatLogic.runsIn(WikiChatList(spaceId: "s", workspace: gone, choices: [develop]), picked: nil),

@@ -720,6 +720,11 @@ func agySoftDenied(turn *agyTurn, result map[string]interface{}) *agyToolResult 
 // on the same agy, account and endpoint as the runs around them that finished). Sending again carried on.
 const agyEntityNotFound = "NOT_FOUND (code 404): Requested entity was not found."
 
+// agyGoogleStatusError is Google's own wording for a model request it refused, as agy prints it inline: "<STATUS> (code
+// <n>): <message>" (production 2026-12-18, agy 1.6.0: "INVALID_ARGUMENT (code 400): Request contains an invalid
+// argument.", after which a retry of the same conversation went through; agyEntityNotFound is the 404 of it).
+var agyGoogleStatusError = regexp.MustCompile(`^[A-Z][A-Z_]+ \(code \d{3}\): `)
+
 // agyEntityNotFoundText is what the transcript shows for it: Google's words, and what to do. Not re-sent
 // automatically: tools may already have run in the turn.
 const agyEntityNotFoundText = "Google's server stopped this turn partway, answering a model request with " +

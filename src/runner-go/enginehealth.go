@@ -166,6 +166,7 @@ func probeEngineWith(spec engineSpec, servicePath string, updates map[string]Eng
 		InstallationError: h.installError,
 		KimiRegion:        h.kimiRegion,
 		OpenCodeNoKey:     h.openCodeNoKey,
+		PiNoKey:           h.piNoKey,
 	}
 	if spec.bin == providerPi {
 		report.Auth = "unknown"

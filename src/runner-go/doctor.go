@@ -218,7 +218,7 @@ func engineSpecsFor(goos string) []engineSpec {
 			installCmd:    piInstallDescription,
 			updateCmd:     piInstallDescription,
 			installAlt:    "install Pi from Orbit or run orbit doctor",
-			loginHeadless: "connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner",
+			loginHeadless: piSignInHint,
 		},
 		{
 			name: "Cursor CLI",
@@ -294,6 +294,8 @@ type engineHealth struct {
 	kimiRegion string
 	// OpenCode only: `opencode auth list` listed no key at all (probeOpenCodeAuth).
 	openCodeNoKey bool
+	// Pi only: the runner's own Pi configuration holds no credential at all (piOwnKeyless).
+	piNoKey bool
 	// Claude Code only: doctor's region check found Claude's connection to Anthropic in a region Anthropic does
 	// not offer Claude in (doctorRegion). Its line says so, and doctor suggests no sign-in for it.
 	regionBlocked bool

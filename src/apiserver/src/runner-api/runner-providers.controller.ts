@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Runner } from '@prisma/client';
-import { CreateModelProviderDto, UpdateModelProviderDto } from '../providers/dto';
+import { CreateModelProviderDto, TestStoredProviderDto, UpdateModelProviderDto } from '../providers/dto';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
 import { ProvidersService } from '../providers/providers.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -50,6 +50,14 @@ export class RunnerProvidersController {
   @Patch('providers/:slug')
   async update(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: UpdateModelProviderDto) {
     return this.providers.update(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug), dto);
+  }
+
+  // An agent fixing a key tests it after its change (provider_test): the owner's own key by its slug,
+  // turned off or not. A read of the endpoint's answer, with the key taken out of it; it changes
+  // nothing, so it asks the owner nothing (docs/mocks/provider-connect-fix-with-agent).
+  @Post('providers/:slug/test')
+  async test(@CurrentRunner() runner: Runner, @Param('slug') slug: string, @Body() dto: TestStoredProviderDto) {
+    return this.providers.testStored(runner.ownerId, await this.providers.idOfMine(runner.ownerId, slug), dto?.model);
   }
 
   @Delete('providers/:slug')
