@@ -68,6 +68,18 @@ internal fun SentBubble(words: String, attachments: List<StagedAttachment>, open
     }
 }
 
+/** A failed pre-echo message recovered from `GET /sessions/:id/retry-message`, reusing Orbit's `Not delivered` +
+ * `Put back in the composer` bubble grammar with its original `displayPrompt` and attachments. */
+@Composable
+internal fun PreEchoUndeliveredBubble(message: RetryMessageData, putBack: (() -> Unit)?, open: (String) -> Unit) {
+    UserTurnColumn(Modifier.testTag("pre-echo-undelivered")) {
+        val files = message.attachments.map { SentFile("orbit-attachment:${it.id}", it.name, it.mime) }
+        UserTurnAttachments(files, open, hasFollowingText = message.shownPrompt.isNotBlank())
+        if (message.shownPrompt.isNotBlank()) UserWordsBubble(message.shownPrompt, null, open)
+        SteerStateLine(SteerOutcome("failed"), putBack = putBack)
+    }
+}
+
 @Composable
 private fun SentAttachments(attachments: List<StagedAttachment>, open: (String) -> Unit, hasFollowingText: Boolean = false) {
     UserTurnAttachments(attachments.mapNotNull { a -> a.remoteId?.let { SentFile("orbit-attachment:$it", a.name, a.mime) } }, open, hasFollowingText = hasFollowingText)
