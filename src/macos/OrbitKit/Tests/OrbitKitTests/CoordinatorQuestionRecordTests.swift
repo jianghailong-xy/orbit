@@ -353,15 +353,20 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     }
 
     /// The review sheet draws the question's file card, which requires the attachment image store,
-    /// and a sheet does not inherit the transcript's environment: every host hands the store over
-    /// itself (TestFlight 0.1.261 (18940) trapped opening a question that linked a file). Every transcript host
-    /// applies the one `TranscriptHost`, which holds the sheet.
+    /// and a sheet does not inherit the transcript's environment: the sheet hands the store over
+    /// itself (TestFlight 0.1.261 (18940) trapped opening a question that linked a file) — on its stack, outside
+    /// the evidence sheet, so pushed pages and that sheet have it whichever host opened the review.
     func testEveryReviewSheetHostHandsTheSheetTheAttachmentStore() throws {
-        let path = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift"
-        let host = try section(try source(path), from: "ApprovalReviewSheet(console: console, target: target)",
-                               to: "}")
-        XCTAssertTrue(host.contains(".environment(console.attachments)"),
-                      "\(path): the review sheet is handed the attachment image store")
+        let path = "src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalReview.swift"
+        let sheet = try section(try source(path), from: "struct ApprovalReviewSheet: View {",
+                                to: ".startReviewSheetSizing(isStartReview)")
+        let stack = try XCTUnwrap(sheet.range(of: "\n        NavigationStack {"))
+        let evidence = try XCTUnwrap(sheet.range(of: ".sheet(item: $evidenceFiles)",
+                                                 range: stack.upperBound..<sheet.endIndex))
+        let stackEnd = try XCTUnwrap(sheet.range(of: "\n        }\n", range: evidence.upperBound..<sheet.endIndex))
+        XCTAssertNotNil(sheet.range(of: "\n        .environment(console.attachments)\n",
+                                    range: stackEnd.lowerBound..<sheet.endIndex),
+                        "\(path): the review sheet's stack is handed the attachment image store")
     }
 
     // MARK: the console's wiring (compiled only on macOS and iOS, so asserted over its source)

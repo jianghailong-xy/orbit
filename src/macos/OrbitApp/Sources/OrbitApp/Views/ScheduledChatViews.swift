@@ -38,16 +38,15 @@ extension EnvironmentValues {
 
 /// A Scheduled chat's transcript (`runNow` set): each Run now card after its answer, in the place of the link it stands
 /// for — the answer's words drop that link, so the offer reads once; a change line's name opens its schedule on the
-/// page; and a Run now link no card stands for does nothing of its own. Any other chat's transcript is left as it is.
+/// page; and a Run now link no card stands for does nothing (`TranscriptHost`'s `openURL` discards it). Any other
+/// chat's transcript is left as it is.
 private struct ScheduledChatTranscript: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     let runNow: [ScheduledChatLogic.RunNowCard]?
 
     func body(content: Content) -> some View {
         if let runNow {
             let app = app
-            let openURL = openURL
             let byID = Dictionary(runNow.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let drawn = Self.drawn(runNow)
             content
@@ -62,10 +61,6 @@ private struct ScheduledChatTranscript: ViewModifier {
                     return shown
                 })
                 .environment(\.scheduledChatOpenSchedule, { id in app.openScheduleFromChat(id) })
-                .environment(\.openURL, OpenURLAction { url in
-                    if url.scheme != ScheduledChatLogic.runNowScheme { openURL(url) }
-                    return .handled
-                })
         } else {
             content
         }

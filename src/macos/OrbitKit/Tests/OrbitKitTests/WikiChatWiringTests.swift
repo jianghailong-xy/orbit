@@ -217,23 +217,35 @@ final class WikiChatWiringTests: XCTestCase {
         // `HeldScroll` (see ConsoleView.swift's note).
         let transcript = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
-        let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        let panel = try slice(views, from: "private struct WikiChatRunningBody: View {", to: "if waking {")
+        let column = try slice(code(try source("Views/ScheduledMacColumn.swift")),
+                               from: "private struct ScheduleColumnSession: View {", to: "ComposerBand {")
         // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
         XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
-        XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
-        // The panel and the session page give the transcript its surroundings through the one `TranscriptHost`,
-        // so neither can fall behind the other; neither host builds them itself.
-        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".transcriptHost(console)"],
-                    "the transcript's surroundings")
+        for host in [panel, column] {
+            XCTAssertFalse(host.contains("showsStatusBar"), "the panel's transcript draws no state band")
+        }
+        // The panels and the session page give the transcript its surroundings through the one `TranscriptHost`,
+        // outermost, so none can fall behind the others; no host builds them itself.
+        assertOrder(panel, ["TranscriptView(wikiChat: console)", ".scheduledChatTranscript(",
+                            ".environment(\\.transcriptChatCards,", ".transcriptHost(console)\n                if waking {"],
+                    "the chat panel's transcript")
+        assertOrder(column, ["TranscriptView(wikiChat: console)", ".environment(\\.scheduleHeadCard, headCard)",
+                             ".transcriptHost(console)\n                ComposerBand {"],
+                    "a schedule run's transcript")
         let console = code(try source("Views/Console/ConsoleView.swift"))
         let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: "DelayedConsoleProgressView()")
-        XCTAssertTrue(body.contains(".transcriptHost(console)"), "the session page applies the same host")
-        for host in [conversation, body] {
+        assertOrder(body, ["AnyView(transcriptAndBand(console, navTitleWidth: navTitleWidth))",
+                           ".transcriptHost(console)\n            } else {"], "the session page's transcript")
+        XCTAssertTrue(console.contains("TranscriptView("), "the session page draws the transcript")
+        for host in [panel, column, body] {
             for key in ["ApprovalReviewSheet(", "\\.sessionImagePreview", "\\.taskActivity", "\\.openURL",
-                        ".sessionTranslation(", "\\.openApprovalReview"] {
+                        "\\.translationActions", "\\.openApprovalReview"] {
                 XCTAssertFalse(host.contains(key), "\(key) is TranscriptHost's to give, not a host's")
             }
         }
+        // Nor does the Scheduled chat's modifier, inside the host: the host's `openURL` discards a Run now link.
+        XCTAssertFalse(code(try source("Views/ScheduledChatViews.swift")).contains("\\.openURL"))
         // Every observable object a transcript row reads is handed down.
         let transcriptHost = code(try source("Views/Console/TranscriptHost.swift"))
         for object in [".environment(console.attachments)", ".environment(console.createdTasks)"] {

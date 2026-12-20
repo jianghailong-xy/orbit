@@ -397,6 +397,10 @@ struct ApprovalReviewSheet: View {
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
             #endif
         }
+        // A sheet sits outside the transcript's environment, and a card's Markdown file link or image requires
+        // the store (TestFlight 0.1.261 (18940), 2026-12-05). On the stack, so its pushed pages and the evidence
+        // sheet above have it too.
+        .environment(console.attachments)
         .task {
             await console.refreshRulerQuestions(force: true)
             await console.refreshOwnerConfirmation()

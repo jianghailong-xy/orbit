@@ -86,8 +86,9 @@ private struct ScheduleColumnSession: View {
     var body: some View {
         VStack(spacing: 0) {
             if let console = model.consoleRegistry?.peek(sessionID) {
-                WikiChatConversation(console: console)
+                TranscriptView(wikiChat: console)
                     .environment(\.scheduleHeadCard, headCard)
+                    .transcriptHost(console)
                 ComposerBand {
                     ComposerView(console: console, emptyPlaceholder: placeholder)
                 }

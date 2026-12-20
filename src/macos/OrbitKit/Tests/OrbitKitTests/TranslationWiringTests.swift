@@ -80,9 +80,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(views.contains(".tailTint(collapsed ? nil : tail)"))
         let selectable = try source(app + "Views/Console/SelectableText.swift")
         XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
-        let translation = try source(app + "Views/Console/TranslationViews.swift")
-        XCTAssertTrue(translation.contains("bilingual: SessionTranslation.bilingual(user?.preferences),"))
-        XCTAssertTrue(translation.contains("agentLanguage: SessionTranslation.agentLanguage(user?.preferences),"))
+        let host = try source(app + "Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains("bilingual: SessionTranslation.bilingual(user?.preferences),"))
+        XCTAssertTrue(host.contains("agentLanguage: SessionTranslation.agentLanguage(user?.preferences),"))
     }
 
     /// A message held for its translation stays in the conversation with its foot and its doors (above),
@@ -98,10 +98,10 @@ final class TranslationWiringTests: XCTestCase {
         let console = try source(app + "Views/Console/ConsoleView.swift")
         // Every transcript host applies `TranscriptHost`, which hands the bubbles the account's translation.
         let host = try source(app + "Views/Console/TranscriptHost.swift")
-        XCTAssertTrue(host.contains(".sessionTranslation(console, user: appModel.user)"))
-        let translation = try source(app + "Views/Console/TranslationViews.swift")
-        XCTAssertTrue(translation.contains(".environment(\\.translationActions, TranslationActions("))
-        XCTAssertTrue(translation.contains("on: SessionTranslation.isOn(user),"))
+        XCTAssertTrue(host.contains(".environment(\\.questionTranslations, console.questionTranslations)"))
+        XCTAssertTrue(host.contains(".environment(\\.translationActions, translationActions)"))
+        XCTAssertTrue(host.contains("let user = appModel.user\n        return TranslationActions("))
+        XCTAssertTrue(host.contains("on: SessionTranslation.isOn(user),"))
         // The sticky question quotes what the owner wrote, as the bubble under it does.
         XCTAssertTrue(console.contains("let shown = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)"))
         XCTAssertTrue(console.contains("questionCapsule(shown)") && console.contains("Text(shown)"))
@@ -109,7 +109,7 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("api.retryTurnTranslation(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.sendTurnAsWritten(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.retryReplyTranslation(sessionID: sessionID, seq: seq)"))
-        XCTAssertTrue(translation.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
+        XCTAssertTrue(host.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
         let start = try XCTUnwrap(model.range(of: "func cancelUntranslated(_ bubble: UserBubble) async {"))
         let cancel = String(model[start.upperBound...].prefix(1600))
         // Files are read before the DELETE, which deletes them with the turn.

@@ -3,8 +3,8 @@ import OrbitKit
 
 // What a console's transcript asks the view around it for: the values its rows read, and the sheets its cards open.
 // One modifier, so every view that hosts a transcript gives it the same — the session page (`ConsoleView`, over the
-// transcript and its composer band, whose background tray draws tool cards too) and the panels (`WikiChatConversation`:
-// a schedule's run, a wiki or Drive chat). Before it, each built its own list and the panels' fell behind.
+// transcript and its composer band, whose background tray draws tool cards too) and the panels (a
+// schedule's run, a wiki, Drive or Scheduled chat). Before it, each built its own list and the panels' fell behind.
 
 extension View {
     /// The transcript's environment and sheets for `console` (see `TranscriptHost`).
@@ -87,7 +87,10 @@ private struct TranscriptHost: ViewModifier {
             .environment(\.sessionImagePreview, sessionImagePreview)
             // The workspace's background agents and workflows, for the cards that draw them.
             .environment(\.taskActivity, taskActivity)
-            .sessionTranslation(console, user: appModel.user)
+            // Settings › Translation: an answered question keeps the language its card was in, and a translated
+            // message's foot can do what frames 4–6 say (see `TranslationViews`).
+            .environment(\.questionTranslations, console.questionTranslations)
+            .environment(\.translationActions, translationActions)
             .environment(\.transcriptReviewingCard, approvalReview != nil || promotionReview != nil)
             // A task link in this conversation — prose on the Mac, a card's own button —
             // opens over the conversation on a wide shell (owner decision 2026-11-12). With
@@ -142,9 +145,6 @@ private struct TranscriptHost: ViewModifier {
             .sheet(item: $approvalReview) { target in
                 ApprovalReviewSheet(console: console, target: target)
                     .environment(approvalReviewDrafts)
-                    // A sheet sits outside the transcript's environment, and a card's Markdown
-                    // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
-                    .environment(console.attachments)
             }
             // What a card's file area opens, here for the reason the receipt's sheet is.
             .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
@@ -195,6 +195,20 @@ private struct TranscriptHost: ViewModifier {
             reveal: { console.revealAgent($0) },
             parentEngine: appModel.session(id: console.sessionID)?.engine,
             fullPayload: { await console.fullPayload(seq: $0) })
+    }
+
+    private var translationActions: TranslationActions {
+        let console = console
+        let user = appModel.user
+        return TranslationActions(
+            on: SessionTranslation.isOn(user),
+            bilingual: SessionTranslation.bilingual(user?.preferences),
+            agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
+            retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
+            sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
+            cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
+            retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+            consoleID: ObjectIdentifier(console))
     }
 
     /// Gathers the session's pages when a thumbnail is tapped — never while the transcript renders or
