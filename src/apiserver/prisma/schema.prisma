@@ -11483,7 +11483,7 @@ model ScheduleRun {
   /// A MANUAL run the owner pressed themselves (§8.4, migration 1601): it counts toward no budget. False for every
   /// other run, including a Run now by a session or a personal access token, which counts toward theirs.
   byOwner          Boolean            @default(false) @map("by_owner")
-  /// The slot an owner's Run now covers (§8.4, migration 2311): pressed at most an hour before it, it runs that slot
+  /// The slot an owner's Run now covers (§8.4, migration 2318): pressed at most an hour before it, it runs that slot
   /// early, and the slot is SKIPPED (RAN_EARLY) at its start once this run ended NO_CHANGE or CHANGED. NULL otherwise.
   coversSlotAt     DateTime?          @map("covers_slot_at") @db.Timestamptz(3)
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
