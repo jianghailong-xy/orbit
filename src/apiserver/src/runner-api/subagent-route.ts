@@ -26,7 +26,7 @@ import { keyCredential, usableProviderScope } from '../providers/custom-provider
 import { catalogModels, presetModelPrice } from '../providers/model-catalog';
 import type { UsageProviderRow } from '../providers/plan-usage.service';
 import { isPoolCandidate } from '../providers/pool-admission';
-import { keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
+import { accountModels, keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
@@ -473,16 +473,19 @@ async function readConfiguredProviders(
         credential: { kind: 'pool', engine: pool.engine },
         engines: [{ engine: AgentProvider.CODEX, prices: catalogPrices(openai, catalog, AgentProvider.CODEX) }] } };
     }
+    const poolHasKey = pool.engine === AgentProvider.CODEX && keyCanRun(poolKeys.filter((key) => key.poolId === pool.id));
     const members: SubagentPoolMember[] = pool.engine === AgentProvider.CODEX
       ? logins.filter((login) => login.poolId === pool.id).map((login) => {
         const usage = login.usage as PlanUsageSnapshot | null;
         const spent = later(login.spentUntil);
+        const memberOffered = poolHasKey ? null : accountModels(login);
         return {
           label: login.email ?? login.accountId,
           quota: spent ? { utilization: 100, window: 'usage limit' } : fullestWindow(usage, now),
           ...quotaTiming(usage, now),
           paused: later(login.pausedUntil) || later(login.throttledUntil),
           unreadable: !spent && !usage,
+          ...(memberOffered ? { offeredModels: memberOffered } : {}),
           ...healthOf(subjectKey({ type: 'pool-login', poolId: pool.id, accountId: login.accountId })),
         };
       })

@@ -147,6 +147,8 @@ const MAX_PER_SWEEP = 50;
 interface ResendMessage {
   content: string;
   attachmentsOf: string | null;
+  /** The opening prompt was never seeded into a turn row, so its uploads still sit turn-less on the session. */
+  unseededOpeningAttachments?: true;
   senderSessionId: string | null;
   turnId: string | null;
   /** Pre-computed translation on the original turn (`displayPrompt` -> `content`) so re-sends preserve
@@ -162,6 +164,12 @@ interface ResendMessage {
   /** The key of a failed confirmation-review or return turn, which is re-sent as itself. */
   confirmationReviewTurn?: string;
   runNotifyTurn?: string;
+}
+
+export interface RetryMessageAttachment {
+  id: string;
+  mime?: string;
+  name?: string;
 }
 
 /**
@@ -879,7 +887,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // the try so a failed copy takes the ordinary backoff instead of escaping the sweep.
         const attachmentIds: string[] = [];
         try {
-          if (attachmentsOf) {
+          if (attachmentsOf || message.unseededOpeningAttachments) {
             attachmentIds.push(...(await this.copyAttachments(session.id, attachmentsOf)));
           }
           await this.sessions.resume(
@@ -1107,7 +1115,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     id: string,
   ): Promise<{
     text: string;
-    attachments?: Array<{ id: string; mime?: string; name?: string }>;
+    attachments?: RetryMessageAttachment[];
     sessionMessage?: SessionMessageCard;
     nothingToResend?: true;
   }> {
@@ -1117,9 +1125,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     });
     if (!session) throw new NotFoundException('session not found');
     const message = await this.messageToResend(session.id, session.prompt, session.numTurns);
-    const attachments = message.attachmentsOf
+    const attachments = message.attachmentsOf || message.unseededOpeningAttachments
       ? (await this.prisma.attachment.findMany({
-          where: { sessionId: session.id, turnId: message.attachmentsOf, expiredAt: null },
+          where: { sessionId: session.id, turnId: message.attachmentsOf ?? null, expiredAt: null },
           orderBy: { createdAt: 'asc' },
           select: { id: true, mimeType: true, fileName: true },
         })).map((a) => ({
@@ -1200,12 +1208,16 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('this session has no message for a retry to re-send');
     }
     const press = (await this.stoppedOnFailure(this.prisma, session.id))
-      ? { key: manualRetryTurnKey(message), attachmentsOf: message.attachmentsOf }
+      ? {
+          key: manualRetryTurnKey(message),
+          attachmentsOf: message.attachmentsOf,
+          unseededOpeningAttachments: message.unseededOpeningAttachments,
+        }
       : await this.pressAlreadyOut(session.id, message);
     if (!press) throw new ConflictException(NOTHING_FAILED);
-    const attachmentIds = press.attachmentsOf
+    const attachmentIds = press.attachmentsOf || press.unseededOpeningAttachments
       ? (await this.prisma.attachment.findMany({
-          where: { sessionId: session.id, turnId: press.attachmentsOf, expiredAt: null },
+          where: { sessionId: session.id, turnId: press.attachmentsOf ?? null, expiredAt: null },
           orderBy: { createdAt: 'asc' },
           select: { id: true },
         })).map((attachment) => attachment.id)
@@ -1293,13 +1305,19 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
   private async pressAlreadyOut(
     sessionId: string,
     message: ResendMessage,
-  ): Promise<{ key: string; attachmentsOf: string | null } | null> {
+  ): Promise<{ key: string; attachmentsOf: string | null; unseededOpeningAttachments?: true } | null> {
     const overIt = manualRetryTurnKey(message);
     const resent = await this.prisma.conversationTurn.findUnique({
       where: { sessionId_clientTurnId: { sessionId, clientTurnId: overIt } },
       select: { id: true },
     });
-    if (resent) return { key: overIt, attachmentsOf: message.attachmentsOf };
+    if (resent) {
+      return {
+        key: overIt,
+        attachmentsOf: message.attachmentsOf,
+        ...(message.unseededOpeningAttachments ? { unseededOpeningAttachments: true as const } : {}),
+      };
+    }
     if (!message.turnId) return null;
     const turn = await this.prisma.conversationTurn.findFirst({
       where: { id: message.turnId, sessionId },
@@ -1560,6 +1578,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     let seeded: {
       id: string;
       content: string;
+      deliveredContent: string;
+      clientTurnId: string;
       translated?: { content: string; from: TranslationLanguage };
     } | null = null;
     if (!content && numTurns === 0) {
@@ -1576,7 +1596,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     const source = chosenDurable
       ? { clientTurnId: chosenDurable.clientTurnId, content: chosenDurable.deliveredContent || chosenDurable.content }
       : !chosen
-        ? { clientTurnId: openingTurnKey(sessionId), content }
+        ? { clientTurnId: seeded?.clientTurnId ?? openingTurnKey(sessionId), content: seeded?.deliveredContent || content }
         : null;
     const orbit = source && !senderSessionId && await this.wroteByOrbit(sessionId, source);
     // A turn the owner's Update Now cut (the runner marked it interrupt {reason: runner_update}) whose
@@ -1593,12 +1613,14 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       : undefined;
     // The turn THAT message came from, never merely the session's latest turn: pairing these words
     // with a later turn's images would re-send a message the user never wrote.
+    const attachmentsOf = chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null);
     return {
       content,
       // No user event means the text above is the opening-prompt fallback, which the runner
       // never got to announce. Its uploads are the compose page's, and the claim parked them
-      // on the seeded first turn.
-      attachmentsOf: chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null),
+      // on the seeded first turn (or left them turn-less on the session if no claim seeded it yet).
+      attachmentsOf,
+      ...(!chosen && !seeded && numTurns === 0 ? { unseededOpeningAttachments: true as const } : {}),
       // Read off the same durable turn as the words. An echo with no turn row behind it, and the
       // opening prompt, are nobody's session's message.
       senderSessionId,
@@ -1679,27 +1701,37 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     return !!answer && !isRetryableApiErrorText(answer) && !runFailureIs({ error: answer }, [RunFailureKind.USAGE_LIMIT]);
   }
 
-  /** The opening turn, found by the fixed seed id. */
+  /** The opening turn, found by the fixed seed id or (for a chat that filed its own opening) seq 1. */
   private async seededTurnForRetry(sessionId: string): Promise<{
     id: string;
     content: string;
+    deliveredContent: string;
+    clientTurnId: string;
     translated?: { content: string; from: TranslationLanguage };
   } | null> {
-    const seed = await this.prisma.conversationTurn.findUnique({
-      where: {
-        sessionId_clientTurnId: {
-          sessionId,
-          clientTurnId: SessionsService.initialTurnClientId(sessionId),
+    const initialKey = SessionsService.initialTurnClientId(sessionId);
+    const select = {
+      id: true,
+      content: true,
+      clientTurnId: true,
+      displayPrompt: true,
+      translationState: true,
+      translationLang: true,
+    } as const;
+    const seed =
+      (await this.prisma.conversationTurn.findUnique({
+        where: {
+          sessionId_clientTurnId: {
+            sessionId,
+            clientTurnId: initialKey,
+          },
         },
-      },
-      select: {
-        id: true,
-        content: true,
-        displayPrompt: true,
-        translationState: true,
-        translationLang: true,
-      },
-    });
+        select,
+      })) ??
+      (await this.prisma.conversationTurn.findFirst({
+        where: { sessionId, seq: 1, kind: 'message', senderSessionId: null },
+        select,
+      }));
     if (!seed) return null;
     const translated =
       seed.translationState === 'DONE'
@@ -1711,6 +1743,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     return {
       id: seed.id,
       content: (seed.displayPrompt ?? seed.content) ?? '',
+      deliveredContent: seed.content ?? '',
+      clientTurnId: seed.clientTurnId ?? initialKey,
       ...(translated ? { translated } : {}),
     };
   }
@@ -1729,7 +1763,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    */
   private async copyAttachments(
     sessionId: string,
-    turnId: string,
+    turnId: string | null,
   ): Promise<string[]> {
     // No expired file: a copy holds the bytes it names, and those are on their way out, or gone.
     const sent = await this.prisma.attachment.findMany({
@@ -1745,6 +1779,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           mimeType: a.mimeType,
           sizeBytes: a.sizeBytes,
           fileName: a.fileName,
+          ...(a.label !== undefined ? { label: a.label } : {}),
           sha256: a.sha256,
           data: a.data,
         },

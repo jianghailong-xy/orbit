@@ -67,17 +67,18 @@ export function choosePoolCredential<Account extends LoginAccount, Key extends C
   pool: CredentialPool<Account, Key>,
   session: SessionCredential & { ownerId: string },
   now: Date,
+  model?: string | null,
 ): CredentialChoice {
   // What the session was on: an account, else a key, else nothing yet.
   const onAccount = session.accountId !== null;
   const onKey = !onAccount && session.keyId !== null;
   const previous = pool.accounts.find((account) => account.accountId === session.accountId) ?? null;
-  const account = chooseLoginAccount(pool.accounts, session.accountId, now);
-  if (account && loginCanRun(account, now)) {
+  const account = chooseLoginAccount(pool.accounts, session.accountId, now, model);
+  if (account && loginCanRun(account, now, model)) {
     const next = { accountId: account.accountId, keyId: null };
     if (account.accountId === session.accountId) return { chosen: next, next, notice: null };
     const notice = onAccount
-      ? loginSwitchNotice(account, previous, now)
+      ? loginSwitchNotice(account, previous, now, model)
       : onKey
         ? keyToLoginSwitchNotice(account, session.ownerId === pool.ownerId)
         : null;
@@ -87,7 +88,7 @@ export function choosePoolCredential<Account extends LoginAccount, Key extends C
   if (key) {
     const next = { accountId: null, keyId: key.id };
     const notice = onAccount
-      ? loginToKeySwitchNotice(key, previous, now)
+      ? loginToKeySwitchNotice(key, previous, now, model)
       : onKey && key.id !== session.keyId
         ? poolKeySwitchNotice(key, pool.keys.find((left) => left.id === session.keyId) ?? null, session.ownerId, now)
         : null;
@@ -99,7 +100,7 @@ export function choosePoolCredential<Account extends LoginAccount, Key extends C
   return {
     chosen: null,
     next: { accountId: account?.accountId ?? null, keyId: null },
-    notice: moved ? loginSwitchNotice(account, previous, now) : null,
+    notice: moved ? loginSwitchNotice(account, previous, now, model) : null,
   };
 }
 
