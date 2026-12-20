@@ -37,6 +37,8 @@ object SessionRunStart {
         "PROJECT_CODEBASE_UNBOUND" to "BIND_CODEBASE",
         "BASE_REPO_MISMATCH" to "FIX_WORKSPACE_REPO",
         "SOURCE_AUTHORITY_UNREACHABLE" to "RETRY_OR_FIX_CREDENTIALS",
+        "SOURCE_REMOTE_MISSING" to "FIX_WORKSPACE_REMOTE",
+        "SOURCE_WORK_DIR_NOT_GIT" to "CLONE_WORKSPACE_REPO",
         "BASE_REF_NOT_FOUND" to "FIX_REF",
         "BASE_SHA_UNAVAILABLE" to "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED" to "SYNC_INTEGRATION_LINE",
@@ -97,7 +99,7 @@ object SessionRunStart {
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null,
         isAutoRetryError: (String) -> Boolean = { false }): Card? {
-        refusalCard(detail)?.let { return it }
+        refusalCard(detail, runnerName)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         val runState = detail.text("runState")
         val isQueued = status == "PENDING" || status == "QUEUED" || runState == "QUEUED"
@@ -124,7 +126,7 @@ object SessionRunStart {
     /** What the runner said, in whichever key it used — blank counts as unsaid (`SourceRefusalDetail.said`). */
     fun said(detail: JsonObject?): String? = listOf(detail?.text("stderr"), detail?.text("reason")).firstNotNullOfOrNull { it?.trim()?.ifEmpty { null } }
 
-    fun refusalCard(detail: JsonObject): Card? {
+    fun refusalCard(detail: JsonObject, runnerName: String? = null): Card? {
         val sourceState = detail.text("sourceState")
         val error = detail.text("error")?.trim().orEmpty()
         val match = if (error.isNotEmpty()) SOURCE_ERROR_CODE.matchEntire(error) else null
@@ -137,22 +139,20 @@ object SessionRunStart {
         val ref = detail.text("sourceRef") ?: refusalDetail?.text("ref")
         val fixAction = refusalDetail?.text("fixAction") ?: code?.let(SOURCE_FIX_ACTIONS::get)
         val reason = said(refusalDetail) ?: byCode?.second?.takeIf { it.isNotEmpty() }
-        val (why, body) = refusalProse(fixAction)
         val status = detail.text("runStatus") ?: detail.text("status") ?: detail.text("runState")
         val hasTask = !detail.text("taskId").isNullOrEmpty()
         val actions = if (hasTask) listOf(Action(Kind.START_IT_AGAIN, startItAgain), Action(Kind.CHAT_ABOUT_THIS, chatAction))
         else listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.CHAT_ABOUT_THIS, chatAction))
         val footer = if (hasTask) "No engine ran — the task is still open."
         else if (status == "FAILED") endedFoot else waitingFoot
+        if (fixAction == "CLONE_WORKSPACE_REPO") {
+            val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
+            return Card("The work folder on $machine is not a git checkout of the project’s repository.",
+                nextStep(fixAction, ref), listOfNotNull(code, ref, reason),
+                listOf(Action(Kind.CHAT_ABOUT_THIS, chatAction)), footer)
+        }
+        val (why, body) = refusalProse(fixAction)
         return Card(why, body, listOfNotNull(code, ref, reason), actions, footer)
-    }
-
-    fun refusalCard(sourceState: String?, code: String?, detail: JsonObject?): Card? {
-        if (sourceState != refusedState) return null
-        val (why, body) = refusalProse(detail?.text("fixAction"))
-        return Card(why, body, listOfNotNull(code, detail?.text("ref"), said(detail)),
-            listOf(Action(Kind.START_IT_AGAIN, startItAgain), Action(Kind.CHAT_ABOUT_THIS, chatAction)),
-            "No engine ran — the task is still open.")
     }
 
     /** The two lines of prose, by the server's `fixAction` — never by the code, so explanation and advice cannot disagree. */
@@ -169,7 +169,10 @@ object SessionRunStart {
         "FIX_WORKSPACE_REPO" -> "This workspace's checkout isn't this project's repository" to
             "The run starts from the project's repository, and the machine it was handed checks out a different one."
         "RETRY_OR_FIX_CREDENTIALS" -> "The runner couldn't reach the repository" to
-            "Asking the authority for this ref failed — the network, the credentials or the remote itself."
+            "Asking the authority for this ref failed — the network or the credentials."
+        "CLONE_WORKSPACE_REPO" -> "The work folder is not a git checkout of the project’s repository." to nextStep(fixAction, null)
+        "FIX_WORKSPACE_REMOTE" -> "This checkout has no matching git remote" to
+            "The project reads from a git remote that is not configured in this machine's checkout."
         "FIX_CODEBASE_CONFIG" -> "This project's repository binding isn't usable" to
             "A ref name or a commit in it is written in a form the server won't resolve."
         "UPGRADE_RUNNER" -> "This runner is too old to start from a pinned project commit" to
@@ -206,7 +209,12 @@ object SessionRunStart {
                 "this workspace's workDir is a git repository and that worktree isolation is not turned off, " +
                 "and work through the `git worktree add` error in " +
                 "the runner's own words above, then start it. " + again
-            else -> "Fix it as ${fixAction.orEmpty()} says, then start it. " + again
+            "RETRY_OR_FIX_CREDENTIALS" -> "The runner could not reach the repository or its credentials were refused. Check the network " +
+                "connection and the runner's git credentials for this repository, then start it. " + again
+            "CLONE_WORKSPACE_REPO" -> "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
+            "FIX_WORKSPACE_REMOTE" -> "The checkout on this machine does not have the git remote this project reads from. Add the " +
+                "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
+            else -> "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

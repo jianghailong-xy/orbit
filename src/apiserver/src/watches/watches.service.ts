@@ -28,8 +28,8 @@ import {
   type WatchSnapshot,
   type WatchState,
   type WatchTargetKind,
+  type WatchSessionTargetStatusView,
   type WatchTargetLandingView,
-  type WatchTargetStatusView,
   type WatchTargetTaskView,
 } from '@orbit/shared';
 import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
@@ -37,6 +37,7 @@ import { loggedRetry, transactionRetryDelayMs, withTransactionRetry } from '../c
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
+import { readSessionPhaseFields } from '../sessions/session-phase';
 import { turnStateOf } from '../sessions/session-turn-state';
 import { readTaskWorkCarriers, taskRunOverlay } from '../sessions/task-work-carrier';
 import { assertEngineSession } from '../sessions/engine-session';
@@ -138,7 +139,7 @@ type WatchRow = Prisma.WatchGetPayload<{ select: typeof WATCH_VIEW_SELECT }>;
 type NamedWatchRow = Omit<WatchRow, 'targets'> & {
   targets: (WatchRow['targets'][number] & {
     targetTitle: string | null;
-    targetStatus: WatchTargetStatusView | null;
+    targetStatus: WatchSessionTargetStatusView | null;
     targetTask: WatchTargetTaskView | null;
     targetLanding: WatchTargetLandingView | null;
   })[];
@@ -433,7 +434,9 @@ export class WatchesService {
    * Where each target stands rides along from the same rows (`targetStatus`), so the strip above a
    * session's composer can say what it waits on is doing without a read per target: a task in the task
    * list's words — its status with the `running`/`queued` overlays, derived as `TasksService.withRunning`
-   * derives them — and a session by its run state. Not read at all, it is null with the title.
+   * derives them — and a session by its run state, with the phase facts its own row carries (`phase`, `waitingOn`, …;
+   * `readSessionPhaseFields`), so the strip words it as the session list does and never as "Waiting for your reply"
+   * while a wake will resume it. Not read at all, it is null with the title.
    *
    * A session target also names the task its session runs (`targetTask`), so a task and its run session
    * can be drawn as one: `sessions.task_id`, never the `context_task_id` of a conversation an @-mention
@@ -484,6 +487,7 @@ export class WatchesService {
           select: { id: true, title: true, taskId: true, ...LEGACY_STATUS_SELECT },
         });
     const landings = await readLandingSettlements(this.prisma, sessions);
+    const phases = await readSessionPhaseFields(this.prisma, sessions.map((row) => row.id));
     const landingById = await this.landingTargets(ownerId, sessions);
     const taskIds = [...new Set([...idsOf('TASK'), ...sessions.flatMap((row) => (row.taskId ? [row.taskId] : []))])];
     const [tasks, carriers] = await Promise.all([
@@ -508,7 +512,7 @@ export class WatchesService {
     }
     const read = new Map<string, {
       title: string | null;
-      status: WatchTargetStatusView;
+      status: WatchSessionTargetStatusView;
       task: WatchTargetTaskView | null;
       landing?: WatchTargetLandingView | null;
     }>();
@@ -520,6 +524,7 @@ export class WatchesService {
           status: state,
           running: state === SessionRunState.RUNNING,
           queued: state === SessionRunState.QUEUED,
+          ...phases.get(row.id),
         },
         task: row.taskId ? taskById.get(row.taskId) ?? null : null,
         landing: landingById.get(row.id) ?? null,

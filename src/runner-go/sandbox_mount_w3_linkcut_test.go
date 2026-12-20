@@ -81,24 +81,20 @@ func TestMountW3LinkCut(t *testing.T) {
 
 	t.Run("standing/refusals-and-append-at-most-once", func(t *testing.T) {
 		h := startW3Harness(t, daemonBin, true)
-		var fsyncErr error // written by the command, read once it has exited
 		var wantLog strings.Builder
 		h.setWorkload(func(root string) (string, int) {
 			if err := os.WriteFile(filepath.Join(root, "allowed.txt"), []byte("ok\n"), 0o644); err != nil {
 				return err.Error(), 1
 			}
-			// The runner refuses .claude: the create is answered at once, its fsync takes the refusal.
-			f, err := os.OpenFile(filepath.Join(root, ".claude"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-			if err != nil {
-				return "create .claude: " + err.Error(), 1
-			}
-			_, _ = f.Write([]byte("blocked"))
-			fsyncErr = f.Sync()
-			_ = f.Close()
-			// .husky too, with no fsync: only the command's result can say so.
-			if f, err := os.OpenFile(filepath.Join(root, ".husky"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
-				_, _ = f.Write([]byte("blocked"))
-				_ = f.Close()
+			// The daemon refuses fixed denied names at the call, before creating a journal entry.
+			for _, name := range []string{".claude", ".husky"} {
+				f, err := os.OpenFile(filepath.Join(root, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+				if err == nil {
+					_ = f.Close()
+				}
+				if !errors.Is(err, syscall.EACCES) {
+					return fmt.Sprintf("create %s: %v, want EACCES", name, err), 1
+				}
 			}
 			// Appends sent again after a reattach are applied once.
 			af, err := os.OpenFile(filepath.Join(root, "append.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -124,18 +120,13 @@ func TestMountW3LinkCut(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
-		if !errors.Is(fsyncErr, syscall.EACCES) {
-			t.Fatalf("fsync of .claude = %v, want EACCES", fsyncErr)
-		}
-		named := w3Named(stderr)
-		if named[".claude"] != "refused" || named[".husky"] != "refused" {
-			t.Fatalf("the result does not name both refusals: %q", stderr)
-		}
 		if got, err := os.ReadFile(filepath.Join(h.wt.Path, "allowed.txt")); err != nil || string(got) != "ok\n" {
 			t.Fatalf("allowed.txt = %q, %v", got, err)
 		}
-		if _, err := os.Stat(filepath.Join(h.wt.Path, ".claude")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf(".claude is on the runner: %v", err)
+		for _, name := range []string{".claude", ".husky"} {
+			if _, err := os.Stat(filepath.Join(h.wt.Path, name)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s is on the runner: %v", name, err)
+			}
 		}
 		if got, err := os.ReadFile(filepath.Join(h.wt.Path, "append.log")); err != nil || string(got) != wantLog.String() {
 			t.Fatalf("append.log has %d bytes, want %d: an append was applied twice or not at all", len(got), wantLog.Len())
