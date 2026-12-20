@@ -9,7 +9,7 @@ import java.time.ZoneId
  * Two tiers, one card. A refused SOURCE (`sourceState == REFUSED`, or checkout-time `<CODE>: ...` on `PINNED`/`SELECTED`) is terminal,
  * so the way on is a new run — "Start it again" — and the card carries the code, the ref and the runner's own words the server wrote
  * down, in the prose of its `fixAction`. A machine-side reason (`error` on a failed or queued run) leaves the conversation resumable —
- * "Send it again" — or waits on the runner. An Antigravity or DeepSeek Harness engine that is missing or refusing to start is not
+ * "Send it again", or "Start it again" on a task's run — or waits on the runner. An Antigravity or DeepSeek Harness engine that is missing or refusing to start is not
  * claimed here (except `UNSUPPORTED_PLATFORM`, which shares `ENGINE_UNSUPPORTED`): those have cards of their own. A Claude turn the
  * runner refused for its region (docs/claude-region-check-contract.md, board 03) is claimed before every reason read by pattern, with
  * its three ways out.
@@ -55,7 +55,8 @@ object SessionRunStart {
     private val UPGRADE_SENTENCE = Regex("requires (?:a newer |an? )?Orbit runner|update this runner first", RegexOption.IGNORE_CASE)
     private val SIGNED_OUT_SENTENCE = Regex("needs authentication|failed to authenticate|signed out|not signed in", RegexOption.IGNORE_CASE)
     private val NOT_INSTALLED_SENTENCE = Regex("isn’t installed|isn't installed|not installed", RegexOption.IGNORE_CASE)
-    private val QUEUED_WAIT_GATES = setOf("WORKSPACE_CLONING", "WORKSPACE_CLONE_FAILED", "disk_below_floor", "runner_memory_low")
+    private val QUEUED_WAIT_GATES = setOf("WORKSPACE_CLONING", "disk_below_floor", "runner_memory_low")
+    private const val CLONE_FAILED_GATE = "WORKSPACE_CLONE_FAILED"
 
     private val ENGINE_NAMES = mapOf(
         "claude" to "Claude Code",
@@ -82,10 +83,13 @@ object SessionRunStart {
 
     /** The region check's three ways out (board 03) are OTHER_PROVIDER — the same Claude Code on a credential Anthropic isn't behind —
      * MOVE_SESSION, to a workspace on another machine, and CHECK_AGAIN, a check now. */
-    enum class Kind { START_IT_AGAIN, SEND_IT_AGAIN, OPEN_RUNNER, CHAT_ABOUT_THIS, OTHER_PROVIDER, MOVE_SESSION, CHECK_AGAIN }
+    enum class Kind { START_IT_AGAIN, SEND_IT_AGAIN, OPEN_RUNNER, CHAT_ABOUT_THIS, OTHER_PROVIDER, MOVE_SESSION, CHECK_AGAIN,
+        /** Open Machines & models on the session's engine, and retry its workspace's failed clone (`POST /workspaces/:id/clone/retry`). */
+        OPEN_PROVIDERS, RETRY_CLONE }
     data class Action(val kind: Kind, val label: String) {
         /** The press that answers the card, rather than the one that only looks around. */
-        val primary: Boolean get() = kind == Kind.START_IT_AGAIN || kind == Kind.SEND_IT_AGAIN || kind == Kind.OTHER_PROVIDER
+        val primary: Boolean get() = kind == Kind.START_IT_AGAIN || kind == Kind.SEND_IT_AGAIN || kind == Kind.OTHER_PROVIDER ||
+            kind == Kind.RETRY_CLONE
     }
     /** A page the body cites, linked after it (the region check's Supported regions): its words and where it goes. */
     data class Link(val label: String, val url: String)
@@ -94,10 +98,11 @@ object SessionRunStart {
 
     /** The card for a session whose engine never ran, read off its row ([detail], GET /sessions/:id), or null for one this card has
      * nothing to say about. [runnerName] and [runnerVersion] are the assigned runner's; [region] is where its Claude connection last came
-     * out (the runner's `region` on GET /runners) — the place a region refusal names, never read out of its sentence. */
+     * out (the runner's `region` on GET /runners) — the place a region refusal names, never read out of its sentence. [cloneRepository]
+     * is the `owner/name` its workspace clones, for a run its failed clone holds. */
     fun card(detail: JsonObject, runnerName: String? = null, runnerVersion: String? = null, region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
-        engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null,
+        engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null, cloneRepository: String? = null,
         isAutoRetryError: (String) -> Boolean = { false }): Card? {
         refusalCard(detail, runnerName)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
@@ -109,6 +114,8 @@ object SessionRunStart {
         if (isRetryPending(detail.text("retryAt"), nowMs)) return null
         val effectiveQueuedReason = queuedReason ?: detail.text("queuedReason")
         if (isQueued && effectiveQueuedReason in QUEUED_WAIT_GATES) return null
+        if (isQueued && effectiveQueuedReason == CLONE_FAILED_GATE)
+            return cloneFailedCard(runnerName, cloneRepository, detail.obj("workspace")?.text("cloneError"))
         return machineCard(
             detail.text("error"), runnerName, runnerVersion,
             status = if (isQueued) "PENDING" else "FAILED",
@@ -116,8 +123,18 @@ object SessionRunStart {
             numTurns = detail.number("numTurns"),
             engine = engine ?: detail.text("engine") ?: detail.text("provider"),
             signedIn = signedIn,
+            task = !detail.text("taskId").isNullOrEmpty(),
             isAutoRetryError = isAutoRetryError,
         )
+    }
+
+    /** A session whose workspace's clone failed: it stays queued, and starts once a Retry's clone is done (web `cloneFailed`). */
+    private fun cloneFailedCard(runnerName: String?, repository: String?, error: String?): Card {
+        val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
+        return Card("$machine couldn't clone ${repository?.takeIf { it.isNotEmpty() } ?: "this workspace's repository"}",
+            "This run starts once the clone is done. Retry it, and your message goes as soon as the repository is there.",
+            listOfNotNull(error?.trim()?.ifEmpty { null }),
+            listOf(Action(Kind.RETRY_CLONE, "Retry the clone"), Action(Kind.OPEN_RUNNER, "Open the runner")), waitingFoot)
     }
 
     /** A machine-side reason is still this session's news only on a failed or queued run. */
@@ -175,14 +192,14 @@ object SessionRunStart {
             "The project reads from a git remote that is not configured in this machine's checkout."
         "FIX_CODEBASE_CONFIG" -> "This project's repository binding isn't usable" to
             "A ref name or a commit in it is written in a form the server won't resolve."
-        "UPGRADE_RUNNER" -> "This runner is too old to start from a pinned project commit" to
-            "Update this runner so it can start from pinned project baselines."
-        "START_NEW_RUN" -> "That baseline is closed to a second resolution" to
-            "This run cannot be restarted on the same baseline."
-        "ASSIGN_ON_FORK_RUNNER" -> "This task starts from a session's snapshot on another machine" to
-            "The snapshot commit exists only on the forking session's machine."
-        "FORK_OUTSIDE_PROJECT" -> "This project starts every task from its own line" to
-            "A task cannot start from a session's snapshot inside a bound project."
+        "UPGRADE_RUNNER" -> "This runner is too old to start from a pinned project commit." to
+            "Update this runner before starting the run again."
+        "START_NEW_RUN" -> "That baseline is closed to a second resolution, so this run cannot be restarted." to
+            "Start a new run to resolve the baseline again."
+        "ASSIGN_ON_FORK_RUNNER" -> "This task starts from a session's snapshot, which exists only on that session's machine." to
+            "Assign this task to a workspace on the machine that holds the snapshot."
+        "FORK_OUTSIDE_PROJECT" -> "This project starts every task from its own line, so a task cannot start from a session's snapshot here." to
+            "Move the forked task outside this project, or land the forking session's work first."
         else -> "This run's baseline couldn't be resolved" to
             "The start stopped before an engine was given anything to do, and starting it again alone would meet the same refusal."
     }
@@ -223,20 +240,22 @@ object SessionRunStart {
 
     fun machineCard(error: String?, runnerName: String?, runnerVersion: String?, status: String? = "FAILED", region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
-        numTurns: Int? = null, engine: String? = null, signedIn: Boolean = false,
+        numTurns: Int? = null, engine: String? = null, signedIn: Boolean = false, task: Boolean = false,
         isAutoRetryError: (String) -> Boolean = { false }): Card? {
         val said = error?.trim().orEmpty()
         val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
         val isQueued = status == "PENDING" || status == "QUEUED"
         val isFailed = status == "FAILED"
         if (said.isEmpty() && !isFailed) return null
+        // A task's run starts again as a new run of the task; an ordinary session's message goes again.
+        val again = if (task) Action(Kind.START_IT_AGAIN, startItAgain) else Action(Kind.SEND_IT_AGAIN, "Send it again")
         // Before anything read by pattern: the region refusal is the only reason here with a code of its own, and the machine's name in
         // its sentence could hold any of the words the tests below look for (web `machineCause`).
         if (said.isNotEmpty() && ClaudeRegion.isRegionError(said)) return regionCard(said, machine, status, region, nowMs, zone)
         // First: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
         if (said.isNotEmpty()) WORK_DIR_SENTENCE.find(said)?.let { match ->
             return Card("The working directory on $machine can’t be used", "", listOf(match.value),
-                listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.OPEN_RUNNER, "Open the runner")), endedFoot)
+                listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")), endedFoot)
         }
         val dsh = if (said.isNotEmpty()) DshRuntime.repair(said) else null
         if (dsh == DshRuntime.Repair.UNSUPPORTED_PLATFORM) {
@@ -246,6 +265,14 @@ object SessionRunStart {
         }
         // An Antigravity or DeepSeek Harness engine repair has a card of its own: one fact, one card.
         if (said.isNotEmpty() && (antigravityRepair(said) || dsh != null)) return null
+        if (said.lowercase().contains("offline")) return Card("The runner holding this session went offline",
+            "$machine stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.",
+            listOf(offlineLabel), listOf(again, Action(Kind.CHAT_ABOUT_THIS, chatAction)),
+            "No engine ran — your message is still here.")
+        if (said.lowercase().endsWith(" runtime not initialized")) return Card("The engine died before it could read your message",
+            "$machine started the engine, and it stopped before reporting ready — nothing about your message caused it.",
+            listOf(said), listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")),
+            endedFoot)
         // Transient/quota/connection errors (including Cloudflare/ECONNRESET "Failed to authenticate") belong to AutoRetryCard.
         if (said.isNotEmpty() && isAutoRetryError(said)) return null
         if (said.isNotEmpty()) runnerUpgrade(said)?.let { (upgradeEngine, needs) ->
@@ -261,14 +288,15 @@ object SessionRunStart {
         }
         if (said.isNotEmpty() && isSignedOutError(said)) {
             val label = engineName(engine)
+            val providers = Action(Kind.OPEN_PROVIDERS, "Open Machines & models")
             return if (signedIn && !isQueued) {
                 val on = runnerName?.takeIf { it.isNotEmpty() }?.let { " on “$it”" }.orEmpty()
-                Card("$label is signed in$on", "This runner is ready. Send your message again to continue.",
-                    actions = listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.OPEN_RUNNER, "Open the runner")),
+                Card("$label is signed in$on", if (task) "This runner is ready. Start it again to run the task."
+                    else "This runner is ready. Send your message again to continue.", actions = listOf(again, providers),
                     footer = waitingFoot)
             } else {
                 Card("$label needs authentication", said,
-                    actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner"), Action(Kind.SEND_IT_AGAIN, "Send it again")),
+                    actions = listOf(providers, again),
                     footer = waitingFoot)
             }
         }
@@ -282,18 +310,10 @@ object SessionRunStart {
                 actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")),
                 footer = "No engine ran — your message is still here.")
         }
-        if (said.lowercase().contains("offline")) return Card("The runner holding this session went offline",
-            "$machine stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.",
-            listOf(offlineLabel), listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.CHAT_ABOUT_THIS, chatAction)),
-            "No engine ran — your message is still here.")
-        if (said.lowercase().endsWith(" runtime not initialized")) return Card("The engine died before it could read your message",
-            "$machine started the engine, and it stopped before reporting ready — nothing about your message caused it.",
-            listOf(said), listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.OPEN_RUNNER, "Open the runner")),
-            endedFoot)
         if (isFailed && (numTurns ?: 0) == 0) return Card("The engine died before it could read your message",
             if (said.isNotEmpty()) "" else diedBodyFallback,
             lines = if (said.isNotEmpty()) listOf(said) else emptyList(),
-            actions = listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.OPEN_RUNNER, "Open the runner")),
+            actions = listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")),
             footer = endedFoot)
         return null
     }

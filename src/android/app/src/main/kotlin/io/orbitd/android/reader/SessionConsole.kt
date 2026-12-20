@@ -375,6 +375,8 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     var lastUser by mutableStateOf<io.orbitd.android.core.realtime.RunEvent?>(null)
     /** True when a retryable/auth failure landed after [lastUser]'s `turn_end`, so only the server knows which turn failed. */
     var failureAfterAnswer by mutableStateOf(false)
+    /** True while the transcript draws the failed message as undelivered: a retry re-sends that one, not [lastUser]'s. */
+    var showsUndelivered by mutableStateOf(false)
     /** What the server would re-send, asked for when the window holds no words of the reader's (`GET …/retry-message`): a run's
      * message sits thousands of events behind the window, and pre-echo failures draw it as an undelivered bubble. */
     var serverRetryMessage by mutableStateOf<RetryMessageData?>(null); private set
@@ -393,7 +395,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     /** Attempts spent on the current outage — what separates "never armed" from "gave up". */
     val retryAttempts get() = (detail?.get("retryAttempts") as? JsonPrimitive)?.intOrNull ?: 0
     /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's, and not already answered. */
-    val retryWordsAreTheReaders get() = !failureAfterAnswer && lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
+    val retryWordsAreTheReaders get() = !failureAfterAnswer && !showsUndelivered && lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
     /** What a Retry re-sends: the reader's words on screen (original untranslated text when present), else the server's answer. */
     val retryText get() = if (retryWordsAreTheReaders) {
         (lastUser!!.fields["translation"] as? JsonObject)?.string("original")?.trim()?.takeIf { it.isNotEmpty() }
@@ -405,10 +407,11 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     fun clearServerRetryMessage() { serverRetryMessage = null }
 
     suspend fun reloadRetryState() { runCatching { reloadDetail() } }
-    suspend fun loadRetryText(force: Boolean = false) {
+    /** [askedAfterSeq]: the newest person's message the window held when asking ([PreEchoUndelivered.newestEchoSeq]). */
+    suspend fun loadRetryText(force: Boolean = false, askedAfterSeq: Long? = null) {
         if (!force && (retryWordsAreTheReaders || serverRetryMessage != null)) return
         val answer = runCatching { management.get("sessions/$sessionId/retry-message") as? JsonObject }.getOrNull() ?: return
-        serverRetryMessage = RetryMessageData.parse(answer)
+        serverRetryMessage = RetryMessageData.parse(answer).copy(askedAfterSeq = askedAfterSeq)
     }
 
     /** Turn the armed retry off, or put it back at [atMs]; the card then shows the server's answer, not the press. */

@@ -977,7 +977,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         liveDetail?.text("status"), liveDetail?.text("error"),
         state.window.events.lastOrNull()?.seq, state.session?.snapshotReads,
     ) {
-        if (preEchoShouldFetch) console.loadRetryText(force = true)
+        if (preEchoShouldFetch) console.loadRetryText(force = true, askedAfterSeq = PreEchoUndelivered.newestEchoSeq(state.window.events))
         else if (!preEchoHasFailure && state.window.events.any { it.type == "user" }) console.clearServerRetryMessage()
     }
     val preEchoBubble = PreEchoUndelivered.shown(
@@ -998,7 +998,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             ObjectId.canonical(it.id) to ((it.name ?: "Attachment") to (it.mime ?: "application/octet-stream"))
         }
     }
-    SideEffect { preEchoAttachments = preEchoAttachmentMap }
+    SideEffect { preEchoAttachments = preEchoAttachmentMap; console.showsUndelivered = preEchoBubble != null }
     val showWorkingIndicator = WorkingIndicatorLogic.shouldShow(
         atTail = state.window.newerAfter == null,
         denied = state.denied,
@@ -1490,7 +1490,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     val preEchoAnchorIndex = if (preEchoBubble != null && displayedWindow.newerAfter == null) {
                         PreEchoUndelivered.anchorRowIndex(displayedRows, displayedWindow.events)
                     } else null
-                    val putBackPreEcho: (() -> Unit)? = if (preEchoBubble != null && composerState.loaded) ({
+                    val putBackPreEcho: (() -> Unit)? = if (preEchoBubble?.isReadersOwn == true && composerState.loaded) ({
                         val files = preEchoBubble.attachments.map { att ->
                             io.orbitd.android.composer.StagedAttachment(
                                 id = att.id,
@@ -1553,7 +1553,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // Held by its runner's update with no message of the reader's to put the foot row under: the queued page's
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
                     val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
-                    val cloneCard = cloneHeld != null && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
+                    val cloneCard = cloneHeld != null && !QueuedClone.isFailed(cloneHeld) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
                     if (cloneCard) {
                         rowItem(key = "clone-wait") {
                             if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1803,7 +1803,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } },
                     queuedReason = effectiveQueuedReason,
                     signedIn = runStartSignedIn,
-                    hasOpenTranscriptRepair = openTranscriptRepair) }
+                    hasOpenTranscriptRepair = openTranscriptRepair,
+                    retryClone = workspaceOfSession?.let { workspace -> {
+                        ManagementGithub(io.orbitd.android.management.ManagementApi(app.session, handle, app.processScope)).retryClone(workspace)
+                        app.clones.hear(workspace, CloneHeard(CloneState.PENDING))
+                        app.realtime.refreshSession()
+                        worktree.loadDetail()
+                    } }) }
                 // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
                 if (diskHeld) DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // Its Cloud Runner's memory holds it: the wait card, matching Keep Free's warning row.

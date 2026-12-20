@@ -95,11 +95,13 @@ class SessionRunStartTest {
         assertEquals("The runner holding this session went offline", card.why)
         assertEquals("longdeMac-mini.local stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.", card.body)
         assertEquals(listOf("Disconnected — runner went offline"), card.lines)
-        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.CHAT_ABOUT_THIS), card.actions.map { it.kind })
+        assertEquals(listOf(SessionRunStart.Kind.START_IT_AGAIN, SessionRunStart.Kind.CHAT_ABOUT_THIS), card.actions.map { it.kind })
+        val ordinary = SessionRunStart.card(session(error = "runner offline", taskId = null))!!
+        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.CHAT_ABOUT_THIS), ordinary.actions.map { it.kind })
     }
 
     @Test fun aRuntimeThatNeverInitializedOffersAResend() {
-        val card = SessionRunStart.card(session(error = "antigravity runtime not initialized"), runnerName = "Orbit Cloud")!!
+        val card = SessionRunStart.card(session(error = "antigravity runtime not initialized", taskId = null), runnerName = "Orbit Cloud")!!
         assertEquals("The engine died before it could read your message", card.why)
         assertEquals(listOf("antigravity runtime not initialized"), card.lines)
         assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
@@ -186,15 +188,19 @@ class SessionRunStartTest {
 
     @Test fun signedOutErrorsDrawBothBeforeAndAfterSignInAndDeferAutoRetryErrors() {
         val err = "Failed to authenticate: Claude Code is installed on this runner but not signed in."
-        val before = SessionRunStart.card(session(error = err), runnerName = "Orbit Cloud", engine = "claude", signedIn = false)!!
+        val before = SessionRunStart.card(session(error = err, taskId = null), runnerName = "Orbit Cloud", engine = "claude", signedIn = false)!!
         assertEquals("Claude Code needs authentication", before.why)
         assertEquals(err, before.body)
-        assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER, SessionRunStart.Kind.SEND_IT_AGAIN), before.actions.map { it.kind })
+        assertEquals(listOf(SessionRunStart.Kind.OPEN_PROVIDERS, SessionRunStart.Kind.SEND_IT_AGAIN), before.actions.map { it.kind })
 
-        val after = SessionRunStart.card(session(error = err), runnerName = "Orbit Cloud", engine = "claude", signedIn = true)!!
+        val after = SessionRunStart.card(session(error = err, taskId = null), runnerName = "Orbit Cloud", engine = "claude", signedIn = true)!!
         assertEquals("Claude Code is signed in on “Orbit Cloud”", after.why)
         assertEquals("This runner is ready. Send your message again to continue.", after.body)
-        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), after.actions.map { it.kind })
+        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_PROVIDERS), after.actions.map { it.kind })
+        assertEquals("Open Machines & models", after.actions.last().label)
+        val task = SessionRunStart.card(session(error = err), engine = "claude", signedIn = true)!!
+        assertEquals("This runner is ready. Start it again to run the task.", task.body)
+        assertEquals(SessionRunStart.Kind.START_IT_AGAIN, task.actions.first().kind)
 
         // Connection failures wrapped as "Failed to authenticate" defer to AutoRetryCard.
         assertNull(SessionRunStart.card(session(error = err), engine = "claude", isAutoRetryError = { true }))
@@ -232,12 +238,56 @@ class SessionRunStartTest {
     }
 
     @Test fun queuedWaitGatesSuppressNeverStartedCard() {
-        for (reason in listOf("runner_memory_low", "disk_below_floor", "WORKSPACE_CLONING", "WORKSPACE_CLONE_FAILED")) {
+        for (reason in listOf("runner_memory_low", "disk_below_floor", "WORKSPACE_CLONING")) {
             assertNull(reason, SessionRunStart.card(buildJsonObject {
                 put("id", "s"); put("status", "PENDING"); put("runStatus", "PENDING"); put("runState", "QUEUED")
                 put("queuedReason", reason); put("error", "runner offline")
             }))
         }
+    }
+
+    @Test fun aFailedCloneOffersItsRetry() {
+        val detail = buildJsonObject {
+            put("id", "s"); put("status", "PENDING"); put("runStatus", "PENDING"); put("runState", "QUEUED")
+            put("queuedReason", "WORKSPACE_CLONE_FAILED"); putJsonObject("workspace") { put("cloneError", " git clone exited 128 ") }
+        }
+        val card = SessionRunStart.card(detail, runnerName = "mini", cloneRepository = "acme/api")!!
+        assertEquals("mini couldn't clone acme/api", card.why)
+        assertEquals("This run starts once the clone is done. Retry it, and your message goes as soon as the repository is there.", card.body)
+        assertEquals(listOf("git clone exited 128"), card.lines)
+        assertEquals(listOf("Retry the clone", "Open the runner"), card.actions.map { it.label })
+        assertTrue(card.actions.first().primary)
+        assertEquals(SessionRunStart.waitingFoot, card.footer)
+        assertEquals("this runner couldn't clone this workspace's repository", SessionRunStart.card(detail)!!.why)
+    }
+
+    /** Kotlin cannot import the web card or OrbitKit's, so this reads both: every fixAction and its two lines of prose are OrbitKit's,
+     * and every sentence a machine-side card draws is the web's. */
+    @Test fun theCardsWordsAreOrbitKitsAndTheWebs() {
+        val root = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { java.io.File(it, "src/web/src/components/RunNeverStartedCard.tsx").isFile }
+        fun source(path: String) = java.io.File(root, path).readText().replace('’', '\'').replace(Regex("\\s+"), " ")
+        val swift = source("src/macos/OrbitKit/Sources/OrbitKit/App/SessionRunStart.swift")
+        val web = source("src/web/src/components/RunNeverStartedCard.tsx")
+        val table = Regex("SOURCE_FIX_ACTIONS\\b[^=]*= \\{(.*?)\\}").find(source("src/shared/src/source.ts"))!!.groupValues[1]
+        val actions = Regex("[A-Z_]+: '([A-Z_]+)'").findAll(table).map { it.groupValues[1] }.toSet()
+        assertEquals(12, actions.size)
+        for (action in actions) {
+            val (why, body) = SessionRunStart.refusalProse(action)
+            assertTrue("$action: $why", swift.contains("case \"$action\": return (\"$why\", \"$body\")"))
+        }
+        fun says(text: String) = assertTrue("the web no longer says $text", web.contains(text.replace('’', '\'')))
+        fun card(error: String?, status: String = "FAILED", engine: String = "claude", signedIn: Boolean = false, taskId: String? = null) =
+            SessionRunStart.card(session(status, error, taskId = taskId), runnerName = "M", engine = engine, signedIn = signedIn)!!
+        says(SessionRunStart.title); says(SessionRunStart.waitingFoot); says(SessionRunStart.endedFoot); says(SessionRunStart.installAdvice)
+        says(card("runner offline").why); says(card("runner offline").body.removePrefix("M "))
+        says(card(null).why); says(card(null).body)
+        says(card("DSH_PLATFORM_UNSUPPORTED: freebsd", engine = "dsh").body)
+        says(card("OpenCode isn't installed on this runner", status = "PENDING").body)
+        says(card("claude is not signed in", signedIn = true).body)
+        says(card("claude is not signed in", signedIn = true, taskId = "t").body)
+        for (kind in listOf(card("claude is not signed in"), card("runner offline", taskId = "t"), card("runner offline")).flatMap { it.actions })
+            says("'${kind.label}'")
     }
 
     @Test fun theSourceColumnsDecodeAndAnOlderPayloadDecodesToo() {

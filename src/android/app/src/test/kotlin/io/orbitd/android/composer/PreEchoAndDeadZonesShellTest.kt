@@ -60,6 +60,8 @@ class PreEchoAndDeadZonesShellTest : ComposerShellTest() {
         }
         assertNull("nothing is sent by Put back", ComposerShell.body("POST sessions/${ComposerShell.SESSION}/turns"))
 
+        // The server's answer follows the echo it recorded.
+        ComposerShell.retryMessage = """{"text":"Original user prompt","turnId":"turn-retry"}"""
         // Pushing the retried user echo clears the pre-echo bubble with exactly one copy in the transcript.
         ComposerShell.push("""{"type":"user","seq":1,"turnId":"turn-retry","payload":{"text":"Original user prompt"}}""")
         await { !has(hasTestTag("pre-echo-undelivered")) }
@@ -151,9 +153,53 @@ class PreEchoAndDeadZonesShellTest : ComposerShellTest() {
         assertTrue(shows("Not delivered"))
         assertTrue(shows("Put back in the composer"))
 
+        ComposerShell.retryMessage = """{"text":"Follow-up question","turnId":"turn-2-retry"}"""
         ComposerShell.push("""{"type":"user","seq":4,"turnId":"turn-2-retry","payload":{"text":"Follow-up question"}}""")
         await { !has(hasTestTag("pre-echo-undelivered")) }
         assertEquals(1, preEchoCount("Follow-up question"))
+    }
+
+    @Test fun aMessageLostAfterACrashedTurnStandsAfterIt() {
+        ComposerShell.session = mapOf(
+            "status" to JsonPrimitive("FAILED"), "runStatus" to JsonPrimitive("FAILED"), "runState" to JsonPrimitive("FAILED"),
+            "numTurns" to JsonPrimitive(1), "error" to JsonPrimitive("runner offline"),
+        )
+        // The first turn never wrote its end: its runner went away.
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"turn-1","payload":{"text":"First question"}}"""),
+            ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"turn-1","payload":{"text":"Halfway there"}}"""),
+        )
+        ComposerShell.retryMessage = """{"text":"Lost question","displayPrompt":"Lost question","turnId":"turn-2"}"""
+        signIn(); openSession()
+        await { has(hasTestTag("pre-echo-undelivered")) }
+        assertTrue(shows("Lost question"))
+        assertTrue(shows("Not delivered"))
+    }
+
+    @Test fun anotherSessionsLostMessageIsDrawnAsThatSessionsWithNothingToPutBack() {
+        ComposerShell.session = mapOf(
+            "status" to JsonPrimitive("FAILED"), "runStatus" to JsonPrimitive("FAILED"), "runState" to JsonPrimitive("FAILED"),
+            "numTurns" to JsonPrimitive(0), "error" to JsonPrimitive("runner offline"),
+        )
+        ComposerShell.retryMessage = """{"text":"Please review","turnId":"turn-1","sessionMessage":{"fromSessionId":"peer","fromTitle":"Peer session"}}"""
+        signIn(); openSession()
+        await { has(hasTestTag("pre-echo-undelivered")) }
+        assertTrue(shows("Peer session"))
+        assertTrue(shows("Not delivered"))
+        assertFalse(shows("Put back in the composer"))
+    }
+
+    @Test fun aFailedCloneDrawsTheNeverStartedCardWithItsRetry() {
+        ComposerShell.session = ComposerShell.fields("""{"status":"PENDING","runStatus":"PENDING","runState":"QUEUED","queuedReason":"WORKSPACE_CLONE_FAILED",
+            "workspace":{"id":"${ComposerShell.WORKSPACE}","name":"Alpha","repoUrl":"https://github.com/acme/api.git","cloneState":"FAILED","cloneError":"git clone exited 128"}}""")
+        signIn(); openSession()
+        await { has(hasTestTag("session-run-start:RETRY_CLONE")) }
+        assertTrue(shows("This run never started"))
+        assertTrue(has(hasText("couldn't clone acme/api", substring = true)))
+        assertTrue(shows("git clone exited 128"))
+        assertFalse("one failure, one card", has(hasTestTag("clone-wait")))
+        compose.onNodeWithTag("session-run-start:RETRY_CLONE").performClick()
+        await { ComposerShell.calls.any { it.startsWith("POST workspaces/${ComposerShell.WORKSPACE}/clone/retry") } }
     }
 
     @Test fun checkoutSourceRefusalRendersRunStartCardAndPreEchoBubble() {

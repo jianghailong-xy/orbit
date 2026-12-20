@@ -119,6 +119,14 @@ class PreEchoUndeliveredTest {
             retry = followUp,
         ))
 
+        // A turn that never wrote its end, then another message lost: shown only for an answer asked after that echo.
+        val crashed = answered.dropLast(1)
+        assertFalse(PreEchoUndelivered.failureIsOfNewestEcho(crashed, "runner offline"))
+        assertTrue(PreEchoUndelivered.failureIsOfNewestEcho(crashed + event("error", 3, "turn-1", "boom"), "boom"))
+        assertFalse(PreEchoUndelivered.isEchoed(followUp.copy(askedAfterSeq = 1), crashed))
+        assertTrue(PreEchoUndelivered.isEchoed(followUp.copy(askedAfterSeq = 0), crashed))
+        assertTrue(PreEchoUndelivered.isEchoed(followUp.copy(turnId = "turn-1", askedAfterSeq = 1), crashed))
+
         // Older server without turnId on an already-echoed failed turn does not duplicate.
         val echoedFailed = listOf(
             event("user", 1, "turn-1", "Already echoed"),
