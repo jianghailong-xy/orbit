@@ -4,8 +4,10 @@
 
 ## Ruling, 2026-12-18
 
-The account owner ruled on 2026-12-18, all eight points as recommended by the architecture review of that date
-(finding F2, "run_event has no retention design and is mostly noise"). The work is carried out by the Orbit project
+The account owner ruled on 2026-12-18 on eight points put to them after the architecture review of that date raised
+finding F2 ("run_event has no retention design and is mostly noise"), each as recommended in the investigation that
+followed. The review's own recommendation, to stop storing pings, had already been carried out on 2026-09-18 (see
+below). The work is carried out by the Orbit project
 "run_event: delete the stored progress pings and set its retention rule (F2)" (project id `35GOGXD8h8J95QoVCdhWQ`).
 
 ### The eight rulings
