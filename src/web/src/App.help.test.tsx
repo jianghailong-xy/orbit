@@ -106,6 +106,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: Array<{ url: string; auth: string | null }> = [];
 let sentTo: string[] = [];
+let currentHostname = 'localhost';
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
 
@@ -114,6 +115,7 @@ beforeEach(() => {
   localStorage.clear();
   requests = [];
   sentTo = [];
+  currentHostname = 'localhost';
   votes = [];
   account = NEW_ACCOUNT;
   sessionAlive = true;
@@ -174,6 +176,7 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -418,11 +421,32 @@ describe('the /help home', () => {
       ['Orbit', '/'],
       ['Download', '/download'],
       ['Docs', '/help'],
-      ['Pricing', '/#pricing'],
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
     expect(container.querySelector('.help-footer > span')?.textContent).toBe('Orbit');
+    expect(
+      [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+  });
+
+  it('shows Pricing and Privacy links in the help header and footer on orbitd.io', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/help');
+
+    expect(
+      [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Orbit', '/'],
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
     expect(
       [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
