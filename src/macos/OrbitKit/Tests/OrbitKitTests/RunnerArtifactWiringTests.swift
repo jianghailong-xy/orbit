@@ -16,41 +16,7 @@ import XCTest
 /// ConsoleView put in the environment.
 ///
 /// What it cannot see is how any of it looks — that is what the beta and the screenshots are for.
-final class RunnerArtifactWiringTests: XCTestCase {
-
-    private enum WiringError: Error, CustomStringConvertible {
-        case missing(String)
-        var description: String {
-            switch self {
-            case .missing(let what):
-                return "\(what) was not found above this test. If it moved, move this check with "
-                    + "it rather than deleting it: it is the only gate on Linux that sees whether "
-                    + "a tap still reaches the runner."
-            }
-        }
-    }
-
-    private func source(_ relative: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return try String(contentsOf: candidate, encoding: .utf8)
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw WiringError.missing(relative)
-    }
-
-    /// One view's own stretch of the file, so a match 200 lines away cannot answer for it.
-    private func section(_ source: String, from: String, to: String? = nil) throws -> String {
-        guard let start = source.range(of: from) else { throw WiringError.missing(from) }
-        guard let to else { return String(source[start.lowerBound...]) }
-        guard let end = source.range(of: to, range: start.upperBound..<source.endIndex) else {
-            throw WiringError.missing("\(from) … \(to)")
-        }
-        return String(source[start.lowerBound..<end.lowerBound])
-    }
+final class RunnerArtifactWiringTests: XCTestCase, WiringTestCase {
 
     private func expect(_ haystack: String, _ needle: String, _ said: String) {
         XCTAssertTrue(haystack.contains(needle), "\(said) — missing `\(needle)`")
@@ -59,7 +25,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
     /// A markdown image whose source is a path: the chip it falls back to asks the session's runner
     /// for the bytes, and opens what comes back instead of leaving the tap unanswered.
     func testAnUnreachableImageChipFetchesTheSessionsOwnFile() throws {
-        let markdown = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
         let view = try section(markdown, from: "private struct MarkdownImageView: View",
                               to: "/// Inline-only Markdown")
         expect(view, "AttachmentLink.runnerArtifactPath(source: source, sessionID: sessionID)",
@@ -75,7 +41,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
     /// A path that names an image is fetched unprompted and drawn where the chip was — the feature
     /// this pair exists for: a mock the agent drew should read as a picture, not as something to poke.
     func testAnImagePathIsFetchedAndDrawnInPlace() throws {
-        let markdown = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
         let view = try section(markdown, from: "private struct MarkdownImageView: View",
                               to: "/// Inline-only Markdown")
         expect(view, "AttachmentLink.looksLikeImage(path: path)",
@@ -90,7 +56,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
     /// a List re-creates rows as they scroll, and each appearance used to be a fresh round trip for
     /// a file the reader had already been shown.
     func testTheStoreKeepsArtifactBytesByPath() throws {
-        let store = try source("src/macos/OrbitApp/Sources/OrbitApp/AttachmentImageStore.swift")
+        let store = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AttachmentImageStore.swift")
         let method = try section(store, from: "func artifactData(sessionID: String, path: String)",
                                  to: "/// Fetch + decode `id` if not already known")
         expect(method, "artifactBytes.data(for: path)",
@@ -102,7 +68,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
     /// A prose link to the same kind of file: it keeps its link (rather than being drawn as plain
     /// text) exactly when the artifact route can serve it, and the tap downloads it.
     func testAProseLinkToTheSessionsOwnFileIsDownloadable() throws {
-        let text = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        let text = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
         let append = try section(text, from: "private func append(_ seg: ProseSegment",
                                  to: "private func markerRun(for seg: ProseSegment")
         expect(append, "AttachmentLink.runnerArtifactPath(link, sessionID: sessionID)",
@@ -123,7 +89,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
 
     /// Where the session id comes from: `TranscriptHost` builds the value every transcript surface reads.
     func testTheConsoleNamesTheSessionForPathFetches() throws {
-        let host = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift")
+        let host = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift")
         let builder = try section(host, from: "private var sessionImagePreview: SessionImagePreview {",
                                   to: "/// Screenshot bytes that open tool cards fetched back")
         expect(builder, "sessionID: console.sessionID",
@@ -132,7 +98,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
 
     /// The chip on a file the user attached — the other tap that used to do nothing.
     func testAFileChipOpensTheAttachment() throws {
-        let attachments = try source(
+        let attachments = try repoSource(
             "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift")
         let chip = try section(attachments, from: "struct ChatAttachmentFile: View",
                                to: "/// A user-turn image attachment rendered as a uniform square")
@@ -145,7 +111,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
     }
 
     func testScreenshotFileCardsUseTheExistingImageViewer() throws {
-        let markdown = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
+        let markdown = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
         let card = try section(markdown, from: "private struct MarkdownFileLinkView: View",
                               to: "/// Inline-only Markdown")
         expect(card, ".imageTap(", "the card no longer uses the shared image transition")

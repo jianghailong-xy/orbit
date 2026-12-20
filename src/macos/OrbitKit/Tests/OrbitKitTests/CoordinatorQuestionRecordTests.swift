@@ -15,7 +15,7 @@ import XCTest
 /// rendering of exactly these answers and SwiftUI does not exist on this machine. The words are the
 /// browser's (`OwnerItemCardsTests` holds them to `CoordinatorQuestionCard.tsx`), and so are the
 /// cases: `CoordinatorQuestionRecord.test.tsx` draws the same records from the same question.
-final class CoordinatorQuestionRecordTests: XCTestCase {
+final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
 
     private static let question = CoordinatorQuestion(
         question: """
@@ -342,7 +342,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     /// Both places that render the question's words — the open card and the record's replay — hand
     /// them to the Markdown renderer linkified, so a linked file draws as its file card.
     func testTheCardAndTheReplayDrawALinkedFileAsTheFile() throws {
-        let cards = try source(Self.cardPath)
+        let cards = try repoSource(Self.cardPath)
         let askedView = try section(cards,
                                     from: "private func asked(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion) -> some View {",
                                     to: "private func optionRow(")
@@ -358,7 +358,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     /// the evidence sheet, so pushed pages and that sheet have it whichever host opened the review.
     func testEveryReviewSheetHostHandsTheSheetTheAttachmentStore() throws {
         let path = "src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalReview.swift"
-        let sheet = try section(try source(path), from: "struct ApprovalReviewSheet: View {",
+        let sheet = try section(try repoSource(path), from: "struct ApprovalReviewSheet: View {",
                                 to: ".startReviewSheetSizing(isStartReview)")
         let stack = try XCTUnwrap(sheet.range(of: "\n        NavigationStack {"))
         let evidence = try XCTUnwrap(sheet.range(of: ".sheet(item: $evidenceFiles)",
@@ -374,35 +374,8 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     private static let consolePath = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
     private static let cardPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift"
 
-    /// A missing file or marker is a FAILURE, not a skip: a wiring check that opts out quietly
-    /// reports green on the one day the thing it watches goes missing.
-    private enum WiringError: Error, CustomStringConvertible {
-        case missing(String)
-        var description: String { "\(self) — not found; if it moved, move this check with it" }
-    }
-
-    private func source(_ relative: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return try String(contentsOf: candidate, encoding: .utf8)
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw WiringError.missing(relative)
-    }
-
-    private func section(_ source: String, from: String, to: String) throws -> String {
-        guard let start = source.range(of: from),
-              let end = source.range(of: to, range: start.upperBound..<source.endIndex) else {
-            throw WiringError.missing("\(from) … \(to)")
-        }
-        return String(source[start.lowerBound..<end.lowerBound])
-    }
-
     func testTheReadDrawsEveryRecordAndNeverPutsTheQuestionBack() throws {
-        let console = try source(Self.consolePath)
+        let console = try repoSource(Self.consolePath)
         let read = try section(console,
                                from: "if let items = try? await api.projectOpenItems(projectID: projectID) {",
                                to: "ExceptionCards.cards(items)")
@@ -419,7 +392,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     }
 
     func testThePressDrawsTheRecordFromWhatItSentBeforeTheReadComesBack() throws {
-        let console = try source(Self.consolePath)
+        let console = try repoSource(Self.consolePath)
         let press = try section(console, from: "func answerQuestion(_ row: ProjectOpenItemRow,",
                                 to: "/// Ask the coordinator again")
         let adopted = try XCTUnwrap(press.range(of: "adoptQuestionRecord(CoordinatorQuestions.answeredHere("))
@@ -430,12 +403,12 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
     }
 
     func testTheBarCountsNoRecordAndTheCardsDrawThem() throws {
-        let console = try source(Self.consolePath)
+        let console = try repoSource(Self.consolePath)
         let counted = try section(console, from: "var openBelowRows: [BelowRow] {",
                                   to: "case .acceptanceConfirmation:")
         XCTAssertTrue(counted.contains(".promotionReceipt, .coordinatorQuestionRecord:"),
                       "a record is not a question: the open-questions bar does not count it")
-        let cards = try source(Self.cardPath)
+        let cards = try repoSource(Self.cardPath)
         XCTAssertTrue(cards.contains("case .coordinatorQuestionRecord(let record):"))
         XCTAssertTrue(cards.contains("CoordinatorQuestionRecordView(record: console.questionRecord(record.itemId) ?? record,"))
         let questionCard = try section(cards, from: "private struct CoordinatorQuestionCardView: View {",

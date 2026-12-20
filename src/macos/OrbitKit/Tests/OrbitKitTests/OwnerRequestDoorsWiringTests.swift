@@ -6,33 +6,7 @@ import XCTest
 /// the Later reminder all open the conversation that asked, on the request's row. Source checks
 /// cover the SwiftUI/AppKit connections OrbitKit cannot compile; what a door resolves to is tested
 /// in `OwnerRequestsTests` and `Notifications`.
-final class OwnerRequestDoorsWiringTests: XCTestCase {
-    private struct SourceMissing: Error { let path: String }
-
-    private func source(_ relative: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return try String(contentsOf: candidate, encoding: .utf8)
-            }
-            dir.deleteLastPathComponent()
-        }
-        throw SourceMissing(path: relative)
-    }
-
-    private func appSource(_ relative: String) throws -> String {
-        try source("src/macos/OrbitApp/Sources/OrbitApp/\(relative)")
-    }
-
-    private func slice(_ text: String, from start: String, to end: String,
-                       file: StaticString = #filePath, line: UInt = #line) throws -> String {
-        let lower = try XCTUnwrap(text.range(of: start), "no `\(start)`", file: file, line: line)
-        let upper = try XCTUnwrap(text.range(of: end, range: lower.upperBound..<text.endIndex),
-                                  "no `\(end)` after `\(start)`", file: file, line: line)
-        return String(text[lower.lowerBound..<upper.upperBound])
-    }
-
+final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
     // MARK: no entry, row or sheet left
 
     func testTheNavigationNoLongerDrawsAnOwnerRequestEntryOrSheet() throws {
@@ -46,7 +20,7 @@ final class OwnerRequestDoorsWiringTests: XCTestCase {
                 XCTAssertFalse(text.contains(needle), "\(relative) still names `\(needle)`")
             }
         }
-        let ios = try source("src/ios/Sources/OrbitiOSApp.swift")
+        let ios = try repoSource("src/ios/Sources/OrbitiOSApp.swift")
         XCTAssertFalse(ios.contains("ownerRequestInboxSheet"), "the iOS shell still raises the sheet")
         XCTAssertFalse(ios.contains("inboxPresented"), "the iOS shell still raises the sheet")
     }
@@ -96,9 +70,7 @@ final class OwnerRequestDoorsWiringTests: XCTestCase {
     /// task door (`openFromConversation`).
     func testOwnerRequestLinksAreIsolatedButtonsInsideTheTranscriptList() throws {
         let views = try appSource("Views/OwnerRequestViews.swift")
-        let code = views.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
+        let code = self.code(views)
         XCTAssertNil(code.range(of: #"\bLink\("#, options: .regularExpression),
                      "bare Link inside a List row fires alongside sibling links on iOS")
 
