@@ -303,6 +303,8 @@ export const SCHEDULE_COPY = {
   /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
   runPane: {
     schedule: 'Schedule ›',
+    /** A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page. */
+    phoneSchedule: 'Schedule',
     openSession: 'Open ↗',
     took: 'ran {minutes} min',
     placeholder: 'Ask about this run…',
