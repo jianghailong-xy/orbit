@@ -29,7 +29,11 @@ type Row = {
   deletedAt?: Date | null;
   cancelRequestedAt: Date | null;
   startedAt: Date | null;
+  finishedAt?: Date | null;
+  lastTurnOutcome?: string | null;
   numTurns: number;
+  error?: string | null;
+  queuedReason?: string | null;
   runtimeSessionId: string | null;
   assignedRunnerId: string | null;
   assignedRunner: {
@@ -79,11 +83,16 @@ function fakePrisma(
 ): PrismaService {
   return {
     $executeRawUnsafe: async () => 0,
-    $queryRaw: async (query: { values: unknown[] }) => {
+    $queryRaw: async (query: { strings?: string[]; values: unknown[] }) => {
       // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), from these rows.
       if (isSessionPhaseFactsQuery(query)) return sessionPhaseFactsAnswer(query, rows);
       const { values } = query;
       const row = rows[values[0] as string];
+      const text = query.strings?.join('') ?? '';
+      if (text.includes('s.id::text AS id,') && text.includes('AS reason')) {
+        const queued = Object.values(rows).find((candidate) => values.includes(candidate.id));
+        return [{ id: queued?.id, reason: queued?.queuedReason ?? null }];
+      }
       return [{ projectMembership: row?.coordinatorForProject ? {
         projectId: row.coordinatorForProject.id,
         projectTitle: row.coordinatorForProject.title,
@@ -283,6 +292,79 @@ test('a session with no recap and no previews still answers them as nulls, not a
     assert.equal(Object.hasOwn(data, key), true, `${key} is on the summary`);
     assert.equal(data[key], null, `${key} is null`);
   }
+});
+
+test('session.updated carries error and numTurns, and an explicit null clears a failure on restart', async () => {
+  const rows = {
+    sessA: {
+      ...rowA,
+      status: RunStatus.FAILED,
+      turnState: null,
+      finishedAt: new Date('2026-06-26T00:01:00.000Z'),
+      lastTurnOutcome: 'FAILED',
+      error: 'runner offline',
+      numTurns: 0,
+    } as Row,
+  };
+  const svc = svcWith(rows);
+  const got: ControlEvent[] = [];
+  const sub = svc.streamForUser('userA').subscribe((event) => got.push(event));
+
+  svc.publishSessionUpdated('sessA');
+  await delay(30);
+  assert.equal(got[0].data.error, 'runner offline');
+  assert.equal(got[0].data.numTurns, 0);
+  assert.equal(got[0].data.queuedReason, null);
+
+  rows.sessA = {
+    ...rows.sessA,
+    status: RunStatus.RUNNING,
+    turnState: 'IN_FLIGHT',
+    finishedAt: null,
+    lastTurnOutcome: null,
+    error: null,
+    numTurns: 1,
+  };
+  svc.publishSessionUpdated('sessA');
+  await delay(30);
+  sub.unsubscribe();
+
+  assert.equal(got.length, 2);
+  assert.equal(Object.hasOwn(got[1].data, 'error'), true);
+  assert.equal(got[1].data.error, null);
+  assert.equal(got[1].data.numTurns, 1);
+});
+
+test('session.updated reads the current queued gate and clears it with null', async () => {
+  const rows = {
+    sessA: {
+      ...rowA,
+      status: RunStatus.PENDING,
+      turnState: 'QUEUED',
+      startedAt: null,
+      numTurns: 0,
+      queuedReason: 'disk_below_floor',
+    } as Row,
+  };
+  const svc = svcWith(rows);
+  const got: ControlEvent[] = [];
+  const sub = svc.streamForUser('userA').subscribe((event) => got.push(event));
+
+  svc.publishSessionUpdated('sessA');
+  await delay(30);
+  assert.equal(got[0].data.queuedReason, 'disk_below_floor');
+
+  rows.sessA = { ...rows.sessA, queuedReason: null };
+  svc.publishSessionUpdated('sessA');
+  await delay(30);
+  assert.equal(got[1].data.queuedReason, null);
+
+  rows.sessA = { ...rows.sessA, status: RunStatus.RUNNING, turnState: 'IN_FLIGHT', queuedReason: 'disk_below_floor' };
+  svc.publishSessionUpdated('sessA');
+  await delay(30);
+  sub.unsubscribe();
+  assert.equal(got.length, 3);
+  assert.equal(got[2].data.queuedReason, null, 'a gate cannot outlive PENDING on the client');
 });
 
 test('a parked conversation counts the cards a live runner-hosted job is still reading', async () => {
