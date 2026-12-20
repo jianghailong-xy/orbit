@@ -3472,11 +3472,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		pool.endUnclaimedHostlessJobs()
 	}
 	sweepWorktrees := func() {
+		now := time.Now()
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 		gcWorktrees(t, pool, pressure)
-		gcRemoteSubagentConversations(time.Now(), pressure)
+		gcRemoteSubagentConversations(now, pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
 		gcSubagentRuns(t, pool)
+		gcUploads(t, pool.ids())
+		gcEndedRuns(t, pool, now)
+		gcClaudeAccountProjects(t, pool, now)
 	}
 	if worktreeGC.due(time.Now()) {
 		gcUploads(t, pool.ids())

@@ -3931,27 +3931,36 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	for _, name := range removable {
 		eligibleNames[name] = true
 	}
-	var eligible []candidate
+	var detached, onBranch []candidate
 	for _, c := range candidates {
-		if eligibleNames[c.name] {
-			eligible = append(eligible, c)
+		if !eligibleNames[c.name] {
+			continue
+		}
+		if isDetachedWorktree(filepath.Join(root, c.name)) {
+			detached = append(detached, c)
+		} else {
+			onBranch = append(onBranch, c)
 		}
 	}
-	sort.Slice(eligible, func(i, j int) bool { return eligible[i].touched.Before(eligible[j].touched) })
+	sort.Slice(detached, func(i, j int) bool { return detached[i].touched.Before(detached[j].touched) })
+	sort.Slice(onBranch, func(i, j int) bool { return onBranch[i].touched.Before(onBranch[j].touched) })
 
-	var reason string
-	switch surplus := len(eligible) - maxRetainedEligibleCheckouts; {
+	var branchReason string
+	var branchToRemove []candidate
+	switch surplus := len(onBranch) - maxRetainedEligibleCheckouts; {
 	case pressure.belowFloor():
-		reason = "under the free-space floor"
+		branchToRemove = onBranch
+		branchReason = "under the free-space floor"
 	case surplus > 0:
-		eligible = eligible[:surplus]
-		reason = "over the retention cap"
-	default:
+		branchToRemove = onBranch[:surplus]
+		branchReason = "over the retention cap"
+	}
+	if len(detached) == 0 && len(branchToRemove) == 0 {
 		// The branch this whole change exists for: eligible checkouts survive a sweep.
 		return
 	}
 
-	remove := func(c candidate) {
+	remove := func(c candidate, reason string) {
 		release, ok := pool.holdCheckoutForSweep(c.name)
 		if !ok {
 			return
@@ -3985,9 +3994,36 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 		}
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
 	}
-	for _, c := range eligible {
-		remove(c)
+	for _, c := range detached {
+		remove(c, "detached removable checkout")
 	}
+	for _, c := range branchToRemove {
+		remove(c, branchReason)
+	}
+}
+
+// isDetachedWorktree reports whether path is a linked git worktree whose HEAD is detached (such as
+// a read-only candidate verification or policy-gate checkout). Detached checkouts are never
+// reopened for their ignored build artifacts, so they should not occupy maxRetainedEligibleCheckouts
+// slots. Non-worktree directories and unreadable HEADs return false conservatively.
+func isDetachedWorktree(path string) bool {
+	dotGit, err := os.ReadFile(filepath.Join(path, ".git"))
+	if err != nil {
+		return false
+	}
+	gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(dotGit)), "gitdir: ")
+	if !ok || gitDir == "" {
+		return false
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(path, gitDir)
+	}
+	headBytes, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return false
+	}
+	head := strings.TrimSpace(string(headBytes))
+	return head != "" && !strings.HasPrefix(head, "ref: ")
 }
 
 // isScratchCheckoutName says a directory under the worktrees root is not a session's checkout at all.
