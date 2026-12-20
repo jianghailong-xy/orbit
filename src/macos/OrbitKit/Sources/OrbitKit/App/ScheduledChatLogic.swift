@@ -5,7 +5,7 @@ import Foundation
 /// `ScheduledChatCopyParityTests` holds them to it. "‹ Chat" is board scheduled-chat 01 part 4 ③'s.
 public enum ScheduledChatCopy {
     /// The page's toolbar button (board 1 ①, 4 ①).
-    public static let button = "Chat"
+    public static let button = "Agent"
     /// A chat's title until the session has one of its own.
     public static let title = "Scheduled chat"
     public static let history = "Scheduled chats"

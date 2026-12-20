@@ -388,7 +388,8 @@ describe('the top-right Chat toggle (docs/mocks/page-chat-trigger/01-desktop-boa
     for (const path of pages) {
       await open(path);
       expect(document.querySelectorAll('[data-wiki-chat]'), path).toHaveLength(1);
-      expect(fab()!.textContent).toBe('Chat');
+      expect(fab()!.textContent).toBe('Agent');
+      expect(fab()!.querySelector('.anticon-robot'), path).toBeTruthy();
       expect(document.querySelector('.wk-chat-fab'), `${path}: no bottom-right FAB`).toBeNull();
     }
   });

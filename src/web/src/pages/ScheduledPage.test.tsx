@@ -206,7 +206,7 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     // the page's Chat button at the row's end (docs/scheduled-chat-design.md D1).
     expect(host.querySelector('.sched-tools [role="switch"]')).toBeNull();
     expect(host.querySelector('.sched-tools')!.textContent).toBe('All workspaces ▾');
-    expect(host.querySelector('.sched-head [data-schedule-chat]')!.textContent).toBe('Chat');
+    expect(host.querySelector('.sched-head [data-schedule-chat]')!.textContent).toBe('Agent');
   });
 
   it('groups Today, Tomorrow, the days of the week, then Paused, in the viewer’s zone: no group of errors', async () => {

@@ -216,7 +216,8 @@ describe('the Chat button (docs/mocks/page-chat-trigger/01-desktop-board.html)',
     await open('/scheduled');
     const head = document.querySelector('.sched-head')!;
     expect(head.lastElementChild).toBe(chatButton());
-    expect(chatButton().textContent).toBe('Chat');
+    expect(chatButton().textContent).toBe('Agent');
+    expect(chatButton().querySelector('.anticon-robot')).toBeTruthy();
     expect(document.querySelector('.sched-tools [data-schedule-chat]')).toBeNull();
   });
 

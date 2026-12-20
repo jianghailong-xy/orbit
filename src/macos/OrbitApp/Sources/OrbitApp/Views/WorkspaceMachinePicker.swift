@@ -116,6 +116,7 @@ struct ComposerMachinePill: View {
     let agents: AgentsModel
     @Environment(AppModel.self) private var app
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         if let machines = workspace.machines, machines.count > 1 {
@@ -153,12 +154,13 @@ struct ComposerMachinePill: View {
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(isOpen ? OrbitTokens.Palette.fillMuted
-                                  : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+                                  : ((hovering || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear))
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onHover { hovering = $0 }
                 }
             }
+            .focused($isFocused)
             // The toolbar's HStack uses 8pt spacing, while web's `.composer-toolbar` uses `gap: 4px`.
             .padding(.leading, -4)
             .accessibilityLabel(copy.accessibility)
