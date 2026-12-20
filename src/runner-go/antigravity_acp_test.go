@@ -2185,3 +2185,64 @@ func TestAgyFinishTurnReportsZeroNumTurnsBeforeInit(t *testing.T) {
 		t.Fatalf("NumTurns = (%d, %d), want (0, 0) when turn was never sent", completed[0].NumTurns, turnEndNumTurns)
 	}
 }
+
+func TestAgyACPApplySessionConfigDistinguishesTimeoutFromModelRejection(t *testing.T) {
+	t.Run("set_mode_timeout", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+			<-ctx.Done()
+			time.Sleep(30 * time.Millisecond)
+			return nil, nil
+		})
+		d := &agyACPDriver{
+			job:       &ClaimedSession{Agent: AgentExecConfig{PermissionMode: "acceptEdits", Model: "gemini-4-neon"}},
+			client:    client,
+			sessionID: "acp-s1",
+		}
+		err := d.applySessionConfig(ctx)
+		if err == nil || !strings.HasPrefix(err.Error(), "session/set_mode(accept-edits): ") || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("applySessionConfig = %v, want session/set_mode(accept-edits): context deadline exceeded", err)
+		}
+	})
+
+	t.Run("set_model_timeout", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+			if msg.Method == "session/set_mode" {
+				return map[string]interface{}{}, nil
+			}
+			<-ctx.Done()
+			time.Sleep(30 * time.Millisecond)
+			return nil, nil
+		})
+		d := &agyACPDriver{
+			job:       &ClaimedSession{Agent: AgentExecConfig{PermissionMode: "acceptEdits", Model: "gemini-4-neon"}},
+			client:    client,
+			sessionID: "acp-s1",
+		}
+		err := d.applySessionConfig(ctx)
+		if err == nil || !strings.HasPrefix(err.Error(), "session/set_model: ") || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("applySessionConfig = %v, want session/set_model: context deadline exceeded", err)
+		}
+	})
+
+	t.Run("set_model_rejected", func(t *testing.T) {
+		client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+			if msg.Method == "session/set_mode" {
+				return map[string]interface{}{}, nil
+			}
+			return nil, &agyACPRPCError{Code: -32602, Message: "unknown model"}
+		})
+		d := &agyACPDriver{
+			job:       &ClaimedSession{Agent: AgentExecConfig{PermissionMode: "acceptEdits", Model: "bad-model"}},
+			client:    client,
+			sessionID: "acp-s1",
+		}
+		err := d.applySessionConfig(context.Background())
+		if err == nil || !strings.HasPrefix(err.Error(), `set model "bad-model": `) {
+			t.Fatalf("applySessionConfig = %v, want set model \"bad-model\": ...", err)
+		}
+	})
+}

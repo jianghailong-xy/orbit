@@ -1370,8 +1370,8 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		d.signOut()
 		return stFailed, true, false
 	} else if errors.Is(err, errAgySignInUnchecked) {
-		// As when the session's own agy meets it (processExited): the first turn tries again.
-		logln("antigravity: agy for", job.SessionID, "could not check this runner's Google sign-in (a network error); the next turn tries again")
+		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
+		return stFailed, true, false
 	} else if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
 		return stFailed, true, false
