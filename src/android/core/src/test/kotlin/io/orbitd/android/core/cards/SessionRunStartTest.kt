@@ -122,9 +122,109 @@ class SessionRunStartTest {
 
     @Test fun aSessionWithNoRecognizableReasonDrawsNothing() {
         assertNull(SessionRunStart.card(session(status = "RUNNING")))
-        assertNull(SessionRunStart.card(session(status = "FAILED", error = "  ")))
+        assertNull(SessionRunStart.card(buildJsonObject { put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("error", "  "); put("numTurns", 4) }))
         assertNull(SessionRunStart.card(session(status = "RUNNING", error = "rate limit exceeded")))
         assertNull("a machine reason on a running session is old news", SessionRunStart.card(session(status = "RUNNING", error = "runner offline")))
+    }
+
+    @Test fun aCheckoutTimeSourceRefusalOnPinnedOrSelectedDrawsTheRefusalCard() {
+        for (state in listOf("PINNED", "SELECTED")) {
+            val detail = buildJsonObject {
+                put("id", "s"); put("taskId", "task-1"); put("status", "FAILED"); put("runStatus", "FAILED")
+                put("sourceState", state); put("sourceRef", "refs/heads/project/p1")
+                put("error", "DEPENDENCY_BASE_NOT_LANDED: commit decda058 is not in the pinned commit")
+            }
+            val card = SessionRunStart.card(detail)!!
+            assertEquals("The line hasn't absorbed what the prerequisite landed", card.why)
+            assertEquals(listOf("DEPENDENCY_BASE_NOT_LANDED", "refs/heads/project/p1", "commit decda058 is not in the pinned commit"), card.lines)
+            assertEquals(listOf(SessionRunStart.Kind.START_IT_AGAIN, SessionRunStart.Kind.CHAT_ABOUT_THIS), card.actions.map { it.kind })
+        }
+        // Unbound/legacy sessions are never read as SOURCE refusals.
+        val unbound = buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0)
+            put("sourceState", "UNBOUND"); put("error", "BASE_REF_NOT_FOUND: not actually a source refusal")
+        }
+        assertEquals("The engine died before it could read your message", SessionRunStart.card(unbound)!!.why)
+    }
+
+    @Test fun workDirErrorsTakePrecedenceOverWordsInsideThePath() {
+        val dir = "/srv/offline-not-installed"
+        for (tail in listOf("does not exist", "is not a directory", "is not usable: stat: permission denied")) {
+            val card = SessionRunStart.card(
+                session(error = "failed to spawn claude: working directory $dir $tail"),
+                runnerName = "build-box",
+            )!!
+            assertEquals("The working directory on build-box can’t be used", card.why)
+            assertEquals("", card.body)
+            assertEquals(listOf("working directory $dir $tail"), card.lines)
+            assertEquals(SessionRunStart.endedFoot, card.footer)
+        }
+    }
+
+    @Test fun dshUnsupportedPlatformMapsToEngineUnsupportedCard() {
+        for (code in listOf("DSH_PLATFORM_UNSUPPORTED: freebsd", "DSH_NODE_UNSUPPORTED: node 22")) {
+            val card = SessionRunStart.card(session(status = "PENDING", error = code), runnerName = "bsd-box", engine = "dsh")!!
+            assertEquals("DeepSeek Harness can’t run on bsd-box", card.why)
+            assertTrue(card.body.contains("Node 26"))
+            assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
+            assertEquals(SessionRunStart.waitingFoot, card.footer)
+        }
+    }
+
+    @Test fun signedOutErrorsDrawBothBeforeAndAfterSignInAndDeferAutoRetryErrors() {
+        val err = "Failed to authenticate: Claude Code is installed on this runner but not signed in."
+        val before = SessionRunStart.card(session(error = err), runnerName = "Orbit Cloud", engine = "claude", signedIn = false)!!
+        assertEquals("Claude Code needs authentication", before.why)
+        assertEquals(err, before.body)
+        assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER, SessionRunStart.Kind.SEND_IT_AGAIN), before.actions.map { it.kind })
+
+        val after = SessionRunStart.card(session(error = err), runnerName = "Orbit Cloud", engine = "claude", signedIn = true)!!
+        assertEquals("Claude Code is signed in on “Orbit Cloud”", after.why)
+        assertEquals("This runner is ready. Send your message again to continue.", after.body)
+        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), after.actions.map { it.kind })
+
+        // Connection failures wrapped as "Failed to authenticate" defer to AutoRetryCard.
+        assertNull(SessionRunStart.card(session(error = err), engine = "claude", isAutoRetryError = { true }))
+    }
+
+    @Test fun genericFailedWithZeroTurnsCatchesUnrecognizedAndBlankErrors() {
+        val blank = SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("error", "")
+        })!!
+        assertEquals("The engine died before it could read your message", blank.why)
+        assertTrue(blank.body.contains("exited on startup with no output"))
+        assertEquals(emptyList<String>(), blank.lines)
+        assertEquals(SessionRunStart.endedFoot, blank.footer)
+
+        val unknown = SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("error", "unexpected exec error")
+        })!!
+        assertEquals("The engine died before it could read your message", unknown.why)
+        assertEquals("", unknown.body)
+        assertEquals(listOf("unexpected exec error"), unknown.lines)
+
+        // Suppressed when turns > 0, engineStartedAt is set, retry is pending, or AutoRetryCard owns the error.
+        assertNull(SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 2); put("error", "boom")
+        }))
+        assertNull(SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("engineStartedAt", "2026-12-20T00:00:00Z"); put("error", "boom")
+        }))
+        assertNull(SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("retryAt", java.time.Instant.now().plusSeconds(60).toString()); put("error", "runner offline")
+        }))
+        assertNull(SessionRunStart.card(buildJsonObject {
+            put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("error", "API Error: 529 overloaded")
+        }, isAutoRetryError = { true }))
+    }
+
+    @Test fun queuedWaitGatesSuppressNeverStartedCard() {
+        for (reason in listOf("runner_memory_low", "disk_below_floor", "WORKSPACE_CLONING", "WORKSPACE_CLONE_FAILED")) {
+            assertNull(reason, SessionRunStart.card(buildJsonObject {
+                put("id", "s"); put("status", "PENDING"); put("runStatus", "PENDING"); put("runState", "QUEUED")
+                put("queuedReason", reason); put("error", "runner offline")
+            }))
+        }
     }
 
     @Test fun theSourceColumnsDecodeAndAnOlderPayloadDecodesToo() {
