@@ -216,12 +216,15 @@ const row = (
   opts: {
     seq?: number;
     status?: string;
+    outcome?: string | null;
+    error?: string | null;
     clientTurnId?: string;
     targetTurnId?: string;
     sendIntent?: string;
     deliveryStatus?: string;
     deliveryFailureCode?: string;
     deliveryFailureReason?: string;
+    attachments?: Array<{ id: string; mimeType: string; fileName?: string | null }>;
   } = {},
 ) => ({
   id,
@@ -234,9 +237,12 @@ const row = (
   deliveryFailureCode: opts.deliveryFailureCode ?? null,
   deliveryFailureReason: opts.deliveryFailureReason ?? null,
   status: opts.status ?? 'PENDING',
+  outcome: opts.outcome ?? null,
+  error: opts.error ?? null,
+  deliveredAt: null,
   content,
   createdAt: CREATED_AT,
-  attachments: [],
+  attachments: opts.attachments ?? [],
 });
 
 test('a still-pending steer is listed, so a reload can still see it', async () => {
@@ -776,4 +782,150 @@ test('a turn Orbit wrote says so in both projections, and a turn anybody typed d
     ['coordinator', true],
     ...typed,
   ]);
+});
+
+function makeFailedSessionService(opts: {
+  session?: Record<string, unknown>;
+  latestOutcomeTurn?: Record<string, unknown> | null;
+  seededOpeningTurn?: Record<string, unknown> | null;
+  unseededAttachments?: Array<{ id: string; mimeType: string; fileName: string | null }>;
+  announcedTurnIds?: string[];
+}) {
+  const session = {
+    id: SESSION_ID,
+    ownerId: OWNER_ID,
+    taskId: null,
+    runSource: null,
+    wikiChatSpaceId: null,
+    openedBy: 'USER',
+    promptByOrbit: false,
+    turnState: null,
+    finishedAt: new Date('2026-12-20T13:50:00.000Z'),
+    endReason: null,
+    lastTurnOutcome: 'FAILED',
+    numTurns: 0,
+    importedAt: null,
+    prompt: '优化文件格式渲染',
+    createdAt: new Date('2026-12-20T13:49:00.000Z'),
+    ...opts.session,
+  };
+  const prisma = {
+    session: { findFirst: async () => ({ ...session }) },
+    conversationTurn: {
+      findMany: async () => [],
+      findFirst: async () => opts.latestOutcomeTurn ?? null,
+      findUnique: async () => opts.seededOpeningTurn ?? null,
+    },
+    attachment: {
+      findMany: async () => opts.unseededAttachments ?? [],
+    },
+    runEvent: {
+      findMany: async () =>
+        (opts.announcedTurnIds ?? []).map((turnId) => ({ type: 'user', turnId, payload: {} })),
+    },
+    sessionRequest: { findMany: async () => [] },
+    projectCoordinatorWake: { findMany: async () => [] },
+    projectOrphanNotice: { findMany: async () => [] },
+  };
+  const queue = { wake: () => undefined };
+  const realtime = { notifyInbox: () => undefined, publish: () => undefined };
+  return new SessionsService(prisma as never, queue as never, realtime as never);
+}
+
+test('failed never-started session lists its un-echoed seeded opening turn in active view', async () => {
+  const initialKey = SessionsService.initialTurnClientId(SESSION_ID);
+  const service = makeFailedSessionService({
+    latestOutcomeTurn: row('opening-1', 'message', '优化文件格式渲染', {
+      seq: 1,
+      status: 'ANSWERED',
+      outcome: 'FAILED',
+      error: 'antigravity runtime not initialized',
+      clientTurnId: initialKey,
+      attachments: [{ id: 'att-1', mimeType: 'image/png', fileName: 'screen.png' }],
+    }),
+  });
+
+  const active = asWire(await service.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].turnId, 'opening-1');
+  assert.equal(active[0].placement, 'accepted');
+  assert.equal(active[0].opening, true);
+  assert.equal(active[0].content, '优化文件格式渲染');
+  assert.deepEqual(active[0].attachments, [{ id: 'att-1', mimeType: 'image/png', name: 'screen.png' }]);
+
+  // Default queue view still excludes opening turns and non-PENDING rows.
+  assert.deepEqual(await service.listQueuedTurns(OWNER_ID, SESSION_ID), []);
+  // Guest view does not label a failed turn as Queued.
+  assert.deepEqual(await service.guestQueuedMessages(SESSION_ID), []);
+});
+
+test('failed 0-turn session whose opening was never seeded falls back to session.prompt and turn-less uploads', async () => {
+  const service = makeFailedSessionService({
+    latestOutcomeTurn: null,
+    seededOpeningTurn: null,
+    unseededAttachments: [{ id: 'att-2', mimeType: 'image/png', fileName: 'mock.png' }],
+  });
+
+  const active = asWire(await service.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].placement, 'accepted');
+  assert.equal(active[0].opening, true);
+  assert.equal(active[0].content, '优化文件格式渲染');
+  assert.deepEqual(active[0].attachments, [{ id: 'att-2', mimeType: 'image/png', name: 'mock.png' }]);
+});
+
+test('failed follow-up turn without a user echo is listed as accepted and not marked opening', async () => {
+  const service = makeFailedSessionService({
+    session: { numTurns: 2 },
+    latestOutcomeTurn: row('follow-up-3', 'message', 'Check the markdown export too', {
+      seq: 3,
+      status: 'ANSWERED',
+      outcome: 'FAILED',
+      error: 'antigravity runtime not initialized',
+    }),
+  });
+
+  const active = asWire(await service.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].turnId, 'follow-up-3');
+  assert.equal(active[0].placement, 'accepted');
+  assert.equal(active[0].opening, undefined);
+  assert.equal(active[0].content, 'Check the markdown export too');
+});
+
+test('failed turn that already has a durable user event is suppressed and does not resurrect older turns', async () => {
+  const service = makeFailedSessionService({
+    session: { numTurns: 2 },
+    latestOutcomeTurn: row('echoed-failed', 'message', 'rate limited message', {
+      seq: 3,
+      status: 'ANSWERED',
+      outcome: 'FAILED',
+    }),
+    announcedTurnIds: ['echoed-failed'],
+  });
+
+  assert.deepEqual(await service.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'), []);
+});
+
+test('failed shell turn or non-failure end lists nothing', async () => {
+  const failedShell = makeFailedSessionService({
+    session: { numTurns: 2 },
+    latestOutcomeTurn: row('shell-3', 'shell', 'npm test', {
+      seq: 3,
+      status: 'ANSWERED',
+      outcome: 'FAILED',
+    }),
+  });
+  assert.deepEqual(await failedShell.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'), []);
+
+  const endedCleanly = makeFailedSessionService({
+    session: { endReason: 'user_cancelled', lastTurnOutcome: 'CANCELLED' },
+    latestOutcomeTurn: row('opening-1', 'message', 'cancelled before start', {
+      seq: 1,
+      status: 'ANSWERED',
+      outcome: 'CANCELLED',
+      clientTurnId: SessionsService.initialTurnClientId(SESSION_ID),
+    }),
+  });
+  assert.deepEqual(await endedCleanly.listQueuedTurns(OWNER_ID, SESSION_ID, 'active'), []);
 });
