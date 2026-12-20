@@ -44,11 +44,11 @@ function read(servingTasks: LandingReasonServingTask[]) {
 
 test('committed work with a mismatched workspace repository and no delivery holds project DONE', () => {
   const work = { isolationStatus: 'worktree', branch: 'orbit/x', branchSha: 'a'.repeat(40), baseSha: 'b'.repeat(40),
-    changedFiles: ['app.ts'], workspace: { repoUrl: 'git@github.com:example/orbit.git' } };
+    changedFiles: ['app.ts'], workspace: { repoUrl: 'git@github.com:jianghailong-xy/orbit.git' } };
   const elsewhere = servingTask('t1', {
     deliveredSha: null, deliveredBaseSha: null,
     sessions: [work],
-    project: { codebases: [{ canonicalRepoUrl: 'https://github.com/example/orbit' }] },
+    project: { codebases: [{ canonicalRepoUrl: 'https://github.com/jianghailong-xy/orbit' }] },
   });
   const codeTasks = Array.from({ length: 4 }, (_, index) => ({ ...elsewhere, id: `code-${index}`, codeless: false }));
   const codeless = { ...servingTask('codeless', { sessions: [] }), codeless: true };
@@ -85,6 +85,12 @@ test('standard GitHub remotes identify the same repository across workspaces', (
   assert.equal(workOnProjectRepository('git@other.example:example/orbit.git', {
     canonicalRepoUrl: 'https://other.example/example/orbit',
   }), false);
+});
+
+test('the incident workspaces and project binding identify the same GitHub repository', () => {
+  const binding = { canonicalRepoUrl: 'https://github.com/jianghailong-xy/orbit' };
+  assert.equal(workOnProjectRepository('https://github.com/jianghailong-xy/orbit.git', binding), true);
+  assert.equal(workOnProjectRepository('git@github.com:jianghailong-xy/orbit.git', binding), true);
 });
 
 test('work that ran no branch and reported nothing has nothing to land (P-M3)', () => {
