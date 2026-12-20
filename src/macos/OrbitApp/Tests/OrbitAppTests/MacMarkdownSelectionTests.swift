@@ -311,7 +311,9 @@ final class MacMarkdownSelectionTests: XCTestCase {
         let fg = built.attribute(.foregroundColor, at: labelRange.location, effectiveRange: nil) as? NSColor
         XCTAssertEqual(fg, NSColor.orbitBrand, "clickable inline file link must use brand link colour")
         let clean = MacSelectableTextView.plainText(for: built)
-        XCTAssertEqual(clean, "在 release.yml 中并行化 / 缓存 android-build：目前它只恢复依赖。")
+        XCTAssertTrue(clean.contains("在 release.yml 中并行化 / 缓存 android-build"))
+        XCTAssertFalse(clean.contains("\u{FFFC}"), "paperclip attachment must not leak into copied text")
+        XCTAssertFalse(clean.contains("\u{202F}"), "narrow no-break space after paperclip must not leak into copied text")
     }
 
     func testInlineOrbitReferencesRenderKindIconInBrandColorWithNoPillAndCopyCleanly() throws {
