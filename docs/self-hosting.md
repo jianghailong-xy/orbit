@@ -1832,19 +1832,34 @@ calls over several apiservers. It sends each call, whether a request, a heartbea
 apiserver in `LINK_INTERNAL_API_URLS`. A call that is safe to send again goes to the next apiserver when one cannot be
 reached.
 
-The web gateway sends two kinds of request to every apiserver, once the deployment mounts its routes for several
-apiservers (below):
+The web gateway sends these requests to every apiserver, once the deployment mounts its routes for several
+apiservers (`gateway/several-apiservers/server/routes.conf`, below):
 
 - **Session streams** (`GET /api/sessions/:id/events`, the transcript a person watches as it is written), by session.
+- **Guest streams** (`GET /api/guest-sessions/:id/stream`), by session, so a guest's stream reaches the apiserver its
+  owner's streams of that session reach.
+- **Public link streams** (`GET /api/shared/:token/stream` and `GET /api/shared/:token/sessions/:id/stream`), by the
+  link's token.
 - **Link tokens** (`POST /api/runner/link-token`), to the apiserver with the fewest requests in flight. A runner asks for
   one when it connects and about once an hour after, and every runner asks at once when they all restart after a
   release.
+- **Sandbox execs** (`GET /api/sandboxes/:id/exec`, a WebSocket held for as long as its command runs), to the apiserver
+  with the fewest in flight. Any apiserver serves one, since the counts of attached clients are kept in PostgreSQL.
 
-It sends everything else a person does to the first apiserver. A Codex "Sign in with ChatGPT" runs its sign-in in the
-process that started it, so all of one person's other requests must reach that same process. While the first apiserver
-is stopping or stopped, as an upgrade recreates it, those requests go to the others
+It sends everything else a person does to the first apiserver, with the others as its backup. A Codex "Sign in with
+ChatGPT" runs its sign-in in the process that started it, so all of one person's other requests must reach that same
+process. The same routing keeps on one process what each apiserver holds in its own memory:
+
+- **The sign-in and abuse limiters**, such as the password login's budgets of wrong passwords
+  (`auth/auth.service.ts`) and the public links' rate limit. Each apiserver process counts on its own, so on one
+  process the limits hold as written.
+- **The Open list's delta cursors** (`GET /sessions?view=open&since=`, `sessions/open-list-delta.ts`). The snapshot a
+  cursor names lives in the process that issued it. A cursor another process does not hold is answered with the whole
+  list and a fresh cursor, so a client always recovers, but each such poll downloads the whole list.
+
+While the first apiserver is stopping or stopped, as an upgrade recreates it, those requests go to the others
 (`gateway/several-apiservers/first/`), and back to the first once it answers again. A sign-in that was under way when it
-stopped has to be started again.
+stopped has to be started again; limiter counts and cursors start over there.
 
 **Runners on the link.** Several apiservers need every runner to work over the [runner link](#runner-link), as every
 runner of this release does.
@@ -2019,10 +2034,29 @@ several processes they repeat work but do nothing twice:
 memory of the apiserver that took the call. So with several apiservers, a session's recap still asks its model once per two-minute
 window, one turn's tool approvals ring the owner's phone once, and an agent's `notify` rings it at most once a minute.
 
-**The reaper, the task scheduler's sweep and the auto-retry sweep** run in one apiserver at a time:
+**The leader's jobs** run in one apiserver at a time, the leader:
+
+- **The reaper**, every 30 seconds: it brings back to Open the filed sessions with a question waiting on their owner,
+  reaps the runs of runners gone silent, and pushes an owner whose runner went offline without saying so. Its hourly
+  purge also deletes the sessions whose time in Trash is up, the lapsed runner link revocations, the rows of apiserver
+  processes gone more than a day, and the mass disconnections that hold nothing any more.
+- **The task scheduler's sweep** (the tasks' reconcile tick): it replaces the runs held for a lost runner, starts the
+  tasks that are ready and the scheduled tasks that are due, and gives a stalled task list a foreman.
+- **The auto-retry sweep**: it sends again the message of a turn that failed on a quota or a provider error, once
+  its wait is up.
+- **The pull request door's re-read**, every minute: it reads again the pull requests a landing waits on, and acts on
+  GitHub's answer.
+- **The adaptive model tiers' job**, hourly: it evaluates the tiers once their last evaluation is a day old.
+- **The file retention sweep**, hourly: it carries out the files' expiry and deletes the bytes nothing holds.
+- **The weekly file scrub** (Sunday 03:00 UTC), which checks the stored files against their rows.
+- **The account purge**, hourly: it erases the accounts closed long enough ago.
+- **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
+  wikis in Trash that are due.
+- **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
-  `now runs the reaper, the task sweep and the auto-retry sweep`. The others ask for the lock every 5 seconds.
+  `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the
+  lock every 5 seconds.
 - **Takeover.** When that apiserver stops or loses the database, the lock is released with its connection, and another
   apiserver takes it within a few seconds. For its first 3 minutes the new one reaps no session for a silent runner,
   as an apiserver that has just started does.
@@ -2030,6 +2064,10 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
   failed to write a runner's heartbeat, and reports there every 10 seconds. The reaper reads every other apiserver's
   row. So it reaps no session for a silent runner while another apiserver's heartbeat writes are failing, or while
   another apiserver has stopped reporting.
+
+The rest of the work of the services above (Feishu's inbox and outbox workers, for example) runs in every
+apiserver. The [wiki worker](#wiki-system-model)'s timers, its model probe, its request queue and its job runs, are in
+the `wiki-worker` process, not in any apiserver.
 
 **Antigravity's pasted sign-in code and the Cursor key check** are held in the memory of the apiserver that took them.
 The apiserver a runner's heartbeat lands on asks that one for them over the runner link's NATS, so they reach the runner
@@ -2039,7 +2077,7 @@ whichever apiserver the link gateway hands its heartbeats to.
 the apiserver, and this section says how each works:
 
 - Every runner works over the runner link.
-- The reaper, the task scheduler's sweep and the auto-retry sweep run in one apiserver at a time.
+- The leader's jobs run in one apiserver at a time.
 - Antigravity's pasted sign-in code and the Cursor key check reach the runner from any apiserver.
 - Recaps, approval alerts and agents' notifications are decided on the database rows they are about.
 - An upgrade recreates every apiserver.
