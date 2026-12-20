@@ -484,10 +484,12 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
     public let behindSince: String?
     public let updatedAt: String?
     public let message: String?
+    /// The last update left the CLI unable to start and the runner's own repair did not bring it back.
+    public let broken: Bool?
 
     public init(status: String? = nil, at: String? = nil, okAt: String? = nil,
                 latest: String? = nil, behindSince: String? = nil,
-                updatedAt: String? = nil, message: String? = nil) {
+                updatedAt: String? = nil, message: String? = nil, broken: Bool? = nil) {
         self.status = status
         self.at = at
         self.okAt = okAt
@@ -495,6 +497,7 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
         self.behindSince = behindSince
         self.updatedAt = updatedAt
         self.message = message
+        self.broken = broken
     }
 }
 

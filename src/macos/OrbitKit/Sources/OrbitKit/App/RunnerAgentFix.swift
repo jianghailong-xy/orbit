@@ -82,6 +82,12 @@ public enum RunnerAgentFixLogic {
         return panelState(fix, RunnerAgentFixTarget(kind: .installFailed, engine: engine))
     }
 
+    /// An engine's update-warning panel's Fix with an agent (web `RunnerEngines` `updateFixView`).
+    public static func engineNotUpdatingState(_ runner: Runner, engine: String) -> RunnerAgentFixState? {
+        guard let fix = runner.agentFix else { return nil }
+        return panelState(fix, RunnerAgentFixTarget(kind: .engineNotUpdating, engine: engine))
+    }
+
     /// Under an Update Engines Now report: nil unless the finished run has a failed line (drawn red) and the
     /// server sends `agentFix`; then as on an Install failed panel, the engine rows being above it here too.
     public static func engineUpdateState(_ runner: Runner) -> RunnerAgentFixState? {

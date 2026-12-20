@@ -2601,6 +2601,12 @@ public final class APIClient: @unchecked Sendable {
         return try await post("runners/\(runnerID)/install", body: Request(engine: engine))
     }
 
+    /// Cancel an engine install in flight, or dismiss a failed install / finished engine update report
+    /// (DELETE /runners/:id/install).
+    public func cancelRunnerInstall(_ runnerID: String) async throws {
+        try await deleteRaw("runners/\(runnerID)/install")
+    }
+
     @discardableResult
     public func refreshRunnerModels(_ id: String) async throws -> RunnerModelRefresh {
         try await postEmpty("runners/\(id)/refresh-models")
@@ -2686,6 +2692,12 @@ public final class APIClient: @unchecked Sendable {
     public func setDefaultRunnerAccount(_ id: String, engine: LoginEngine,
                                         account: String) async throws -> RunnerClaudeAccountSwapState {
         try await postEmpty("runners/\(id)/accounts/\(engine.rawValue)/\(account)/set-default")
+    }
+
+    /// Dismiss a failed Set as default banner on the runner's record
+    /// (DELETE /runners/:id/accounts/:engine/:account/set-default).
+    public func dismissSetDefaultFailure(_ id: String, engine: LoginEngine, account: String) async throws {
+        try await deleteRaw("runners/\(id)/accounts/\(engine.rawValue)/\(account)/set-default")
     }
 
     /// Bring back the Default `removeRunnerAccount` took off Orbit's list: Orbit's own record, as the

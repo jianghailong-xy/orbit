@@ -7,8 +7,6 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -32,6 +30,7 @@ struct MacProjectsPage: View {
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
                 .padding(.bottom, 24)
             }
+            .macWindowBarHeadAbove { head }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         }
         .task { await store.load() }
@@ -39,38 +38,35 @@ struct MacProjectsPage: View {
 
     // MARK: header
 
-    private var toolbar: some View {
-        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
-            collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen,
-            containerWidth: panelWidth,
-            maxColumnWidth: 900,
-            horizontalPadding: OrbitTokens.Space.pageSide
-        )
-        return VStack(alignment: .leading, spacing: 12) {
-            // From the web's page top (`MacChromeLayout.webPageTop`), the head 5pt under it as owner ruling E
-            // (2026-12-03) accepted, and the search field 11pt under the head, on the web's line.
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 4) {
-                    Text(AppSection.projects.title)
-                        .font(.orbitPageTitle)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
-                        .buttonStyle(MacWebButtonStyle(kind: .text))
-                    Button(action: newProject) {
-                        Label("New project", systemImage: "plus")
-                    }
-                    .buttonStyle(MacWebButtonStyle(kind: .primary))
-                }
-                // The 44pt band, centred on the web's 32pt head row.
-                .frame(height: MacChromeLayout.panelHeaderHeight)
-                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
-                .padding(.leading, extraLeading)
-                .padding(.top, MacChromeLayout.webPageTop + 5)
-                MacSearchField(prompt: "Search projects and goals", text: $query)
+    /// The title with History and New project on the window bar above the page's card (project "macOS one window
+    /// bar", layout A), over the centered 900pt column: on a wide panel the row starts where the column does, and on a
+    /// narrow one it moves only as far as the traffic lights and the sidebar toggle need.
+    private var head: some View {
+        let side = MacChromeLayout.centeredColumnLeading(containerWidth: panelWidth, maxColumnWidth: 900,
+                                                         horizontalPadding: OrbitTokens.Space.pageSide)
+        return HStack(spacing: 4) {
+            Text(AppSection.projects.title)
+                .font(.orbitPageTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                .buttonStyle(MacWebButtonStyle(kind: .text))
+            Button(action: newProject) {
+                Label("New project", systemImage: "plus")
             }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+        }
+        .padding(.trailing, side)
+        .macWindowBarHead(leading: side, leftmost: true)
+    }
+
+    private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // The head is on the window bar: the search field starts the card, 16pt under its top edge.
+            MacSearchField(prompt: "Search projects and goals", text: $query)
+                .padding(.top, 16)
             HStack(spacing: 12) {
                 Text(history == nil ? "Open projects" : "Project history")
                     .font(.orbitSidebarGroup)

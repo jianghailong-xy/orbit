@@ -275,6 +275,18 @@ final class ConsoleRegistry {
         return model
     }
 
+    /// A draft for `agent` on what `agents` has read of its providers, pools and models.
+    func draftModel(for agent: Agent, agents: AgentsModel, accountDefaultEffort: String?,
+                    folderID: String? = nil,
+                    onCreated: @escaping (Session) -> Void) -> ConsoleModel {
+        draftModel(for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
+                   configuredProviders: agents.configuredProviders,
+                   configuredProvidersLoaded: agents.configuredProvidersLoaded,
+                   providerPools: agents.providerPools, sharedPools: agents.sharedPools,
+                   modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
+                   accountDefaultEffort: accountDefaultEffort, folderID: folderID, onCreated: onCreated)
+    }
+
     func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, agents: AgentsModel?,
                          accountDefaultEffort: String?) -> ConsoleModel {
         let defaultModel = seed.model ?? agents?.effectiveDefaultModel(

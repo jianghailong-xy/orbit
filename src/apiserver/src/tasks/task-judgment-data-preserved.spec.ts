@@ -4050,14 +4050,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
       '2317_retired_checkout_schema_drop',
-      // 2318 adds the nullable `schedule_run.covers_slot_at` column (no default, backfill, constraint, trigger or
-      // index). It names no `task`, preserved relation, trigger, function or DONE fence.
+      // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
       '2318_schedule_run_covers_slot',
-      // 2319 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // Catalog-only source refusal constraint and machine remote probe column.
+      '2319_source_remote_missing_and_machine_remotes',
+      // Catalog-only widening of the session source refusal constraint.
+      '2320_source_work_dir_not_git',
+      // 2321 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
-      // main's 2318 when the project line synced main in.
-      '2319_session_machine_move'],
+      // main's 2320 when the project line synced main in.
+      '2321_session_machine_move'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -64,6 +64,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/RunnerRegisterGuide.tsx#1': "runner state is polled; no control-plane event announces a runner change",
   'src/components/RunnerSignIn.tsx#2': "a runner's login state is polled; no control-plane event announces it",
   'src/pages/RunnerBrowserPage.tsx#1': "a runner's login state is polled; no control-plane event announces it",
+  'src/components/WorkspaceView.tsx#34': "a runner's login state is refreshed on focus; no control-plane event announces it",
   'src/components/SessionSandboxesStrip.tsx#1': "an account's sandboxes are polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#1': "an account's active sandboxes and total count are polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#2': "an account's sandbox usage is polled; no control-plane event announces a sandbox change",

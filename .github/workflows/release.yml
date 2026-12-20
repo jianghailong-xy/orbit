@@ -899,10 +899,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      # The feed is merged now, at publish time, from gh-pages as it stands — not from the Pages site, which
-      # trails the branch while a Pages build waits — so a release published meanwhile stays in it. A push that
-      # loses to another release's reads the branch again and merges again. Only appcast.xml is touched; the
-      # public entrance pages.yml deploys stays as it is.
+      # The feed is merged now, at publish time, from gh-pages as it stands so a release published meanwhile
+      # stays in it. A push that loses to another release's reads the branch again and merges again. Only
+      # appcast.xml is touched on gh-pages.
       - name: Merge the appcast into GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
