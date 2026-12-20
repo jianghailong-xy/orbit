@@ -142,7 +142,7 @@ public enum SessionRunStart {
         // status is — which is the whole point: the bug this card exists for is a refused session
         // sitting on its claim forever, reading `Starting`.
         if let refused = refusalCard(sourceState: sourceState, code: sourceRefusalCode,
-                                     detail: sourceRefusalDetail) {
+                                     detail: sourceRefusalDetail, runnerName: runnerName) {
             return refused
         }
         guard machineReasonStands(status: status) else { return nil }
@@ -165,7 +165,7 @@ public enum SessionRunStart {
     /// The refusal's card, from the row the server wrote: the code, the ref and the runner's own
     /// words. Nothing here is inferred from `error` — a refusal is a column, not a sentence.
     static func refusalCard(sourceState: String?, code: String?,
-                            detail: SourceRefusalDetail?) -> Card? {
+                            detail: SourceRefusalDetail?, runnerName: String? = nil) -> Card? {
         guard sourceState == refusedState else { return nil }
         let fixAction = detail?.fixAction
         let ref = detail?.ref
@@ -179,6 +179,12 @@ public enum SessionRunStart {
         if let ref { lines.append(ref) }
         if let said = detail?.said { lines.append(said) }
 
+        if fixAction == "CLONE_WORKSPACE_REPO" {
+            return Card(why: "The work folder on \(machineName(runnerName)) is not a git checkout of the project’s repository.",
+                        body: nextStep(fixAction: fixAction, ref: ref), lines: lines,
+                        actions: [Action(kind: .chatAboutThis, label: chatAction)],
+                        footer: "No engine ran — the task is still open.")
+        }
         return Card(why: prose.why, body: prose.body, lines: lines,
                     actions: [Action(kind: .startItAgain, label: "Start it again"),
                               Action(kind: .chatAboutThis, label: chatAction)],
@@ -212,7 +218,12 @@ public enum SessionRunStart {
                     "The run starts from the project's repository, and the machine it was handed checks out a different one.")
         case "RETRY_OR_FIX_CREDENTIALS":
             return ("The runner couldn't reach the repository",
-                    "Asking the authority for this ref failed — the network, the credentials or the remote itself.")
+                    "Asking the authority for this ref failed — the network or the credentials.")
+        case "CLONE_WORKSPACE_REPO":
+            return ("The work folder is not a git checkout of the project’s repository.", nextStep(fixAction: fixAction, ref: nil))
+        case "FIX_WORKSPACE_REMOTE":
+            return ("This checkout has no matching git remote",
+                    "The project reads from a git remote that is not configured in this machine's checkout.")
         case "FIX_CODEBASE_CONFIG":
             return ("This project's repository binding isn't usable",
                     "A ref name or a commit in it is written in a form the server won't resolve.")
@@ -256,8 +267,16 @@ public enum SessionRunStart {
                 + "directory may be in the way at its worktree path, or `git worktree add` failed for the "
                 + "reason in the runner's own words above. Free space or clear the stale path on that "
                 + "machine, then start it. " + again
+        case "RETRY_OR_FIX_CREDENTIALS":
+            return "The runner could not reach the repository or its credentials were refused. Check the network "
+                + "connection and the runner's git credentials for this repository, then start it. " + again
+        case "CLONE_WORKSPACE_REPO":
+            return "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
+        case "FIX_WORKSPACE_REMOTE":
+            return "The checkout on this machine does not have the git remote this project reads from. Add the "
+                + "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
         default:
-            return "Fix it as \(fixAction ?? "") says, then start it. " + again
+            return "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

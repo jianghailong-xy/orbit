@@ -3,8 +3,8 @@ import OrbitKit
 
 // What a console's transcript asks the view around it for: the values its rows read, and the sheets its cards open.
 // One modifier, so every view that hosts a transcript gives it the same — the session page (`ConsoleView`, over the
-// transcript and its composer band, whose background tray draws tool cards too) and the panels (`WikiChatConversation`:
-// a schedule's run, a wiki or Drive chat). Before it, each built its own list and the panels' fell behind.
+// transcript and its composer band, whose background tray draws tool cards too) and the panels (a
+// schedule's run, a wiki, Drive or Scheduled chat). Before it, each built its own list and the panels' fell behind.
 
 extension View {
     /// The transcript's environment and sheets for `console` (see `TranscriptHost`).
@@ -33,6 +33,8 @@ private struct TranscriptHost: ViewModifier {
     /// A wide shell: a task this conversation opens opens over it, not in the Tasks section
     /// (owner decision 2026-11-12).
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
+    /// A phone: a task link in plain `Text` pushes over the conversation rather than switching tabs.
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     /// The transcript's one full-screen image viewer (see `SessionImagePreview`): the image it's open
     /// on, and the pages it was opened over.
     @Namespace private var imagePreviewNS
@@ -51,6 +53,13 @@ private struct TranscriptHost: ViewModifier {
     // Split in four so no one expression is the whole chain: a chain this long timed out the type-checker.
     func body(content: Content) -> some View {
         files(reviews(records(values(content))))
+            // The owner requests this conversation filed, each drawn where it was asked.
+            .onChange(of: appModel.ownerRequests?.forSession(console.sessionID), initial: true) { _, requests in
+                console.adoptOwnerRequests(requests ?? [])
+            }
+            .task(id: console.sessionID) {
+                await appModel.ensureOwnerRequestsLoaded(for: console.sessionID)
+            }
             // A host reused for another session (a schedule's pane picking another run) closes what the last one opened.
             .onChange(of: console.sessionID) { _, _ in
                 promotionReview = nil
@@ -61,6 +70,9 @@ private struct TranscriptHost: ViewModifier {
                 evidenceFiles = nil
                 filePreview = nil
                 approvalReviewDrafts = ApprovalReviewDrafts()
+                imagePreviewTarget = nil
+                imagePreviewPages = []
+                fetchedToolImages.byCard.removeAll()
             }
     }
 
@@ -75,14 +87,17 @@ private struct TranscriptHost: ViewModifier {
             .environment(\.sessionImagePreview, sessionImagePreview)
             // The workspace's background agents and workflows, for the cards that draw them.
             .environment(\.taskActivity, taskActivity)
-            .sessionTranslation(console, user: appModel.user)
+            // Settings › Translation: an answered question keeps the language its card was in, and a translated
+            // message's foot can do what frames 4–6 say (see `TranslationViews`).
+            .environment(\.questionTranslations, console.questionTranslations)
+            .environment(\.translationActions, translationActions)
             .environment(\.transcriptReviewingCard, approvalReview != nil || promotionReview != nil)
             // A task link in this conversation — prose on the Mac, a card's own button —
             // opens over the conversation on a wide shell (owner decision 2026-11-12). With
             // the flag false (every phone) this is the app's own door, word for word.
             .environment(\.openURL, OpenURLAction { [console] url in
                 if appModel.openHtmlPreviewLink(url, sessionID: console.sessionID) { return .handled }
-                return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
+                return appModel.openOrbitLink(url, overConsole: opensPagesOverConsole, overPage: opensTasksOverPage) ? .handled : .leaving(url)
             })
             // A landing card under its call says whether it waits on the owner, for the capsule.
             .environment(\.landingCardWaits, EquatableAction(id: ObjectIdentifier(console)) { [console] report in
@@ -130,9 +145,6 @@ private struct TranscriptHost: ViewModifier {
             .sheet(item: $approvalReview) { target in
                 ApprovalReviewSheet(console: console, target: target)
                     .environment(approvalReviewDrafts)
-                    // A sheet sits outside the transcript's environment, and a card's Markdown
-                    // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
-                    .environment(console.attachments)
             }
             // What a card's file area opens, here for the reason the receipt's sheet is.
             .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
@@ -144,26 +156,15 @@ private struct TranscriptHost: ViewModifier {
     }
 
     private func files<V: View>(_ view: V) -> some View {
-        view
+        let sessionPreview = sessionImagePreview
+        return view
+            // The viewer is presented out here, past the environment `values` gives, so the file carries its session.
             .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
+                var target = target
+                target.sessionPreview = sessionPreview
                 filePreview = target
             })
-            .monospaceOutputViewer(
-                isPresented: Binding(
-                    get: { filePreview != nil },
-                    set: { if !$0 { filePreview = nil } }
-                ),
-                text: filePreview?.preview.text ?? "",
-                lineCount: filePreview?.preview.lineCount ?? 0,
-                title: filePreview?.title ?? "File",
-                previewKind: filePreview?.preview.kind ?? .plain,
-                onOpenFile: {
-                    if let target = filePreview,
-                       !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
-                        appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
-                    }
-                }
-            )
+            .textFilePreview($filePreview, app: appModel)
             .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                           store: console.attachments)
     }
@@ -183,6 +184,20 @@ private struct TranscriptHost: ViewModifier {
             reveal: { console.revealAgent($0) },
             parentEngine: appModel.session(id: console.sessionID)?.engine,
             fullPayload: { await console.fullPayload(seq: $0) })
+    }
+
+    private var translationActions: TranslationActions {
+        let console = console
+        let user = appModel.user
+        return TranslationActions(
+            on: SessionTranslation.isOn(user),
+            bilingual: SessionTranslation.bilingual(user?.preferences),
+            agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
+            retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
+            sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
+            cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
+            retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+            consoleID: ObjectIdentifier(console))
     }
 
     /// Gathers the session's pages when a thumbnail is tapped — never while the transcript renders or

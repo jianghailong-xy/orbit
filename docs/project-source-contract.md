@@ -429,7 +429,9 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 |---|---|---|---|---|---|
 | `PROJECT_CODEBASE_UNBOUND` | 解析 | 409 | G0：任务需要代码，其 Project 没有 `ProjectCodebase` | `projectId`, `taskId` | `BIND_CODEBASE` |
 | `BASE_REPO_MISMATCH` | 解析 | 409 | G1：执行位置的 checkout 与冻结的仓库身份不符 | 期望与实际的 `canonicalRepoUrl` / `rootCommitSha` | `FIX_WORKSPACE_REPO` |
-| `SOURCE_AUTHORITY_UNREACHABLE` | 解析 | 503 | G2：向权威提问失败（网络/凭据/远端不存在） | `refAuthority`, `remoteName`, git 原始 stderr | `RETRY_OR_FIX_CREDENTIALS` |
+| `SOURCE_AUTHORITY_UNREACHABLE` | 解析 | 503 | G2：向权威提问失败（网络/凭据） | `refAuthority`, `remoteName`, git 原始 stderr | `RETRY_OR_FIX_CREDENTIALS` |
+| `SOURCE_REMOTE_MISSING` | 解析 | 409 | G2：执行位置的 checkout 没有绑定所指的 git remote | `refAuthority`, `remoteName` | `FIX_WORKSPACE_REMOTE` |
+| `SOURCE_WORK_DIR_NOT_GIT` | 解析 | 409 | The machine's work folder is empty or is not a git checkout | `workDir`, `repoUrl` | `CLONE_WORKSPACE_REPO` |
 | `BASE_REF_NOT_FOUND` | 解析 | 409 | G3：ref 值 selector 的 ref 在权威处不存在 | `ref`, `refAuthority`, 权威处已有的近似 ref | `FIX_REF` |
 | `BASE_SHA_UNAVAILABLE` | 解析 | 409 | G4：SHA 在本机不是一个存在的 commit 对象，且从权威取不到 | `sha`, `sourceKind`, 取过哪些来源 | `RESTORE_COMMIT` |
 | `DEPENDENCY_BASE_NOT_LANDED` | 解析 | 409 | G5：`requiredContains` 中有 SHA 未被基线包含 | 每个缺失的 `{ taskId, sha }` + 基线 SHA | `SYNC_INTEGRATION_LINE` |
@@ -455,11 +457,13 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 
 > 实现记（2026-10-07）：SR50 的两个写入方到此齐了，上面两条实现记末尾那句"没有写入方"作废。**解析期**的拒绝在 `/source/pin` 赢下那次 CAS 的同一个事务里写（`raiseSourceUnresolvedBlocker`，随后 `recordDispatchRefusal`）；**检出期**的拒绝（G4/G5/G6，runner 在 pin 冻结之后判出）在 `/finalize` 收尾这次运行的同一个事务里写同一条。两扇门写出的行同形：键是 `<kind>:<code>:<ref>`，detail 是 `{code, fixAction, ref, taskIds}`，`requiredAction` 取 §10.1 第六列那一步的同一句话（不是第二份文案），顺序也都是先 blocker 后任务 —— 那不是偏好而是锁序：blocker 的外键取 `project` 的 rank 40，任务行是 rank 50。一条线一个码只留一条已开的行（0125 的部分唯一索引），所以同一条线被两个任务拒绝、或同一个任务被拒两次，都还是那一条；任务不在任何项目里就没有行可挂，拒绝仍写在任务上。**拒绝本身没有放宽**：`/finalize` 那条路的谓词一个字都没动，补的只是拒绝之后的痕迹。断言在 `task-dispatch-refusal-visible.pg.spec.ts`。
 
-> 实现记（2026-12-20）：G6 拆出 G7 与 `CHECKOUT_FAILED`。此前 `WORKTREE_REQUIRED` 一个码盖住两类谓词：隔离**配置**不可得（非 git 仓库 / `enableWorktree` 关 / 无分支可隔离）与检出**环境**失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire）——后者让云/隔离会话收到"去开隔离"的误导建议，还在项目页开 `SOURCE_UNRESOLVED` 的 CRITICAL blocker，尽管没有任何一条线要人改。现在 runner 只对配置子因发 `WORKTREE_REQUIRED`，环境子因发 `CHECKOUT_FAILED`（fixAction `FIX_RUNNER_CHECKOUT`，不落 blocker，见 SR50 的例外）；`session_source_refusal_code_chk` 由迁移 2319 加宽收进新码。兼容：旧 runner 对环境故障仍发 `WORKTREE_REQUIRED`——PINNED 会话上按原样记录（无法与配置子因区分）；Legacy（`UNBOUND`）会话上它只可能是环境故障（Legacy 路径没有隔离闸，配置不满足时是**降级**到 shared 而不是拒绝），控制面在 `readDispatchRefusal` 里把它归类为 `CHECKOUT_FAILED`；web 的 RunNeverStartedCard 对 `UNBOUND` 会话也只从 error 行认 G6/G7 这两个检出期码，其余长得像码的 error 仍按机器原因处理，macOS/Android 卡片同步新增 `FIX_RUNNER_CHECKOUT` 的文案。
+> 实现记（2026-12-20）：G6 拆出 G7 与 `CHECKOUT_FAILED`。此前 `WORKTREE_REQUIRED` 一个码盖住两类谓词：隔离**配置**不可得（非 git 仓库 / `enableWorktree` 关 / 无分支可隔离）与检出**环境**失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire）——后者让云/隔离会话收到"去开隔离"的误导建议，还在项目页开 `SOURCE_UNRESOLVED` 的 CRITICAL blocker，尽管没有任何一条线要人改。现在 runner 只对配置子因发 `WORKTREE_REQUIRED`，环境子因发 `CHECKOUT_FAILED`（fixAction `FIX_RUNNER_CHECKOUT`，不落 blocker，见 SR50 的例外）；`session_source_refusal_code_chk` 由迁移 2321 加宽收进新码。兼容：旧 runner 对环境故障仍发 `WORKTREE_REQUIRED`——PINNED 会话上按原样记录（无法与配置子因区分）；Legacy（`UNBOUND`）会话上它只可能是环境故障（Legacy 路径没有隔离闸，配置不满足时是**降级**到 shared 而不是拒绝），控制面在 `readDispatchRefusal` 里把它归类为 `CHECKOUT_FAILED`；web 的 RunNeverStartedCard 对 `UNBOUND` 会话也只从 error 行认 G6/G7 这两个检出期码，其余长得像码的 error 仍按机器原因处理，macOS/Android 卡片同步新增 `FIX_RUNNER_CHECKOUT` 的文案。
 
-### 10.2 为什么 `BASE_REF_NOT_FOUND` 与 `SOURCE_AUTHORITY_UNREACHABLE` 是两个码
+A work folder that cannot supply a git checkout is refused as `SOURCE_WORK_DIR_NOT_GIT` before contacting the authority.
 
-前者是"问到了，那条 ref 不在"，是**配置错误**，重试一万次都是同样结果，`fixAction` 是改 ref。后者是"没问到"，是**可用性问题**，重试可能就好了。合成一个码会让重试策略和用户提示两处都失去依据 —— 这正是 PAC §12 E2 禁止的同义码的反面：两个码的谓词互斥且结论不同，因此必须分开。
+### 10.2 为什么 `BASE_REF_NOT_FOUND` 与 `SOURCE_AUTHORITY_UNREACHABLE`、`SOURCE_REMOTE_MISSING` 是三个码
+
+前者是"问到了，那条 ref 不在"，是**配置错误**，重试一万次都是同样结果，`fixAction` 是改 ref。`SOURCE_REMOTE_MISSING` 是"本机 checkout 根本没有这个 git remote"，同样不会因重试而改变，`fixAction` 是 `FIX_WORKSPACE_REMOTE`（补上 remote、换一台机器，或标记任务不需要代码）。`SOURCE_AUTHORITY_UNREACHABLE` 才是"有这个 remote 但没问到"（网络故障或凭据被拒）。合成一个码会让重试策略和用户提示两处都失去依据 —— 这正是 PAC §12 E2 禁止的同义码的反面：三个码的谓词互斥且结论不同，因此必须分开。
 
 ### 10.3 落到 `project_blocker`
 

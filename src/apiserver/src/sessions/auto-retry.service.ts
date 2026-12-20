@@ -1,6 +1,7 @@
 import { isRunNotifyTurn } from './run-notify';
 import {
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -652,6 +653,32 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // re-armed for the next sweep with the attempt count untouched, which is what turns
         // this into "waiting for the runner" instead of five backoffs and a give-up.
         const capabilities = deriveSessionCapabilities(session, now.getTime());
+        // Permanent resume blocks (retryPolicy: 'NEVER' in session-recovery.ts, plus TRASHED): no
+        // backoff will ever make this row resumable, so disarm immediately without waking a managed
+        // runner or burning all five retry slots. Claude rows with (numTurns > 0, !runtimeSessionId)
+        // are the one exception: SessionsService.resume repairs them inside its revive transaction.
+        const claudeNeedsRuntimeRepair =
+          capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+          && session.provider === 'claude'
+          && session.numTurns > 0
+          && !session.runtimeSessionId;
+        if (
+          !claudeNeedsRuntimeRepair
+          && (
+            capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+            || capabilities.resumeBlockedReason === 'NOT_STARTED'
+            || capabilities.resumeBlockedReason === 'NO_RUNNER'
+            || capabilities.resumeBlockedReason === 'TRASHED'
+          )
+        ) {
+          await this.disarm(
+            session.id,
+            session,
+            session.retryAt,
+            `session cannot be resumed (${capabilities.resumeBlockedReason})`,
+          );
+          continue;
+        }
         // A managed runner that is not READY — asleep, draining, starting, waiting for capacity — is
         // asked to wake, and waited for with nothing spent: no attempt (the run did not fail again),
         // and no give-up clock (it comes back by itself; the mapping's own state and reason say what it
@@ -1051,6 +1078,22 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         }
         this.log.log(`session ${session.id} resumed (retry ${attempts + 1})`);
       } catch (e) {
+        // A deterministic non-retryable refusal (e.g. SESSION_MISSING_CONTEXT / SESSION_NOT_STARTED
+        // / SESSION_NO_RUNNER raced in after the pre-claim read) will never succeed on a later sweep:
+        // drop the claim and settle the session instead of burning every backoff step.
+        const recoveryPolicy = e instanceof HttpException
+          ? (e.getResponse() as { recovery?: { retryPolicy?: unknown } } | null)?.recovery?.retryPolicy
+          : undefined;
+        if (recoveryPolicy === 'NEVER' && claimedAt) {
+          await this.giveUpClaim(
+            session.id,
+            session,
+            attempts,
+            claimedAt,
+            e instanceof Error ? e.message : String(e),
+          ).catch(() => {});
+          continue;
+        }
         // The resume failed (runner gone, session raced into another state). Back off and
         // try again rather than dropping the retry: the message is still unanswered.
         const spent = attempts + 1;
