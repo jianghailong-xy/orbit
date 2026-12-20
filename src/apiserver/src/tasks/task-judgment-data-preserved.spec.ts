@@ -4044,16 +4044,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
-      // Catalog-only source refusal constraint and machine remote probe column.
-      '2313_source_remote_missing_and_machine_remotes',
       '2314_conversation_turn_person_pending_idx',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
       '2317_retired_checkout_schema_drop',
+      // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
+      '2318_schedule_run_covers_slot',
+      // Catalog-only source refusal constraint and machine remote probe column.
+      '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
-      '2318_source_work_dir_not_git'],
+      '2320_source_work_dir_not_git'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
