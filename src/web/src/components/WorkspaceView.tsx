@@ -2417,7 +2417,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
                   </button>
                 </Tooltip>
               )}
-              {openable && !fixing && draftPreviewText !== null ? (
+              {openable && !fixing && !active && draftPreviewText !== null ? (
                 <>
                   <span className="session-draft-pill" aria-hidden="true">
                     {DRAFT_PENCIL_SVG}
@@ -13624,10 +13624,13 @@ export function WorkspaceView({
       );
     }
     const watching = sessionWatching(watchingBySession, entry.id);
-    const draftPreview = formatSessionDraftPreview(
-      savedSessionDrafts[entry.id],
-      imagesByDraft[entry.id],
-    );
+    const active = entry.id === selectedId;
+    const draftPreview = active
+      ? null
+      : formatSessionDraftPreview(
+          savedSessionDrafts[entry.id],
+          imagesByDraft[entry.id],
+        );
     return (
       <SessionEntryRow
         key={entry.id}
@@ -13640,7 +13643,7 @@ export function WorkspaceView({
         watchingLine={watching?.line ?? null}
         draftPreviewText={draftPreview?.text ?? null}
         draftAttachmentOnly={draftPreview?.attachmentOnly ?? false}
-        active={entry.id === selectedId}
+        active={active}
         renaming={renamingId === entry.id}
         menuOpen={menuOpenId === entry.id}
         pressAt={pressMenu?.id === entry.id ? pressMenu : null}

@@ -238,23 +238,27 @@ describe('WorkspaceView session list Composer draft display', () => {
     vi.clearAllMocks();
   });
 
-  it('shows the neutral Draft pill on the session row, keeps Needs you chip, survives switching and reload, and clears when emptied', async () => {
+  it('hides the Draft pill while editing the active session, shows it after switching and reload, keeps Needs you chip, and clears when emptied', async () => {
     await mount(`/sessions/${SESSION_A_PUBLIC}`);
 
     await act(async () => {
       setComposerText('Merge into main\nto upgrade');
     });
 
+    // While Session A is actively being edited, its sidebar row must not show the Draft pill.
     await waitForUi(() => {
+      const ta = mounted().querySelector<HTMLTextAreaElement>('.composer-box textarea');
+      expect(ta?.value).toBe('Merge into main\nto upgrade');
       const rowA = rowForTitle(SESSION_A.title);
-      expect(rowA.querySelector('.session-draft-pill')?.textContent).toContain('Draft');
-      expect(rowA.querySelector('.session-draft-preview')?.textContent).toBe('Merge into main to upgrade');
+      expect(rowA.querySelector('.session-draft-pill')).toBeNull();
+      expect(rowA.querySelector('.session-draft-preview')).toBeNull();
       expect(rowA.querySelector('.session-mark.tone-amber')?.textContent).toContain('Needs you');
       const rowB = rowForTitle(SESSION_B.title);
       expect(rowB.querySelector('.session-draft-pill')).toBeNull();
     });
 
-    // Switch to Session B: Session A keeps its draft preview in the list, Session B's composer is empty.
+    // Switch to Session B: Session A now displays its draft preview in the list (keeping Needs you),
+    // and Session B's composer is empty.
     await act(async () => {
       navigateTo!(`/sessions/${SESSION_B_PUBLIC}`);
     });
@@ -262,7 +266,9 @@ describe('WorkspaceView session list Composer draft display', () => {
       const ta = mounted().querySelector<HTMLTextAreaElement>('.composer-box textarea');
       expect(ta?.value).toBe('');
       const rowA = rowForTitle(SESSION_A.title);
+      expect(rowA.querySelector('.session-draft-pill')?.textContent).toContain('Draft');
       expect(rowA.querySelector('.session-draft-preview')?.textContent).toBe('Merge into main to upgrade');
+      expect(rowA.querySelector('.session-mark.tone-amber')?.textContent).toContain('Needs you');
     });
 
     // Simulate a full reload (unmount + remount on Session B): Session A's draft is still in the list from localStorage.
@@ -274,17 +280,24 @@ describe('WorkspaceView session list Composer draft display', () => {
       expect(rowA.querySelector('.session-draft-preview')?.textContent).toBe('Merge into main to upgrade');
     });
 
-    // Switch back to Session A: composer restores the full multiline draft, and clearing it removes the list badge.
+    // Switch back to Session A: composer restores the full multiline draft, and its list row hides
+    // the Draft pill again while being edited.
     await act(async () => {
       navigateTo!(`/sessions/${SESSION_A_PUBLIC}`);
     });
     await waitForUi(() => {
       const ta = mounted().querySelector<HTMLTextAreaElement>('.composer-box textarea');
       expect(ta?.value).toBe('Merge into main\nto upgrade');
+      const rowA = rowForTitle(SESSION_A.title);
+      expect(rowA.querySelector('.session-draft-pill')).toBeNull();
     });
 
+    // Clearing Session A's draft and switching away keeps the Draft pill gone.
     await act(async () => {
       setComposerText('   ');
+    });
+    await act(async () => {
+      navigateTo!(`/sessions/${SESSION_B_PUBLIC}`);
     });
     await waitForUi(() => {
       const rowA = rowForTitle(SESSION_A.title);
@@ -292,7 +305,7 @@ describe('WorkspaceView session list Composer draft display', () => {
     });
   });
 
-  it('shows attachment-only draft label when an image is pasted with empty text', async () => {
+  it('shows attachment-only draft label after switching away from a session with a pasted image', async () => {
     await mount(`/sessions/${SESSION_B_PUBLIC}`);
     const box = mounted().querySelector<HTMLTextAreaElement>('.composer-box textarea')!;
     const file = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' });
@@ -302,6 +315,17 @@ describe('WorkspaceView session list Composer draft display', () => {
     });
     await act(async () => {
       box.dispatchEvent(event);
+    });
+
+    // Staged attachment appears in the composer, but the active row stays clean until switching away.
+    await waitForUi(() => {
+      expect(mounted().querySelector('.composer-attach')).not.toBeNull();
+      const rowB = rowForTitle(SESSION_B.title);
+      expect(rowB.querySelector('.session-draft-pill')).toBeNull();
+    });
+
+    await act(async () => {
+      navigateTo!(`/sessions/${SESSION_A_PUBLIC}`);
     });
 
     await waitForUi(() => {
