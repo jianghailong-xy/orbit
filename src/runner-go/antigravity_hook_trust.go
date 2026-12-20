@@ -169,10 +169,11 @@ func agyStrictJSON(data []byte, into interface{}) bool {
 }
 
 // agyHookExecutables pins what the hooks run: each command's program, and every other word of it that names a file
-// (a script handed to an interpreter). agy runs a command with `sh -c` in hookDir, the .agents directory its
-// hooks.json is in, so that is where a relative word is looked up, the program's own (`./guard.sh`) included; a bare
-// program name is looked up on pathEnv. False when a program cannot be found or read, and when a word may name a
-// file this cannot tell (agyHookRelativeFile): what is not pinned could change, or appear, after the approval.
+// (a script handed to an interpreter) or a program on pathEnv (`timeout 5 guard`, `sh -c guard`). agy runs a command
+// with `sh -c` in hookDir, the .agents directory its hooks.json is in, so that is where a relative word is looked up,
+// the program's own (`./guard.sh`) included. False when a program cannot be found or read, and when what runs cannot
+// be told from the command (agyHookRelativeFile, agyHookHidesWhatItRuns): what is not pinned could change, or appear,
+// after the approval.
 func agyHookExecutables(commands []string, hookDir, pathEnv string) ([]AgyHookExecutable, bool) {
 	pinned := map[string]string{}
 	pin := func(path string) bool {
@@ -189,7 +190,8 @@ func agyHookExecutables(commands []string, hookDir, pathEnv string) ([]AgyHookEx
 		words := shellWords(command)
 		// What the shell fills in as the hook runs is not in the file, and after a cd relative words are not read
 		// from hookDir.
-		if len(words) == 0 || strings.ContainsAny(command, "$`") || slices.Contains(words, "cd") || slices.Contains(words, "pushd") {
+		if len(words) == 0 || strings.ContainsAny(command, "$`") || slices.Contains(words, "cd") || slices.Contains(words, "pushd") ||
+			agyHookHidesWhatItRuns(words, hookDir) {
 			return nil, false
 		}
 		program := words[0]
@@ -218,6 +220,11 @@ func agyHookExecutables(commands []string, hookDir, pathEnv string) ([]AgyHookEx
 				if !ok || (file != "" && !pin(file)) {
 					return nil, false
 				}
+				if !strings.ContainsAny(word, `/\`) {
+					if named := agyLookPath(word, pathEnv); named != "" && !pin(named) {
+						return nil, false
+					}
+				}
 				continue
 			}
 			if info, err := os.Stat(word); err == nil && info.Mode().IsRegular() && !pin(filepath.Clean(word)) {
@@ -231,6 +238,50 @@ func agyHookExecutables(commands []string, hookDir, pathEnv string) ([]AgyHookEx
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, true
+}
+
+// agyHookIndirectPrograms run something their command line does not name where this would look for it: from another
+// directory or PATH (env, sudo), from standard input (xargs), or from a file they find by themselves (make, npm).
+var agyHookIndirectPrograms = map[string]bool{
+	"env": true, "sudo": true, "doas": true, "su": true, "runuser": true, "chroot": true, "xargs": true, "parallel": true,
+	"make": true, "gmake": true, "npm": true, "npx": true, "pnpm": true, "yarn": true, "bunx": true, "uv": true, "uvx": true, "pipx": true,
+}
+
+// agyHookInterpreter matches an interpreter that can also load a module by name or run code from its command line.
+var agyHookInterpreter = regexp.MustCompile(`^(python|pythonw|pypy|node|nodejs|deno|bun|tsx|ts-node|ruby|perl|php|lua|luajit|osascript)[0-9.]*$`)
+
+// agyHookPlainOption matches the options that may come between an interpreter and its script, none of which loads
+// or runs anything: Python's -u, -B, -I and the like, and warnings on or off.
+var agyHookPlainOption = regexp.MustCompile(`^(-[bBdIOqsSuvw]+|--no-warnings)$`)
+
+// agyHookHidesWhatItRuns is whether a command uses a program of agyHookIndirectPrograms, or an interpreter that is
+// not handed a script file first: `python3 -m guard` loads guard.py from the hook's directory, and `python3 -c`,
+// `node --require` and `ruby -r` can too. The words are read wherever they stand, since any of them may be a program.
+func agyHookHidesWhatItRuns(words []string, hookDir string) bool {
+	for i, word := range words {
+		name := strings.TrimSuffix(filepath.Base(word), ".exe")
+		if agyHookIndirectPrograms[name] {
+			return true
+		}
+		if !agyHookInterpreter.MatchString(name) {
+			continue
+		}
+		rest := words[i+1:]
+		for len(rest) > 0 && agyHookPlainOption.MatchString(rest[0]) {
+			rest = rest[1:]
+		}
+		if len(rest) == 0 {
+			return true
+		}
+		script := rest[0]
+		if !filepath.IsAbs(script) {
+			script, _ = agyHookRelativeFile(hookDir, script)
+		}
+		if info, err := os.Stat(script); err != nil || !info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // agyHookRelativeFile is the real path of the regular file a hook command's relative word names from hookDir, or ""

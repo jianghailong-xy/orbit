@@ -379,12 +379,20 @@ agent 用 `write_file` 改写这份受信的 `hooks.json` 仍然要问 owner（�
 - 第一个词，也就是程序：绝对路径、按会话的 PATH 找到的裸名字，或带 `/` 的相对路径（`./guard.sh`）。找不到就不能信任。
 - 其余指向已存在普通文件的词：绝对路径，或从上面那个 `.agents/` 目录解析的相对路径（`sh hook.py`、`python3 scripts/guard.py`、`--script=guard.py`）。
   相对路径记的是解析软链后的真实路径。
+- 其余能在会话的 PATH 上找到的裸名字，因为它可能才是真正跑的程序：`timeout 5 guard`、`nohup guard`、`sh -c guard`、`true && guard`。
+  普通参数恰好和 PATH 上的程序同名时也会被钉住。
 
 可能指向文件、却钉不住的写法，整份 `hooks.json` 都不能信任，照 §3.5 拒绝、不出卡片：看起来像路径（含 `/`、`\`，或带 `.py` 这样的扩展名）
 但解析不到文件的相对词（URL 也算）、指向目录或悬空软链的相对词、通配符和 `~`、命令里任何位置的 `$` 和反引号、`cd`/`pushd`。
+从命令里看不出真正跑什么的写法同样不能信任（`agyHookHidesWhatItRuns`，词出现在命令的任何位置都算）：
+
+- 解释器（python、node、ruby、perl、php 等）后面第一个词不是已存在的脚本文件：`python3 -m guard`、`python3 -c '…'`、`node --require x`、`ruby -r x`。
+  hook 的工作目录是 `.agents/`，这些写法会加载那里没人钉过的文件。脚本前只允许 `-u`、`-B`、`-I` 这类不加载东西的选项；脚本后面的参数不限。
+- 换目录、换 PATH、从标准输入或自己找的文件里决定跑什么的程序（`agyHookIndirectPrograms`）：`env`、`sudo`、`xargs`、`make`、`npm`、`npx`、`uv` 等。
+
 换成绝对路径的程序就能信任。`--mode deny` 这样的普通词不受影响。`hooks.json` 没变但被钉住的文件变了，同样重新问。
 
-钉不到的：被钉住的脚本自己再加载的文件、按模块名启动的代码（`python3 -m guard`），以及不是命令第一个词、又只写裸名字的程序（`env rico-guard`）。
+钉不到的：被钉住的脚本或程序自己再加载、再启动的文件，包括脚本 `#!` 行写的解释器。
 注意命令里写的数据文件（比如日志路径）如果存在，也会被钉住，写一次就会重新问；卡片的 "Programs pinned with it" 会列出来。
 
 **runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；无头路径、SubAgent、审批闸门仍调不带记录的 `guardAntigravityProjectConfig`）：
