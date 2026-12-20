@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
   readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync,
-  writeFileSync,
+  utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,8 +15,14 @@ import test from 'node:test';
 const scripts = import.meta.dirname;
 const scratch = mkdtempSync(path.join(tmpdir(), 'orbit-overlay-test-'));
 const main = path.join(scratch, 'main');
+const overlays = path.join(scratch, 'npm-overlays');
+const npmLog = path.join(scratch, 'npm-ci.log');
+const npmShim = path.join(scratch, 'shim/npm');
+const realNpm = spawnSync('bash', ['-c', 'command -v npm'], { encoding: 'utf8' }).stdout.trim();
 const env = {
   ...process.env,
+  PATH: `${path.dirname(npmShim)}${path.delimiter}${process.env.PATH}`,
+  ORBIT_NPM_OVERLAY_CACHE: overlays,
   npm_config_cache: path.join(scratch, 'cache'),
   npm_config_offline: 'true',
   npm_config_audit: 'false',
@@ -121,6 +127,48 @@ function isolatedArtifacts(tree) {
   }
 }
 
+// The npm on PATH is the real one behind a line of log per `npm ci`, which is what these tests count.
+// With KILL_NPM_CI it leaves half an install behind and kills the script that ran it.
+write(npmShim, `#!/usr/bin/env bash
+if [ "$1" = ci ]; then
+  echo "$PWD" >> '${npmLog}'
+  if [ -n "\${KILL_NPM_CI:-}" ]; then mkdir -p node_modules/typescript; kill -9 0; fi
+fi
+exec '${realNpm}' "$@"
+`);
+chmodSync(npmShim, 0o755);
+
+function installs() {
+  return existsSync(npmLog) ? readFileSync(npmLog, 'utf8').trim().split('\n') : [];
+}
+
+function entryOf(tree) {
+  return path.join(realpathSync(overlays), ok(tree, 'git', ['hash-object', 'package-lock.json']));
+}
+
+// The whole root is one link into the cache entry: nothing real was installed in the worktree.
+function borrowed(tree, entry) {
+  assert.ok(lstatSync(path.join(tree, 'node_modules')).isSymbolicLink());
+  assert.equal(realpathSync(path.join(tree, 'node_modules')), path.join(entry, 'node_modules'));
+}
+
+function unpublished(entry) {
+  for (const leftover of ['staging', 'old']) assert.equal(existsSync(`${entry}.${leftover}`), false, leftover);
+}
+
+// A process group of its own, so KILL_NPM_CI ends the script and npm together and not this test.
+function overlay(tree, extraEnv = {}) {
+  return new Promise((done, fail) => {
+    const child = spawn('bash', ['scripts/worktree-overlay.sh'], {
+      cwd: tree, env: { ...env, ...extraEnv }, detached: true, timeout: 120_000,
+    });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { output += chunk; });
+    child.on('error', fail);
+    child.on('close', (status, signal) => done({ status, signal, output }));
+  });
+}
+
 let newDependency;
 test('worktree overlay prepares lockfile dependencies without changing the shared installation', async (t) => {
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -220,11 +268,13 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     assert.equal(fingerprint(), before);
   });
 
-  await t.test('new locked dependency installs privately and a second preparation preserves local artifacts', () => {
+  await t.test('an unwritable shared cache falls back to a private install that a second preparation preserves', () => {
     const tree = candidate('new-dependency', true);
+    write(path.join(scratch, 'not-a-directory'), '');
+    const noCache = { ORBIT_NPM_OVERLAY_CACHE: path.join(scratch, 'not-a-directory/npm-overlays') };
     const before = fingerprint();
     assert.notEqual(run(path.join(main, 'src/web'), 'node', ['-p', 'require.resolve("@fixture/new-dependency/button")']).status, 0);
-    ok(tree, 'bash', ['scripts/worktree-overlay.sh'], { NODE_ENV: 'production' });
+    ok(tree, 'bash', ['scripts/worktree-overlay.sh'], { ...noCache, NODE_ENV: 'production' });
     for (const subpath of ['button', 'dialog']) local(tree, resolve(tree, 'src/web', `@fixture/new-dependency/${subpath}`));
     local(tree, resolve(tree, 'src/web', 'typescript/package.json'));
     local(tree, path.join(tree, 'node_modules/.bin/tsc'));
@@ -236,7 +286,7 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     const generated = path.join(tree, 'src/apiserver/node_modules/.prisma/client/index.d.ts');
     const generatedTime = lstatSync(generated).mtimeMs;
     write(path.join(tree, 'node_modules/rerun-sentinel'), 'keep the compatible local install');
-    ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
+    ok(tree, 'bash', ['scripts/worktree-overlay.sh'], noCache);
     assert.equal(readFileSync(path.join(tree, 'node_modules/rerun-sentinel'), 'utf8'), 'keep the compatible local install');
     assert.equal(lstatSync(generated).mtimeMs, generatedTime);
     assert.ok(existsSync(path.join(tree, 'src/web/node_modules/.vite/candidate-only')));
@@ -263,6 +313,9 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     assert.ifError(result.error);
     assert.notEqual(result.status, 0, result.output);
     assert.match(result.output, /npm (?:error|ERR!)/, 'failure must come from the attempted real npm install');
+    const entry = entryOf(tree);
+    assert.equal(existsSync(entry), false, 'a failed install was published');
+    unpublished(entry);
     assert.equal(fingerprint(), before);
     clean(tree);
   });
@@ -280,13 +333,15 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     const before = fingerprint();
     const freshCache = { npm_config_cache: path.join(scratch, 'optional-cache') };
     ok(tree, 'bash', ['scripts/worktree-overlay.sh'], freshCache);
-    local(tree, resolve(tree, 'src/web', '@fixture/new-dependency/button'));
+    const entry = entryOf(tree);
+    borrowed(tree, entry);
+    resolve(tree, 'src/web', '@fixture/new-dependency/button');
+    const installed = installs().length;
     assert.equal(existsSync(path.join(tree, 'node_modules/@fixture/optional')), false);
     assert.equal(JSON.parse(readFileSync(path.join(tree, 'node_modules/.package-lock.json'))).packages['node_modules/@fixture/optional'], undefined);
     isolatedArtifacts(tree);
-    write(path.join(tree, 'node_modules/rerun-sentinel'), 'reuse optional omission');
     ok(tree, 'bash', ['scripts/worktree-overlay.sh'], freshCache);
-    assert.equal(readFileSync(path.join(tree, 'node_modules/rerun-sentinel'), 'utf8'), 'reuse optional omission');
+    assert.equal(installs().length, installed, 'an omitted optional package must not reinstall the entry');
     clean(tree);
     assert.equal(fingerprint(), before);
   });
@@ -308,10 +363,125 @@ fs.writeFileSync(path.join(generated, 'index.d.ts'), '// generated fixture clien
     const before = fingerprint();
     ok(tree, 'bash', ['scripts/worktree-overlay.sh']);
     const resolved = resolve(tree, 'src/web', 'typescript/package.json');
-    local(tree, resolved);
+    borrowed(tree, entryOf(tree));
+    assert.ok(resolved.startsWith(`${entryOf(tree)}/`));
     assert.equal(JSON.parse(readFileSync(resolved)).version, '1.0.0');
     isolatedArtifacts(tree);
     clean(tree);
     assert.equal(fingerprint(), before);
+  });
+
+  // From here on the main checkout holds typescript 2.0.0, so every `ahead` tree's lock differs from it.
+  let shared;
+  const ahead = (name, version) => {
+    const tree = candidate(name);
+    if (version) {
+      const root = path.join(tree, 'package.json');
+      const pkg = JSON.parse(readFileSync(root));
+      const bumped = pack(`@fixture/bump-${version}`, { 'index.js': `module.exports = ${version};\n` });
+      copyFileSync(path.join(main, bumped.slice('file:'.length)), path.join(tree, bumped.slice('file:'.length)));
+      pkg.devDependencies[`@fixture/bump-${version}`] = bumped;
+      json(root, pkg);
+      ok(tree, 'npm', ['install', '--package-lock-only', '--ignore-scripts']);
+      commit(tree);
+    }
+    return tree;
+  };
+  // A second worktree of the same commit: the same lock bytes, and so the same cache key.
+  const twin = (tree, name) => {
+    const where = path.join(scratch, name);
+    ok(main, 'git', ['worktree', 'add', '--quiet', '--detach', where, ok(tree, 'git', ['rev-parse', 'HEAD'])]);
+    return where;
+  };
+
+  await t.test('two worktrees ahead of the main checkout share one npm ci and keep their own artifacts', async () => {
+    const first = ahead('shared-first', 1);
+    const second = twin(first, 'shared-second');
+    const before = fingerprint();
+    const count = installs().length;
+    for (const tree of [first, second]) {
+      const result = await overlay(tree, { NODE_ENV: 'production' });
+      assert.equal(result.status, 0, result.output);
+    }
+    const entry = entryOf(first);
+    shared = { first, second, entry };
+    assert.equal(entryOf(second), entry);
+    assert.deepEqual(installs().slice(count), [`${entry}.staging`]);
+    for (const tree of [first, second]) {
+      borrowed(tree, entry);
+      assert.ok(resolve(tree, 'src/apiserver', '@fixture/bump-1').startsWith(`${entry}/`));
+      isolatedArtifacts(tree);
+      clean(tree);
+    }
+    for (const artifact of ['src/apiserver/node_modules/.prisma/client', 'src/apiserver/node_modules/@prisma/client', 'src/web/node_modules/.vite', 'src/web/node_modules/@orbit/shared']) {
+      assert.notEqual(realpathSync(path.join(first, artifact)), realpathSync(path.join(second, artifact)));
+      assert.equal(existsSync(path.join(entry, artifact, 'candidate-only')), false);
+    }
+    assert.equal(existsSync(path.join(entry, 'src/apiserver/node_modules/.prisma')), false);
+    assert.equal(existsSync(path.join(entry, 'src/shared/dist')), false);
+    unpublished(entry);
+    // A second preparation keeps the overlay it laid down, and still installs nothing.
+    const again = await overlay(first);
+    assert.equal(again.status, 0, again.output);
+    assert.ok(existsSync(path.join(first, 'src/web/node_modules/.vite/candidate-only')));
+    assert.equal(installs().length, count + 1);
+    assert.equal(fingerprint(), before);
+  });
+
+  await t.test('concurrent preparations of one lockfile install it once', async () => {
+    const trees = [ahead('concurrent-0', 2)];
+    for (let n = 1; n < 4; n += 1) trees.push(twin(trees[0], `concurrent-${n}`));
+    const count = installs().length;
+    const results = await Promise.all(trees.map((tree) => overlay(tree)));
+    const entry = entryOf(trees[0]);
+    for (const [n, tree] of trees.entries()) {
+      assert.equal(results[n].status, 0, results[n].output);
+      borrowed(tree, entry);
+      isolatedArtifacts(tree);
+      clean(tree);
+    }
+    assert.deepEqual(installs().slice(count), [`${entry}.staging`]);
+    assert.equal(readdirSync(`${entry}.users`).length, trees.length);
+    unpublished(entry);
+  });
+
+  await t.test('a killed install publishes nothing, releases its lock and is replaced by the next run', async () => {
+    const tree = ahead('killed', 3);
+    const entry = entryOf(tree);
+    const killed = await overlay(tree, { KILL_NPM_CI: '1' });
+    assert.equal(killed.signal, 'SIGKILL', killed.output);
+    assert.ok(existsSync(`${entry}.staging/node_modules`), 'the kill must land mid-install');
+    assert.equal(existsSync(entry), false);
+    const result = await overlay(tree);
+    assert.equal(result.status, 0, result.output);
+    borrowed(tree, entry);
+    unpublished(entry);
+  });
+
+  await t.test('a damaged entry is replaced for every worktree that links to it', async () => {
+    const { first, second, entry } = shared;
+    rmSync(path.join(entry, 'node_modules/@fixture/bump-1'), { recursive: true });
+    const count = installs().length;
+    const result = await overlay(second);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(installs().length, count + 1);
+    for (const tree of [first, second]) resolve(tree, 'src/apiserver', '@fixture/bump-1');
+    unpublished(entry);
+  });
+
+  await t.test('a new install prunes only old entries that no worktree links to', async () => {
+    const { first, second, entry } = shared;
+    const unused = entryOf(path.join(scratch, 'killed'));
+    const recent = entryOf(path.join(scratch, 'concurrent-0'));
+    ok(main, 'git', ['worktree', 'remove', '--force', path.join(scratch, 'killed')]);
+    for (let n = 0; n < 4; n += 1) ok(main, 'git', ['worktree', 'remove', '--force', path.join(scratch, `concurrent-${n}`)]);
+    ok(main, 'git', ['worktree', 'remove', '--force', second]);
+    const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    for (const aged of [entry, unused]) utimesSync(`${aged}.users`, old, old);
+    const result = await overlay(ahead('pruner', 4));
+    assert.equal(result.status, 0, result.output);
+    assert.equal(existsSync(unused), false, 'old and unused: removed');
+    assert.ok(existsSync(recent), 'unused, but used today: kept');
+    resolve(first, 'src/apiserver', '@fixture/bump-1');
   });
 });
