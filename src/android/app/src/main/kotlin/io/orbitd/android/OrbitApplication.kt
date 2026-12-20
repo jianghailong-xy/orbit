@@ -48,6 +48,8 @@ open class OrbitApplication : Application() {
     /** What the realtime stream said about GitHub workspaces' clones (docs/github-workspace-design.md §5.4): git's percentage is
      *  heard here and stored nowhere else. */
     val clones = io.orbitd.android.composer.CloneLedger()
+    /** Account-scoped live + persisted index of unsent Composer drafts for existing sessions. */
+    val sessionDrafts = io.orbitd.android.composer.SessionDraftIndex()
     val push: io.orbitd.android.push.PushController by lazy { createPush() }
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null
@@ -102,6 +104,12 @@ open class OrbitApplication : Application() {
                         }
                     }
                 },
+                onDraftChanged = { sid, text, mimes ->
+                    if ((session.state.value as? AuthState.SignedIn)?.handle === handle &&
+                        sessionDrafts.update(sid, text, mimes)) {
+                        processScope.launch { runCatching { sessionDrafts.save(session, handle) } }
+                    }
+                },
             ) { realtime.refreshSession(); realtime.refreshDirectory() }
         }
     }
@@ -126,7 +134,10 @@ open class OrbitApplication : Application() {
         processScope.launch { session.state.collect { state ->
             // Another account's outcomes never show under this one (A05-4).
             val signedIn = (state as? AuthState.SignedIn)?.handle
-            if (state is AuthState.SignedOut || signedIn != null && signedIn !== toastsFor) { OrbitToasts.clear(); clones.clear(); toastsFor = signedIn }
+            if (state is AuthState.SignedOut || signedIn != null && signedIn !== toastsFor) {
+                OrbitToasts.clear(); clones.clear(); sessionDrafts.clear(); toastsFor = signedIn
+                if (signedIn != null) processScope.launch { runCatching { sessionDrafts.load(session, signedIn) } }
+            }
             if (state is AuthState.SignedOut || composerHandle != null && state is AuthState.SignedIn && state.handle !== composerHandle) {
                 clearAttachmentImports(this@OrbitApplication)
             }

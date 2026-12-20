@@ -3415,7 +3415,9 @@ struct TranscriptItemView: View {
             }
         case .authError(let id, let message):
             if let console {
-                AuthErrorCardView(console: console, message: message, settled: console.settlement.auth[id]).orbitCardWidth()
+                AuthErrorCardView(console: console, message: message,
+                                  ts: console.state.authErrorMeta[id]?.ts,
+                                  settled: console.settlement.auth[id]).orbitCardWidth()
             } else {
                 // No console to act through (a preview / detached render): the diagnosis alone,
                 // which is what the runtime said in the first place.
