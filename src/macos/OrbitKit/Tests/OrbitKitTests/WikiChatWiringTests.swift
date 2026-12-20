@@ -330,11 +330,11 @@ final class WikiChatWiringTests: XCTestCase {
     }
 
     /// Runs in is a new chat's alone and holds the workspace alone — the model and the mode are the composer's
-    /// toolbar's — on a phone too; a chat that runs shows no workspace, as the session page (board 43 ② ④).
+    /// toolbar's — on a phone too, and a Wiki chat draws none (owner 12-18); a chat that runs shows no workspace, as the session page (board 43 ② ④).
     func testRunsInIsANewChatsAndHoldsTheWorkspaceAlone() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let new = try slice(views, from: "private struct WikiChatNewBody: View {", to: "private func choose(")
-        assertOrder(new, ["case .chosen(let workspace, _, let choices)?:\n                runsInLine(workspace, choices: choices)",
+        assertOrder(new, ["case .chosen(let workspace, _, let choices)?:\n                if chat.origin != .wiki { runsInLine(workspace, choices: choices) }",
                           "WikiChatNewComposer(chat: chat, spaceID: scope, workspaceID: workspace.id)",
                           ".id(workspace.id)", "Text(WikiChatCopy.runsIn)", "WikiChatLogic.workspaceName(workspace)"],
                     "a new chat's Runs in")
