@@ -47,21 +47,36 @@ struct WorkspaceMachinePicker: View {
     }
 
     #if os(iOS)
-    /// The machine sits under the place chip as a quiet "Runs on" line that opens the Run on sheet
-    /// (iOS machine picker board, direction A). The same line and sheet serve wiki chat and the
+    /// The machine sits under the place chip as a quiet line that opens the Run on sheet
+    /// ("Pick for me · <machine>" when automatic, "<machine> 📌" when pinned, with a Full badge when
+    /// all slots on the automatic pick are busy). The same line and sheet serve wiki chat and the
     /// states where the hero gives way to the pending bubble or status cards.
     @ViewBuilder
     private var iosPlacement: some View {
         if let machines = workspace.machines, machines.count > 1 {
             Button { choosingMachine = true } label: {
                 HStack(spacing: 6) {
-                    Text("Runs on")
-                        .foregroundStyle(lineInk)
                     Image(systemName: machineIcon)
                         .font(.orbitLabel.weight(.medium))
                         .foregroundStyle(lineInk)
-                    Text(copy.label)
+                    Text(copy.iosLabel)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
+                    if console.explicitMachine != nil {
+                        Image(systemName: "pin.fill")
+                            .font(.orbitMeta.weight(.medium))
+                            .foregroundStyle(lineInk)
+                    }
+                    if copy.full != nil {
+                        Text(WorkspaceMachinePickerCopy.fullBadge)
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(pillWarning)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(pillWarning.opacity(0.14),
+                                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
                     Image(systemName: "chevron.down")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(lineInk)
@@ -88,10 +103,8 @@ struct WorkspaceMachinePicker: View {
         }
     }
 
-    /// iOS swaps the monitor for a full pin when the machine is pinned (direction A drawing).
     private var machineIcon: String {
-        if copy.noMachineReady { return "exclamationmark.triangle" }
-        return console.explicitMachine != nil ? "pin.fill" : "desktopcomputer"
+        copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer"
     }
 
     private var lineInk: Color { copy.noMachineReady ? pillWarning : pillQuiet }
@@ -209,37 +222,47 @@ private struct MachinePillCopy {
         console.explicitMachine == nil && console.automaticMachine == nil
     }
 
+    var full: WorkspaceMachinePreview.SlotUse? {
+        WorkspaceMachinePickerCopy.activeFull(explicit: console.explicitMachine, automatic: console.automaticMachine,
+                                              preview: console.machinePreview)
+    }
+
     var label: String {
-        console.explicitMachine?.name ?? console.automaticMachine?.name ?? "No machine ready"
+        console.explicitMachine?.name ?? console.automaticMachine?.name ?? WorkspaceMachinePickerCopy.noMachineReady
+    }
+
+    var iosLabel: String {
+        WorkspaceMachinePickerCopy.iosLabel(explicit: console.explicitMachine, automatic: console.automaticMachine)
     }
 
     var accessibility: String {
-        if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned" }
-        if let automatic = console.automaticMachine { return "Runs on \(automatic.name), picked automatically" }
-        return "No machine ready. Choose a machine"
+        WorkspaceMachinePickerCopy.accessibility(explicit: console.explicitMachine,
+                                                 automatic: console.automaticMachine, full: full)
     }
 
     var help: String {
         if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned to this machine." }
         if let automatic = console.automaticMachine {
+            if let full {
+                return "Runs on \(automatic.name). All \(full.total) slots are busy, so this session waits for one. No other machine can take it; open the menu to see why."
+            }
             return "Runs on \(automatic.name). Orbit picks the first ready machine for this model; choose one to pin it."
         }
         return console.machinePreview?.message ?? "No machine ready. Choose a machine to run this session on."
     }
 
     var autoDetail: String? {
-        if let refusal = console.machinePreview?.message { return refusal }
-        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
+        WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
+                                              full: full)
     }
 
     func detail(_ machine: WorkspaceMachine) -> String {
         let row = agents.runnerRow(machine.runnerId) ?? machine.runner
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
             ?? (row.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
-        let reason = console.machinePreview?.machines?.first { $0.machineId == machine.id }?.reason
-        let mode = machine.schedulingMode == "MANUAL" ? "Manual only" : nil
-        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
-        return [presence, clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
+        return WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
+                                                        automatic: console.automaticMachine,
+                                                        preview: console.machinePreview, full: full)
     }
 }
 
@@ -309,9 +332,14 @@ private struct WorkspaceRunOnSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    private var full: WorkspaceMachinePreview.SlotUse? {
+        WorkspaceMachinePickerCopy.activeFull(explicit: console.explicitMachine, automatic: console.automaticMachine,
+                                              preview: console.machinePreview)
+    }
+
     private var autoDetail: String? {
-        if let refusal = console.machinePreview?.message { return refusal }
-        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
+        WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
+                                              full: full)
     }
 
     private var automaticSelected: Bool { console.explicitMachine == nil }
@@ -403,10 +431,9 @@ private struct WorkspaceRunOnSheet: View {
     }
 
     private func detail(_ machine: WorkspaceMachine) -> String {
-        let reason = console.machinePreview?.machines?.first { $0.machineId == machine.id }?.reason
-        let mode = machine.schedulingMode == "MANUAL" ? "Manual only" : nil
-        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
-        return [presence(machine), clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
+        WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
+                                                 automatic: console.automaticMachine,
+                                                 preview: console.machinePreview, full: full)
     }
 
     private func statusColor(_ machine: WorkspaceMachine) -> Color {

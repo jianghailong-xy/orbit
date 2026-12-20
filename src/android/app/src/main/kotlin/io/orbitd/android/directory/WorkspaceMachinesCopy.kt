@@ -73,8 +73,9 @@ object WorkspaceMachinesCopy {
     const val NO_AUTO_MACHINE = "No machine available for Auto routing"
     fun machineCount(count: Int) = "$count ${if (count == 1) "machine" else "machines"}"
 
-    // Composer (§9.4). The pill names the machine itself — the permission mode beside it already says Auto.
+    // Composer (§9.4). The pill names Pick for me alongside the automatic target, or the pinned machine.
     const val PICK_FOR_ME = "Pick for me"
+    const val FULL = "Full"
     const val NO_MACHINE_READY = "No machine ready"
     const val NO_MACHINE_READY_ARIA = "No machine ready. Choose a machine"
     const val ADD_A_MACHINE = "Add a machine"
@@ -83,8 +84,14 @@ object WorkspaceMachinesCopy {
     const val ALL_CONVERSATIONS = "All conversations"
     const val CLONE_FAILED = "Clone failed"
     const val SEND = "Send"
+    fun pickForMe(machine: String) = "$PICK_FOR_ME · $machine"
     fun autoNow(machine: String) = "Now: $machine · first ready machine in priority order"
-    fun runsAutomatically(machine: String) = "Runs on $machine, picked automatically"
+    fun autoNowFull(machine: String, total: Int) =
+        "Now: $machine · all $total slots busy, so it waits for one. No other machine can take it."
+    fun allSlotsBusy(total: Int, waiting: Int) =
+        listOfNotNull("All $total slots busy", waiting.takeIf { it > 0 }?.let { "$it waiting" }).joinToString(" · ")
+    fun runsAutomatically(machine: String, full: Boolean = false) =
+        "Runs on $machine, picked automatically${if (full) ", all slots busy" else ""}"
     fun runsPinned(machine: String) = "Runs on $machine, pinned"
     fun overrideLine(machine: String) = "Machine override for this session · $machine"
 
