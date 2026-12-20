@@ -31403,13 +31403,11 @@ button.project-open-item-action:disabled {
 .wk-home-sk .wk-pl-doc .main > .wk-sk:first-child { height: 12px; margin-top: 4px; }
 .wk-home-sk .wk-pl-doc .main > .wk-sk:nth-child(2) { margin-top: 8px; }
 
-/* Activity: the Plan card by Review, and the phone's plan banners — another space's on a desktop too, over
-   the cards, which are this space's alone (design §12.3.3) */
+/* Activity: the Plan card by Review, and the phone's plan banners (this space's alone) */
 .wk-plan-card-text { font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .wk-plan-card-link { font-size: 12.5px; color: var(--brand); text-decoration: none; }
 .wk-rv-row .wk-op.plan { font-size: 10px; }
 .wk-banner.wk-plan-banner { margin-top: 10px; }
-.wk-banner.wk-plan-banner.elsewhere { display: flex; }
 .wk-banner.wk-plan-banner.blue { border-color: var(--brand-border); background: var(--brand-tint); }
 .wk-banner.wk-plan-banner.blue .wk-dot { background: var(--brand); }
 
