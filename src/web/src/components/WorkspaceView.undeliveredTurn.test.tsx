@@ -294,6 +294,18 @@ describe('a message whose turn failed before its echo', { timeout: 60_000 }, () 
     await expectUndelivered('[data-run-never-started]');
   });
 
+  it.each([
+    ['its turn', FAILED_TURN, FAILED_TURN],
+    ['an opening no turn was made for', encodeId('0195c0de-0000-7000-8000-0000000000b9'), null],
+  ])('is drawn once, marked, when the server lists it as accepted too: %s', async (_, listedId, retryTurnId) => {
+    vi.mocked(listQueuedTurns).mockImplementation(async () => [{
+      turnId: listedId, kind: 'message', placement: 'accepted', opening: true, content: SENT,
+      createdAt: '2026-12-20T07:45:28Z', attachments: [],
+    }] as never);
+    await mount(FAILED, { events: [] }, { ...RETRY, turnId: retryTurnId });
+    await expectUndelivered('[data-run-never-started]');
+  });
+
   it('marks nothing on a message the runner echoed', async () => {
     await mount({ ...FAILED, numTurns: 1 }, {
       events: [{ seq: 1, type: 'user', payload: { text: SENT }, turnId: FAILED_TURN }, failure(2, OVERLOADED)],

@@ -59,6 +59,18 @@ public enum UndeliveredRetry {
         }
     }
 
+    /// The accepted head that is the failed message itself: the server lists a failed turn no runner
+    /// echoed as `accepted`. Matched by turn id, or as the opening when no turn was made for it (it is
+    /// then listed under an id of its own). Nil when another accepted turn stands beside it: that one
+    /// supersedes the failure.
+    public static func failedPlaceholder(in state: TranscriptState, retryMessage: RetryMessage?) -> UserBubble? {
+        guard let retryMessage, state.accepted.count == 1, let head = state.accepted.first else { return nil }
+        if let turnId = retryMessage.turnId {
+            return head.turnId.map(PublicID.storageKey) == PublicID.storageKey(turnId) ? head : nil
+        }
+        return head.opening ? head : nil
+    }
+
     /// Build the undelivered bubble to render above a pre-echo failure card, or nil when nothing
     /// qualifies (running/queued session, retry already in flight, echo already landed, or buried
     /// turn outside the loaded tail window).
@@ -71,7 +83,9 @@ public enum UndeliveredRetry {
                               retryInFlight: Bool = false,
                               dismissedKey: String? = nil) -> UserBubble? {
         guard status == .failed || sourceState == SessionRunStart.refusedState else { return nil }
-        guard !sending, !retryInFlight, state.accepted.isEmpty else { return nil }
+        guard !sending, !retryInFlight else { return nil }
+        guard state.accepted.isEmpty || failedPlaceholder(in: state, retryMessage: retryMessage) != nil
+        else { return nil }
         if state.items.contains(where: {
             if case .user(let b) = $0 { return b.pending && !b.undelivered }
             return false

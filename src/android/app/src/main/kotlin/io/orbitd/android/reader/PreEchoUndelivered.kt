@@ -227,6 +227,15 @@ internal object PreEchoUndelivered {
         hasFailure(detail, hasSessionRunStartCard, hasOpenTranscriptRepair, hasBandRepairCard) &&
         !failureIsOfNewestEcho(events, detail?.string("error"))
 
+    /** Whether a listed row is the failed message itself: the server lists a failed turn no runner echoed as `accepted`. By turn id, or
+     * as the opening when no turn was made for it (it is then listed under an id of its own). */
+    private fun isFailedPlaceholder(row: JsonObject, retry: RetryMessageData): Boolean =
+        row.string("placement") == "accepted" &&
+            if (retry.turnId != null) row.string("turnId")?.let { ObjectId.same(it, retry.turnId) } == true
+            else (row["opening"] as? JsonPrimitive)?.booleanOrNull == true
+
+    /** The message to draw as not delivered. Every other turn still listed supersedes it, so while this answers one, the only accepted
+     * head there can be is the message's own, which it is drawn in place of. */
     fun shown(
         atTail: Boolean,
         denied: Boolean,
@@ -243,13 +252,11 @@ internal object PreEchoUndelivered {
         if (!atTail || denied || trashed || hasPendingOrSentBubble) return null
         if (!hasFailure(detail, hasSessionRunStartCard, hasOpenTranscriptRepair, hasBandRepairCard)) return null
         if (retry == null || !retry.isDrawable) return null
-        val activeTurnMatch = listedTurns.any { row ->
+        val superseded = listedTurns.any { row ->
             val isReceipt = row["delivery"] != null && row["delivery"] != JsonNull
-            if (isReceipt) return@any false
-            row.string("placement") == "accepted" ||
-                (retry.turnId != null && row.string("turnId")?.let { ObjectId.same(it, retry.turnId) } == true)
+            !isReceipt && !isFailedPlaceholder(row, retry)
         }
-        if (activeTurnMatch) return null
+        if (superseded) return null
         if (isEchoed(retry, events)) return null
         return retry
     }

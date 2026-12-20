@@ -60,10 +60,14 @@ export function withUndeliveredTurn(
   if (!text.trim() && attachments.length === 0) return transcript;
   const failedTurnId = retry.turnId ?? null;
 
-  // The placeholder this tab painted when the failed message was sent looks delivered: it gives way.
+  // The failed message's placeholder looks delivered, whether this tab painted it when it was sent or
+  // the server listed it: it gives way. An opening no turn was made for is listed under an id of its
+  // own (`opening`), which the answer does not name.
   const opening = `initial:${sessionId}`;
   const placeholder = accepted.find((turn) =>
-    !turn.pending && (turn.turnId ? turn.turnId === failedTurnId : turn.key === opening));
+    !turn.pending && (turn.turnId
+      ? (failedTurnId ? turn.turnId === failedTurnId : turn.opening === true)
+      : turn.key === opening));
   const events = placeholder
     ? transcript.filter((event) => event.type !== 'user' || event.turnId !== (placeholder.turnId ?? placeholder.key))
     : transcript;

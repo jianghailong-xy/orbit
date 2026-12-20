@@ -619,6 +619,7 @@ public enum TranscriptRows {
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
                              undeliveredRetry: UserBubble? = nil,
+                             replacedAcceptedID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
@@ -834,7 +835,8 @@ public enum TranscriptRows {
         // than removing one row and inserting another (web parity: `acceptedUserTurnEvent`, appended
         // after the last event).
         if !state.accepted.isEmpty {
-            for bubble in state.accepted {
+            // The failed message's own head gives way to its undelivered bubble (`UndeliveredRetry`).
+            for bubble in state.accepted where bubble.id != replacedAcceptedID {
                 let subagent = SubagentFinishedText.parse(bubble.note)
                 guard !SubagentCardEnd.drawsNothing(bubble, queued: true),
                       !SubagentCardEnd.drawsNothing(bubble, delivered: subagent),

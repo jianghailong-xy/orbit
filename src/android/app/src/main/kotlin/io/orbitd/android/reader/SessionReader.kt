@@ -993,6 +993,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         hasBandRepairCard = bandRepair != null,
         retry = console.serverRetryMessage,
     )
+    // The failed message's own accepted head gives way to that bubble ([PreEchoUndelivered.shown]).
+    val acceptedShown = if (preEchoBubble != null) emptyList() else accepted
     val preEchoAttachmentMap = remember(preEchoBubble) {
         preEchoBubble?.attachments.orEmpty().associate {
             ObjectId.canonical(it.id) to ((it.name ?: "Attachment") to (it.mime ?: "application/octet-stream"))
@@ -1009,7 +1011,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         hasHeldTranslation = queued.any { it.translation?.held == true },
         sessionRunning = (sessionDetail)?.let(::resolvedRunState) == "RUNNING",
         hasSentBubble = sentShown != null,
-        hasAcceptedHead = accepted.isNotEmpty(),
+        hasAcceptedHead = acceptedShown.isNotEmpty(),
         hasStreamingDraft = !transcript?.thinkingDrafts.isNullOrEmpty() || !transcript?.textDrafts.isNullOrEmpty(),
         lastRowRunningTool = WorkingIndicatorLogic.isRunningToolRow(shownRows.lastOrNull()),
     )
@@ -1358,14 +1360,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // So does the reader's own waiting message in the tray, whose row says it (docs/mocks/queued-card-runner-full ②).
                 val tailHeld = runnerUpdatingGate != null && live != null && (queued.any { it.heldByUpdate } || trayHeld)
                 // The accepted head, when there is one, is the reader's last message: the foot row goes under it (iOS c2cc655ac8).
-                val heldHead = if (runnerUpdatingGate == null || live == null || tailHeld) null else accepted.lastOrNull()
+                val heldHead = if (runnerUpdatingGate == null || live == null || tailHeld) null else acceptedShown.lastOrNull()
                 val heldSeq = if (runnerUpdatingGate == null || live == null || tailHeld || heldHead != null) null
                     else displayedRows.lastOrNull { it.event.type == "user" && it.steps.isEmpty() && it.exchanges.isEmpty() }?.event?.seq
                 // A turn started over its runner's limit says so under the message that opened it, while it runs (docs/mocks/queued-run-now ②):
                 // the accepted head until its echo lands, else the open turn's own message.
                 val overflow = listRow?.takeIf { live != null && it.effectiveLifecycleState != "TRASH" && it.effectiveRunState == RunState.RUNNING }
                     ?.let { RunningOverLimit.of(it.runningOverLimit) }
-                val overflowSeq = if (overflow == null || accepted.isNotEmpty()) null else openTurnUserSeq(state.window.events)
+                val overflowSeq = if (overflow == null || acceptedShown.isNotEmpty()) null else openTurnUserSeq(state.window.events)
                 val highlightSeq = state.highlightSeq
                 val findHighlightQuery = findState.activeHighlightQuery
                 val findCurrentSeq = findState.currentSeq
@@ -1552,8 +1554,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     itemIdx += displayedRows.size
                     // Held by its runner's update with no message of the reader's to put the foot row under: the queued page's
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
-                    val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
-                    val cloneCard = cloneHeld != null && !QueuedClone.isFailed(cloneHeld) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
+                    val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && acceptedShown.isEmpty() }
+                    val cloneCard = cloneHeld != null && !QueuedClone.isFailed(cloneHeld) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && acceptedShown.isEmpty()
                     if (cloneCard) {
                         rowItem(key = "clone-wait") {
                             if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1586,9 +1588,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         itemIdx += textDrafts.size
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
                         // a person's turn — no dashes, no "Queued"; Cancel in its meta line until a runner has it.
-                        items(accepted, key = { "accepted:${it.turnId}" }) { head ->
+                        items(acceptedShown, key = { "accepted:${it.turnId}" }) { head ->
                             val gate = runnerUpdatingGate?.takeIf { heldHead != null && head.turnId == heldHead.turnId }
-                            val over = overflow?.takeIf { head.turnId == accepted.last().turnId }
+                            val over = overflow?.takeIf { head.turnId == acceptedShown.last().turnId }
                             Box(Modifier.padding(top = rowGap)) {
                                 if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) {
                                     val cancel = acceptedCancels[head.turnId]?.let { held ->
@@ -1606,7 +1608,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 }
                             }
                         }
-                        itemIdx += accepted.size
+                        itemIdx += acceptedShown.size
                     }
                     if (displayedWindow.newerAfter == null) {
                         // The reader's own message the server has not drawn yet (docs/mocks/composer-sending-bubble): taken, as the

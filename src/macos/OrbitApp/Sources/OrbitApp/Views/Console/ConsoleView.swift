@@ -1354,6 +1354,7 @@ private final class TranscriptRowsMemo {
         let watches: [String: WatchSessionSummary]
         let settledFoldsOpen: Set<String>
         let undeliveredRetry: UserBubble?
+        let replacedAcceptedID: String?
     }
 
     typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
@@ -2137,7 +2138,8 @@ struct TranscriptView: View {
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
             settledFoldsOpen: settledFoldsOpen,
-            undeliveredRetry: console.undeliveredRetryBubble)
+            undeliveredRetry: console.undeliveredRetryBubble,
+            replacedAcceptedID: console.undeliveredPlaceholderID)
         return rowsMemo.value(for: key) {
             let built = builtRows
             #if os(iOS)
@@ -2165,6 +2167,7 @@ struct TranscriptView: View {
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
                              undeliveredRetry: console.undeliveredRetryBubble,
+                             replacedAcceptedID: console.undeliveredPlaceholderID,
                              chatCards: chatCards?.cards ?? [])
     }
 

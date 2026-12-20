@@ -159,6 +159,27 @@ class PreEchoAndDeadZonesShellTest : ComposerShellTest() {
         assertEquals(1, preEchoCount("Follow-up question"))
     }
 
+    /** The session failed before any echo, and the server lists its message as accepted too ([row]). */
+    private fun openFailedListing(row: String, retryTurnId: String?) {
+        ComposerShell.session = mapOf(
+            "status" to JsonPrimitive("FAILED"), "runStatus" to JsonPrimitive("FAILED"), "runState" to JsonPrimitive("FAILED"),
+            "numTurns" to JsonPrimitive(0), "error" to JsonPrimitive("runner offline"),
+        )
+        ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/turns"] = { ApiResponse(200, "[$row]".encodeToByteArray()) }
+        ComposerShell.retryMessage = """{"text":"Ship release","turnId":${retryTurnId?.let { "\"$it\"" }}}"""
+        signIn(); openSession()
+        await { has(hasTestTag("pre-echo-undelivered")) }
+        assertEquals("one bubble, the undelivered one", 1, preEchoCount("Ship release"))
+        assertTrue(shows("Not delivered"))
+        assertTrue(shows("Put back in the composer"))
+    }
+
+    @Test fun aFailedTurnListedAsAcceptedIsDrawnOnceAsUndelivered() = openFailedListing(
+        """{"turnId":"turn-1","kind":"message","placement":"accepted","content":"Ship release","attachments":[]}""", "turn-1")
+
+    @Test fun anUnseededOpeningListedAsAcceptedIsDrawnOnceAsUndelivered() = openFailedListing(
+        """{"turnId":"turn-synthetic","kind":"message","placement":"accepted","opening":true,"content":"Ship release","attachments":[]}""", null)
+
     @Test fun aMessageLostAfterACrashedTurnStandsAfterIt() {
         ComposerShell.session = mapOf(
             "status" to JsonPrimitive("FAILED"), "runStatus" to JsonPrimitive("FAILED"), "runState" to JsonPrimitive("FAILED"),

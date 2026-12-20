@@ -142,6 +142,32 @@ class PreEchoUndeliveredTest {
         assertTrue(PreEchoUndelivered.hasFailure(buildJsonObject { put("status", "RUNNING"); put("sourceState", "REFUSED") }, true, false, false))
     }
 
+    @Test fun aFailedTurnListedAsAcceptedDoesNotHideItsOwnBubble() {
+        val failedDetail = buildJsonObject { put("status", "FAILED"); put("numTurns", 0) }
+        fun row(turnId: String, placement: String = "accepted", opening: Boolean = false) = buildJsonObject {
+            put("turnId", turnId); put("placement", placement); if (opening) put("opening", true)
+        }
+        fun shown(retry: RetryMessageData, vararg rows: kotlinx.serialization.json.JsonObject) = PreEchoUndelivered.shown(
+            atTail = true, denied = false, trashed = false, detail = failedDetail,
+            events = emptyList(), listedTurns = rows.toList(), hasPendingOrSentBubble = false,
+            hasSessionRunStartCard = true, hasOpenTranscriptRepair = false, hasBandRepairCard = false,
+            retry = retry,
+        )
+        val turnBacked = RetryMessageData("Fix it", "Fix it", "turn-1", emptyList(), null, false)
+        val unseeded = turnBacked.copy(turnId = null)
+
+        assertEquals(turnBacked, shown(turnBacked, row("turn-1")))
+        assertEquals(unseeded, shown(unseeded, row("turn-synthetic", opening = true)))
+
+        // Any other turn accepted or queued supersedes the failure, alone or beside the failed one.
+        assertNull(shown(turnBacked, row("turn-2")))
+        assertNull(shown(turnBacked, row("turn-1"), row("turn-2")))
+        assertNull(shown(turnBacked, row("turn-1"), row("turn-2", placement = "queued")))
+        assertNull(shown(turnBacked, row("turn-1", placement = "queued")))
+        assertNull(shown(unseeded, row("turn-2")))
+        assertNull(shown(unseeded, row("turn-synthetic", opening = true), row("turn-2")))
+    }
+
     @Test fun anchorRowIndexPlacesBubbleAbovePostTurnEndFailureRow() {
         val events = listOf(
             event("user", 1, "t1", "First"),

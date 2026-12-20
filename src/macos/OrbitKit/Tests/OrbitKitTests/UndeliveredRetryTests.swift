@@ -174,7 +174,7 @@ final class UndeliveredRetryTests: XCTestCase {
             status: .running, sourceState: nil, numTurns: 0, state: empty, retryMessage: retry))
 
         var accepted = empty
-        accepted.accepted = [UserBubble(id: "a1", text: "hello", turnId: "t-open", pending: true)]
+        accepted.accepted = [UserBubble(id: "a1", text: "newer", turnId: "t-newer", pending: true)]
         XCTAssertNil(UndeliveredRetry.bubble(
             status: .failed, sourceState: nil, numTurns: 0, state: accepted, retryMessage: retry))
 
@@ -227,6 +227,50 @@ final class UndeliveredRetryTests: XCTestCase {
         XCTAssertNil(UndeliveredRetry.bubble(
             status: .failed, sourceState: nil, numTurns: 0, state: empty,
             retryMessage: RetryMessage(text: "From Orbit · handoff note\n\nThe owner is handing this project over.")))
+    }
+
+    /// The server lists a failed turn no runner echoed as `accepted` too: its head gives way to the bubble.
+    func testAFailedTurnListedAsAcceptedIsDrawnOnceAsUndelivered() throws {
+        func listing(_ rows: String) throws -> TranscriptState {
+            var reducer = TranscriptReducer()
+            reducer.reconcileQueuedTurns(try JSONDecoder().decode([QueuedTurnInfo].self, from: Data(rows.utf8)),
+                                         knownBefore: [])
+            return reducer.state
+        }
+        let turnBacked = #"{"turnId":"t-open","kind":"message","placement":"accepted","content":"hello"}"#
+        let opening = #"{"turnId":"t-synthetic","kind":"message","placement":"accepted","opening":true,"content":"hello"}"#
+        let newer = #"{"turnId":"t-newer","kind":"message","placement":"accepted","content":"newer"}"#
+
+        for (row, turnId) in [(turnBacked, "t-open"), (opening, nil)] as [(String, String?)] {
+            let retry = RetryMessage(text: "hello", turnId: turnId)
+            let state = try listing("[\(row)]")
+            let head = try XCTUnwrap(UndeliveredRetry.failedPlaceholder(in: state, retryMessage: retry))
+            let bubble = try XCTUnwrap(UndeliveredRetry.bubble(
+                status: .failed, sourceState: nil, numTurns: 0, state: state, retryMessage: retry))
+            XCTAssertTrue(SteerDelivery.offersPutBack(bubble))
+            let users = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                             showWorkingIndicator: false, undeliveredRetry: bubble,
+                                             replacedAcceptedID: head.id).compactMap { row -> UserBubble? in
+                if case .item(.user(let b)) = row { return b }
+                return nil
+            }
+            XCTAssertEqual(users, [bubble], "one bubble, the undelivered one")
+
+            // Another accepted turn supersedes the failure, alone or beside the failed one.
+            for rows in ["[\(newer)]", "[\(row),\(newer)]"] {
+                let state = try listing(rows)
+                XCTAssertNil(UndeliveredRetry.failedPlaceholder(in: state, retryMessage: retry))
+                XCTAssertNil(UndeliveredRetry.bubble(
+                    status: .failed, sourceState: nil, numTurns: 0, state: state, retryMessage: retry))
+            }
+        }
+
+        // An accepted turn that is not the opening never stands for an answer that names no turn.
+        XCTAssertNil(UndeliveredRetry.failedPlaceholder(in: try listing("[\(turnBacked)]"),
+                                                        retryMessage: RetryMessage(text: "hello")))
+        let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertEqual(consoleView.components(separatedBy: "replacedAcceptedID: console.undeliveredPlaceholderID").count, 3,
+                       "the rows and their memo key both follow the replaced head")
     }
 
     func testOrbitAppLiveErrorDeadZonesAndPutBackWiring() throws {

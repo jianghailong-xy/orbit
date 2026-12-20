@@ -4751,7 +4751,17 @@ final class ConsoleModel {
                             turnId: serverRetryTurnID)
     }
 
-    var undeliveredRetryBubble: UserBubble? {
+    var undeliveredRetryBubble: UserBubble? { undeliveredRetryBubble(dismissedKey: dismissedUndeliveredKey) }
+
+    /// The accepted head the undelivered bubble is drawn in place of. Still hidden once that bubble was
+    /// put back in the composer, or the message would return looking delivered.
+    var undeliveredPlaceholderID: String? {
+        guard let head = UndeliveredRetry.failedPlaceholder(in: state, retryMessage: serverRetryMessage),
+              undeliveredRetryBubble(dismissedKey: nil) != nil else { return nil }
+        return head.id
+    }
+
+    private func undeliveredRetryBubble(dismissedKey: String?) -> UserBubble? {
         guard serverRetryEchoKey == newestEchoKey else { return nil }
         return UndeliveredRetry.bubble(status: sessionStatus,
                                 sourceState: sessionSourceState,
@@ -4760,7 +4770,7 @@ final class ConsoleModel {
                                 retryMessage: serverRetryMessage,
                                 sending: sending,
                                 retryInFlight: retryInFlight,
-                                dismissedKey: dismissedUndeliveredKey)
+                                dismissedKey: dismissedKey)
     }
 
     private func clearServerRetryCache() {
