@@ -99,6 +99,9 @@ private struct PromptOptimizerActionButtonStyle: ButtonStyle {
 struct PromptOptimizeButton: View {
     let busy: Bool
     let action: () -> Void
+    #if os(macOS)
+    @FocusState private var isFocused: Bool
+    #endif
 
     var body: some View {
         Button(action: action) {
@@ -110,13 +113,21 @@ struct PromptOptimizeButton: View {
             }
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .focused($isFocused)
+        #endif
         .help(busy ? PromptOptimizerCopy.cancelHelp : PromptOptimizerCopy.optimizeHelpWithKeys)
         .accessibilityIdentifier(PromptOptimizerCopy.buttonIdentifier)
         .accessibilityLabel(busy ? PromptOptimizerCopy.optimizing : PromptOptimizerCopy.optimize)
     }
 
     private func pill(compact: Bool) -> some View {
-        HStack(spacing: 4) {
+        #if os(macOS)
+        let focused = isFocused
+        #else
+        let focused = false
+        #endif
+        return HStack(spacing: 4) {
             if busy {
                 ProgressView().controlSize(.mini)
                 if !compact { Text(PromptOptimizerCopy.optimizing) }
@@ -131,7 +142,8 @@ struct PromptOptimizeButton: View {
         .fixedSize()
         .padding(.horizontal, compact ? 0 : 9)
         .frame(width: compact ? 32 : nil, height: 26)
-        .background(busy ? Color.primary.opacity(0.05) : Color.accentColor.opacity(0.10), in: Capsule())
+        .background(busy ? Color.primary.opacity(focused ? 0.09 : 0.05)
+                         : Color.accentColor.opacity(focused ? 0.16 : 0.10), in: Capsule())
         .overlay(Capsule().strokeBorder(busy ? Color.primary.opacity(0.12) : Color.accentColor.opacity(0.25),
                                         lineWidth: 1))
         .contentShape(Capsule())

@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { runnerPersonWaitingSql } from '../common/session-tree-sql';
 import { Prisma } from '@prisma/client';
 import { RUNNER_BURST_UNBOUNDED, type PlanUsage, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse, type RunnerResources } from '@orbit/shared';
 import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
@@ -251,6 +252,10 @@ export const HEARTBEAT_DELIVERIES = {
   drainScopedClaims: {
     how: 'EVERY_BEAT',
     reads: "the beat's own draining flag: a word about this server, which the quiet answer to a draining beat carries as the full one does",
+  },
+  personWaiting: {
+    how: 'EVERY_BEAT',
+    reads: "the beat statement's personWaiting column (common/session-tree-sql.ts runnerPersonWaitingSql), which the quiet answer carries as the full one does",
   },
   capacityClaims: {
     how: 'EVERY_BEAT',
@@ -508,6 +513,8 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   planUsage: unknown;
   /** Previous beat's queuedSubagentRunIds so the controller can notify sessions when queue membership moves. */
   prevQueuedSubagentRunIds?: string[] | null;
+  /** Whether a session a person is waiting on is queued for the runner (runnerPersonWaitingSql): the answer's personWaiting. */
+  personWaiting?: boolean;
 }
 
 /**
@@ -600,6 +607,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
                AND s."inbox_lease_owner" = ${input.processId}::uuid) AS "leasesHeld",
            ${readPlanUsage} AS "planUsageRead",
            CASE WHEN ${readPlanUsage} THEN (SELECT r."plan_usage" FROM "runner" r WHERE r."id" = c."id") END AS "planUsage",
+           ${runnerPersonWaitingSql(Prisma.sql`c."id"`)} AS "personWaiting",
            ${runnerLinkHintsSql(input.runnerId)}
       FROM caller c
       LEFT JOIN beat b ON true
@@ -653,7 +661,7 @@ export function linkBeatVerdict(
  * and no `agentDirs`, which a runner reads as "keep scanning the directories you have" — a full reconcile names them.
  */
 export function quietHeartbeatAnswer(
-  row: Pick<LinkBeatRow, 'maxConcurrent' | 'minFreeDiskMb'>,
+  row: Pick<LinkBeatRow, 'maxConcurrent' | 'minFreeDiskMb' | 'personWaiting'>,
   extra: Pick<RunnerHeartbeatResponse, 'cursorKeyChecks'> & { linkHints?: RunnerLinkHints; draining?: boolean; sessionRelease?: boolean },
 ): RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } {
   return {
@@ -671,6 +679,8 @@ export function quietHeartbeatAnswer(
     ...(extra.draining ? { drainScopedClaims: true } : {}),
     // As the full answer says it: a full runner names the claims it can start, and gives back one it cannot.
     capacityClaims: true,
+    // As the full answer says it: a person waits on a session queued for this runner.
+    ...(row.personWaiting === true ? { personWaiting: true } : {}),
     // As the full answer says it: a runner that reads no such word declares SESSION_RELEASE_V1 on nothing it sends.
     ...(extra.sessionRelease ? { sessionReleaseV1: true } : {}),
     ...(extra.cursorKeyChecks && extra.cursorKeyChecks.length > 0 ? { cursorKeyChecks: extra.cursorKeyChecks } : {}),

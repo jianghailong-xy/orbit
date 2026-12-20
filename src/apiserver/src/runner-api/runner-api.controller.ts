@@ -546,7 +546,7 @@ import {
   regionFlipConfirmed,
   regionMachineName,
 } from '../runners/runner-region';
-import { readRunnerLinkHints, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
+import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
 import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
@@ -3197,6 +3197,8 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
+    // Read off the link beat's own statement when it has one; an HTTPS beat asks here.
+    const personWaiting = linkBeat?.row.personWaiting ?? await readRunnerPersonWaiting(this.prisma, runner.id);
     // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
@@ -3231,6 +3233,8 @@ export class RunnerApiController {
       // return-slot reason runner_full). A word about this server, said on every answer: a runner that has not heard
       // it yet waits with a claim it cannot start instead of giving it back.
       capacityClaims: true,
+      // A person waits on a session queued for this runner: its next free slot goes to a claim, not a queued SubAgent.
+      ...(personWaiting ? { personWaiting: true } : {}),
       // While the operator's switch says every replica serves it (run-release.ts sessionReleaseOffered): a runner may
       // report a failed turn and its release as two reports. Absent, a runner declares nothing.
       ...(sessionReleaseOffered() ? { sessionReleaseV1: true } : {}),
