@@ -17,10 +17,34 @@ class SettingsLogicTest {
         assertEquals("1 needs you", settingsNeedsYouValue(1))
         assertEquals("3 need you", settingsNeedsYouValue(3))
         assertEquals("Sign out?", SETTINGS_SIGN_OUT_TITLE)
+        assertEquals("Workspaces", SETTINGS_WORKSPACES)
+        assertEquals("Open workspace", SETTINGS_OPEN_WORKSPACE)
         assertEquals(listOf("Default", "Accept Edits", "Plan", "Auto", "Don't Ask", "Bypass"), personalPermissions.map { it.second })
         assertEquals("Share task", settingsTitle("share", "TASK:abc"))
         // Providers → Model routing, where Route by tier and Optimize For are.
         assertEquals("Model routing", settingsTitle("model-routing"))
+    }
+
+    /** SettingsHome.workspacesByRecentUse, workspaceMachineLabel and workspaceSubtitle: match iOS and web. */
+    @Test fun settingsWorkspacesOrderByRecentUseAndFormatMachineLabel() {
+        fun obj(json: String) = Json.parseToJsonElement(json).jsonObject
+        val neverA = obj("""{"id":"w1","name":"never-a","runnerId":"r1"}""")
+        val older = obj("""{"id":"w2","name":"older","runnerId":"r2","lastActiveAt":"2026-12-17T10:00:00Z","repoUrl":"https://github.com/acme/orbit.git"}""")
+        val newer = obj("""{"id":"w3","name":"newer","runnerId":"r1","lastActiveAt":"2026-12-18T12:00:00Z","machines":[{"id":"m1","runnerId":"r1"},{"id":"m2","runnerId":"r2"}]}""")
+        val neverB = obj("""{"id":"w4","name":"never-b"}""")
+        assertEquals(listOf("w3", "w2", "w1", "w4"), settingsWorkspacesByRecentUse(listOf(neverA, older, newer, neverB)).map { it.text("id") })
+
+        val runners = listOf(
+            obj("""{"id":"r1","name":"managed-box","managed":true,"online":true}"""),
+            obj("""{"id":"r2","name":"studio-mac","online":true}"""),
+        )
+        assertEquals("Orbit Cloud", settingsWorkspaceMachineLabel(neverA, runners, "r1"))
+        assertEquals("studio-mac", settingsWorkspaceMachineLabel(older, runners, "r1"))
+        assertEquals("2 machines", settingsWorkspaceMachineLabel(newer, runners, "r1"))
+        assertNull(settingsWorkspaceMachineLabel(neverB, runners, "r1"))
+
+        assertEquals("github.com/acme/orbit", settingsWorkspaceSubtitle(older, runners, "r1"))
+        assertEquals("Orbit Cloud", settingsWorkspaceSubtitle(neverA, runners, "r1"))
     }
 
     /** UserPreferences.smartModelSelection: off only for an explicit false; absent, or anything but a boolean, is on. */

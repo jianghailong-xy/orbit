@@ -436,7 +436,7 @@ test('Android signing is confined to the android-build job and its one build ste
   assert.match(build, /path: \$\{\{ runner\.temp \}\}\/android-play-aab/);
 });
 
-test('Google Play publishing holds only the Play service account and sends prereleases to internal testing', () => {
+test('Google Play publishing holds only the Play service account and sends prereleases to closed testing', () => {
   const play = job('play-publish');
   const secrets = play.match(/\$\{\{ secrets\.[A-Z_0-9]+ \}\}/g) ?? [];
   assert.deepEqual(secrets, ['${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}']);
@@ -448,7 +448,7 @@ test('Google Play publishing holds only the Play service account and sends prere
   assert.match(play, /^          name: android-play-\$\{\{ github\.run_id \}\}$/m);
   assert.match(play, /^        if: needs\.android-build\.outputs\.skip == 'false'$/m, 'a skipped build has no bundle to download');
   const publish = step('play-publish', 'Publish to Google Play');
-  assert.match(publish, /track=production; case "\$GITHUB_REF_NAME" in \*-\*\) track=internal;; esac/);
+  assert.match(publish, /track=production; case "\$GITHUB_REF_NAME" in \*-\*\) track=alpha;; esac/);
   assert.match(publish, /google-play\.py publish --package "\$APPLICATION_ID" --track "\$track"/);
   assert.match(publish, /--notes-file "release-notes\/\$version\.md"/);
 });

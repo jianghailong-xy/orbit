@@ -660,6 +660,54 @@
   color: var(--text-2);
 }
 
+/* ---- FAQ section (#faq): moved from HomePage into /help ---- */
+.help-faq-section {
+  margin-top: 48px;
+  padding-top: 40px;
+}
+
+.help-faq-section h2 {
+  max-width: 720px;
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.18;
+  font-weight: 540;
+  letter-spacing: -0.03em;
+  color: var(--text-1);
+}
+
+.help-faq-section h2 span {
+  color: var(--text-3);
+}
+
+.help-faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+  margin-top: 32px;
+}
+
+.help-faq-item {
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.help-faq-item h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-1);
+}
+
+.help-faq-item p {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
 /* ---- Search results ---- */
 .help-count {
   margin-bottom: 12px;
@@ -1150,8 +1198,13 @@
   }
 
   .help-steps,
-  .help-topics {
+  .help-topics,
+  .help-faq {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .help-faq-section h2 {
+    font-size: 24px;
   }
 
   .help-footer nav {

@@ -16,7 +16,7 @@ Use one `vX.Y.Z` tag to ship all three clients through `.github/workflows/releas
 | `supply-chain` | Runner binaries and service images built from the tag, with `SHA256SUMS`, a CycloneDX SBOM, provenance and the release manifest, verified and attested, after `dmg` and `android-build` succeed; a disagreement stops the release before anything is published |
 | `publish` | The GitHub Release (body = the release notes) with the DMG, runner binaries, checksums, SBOM, provenance and manifest, and the appcast entry merged into the Sparkle feed; the only job that creates a Release |
 | `android-publish` | The APK, its `.sha256` and `android-update.json` attached to the GitHub Release `publish` created, after `publish` and `android-build` succeed |
-| `play-publish` | The bundle uploaded to Google Play after `publish` and `android-build` succeed: a `-beta` tag to internal testing, a stable tag to production, from the `google-play` environment |
+| `play-publish` | The bundle uploaded to Google Play after `publish` and `android-build` succeed: a `-beta` tag to closed testing (alpha), a stable tag to production, from the `google-play` environment |
 
 **The root `package.json` version is the version of record**, and the tag is that version with `v`. The GitHub Release, the DMG/`.zip` names, the TestFlight marketing version, the Android `versionName`, the runner binaries and `/dl/version.json`, the Sparkle appcast and `android-update.json` all derive from it, and `release.yml` refuses a tag that disagrees with the package.
 

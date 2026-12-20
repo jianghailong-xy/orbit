@@ -23,7 +23,7 @@ public struct SessionTimeSection: Identifiable, Equatable, Sendable {
 public enum SessionTimeGrouping {
     /// Group a session list into ordered sections. Each session goes to the first section that
     /// takes it: "Pinned" (pinnedAt set; only when `pinnedFirst`, Open with no tag filter), "Needs
-    /// you" (pending approvals, or FAILED with no retry armed) and "Working" (phase RUNNING or
+    /// you" (pending approvals) and "Working" (phase RUNNING or
     /// PENDING, so a background job or SubAgent between turns counts; or FAILED with a retry armed),
     /// both only when `attention` (Open; defaults to `pinnedFirst`); every other session buckets by
     /// the calendar day of `listedAt ?? createdAt` into Today / Yesterday / 2–7 days ago / 8–30 days
@@ -71,13 +71,9 @@ public enum SessionTimeGrouping {
         return out
     }
 
-    /// Needs the owner: something is waiting on them, or the run failed and no retry is armed.
+    /// Needs the owner: something is waiting on them (pending approvals, questions, or owner decisions).
     private static func needsOwner(_ s: Session) -> Bool {
-        if (s.pendingApprovals ?? 0) > 0 { return true }
-        // With the session facts, the state word's own reading (an end the runner never confirmed is Ended, not
-        // Failed); from an older server, the legacy run state.
-        let failed = s.phase != nil && s.released != nil ? s.displayRunState == .failed : s.effectiveRunState == .failed
-        return failed && s.retryAt == nil
+        (s.pendingApprovals ?? 0) > 0
     }
 
     /// Running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or failed

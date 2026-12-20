@@ -1,7 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Prisma, RunnerStatus } from '@prisma/client';
-import { isEngine, planUsageReported, quotaLimitModel, RunEventType, runFailureKind, type PlanUsage } from '@orbit/shared';
+import { isEngine, planUsageReported, quotaLimitModel, RunEventType, RunFailureKind, runFailureKind, type PlanUsage } from '@orbit/shared';
+import { unwrapPoolPlanRefusalError } from './codex-pool-models';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -283,7 +284,9 @@ export class AccountHealthService {
       if (!resolved) return;
       const { subject, runnerOnline, usageReadingCovers } = resolved;
       if (end.failed) {
-        const kind = runFailureKind(session);
+        const rawKind = runFailureKind(session);
+        const planRefusal = rawKind === null ? unwrapPoolPlanRefusalError(session.error) : null;
+        const kind = planRefusal ? RunFailureKind.ACCESS_DENIED : rawKind;
         // The runner measures the turn that failed (§5.2). A run that did work before it did start, whatever it cost: a
         // subscription's turns are billed at 0.
         const admission = (session.admissionFailure ?? derivedAdmission(session)) && !(await didWork(this.prisma, session.id));
@@ -295,10 +298,10 @@ export class AccountHealthService {
         await this.recordFailure(session.ownerId, subject, {
           sessionId,
           kind,
-          scope: failureScopeOf(kind, session.failureScope, session.failureSaid ?? session.error),
+          scope: planRefusal ? 'model' : failureScopeOf(kind, session.failureScope, session.failureSaid ?? session.error),
           model: session.model,
           until: until && Number.isFinite(until.getTime()) ? until : null,
-          said: session.failureSaid,
+          said: planRefusal ?? session.failureSaid,
           admission,
           runnerOnline,
           usageReadingCovers,
@@ -355,15 +358,17 @@ export class AccountHealthService {
       const runner = args.runnerId
         ? await this.prisma.runner.findUnique({ where: { id: args.runnerId }, select: { status: true } })
         : null;
-      const kind = runFailureKind({ failureKind: args.failure?.kind ?? null, error: args.error ?? null });
+      const rawKind = runFailureKind({ failureKind: args.failure?.kind ?? null, error: args.error ?? null });
+      const planRefusal = rawKind === null ? unwrapPoolPlanRefusalError(args.error) : null;
+      const kind = planRefusal ? RunFailureKind.ACCESS_DENIED : rawKind;
       const until = args.failure?.until ? new Date(args.failure.until) : null;
       await this.recordFailure(args.ownerId, subject, {
         sessionId: args.runId,
         kind,
-        scope: failureScopeOf(kind, args.failure?.scope, args.failure?.said ?? args.error),
+        scope: planRefusal ? 'model' : failureScopeOf(kind, args.failure?.scope, args.failure?.said ?? args.error),
         model: attempt.model,
         until: until && Number.isFinite(until.getTime()) ? until : null,
-        said: args.failure?.said ?? null,
+        said: planRefusal ?? args.failure?.said ?? null,
         // No server-side derivation for a SubAgent: only what its runner measured feeds the breaker.
         admission: args.admission === true,
         runnerOnline: runner?.status === RunnerStatus.ONLINE,

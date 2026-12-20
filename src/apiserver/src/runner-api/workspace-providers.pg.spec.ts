@@ -13,6 +13,12 @@
  *   7. A Codex pool of ChatGPT accounts lists only the catalogue models its accounts' plans allow, as the backend
  *      listed them per account and plan (migration 2297): a free account's list leaves gpt-6.3-astra out, a paid
  *      account's brings it back, and a pool whose lists were never read lists the whole catalogue.
+ *   8. A runner reporting several accounts of an engine is judged on the account a run there would use, never on
+ *      Default's top-level answer (2026-12-17): Default signed out with another account signed in is usable, with a
+ *      note saying which account runs; every account signed out is "<engine> is signed out on <runner>"; a workspace
+ *      pinned to a signed-out account is refused, naming the signed-in one to choose; a Default removed from Orbit
+ *      does not count; Cursor signed out is not usable; an offline runner is judged by its last report; a credential
+ *      in the workspace's env is exempt.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/workspace-providers.pg.spec.ts
  *
@@ -320,6 +326,101 @@ test('provider_list with workspace: what that workspace runner can run, judged a
     const unread = await codexPool('Unread');
     await signIn(unread.id, 'free', null);
     assert.deepEqual(await modelsOn(unread.slug), ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini'], 'never read: the runner catalogue');
+  });
+
+  await t.test('several accounts: judged on the account a run would use, with a note or the pin that blocks it', async () => {
+    const multiOwner = await account();
+    const asMulti = { id: randomUUID(), ownerId: multiOwner } as never;
+    type Auth = 'yes' | 'no' | 'unknown';
+    const report = (engine: string, defaultAuth: Auth, otherAuth: Auth) => ({
+      engine, installed: true, auth: defaultAuth,
+      accounts: [
+        { id: 'default', auth: defaultAuth, home: `/Users/d/.${engine}` },
+        { id: 'aaa6d87a', auth: otherAuth, home: `/Users/d/.orbit/${engine}/aaa6d87a` },
+      ],
+    });
+    let k = 0;
+    /** A runner reporting `engines`, and a workspace on it (pinned or with an env as given): their names. */
+    const machine = async (
+      engines: unknown[],
+      opts: { pin?: Record<string, string>; env?: Record<string, string>; offline?: boolean; defaultRemoved?: string[] } = {},
+    ) => {
+      k += 1;
+      const made = await prisma.runner.create({
+        data: {
+          id: randomUUID(), name: `mac-${k}`, ownerId: multiOwner, tokenHash: sha256(`workspace-providers-${randomUUID()}`),
+          status: 'ONLINE', lastHeartbeatAt: opts.offline ? new Date(Date.now() - 86_400_000) : new Date(),
+          engines: engines as never,
+          accountNames: { claude: { aaa6d87a: 'Account 4' }, codex: { aaa6d87a: 'Account 4' }, cursor: { aaa6d87a: 'Account 4' } },
+          ...(opts.defaultRemoved ? { defaultRemoved: opts.defaultRemoved } : {}),
+          modelCatalog: {
+            claude: [{ value: 'claude-fable-5-2', label: 'Fable 5.2', priority: 0 }],
+            codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }],
+          },
+        },
+      });
+      await prisma.workspace.create({
+        data: {
+          id: randomUUID(), ownerId: multiOwner, runnerId: made.id, name: `multi-${k}`, enabled: true, workDir: `/work/multi-${k}`,
+          ...(opts.env ? { env: opts.env } : {}), ...opts.pin,
+        },
+      });
+      return { workspace: `multi-${k}`, runner: `mac-${k}` };
+    };
+    const on = async (workspace: string, engine: string) =>
+      pair((await door.list(asMulti, workspace)) as WorkspaceProviderView, engine, engine);
+    const NOTE = 'The default account is signed out; "Account 4" is signed in and will be used.';
+
+    // Default signed out, Account 4 signed in: usable on Account 4, with its models and the note.
+    const mixed = await machine([report('claude', 'no', 'yes'), report('codex', 'no', 'yes')]);
+    for (const [engine, models] of [['claude', ['claude-fable-5-2']], ['codex', ['gpt-5.6-sol']]] as const) {
+      const found = await on(mixed.workspace, engine);
+      assert.deepEqual({ usable: found.usable, reason: found.reason, models: found.models, note: found.note },
+        { usable: true, reason: undefined, models, note: NOTE }, engine);
+    }
+
+    // Every account signed out: the engine is signed out on that runner.
+    const out = await machine([report('claude', 'no', 'no'), report('codex', 'no', 'no')]);
+    for (const engine of ['claude', 'codex']) {
+      const found = await on(out.workspace, engine);
+      assert.deepEqual([found.usable, found.reason, found.note], [false, `${engine} is signed out on ${out.runner}`, undefined], engine);
+    }
+
+    // Pinned to a signed-out account: refused, naming the signed-in one to choose. Never moved off it.
+    const pinnedDefault = await machine([report('claude', 'no', 'yes')], { pin: { claudeAccount: 'default' } });
+    const claudePin = await on(pinnedDefault.workspace, 'claude');
+    assert.deepEqual([claudePin.usable, claudePin.reason], [false,
+      `This workspace is pinned to "Default", which is signed out on ${pinnedDefault.runner}. "Account 4" is signed in there; choose it for the workspace.`]);
+    const pinnedOther = await machine([report('codex', 'yes', 'no')], { pin: { codexAccount: 'aaa6d87a' } });
+    const codexPin = await on(pinnedOther.workspace, 'codex');
+    assert.deepEqual([codexPin.usable, codexPin.reason], [false,
+      `This workspace is pinned to "Account 4", which is signed out on ${pinnedOther.runner}. "Default" is signed in there; choose it for the workspace.`]);
+
+    // A Default the owner removed from Orbit, still reported signed out, does not count.
+    const removed = await machine([report('claude', 'no', 'yes')], { defaultRemoved: ['claude'] });
+    const withoutDefault = await on(removed.workspace, 'claude');
+    assert.deepEqual([withoutDefault.usable, withoutDefault.reason], [true, undefined]);
+
+    // Cursor CLI signed out is not usable, though create-time sign-in does not judge it; signed in on one account, it is.
+    const cursor = await machine([report('cursor', 'no', 'no')]);
+    const cursorOut = await on(cursor.workspace, 'cursor');
+    assert.deepEqual([cursorOut.usable, cursorOut.reason], [false, `cursor is signed out on ${cursor.runner}`]);
+    const cursorIn = await machine([report('cursor', 'no', 'yes')]);
+    assert.equal((await on(cursorIn.workspace, 'cursor')).usable, true);
+
+    // An offline runner is judged by its last report.
+    const offlineOut = await machine([report('claude', 'no', 'no')], { offline: true });
+    const offlineView = (await door.list(asMulti, offlineOut.workspace)) as WorkspaceProviderView;
+    assert.equal(offlineView.runner.online, false);
+    const offlineClaude = pair(offlineView, 'claude', 'claude');
+    assert.deepEqual([offlineClaude.usable, offlineClaude.reason], [false, `claude is signed out on ${offlineOut.runner}`]);
+    const offlineIn = await machine([report('claude', 'no', 'yes')], { offline: true });
+    assert.deepEqual([(await on(offlineIn.workspace, 'claude')).usable, (await on(offlineIn.workspace, 'claude')).note], [true, NOTE]);
+
+    // A credential in the workspace's env brings its own sign-in: the runner's accounts are not asked.
+    const keyed = await machine([report('claude', 'no', 'no')], { env: { ANTHROPIC_API_KEY: 'sk-ant-workspace' } });
+    const keyedClaude = await on(keyed.workspace, 'claude');
+    assert.deepEqual([keyedClaude.usable, keyedClaude.reason], [true, undefined]);
   });
 
   await t.test('without workspace the list is listUsable, unchanged', async () => {

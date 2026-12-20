@@ -121,10 +121,14 @@ function line(text: string, max = BODY_MAX): string {
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** A run's reasonText (§4): the shared sentence for a slot over budget; null otherwise, so a client words the rest. */
+/**
+ * A run's reasonText: the shared sentence for a slot over budget (§4) or run early by a Run now (§8.4); null otherwise,
+ * so a client words the rest.
+ */
 export function runReasonText(run: { failureReason: string | null }): string | null {
   // No count: the envelope may have changed since, and the row should stay true.
-  return run.failureReason === 'OVER_BUDGET' ? SCHEDULE_COPY.runReasonTexts.OVER_BUDGET : null;
+  if (run.failureReason === 'OVER_BUDGET') return SCHEDULE_COPY.runReasonTexts.OVER_BUDGET;
+  return run.failureReason === 'RAN_EARLY' ? SCHEDULE_COPY.runReasonTexts.RAN_EARLY : null;
 }
 
 /** The push for a slot over budget, told once (§4, §7.3). */

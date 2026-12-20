@@ -81,5 +81,9 @@ final class SessionDraftsTests: XCTestCase {
         XCTAssertTrue(pills.contains("struct SessionDraftPillView: View"))
         XCTAssertTrue(agents.contains("SessionDraftPillView()"))
         XCTAssertTrue(agents.contains("app.consoleRegistry?.draftPreview(for: session.id)"))
+        XCTAssertTrue(
+            agents.contains("deleted || app.isHighlightedRow(storageKey: PublicID.storageKey(session.id))"),
+            "Active session row must hide the Draft pill until the user switches sessions"
+        )
     }
 }

@@ -37,7 +37,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
@@ -1034,7 +1034,7 @@ export function HomePage() {
     const winW = windowRef.current?.offsetWidth ?? 0;
     const availW = page.clientWidth - 32;
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
-    const maxScale = canShrink ? Math.max(1, Math.min(1.13, availW / winW)) : 1;
+    const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
     const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
@@ -1293,9 +1293,8 @@ export function HomePage() {
             Distributed machines. Collaborating agents. <span>Complex projects.</span>
           </h1>
           <p className="home-sub">
-            Orbit links the computers you register and its own cloud into one control plane—turning large engineering
-            goals into a task graph with a coordinator, pooled model accounts, and verified landing, so agents work in
-            parallel 24 hours a day and bring you only the decisions that are yours.
+            Orbit links your machines and its cloud into one control plane—coding agents run project graphs in parallel
+            and bring you only the decisions that are yours.
           </p>
           <HeroCta
             visitor={visitor}
@@ -1325,7 +1324,7 @@ export function HomePage() {
               <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
                 <SceneView />
               </div>
-              <p className="home-caption">{current.caption} A drawing with demo data.</p>
+              <p className="home-caption">{current.caption}</p>
             </div>
           </div>
 
@@ -1348,8 +1347,7 @@ export function HomePage() {
           <h2>
             Every machine you have.{' '}
             <span>
-              Register a Mac, a Linux server or a Windows PC with one command, or hand the job to the agent already on
-              it.
+              Register a Mac, Linux or Windows machine with one command, or let an agent set it up.
             </span>
           </h2>
           <MachineInstallBar />
@@ -1390,8 +1388,8 @@ export function HomePage() {
                 Ready to take sessions and delegated tasks
                 <span className="home-row-right">2 sessions</span>
               </div>
-              <div className="home-row">
-                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
+              <div className="home-panel-foot">
+                Approving a machine is always your step — an agent cannot do it for you
               </div>
             </div>
             <div className="home-panel">
@@ -1464,7 +1462,7 @@ export function HomePage() {
         <section className="home-sec" id="agents">
           <h2>
             Many agents, working at once.{' '}
-            <span>Each session has its own engine, machine and checkout, so ten of them do not step on each other.</span>
+            <span>Each session gets its own engine, machine and checkout, so ten of them never step on each other.</span>
           </h2>
           <div className="home-two">
             <div className="home-panel">
@@ -1545,8 +1543,7 @@ export function HomePage() {
           <h2>
             Give them a project, not a prompt.{' '}
             <span>
-              A goal, what counts as done, and a coordinator that splits the work, starts it in order and checks what
-              comes back.
+              A coordinator splits the goal into a task graph, dispatches the work in order and checks what comes back.
             </span>
           </h2>
           <div className="home-two">
@@ -1584,7 +1581,14 @@ export function HomePage() {
                 </span>
               </div>
               <div className="home-row">
-                <span className="home-meta">Checked by the coordinator, then confirmed by you</span>
+                <CheckOutlined />
+                Rate-limit headers pass Postgres 16 suite
+                <span className="home-row-right">
+                  <Chip>214 / 214 passed</Chip>
+                </span>
+              </div>
+              <div className="home-panel-foot">
+                Checked by the coordinator, then confirmed by you
               </div>
             </div>
             <div className="home-panel">
@@ -1714,7 +1718,7 @@ export function HomePage() {
             </div>
 
             <div className="home-cloud-bridge" aria-hidden="true">
-              <svg viewBox="0 0 148 276" preserveAspectRatio="none">
+              <svg className="home-cloud-svg--h" viewBox="0 0 148 276" preserveAspectRatio="none">
                 <defs>
                   <marker
                     id="home-cloud-arr-claim"
@@ -1754,21 +1758,21 @@ export function HomePage() {
                   </marker>
                 </defs>
                 <path
-                  d="M 0 76 C 54 76, 92 94, 146 94"
+                  d="M 0 68 C 54 68, 92 90, 146 90"
                   fill="none"
                   stroke="var(--brand)"
                   strokeWidth="1.6"
                   markerEnd="url(#home-cloud-arr-claim)"
                 />
                 <path
-                  d="M 0 202 C 54 202, 92 162, 146 162"
+                  d="M 0 206 C 54 206, 92 174, 146 174"
                   fill="none"
                   stroke="var(--brand)"
                   strokeWidth="1.6"
                   markerEnd="url(#home-cloud-arr-claim)"
                 />
                 <path
-                  d="M 2 246 C 54 246, 92 232, 148 232"
+                  d="M 2 228 C 54 228, 92 222, 148 222"
                   fill="none"
                   stroke="var(--success-solid)"
                   strokeWidth="1.5"
@@ -1776,8 +1780,48 @@ export function HomePage() {
                   markerStart="url(#home-cloud-arr-return)"
                 />
               </svg>
-              <span className="home-cloud-pill home-cloud-pill--claim">claim on demand →</span>
-              <span className="home-cloud-pill home-cloud-pill--return">← return any time</span>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line x1="6" y1="0" x2="6" y2="55" stroke="var(--brand)" strokeWidth="1.6" />
+                  <path
+                    d="M 2.5 50.5 L 6 56.5 L 9.5 50.5"
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--claim">
+                  <span className="home-cloud-arr-v">↓ </span>claim on demand
+                  <span className="home-cloud-arr-h"> →</span>
+                </span>
+              </div>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line
+                    x1="6"
+                    y1="3"
+                    x2="6"
+                    y2="58"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3.5"
+                  />
+                  <path
+                    d="M 2.5 7.5 L 6 1.5 L 9.5 7.5"
+                    fill="none"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--return">
+                  <span className="home-cloud-arr-h">← </span>
+                  <span className="home-cloud-arr-v">↑ </span>return any time
+                </span>
+              </div>
             </div>
 
             <div className="home-cloud-pool">
@@ -1802,7 +1846,9 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>linux · root</Chip>
-                    <span>from Cloud Machine · auto-returns</span>
+                    <span>
+                      from Cloud Machine<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--run">
@@ -1813,7 +1859,9 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>windows 11</Chip>
-                    <span>from mac-studio · auto-returns</span>
+                    <span>
+                      from mac-studio<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--returned">
@@ -1824,14 +1872,16 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>android</Chip>
-                    <span>compute freed 2m ago</span>
+                    <span>
+                      <span className="home-cloud-sub-extra">compute </span>freed 2m ago
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="home-cloud-out" aria-hidden="true">
-              <svg viewBox="0 0 54 276" preserveAspectRatio="none">
+              <svg className="home-cloud-svg--h" viewBox="0 0 54 276" preserveAspectRatio="none">
                 <defs>
                   <marker
                     id="home-cloud-arr-out"
@@ -1868,6 +1918,18 @@ export function HomePage() {
                   markerEnd="url(#home-cloud-arr-out)"
                 />
               </svg>
+              <svg className="home-cloud-vstem" viewBox="0 0 12 48" width="12" height="48">
+                <line x1="6" y1="0" x2="6" y2="45" stroke="var(--border)" strokeWidth="1.5" />
+                <path
+                  d="M 2.5 40.5 L 6 46.5 L 9.5 40.5"
+                  fill="none"
+                  stroke="var(--text-3)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="home-cloud-pill home-cloud-pill--out">↓ outputs persist to ~/Drive</span>
             </div>
 
             <div className="home-cloud-drive">
@@ -1928,8 +1990,7 @@ export function HomePage() {
           <h2 id="anywhere-heading">
             Work from anywhere.{' '}
             <span>
-              Your computer and your phone share one live workspace—start at your desk on Mac or the web, and keep
-              steering from your phone or tablet while your machines run on.
+              One live workspace on Mac, web and phone—step away from your desk while your machines keep running.
             </span>
           </h2>
           <div className="home-anywhere">
@@ -1948,7 +2009,7 @@ export function HomePage() {
                   <div className="home-desktop-list">
                     <div className="home-mhead">
                       <b>Billing API v2</b>
-                      <span className="home-meta home-mhead-right">1 need you</span>
+                      <span className="home-meta home-mhead-right">1 needs you</span>
                     </div>
                     <div className="home-desktop-rows">
                       <div className="home-desktop-row home-item--on">
@@ -2124,12 +2185,11 @@ export function HomePage() {
           </p>
         </section>
 
-        <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
+        <section className="home-sec home-sec--band" id="pricing" aria-labelledby="pricing-heading">
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Your engines run on your own logins with zero markup. Start free on your machines, add Orbit Cloud
-              capacity as you grow, or share a workspace with your team.
+              Zero markup on your own AI logins. Start free in Orbit Cloud and add compute as you grow.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -2186,6 +2246,7 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
+                  <span className="home-tag home-tag--live">Most popular</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>$15</strong>
@@ -2306,21 +2367,6 @@ export function HomePage() {
           </p>
         </section>
 
-        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">
-            Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and works with Orbit Cloud.</span>
-          </h2>
-          <div className="home-faq">
-            {HOME_FAQ.map((item) => (
-              <article key={item.question} className="home-faq-item">
-                <h3>{item.question}</h3>
-                <p>{item.answer}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
         <section className="home-close">
           <h2>Start in Orbit Cloud.</h2>
           <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
@@ -2334,7 +2380,10 @@ export function HomePage() {
         </main>
 
         <footer className="home-footer">
-          <span>Orbit</span>
+          <span className="home-footer-brand">
+            <OrbitAppIcon />
+            Orbit
+          </span>
           <nav aria-label="More">
             <Link to="/download">Download</Link>
             <Link to="/help">Docs</Link>
