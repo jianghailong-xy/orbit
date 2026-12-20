@@ -104,7 +104,7 @@ object SessionRunStart {
         val isFailed = status == "FAILED" || (status == null && runState == "FAILED")
         if (!isFailed && !isQueued) return null
         if (isFailed && detail.text("engineStartedAt") != null) return null
-        if (isFailed && isRetryPending(detail.text("retryAt"), nowMs)) return null
+        if (isRetryPending(detail.text("retryAt"), nowMs)) return null
         val effectiveQueuedReason = queuedReason ?: detail.text("queuedReason")
         if (isQueued && effectiveQueuedReason in QUEUED_WAIT_GATES) return null
         return machineCard(

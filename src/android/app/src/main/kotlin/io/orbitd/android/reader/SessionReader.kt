@@ -314,13 +314,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // Keep Free's hold has no foot-row tag: its card above the composer says it (DiskLowCard).
     val diskHeld = listRow?.let { it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedDiskLow.holds(it) } == true
     // Its Cloud Runner's memory holds it: the warning card above the composer (MemoryLowCard).
-    val memoryLowHeld = (listRow?.let {
-        it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedMemoryLow.holds(it)
-    } ?: (state.session?.snapshot?.detail?.let { d ->
+    val memoryLowHeld = state.session?.snapshot?.detail?.takeIf { listRow == null || "queuedReason" in it }?.let { d ->
         d.text("lifecycleState") != "TRASH" &&
             !ClaudeRegion.isRegionError(d.string("error")) &&
             QueuedMemoryLow.holds(d)
-    } == true))
+    } ?: (listRow?.let {
+        it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedMemoryLow.holds(it)
+    } == true)
     // Its paused account holds it: the card that says so, in place of a wait that reads like a ban (web `AccountPausedCard`).
     val accountPaused = listRow?.let { it.effectiveLifecycleState != "TRASH" && QueuedAccountPaused.holds(it) } == true
     val runnerUpdatingMachine = listRow?.let { data.machineName(it.workspace) }
@@ -895,8 +895,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     val engineFromKeys = snapshotDetail?.let(ProviderChoices::engineFromKeys) == true
     LaunchedEffect(dshFailure || engineFromKeys, console.runnerId) { if (dshFailure || engineFromKeys) console.reload() }
-    val signedOutFailure = SessionRunStart.isSignedOutError(sessionDetail?.string("error"))
-    LaunchedEffect(signedOutFailure, console.runnerId) { if (signedOutFailure) console.reload() }
+    val liveDetail = snapshotDetail ?: sessionDetail
+    val signedOutFailure = SessionRunStart.isSignedOutError(liveDetail?.string("error"))
+    LaunchedEffect(signedOutFailure, console.runnerId) { if (signedOutFailure) console.reloadAuthContext() }
+    val runStartSignedIn = signedOutFailure &&
+        console.isSignInFailureResolved(null, liveDetail?.string("error").orEmpty(), signedInHere = false, resumeConfig = composerState.draft.resumeConfig)
     // A turn the runner refused for its Claude region: the card reads where the runner's connection came out and what else can run here
     // off the runner and the providers, and the composer's catalogue names a provider picked from it (docs/claude-region-check-contract.md).
     val regionError = ClaudeRegion.isRegionError(snapshotDetail?.string("error"))
@@ -927,15 +930,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // line) asks for the tail again; nothing else re-anchors the bottom of a list that shrank.
     val viewport = remember(model) { TranscriptViewport() }
     var repin by remember(model) { mutableIntStateOf(0) }
-    val liveDetail = snapshotDetail ?: sessionDetail
     val openTranscriptRepair = remember(state.window.events, console.engine) {
         hasOpenTranscriptRepairCard(state.window.events, console.engine)
     }
     val bandRepair = remember(liveDetail, console.detail, console.executesDsh, console.executesAntigravity, openTranscriptRepair) {
         bandEngineRepair(liveDetail ?: console.detail, console.executesDsh, console.executesAntigravity, openTranscriptRepair)
     }
-    val effectiveQueuedReason = listRow?.queuedReason ?: liveDetail?.text("queuedReason")
-    val sessionRunStartCard = remember(liveDetail, console.runnerName, console.runnerVersion, console.region, console.engine, effectiveQueuedReason, openTranscriptRepair) {
+    val effectiveQueuedReason = liveDetail?.takeIf { "queuedReason" in it }?.text("queuedReason") ?: listRow?.queuedReason
+    val sessionRunStartCard = remember(liveDetail, console.runnerName, console.runnerVersion, console.region, console.engine, effectiveQueuedReason, runStartSignedIn, openTranscriptRepair) {
         val d = liveDetail ?: return@remember null
         val status = d.text("runStatus") ?: d.text("status")
         val isQueued = status == "PENDING" || status == "QUEUED" || d.text("runState") == "QUEUED"
@@ -948,6 +950,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         SessionRunStart.card(
             d, runnerName, runnerVersion, console.region,
             engine = console.engine,
+            signedIn = runStartSignedIn,
             queuedReason = effectiveQueuedReason,
             isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
         )
@@ -1799,6 +1802,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // The region card's Move to another machine: the session's own Move…, as its menu opens it.
                     move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } },
                     queuedReason = effectiveQueuedReason,
+                    signedIn = runStartSignedIn,
                     hasOpenTranscriptRepair = openTranscriptRepair) }
                 // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
                 if (diskHeld) DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
