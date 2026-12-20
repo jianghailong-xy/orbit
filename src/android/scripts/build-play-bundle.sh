@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Google Play bundle: the release AAB without the self-updater (-PorbitDistribution=play), signed with the
-# release key, which Play App Signing holds as the app signing key and accepts as the upload key. Same environment
+# release key, which Play accepts as the upload key (Play re-signs installs with its own app signing key). Same environment
 # as build-release.sh; credentials stay in the environment and an external keystore.
 set -euo pipefail
 [[ $# == 1 ]] || { echo "Usage: $0 <new-output-directory>" >&2; exit 2; }
