@@ -138,7 +138,7 @@ final class RunnerArtifactWiringTests: XCTestCase {
                                to: "/// A user-turn image attachment rendered as a uniform square")
         expect(chip, "Button { fetch() }",
                "the file chip is drawn as a label again, with no tap")
-        expect(chip, "store.data(for: attachment.id)",
+        expect(chip, "store.resolveAttachmentFile(attachment.id",
                "the file chip no longer fetches the attachment's bytes")
         expect(chip, "FileHandoff.deliver(",
                "the file chip no longer hands the bytes to the platform")
@@ -154,8 +154,8 @@ final class RunnerArtifactWiringTests: XCTestCase {
         expect(card, ".imagePreview($previewTarget, images: previewImages",
                "a screenshot outside the console no longer has an image viewer")
         let fetch = try section(card, from: "private func fetch()")
-        let decode = try XCTUnwrap(fetch.range(of: "PlatformImage(data: data)"))
-        let text = try XCTUnwrap(fetch.range(of: "TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime)"))
+        let decode = try XCTUnwrap(fetch.range(of: "PlatformImage(data: file.data)"))
+        let text = try XCTUnwrap(fetch.range(of: "TextFilePreview(data: file.data, fileName: file.name, mime: file.mime)"))
         XCTAssertLessThan(decode.lowerBound, text.lowerBound,
                           "image bytes must be recognized before choosing the document reader")
         expect(fetch, "openImage(image)", "a legacy screenshot link no longer opens after decoding")
@@ -164,8 +164,8 @@ final class RunnerArtifactWiringTests: XCTestCase {
                                to: "/// A link to a folder bundle")
         let imageTap = try section(view, from: "} else if let image {", to: "} else if canFetch {")
         let openImage = try section(view, from: "private func openImage(_ image: PlatformImage)", to: "private func loadFolder()")
-        let decodedImage = try section(fetch, from: "if let image = PlatformImage(data: data)",
-                                       to: "if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime)")
+        let decodedImage = try section(fetch, from: "if let image = PlatformImage(data: file.data)",
+                                       to: "if let preview = TextFilePreview(data: file.data, fileName: file.name, mime: file.mime)")
         XCTAssertFalse((imageTap + openImage + decodedImage).contains("#if os("),
                        "a screenshot card takes a platform-only path again (the Mac handed it to Preview)")
     }

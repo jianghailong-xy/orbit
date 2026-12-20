@@ -401,6 +401,8 @@ struct ApprovalReviewSheet: View {
         // the store (TestFlight 0.1.261 (18940), 2026-12-05). On the stack, so its pushed pages and the evidence
         // sheet above have it too.
         .environment(console.attachments)
+        // A file opens over this sheet: the transcript's own viewer is under it.
+        .environment(\.openTextFilePreview, nil)
         .task {
             await console.refreshRulerQuestions(force: true)
             await console.refreshOwnerConfirmation()

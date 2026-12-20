@@ -156,26 +156,15 @@ private struct TranscriptHost: ViewModifier {
     }
 
     private func files<V: View>(_ view: V) -> some View {
-        view
+        let sessionPreview = sessionImagePreview
+        return view
+            // The viewer is presented out here, past the environment `values` gives, so the file carries its session.
             .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
+                var target = target
+                target.sessionPreview = sessionPreview
                 filePreview = target
             })
-            .monospaceOutputViewer(
-                isPresented: Binding(
-                    get: { filePreview != nil },
-                    set: { if !$0 { filePreview = nil } }
-                ),
-                text: filePreview?.preview.text ?? "",
-                lineCount: filePreview?.preview.lineCount ?? 0,
-                title: filePreview?.title ?? "File",
-                previewKind: filePreview?.preview.kind ?? .plain,
-                onOpenFile: {
-                    if let target = filePreview,
-                       !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
-                        appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
-                    }
-                }
-            )
+            .textFilePreview($filePreview, app: appModel)
             .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
                           store: console.attachments)
     }

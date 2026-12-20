@@ -39,12 +39,20 @@ final class HTMLPreviewWiringTests: XCTestCase {
         XCTAssertTrue(viewer.contains("previewKind == .html && !showingSource"))
         XCTAssertTrue(viewer.contains("HTMLPreviewWebView(html: text, allowsScripts: true)"))
 
-        let markdown = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
-        XCTAssertTrue(markdown.contains("previewKind: textPreview?.kind ?? .plain"))
+        XCTAssertTrue(viewer.contains("previewKind: file?.preview.kind ?? .plain"))
 
+        // A chip and a file link hand the file to the transcript's one presenter, which no recycled row can take
+        // down, and present it themselves only where there is none.
+        let markdown = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift")
         let attachments = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift")
-        XCTAssertTrue(attachments.contains("TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime)"))
-        XCTAssertTrue(attachments.contains("previewKind: textPreview?.kind ?? .plain"))
+        for view in [markdown, attachments] {
+            XCTAssertTrue(view.contains("TextFilePreview(data: file.data, fileName: file.name, mime: file.mime)"))
+            XCTAssertTrue(view.contains("@Environment(\\.openTextFilePreview) private var openTextFilePreview"))
+            XCTAssertTrue(view.contains("openTextFilePreview(target)\n                } else {\n                    fallbackPreview = target"))
+            XCTAssertTrue(view.contains(".textFilePreview($fallbackPreview, app: app)"))
+            XCTAssertTrue(view.contains("store.resolveAttachmentFile("))
+            XCTAssertFalse(view.contains(".monospaceOutputViewer("))
+        }
 
         let selectable = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
         XCTAssertTrue(selectable.contains("openTextFilePreview"))
@@ -52,6 +60,19 @@ final class HTMLPreviewWiringTests: XCTestCase {
 
         let host = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift")
         XCTAssertTrue(host.contains(".environment(\\.openTextFilePreview"))
+        XCTAssertTrue(host.contains(".textFilePreview($filePreview, app: appModel)"))
+        XCTAssertFalse(host.contains(".monospaceOutputViewer("))
+        XCTAssertTrue(host.contains("target.sessionPreview = sessionPreview"),
+                      "a previewed Markdown file can no longer fetch the images it names by path")
+    }
+
+    /// A sheet over the transcript inherits the host's `openTextFilePreview`, whose viewer would open under that
+    /// sheet: a view presents one sheet at a time. Each one that draws Markdown opens its files itself.
+    func testSheetsOverTheTranscriptOpenTheirOwnFiles() throws {
+        for path in ["Views/ApprovalReview.swift", "Views/Console/WorkflowBlockViews.swift", "Views/FilePreviewPanel.swift"] {
+            let sheet = try source("src/macos/OrbitApp/Sources/OrbitApp/" + path)
+            XCTAssertTrue(sheet.contains(".environment(\\.openTextFilePreview, nil)"), path)
+        }
     }
 
     func testDrivePreviewsRenderHTMLWithScriptsDisabled() throws {
