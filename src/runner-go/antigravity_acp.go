@@ -1885,9 +1885,16 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		d.emit(evError, map[string]interface{}{"message": errText})
 	}
 
+	numTurns := 1
+	if turn.ownerReqID == "" {
+		// No `session/prompt` was sent (spawn or prompt dispatch failed before the turn ran), so
+		// report 0 turns to avoid poisoning `(numTurns > 0, runtimeSessionId == "")` -> MISSING_CONTEXT.
+		numTurns = 0
+	}
+
 	endPayload := map[string]interface{}{
 		"subtype":       subtype,
-		"numTurns":      1,
+		"numTurns":      numTurns,
 		"costUsd":       0,
 		"contextTokens": turn.contextTokens,
 	}
@@ -1904,7 +1911,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 		Result:           strings.TrimSpace(turn.allText.String()),
 		Error:            errText,
 		Subtype:          subtype,
-		NumTurns:         1,
+		NumTurns:         numTurns,
 		Usage:            &usage,
 		RuntimeSessionID: currentRuntimeSessionID(d.job),
 		IsolationStatus:  d.job.IsolationStatus,

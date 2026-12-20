@@ -2121,3 +2121,67 @@ func TestAntigravityACPModeRefusalCarriesTheTurnOn(t *testing.T) {
 		})
 	}
 }
+
+func TestAgyACPFinishTurnReportsZeroNumTurnsWhenNoPromptSent(t *testing.T) {
+	var turnEndNumTurns int = -1
+	var completed []TurnCompleteRequest
+	d := &agyACPDriver{
+		ctx: context.Background(),
+		job: &ClaimedSession{SessionID: "s-preprompt", Provider: providerAntigravity},
+		emit: func(evType string, payload map[string]interface{}) {
+			if evType == evTurnEnd {
+				turnEndNumTurns = toInt(payload["numTurns"])
+			}
+		},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+		turn: newAgyACPActiveTurn(context.Background(), "t1", ""),
+	}
+
+	d.finishTurn(nil, "failed to start Antigravity: session/new: context deadline exceeded")
+
+	if len(completed) != 1 {
+		t.Fatalf("completions = %d, want 1", len(completed))
+	}
+	if completed[0].NumTurns != 0 {
+		t.Fatalf("TurnCompleteRequest.NumTurns = %d, want 0 when no prompt was sent", completed[0].NumTurns)
+	}
+	if turnEndNumTurns != 0 {
+		t.Fatalf("evTurnEnd numTurns = %d, want 0 when no prompt was sent", turnEndNumTurns)
+	}
+	if completed[0].Admission == nil || !*completed[0].Admission {
+		t.Fatalf("TurnCompleteRequest.Admission = %v, want true (admission failure)", completed[0].Admission)
+	}
+}
+
+func TestAgyFinishTurnReportsZeroNumTurnsBeforeInit(t *testing.T) {
+	var turnEndNumTurns int = -1
+	var completed []TurnCompleteRequest
+	d := &agyDriver{
+		ctx: context.Background(),
+		job: &ClaimedSession{SessionID: "s-preinit", Provider: providerAntigravity},
+		emit: func(evType string, payload map[string]interface{}) {
+			if evType == evTurnEnd {
+				turnEndNumTurns = toInt(payload["numTurns"])
+			}
+		},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+		turn: newAgyTurn("t1"),
+	}
+
+	d.failTurn("failed to start Antigravity: session/new: context deadline exceeded")
+
+	if len(completed) != 1 {
+		t.Fatalf("completions = %d, want 1", len(completed))
+	}
+	if completed[0].NumTurns != 0 || turnEndNumTurns != 0 {
+		t.Fatalf("NumTurns = (%d, %d), want (0, 0) when turn was never sent", completed[0].NumTurns, turnEndNumTurns)
+	}
+}
