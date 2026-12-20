@@ -5,14 +5,14 @@ import {
   criterionLandingReason,
   type LandingReasonServingTask,
 } from './criterion-landing-reason';
-import { criterionLanding, type LandingBranches } from './project-criterion-landing';
+import { criterionLanding, workOnProjectRepository, type LandingBranches } from './project-criterion-landing';
+import { deriveProjectDone } from './project-done-derived';
 import { doneReadiness, type DoneState, type DoneStateCriterion } from './project-done-request';
 
 /**
- * CODELESS used to mean two things: work with really nothing to land (declared codeless, or done in
- * another repository), and work that ran without a worktree branch, about which Orbit has no
- * evidence either way. The second reads NO_BRANCH when it reported changes, stays delivery in the
- * landing fold, and an unmet criterion is reported once — unsatisfied — never also unlanded.
+ * A repository mismatch cannot prove work has nothing to land. Work that ran without a worktree
+ * branch reads NO_BRANCH when it reported changes, stays delivery in the landing fold, and an
+ * unmet criterion is reported once — unsatisfied — never also unlanded.
  *
  * Since revision 42 (§12.15 P-M3) no label decides it: the `codeless` flag is not read, and work that
  * ran no branch and reported nothing delivered no commit, so it has nothing to land.
@@ -42,12 +42,49 @@ function read(servingTasks: LandingReasonServingTask[]) {
   return { landing, reason: criterionLandingReason({ landing, servingTasks }, BRANCHES, []) };
 }
 
-test('work done in another repository is LANDED and reads CODELESS', () => {
+test('committed work with a mismatched workspace repository and no delivery holds project DONE', () => {
+  const work = { isolationStatus: 'worktree', branch: 'orbit/x', branchSha: 'a'.repeat(40), baseSha: 'b'.repeat(40),
+    changedFiles: ['app.ts'], workspace: { repoUrl: 'git@github.com:example/orbit.git' } };
+  const elsewhere = servingTask('t1', {
+    deliveredSha: null, deliveredBaseSha: null,
+    sessions: [work],
+    project: { codebases: [{ canonicalRepoUrl: 'https://github.com/example/orbit' }] },
+  });
+  const codeTasks = Array.from({ length: 4 }, (_, index) => ({ ...elsewhere, id: `code-${index}`, codeless: false }));
+  const codeless = { ...servingTask('codeless', { sessions: [] }), codeless: true };
+  const criteria = [...codeTasks, codeless].map((task) => {
+    const { landing, reason } = read([task]);
+    return { definitionId: task.id, satisfied: true, landing, landingReason: reason,
+      independence: 'INDEPENDENT' as const, conflicts: [], remedy: null };
+  });
+  const derived = deriveProjectDone(criteria, 'CONFIRMED');
+  assert.deepEqual(derived.criteria.slice(0, 4).map(({ landing, landingReason }) => [landing, landingReason]),
+    Array.from({ length: 4 }, () => ['UNKNOWN', 'NO_RECEIPT']));
+  assert.equal(derived.criteria[4].landing, 'LANDED');
+  assert.equal(derived.counts.onMain, 0);
+  assert.equal(derived.counts.landed, 1);
+  assert.equal(derived.done, false);
+  assert.deepEqual(derived.withheld, ['CRITERION_UNLANDED']);
+});
+
+test('a different workspace repository alone cannot prove a branch has nothing to land', () => {
   const elsewhere = servingTask('t1', {
     sessions: [{ isolationStatus: 'worktree', branch: 'orbit/x', workspace: { repoUrl: 'https://example.com/other.git' } }],
     project: { codebases: [{ canonicalRepoUrl: 'https://example.com/this' }] },
   });
-  assert.deepEqual(read([elsewhere]), { landing: 'LANDED', reason: 'CODELESS' });
+  assert.deepEqual(read([elsewhere]), { landing: 'UNKNOWN', reason: 'NO_RECEIPT' });
+});
+
+test('standard GitHub remotes identify the same repository across workspaces', () => {
+  const binding = { canonicalRepoUrl: 'https://github.com/example/orbit' };
+  assert.equal(workOnProjectRepository('git@github.com:Example/Orbit.git', binding), true);
+  assert.equal(workOnProjectRepository('ssh://git@github.com:22/example/orbit.git', binding), true);
+  assert.equal(workOnProjectRepository('https://github.com:443/example/ORBIT.git', binding), true);
+  assert.equal(workOnProjectRepository('git@github.com:example/other.git', binding), false);
+  assert.equal(workOnProjectRepository('ssh://git@github.com:2222/example/orbit.git', binding), false);
+  assert.equal(workOnProjectRepository('git@other.example:example/orbit.git', {
+    canonicalRepoUrl: 'https://other.example/example/orbit',
+  }), false);
 });
 
 test('work that ran no branch and reported nothing has nothing to land (P-M3)', () => {
