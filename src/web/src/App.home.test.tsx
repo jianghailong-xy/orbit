@@ -531,7 +531,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
     expect(container.querySelector('.home-caption')?.textContent).toBe(
-      'Six sessions open, three of them waiting on you, each saying what it wants. A drawing with demo data.',
+      'Six sessions open, three of them waiting on you, each saying what it wants.',
     );
   });
 

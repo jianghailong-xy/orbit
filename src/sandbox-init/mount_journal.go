@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // W3 write-behind (fuse-optimization plan §3.4 & Phase 3):
@@ -167,7 +169,8 @@ func (d *mountDaemon) hasPendingPath(p mountPath) bool {
 	return d.pendingPaths[strings.Join(p, "/")] > 0
 }
 
-// waitJournalRoom blocks under d.mu until the bounded journal has room for charge bytes.
+// waitJournalRoom blocks under d.mu until the bounded journal has room for charge bytes, and no
+// directory rename is waiting on the runner (renameDirNow).
 func (d *mountDaemon) waitJournalRoom(k *fuseCall, charge int64) unix.Errno {
 	var waiting time.Time
 	defer func() {
@@ -182,7 +185,7 @@ func (d *mountDaemon) waitJournalRoom(k *fuseCall, charge int64) unix.Errno {
 		if k != nil && k.interrupted {
 			return unix.EINTR
 		}
-		if len(d.journal) < d.journalMaxOps && (len(d.journal) == 0 || d.journalBytes+charge <= d.journalMaxBytes) {
+		if d.dirRenames == 0 && len(d.journal) < d.journalMaxOps && (len(d.journal) == 0 || d.journalBytes+charge <= d.journalMaxBytes) {
 			return 0
 		}
 		if waiting.IsZero() {
@@ -580,18 +583,32 @@ func daemonHFSIgnorable(r rune) bool {
 	return (r >= 0x200C && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x206A && r <= 0x206F) || r == 0xFEFF
 }
 
+// daemonCanonical is the runner's canonical form of one component (mountfs/names.go canonical):
+// NFC, Unicode default case folding, HFS+ ignorable code points removed, then everything from the
+// first ":" removed and trailing dots and spaces removed.
 func daemonCanonical(name string) string {
 	s := strings.ToLower(name)
-	s = strings.Map(func(r rune) rune {
-		if daemonHFSIgnorable(r) {
-			return -1
-		}
-		return r
-	}, s)
+	if !daemonASCII(name) {
+		s = strings.Map(func(r rune) rune {
+			if daemonHFSIgnorable(r) {
+				return -1
+			}
+			return r
+		}, cases.Fold().String(norm.NFC.String(name)))
+	}
 	if i := strings.IndexByte(s, ':'); i >= 0 {
 		s = s[:i]
 	}
 	return strings.TrimRight(s, ". ")
+}
+
+func daemonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func daemonCanonicalPath(p mountPath) []string {
@@ -614,8 +631,52 @@ func daemonHiddenName(canon string) bool {
 	return daemonIsDotGit(canon) || canon == "..namedfork"
 }
 
-func isGitRootPath(p mountPath) bool {
-	return len(p) > 0 && p[0] == ".git"
+// gitPath is the runner's isGitPath (mountfs/gitview.go): a path at or below the worktree's own
+// `.git`, which the runner serves as a read-only view and answers a change to with EROFS. A runner
+// with no view (not a repository, or `.git` excluded) hides `.git` like any alias of it, so a change
+// there meets the hidden-name rules instead: EACCES to make it, ENOENT to find it.
+func (d *mountDaemon) gitPath(p mountPath) bool {
+	return d.gitView && len(p) > 0 && p[0] == ".git"
+}
+
+// daemonFixedDenied is S22's list of names the mount only reads (mountfs/deny.go fixedDenied), each
+// in its canonical form. A name matches a directory or a file, at any depth; `workflows` and
+// `actions` only under `.github`. contracts/sandbox-mount/v1/denied-names.json holds both modules'
+// tests to the same list.
+var daemonFixedDenied = map[string]bool{
+	// Engine and agent configuration.
+	".claude": true, ".mcp.json": true, "claude.md": true, "claude.local.md": true, "agents.md": true,
+	"agents.override.md": true, "gemini.md": true, ".agents": true, ".codex": true, ".cursor": true,
+	".cursorrules": true, ".gemini": true, ".kimi": true, ".kimi-code": true, ".opencode": true,
+	"opencode.json": true, "opencode.jsonc": true, ".dsh": true, ".antigravity": true, ".orbit": true,
+	// Git hooks and git's own files.
+	".husky": true, ".githooks": true, ".gitmodules": true,
+	// Hook managers' files.
+	"lefthook.yml": true, ".lefthook.yml": true, "lefthook-local.yml": true, ".pre-commit-config.yaml": true,
+	".overcommit.yml": true,
+	// What runs when a folder is opened.
+	".envrc": true, ".vscode": true, ".idea": true, ".devcontainer": true, ".mise.toml": true, "mise.toml": true,
+	// CI.
+	".gitlab-ci.yml": true, ".circleci": true, ".buildkite": true, "azure-pipelines.yml": true,
+}
+
+var daemonDeniedUnderGithub = map[string]bool{"workflows": true, "actions": true}
+
+// daemonDenied reports whether a path has a component the runner only reads by a fixed rule: one
+// of S22's names at any depth, or `workflows`/`actions` under `.github`. The runner answers a
+// change there EACCES (E31). The denied paths computed from git's configuration (E32) change
+// while the mount runs and stay the runner's alone: a change they refuse is refused late.
+func daemonDenied(p mountPath) bool {
+	canon := daemonCanonicalPath(p)
+	for i, c := range canon {
+		if daemonFixedDenied[c] {
+			return true
+		}
+		if i > 0 && canon[i-1] == ".github" && daemonDeniedUnderGithub[c] {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -684,7 +745,7 @@ func (d *mountDaemon) daemonLinkAllowed(dir mountPath, target string) bool {
 			return false
 		}
 	}
-	return !d.isExcluded(out, true)
+	return !daemonDenied(out) && !d.isExcluded(out, true)
 }
 
 func (d *mountDaemon) predictReadOnly() unix.Errno {
@@ -719,8 +780,11 @@ func (d *mountDaemon) writeBehindWrite(k *fuseCall, h *mountHandle, b *requestBo
 	if e := d.predictReadOnly(); e != 0 {
 		return nil, e
 	}
-	if isGitRootPath(b.Path) {
+	if d.gitPath(b.Path) {
 		return nil, unix.EROFS
+	}
+	if daemonDenied(b.Path) {
+		return nil, unix.EACCES // E31
 	}
 	if n.Type == objTypeDir {
 		return nil, unix.EISDIR
@@ -835,8 +899,11 @@ func (d *mountDaemon) writeBehindOpenTruncate(k *fuseCall, n *mountNode, b *requ
 	if e := d.predictReadOnly(); e != 0 {
 		return nil, e
 	}
-	if isGitRootPath(b.Path) {
+	if d.gitPath(b.Path) {
 		return nil, unix.EROFS
+	}
+	if daemonDenied(b.Path) {
+		return nil, unix.EACCES // E31
 	}
 	if d.reservedPath(b.Path) {
 		return nil, unix.EBUSY
@@ -913,8 +980,11 @@ func (d *mountDaemon) writeBehindSetattr(k *fuseCall, n *mountNode, b *requestBo
 	if len(path) == 0 {
 		return nil, unix.EPERM
 	}
-	if isGitRootPath(path) {
+	if d.gitPath(path) {
 		return nil, unix.EROFS
+	}
+	if daemonDenied(path) {
+		return nil, unix.EACCES // E31
 	}
 	if b.Valid&setattrMode != 0 {
 		mode := b.SetMode & 0o7777
@@ -1021,6 +1091,30 @@ func (d *mountDaemon) writeBehindSetattr(k *fuseCall, n *mountNode, b *requestBo
 	return d.attributes(n, false), 0
 }
 
+// renameDirNow sends a directory's RENAME at once and answers the caller with the runner's
+// reply, write-behind or not. The runner walks the directory's subtree and answers EXDEV when the
+// move would carry along `.git`, an embedded repository, a denied name, a mount point, a symlink
+// out of the root or more than 10,000 entries (plan §3.4): mv then falls back to copy and delete,
+// and each step meets the rules on its own. Answered before the runner, the rename would succeed
+// for mv and be refused afterwards. The journal is drained first, as fsync drains it, so the runner
+// applies everything before the rename in order; and it takes no change until the reply, since one
+// queued meanwhile would name the directory's old path.
+func (d *mountDaemon) renameDirNow(k *fuseCall, parent, to *mountNode, b *requestBody) ([]byte, unix.Errno) {
+	d.dirRenames++
+	defer func() {
+		d.dirRenames--
+		d.cond.Broadcast()
+	}()
+	if e := d.drainJournal(k, d.journalSeq); e != 0 {
+		return nil, e
+	}
+	if parent.gone || to.gone {
+		return nil, unix.ESTALE
+	}
+	b.Parent, b.ToParent = parent.path(), to.path()
+	return d.removeOrRenameNow(k, parent, opRename, b, append(slices.Clone(b.Parent), b.Name))
+}
+
 func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16, b *requestBody, path mountPath, flags uint32) ([]byte, unix.Errno) {
 	if e := d.predictReadOnly(); e != 0 {
 		return nil, e
@@ -1031,14 +1125,14 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 	if parent.Type != objTypeDir {
 		return nil, unix.ENOTDIR
 	}
-	if isGitRootPath(path) {
+	if d.gitPath(path) {
 		return nil, unix.EROFS
 	}
 
 	switch op {
 	case opCreate, opMkdir, opSymlink:
 		makesDir := op == opMkdir
-		if daemonHiddenName(daemonCanonical(b.Name)) || d.isExcluded(path, makesDir) {
+		if daemonHiddenName(daemonCanonical(b.Name)) || d.isExcluded(path, makesDir) || daemonDenied(path) {
 			return nil, unix.EACCES
 		}
 		if !daemonPortableName(b.Name) {
@@ -1208,6 +1302,9 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 		return out, 0
 
 	case opUnlink, opRmdir:
+		if daemonDenied(path) {
+			return nil, unix.EACCES // E31
+		}
 		child, e := d.lookup(k, parent, path)
 		if e != 0 {
 			return nil, e
@@ -1273,14 +1370,17 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 			return nil, unix.ENOTDIR
 		}
 		dst := append(slices.Clone(b.ToParent), b.ToName)
-		if isGitRootPath(dst) {
+		if d.gitPath(dst) {
 			return nil, unix.EROFS
+		}
+		if daemonDenied(path) {
+			return nil, unix.EACCES // E31: the runner refuses the source before it looks for it
 		}
 		child, e := d.lookup(k, parent, path)
 		if e != 0 {
 			return nil, e
 		}
-		if daemonHiddenName(daemonCanonical(b.ToName)) || d.isExcluded(dst, child.Type == objTypeDir) {
+		if daemonHiddenName(daemonCanonical(b.ToName)) || d.isExcluded(dst, child.Type == objTypeDir) || daemonDenied(dst) {
 			return nil, unix.EACCES
 		}
 		if !daemonPortableName(b.ToName) {
@@ -1316,6 +1416,9 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 			if existing.Type == objTypeDir && d.dirComplete(existing) && len(existing.children) > 0 {
 				return nil, unix.ENOTEMPTY
 			}
+		}
+		if child.Type == objTypeDir {
+			return d.renameDirNow(k, parent, to, b)
 		}
 
 		const charge = 512
