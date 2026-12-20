@@ -7,6 +7,7 @@ import { RunnerPresenceService } from '../runners/runner-presence';
 import { ControlPlaneLeader } from './control-plane-leader';
 import { RealtimeService } from './realtime.service';
 import { ReaperService } from './reaper.service';
+import { RunEventPingSweep } from './run-event-ping-sweep';
 import { RunnerHints } from './runner-hints';
 
 @Global()
@@ -24,6 +25,7 @@ import { RunnerHints } from './runner-hints';
     ReaperService,
     RunnerPresenceService,
     ControlPlaneLeader,
+    RunEventPingSweep,
     // The runner link's hints on NATS (runner-hints.ts), read from configuration once.
     {
       provide: RunnerHints,

@@ -40,6 +40,8 @@ import { evidence, paramsOf, TENANT_ISOLATION_BG_JOB_ID, type Tenant, type Tenan
  * wrote a Drive row or an attachment row of the same account (or deleted a session, turn or task its attachments go
  * with), a write the trap notes on that table, and where a read of an account's usage
  * stores the figure it had to compute, in the row its key names (DriveUsageStore): a count of that account's own rows;
+ * `run_event_ping_sweep` (migration 2327), the server's one row saying how far the sweep of stored progress pings has got,
+ * which that sweep writes on its own timer, a minute after the apiserver started (realtime/run-event-ping-sweep.ts);
  * and the three tables of the adaptive tiers, `model_tier`, `model_tier_event` and `model_tier_adaptive_state`
  * (migrations 2143, 2198), which the daily job writes on its own timer, a minute after the apiserver started and
  * whatever is being asked (providers/model-tier-job.ts): every cell's standing, the history entry of each decision and
@@ -66,7 +68,7 @@ export const WRITE_TRAP = `
     FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND NOT c.relispartition
                AND c.relname NOT IN ('tenant_census_write', '_prisma_migrations', 'apiserver_process', 'runner_mass_disconnect', 'drive_usage',
-                                     'model_tier', 'model_tier_event', 'model_tier_adaptive_state')
+                                     'model_tier', 'model_tier_event', 'model_tier_adaptive_state', 'run_event_ping_sweep')
     LOOP
       EXECUTE format(
         'CREATE TRIGGER "tenant_census_write" AFTER INSERT OR UPDATE OR DELETE ON %I '

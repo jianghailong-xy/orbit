@@ -4055,7 +4055,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Catalog-only source refusal constraint and machine remote probe column.
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
-      '2320_source_work_dir_not_git'],
+      '2320_source_work_dir_not_git',
+      // 2327 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
+      // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
+      '2327_run_event_ping_sweep'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

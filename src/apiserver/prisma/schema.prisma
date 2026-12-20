@@ -3349,6 +3349,24 @@ model RunEvent {
   @@map("run_event")
 }
 
+/// Where the sweep that deletes run_event's stored progress pings has got to (realtime/run-event-ping-sweep.ts,
+/// migration 2327): at most one row, id 1 (`run_event_ping_sweep_one_row_chk`, in the migration alone), written when the
+/// sweep first starts. Pages are heap pages of run_event.
+model RunEventPingSweep {
+  id          Int       @id @default(1) @db.SmallInt
+  /// The first page not covered yet.
+  nextPage    BigInt    @default(0) @map("next_page")
+  /// How many pages the heap had when the sweep started: where it ends.
+  endPage     BigInt    @map("end_page")
+  rowsDeleted BigInt    @default(0) @map("rows_deleted")
+  walBytes    BigInt    @default(0) @map("wal_bytes")
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// Set once, at the end; nothing is scanned after it.
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  @@map("run_event_ping_sweep")
+}
+
 /// Every change of the mode a session's engine is actually running in (session.actual_permission_mode,
 /// migration 1805), with what caused it: CLAIM (the mode a claim handed the runner), OWNER_PICK (the owner's config
 /// change, `client` naming the app when known), ENGINE_REPORT (the engine said it runs in another mode), RUNNER_CORRECTION
