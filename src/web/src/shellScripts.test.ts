@@ -106,9 +106,9 @@ describe('public/theme-boot.js', () => {
 
   it('marks the same routes BootGate lets through', () => {
     const gate = readFileSync(resolve(process.cwd(), 'src/components/BootGate.tsx'), 'utf8');
-    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/download'];");
+    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];");
     expect(gate).toContain("pathname.startsWith('/s/') || pathname === '/help' || pathname.startsWith('/help/')");
-    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/privacy', '/download']");
+    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download']");
   });
 
   it('hides only the splash bar on a public page', () => {
