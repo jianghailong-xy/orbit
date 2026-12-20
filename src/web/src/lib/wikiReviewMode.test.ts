@@ -349,7 +349,7 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
     expect(WIKI_MODE_DEFAULT).toBe(settings.defaultTag);
   });
 
-  it('lists Manual, Tiered, Automatic — each with its one sentence, Tiered the default', () => {
+  it('lists Manual, Tiered, Automatic — each with its one sentence, Automatic the default', () => {
     expect([...WIKI_MODE_ORDER]).toEqual(settings.modes.map((mode) => mode.mode));
     for (const mode of settings.modes) {
       expect(WIKI_MODE_LABELS[mode.mode]).toBe(mode.label);

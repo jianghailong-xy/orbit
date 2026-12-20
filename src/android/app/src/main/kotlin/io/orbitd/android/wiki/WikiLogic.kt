@@ -532,7 +532,7 @@ internal object WikiModeLogic {
     /** The settings page's sections, top to bottom — the web's order (`WIKI_SETTINGS_SECTIONS`). */
     enum class SettingsSection(val title: String) { REVIEW_MODE(WikiModeCopy.reviewMode), WORKSPACES(WikiModeCopy.workspaces), MAINTENANCE(WikiModeCopy.maintenance), TRASH(WikiModeCopy.dangerZone) }
     val modes = listOf("manual", "tiered", "automatic")
-    const val defaultMode = "tiered"
+    const val defaultMode = "automatic"
     fun mode(settings: WikiSpaceSettings?): String = settings?.reviewMode?.takeIf { it in modes } ?: "manual"
     fun modeFallback(settings: WikiSpaceSettings?, zone: ZoneId = ZoneId.systemDefault()): String? {
         val mode = mode(settings)

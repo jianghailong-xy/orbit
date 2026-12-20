@@ -58,10 +58,11 @@ class WikiSettingsPageTest {
     @Test fun theReviewModeIsOneChoiceOfThreeAndAnotherIsWritten() {
         show { WikiSettingsPage(route, space("""{"reviewMode":"tiered"}"""), actions = actions) }
         compose.onNodeWithTag("wiki-settings-space").assertTextEquals("orbit · github.com/orbit/orbit")
-        compose.onNodeWithTag("wiki-settings-mode:tiered").assertIsSelected().assertTextContains(WikiModeCopy.modeDefault, substring = true)
+        compose.onNodeWithTag("wiki-settings-mode:tiered").assertIsSelected()
         compose.onNodeWithTag("wiki-settings-mode:manual").assertIsNotSelected()
             .assertTextContains(WikiModeCopy.modeNote("manual"), substring = true)
-        compose.onNodeWithTag("wiki-settings-mode:automatic").assertIsNotSelected().performClick()
+        compose.onNodeWithTag("wiki-settings-mode:automatic").assertIsNotSelected()
+            .assertTextContains(WikiModeCopy.modeDefault, substring = true).performClick()
         // The mode already on is not written again.
         compose.onNodeWithTag("wiki-settings-mode:tiered").performClick()
         assertEquals(listOf("mode automatic"), calls)

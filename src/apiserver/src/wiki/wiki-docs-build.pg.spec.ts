@@ -311,7 +311,7 @@ async function scene(h: Harness): Promise<Scene> {
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);
   expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId: ws }), 200, 'the owner binds the workspace');
-  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { maintenance: { enabled: true, workspaceId: ws } });
+  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { reviewMode: 'tiered', maintenance: { enabled: true, workspaceId: ws } });
   expectStatus(on, 200, 'the owner turns maintenance on');
   // The draft the space's creation asked for waited for a maintenance workspace; named now, it is made as a wiki_job.
   const drafting = await h.sql.query<{ job_id: string }>(
