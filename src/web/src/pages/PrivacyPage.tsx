@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getToken } from '../api';
 import { analyticsEnabled } from '../lib/analytics';
+import { servesPublicHome } from '../lib/publicHome';
 import { OrbitAppIcon } from './LoginPage';
 import './PrivacyPage.css';
 
@@ -21,6 +22,7 @@ export function PrivacyPage() {
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(() => Boolean(getToken()));
   const [scrolled, setScrolled] = useState(false);
+  const showHostedLinks = servesPublicHome();
 
   useEffect(() => queryClient.getQueryCache().subscribe(() => setAuthed(Boolean(getToken()))), [queryClient]);
 
@@ -51,7 +53,7 @@ export function PrivacyPage() {
             <div className="privacy-nav-links">
               <Link to="/download">Download</Link>
               <Link to="/help">Docs</Link>
-              <Link to="/#pricing">Pricing</Link>
+              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
             </div>
             <div className="privacy-nav-right">
               {authed ? (
@@ -148,10 +150,12 @@ export function PrivacyPage() {
           <nav aria-label="More">
             <Link to="/download">Download</Link>
             <Link to="/help">Docs</Link>
-            <Link to="/#pricing">Pricing</Link>
-            <Link to="/privacy" aria-current="page">
-              Privacy
-            </Link>
+            {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
+            {showHostedLinks && (
+              <Link to="/privacy" aria-current="page">
+                Privacy
+              </Link>
+            )}
           </nav>
         </footer>
       </div>

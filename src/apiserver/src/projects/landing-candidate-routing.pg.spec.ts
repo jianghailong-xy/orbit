@@ -50,6 +50,8 @@ import { LandingCandidateCoordinatorProducer } from './landing-candidate-coordin
 import { LandingCandidateService } from './landing-candidate.service';
 import { settleRegatedLandings, VERIFICATION_INCOMPLETE_TITLE } from './landing-owner-reach';
 import { needsOwnerItemDedupeKey } from './landing-owner-review';
+import { readOwnerDecisionSignals, readOwnerItemSessionIds } from './owner-decision-signal';
+import { readProjectListAttention } from './project-list-attention';
 import { ensureLandingSession } from './landing-session';
 import { LandingVerifierService } from './landing-verifier.service';
 import { PolicyGateService } from './policy-gate.service';
@@ -730,6 +732,16 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     const c = await seedCandidate(p, {
       state: 'AWAITING_OWNER', steps: [{ name: 'go build', status: 'PASSED' }], gateVerdict: 'PASS', ownerReviewHolder: 'OWNER',
     });
+    // Before approval, the candidate surfaces in Needs you across open items, sidebar signals and project attention.
+    const beforeOpenItems = await openItems.list(ownerId, p.projectId);
+    assert.equal(beforeOpenItems.awaitingLandingCandidate?.id, c.candidateId);
+    assert.ok(beforeOpenItems.needsYou.some((row) => row.landingCandidateId === c.candidateId));
+    const beforeSignals = await readOwnerDecisionSignals(prisma as unknown as Prisma.TransactionClient, ownerId, { sessionIds: [p.coordinatorSessionId] });
+    assert.ok(beforeSignals.some((s) => s.items?.some((item) => item.itemId === c.candidateId)));
+    assert.ok((await readOwnerItemSessionIds(prisma as unknown as Prisma.TransactionClient, ownerId)).includes(p.coordinatorSessionId));
+    const beforeAttention = await readProjectListAttention(db, ownerId);
+    assert.ok((beforeAttention.get(p.projectId)?.ownerItems ?? []).some((item) => item.kind === 'PROMOTION_APPROVAL'));
+
     const approved = await candidates.approveCandidate({
       ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: undefined,
       candidateTreeSha: c.treeSha, policyRevision: 1,
@@ -740,6 +752,20 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     assert.ok((await rowOf(c.candidateId)).ownerApprovalQueuedAt, 'the approval is recorded');
     assert.equal((await dtoOf(p.projectId, c.candidateId)).approvalQueued, true);
     assert.equal(await prisma.projectIntegrationJob.count({ where: { landingId: c.landingId, kind: 'LAND_CANDIDATE' } }), 0);
+
+    // Once approved and queued behind the landing ahead, it must drop out of every Needs you surface.
+    const queuedOpenItems = await openItems.list(ownerId, p.projectId);
+    assert.equal(queuedOpenItems.awaitingLandingCandidate, null, 'queued approval leaves awaitingLandingCandidate');
+    assert.equal(queuedOpenItems.needsYou.some((row) => row.landingCandidateId === c.candidateId), false,
+      'queued approval leaves project open-items needsYou');
+    const queuedSignals = await readOwnerDecisionSignals(prisma as unknown as Prisma.TransactionClient, ownerId, { sessionIds: [p.coordinatorSessionId] });
+    assert.equal(queuedSignals.some((s) => s.items?.some((item) => item.itemId === c.candidateId)), false,
+      'queued approval leaves sidebar Needs you / badge signals');
+    assert.equal((await readOwnerItemSessionIds(prisma as unknown as Prisma.TransactionClient, ownerId)).includes(p.coordinatorSessionId), false,
+      'queued approval leaves APNs badge session list');
+    const queuedAttention = await readProjectListAttention(db, ownerId);
+    assert.equal((queuedAttention.get(p.projectId)?.ownerItems ?? []).some((item) => item.kind === 'PROMOTION_APPROVAL'), false,
+      'queued approval leaves project-list attention');
 
     // A second press while still queued is the same answer, not a refusal.
     const pressedAgain = await candidates.approveCandidate({

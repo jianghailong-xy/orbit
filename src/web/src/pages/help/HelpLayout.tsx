@@ -8,6 +8,7 @@ import { HelpDrawer } from '../../components/HelpDrawer';
 import { GuidePanel } from '../../components/GuidePanel';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
+import { servesPublicHome } from '../../lib/publicHome';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { OrbitAppIcon } from '../LoginPage';
@@ -33,6 +34,7 @@ export function HelpLayout() {
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()));
   const mainRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
+  const showHostedLinks = servesPublicHome();
 
   useEffect(
     () =>
@@ -73,7 +75,7 @@ export function HelpLayout() {
                 <Link to="/help" aria-current="page">
                   Docs
                 </Link>
-                <Link to="/#pricing">Pricing</Link>
+                {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
               </div>
               <div className="help-top-right">
                 {signedIn ? (
@@ -122,8 +124,8 @@ export function HelpLayout() {
               <Link to="/help" aria-current="page">
                 Docs
               </Link>
-              <Link to="/#pricing">Pricing</Link>
-              <Link to="/privacy">Privacy</Link>
+              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
+              {showHostedLinks && <Link to="/privacy">Privacy</Link>}
             </nav>
           </footer>
         </div>

@@ -342,7 +342,7 @@ object InlineLandingCalls {
             "NEEDS_OWNER" -> "${LandingCandidateCopy.stageJudge} REVIEW"
             else -> LandingCandidateCopy.stageJudge
         }
-        val finalLabel = if (candidate.isAwaitingOwner) LandingCandidateCopy.stageApprove else LandingCandidateCopy.stageLand
+        val finalLabel = if (candidate.isAwaitingOwner && !candidate.approvalQueued) LandingCandidateCopy.stageApprove else LandingCandidateCopy.stageLand
 
         fun stage(index: Int, activeIndex: Int, failedAt: Int? = null): LandingStageState = when {
             failedAt != null && index == failedAt -> LandingStageState.FAILED
@@ -385,7 +385,11 @@ object InlineLandingCalls {
             LandingStageChip("plan", LandingCandidateCopy.stagePlan, stage(1, activeIndex, failedAt)),
             LandingStageChip("verify", verifyLabel, stage(2, activeIndex, failedAt)),
             LandingStageChip("judge", judgeLabel, stage(3, activeIndex, failedAt)),
-            LandingStageChip("land", finalLabel, stage(4, activeIndex, failedAt)),
+            LandingStageChip(
+                "land",
+                finalLabel,
+                if (candidate.isAwaitingOwner && candidate.approvalQueued) LandingStageState.PENDING else stage(4, activeIndex, failedAt),
+            ),
         )
     }
 
@@ -468,11 +472,15 @@ object InlineLandingCalls {
         // A signed PASS that waits on the owner's approval (N1) keeps "✓ Judge PASS → Approve".
         if (mode == OwnerReviewMode.OWNER_REVIEW && candidate.gateVerdict == "PASS") return stages
         return stages.take(3) + LandingStageChip("judge", LandingCandidateCopy.stageJudge, LandingStageState.DECISION) +
-            when (mode) {
-                OwnerReviewMode.COORDINATOR -> LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
-                OwnerReviewMode.QUESTION -> LandingStageChip("land", ReviewCopy.yourAnswerStage, LandingStageState.DECISION)
-                OwnerReviewMode.OWNER_REVIEW -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION)
-                OwnerReviewMode.UNTRUSTED -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION_URGENT)
+            if (candidate.approvalQueued) {
+                LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
+            } else {
+                when (mode) {
+                    OwnerReviewMode.COORDINATOR -> LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
+                    OwnerReviewMode.QUESTION -> LandingStageChip("land", ReviewCopy.yourAnswerStage, LandingStageState.DECISION)
+                    OwnerReviewMode.OWNER_REVIEW -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION)
+                    OwnerReviewMode.UNTRUSTED -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION_URGENT)
+                }
             }
     }
 

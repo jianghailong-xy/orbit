@@ -740,6 +740,7 @@ object LandingOwnerReviewCopy {
     const val agents = "Agents"
     const val nothingForYouNotInNeedsYou = "Nothing for you to do · not in Needs you"
     // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+    const val approved = "Approved"
     const val approvedWaitsForLine = "Approved · lands after the landing ahead"
     const val movedOn = "This landing moved on"
     const val movedOnLine = "A newer landing of this work took its place."
