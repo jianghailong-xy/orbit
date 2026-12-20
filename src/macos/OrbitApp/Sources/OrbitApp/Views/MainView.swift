@@ -305,13 +305,36 @@ struct MainView: View {
                 onStep: { model.stepWorkspace($0) }
             )
             // Esc in Settings (or one of its machine pages): clears a visible sidebar search first,
-            // then returns to the section Settings was opened from — matching web's SettingsLayout.
+            // then pops a machine sub-page (engine, name, or connected This Mac), then returns to the
+            // section Settings was opened from — matching web's SettingsLayout.
             .onMacEscape(
                 isEnabled: { inSettings && !model.searchOpen },
                 onEscape: { _ in
-                    settingsNav.handleEscape(sidebarVisible: sidebarOpen || macSidebarPeek) { back in
-                        model.selectedSection = back
-                    }
+                    settingsNav.handleEscape(
+                        sidebarVisible: sidebarOpen || macSidebarPeek,
+                        popSubpage: {
+                            if model.selectedSection == .runners {
+                                switch model.nav.path.last {
+                                case .runnerEngine?, .runnerName?:
+                                    model.nav.pop()
+                                    return true
+                                default:
+                                    break
+                                }
+                            } else if model.selectedSection == .settings,
+                                      settingsNav.workspaceID == nil,
+                                      settingsNav.page == .thisMac,
+                                      let local = model.runnerControl?.localRunner(in: model.runners?.runners ?? []) {
+                                model.selectedRunnerID = local.id
+                                model.selectedSection = .runners
+                                return true
+                            }
+                            return false
+                        },
+                        leave: { back in
+                            model.selectedSection = back
+                        }
+                    )
                 }
             )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
