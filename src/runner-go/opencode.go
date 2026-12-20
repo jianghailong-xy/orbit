@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -1089,12 +1090,13 @@ func failedOpenCodeSpawn(stage string, err error, emit emitFn) openCodeTurnResul
 // spooled leaves the turn replayable. One row a turn: the later steps stay pings, and so does every step of a turn
 // handed out again with its start already recorded.
 //
-// The stderr reader emits through this too, from a goroutine of its own. Only the stdout loop emits step_start, so
-// `recorded` is read and written on that goroutine alone: the subtype is tested first.
+// The stderr reader emits through this too, from a goroutine of its own, so the flag is atomic: it holds whichever
+// goroutine calls, with or without -race.
 func openCodeTurnStartEmit(emit emitFn, recorded bool) emitFn {
+	var started atomic.Bool
+	started.Store(recorded)
 	return func(eventType string, payload map[string]interface{}) {
-		if eventType == evSystem && payload["subtype"] == "step_start" && !recorded {
-			recorded = true
+		if eventType == evSystem && payload["subtype"] == "step_start" && started.CompareAndSwap(false, true) {
 			payload = linkWithProvider(payload, providerOpenCode)
 		}
 		emit(eventType, payload)
