@@ -492,7 +492,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect(selected()).toEqual(['A project']);
     expect(drawing().textContent).toContain('Billing API v2');
-    expect(drawing().querySelectorAll('.home-node')).toHaveLength(6);
+    const nodes = [...drawing().querySelectorAll('.home-node')] as HTMLElement[];
+    expect(nodes).toHaveLength(6);
+    for (const node of nodes) {
+      expect(node.style.top).toMatch(/^calc\(\d+(?:\.\d+)?% - var\(--home-node-h, 76px\) \/ 2\)$/);
+    }
 
     await openTab('Your machines');
     expect(selected()).toEqual(['Your machines']);
@@ -528,11 +532,12 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     const pin = container.querySelector('.home-pin') as HTMLDivElement;
     const stage = pin.firstElementChild as HTMLDivElement;
 
-    // Mirror a 900px desktop viewport: 60px sticky nav, 356px hero above the pin, 4 stretches of 0.75 * 900px = 675px.
+    // Mirror a 900px desktop viewport where the natural-height stage (755px) sits below the 60px sticky nav
+    // with slack beneath it, plus 356px hero above the pin and 4 stretches of 495px.
     const PIN_TOP = 356;
     const STICK_AT = 60;
-    const STAGE_HEIGHT = 840;
-    const TRAVEL = 4 * 675;
+    const STAGE_HEIGHT = 755;
+    const TRAVEL = 4 * 495;
     stage.style.top = `${STICK_AT}px`;
     Object.defineProperty(pin, 'offsetHeight', { value: STAGE_HEIGHT + TRAVEL, configurable: true });
     Object.defineProperty(stage, 'offsetHeight', { value: STAGE_HEIGHT, configurable: true });
@@ -576,6 +581,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
     expect(selected()).toEqual(['What needs you']);
+    // The final scene lands at the end of the pinned travel so the engines strip sits directly below the stage.
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + TRAVEL));
 
     // One more Space leaves the pinned stage cleanly to the engines strip and sections below.
     const afterPin = PIN_TOP - STICK_AT + TRAVEL + STAGE_HEIGHT;
@@ -603,7 +610,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     // Starting late inside "A project" (where native Space's ~860px jump used to skip "Orbit Cloud" straight to
     // "Your machines"), pressing Space once moves strictly to "Orbit Cloud".
-    page.scrollTop = 860;
+    page.scrollTop = 700;
     await act(async () => {
       page.dispatchEvent(new Event('scroll'));
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -624,9 +631,24 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await press({ key: ' ', code: 'Space' });
     expect(scrolledTo.slice(countBefore)).toEqual([
       Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1,
-      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1,
+      Math.ceil(PIN_TOP - STICK_AT + TRAVEL),
     ]);
     autoApplyScroll = true;
+
+    // When a short viewport caps the stage at max-height (so the window may need vertical panning), the final
+    // scene still lands at the start of its stretch so the reader sees the top of the window first.
+    Object.defineProperty(stage, 'offsetHeight', { value: 900 - STICK_AT, configurable: true });
+    Object.defineProperty(pin, 'offsetHeight', { value: 900 - STICK_AT + TRAVEL, configurable: true });
+    page.dispatchEvent(new Event('wheel'));
+    page.scrollTop = Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1;
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(selected()).toEqual(['Your machines']);
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1);
 
     // Space on a focused interactive button is left untouched for native activation.
     const tab = container.querySelector('[role="tab"]') as HTMLButtonElement;

@@ -10,7 +10,7 @@ import { PRIVACY_EMAIL, PublicDocument } from './PrivacyPage';
 export function DeleteDataPage() {
   const email = <a href={`mailto:${PRIVACY_EMAIL}?subject=Delete%20my%20Orbit%20data`}>{PRIVACY_EMAIL}</a>;
   return (
-    <PublicDocument title="Delete your Orbit data" path="/delete-data">
+    <PublicDocument title="Delete your Orbit data">
       <h1>Delete your Orbit data</h1>
       <p>
         You can delete some or all of your data without deleting your Orbit account. This applies to the Orbit apps

@@ -18,6 +18,10 @@
  *    starts a line and is followed by a `.` or `)` token, as in `2.` or `2)` (its label is the digits).
  *    The text before the first marker is the opening. With no marker in either text, every word that
  *    starts a line opens a clause, and no clause has a label. Only clauses holding a change are shown.
+ *    The summary names where the changes are: the opening and the clauses' labels; with no marker, each
+ *    changed line by its heading, the words before a `:` among its first `HEADING_WORDS + 1` words (a
+ *    leading `-`, `*` or `•` set aside, removed words not counted), quoted, or else as `line N`, counting
+ *    the lines that hold a word. A policy of one line names no place.
  * 5. In a shown clause, a stretch of kept tokens is shortened only when that hides at least
  *    `CONTEXT_TOKENS` of them: `CONTEXT_TOKENS` tokens stay beside each change and `… ` stands for the
  *    rest. A clause's own marker tokens always stay.
@@ -34,6 +38,8 @@ export type PolicyDiff =
 
 export const LCS_CELL_LIMIT = 1_000_000;
 export const CONTEXT_TOKENS = 12;
+export const HEADING_WORDS = 6;
+const BULLETS = ['-', '*', '•'];
 const GAP = '… ';
 
 const isBlank = (code: number): boolean => code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
@@ -123,7 +129,21 @@ function script(a: Token[], b: Token[]): Step[] {
   return out;
 }
 
-function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarkers: boolean): string {
+/** An unmarked line's heading: the words before a `:` near its start, or null. */
+function headingOf(words: string[]): string | null {
+  const rest = BULLETS.includes(words[0]) ? words.slice(1) : words;
+  const colon = rest.slice(0, HEADING_WORDS + 1).indexOf(':');
+  return colon >= 1 ? rest.slice(0, colon).join(' ') : null;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+const listed = (parts: string[]): string =>
+  parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+
+/** Where an unmarked policy's changes are: each changed line's heading, or its number. */
+type Place = { heading: string } | { line: number };
+
+function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarkers: boolean, places: Place[]): string {
   let what: string;
   if (hunks.length === 1) {
     const ops = hunks[0];
@@ -131,7 +151,13 @@ function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarker
   } else {
     what = `${hunks.length} changes`;
   }
-  if (!hasMarkers) return what;
+  if (!hasMarkers) {
+    if (places.length === 0) return what;
+    const headings = [...new Set(places.flatMap((place) => ('heading' in place ? [`“${place.heading}”`] : [])))];
+    const lines = [...new Set(places.flatMap((place) => ('line' in place ? [place.line] : [])))];
+    const parts = lines.length > 0 ? [...headings, `${lines.length === 1 ? 'line' : 'lines'} ${lines.join(', ')}`] : headings;
+    return `${what} in ${listed(parts)}`;
+  }
   const parts: string[] = [];
   if (labels.includes(null)) parts.push('the opening');
   const numbered = labels.filter((label): label is string => label !== null);
@@ -200,6 +226,21 @@ export function landingPolicyDiff(previous: string, proposed: string): PolicyDif
   if (hunks.length === 0) return { state: 'unchanged' };
 
   const changed = clauses.filter((clause) => clause.steps.some((step) => step.op !== '='));
+  let places: Place[] = [];
+  if (!hasMarkers) {
+    let line = 0;
+    const lineOf = new Map<(typeof clauses)[number], number>();
+    for (const clause of clauses) {
+      if (clause.steps.some((step) => step.token.key !== '')) line += 1;
+      lineOf.set(clause, line);
+    }
+    if (line > 1) {
+      places = changed.map((clause) => {
+        const heading = headingOf(clause.steps.filter((s) => s.op !== '-' && s.token.key !== '').map((s) => s.token.key));
+        return heading === null ? { line: lineOf.get(clause)! } : { heading };
+      });
+    }
+  }
   const shown: PolicyDiffClause[] = changed.map((clause) => {
     const runs: PolicyDiffRun[] = [];
     for (const step of shorten(clause.steps, clause.lead)) {
@@ -218,7 +259,7 @@ export function landingPolicyDiff(previous: string, proposed: string): PolicyDif
   });
   return {
     state: 'changed',
-    summary: summaryOf(hunks, changed.map((clause) => clause.label), hasMarkers),
+    summary: summaryOf(hunks, changed.map((clause) => clause.label), hasMarkers, places),
     clauses: shown,
   };
 }

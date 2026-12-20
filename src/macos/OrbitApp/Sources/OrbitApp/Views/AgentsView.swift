@@ -233,13 +233,13 @@ struct WorkspaceNavigationRow: View {
                     .accessibilityLabel(managedRow.detail.map { "\(managedRow.label) — \($0)" } ?? managedRow.label)
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
-                    .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .font(.orbitMeta.weight(.medium)).monospacedDigit()
+                    .padding(.horizontal, 7)
                     .frame(height: 20)
                     #if os(macOS)
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
-                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHoverStrong))
                     #endif
             }
         }
@@ -1110,9 +1110,14 @@ struct AgentPanes: View {
         // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
         // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
         let underRows = index > 0 || !foldersEmpty
+        let rows = folded?.wrappedValue == true ? [] : section.sessions
         TitledListSection {
-            ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
-                listRow(session, projects: projectRows, marks: projectMarks)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, session in
+                let next = idx + 1 < rows.count ? rows[idx + 1] : nil
+                let nextProject = next.flatMap { projectRows[$0.id] }
+                listRow(session, projects: projectRows, marks: projectMarks,
+                        nextSessionID: nextProject?.coordinator?.id ?? next?.id,
+                        nextProjectID: nextProject?.projectId)
             }
         } title: {
             Group {
@@ -1967,10 +1972,13 @@ struct AgentPanes: View {
     /// `.listRowSeparator`, `.swipeActions`) emitted inside an `EquatableView` subtree on both
     /// macOS and iOS. Row content short-circuits via `.equatable()` inside `SessionListRow` instead.
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
-                                      marks: [String: SessionProjectMark]) -> some View {
+                                      marks: [String: SessionProjectMark],
+                                      nextSessionID: String? = nil,
+                                      nextProjectID: String? = nil) -> some View {
         SessionListEntryRow(
             session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: agent.id,
             navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+            nextSessionID: nextSessionID, nextProjectID: nextProjectID,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
     }
 
@@ -2011,10 +2019,12 @@ struct AgentPanes: View {
     /// draws, so the ForEach closure holds no branch of its own.
     @ViewBuilder private func tagGroupSection(_ section: SessionTagSection) -> some View {
         TitledListSection {
-            ForEach(section.sessions) { s in
+            ForEach(Array(section.sessions.enumerated()), id: \.element.id) { idx, s in
+                let nextID = idx + 1 < section.sessions.count ? section.sessions[idx + 1].id : nil
                 SessionListEntryRow(
                     session: s, project: nil, mark: nil, view: view, agentID: agent.id,
                     navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+                    nextSessionID: nextID,
                     onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
             }
         } title: {

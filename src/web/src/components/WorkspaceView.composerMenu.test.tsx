@@ -347,4 +347,21 @@ describe('the composer card, 24px in', () => {
     expect(leftArm(desktop)).toBeCloseTo(24, 1);
     expect(leftArm(phone)).toBeCloseTo(24, 1);
   });
+
+  it("matches toolbar pills to the +'s 32px capsule height and hover wash without changing thumbnails", () => {
+    const endHeight = (sheet: string) =>
+      px(sheet, /\.composer-box \.composer-send\.orbit-button\s*\{[^}]*\sheight:\s*([\d.]+)px/);
+    expect(px(desktop, /\.composer-toolbar \.composer-pill\s*\{[^}]*\sheight:\s*([\d.]+)px/)).toBe(endHeight(desktop));
+    expect(px(phone, /\.composer-toolbar \.composer-pill\s*\{[^}]*\sheight:\s*([\d.]+)px/)).toBe(endHeight(phone));
+    expect(desktop).toMatch(/\.composer-toolbar \.composer-pill\s*\{[^}]*border-radius:\s*999px/);
+    expect(desktop).toMatch(/\.composer-toolbar \.orbit-select\[data-size='small'\]\s*\{[^}]*height:\s*100%[^}]*border-radius:\s*999px/);
+    expect(desktop).toMatch(/\.composer-model-chip\s*\{[^}]*height:\s*32px[^}]*border-radius:\s*999px/);
+    expect(desktop).toMatch(/\.composer-box \.composer-attach-btn\.orbit-button\[data-popup-open\]\s*\{[^}]*background:\s*var\(--orbit-control-hover-bg\)/);
+    expect(desktop).toMatch(
+      /\.composer-toolbar \.composer-pill:hover,\s*\.composer-toolbar \.composer-pill\[data-popup-open\],\s*\.composer-toolbar \.composer-pill:has\(\.orbit-select\[data-open\]\)\s*\{[^}]*background:\s*var\(--orbit-control-hover-bg\)/,
+    );
+    expect(desktop).toMatch(/\.composer-optimize:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--orbit-control-hover-bg\)/);
+    // Base `.composer-pill` still keeps 6px corners for staged `.composer-attach` thumbnails.
+    expect(px(desktop, /(?:^|\n)\.composer-pill\s*\{[^}]*border-radius:\s*([\d.]+)px/)).toBe(6);
+  });
 });

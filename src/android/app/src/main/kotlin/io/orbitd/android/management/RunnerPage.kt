@@ -264,6 +264,10 @@ internal object AccountCopy {
     const val SIGN_IN_WITH_GOOGLE = "Sign in with Google"
     const val RENEW = "Renew"
     const val ACCOUNT_SIGNED_OUT_NOTE = "Sessions can’t use this account until you sign in again."
+    /** Under an account whose check came back unknown because the Mac's login Keychain would not open (iOS RunnerPageCopy
+     * RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE). */
+    const val KEYCHAIN_UNREADABLE_NOTE =
+        "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes."
     const val UNIT_DAY = "day"
     const val UNIT_DAYS = "days"
     const val ENV_KEY = "env key"
@@ -1524,7 +1528,9 @@ internal object RunnerPage {
      * the account's own, Default's being the engine's. */
     data class AccountLine(val id: String, val name: String, val home: String?, val auth: String?,
                            val signInAccount: String?, val pausedUntil: String?, val envKey: Boolean = false, val loginExpiresAt: String? = null,
-                           val site: KimiSite? = null, val plan: String? = null) {
+                           val site: KimiSite? = null, val plan: String? = null,
+                           /** Claude Code on a Mac: its check came back unknown because the login Keychain would not open. */
+                           val keychainUnreadable: Boolean = false) {
         val isDefault get() = id == "default"
         /** Where its login lives — a Kimi account's after the site it is on (`kimi.com · ~/.orbit/kimi-accounts/5c2e91a0`), a Cursor CLI
          * account's after its plan (`Free plan · ~/.orbit/cursor/default`) — and, for a Default renamed in Orbit, that it is still the
@@ -1548,13 +1554,15 @@ internal object RunnerPage {
             val envKey = runsOnEnvKey(health, EngineAccounts.DEFAULT, own?.str("auth"))
             return listOf(AccountLine("default", accountLabel("default", accounts), (own?.str("home") ?: own?.str("codexHome"))?.let(::tildePath),
                 if (envKey) null else health.str("auth"), null, own?.str("pausedUntil"), envKey, own?.str("loginExpiresAt"),
-                if (kimi) KimiSite.of(health.str("kimiRegion")) else null, plan(EngineAccounts.DEFAULT)))
+                if (kimi) KimiSite.of(health.str("kimiRegion")) else null, plan(EngineAccounts.DEFAULT),
+                health.str("auth") == "unknown" && own?.bool("keychainUnreadable") == true))
         }
         return accounts.map { account ->
             val envKey = runsOnEnvKey(health, account.text("id"), account.str("auth"))
             AccountLine(account.text("id"), accountLabel(account.text("id"), accounts), (account.str("home") ?: account.str("codexHome"))?.let(::tildePath),
                 if (envKey) null else account.str("auth"), account.text("id"), account.str("pausedUntil"), envKey, account.str("loginExpiresAt"),
-                if (kimi) KimiSite.of(account.str("kimiRegion")) else null, plan(account.text("id")))
+                if (kimi) KimiSite.of(account.str("kimiRegion")) else null, plan(account.text("id")),
+                account.str("auth") == "unknown" && account.bool("keychainUnreadable") == true)
         }
     }
 
@@ -1576,6 +1584,11 @@ internal object RunnerPage {
         if (line.auth != "no") return null
         return if (alone) AccountCopy.signedOutAlone(engineName(engine)) else AccountCopy.ACCOUNT_SIGNED_OUT_NOTE
     }
+
+    /** Why an account's check came back unknown, where the Mac's Keychain is the reason, and the fix
+     * (board claude-keychain-unreadable ②). None for every other account. */
+    fun keychainUnreadableNote(line: AccountLine): String? =
+        AccountCopy.KEYCHAIN_UNREADABLE_NOTE.takeIf { line.auth == "unknown" && line.keychainUnreadable }
 
     /** What Add Account calls a new account until the user names it. */
     fun defaultAccountName(accounts: List<JsonObject>): String {

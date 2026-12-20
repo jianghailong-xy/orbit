@@ -319,6 +319,9 @@ type EngineAccountReport struct {
 	// The site this account's login is on, "mainland-cn" (kimi.com) or "global" (kimi.ai); omitted
 	// when it has none (kimi_region.go). Kimi only: the engine's own kimiRegion stays Default's.
 	KimiRegion string `json:"kimiRegion,omitempty"`
+	// Beside an "unknown" Auth: this machine's login Keychain refused to be read, so the check could
+	// not see a login kept there (claudeStoredSignedIn). Claude on macOS only; omitted otherwise.
+	KeychainUnreadable bool `json:"keychainUnreadable,omitempty"`
 }
 
 // EngineUpdateReport is the updater's last word on one engine, carried alongside that engine's

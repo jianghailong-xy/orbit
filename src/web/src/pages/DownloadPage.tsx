@@ -398,20 +398,6 @@ export function DownloadPage() {
           </aside>
         )}
       </main>
-
-      <div className="download-wrap">
-        <footer className="download-footer">
-          <span>Orbit</span>
-          <nav aria-label="More">
-            <Link to="/download" aria-current="page">
-              Download
-            </Link>
-            <Link to="/help">Docs</Link>
-            {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
-            {showHostedLinks && <Link to="/privacy">Privacy</Link>}
-          </nav>
-        </footer>
-      </div>
     </div>
   );
 }

@@ -20,9 +20,7 @@
 #                       bucket-scoped R2 secrets and read-only repo access.
 #   • publish         → creates the GitHub Release (body = release-notes/<version>.md) with the DMG, Sparkle
 #                       payload, runner reference binaries (linux, darwin and windows, with the Windows
-#                       orbit-launcher), checksums, SBOM, provenance and manifest, and mirrors
-#                       the release's appcast entry into gh-pages so older installs on the legacy
-#                       GitHub Pages feed migrate seamlessly to dl.orbitd.io. The only job that creates
+#                       orbit-launcher), checksums, SBOM, provenance and manifest. The only job that creates
 #                       a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
 #                       read to update themselves) to the Release publish created.
@@ -896,36 +894,6 @@ jobs:
           # The body is the release's own human-written notes; the identity job refused the tag without them.
           gh release create "$GITHUB_REF_NAME" --title "Orbit $ver" \
             --notes-file "release-notes/$ver.md" $prerelease "${assets[@]}"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-      # The feed is merged now, at publish time, from gh-pages as it stands so a release published meanwhile
-      # stays in it. A push that loses to another release's reads the branch again and merges again. Only
-      # appcast.xml is touched on gh-pages.
-      - name: Merge the appcast into GitHub Pages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          pages="$RUNNER_TEMP/gh-pages"
-          git clone --quiet --depth 1 --branch gh-pages \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$pages"
-          git -C "$pages" config user.name 'github-actions[bot]'
-          git -C "$pages" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for attempt in 1 2 3 4 5; do
-            node scripts/sparkle-appcast.mjs merge --feed "$pages/appcast.xml" \
-              --release "$RUNNER_TEMP/supply-chain/appcast.xml" --out "$pages/appcast.xml"
-            git -C "$pages" add appcast.xml
-            if git -C "$pages" diff --cached --quiet; then echo "the feed already holds $GITHUB_REF_NAME"; exit 0; fi
-            git -C "$pages" commit --quiet -m "appcast: ${GITHUB_REF_NAME#v}"
-            if git -C "$pages" push --quiet origin HEAD:gh-pages; then exit 0; fi
-            echo "::warning::gh-pages moved while the appcast was merged (attempt $attempt); merging again"
-            git -C "$pages" fetch --quiet --depth 1 origin gh-pages
-            git -C "$pages" reset --quiet --hard FETCH_HEAD
-            sleep $((attempt * 5))
-          done
-          echo "::error::could not push the merged appcast to gh-pages"
-          exit 1
 
   # Holds the write token but never the signing environment or its secrets. It does not create the
   # Release or change its pre-release/latest state, and never replaces an asset already there.
