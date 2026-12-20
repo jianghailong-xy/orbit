@@ -301,7 +301,7 @@ object ManagementFixture {
             "projects/P1" -> ok(project)
             "users/me/avatar" -> fail(404, "no avatar")
             "workspaces" -> ok("[${workspace()}]")
-            "workspaces/$WORKSPACE" -> { if (api.method == HttpMethod.PATCH) workspaceName = body()["name"]!!.jsonPrimitive.content; ok(workspace()) }
+            "workspaces/$WORKSPACE" -> { if (api.method == HttpMethod.PATCH) body()["name"]?.jsonPrimitive?.content?.let { workspaceName = it }; ok(workspace()) }
             "runners" -> ok(runners())
             "auth/capabilities" -> capabilities?.let(::ok) ?: fail(404, "Cannot GET /api/auth/capabilities")
             "managed-runner" -> ok(managedStatus)

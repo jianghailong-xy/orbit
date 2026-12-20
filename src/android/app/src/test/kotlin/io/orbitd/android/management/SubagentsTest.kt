@@ -215,10 +215,9 @@ class SubagentsTest {
             workspacePatch(saved, "app", "", "", "", true, SubagentSettings(false, false)))
     }
 
-    @Test fun theGroupsRowsSayTheMocksWordsAndDoneSendsWhatMoved() {
+    @Test fun theGroupsRowsSayTheMocksWordsAndSubAgentsSavesImmediately() {
         val api = api()
-        var done = 0
-        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
+        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, {}, {}, {}) }
         await("5 of 6 enabled providers")
         listOf(Subagents.GROUP, Subagents.SWITCH_DETAIL, Subagents.WORKFLOWS, Subagents.WORKFLOWS_DETAIL, Subagents.PROVIDERS,
             Subagents.EDIT).forEach {
@@ -226,51 +225,50 @@ class SubagentsTest {
         }
         // Optimize For is the account's, on Settings › Providers › Model routing: the Agent's form draws and writes none of it.
         assertEquals(0, compose.onAllNodesWithText("Optimize For", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Immediate save: no inline Cancel/Done bar on the workspace settings page (Q2 A).
+        assertEquals(0, compose.onAllNodesWithText("Done", useUnmergedTree = true).fetchSemanticsNodes().size)
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
         compose.onNode(switch).assertIsOn()
         compose.onNode(workflowsRow).assertIsOn()
 
         compose.onNode(switch).performScrollTo().performClick()
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(60_000) { done == 1 }
+        compose.waitUntil(60_000) { written("PATCH workspaces/${ManagementFixture.WORKSPACE}").isNotEmpty() }
         val patch = written("PATCH workspaces/${ManagementFixture.WORKSPACE}").single()
         assertEquals(JsonPrimitive(false), patch["subagentsEnabled"])
         assertTrue("no runner route", fixture.calls.none { it.contains("runner/") })
     }
 
-    @Test fun theWorkflowsSwitchIsSavedWithDoneAndFollowsSubAgents() {
+    @Test fun theWorkflowsSwitchSavesImmediatelyAndFollowsSubAgents() {
         val api = api()
-        var done = 0
-        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
+        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, {}, {}, {}) }
         await("5 of 6 enabled providers")
         val workflows = workflowsRow
         compose.onNode(workflows).performScrollTo().assertIsOn().assertIsEnabled().performClick()
         compose.onNode(workflows).assertIsOff()
+        compose.waitUntil(60_000) { written("PATCH workspaces/${ManagementFixture.WORKSPACE}").size == 1 }
+        assertEquals(JsonPrimitive(false), written("PATCH workspaces/${ManagementFixture.WORKSPACE}").first()["workflowsEnabled"])
         // SubAgents off takes Workflows with it, and it cannot be turned on while SubAgents is off.
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
         compose.onNode(switch).performScrollTo().performClick()
         // Under SubAgents, it says why it is off.
         compose.onNode(workflows and hasText(Subagents.WORKFLOWS_NEEDS_SUBAGENTS)).assertIsOff().assertIsNotEnabled()
+        compose.waitUntil(60_000) { written("PATCH workspaces/${ManagementFixture.WORKSPACE}").size == 2 }
+        assertEquals(JsonPrimitive(false), written("PATCH workspaces/${ManagementFixture.WORKSPACE}")[1]["subagentsEnabled"])
         compose.onNode(switch).performClick()
         compose.onNode(workflows).assertIsOff().assertIsEnabled()
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(60_000) { done == 1 }
-        val patch = written("PATCH workspaces/${ManagementFixture.WORKSPACE}").single()
-        assertEquals(JsonPrimitive(false), patch["workflowsEnabled"])
-        assertNull("SubAgents ends where it started, so it is not sent", patch["subagentsEnabled"])
+        compose.waitUntil(60_000) { written("PATCH workspaces/${ManagementFixture.WORKSPACE}").size == 3 }
+        assertEquals(JsonPrimitive(true), written("PATCH workspaces/${ManagementFixture.WORKSPACE}")[2]["subagentsEnabled"])
     }
 
     @Test fun storedSubagentFieldsPrefillAndAnUnchangedFormWritesNothing() {
         fixture.workspaceExtra = ""","subagentsEnabled":false"""
         val api = api()
-        var done = 0
-        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
+        compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, {}, {}, {}) }
         await("5 of 6 enabled providers")
         compose.onNode(hasText(Subagents.SWITCH_DETAIL) and isToggleable()).assertIsOff()
         // Workflows follows SubAgents: off, and not to be turned on while SubAgents is off.
         compose.onNode(workflowsRow and hasText(Subagents.WORKFLOWS_NEEDS_SUBAGENTS)).assertIsOff().assertIsNotEnabled()
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(60_000) { done == 1 }
+        compose.waitForIdle()
         assertEquals(emptyList<String>(), fixture.writes("workspaces/${ManagementFixture.WORKSPACE}"))
     }
 
