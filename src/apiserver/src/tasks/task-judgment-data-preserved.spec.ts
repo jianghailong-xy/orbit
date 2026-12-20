@@ -4052,13 +4052,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2317_retired_checkout_schema_drop',
       // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
       '2318_schedule_run_covers_slot',
-      // 2318 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
-      // task, preserved relation, trigger, function, or DONE fence is named.
-      '2318_session_seed_from_record',
       // Catalog-only source refusal constraint and machine remote probe column.
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
-      '2320_source_work_dir_not_git'],
+      '2320_source_work_dir_not_git',
+      // 2321 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2321_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
