@@ -968,11 +968,6 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_free_bytes" = v."freeBytes",
            "work_dir_total_bytes" = v."totalBytes",
            "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
-           "git_remotes" = CASE
-             WHEN v."gitRemotesGiven" THEN v."gitRemotes"
-             WHEN NOT v."exists" OR v."isGit" = false THEN NULL
-             ELSE wm."git_remotes"
-           END,
            "repo_url" = CASE
              WHEN v."learnRepoUrl" AND w."work_dir" = v."workDir" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
              ELSE w."repo_url"

@@ -17344,7 +17344,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
     const codebase = await this.prisma.projectCodebase.findFirst({
-      where: { slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
+      where: { ownerId: reads.ownerId, slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
       select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
     });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
