@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -271,6 +272,7 @@ func TestResumableSweepReclaimsAnIdleCleanPushedCheckoutKeepingItsBranchAndBaseR
 	if !strings.Contains(logs, "gc: reclaimed checkout sess-parked — resumable session, clean, its work on its branch, last written 20 days ago, no process or job in it; under the free-space floor; its branch and base ref are kept") {
 		t.Fatalf("each reclaimed checkout says why in one line, got:\n%s", logs)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 0 {
 		t.Fatalf("nothing may be left in the worktrees root, got %v", entries)
 	}
@@ -2189,7 +2191,9 @@ func TestTheMarkGoesWhenTheCheckoutComesBack(t *testing.T) {
 	t.Run("a sweep that could not move the checkout aside", func(t *testing.T) {
 		f := newResumableFixture(t)
 		path := f.checkout(t, "sess-parked")
-		writeUnder(t, filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+"sess-parked"), "in/the/way.txt", "x\n")
+		prevMove := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prevMove })
 		sweepOnFullDisk(f)
 		requireCheckoutOnDisk(t, path, "there was nowhere to move it")
 		requireNoMark(t, f, "sess-parked")
@@ -2555,10 +2559,11 @@ func TestResumableLookThatCouldNotRunStartsNoWait(t *testing.T) {
 		{
 			name: "it could not be moved aside",
 			inTheWay: func(t *testing.T, s *resumableSchedule, path string) func() {
-				// A directory with something in it where it has to go.
-				blocker := filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+session)
-				writeUnder(t, blocker, "left", "in the way\n")
-				return func() { _ = os.RemoveAll(blocker) }
+				prevMove := moveCheckoutAsideFn
+				moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+				clear := func() { moveCheckoutAsideFn = prevMove }
+				t.Cleanup(clear)
+				return clear
 			},
 			says: "moving it aside failed",
 		},
@@ -2820,6 +2825,7 @@ func TestResumableSweepBudgetNeverCutsACheckoutShort(t *testing.T) {
 	if out := mustGit(t, s.repo, "worktree", "list"); strings.Contains(out, "sess-b-slow") {
 		t.Fatalf("git must not go on listing it:\n%s", out)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 2 {
 		t.Fatalf("nothing of it may be left behind, the root holds %v", entries)
 	}
