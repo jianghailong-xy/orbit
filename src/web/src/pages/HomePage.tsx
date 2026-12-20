@@ -298,30 +298,68 @@ function MachinesScene() {
             <span>4 sessions</span>
           </div>
         </div>
+        <div className="home-specs">
+          <div className="home-spec">
+            <span>Host</span>
+            <strong>Ubuntu 24.04 · 16 cores</strong>
+          </div>
+          <div className="home-spec">
+            <span>Connection</span>
+            <strong>Outbound · runner v0.4.2</strong>
+          </div>
+          <div className="home-spec">
+            <span>Workspaces</span>
+            <strong>3 git checkouts ready</strong>
+          </div>
+          <div className="home-spec">
+            <span>Toolchains</span>
+            <strong>Docker · Postgres 16 · Go</strong>
+          </div>
+        </div>
         <div className="home-rows">
+          <div className="home-list-group">Active &amp; scheduled sessions</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>Codex</Chip>
+            <span className="home-row-sub">billing-api · orbit/webhooks-queue</span>
             <span className="home-row-right">Running · 12 min</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Fix the flaky checkout test</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">billing-api · orbit/fix-checkout</span>
             <span className="home-row-right">Running · 3 min</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">infra · awaiting secret</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row">
             <Dot />
             <b>Nightly dependency check</b>
             <Chip>OpenCode</Chip>
+            <span className="home-row-sub">docs-site · main</span>
             <span className="home-row-right">Scheduled · finished 02:10</span>
+          </div>
+          <div className="home-list-group">Attached workspaces</div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/billing-api</b>
+            <Chip>3 worktrees</Chip>
+            <span className="home-row-sub">git@github.com:acme/billing-api</span>
+            <span className="home-row-right">2 running · clean</span>
+          </div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/infra</b>
+            <Chip>1 worktree</Chip>
+            <span className="home-row-sub">staging environment &amp; runners</span>
+            <span className="home-row-right">1 waiting on you</span>
           </div>
         </div>
         <div className="home-foot">
@@ -382,6 +420,12 @@ function CloudScene() {
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
             fix I would make. The sandbox is stopped and its compute returned.
           </p>
+          <div className="home-talk-artifact">
+            <FolderOutlined />
+            <b>Reports/pg16-run.md</b>
+            <Chip>~/Drive</Chip>
+            <span className="home-row-right">212 passed · 2 failed</span>
+          </div>
         </div>
         <Composer placeholder="Reply" />
       </section>
@@ -452,37 +496,48 @@ function YouScene() {
           </div>
         </div>
         <div className="home-rows">
+          <div className="home-list-group">Waiting on you</div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Billing API v2 · coordinator</b>
+            <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">v1 webhook deprecation choice</span>
             <span className="home-row-right home-row-right--wait">Decision for you</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
+            <Chip>build-server · Claude Code</Chip>
+            <span className="home-row-sub">staging SSH deploy key</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
             <Dot kind="wait" />
             <b>Per-key rate limits on the API</b>
+            <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">3 acceptance checks ready</span>
             <span className="home-row-right home-row-right--wait">Confirm for you</span>
           </div>
+          <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">worker retry &amp; dead-letter tests</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Integration tests on Postgres 16</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">4-core Linux sandbox · 214 specs</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Build and test the iOS client</b>
             <Chip>mac-studio · Claude Code</Chip>
+            <span className="home-row-sub">Xcode Simulator · 148 passed</span>
             <span className="home-row-right">Running</span>
           </div>
         </div>
@@ -943,7 +998,8 @@ export function HomePage() {
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
-  const current = SCENES.find((s) => s.id === scene)!;
+  const sceneIndex = SCENES.findIndex((s) => s.id === scene);
+  const current = SCENES[sceneIndex >= 0 ? sceneIndex : 0]!;
 
   const visitor = useMemo(
     () =>
@@ -1018,6 +1074,7 @@ export function HomePage() {
     canShrink: boolean;
     maxScale: number;
     lift0: number;
+    baseRadius: number;
   }) | null>(null);
 
   /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
@@ -1043,11 +1100,14 @@ export function HomePage() {
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
     const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const matEl = stage.querySelector('.home-stage-mat') as HTMLElement | null;
+    const matPadTop = matEl ? parseFloat(getComputedStyle(matEl).paddingTop) || 0 : 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
     const rawWinMarginTop = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).marginTop) : NaN;
     const winMarginTop = Number.isFinite(rawWinMarginTop) ? rawWinMarginTop : 16;
     const scenesSlot = scenesEl ? scenesEl.offsetHeight + winMarginTop : 0;
-    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const baseRadius = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).borderTopLeftRadius) || 12 : 12;
+    const lift0 = canShrink ? -Math.max(0, stagePadTop + matPadTop + scenesSlot - 12) : 0;
     const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
     const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;
     const layout = {
@@ -1058,6 +1118,7 @@ export function HomePage() {
       canShrink: canShrink && maxScale > 1.005,
       maxScale,
       lift0,
+      baseRadius,
     };
     pinLayoutRef.current = layout;
     return layout;
@@ -1109,7 +1170,7 @@ export function HomePage() {
       const eased = 1 - Math.pow(1 - rawSettle, 3);
       const scale = 1 + (1 - eased) * (span.maxScale - 1);
       const lift = (1 - eased) * span.lift0;
-      const radius = 12 + (1 - eased) * 4;
+      const radius = span.baseRadius + (1 - eased) * 4;
       const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
       pin.dataset.heroShrink = 'true';
       pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
@@ -1324,25 +1385,39 @@ export function HomePage() {
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
-              <div className="home-scenes">
-                <div className="home-seg" role="tablist" aria-label="What the picture shows">
-                  {SCENES.map((s, i) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={s.id === scene}
-                      onClick={() => showScene(i)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
+              <div className="home-stage-mat">
+                <div className="home-scenes">
+                  <div className="home-stage-meta" aria-hidden="true">
+                    <span className="home-wdots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>Orbit Control Plane</span>
+                  </div>
+                  <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                    {SCENES.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={s.id === scene}
+                        onClick={() => showScene(i)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="home-stage-step" aria-hidden="true">
+                    <span className="home-mono">{`0${sceneIndex + 1} / 0${SCENES.length}`}</span>
+                    <span>Scroll or Space</span>
+                  </div>
                 </div>
+                <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                  <SceneView />
+                </div>
+                <p className="home-caption">{current.caption}</p>
               </div>
-              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
-                <SceneView />
-              </div>
-              <p className="home-caption">{current.caption}</p>
             </div>
           </div>
 
