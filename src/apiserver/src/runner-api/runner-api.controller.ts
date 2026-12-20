@@ -5070,12 +5070,16 @@ export class RunnerApiController {
         }
         return pending;
       })());
+      const poolModelContext = {
+        runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
+        modelCatalog: s.assignedRunner?.modelCatalog,
+      };
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
-          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id))) ??
+          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id), poolModelContext)) ??
           (await this.queue.resolvePoolMember(this.prisma, s, declared!)) ??
-          (await this.queue.resolveSharedPool(this.prisma, s, declared!)));
+          (await this.queue.resolveSharedPool(this.prisma, s, declared!, false, poolModelContext)));
       // As on the claim: a Claude pool of the owner's own that none of its members can run is rebuilt on
       // the Claude default, as the line resolvePoolMember owed says; any other slug no enabled row holds
       // is left out, unavailable.

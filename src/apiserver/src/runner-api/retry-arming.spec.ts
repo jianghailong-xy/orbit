@@ -135,7 +135,14 @@ function planFor(
  * `loginPoolRetryAt` reads. Nothing else of the pool's is asked after.
  */
 function codexLoginPool(
-  accounts: Array<{ accountId: string; spentUntil?: Date | null; throttledUntil?: Date | null }>,
+  accounts: Array<{
+    accountId: string;
+    spentUntil?: Date | null;
+    throttledUntil?: Date | null;
+    plan?: string | null;
+    models?: string[] | null;
+    modelsPlan?: string | null;
+  }>,
 ): { db: unknown; queue: QueueService } {
   const db = {
     providerPool: {
@@ -189,6 +196,34 @@ test('a rate limit waits on the credential it is on while that is soon, and move
   // And with no patience — every other caller — the same credential gets the pool's answer, not a wait.
   const plain = await far.queue.loginPoolRetryAt(far.db as never, session, new Date());
   assert.ok(plain !== null && plain.getTime() - Date.now() < 5_000);
+});
+
+test('a plan-model refusal fails over immediately when another account supports the model, waits if spent, and stops when none does', async () => {
+  const free = { accountId: 'free-1', plan: 'free', models: ['gpt-5.6-luna'], modelsPlan: 'free' };
+  const paidReady = { accountId: 'paid-2', plan: 'pro', models: ['gpt-6.3-astra', 'gpt-5.6-luna'], modelsPlan: 'pro' };
+  const session = {
+    ownerId: OWNER_ID,
+    provider: POOL,
+    poolCodexAccountId: 'free-1',
+    poolKeyId: null,
+    model: 'gpt-6.3-astra',
+  };
+
+  // Another paid account is ready: retry immediately so the next claim moves onto paid-2.
+  const ready = codexLoginPool([free, paidReady]);
+  const now = new Date();
+  const moveNow = await ready.queue.loginPoolRetryAt(ready.db as never, session, now);
+  assert.ok(moveNow !== null && moveNow.getTime() === now.getTime(), 'moves immediately to the paid account');
+
+  // The paid account is spent until resetAt: wait until resetAt rather than giving up or spinning.
+  const resetAt = new Date(now.getTime() + 15 * 60_000);
+  const spentPaid = codexLoginPool([free, { ...paidReady, spentUntil: resetAt }]);
+  const waitUntil = await spentPaid.queue.loginPoolRetryAt(spentPaid.db as never, session, now);
+  assert.deepEqual(waitUntil, resetAt);
+
+  // Only free accounts in the pool: waiting cannot change a plan, so stop (null).
+  const onlyFree = codexLoginPool([free]);
+  assert.equal(await onlyFree.queue.loginPoolRetryAt(onlyFree.db as never, session, now), null);
 });
 
 test('arms the first backoff step when the provider is overloaded', async () => {

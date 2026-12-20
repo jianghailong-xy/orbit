@@ -866,6 +866,51 @@ test("Fable's own weekly limit at the limit takes Fable out on that account; Opu
   assert.ok(sonnet.reasons.join('\n').includes('alice'), 'Sonnet runs on the general best, alice');
 });
 
+test("a mixed-plan Codex pool routes paid models onto a member whose plan includes them", () => {
+  const ASTRA = 'gpt-6.3-astra';
+  const LUNA = 'gpt-5.6-luna';
+  const modelCatalog: RunnerModelCatalog = {
+    ...CATALOG,
+    codex: [
+      { value: ASTRA, label: 'GPT-6.3 Astra', priority: 1 },
+      { value: LUNA, label: 'GPT-5.6 Luna', priority: 2 },
+    ],
+  };
+  const codexPool: SubagentProvider = {
+    slug: 'codex-pool',
+    billing: 'subscription',
+    inScope: true,
+    credential: { kind: 'pool', engine: 'codex' },
+    engines: [{ engine: 'codex', offered: [ASTRA, LUNA] }],
+    pool: {
+      members: [
+        { label: 'free@example.invalid', quota: { utilization: 10, window: 'weekly' }, offeredModels: [LUNA] },
+        { label: 'paid@example.invalid', quota: { utilization: 40, window: 'weekly' }, offeredModels: [ASTRA, LUNA] },
+      ],
+    },
+  };
+  const paidPick = route(input({
+    caller: { model: ASTRA },
+    modelCatalog,
+    providers: [codexPool],
+    engines: { codex: { installed: true, signedOut: false, quota: null } },
+  }));
+  assert.deepEqual([paidPick.provider, paidPick.model], ['codex-pool', ASTRA]);
+  assert.ok(paidPick.reasons.join('\n').includes('paid@example.invalid'), 'routes onto the paid member');
+  assert.ok(
+    paidPick.reasons.join('\n').includes('not free@example.invalid: The account plan does not include this model'),
+    'explains why the free member was skipped',
+  );
+  const freePick = route(input({
+    caller: { model: LUNA },
+    modelCatalog,
+    providers: [codexPool],
+    engines: { codex: { installed: true, signedOut: false, quota: null } },
+  }));
+  assert.deepEqual([freePick.provider, freePick.model], ['codex-pool', LUNA]);
+  assert.ok(freePick.reasons.join('\n').includes('free@example.invalid'), 'free-plan models still prefer the free member with more room');
+});
+
 test("a named Fable or Opus is not offered on an account whose own weekly window is at the limit", () => {
   const FABLE = 'claude-fable-5-2';
   const modelCatalog: RunnerModelCatalog = { ...CATALOG, claude: [...CATALOG.claude!, { value: FABLE, label: 'Fable 5.2', priority: 1 }] };
