@@ -282,6 +282,13 @@ describe('a message whose turn failed before its echo', { timeout: 60_000 }, () 
     expect(text.indexOf('The first answer')).toBeLessThan(text.indexOf(SENT));
   });
 
+  it('stands after a crashed turn that never wrote its end, when the next message was lost', async () => {
+    await mount({ ...FAILED, numTurns: 1 }, { events: TALKED.slice(0, 2) });
+    await expectUndelivered();
+    const text = mounted().textContent ?? '';
+    expect(text.indexOf('The first answer')).toBeLessThan(text.indexOf(SENT));
+  });
+
   it('keeps the words of an opening message no turn was made for', async () => {
     await mount(FAILED, { events: [] }, { ...RETRY, turnId: null });
     await expectUndelivered('[data-run-never-started]');

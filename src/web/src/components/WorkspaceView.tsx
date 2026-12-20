@@ -772,7 +772,7 @@ import { trashNoteWhen } from '../lib/trashNote';
 import { transcriptPlaceholder } from '../lib/transcriptPaint';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
 import { type AcceptedUserTurn, acceptedUserTurnEvent, queuedTurnEvent } from '../lib/acceptedUserTurn';
-import { withUndeliveredTurn } from '../lib/undeliveredTurn';
+import { failureIsOfNewestEcho, withUndeliveredTurn } from '../lib/undeliveredTurn';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { commitFailureCopy, resolveCommitPrompt } from '../lib/commitFailure';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
@@ -10952,7 +10952,8 @@ export function WorkspaceView({
     queryFn: () => getSessionRetryMessage(selectedId!),
     enabled:
       !!selectedId &&
-      (retryMessageAskedFor === selectedId || needsServerRetryNow || (selectedRunFailed && transcriptLoaded)),
+      (retryMessageAskedFor === selectedId || needsServerRetryNow ||
+        (selectedRunFailed && transcriptLoaded && !failureIsOfNewestEcho(events, selectedSession?.error))),
   }).data;
   // The conversation as it is drawn: with the failed turn's message when its echo never came.
   const reachesTranscriptStart = !hasOlderNow();

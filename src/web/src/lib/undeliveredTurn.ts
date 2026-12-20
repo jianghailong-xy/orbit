@@ -11,6 +11,25 @@ function saysFailure(event: UserTurnEvent): boolean {
 }
 
 /**
+ * Whether the window itself says what a failed session failed on: its newest echoed turn is still open
+ * and the session's error is the one failure after it. Then the message is on screen and the server
+ * need not be asked for it; otherwise a later message may have failed before its echo.
+ */
+export function failureIsOfNewestEcho(events: readonly UserTurnEvent[], error: string | null | undefined): boolean {
+  let echo = events.length - 1;
+  while (echo >= 0 && events[echo].type !== 'user') echo--;
+  if (echo < 0) return false;
+  const since = events.slice(echo + 1);
+  if (since.some((event) => event.type === 'turn_end')) return false;
+  if (!error) return true;
+  const failures = since.filter(saysFailure).map((event) => {
+    const said = event.payload as { message?: unknown; text?: unknown };
+    return String(said.message ?? said.text);
+  });
+  return failures.length === 1 && failures[0] === error;
+}
+
+/**
  * The transcript of a failed session with the message its failed turn carried, when the run ended
  * before the runner echoed it: the `user` event the echo would have been, marked not delivered, in
  * front of the failure it met. `retry` is the server's answer for that message
