@@ -4,13 +4,9 @@ import SwiftUI
 import XCTest
 @testable import OrbitApp
 
-// Finding a head on the window bar in the window's picture (project "macOS one window bar", layout A), shared by the
-// window-bar shots (`MacWindowBarShotsTests`, `MacWindowBarPagesShotsTests`).
-//
-// With no accessibility client attached, SwiftUI builds no accessibility tree under the hosting view (it answers no
-// children), so a head is found in the window's picture instead: the text's ink on the bar, placed against the same
-// text drawn alone in the same font, colours and appearance, gives the text's own frame (what its accessibility frame
-// would be).
+// Finding a head's text by its ink in a window picture, either on the grey bar or inside a white panel.
+// With no accessibility client attached, SwiftUI may expose no accessibility children, so the same text drawn alone
+// in the same font, colours and appearance supplies a reference frame for the picture search.
 
 /// A picture of a view, read in points (top-down) at its own pixel scale.
 struct WindowBarPicture {
@@ -178,8 +174,8 @@ struct WindowBarHead {
 func windowBarHead(_ ref: WindowBarReference, in picture: WindowBarPicture, windowWidth: CGFloat,
                    icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, threshold: CGFloat = 0.55, gap: CGFloat = 12,
                    top: CGFloat = 8, bottom: CGFloat = MacChromeLayout.panelTop,
-                   rightmost: Bool = false) -> WindowBarHead? {
-    let bar = picture.rgb(Int(windowWidth / 2 * picture.scale), Int(10 * picture.scale))
+                   background: WindowBarPicture.RGB? = nil, rightmost: Bool = false) -> WindowBarHead? {
+    let bar = background ?? picture.rgb(Int(windowWidth / 2 * picture.scale), Int(10 * picture.scale))
     let runs = picture.inkRuns(top: top, bottom: bottom, background: bar, threshold: threshold, gap: gap)
     var found: [(head: WindowBarHead, miss: CGFloat)] = []
     for run in runs {
