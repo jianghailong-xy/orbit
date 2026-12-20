@@ -41,11 +41,14 @@ import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.composer.ManagementGithub
 import io.orbitd.android.composer.FollowManagedRunner
+import io.orbitd.android.composer.MachineSetup
 import io.orbitd.android.composer.ManagedRunner
+import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.orbitd.android.navigation.*
 import io.orbitd.android.translation.TranslationCopy
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -57,16 +60,18 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {}) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {},
+    fromSettings: Boolean = false, openWorkspace: (String) -> Unit = {}) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession, fromSettings, openWorkspace) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit,
+    fromSettings: Boolean, openWorkspace: (String) -> Unit) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -77,7 +82,8 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
         "model-routing" -> ModelRoutingPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
-        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
+        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
+            fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } })
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
         "sandboxes" -> SandboxesSettingsPage(api, revision, open)
@@ -148,6 +154,43 @@ internal const val SETTINGS_PROFILE = "Profile"
 internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
 internal const val SETTINGS_PROVIDERS = "Providers"
+/** SettingsHome.header(.workspaces): every workspace, most recently used first, and New workspace (docs/mocks/mobile-workspace-settings). */
+internal const val SETTINGS_WORKSPACES = "Workspaces"
+/** SettingsHome.openWorkspace: link at the top of a workspace's Settings page when opened from Settings Home. */
+internal const val SETTINGS_OPEN_WORKSPACE = "Open workspace"
+
+/** SettingsHome.workspacesByRecentUse: most recently used first; never-used last, keeping the list's own order. */
+internal fun settingsWorkspacesByRecentUse(workspaces: List<JsonObject>): List<JsonObject> {
+    fun at(w: JsonObject): Long = w.str("lastActiveAt")?.let {
+        runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+    } ?: 0L
+    return workspaces.withIndex()
+        .sortedWith(compareByDescending<IndexedValue<JsonObject>> { at(it.value) }.thenBy { it.index })
+        .map { it.value }
+}
+
+/** SettingsHome.workspaceMachineLabel: `"N machines"` when multiple machines are attached, else the primary machine's name. */
+internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+    val attached = workspace["machines"] as? JsonArray
+    if (attached != null && attached.size > 1) return "${attached.size} machines"
+    val recommendedId = workspace.str("recommendedMachineId")?.let { rec ->
+        attached?.mapNotNull { it as? JsonObject }?.firstOrNull { ObjectId.same(it.text("id"), rec) }?.str("runnerId")
+    } ?: attached?.mapNotNull { it as? JsonObject }?.firstOrNull()?.str("runnerId")
+    val runnerId = recommendedId ?: workspace.str("runnerId") ?: return null
+    val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: return null
+    return if (RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
+    else runner.str("displayName")?.ifBlank { null } ?: runner.text("name").ifBlank { null }
+}
+
+/** SettingsHome.workspaceSubtitle: repository without scheme/suffix when known, else the machine label. */
+internal fun settingsWorkspaceSubtitle(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+    val raw = workspace.str("repoUrl")?.trim().orEmpty()
+    if (raw.isNotEmpty()) {
+        val trimmed = raw.removePrefix("https://").removePrefix("http://").removeSuffix(".git")
+        if (trimmed.isNotEmpty()) return trimmed
+    }
+    return settingsWorkspaceMachineLabel(workspace, runners, managedRunnerId)
+}
 
 /** SettingsHome.needsYouValue: "1 needs you", "3 need you" — null with none. */
 internal fun settingsNeedsYouValue(count: Int): String? = when { count <= 0 -> null; count == 1 -> "1 needs you"; else -> "$count need you" }
@@ -385,6 +428,67 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             val poolsNeedYou = if (machinesAndModels.poolsSettled)
                 settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }) else null
             SettingsLink(SETTINGS_PROVIDERS, R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
+        }
+        // Workspaces, after Providers as on web, macOS, and iOS (docs/mocks/mobile-workspace-settings): every workspace
+        // ordered by recent use with no fold, then New workspace when at least one machine exists.
+        val orderedWorkspaces = settingsWorkspacesByRecentUse(workspaces)
+        val newWorkspaceMachines = if (machines.loaded) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
+        if (orderedWorkspaces.isNotEmpty() || newWorkspaceMachines.isNotEmpty()) {
+            var newWorkspaceMenu by remember { mutableStateOf(false) }
+            SettingsGroup(SETTINGS_WORKSPACES) {
+                orderedWorkspaces.forEach { ws ->
+                    val wsId = ws.text("id")
+                    val wsName = ws.text("name")
+                    val machine = settingsWorkspaceMachineLabel(ws, machines.runners, managedRunnerId)
+                    SettingsLink(wsName, R.drawable.ic_folder, machine) {
+                        open(OrbitRoute(Destination.SETTINGS, "workspace", wsId, origin = Origin.LIST))
+                    }
+                }
+                if (newWorkspaceMachines.isNotEmpty()) {
+                    if (orderedWorkspaces.isNotEmpty()) HorizontalDivider()
+                    Box {
+                        ListItem(
+                            headlineContent = { Text(NewWorkspaceCopy.NEW_WORKSPACE, color = MaterialTheme.colorScheme.primary) },
+                            colors = settingsRowColors(),
+                            leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.testTag("settings-new-workspace").clickable(role = Role.Button) {
+                                if (newWorkspaceMachines.size == 1) {
+                                    val m = newWorkspaceMachines.first()
+                                    open(newWorkspaceRoute(m.id, m.workspaces > 0, Origin.LIST))
+                                } else {
+                                    newWorkspaceMenu = true
+                                }
+                            },
+                        )
+                        OrbitDropdownMenu(newWorkspaceMenu, onDismissRequest = { newWorkspaceMenu = false }) {
+                            Text(
+                                NewWorkspaceCopy.NEW_WORKSPACE_ON,
+                                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            newWorkspaceMachines.forEach { machine ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(machine.name, maxLines = 1)
+                                            Text(
+                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        newWorkspaceMenu = false
+                                        open(newWorkspaceRoute(machine.id, machine.workspaces > 0, Origin.LIST))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
