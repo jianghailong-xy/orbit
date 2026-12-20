@@ -8273,6 +8273,9 @@ body.dragging-session-global {
   font-size: 16px;
   line-height: 1.5714285714;
 }
+.composer-box .composer-attach-btn.orbit-button[data-popup-open] {
+  background: var(--orbit-control-hover-bg);
+}
 /* A Send with nothing to send is a quiet grey disc, not an outlined ghost: the circle keeps
    its place and shape, and only the colour says it is waiting for text. */
 .composer-box .composer-send.orbit-button:disabled {
@@ -8782,13 +8785,13 @@ body.dragging-session-global {
    (non-editable) shade is left to the Select so a read-only control still reads as read-only. */
 .composer-toolbar .orbit-select .orbit-choice-value {
   font-size: 13px;
-  /* As the replaced select drew its value at this size: the line its own text makes, and 6px after it. */
   line-height: 1.5714285714285714;
-  margin-right: 6px;
 }
-/* So the picker is as tall as that line and its border, not the small select's fixed 24px. */
+/* Match the 32px capsule height and ends of the toolbar's pills. */
 .composer-toolbar .orbit-select[data-size='small'] {
-  height: auto;
+  height: 100%;
+  padding: 0 11px;
+  border-radius: 999px;
 }
 .composer-toolbar .orbit-select:not([data-disabled], [data-empty]) .orbit-choice-value {
   color: var(--text-2);
@@ -8798,16 +8801,16 @@ body.dragging-session-global {
    speed. */
 .composer-toolbar .composer-model-pill {
   min-width: 0;
-  padding-left: 0;
 }
 .composer-model-chip {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   min-width: 0;
-  padding: 3px 8px;
+  height: 32px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   font: inherit;
   font-size: 13px;
@@ -8816,7 +8819,7 @@ body.dragging-session-global {
   cursor: pointer;
 }
 .composer-model-chip[data-popup-open] {
-  background: var(--bg-hover);
+  background: var(--orbit-control-hover-bg);
 }
 .composer-model-chip:focus-visible {
   outline: 2px solid var(--brand);
@@ -9022,12 +9025,25 @@ body.dragging-session-global {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 6px;
   border-radius: 6px;
   transition: background 0.15s;
 }
 .composer-pill:hover {
   background: var(--bg-hover);
+}
+/* Toolbar controls match the 32px circular `+` and Send ends: 32px tall capsules with the same
+   hover/open wash (scoped to `.composer-toolbar` so staged thumbnails keep their 6px corners). */
+.composer-toolbar .composer-pill {
+  height: 32px;
+  border-radius: 999px;
+}
+.composer-toolbar .composer-pill:hover,
+.composer-toolbar .composer-pill[data-popup-open],
+.composer-toolbar .composer-pill:has(.orbit-select[data-open]) {
+  background: var(--orbit-control-hover-bg);
+}
+.composer-toolbar .composer-pill:has(.orbit-select[data-disabled], .composer-model-chip:disabled):hover {
+  background: transparent;
 }
 .composer-machine-pill {
   min-width: 0;
@@ -9187,7 +9203,7 @@ body.dragging-session-global {
    Orbit's percent-consumed semantics for every provider. */
 .composer-usage {
   gap: 6px;
-  padding-right: 6px;
+  padding: 0 10px;
   cursor: default;
 }
 .composer-usage-bar {
@@ -9253,8 +9269,15 @@ body.dragging-session-global {
     gap: 2px;
     padding: 2px 11.43px 5px;
   }
-  .composer-toolbar .composer-pill:not(.composer-model-pill) {
-    padding-left: 3px;
+  .composer-toolbar .composer-pill {
+    height: 36px;
+  }
+  .composer-toolbar .orbit-select[data-size='small'] {
+    padding: 0 7px;
+  }
+  .composer-toolbar .composer-model-chip {
+    height: 36px;
+    padding: 0 8px;
   }
   /* A phone's toolbar holds the gauges as shapes only: the ring and the bar still say how full
      they are, and the number is one tap away in their popovers (and read out by their labels).
@@ -9263,7 +9286,10 @@ body.dragging-session-global {
     display: none;
   }
   .composer-toolbar .composer-usage {
-    padding-right: 3px;
+    padding: 0 6px;
+  }
+  .composer-toolbar .composer-account {
+    padding: 0 7px;
   }
   /* Everything keeps its natural width but the names: the model's name, a pool's account and a
      draft's workspace give way (with an ellipsis) — the effort, the mode, the gauges and Send
@@ -10517,9 +10543,10 @@ button.chat-jump-start:focus-visible {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
 }
 .composer-optimize:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--orbit-control-hover-bg);
   color: var(--text-1);
 }
 .composer-optimize:focus-visible {
@@ -24222,7 +24249,7 @@ button.chat-jump-start:focus-visible {
 }
 /* The composer's account pill: which of a pool's accounts this session is spending. */
 .composer-account {
-  padding-right: 6px;
+  padding: 0 10px;
   font-size: 12px;
   color: var(--text-2);
   cursor: default;
@@ -32256,9 +32283,11 @@ button.agent-progress-agent:hover {
 .wk-chat-composer .composer-toolbar > .composer-model-pill { min-width: 0; flex-shrink: 1; }
 @container wk-chat-composer (max-width: 359px) {
   .wk-chat-composer .composer-toolbar { gap: 2px; padding: 4px 11.43px 7px; }
-  .wk-chat-composer .composer-toolbar .composer-pill:not(.composer-model-pill) { padding-left: 3px; }
+  .wk-chat-composer .composer-toolbar .orbit-select[data-size='small'] { padding: 0 7px; }
+  .wk-chat-composer .composer-toolbar .composer-model-chip { padding: 0 8px; }
   .wk-chat-composer .composer-toolbar .composer-usage-pct { display: none; }
-  .wk-chat-composer .composer-toolbar .composer-usage { padding-right: 3px; }
+  .wk-chat-composer .composer-toolbar .composer-usage { padding: 0 6px; }
+  .wk-chat-composer .composer-toolbar .composer-account { padding: 0 7px; }
 }
 /* The page and the selection lead the composer's attachment row, drawn as its file chips are — no wider, the quote's
    first sentence giving way to its counts (board 43 ④) — and the quote opens with the selection's amber bar. */
