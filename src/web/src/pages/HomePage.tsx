@@ -1714,7 +1714,7 @@ export function HomePage() {
             </div>
 
             <div className="home-cloud-bridge" aria-hidden="true">
-              <svg viewBox="0 0 148 276" preserveAspectRatio="none">
+              <svg className="home-cloud-svg--h" viewBox="0 0 148 276" preserveAspectRatio="none">
                 <defs>
                   <marker
                     id="home-cloud-arr-claim"
@@ -1776,8 +1776,48 @@ export function HomePage() {
                   markerStart="url(#home-cloud-arr-return)"
                 />
               </svg>
-              <span className="home-cloud-pill home-cloud-pill--claim">claim on demand →</span>
-              <span className="home-cloud-pill home-cloud-pill--return">← return any time</span>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line x1="6" y1="0" x2="6" y2="55" stroke="var(--brand)" strokeWidth="1.6" />
+                  <path
+                    d="M 2.5 50.5 L 6 56.5 L 9.5 50.5"
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--claim">
+                  <span className="home-cloud-arr-v">↓ </span>claim on demand
+                  <span className="home-cloud-arr-h"> →</span>
+                </span>
+              </div>
+              <div className="home-cloud-lane">
+                <svg className="home-cloud-vstem" viewBox="0 0 12 58" width="12" height="58">
+                  <line
+                    x1="6"
+                    y1="3"
+                    x2="6"
+                    y2="58"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3.5"
+                  />
+                  <path
+                    d="M 2.5 7.5 L 6 1.5 L 9.5 7.5"
+                    fill="none"
+                    stroke="var(--success-solid)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="home-cloud-pill home-cloud-pill--return">
+                  <span className="home-cloud-arr-h">← </span>
+                  <span className="home-cloud-arr-v">↑ </span>return any time
+                </span>
+              </div>
             </div>
 
             <div className="home-cloud-pool">
@@ -1802,7 +1842,9 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>linux · root</Chip>
-                    <span>from Cloud Machine · auto-returns</span>
+                    <span>
+                      from Cloud Machine<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--run">
@@ -1813,7 +1855,9 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>windows 11</Chip>
-                    <span>from mac-studio · auto-returns</span>
+                    <span>
+                      from mac-studio<span className="home-cloud-sub-extra"> · auto-returns</span>
+                    </span>
                   </div>
                 </div>
                 <div className="home-cloud-sb home-cloud-sb--returned">
@@ -1824,14 +1868,16 @@ export function HomePage() {
                   </div>
                   <div className="home-cloud-sb-sub">
                     <Chip>android</Chip>
-                    <span>compute freed 2m ago</span>
+                    <span>
+                      <span className="home-cloud-sub-extra">compute </span>freed 2m ago
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="home-cloud-out" aria-hidden="true">
-              <svg viewBox="0 0 54 276" preserveAspectRatio="none">
+              <svg className="home-cloud-svg--h" viewBox="0 0 54 276" preserveAspectRatio="none">
                 <defs>
                   <marker
                     id="home-cloud-arr-out"
@@ -1868,6 +1914,18 @@ export function HomePage() {
                   markerEnd="url(#home-cloud-arr-out)"
                 />
               </svg>
+              <svg className="home-cloud-vstem" viewBox="0 0 12 48" width="12" height="48">
+                <line x1="6" y1="0" x2="6" y2="45" stroke="var(--border)" strokeWidth="1.5" />
+                <path
+                  d="M 2.5 40.5 L 6 46.5 L 9.5 40.5"
+                  fill="none"
+                  stroke="var(--text-3)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="home-cloud-pill home-cloud-pill--out">↓ outputs persist to ~/Drive</span>
             </div>
 
             <div className="home-cloud-drive">

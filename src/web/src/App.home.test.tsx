@@ -521,6 +521,10 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
+    expect(cloudSection?.querySelectorAll('.home-cloud-bridge .home-cloud-lane')).toHaveLength(2);
+    expect(cloudSection?.querySelectorAll('.home-cloud-stage .home-cloud-vstem')).toHaveLength(3);
+    expect(cloudSection?.querySelector('.home-cloud-pill--out')?.textContent).toContain('outputs persist to ~/Drive');
+    expect(cloudSection?.querySelector('.home-cloud-drive .home-panel-head-right')?.textContent).toBe('Web & Phone');
     expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
     expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
