@@ -1368,12 +1368,7 @@ struct WikiChatNewComposer: View {
             } else {
                 guard let agent, let agents = model.agents else { return }
                 made = registry.draftModel(
-                    for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                    configuredProviders: agents.configuredProviders,
-                    configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                    providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                    modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
-                    accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+                    for: agent, agents: agents, accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             }
             made.composerText = chat.draftText
             draft = made

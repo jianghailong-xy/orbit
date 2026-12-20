@@ -251,12 +251,7 @@ private struct ScheduleChangeStart: View {
         .task(id: agent?.id) {
             guard draft == nil, let registry = model.consoleRegistry, let agent, let agents = model.agents else { return }
             let made = registry.draftModel(
-                for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                configuredProviders: agents.configuredProviders,
-                configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
-                accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+                for: agent, agents: agents, accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             draft = made
             await made.prepareDraft()
         }

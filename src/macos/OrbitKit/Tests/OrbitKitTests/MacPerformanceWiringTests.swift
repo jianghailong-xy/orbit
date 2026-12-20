@@ -29,6 +29,8 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(ownerRequests.contains("struct ResolutionTurnsHost: Equatable"))
         let jobs = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/JobCardView.swift")
         XCTAssertTrue(jobs.contains("struct JobCardHost: Equatable"))
+        let subagent = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SubagentCardEndViews.swift")
+        XCTAssertTrue(subagent.contains("var subagentStopAction: EquatableAction<String>? {"))
     }
 
     func testMarkdownCachesInlineRenderAndGatesProseChipUnderlay() throws {

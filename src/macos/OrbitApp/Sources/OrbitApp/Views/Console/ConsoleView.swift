@@ -463,22 +463,6 @@ struct ConsoleView: View {
     }
     #endif
 
-    /// The session, when its runner's update or a full runner, run or batch holds what it queued: the
-    /// tray's waiting rows say which (`PendingTrayView.held`).
-    private func trayHeld(_ console: ConsoleModel) -> Session? {
-        guard let session = appModel.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
-        return session
-    }
-
-    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
-    private func cloneWaitCard(_ console: ConsoleModel) -> QueuedClone.Card? {
-        guard let session = appModel.session(id: console.sessionID) else { return nil }
-        return QueuedClone.card(session: session, workspace: console.cloneWorkspace,
-                                heard: appModel.cloneLedger.heard(console.cloneWorkspace?.id),
-                                storedAt: console.cloneWorkspaceReadAt)
-    }
-
     private func bandMembers(_ console: ConsoleModel) -> some View {
         // Unread messages, error, background tray, git bar, composer — web's order
         // (`workspace-composer`). Staged attachments are not a member: they sit inside the
@@ -486,7 +470,7 @@ struct ConsoleView: View {
         // gaps; members only say whether they are on screen.
         ComposerBand {
             // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
-            if let card = cloneWaitCard(console), !console.state.items.isEmpty {
+            if let card = console.cloneWaitCard(in: appModel), !console.state.items.isEmpty {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
                     .padding(.bottom, .composerBandGap)
             }
@@ -508,7 +492,7 @@ struct ConsoleView: View {
                 turnRunning: (appModel.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running),
                             // Why none of them goes into the turn running now: Cursor CLI's would stop it.
                             note: console.engine == CursorRuntime.engine ? CursorRuntime.queueNote : nil,
-                            held: trayHeld(console))
+                            held: console.heldSession(in: appModel))
             if let waitingSession = appModel.session(id: console.sessionID),
                let waitingMode = CoordinatorWaiting.mode(
                    session: waitingSession,
@@ -811,29 +795,7 @@ struct ConsoleView: View {
         // spinner (`projectActive`) follows them with the sheet closed. While the sheet is open the
         // page polls them itself, so these stop, and read again when it closes.
         .task(id: projectButtonReadAddress) {
-            if let address = projectButtonReadAddress { await appModel.loadProjectSessions(address) }
-            guard let address = projectButtonReadAddress else { return }
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { @MainActor in
-                    await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
-                        await appModel.pollProjectSessions(address)
-                    }
-                }
-                group.addTask { @MainActor in
-                    await appModel.loadProjectIntegration(address)
-                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
-                                       inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
-                        await appModel.loadProjectIntegration(address)
-                    }
-                }
-                group.addTask { @MainActor in
-                    await appModel.loadProjectMerge(address)
-                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
-                                       inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
-                        await appModel.loadProjectMerge(address)
-                    }
-                }
-            }
+            await pollProjectButton(projectButtonReadAddress)
         }
         .sheet(item: $projectSheet, onDismiss: {
             let action = afterProjectSheet
@@ -863,29 +825,7 @@ struct ConsoleView: View {
         // Keep the conversation header's Project sessions count and spinner current while the
         // right-hand project column is closed (open, SessionProjectPage polls these itself).
         .task(id: macProjectButtonReadAddress) {
-            if let address = macProjectButtonReadAddress { await appModel.loadProjectSessions(address) }
-            guard let address = macProjectButtonReadAddress else { return }
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { @MainActor in
-                    await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
-                        await appModel.pollProjectSessions(address)
-                    }
-                }
-                group.addTask { @MainActor in
-                    await appModel.loadProjectIntegration(address)
-                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
-                                       inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
-                        await appModel.loadProjectIntegration(address)
-                    }
-                }
-                group.addTask { @MainActor in
-                    await appModel.loadProjectMerge(address)
-                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
-                                       inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
-                        await appModel.loadProjectMerge(address)
-                    }
-                }
-            }
+            await pollProjectButton(macProjectButtonReadAddress)
         }
         .sheet(item: $taggingSession) { session in
             SessionTagSheet(session: session)
@@ -944,6 +884,34 @@ struct ConsoleView: View {
     private var moveFromCard: (() -> Void)? {
         guard let session = appModel.session(id: sessionID), sessionWorkspace(session) != nil else { return nil }
         return { openMove(session) }
+    }
+
+    /// The reads behind the Project sessions button's count and spinner, one copy for the phone's nav bar and the
+    /// Mac's header: the sessions page at once, then its members, landing line and merge as that page polls them.
+    private func pollProjectButton(_ address: SessionProjectAddress?) async {
+        guard let address else { return }
+        await appModel.loadProjectSessions(address)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
+                    await appModel.pollProjectSessions(address)
+                }
+            }
+            group.addTask { @MainActor in
+                await appModel.loadProjectIntegration(address)
+                await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                   inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
+                    await appModel.loadProjectIntegration(address)
+                }
+            }
+            group.addTask { @MainActor in
+                await appModel.loadProjectMerge(address)
+                await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                   inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
+                    await appModel.loadProjectMerge(address)
+                }
+            }
+        }
     }
 
     #if os(iOS)
@@ -1338,9 +1306,12 @@ private struct TypingFold: ViewModifier {
 
 /// The cards a page's chat hangs under the conversation's turns (`TranscriptChatCard`), and how the page draws one:
 /// a Drive chat's change groups and overwrite questions (board drive-chat 02). Nil everywhere else.
-struct TranscriptChatCards {
+/// Equal while the cards are: `render` draws a card from its id, and what it draws reads its own live state.
+struct TranscriptChatCards: Equatable {
     let cards: [TranscriptChatCard]
     let render: (String) -> AnyView
+
+    static func == (lhs: TranscriptChatCards, rhs: TranscriptChatCards) -> Bool { lhs.cards == rhs.cards }
 }
 
 private struct TranscriptChatCardsKey: EnvironmentKey {
@@ -1647,21 +1618,13 @@ struct TranscriptView: View {
         #endif
     }
 
-    /// The session as the list holds it, when its runner's update is what holds it — or a full runner,
-    /// run or batch, which is said in the same places by the same rules (docs/mocks/queued-card-runner-full).
-    private var runnerUpdatingSession: Session? {
-        guard let session = app.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
-        return session
-    }
-
     /// Whether a waiting turn is what the update holds — on the queued tail, whose line says so
     /// (`runnerUpdatingQueued`), or in the tray, whose row does (`PendingTrayView.held`): then neither
     /// the last message nor the queued page does (web `tailHeld`).
     private var runnerUpdatingTailHeld: Bool { RunnerUpdating.tailHolds(console.state.queued) }
 
     private var runnerUpdatingFoot: RunnerUpdatingFoot? {
-        guard let session = runnerUpdatingSession, !runnerUpdatingTailHeld,
+        guard let session = console.heldSession(in: app), !runnerUpdatingTailHeld,
               let id = RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) else { return nil }
         return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID,
                                   runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
@@ -1677,19 +1640,16 @@ struct TranscriptView: View {
 
     /// The tag a queued-tail turn the update holds reads in place of `Queued`.
     private func runnerUpdatingQueued(_ bubble: UserBubble) -> RunnerUpdatingFoot? {
-        guard let session = runnerUpdatingSession, RunnerUpdating.holdsQueued(bubble) else { return nil }
+        guard let session = console.heldSession(in: app), RunnerUpdating.holdsQueued(bubble) else { return nil }
         return RunnerUpdatingFoot(bubbleID: bubble.id, session: session, machine: console.runnerName, runnerID: console.runnerID,
                                   runnerActive: console.runnerActiveSessions, runnerLimit: console.runnerMaxConcurrent)
     }
 
     @ViewBuilder private var runnerUpdatingPage: some View {
-        if let session = app.session(id: console.sessionID), console.state.items.isEmpty,
-           let card = QueuedClone.card(session: session, workspace: console.cloneWorkspace,
-                                       heard: app.cloneLedger.heard(console.cloneWorkspace?.id),
-                                       storedAt: console.cloneWorkspaceReadAt) {
+        if console.state.items.isEmpty, let card = console.cloneWaitCard(in: app) {
             CloneWaitCardView(card: card, machine: console.runnerName)
         }
-        if let session = runnerUpdatingSession, RunnerUpdating.holds(session), !runnerUpdatingTailHeld,
+        if let session = console.heldSession(in: app), RunnerUpdating.holds(session), !runnerUpdatingTailHeld,
            RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) == nil {
             RunnerUpdatingQueuedView(session: session, machine: console.runnerName, runnerID: console.runnerID,
                                      onOpenSession: { app.route(to: .session($0)) })
@@ -1752,7 +1712,7 @@ struct TranscriptView: View {
         // Don't send (`SubagentCardEnd`).
         .environment(\.subagentWakes, console.subagentWakes)
         .environment(\.subagentQueuedWakes, console.subagentQueuedWakes)
-        .environment(\.subagentStopAction, { console.stopSubagentRun(runID: $0) })
+        .environment(\.subagentStopAction, EquatableAction(id: ObjectIdentifier(console)) { [console] in console.stopSubagentRun(runID: $0) })
         // The tasks the create rows draw, so a reply's own link to one is not a second card.
         .environment(\.createdLinkKeys, console.createdLinkKeys)
         .environment(\.noteCreatedLinks, { console.noteCreatedLinks($0) })
@@ -2296,8 +2256,7 @@ struct TranscriptView: View {
     /// The words of a message at the tail that never reached the engine, back in the composer
     /// (`ConsoleModel.putBack`): the row goes, and a receipt is discarded with it.
     private func putBack(_ bubble: UserBubble) -> (() -> Void)? {
-        guard SteerDelivery.offersPutBack(bubble) else { return nil }
-        return { Task { await console.putBack(bubble) } }
+        console.putBackAction(bubble)
     }
 
     @ViewBuilder
@@ -3466,8 +3425,7 @@ struct TranscriptItemView: View {
     /// The words of a message in the conversation that never reached the engine, back in the
     /// composer (`ConsoleModel.putBack`); the bubble itself stays.
     private func putBack(_ bubble: UserBubble) -> (() -> Void)? {
-        guard let console, SteerDelivery.offersPutBack(bubble) else { return nil }
-        return { Task { await console.putBack(bubble) } }
+        console?.putBackAction(bubble)
     }
 }
 
