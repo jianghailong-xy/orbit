@@ -165,17 +165,22 @@ struct ScheduledMacPage: View {
         return true
     }
 
-    /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).
+    /// "Scheduled" with its inline total and top-right Chat toggle inside the timeline's white panel.
     private func header(_ scheduled: ScheduledModel) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(SC.Page.title)
-                .font(.orbitDisplayTitle)
-                .foregroundStyle(OrbitTokens.Palette.brand)
+        HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SC.Page.title)
+                    .font(.orbitDisplayTitle)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
+                    .font(.orbitHeader)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .accessibilityIdentifier("scheduled-count")
+            }
             Spacer()
-            Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
-                .font(.orbitDisplayTitle)
-                .foregroundStyle(OrbitTokens.Palette.text3)
-                .accessibilityIdentifier("scheduled-count")
+            chatButton
         }
         // The pre-bar 44pt band centred on the 34pt title line. The 11 under it keeps the filter's original spacing.
         .frame(height: MacChromeLayout.panelHeaderHeight)
@@ -210,29 +215,15 @@ struct ScheduledMacPage: View {
             .fixedSize()
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
-            chatButton
         }
         .padding(.top, 6)
     }
 
-    /// The chat's button at the tools row's far right, as the web's (board scheduled-chat 01 ①, 4): it opens the third
-    /// column beside the panel. In the page, not the window's toolbar, because the web draws it there. (A toolbar item
-    /// once trapped the app beside the unified-titlebar hook's own NSToolbar; main 973c69d913 lets SwiftUI own the
-    /// toolbar, so that trap is gone either way.)
+    /// Unified top-right Chat toggle in the header, shared across Wiki, Drive, and Scheduled.
     private var chatButton: some View {
-        ScheduledChatButton()
-            .buttonStyle(.plain)
-            .font(.orbitLabel)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(chatOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(chatOpen ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
-            .contentShape(Rectangle())
+        ScheduledChatButton(pillChrome: true)
             .fixedSize()
     }
-
-    private var chatOpen: Bool { model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false }
 
     /// "Today  Fri, Nov 14"; Paused grey (web board ① 2–3).
     private func groupHeader(_ group: ScheduleDisplay.TimelineGroup, first: Bool) -> some View {

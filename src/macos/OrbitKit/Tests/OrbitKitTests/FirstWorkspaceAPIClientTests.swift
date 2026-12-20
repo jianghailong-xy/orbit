@@ -121,13 +121,69 @@ final class FirstWorkspaceAPIClientTests: XCTestCase {
         let seen = SeenRequests()
         FirstWorkspaceURLProtocol.handler = { request in
             seen.record(request)
-            return (200, Data(#"{"machineId":"m2","machines":[{"machineId":"m1","reason":"Manual only"}]}"#.utf8))
+            return (200, Data(#"{"machineId":"m2","machines":[{"machineId":"m1","reason":"Manual only"}],"full":{"busy":8,"waiting":3,"total":8}}"#.utf8))
         }
         let preview = try await client().previewMachine(in: "w", parameters: ["engine": "codex", "model": "gpt"])
         XCTAssertEqual(seen.last?.url?.path, "/api/workspaces/w/resolve-machine")
         XCTAssertEqual(try json(seen.lastBody) as? [String: String], ["engine": "codex", "model": "gpt"])
         XCTAssertEqual(preview.machineId, "m2")
         XCTAssertEqual(preview.machines?.first?.reason, "Manual only")
+        XCTAssertEqual(preview.full, .init(busy: 8, waiting: 3, total: 8))
+    }
+
+    func testMachinePickerCopyShowsPickForMeAndFullSlotDetails() throws {
+        func machine(_ id: String, name: String, mode: String = "AUTO") throws -> WorkspaceMachine {
+            try JSONDecoder().decode(WorkspaceMachine.self, from: Data(
+                #"{"id":"\#(id)","runnerId":"r-\#(id)","schedulingMode":"\#(mode)","runner":{"id":"r-\#(id)","name":"\#(name)","online":true}}"#.utf8
+            ))
+        }
+        let hpc = try machine("m1", name: "HPC")
+        let mac = try machine("m2", name: "Mac mini", mode: "MANUAL")
+        let full = WorkspaceMachinePreview.SlotUse(busy: 8, waiting: 9, total: 8)
+        let preview = WorkspaceMachinePreview(
+            machineId: "m1",
+            machines: [.init(machineId: "m1", reason: "All of its slots are busy."),
+                       .init(machineId: "m2", reason: "Manual only")],
+            full: full
+        )
+
+        XCTAssertEqual(WorkspaceMachinePickerCopy.iosLabel(explicit: nil, automatic: hpc), "Pick for me · HPC")
+        XCTAssertEqual(WorkspaceMachinePickerCopy.iosLabel(explicit: hpc, automatic: hpc), "HPC")
+        XCTAssertEqual(WorkspaceMachinePickerCopy.iosLabel(explicit: nil, automatic: nil), "No machine ready")
+
+        let activeFull = WorkspaceMachinePickerCopy.activeFull(explicit: nil, automatic: hpc, preview: preview)
+        XCTAssertEqual(activeFull, full)
+        XCTAssertNil(WorkspaceMachinePickerCopy.activeFull(explicit: hpc, automatic: hpc, preview: preview))
+
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.autoDetail(automatic: hpc, preview: preview, full: nil),
+            "Now: HPC · first ready machine in priority order"
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.autoDetail(automatic: hpc, preview: preview, full: activeFull),
+            "Now: HPC · all 8 slots busy, so it waits for one. No other machine can take it."
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.machineDetail(machine: hpc, presence: "Online", automatic: hpc, preview: preview, full: activeFull),
+            "Online · All 8 slots busy · 9 waiting"
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.machineDetail(machine: hpc, presence: "Online", automatic: hpc, preview: preview,
+                                                     full: .init(busy: 4, waiting: 0, total: 4)),
+            "Online · All 4 slots busy"
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.machineDetail(machine: mac, presence: "Online", automatic: hpc, preview: preview, full: activeFull),
+            "Online · Manual only"
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.accessibility(explicit: nil, automatic: hpc, full: activeFull),
+            "Runs on HPC, picked automatically, all slots busy"
+        )
+        XCTAssertEqual(
+            WorkspaceMachinePickerCopy.accessibility(explicit: hpc, automatic: hpc, full: nil),
+            "Runs on HPC, pinned"
+        )
     }
 
     func testWorkspaceMachineMutationsAddressAttachmentsAndPreservePriority() async throws {

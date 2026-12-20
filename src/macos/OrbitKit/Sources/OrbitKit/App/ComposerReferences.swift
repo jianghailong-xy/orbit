@@ -22,6 +22,30 @@ public enum ComposerReferenceKind: String, Codable, Equatable, Hashable, Sendabl
 
     /// The URI scheme emitted when materialising a chip into a markdown link on send.
     public var uriScheme: String { "orbit-\(rawValue)" }
+
+    /// SF Symbol representing this reference kind (web `REFERENCE_KIND_ICONS` parity):
+    /// drawn before a chip in the composer and before an inline reference in a message.
+    public var symbolName: String {
+        switch self {
+        case .session:   return "bubble.left"
+        case .task:      return "checkmark.square"
+        case .project:   return "square.stack.3d.up"
+        case .list:      return "list.bullet"
+        case .drive:     return "doc"
+        case .workspace: return "folder"
+        case .machine:   return "display"
+        }
+    }
+
+    /// Reference kind parsed from an `orbit-<kind>:` URL scheme (`orbit-session:`, `orbit-task:`,
+    /// `orbit-project:`, `orbit-list:`, `orbit-workspace:`, `orbit-machine:`), or `nil` for any
+    /// other URL. Mirrors web `ORBIT_REFERENCE_RE` (`src/web/src/lib/markdownLinks.tsx`).
+    public static func from(url: URL) -> ComposerReferenceKind? {
+        guard let scheme = url.scheme?.lowercased(), scheme.hasPrefix("orbit-") else { return nil }
+        let raw = String(scheme.dropFirst("orbit-".count))
+        guard raw != "drive" else { return nil }
+        return ComposerReferenceKind(rawValue: raw)
+    }
 }
 
 /// One picked reference stored beside the draft, keyed by the visible title written after its sigil.

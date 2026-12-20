@@ -283,12 +283,11 @@ describe('a History row\'s strip: when it ran, and what it holds', () => {
     expect(runWhen(of('WAKING', { runStartedAt: at(16, 9, 0) }), now)).toEqual({ label: 'Since', value: '14:03' });
   });
 
-  it('says its last run, start to stop, with the day when it was not today', () => {
-    expect(runWhen(of('STOPPED', { runStartedAt: at(17, 9, 12), stoppedAt: at(17, 9, 59) }), now)).toEqual({ label: 'Ran', value: '09:12–09:59' });
-    expect(runWhen(of('STOPPED', { runStartedAt: at(16, 13, 5), stoppedAt: at(16, 21, 5) }), now)?.value).toBe('Dec 16, 13:05–21:05');
-    expect(runWhen(of('STOPPED', { runStartedAt: at(16, 22, 40), stoppedAt: at(17, 1, 10) }), now)?.value).toBe('Dec 16, 22:40 – Dec 17, 01:10');
+  it('says when its last run started, with the day when it was not today, whether it stopped or was deleted', () => {
+    expect(runWhen(of('STOPPED', { runStartedAt: at(17, 9, 12), stoppedAt: at(17, 9, 59) }), now)).toEqual({ label: 'Started', value: '09:12' });
+    expect(runWhen(of('STOPPED', { runStartedAt: at(16, 22, 40), stoppedAt: at(17, 1, 10) }), now)).toEqual({ label: 'Started', value: 'Dec 16, 22:40' });
     expect(runWhen(of('PURGED', { runStartedAt: new Date(2025, 9, 15, 10, 2).toISOString(), stoppedAt: new Date(2025, 9, 15, 10, 44).toISOString() }), now))
-      .toEqual({ label: 'Last ran', value: 'Oct 15, 2025, 10:02–10:44' });
+      .toEqual({ label: 'Started', value: 'Oct 15, 2025, 10:02' });
   });
 
   it('says when one that never ran was made', () => {

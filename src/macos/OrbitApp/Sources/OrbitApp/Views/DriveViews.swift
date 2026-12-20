@@ -668,51 +668,58 @@ private struct DriveListColumn: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .help("New Folder (⇧⌘N)")
                 .disabled(model.searching)
-            headButton("Upload", glyph: "square.and.arrow.up", compact: compact) { pickUploads() }
+            headButton("Upload", glyph: "square.and.arrow.up", compact: compact, primary: true) { pickUploads() }
                 .keyboardShortcut("u", modifiers: .command)
                 .help("Upload (⌘U)")
-            agentsButton(compact: compact)
+            chatButton(compact: compact)
         }
         .fixedSize()
     }
 
-    private func headButton(_ title: String, glyph: String, compact: Bool, _ action: @escaping () -> Void) -> some View {
+    private func headButton(_ title: String, glyph: String, compact: Bool, primary: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: glyph).font(.orbitSubtext)
-                if !compact { Text(title).font(.orbitSidebarLabel) }
+                if !compact { Text(title).font(.orbitSidebarLabel.weight(primary ? .medium : .regular)) }
             }
-            .foregroundStyle(OrbitTokens.Palette.text1)
+            .foregroundStyle(primary ? Color.white : OrbitTokens.Palette.text1)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .background {
+                if primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(OrbitTokens.Palette.brand)
+                }
+            }
+            .overlay {
+                if !primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 
-    /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
-    @ViewBuilder private func agentsButton(compact: Bool) -> some View {
+    /// Unified top-right Chat toggle for Drive: reflects chats, active uploads/syncs, and items needing the owner.
+    @ViewBuilder private func chatButton(compact: Bool) -> some View {
         if let chat = app.driveChat {
-            Button {
+            let counts = chat.chatButtonCounts(DriveChatLogic.scope)
+            let working = counts.working
+                || model.uploads.contains { $0.state != .done }
+                || model.syncs.contains { $0.running }
+            let needsYou = counts.needsYou + model.syncs.filter { $0.needsHandling }.count
+            PageChatButton(
+                open: chat.presented,
+                working: working,
+                needsYouCount: needsYou,
+                compact: compact,
+                identifier: "drive-chat-button"
+            ) {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
-                    if !compact { Text("Agents").font(.orbitSidebarLabel.weight(.medium)) }
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help("Agents")
-            .accessibilityLabel("Agents")
-            .accessibilityIdentifier("drive-chat-fab")
         }
     }
 

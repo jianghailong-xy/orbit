@@ -341,7 +341,7 @@ class WikiSettingsPageTest {
     @Test fun moveToTrashIsTheLastSectionAndOnlyAsks() {
         show { WikiSettingsPage(route, space("""{"reviewMode":"tiered"}"""), actions = actions) }
         compose.onNodeWithTag("wiki-settings-page").performScrollToNode(hasTestTag("wiki-settings-move-to-trash-open"))
-        compose.onNode(isHeading() and hasText(WikiModeCopy.trashTitle)).assertExists()
+        compose.onNode(isHeading() and hasText(WikiModeCopy.dangerZone)).assertExists()
         says("wiki-settings-move-to-trash", WikiModeCopy.trashOpen)
         compose.onNodeWithText(WikiModeCopy.trashNote).assertExists()
         // With nothing in Trash, the page has no way to it.

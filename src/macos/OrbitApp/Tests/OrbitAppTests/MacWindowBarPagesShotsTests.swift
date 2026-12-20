@@ -259,7 +259,9 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
     private static let drive = Page(name: "drive", heads: [Head("Drive", .orbitPageTitle)]) { $0.selectedSection = .drive }
 
     private static let scheduled = Page(name: "scheduled", heads: [
-        Head("Scheduled", .orbitDisplayTitle, OrbitTokens.Palette.brand),
+        Head(label: "Scheduled",
+             content: TextReference(text: "Scheduled", font: { .orbitDisplayTitle },
+                                    color: OrbitTokens.Palette.brand), threshold: 0.55, gap: 8),
     ]) { $0.selectedSection = .scheduled }
 
     private static let wiki = Page(name: "wiki", heads: [

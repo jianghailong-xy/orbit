@@ -170,13 +170,13 @@ struct ScheduledRunNowOffer: View {
 
 // MARK: - the toolbar button (board 1 ①, 4 ①)
 
-/// The page's Chat button: pressed while the chat is open, a spinner while a turn runs, an amber count while a card
-/// waits — read from the chats, never stored. A phone's toolbar shows the glyph alone.
+/// Scheduled's Chat toggle, backed by the shared `PageChatButton` with orthogonal working + waiting counts.
 struct ScheduledChatButton: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
+    var pillChrome: Bool = false
 
     private var glyphOnly: Bool {
         #if os(iOS)
@@ -188,34 +188,19 @@ struct ScheduledChatButton: View {
 
     var body: some View {
         if let chat = app.scheduledChat {
-            let look = chat.fab(ScheduledChatLogic.scope)
-            Button {
+            let counts = chat.chatButtonCounts(ScheduledChatLogic.scope)
+            PageChatButton(
+                open: chat.presented && !chat.asSheet,
+                working: counts.working,
+                needsYouCount: counts.needsYou,
+                compact: glyphOnly,
+                pillChrome: pillChrome,
+                label: ScheduledChatCopy.button,
+                countAccessibilityLabel: ScheduledChatCopy.waiting(counts.needsYou),
+                identifier: "scheduled-chat-button"
+            ) {
                 chat.toggleScheduled()
-            } label: {
-                HStack(spacing: 5) {
-                    if look.state == .working {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                    }
-                    if !glyphOnly { Text(ScheduledChatCopy.button) }
-                    if look.count > 0 {
-                        Text(look.count > 99 ? "99+" : "\(look.count)")
-                            .font(.orbitMeta.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.orange, in: Capsule())
-                            .accessibilityLabel(ScheduledChatCopy.waiting(look.count))
-                    }
-                }
-                .padding(.horizontal, glyphOnly ? 0 : 4)
-                .foregroundStyle(chat.presented && !chat.asSheet ? Color.accentColor : Color.primary)
             }
-            .help(ScheduledChatCopy.button)
-            .accessibilityLabel(ScheduledChatCopy.button)
-            .accessibilityAddTraits(chat.presented ? .isSelected : [])
-            .accessibilityIdentifier("scheduled-chat-button")
         }
     }
 }
@@ -330,11 +315,17 @@ struct ScheduledChatDetail: View {
                     // The same card as the Wiki's and Drive's (`WikiChatSideCard`), filling the detail column.
                     WikiChatSideCard(chat: chat, scope: ScheduledChatLogic.scope)
                         .accessibilityIdentifier("scheduled-chat-panel")
+                } else if let column = app.scheduled?.column {
+                    // A row's page, which a phone pushes (docs/mocks/schedule-run-session-ios, "Elsewhere 1"). The list
+                    // beside it presents the sheets.
+                    NavigationStack { ScheduleColumnPage(column: column, presents: false) }
                 } else {
                     placeholder
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
+            // The column has one occupant (design D2): a row picked while the chat holds it closes the chat.
+            .onChange(of: app.scheduled?.rowPicks) { _, _ in if chat.presented { chat.closeByOwner() } }
             .scheduledChatLive(chat, sheet: false)
         } else {
             placeholder

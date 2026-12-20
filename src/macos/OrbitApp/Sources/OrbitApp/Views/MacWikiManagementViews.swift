@@ -1277,14 +1277,19 @@ struct MacWikiSettingsPage: View {
                     }
                 }
 
-                // 4. Trash
-                settingsCard(WikiModeLogic.SettingsSection.trash.title) {
+                // 4. Danger Zone (Move to Trash)
+                settingsCard(WikiModeLogic.SettingsSection.trash.title, titleColor: OrbitTokens.Palette.error) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(alignment: .center, spacing: 12) {
-                            Text(WikiModeCopy.trashNote)
-                                .font(.orbitNote)
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(WikiModeCopy.trashTitle)
+                                    .font(.orbitListTitle.weight(.semibold))
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                Text(WikiModeCopy.trashNote)
+                                    .font(.orbitNote)
+                                    .foregroundStyle(OrbitTokens.Palette.text2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Spacer(minLength: 8)
                             Button(WikiModeCopy.trashOpen, action: actions.moveToTrash)
                                 .buttonStyle(MacWebButtonStyle(kind: .danger))
@@ -1320,12 +1325,13 @@ struct MacWikiSettingsPage: View {
         .disabled(busy)
     }
 
-    private func settingsCard<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+    private func settingsCard<C: View>(_ title: String, titleColor: Color = OrbitTokens.Palette.text1,
+                                       @ViewBuilder content: () -> C) -> some View {
         MacWikiCard {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.orbitCardTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .foregroundStyle(titleColor)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                 Divider().overlay(OrbitTokens.Palette.borderSubtle)

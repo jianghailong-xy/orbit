@@ -1023,6 +1023,39 @@ test('a link heartbeat answered from runner_presence', { skip: !URL_, concurrenc
     await settle();
   });
 
+  // ── 17 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  await t.test('17. a person waiting on a session queued here is said on every answer, quiet, full and HTTPS', async () => {
+    await settle();
+    assert.equal('personWaiting' in (await beat()).answer, false, 'nobody waits: the answer keeps its shape');
+
+    // A session a token opened waits too, but no person does.
+    const byToken = await session(RunStatus.PENDING, { numTurns: 0, inboxLeaseOwner: null });
+    const tokenBeat = await beat();
+    assert.equal(isFull(tokenBeat.answer), false);
+    assert.equal('personWaiting' in tokenBeat.answer, false, 'a token\'s session is not a person waiting');
+
+    // A conversation a person opened in the app, not run yet.
+    const byPerson = await session(RunStatus.PENDING, { numTurns: 0, inboxLeaseOwner: null, openingSenderClient: 'web' });
+    const quiet = await beat();
+    assert.equal(isFull(quiet.answer), false, 'queuing it moved nothing a quiet beat reads');
+    assert.equal(quiet.statements.length, 1, 'still one statement');
+    assert.equal(quiet.answer.personWaiting, true, 'the quiet answer says it');
+    const row = await prisma.runner.findUniqueOrThrow({ where: { id: runnerId } });
+    const https = await door.heartbeat(row as never, body, CAPABILITIES, 'claude,codex', 'linux') as Answer;
+    assert.ok(isFull(https));
+    assert.equal(https.personWaiting, true, 'the full answer says it');
+    for (let i = 0; i < 4 && isFull((await beat()).answer); i += 1);
+
+    // Claimed: nobody waits any more.
+    await prisma.session.update({ where: { id: byPerson }, data: { turnState: 'IN_FLIGHT', startedAt: new Date() } });
+    assert.equal('personWaiting' in (await beat()).answer, false, 'a session already running is not waiting');
+
+    for (const id of [byToken, byPerson]) {
+      await prisma.session.update({ where: { id }, data: { turnState: null, finishedAt: new Date() } });
+    }
+    await settle();
+  });
+
   // The open statuses the lease check reads are the leaseLostSessionIds rule's (common/session-scheduling.ts).
   assert.deepEqual(OPEN_SESSION_STATUSES, ['PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED']);
 });

@@ -1,6 +1,6 @@
 /* ---- Privacy Policy (/privacy): public policy page, styled in the same visual language as
    HomePage, LoginPage and DownloadPage — flat theme canvas, matching 60px top bar (sticky frosted on
-   scroll) and split footer on the 1228px grid, tight-tracked editorial headings, hairline section
+   scroll) on the 1228px grid, tight-tracked editorial headings, hairline section
    dividers, and monochrome pill CTAs. ---- */
 .privacy-page {
   min-height: var(--app-vh);
@@ -81,8 +81,7 @@
   font-size: 14px;
 }
 
-.privacy-nav-links a:hover,
-.privacy-footer a:hover {
+.privacy-nav-links a:hover {
   color: var(--text-1);
 }
 
@@ -221,31 +220,6 @@
   border-bottom-color: var(--text-1);
 }
 
-/* ---- Footer: mirrors .home-footer and .download-footer ---- */
-.privacy-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 26px;
-  padding: 20px 0 28px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.privacy-footer nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin-left: auto;
-  color: var(--text-2);
-}
-
-.privacy-footer a[aria-current='page'] {
-  color: var(--text-1);
-  font-weight: 500;
-}
-
 @media (max-width: 700px) {
   .privacy-nav-links {
     display: none;
@@ -267,10 +241,6 @@
 
   .privacy-doc .privacy-updated + p {
     font-size: 15.5px;
-  }
-
-  .privacy-footer nav {
-    margin-left: 0;
   }
 }
 

@@ -191,7 +191,7 @@ async function reload(): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const chatButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.sched-chat-btn')!;
+const chatButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('[data-schedule-chat]')!;
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-frame');
 const title = (): string | null => document.querySelector('.wk-chat-title .t')?.textContent ?? null;
@@ -211,14 +211,14 @@ async function resize(width: number): Promise<void> {
   await settle();
 }
 
-describe('the Chat button (board 1 ①, design §2.1)', () => {
-  it('sits at the far right of the tools row, after the workspace filter', async () => {
+describe('the Chat button (docs/mocks/page-chat-trigger/01-desktop-board.html)', () => {
+  it('sits at the top-right of the sticky Scheduled header beside the inline total', async () => {
     await open('/scheduled');
-    const tools = document.querySelector('.sched-tools')!;
-    expect(tools.lastElementChild).toBe(chatButton());
-    // Show past runs is gone (docs/mocks/schedule-last-run D4): the filter is the one tool before it.
-    expect(chatButton().previousElementSibling?.hasAttribute('data-schedule-filter')).toBe(true);
-    expect(chatButton().textContent).toBe('Chat');
+    const head = document.querySelector('.sched-head')!;
+    expect(head.lastElementChild).toBe(chatButton());
+    expect(chatButton().textContent).toBe('Agent');
+    expect(chatButton().querySelector('.anticon-robot')).toBeTruthy();
+    expect(document.querySelector('.sched-tools [data-schedule-chat]')).toBeNull();
   });
 
   it('toggles the panel, shows as pressed while it is open, and ✕ closes it too', async () => {

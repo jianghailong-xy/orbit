@@ -691,7 +691,10 @@ struct SessionProjectPage: View {
     @ViewBuilder private func projectTimeSection(_ section: ProjectTimelineSection) -> some View {
         #if os(macOS)
         TitledListSection {
-            ForEach(section.sessions) { session in sessionRow(session) }
+            ForEach(Array(section.sessions.enumerated()), id: \.element.id) { idx, session in
+                let nextID = idx + 1 < section.sessions.count ? section.sessions[idx + 1].id : nil
+                sessionRow(session, nextSessionID: nextID)
+            }
         } title: {
             Text(section.title).textCase(nil)
         }
@@ -1235,14 +1238,14 @@ struct SessionProjectPage: View {
     }
     #endif
 
-    @ViewBuilder private func sessionRow(_ session: Session) -> some View {
+    @ViewBuilder private func sessionRow(_ session: Session, nextSessionID: String? = nil) -> some View {
         let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
         // A column shell's selection opens the member; a pushed page's own press does.
         let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil
         SessionRow(session: session, navigation: rowNavigation, scope: scope,
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
-                   onOpen: open)
+                   onOpen: open, nextSessionID: nextSessionID)
     }
 
     /// Move: the Move panel for this row, on every platform.

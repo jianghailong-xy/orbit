@@ -614,9 +614,10 @@ final class SettingsStackWiringTests: XCTestCase {
         assertOrder(machines, [
             "RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)",
             "RunnerPageFormat.isManaged($0, managedRunnerID: managedID)",
+            "!(control?.matchesLocalRunner(runner.id) ?? false)",
             "if let cloud {",
             "row(icon: \"cloud\", iconColor: OrbitTokens.Palette.brand,",
-            "if thisMacMatches {",
+            "if showLocalMac {",
             "ForEach(own, id: \\.id) {",
         ])
         XCTAssertFalse(machines.contains("boldTitle") || machines.contains(".semibold"),

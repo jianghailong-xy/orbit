@@ -310,7 +310,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     color = Ink.muted)
             }
         }
-        FormSection("Danger zone", headerColor = Ink.red) {
+        FormSection(DANGER_ZONE, headerColor = Ink.red) {
             // The working copy's Enabled, read the other way round as the web's Danger zone switch.
             Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { disabled ->
                 val nextEnabled = !disabled

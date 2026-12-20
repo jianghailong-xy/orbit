@@ -86,10 +86,10 @@ class DriveChatDeviceTest {
         // Frame 9: the chat's marks on the list it changed, and the round button over Upload (owner Q1 A).
         compose.onNodeWithTag("drive-entry:Receipts 2026").performClick()
         await { exists("drive-mark:New") && exists("drive-mark:Renamed") && exists("drive-mark:Moved") }
-        await { exists("chat-fab") && exists("drive-upload") }
-        val fab = compose.onNodeWithTag("chat-fab").fetchSemanticsNode().boundsInRoot
+        await { exists("drive-chat-button") && exists("drive-upload") }
+        val button = compose.onNodeWithTag("drive-chat-button").fetchSemanticsNode().boundsInRoot
         val upload = compose.onNodeWithTag("drive-upload").fetchSemanticsNode().boundsInRoot
-        assertTrue("the chat button stacks above Upload", fab.bottom <= upload.top)
+        assertTrue("the Chat button sits in the top bar above Upload", button.bottom < upload.top)
         SystemClock.sleep(1200)
         capture("09-list-marks-fab")
         // Frame 10: on Scans, the button opens the chat that is open; its title's menu starts a new one, at half height.
@@ -97,7 +97,7 @@ class DriveChatDeviceTest {
         await { exists("drive-entry:Scans") }
         compose.onNodeWithTag("drive-entry:Scans").performClick()
         await { exists("drive-entry:lease-2026.pdf") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").performClick()
         await { exists("chat-new") }
@@ -142,10 +142,10 @@ class DriveChatDeviceTest {
         capture("12-replace-card-full")
         // Closed, the button counts what waits.
         compose.onNodeWithTag("chat-close").performClick()
-        await { exists("chat-fab-count") }
+        await { exists("drive-chat-count") }
         SystemClock.sleep(800)
         capture("04-fab-needs-you")
-        compose.onNodeWithTag("chat-fab").performClick()
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("drive-replace:OPEN") }
         compose.onNodeWithTag("drive-replace:OPEN").performScrollTo()
         compose.onNodeWithTag("drive-replace-keep-both").performClick()
@@ -162,7 +162,7 @@ class DriveChatDeviceTest {
     @Test fun cloudFrames() = journey("drive-chat-cloud") {
         login("""{"driveChats":[],"driveCloud":{"state":"READY"}}""")
         openDrive()
-        compose.onNodeWithTag("chat-fab").performClick()
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithText("Runs in").assertCountEquals(0)
         compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
