@@ -78,9 +78,11 @@ export interface SessionMoveTarget {
   /** Null when the session can move here; otherwise why not, in English, shown as it is. */
   reason: string | null;
   /** How the agent's memory of the conversation comes along: `continues` — the same runner carries
-   *  it over as it is; `rebuilt` — another runner rebuilds it from Orbit's record, the earlier part
-   *  summarized. */
-  conversation: 'continues' | 'rebuilt';
+   *  it over as it is; `rebuilt` — another runner rebuilds Claude's own conversation from Orbit's
+   *  record, without most tool output and with the earlier part summarized when it is long;
+   *  `handedOver` — the engine starts a new conversation, whichever runner it is on, and its first
+   *  message carries a rendering of that record. */
+  conversation: 'continues' | 'rebuilt' | 'handedOver';
   /** The folders the session can be filed in there. */
   folders: SessionMoveFolder[];
   /** The session is a project's coordinator and a new coordinator for that project could open here
@@ -4079,7 +4081,7 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
-  /** The seed-from-record flag (migration 2313): the session was moved by handoff and its new conversation has not
+  /** The seed-from-record flag (migration 2318): the session was moved by handoff and its new conversation has not
    *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
    *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
    *  every other claim. */

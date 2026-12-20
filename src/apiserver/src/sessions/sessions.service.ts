@@ -515,6 +515,7 @@ import {
   changedFileCount,
   handoffAfterMove,
   mergeTargetOf,
+  moveConversation,
   moveIsHandoff,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
@@ -14777,9 +14778,8 @@ export class SessionsService {
           runnerOnline: w.runner ? runnerIsOnline(w.runner) : false,
           workDir: w.workDir,
           reason: moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, w),
-          // The same runner carries the conversation to the new directory as it is; another one
-          // rebuilds it from Orbit's record (§5.2).
-          conversation: sameRunner ? 'continues' : 'rebuilt',
+          // Carried as it is, rebuilt, or handed over to a new conversation: the engine's to say (§5.2).
+          conversation: moveConversation(runtime, sameRunner),
           folders: foldersOf(w.id),
           // Where a new coordinator could open instead, when the conversation cannot come along: the
           // landing conditions `coordinatorLanding` and `sessions.create` hold a workspace to.

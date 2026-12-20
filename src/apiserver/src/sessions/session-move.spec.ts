@@ -10,6 +10,7 @@ import {
   accountsAfterMove,
   handoffAfterMove,
   mergeTargetOf,
+  moveConversation,
   moveIsHandoff,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
@@ -128,6 +129,23 @@ test('a move hands the conversation over where its engine cannot take it: never 
       assert.deepEqual([within, across], [true, true], `${runtime} is handed over wherever it goes`);
     }
   }
+});
+
+test('the panel says how each engine\'s conversation comes along, on the same runner and on another', () => {
+  const said = Object.fromEntries(
+    Object.values(AgentProvider).map((runtime) => [runtime, [moveConversation(runtime, true), moveConversation(runtime, false)]]),
+  );
+  assert.deepEqual(said, {
+    [AgentProvider.CLAUDE]: ['continues', 'rebuilt'],
+    [AgentProvider.CODEX]: ['continues', 'handedOver'],
+    [AgentProvider.PI]: ['continues', 'handedOver'],
+    [AgentProvider.KIMI]: ['handedOver', 'handedOver'],
+    [AgentProvider.GROK]: ['handedOver', 'handedOver'],
+    [AgentProvider.ANTIGRAVITY]: ['handedOver', 'handedOver'],
+    [AgentProvider.DSH]: ['handedOver', 'handedOver'],
+    [AgentProvider.CURSOR]: ['handedOver', 'handedOver'],
+    [AgentProvider.OPENCODE]: ['handedOver', 'handedOver'],
+  });
 });
 
 test('a PI session moves: natively to its own runner, by handoff to another that reads the seed', () => {

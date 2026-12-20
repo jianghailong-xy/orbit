@@ -265,7 +265,10 @@ describe('a workspace step', () => {
       'Same runner (wikova). The conversation carries over as it is. The agent works in /srv/wikova-develop from your next message.',
     );
     expect(moveTargetFooter(target({ conversation: 'rebuilt', runnerName: 'HPC', workDir: null, runnerOnline: false }))).toBe(
-      'Another runner (HPC). The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent. HPC is offline: your next message waits for it.',
+      'Another runner (HPC). The conversation is rebuilt from Orbit’s record, its earlier parts summarized if it is long. HPC is offline: your next message waits for it.',
+    );
+    expect(moveTargetFooter(target({ conversation: 'handedOver' }))).toBe(
+      'It runs on wikova. The agent starts a new conversation with Orbit’s record of this one. The agent works in /srv/wikova-develop from your next message.',
     );
   });
 });
@@ -275,8 +278,15 @@ describe('the confirmation', () => {
     const a = answer({ needsEnd: true, branch: 'orbit/review-import-3fa21c', changedFiles: 4, unmergedFiles: 3, mergeTarget: 'main' });
     expect(moveConfirmParagraphs(a, target({ conversation: 'rebuilt' }), 'orbit')).toEqual([
       'The conversation moves with it. Your next message continues it in wikova-develop.',
-      'Earlier parts of the conversation are summarized for the agent.',
+      'The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized.',
       '3 changed files aren’t merged into main yet. They stay on branch orbit/review-import-3fa21c in orbit.',
+    ]);
+  });
+
+  it('says what the agent keeps when its engine starts a new conversation', () => {
+    expect(moveConfirmParagraphs(answer(), target({ conversation: 'handedOver' }), 'orbit')).toEqual([
+      'The conversation moves with it. Your next message continues it in wikova-develop.',
+      'The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized.',
     ]);
   });
 
