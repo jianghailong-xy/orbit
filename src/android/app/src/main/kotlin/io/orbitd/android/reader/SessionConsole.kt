@@ -267,6 +267,108 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
         openDraft(workspace)
     }
 
+    // MARK: sign-in card (`AuthErrorCard`, iOS `AuthErrorCardView`)
+
+    var loginState by mutableStateOf<JsonObject?>(null); private set
+    private val sawSignedOutScopes = mutableStateMapOf<String, Boolean>()
+
+    /** The provider the next turn will run on: a pending resume pick in the composer, else the session's stored provider. */
+    fun activeProvider(resumeConfig: JsonObject?): String =
+        resumeConfig?.string("provider")?.takeIf { it.isNotEmpty() } ?: provider
+
+    /** The account slot of [engine] this session runs on (or the composer's pending resume pick). */
+    fun authRepairAccount(engine: String, resumeConfig: JsonObject? = null): String? {
+        if (engine !in ProviderEngines.LOGIN_ENGINES) return null
+        val picked = resumeConfig?.string("account")?.takeIf { it.isNotEmpty() && it != EngineAccounts.AUTOMATIC }
+        if (picked != null) return picked
+        val field = when (engine) {
+            "claude" -> "claudeAccount"
+            "antigravity" -> "antigravityAccount"
+            "kimi" -> "kimiAccount"
+            CursorRuntime.ENGINE -> "cursorAccount"
+            "codex" -> "codexAccount"
+            else -> null
+        } ?: return null
+        val workspace = (detail?.get("workspace") as? JsonObject) ?: (detail?.get("agent") as? JsonObject)
+        return detail?.string(field)?.takeIf { it.isNotEmpty() }
+            ?: workspace?.string(field)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Display label of a non-default account when the runner lists multiple accounts for [engine]. */
+    fun authReadyAccountLabel(engine: String, resumeConfig: JsonObject? = null): String? {
+        val acct = authRepairAccount(engine, resumeConfig)?.takeIf { it != EngineAccounts.DEFAULT } ?: return null
+        val accounts = ((runner?.get("engines") as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.string("engine") == engine }?.get("accounts") as? JsonArray)
+            ?.filterIsInstance<JsonObject>().orEmpty()
+        if (accounts.size < 2) return null
+        return RunnerPage.accountLabel(acct, accounts)
+    }
+
+    fun authFailureAtMs(eventTsMs: Long?): Long? {
+        if (eventTsMs != null) return eventTsMs
+        val iso = detail?.string("finishedAt") ?: detail?.string("lastTurnAt") ?: detail?.string("updatedAt")
+        return iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+    }
+
+    suspend fun reloadAuthContext() {
+        reloadRetryState()
+        reload()
+        val id = runnerId ?: return
+        loginState = runCatching { management.get("runners/$id/login") as? JsonObject }.getOrNull()
+        val current = activeProvider(composer.state.value.draft.resumeConfig)
+        if (current in ProviderEngines.LOGIN_ENGINES) {
+            val slot = EngineAuth.normalizedAccountSlot(authRepairAccount(current, composer.state.value.draft.resumeConfig))
+            if (EngineAuth.probeAuth(runner, current, slot) == "no") {
+                sawSignedOutScopes["$id:$current:$slot"] = true
+            }
+        }
+    }
+
+    /** Where Update the API key / Use an API key opens on the web. */
+    suspend fun providerKeyUrl(): String {
+        val origin = handle.account.server.trimEnd('/')
+        val mine = runCatching { (management.get("providers/mine") as? JsonArray)?.filterIsInstance<JsonObject>() }.getOrNull().orEmpty()
+        return mine.firstOrNull { it.string("slug") == provider }?.string("id")?.let { "$origin/providers/$it" } ?: "$origin/infrastructure#keys"
+    }
+
+    fun isSignInFailureResolved(eventTsMs: Long?, message: String, signedInHere: Boolean, resumeConfig: JsonObject?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val current = activeProvider(resumeConfig)
+        val currentIsLogin = current in ProviderEngines.LOGIN_ENGINES
+        val failedIsLogin = provider in ProviderEngines.LOGIN_ENGINES
+        val acct = authRepairAccount(current, resumeConfig)
+        val slot = EngineAuth.normalizedAccountSlot(acct)
+        val probe = if (currentIsLogin) EngineAuth.probeAuth(runner, current, acct) else null
+        val id = runnerId
+        if (probe == "no" && id != null && currentIsLogin) {
+            sawSignedOutScopes["$id:$current:$slot"] = true
+        }
+        val flipped = id != null && currentIsLogin && sawSignedOutScopes["$id:$current:$slot"] == true && probe == "yes"
+        val currentRunner = runner
+        val available = if (currentRunner != null) {
+            val catalog = ComposerCatalog(currentRunner, providers)
+            catalog.credentials(engine, detail?.let(catalog::antigravityKeyAvailable) ?: false)
+                .any { it.id == current && it.unavailable == null }
+        } else providers.any { it.string("slug") == current }
+        val switchedAccount = resumeConfig?.string("account")?.isNotEmpty() == true
+        val heartbeatMs = runner?.string("lastHeartbeatAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        return EngineAuth.isReauthenticated(
+            failedIsLoginEngine = failedIsLogin,
+            currentIsLoginEngine = currentIsLogin,
+            currentEngine = current,
+            currentProviderAvailable = available,
+            targetAccount = acct,
+            signedInHere = signedInHere,
+            flippedToSignedIn = flipped,
+            switchedAccount = switchedAccount,
+            probeAuthState = probe,
+            failureAtMs = authFailureAtMs(eventTsMs),
+            errorMessage = message,
+            loginState = loginState,
+            heartbeatAtMs = heartbeatMs,
+            nowMs = nowMs,
+        )
+    }
+
     // MARK: auto-retry (iOS `AutoRetryCardView`'s reads and presses on `ConsoleModel`)
 
     /** The newest message of a person the window holds, set by the reader as the window moves. */

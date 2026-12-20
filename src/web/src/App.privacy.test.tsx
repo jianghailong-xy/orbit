@@ -63,12 +63,15 @@ let requests: string[] = [];
 let sentTo: string[] = [];
 /** Whether the stored session still signs in: no, and the account read and the refresh answer 401. */
 let sessionAlive = true;
+/** Hostname seen by window.location.hostname (orbitd.io serves hosted Pricing/Privacy links). */
+let currentHostname = 'localhost';
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear(); // signed out
   requests = [];
   sessionAlive = true;
+  currentHostname = 'localhost';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -106,6 +109,7 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -185,7 +189,8 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, inside the homepage header and footer frame', async () => {
+  it('says what the task gives, word for word, inside the homepage header and footer frame on orbitd.io', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/privacy');
 
     const article = container.querySelector('article');
@@ -198,7 +203,7 @@ describe('the privacy policy at /privacy', () => {
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
     ]);
 
-    // Top navigation bar and footer mirror HomePage / DownloadPage.
+    // Top navigation bar and footer mirror HomePage / DownloadPage on orbitd.io.
     expect(
       [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
@@ -217,6 +222,26 @@ describe('the privacy policy at /privacy', () => {
       ['Docs', '/help'],
       ['Pricing', '/#pricing'],
       ['Privacy', '/privacy'],
+    ]);
+  });
+
+  it('omits Pricing and Privacy nav/footer links off orbitd.io', async () => {
+    await visit('/privacy');
+
+    expect(
+      [...container.querySelectorAll('.privacy-nav-links a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
     ]);
   });
 
@@ -261,7 +286,8 @@ describe('the privacy policy at /privacy', () => {
 });
 
 describe('the login page', () => {
-  it('links the policy at its foot, and the link opens it', async () => {
+  it('links Pricing and Privacy on orbitd.io, and the Privacy link opens /privacy', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/login');
     expect(
       [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
@@ -279,5 +305,18 @@ describe('the login page', () => {
     await visit(link!.getAttribute('href')!);
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
+  });
+
+  it('omits Pricing and Privacy on self-hosted domains', async () => {
+    await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.login-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([['Download apps', '/download']]);
   });
 });

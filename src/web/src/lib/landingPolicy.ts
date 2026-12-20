@@ -277,6 +277,7 @@ export const OWNER_REVIEW_LANDING_COPY = {
     ].filter(Boolean).join(' · '),
   NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU: 'Nothing for you to do · not in Needs you',
   // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+  APPROVED: 'Approved',
   APPROVED_WAITS_FOR_LINE: 'Approved · lands after the landing ahead',
   MOVED_ON: 'This landing moved on',
   MOVED_ON_LINE: 'A newer landing of this work took its place.',
@@ -576,6 +577,7 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
   return pills.map((pill) => {
     if (pill.key === 'judge') return { ...pill, label: INLINE_LANDING_COPY.STAGES.JUDGE, state: 'decision' };
     if (pill.key !== 'land') return pill;
+    if (candidate.approvalQueued) return { ...pill, label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' };
     switch (mode) {
       case 'coordinator':
         return { ...pill, label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' };
@@ -660,7 +662,9 @@ export function candidateStagePills(candidate: ProjectLandingCandidateDto): Cand
         { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
         { key: 'verify', label: verifyLabel, state: 'done' },
         { key: 'judge', label: judgeLabel, state: 'done' },
-        { key: 'land', label: INLINE_LANDING_COPY.STAGES.APPROVE, state: 'awaiting' },
+        candidate.approvalQueued
+          ? { key: 'land', label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' }
+          : { key: 'land', label: INLINE_LANDING_COPY.STAGES.APPROVE, state: 'awaiting' },
       ];
     case 'LANDING':
     case 'PULL_REQUEST':

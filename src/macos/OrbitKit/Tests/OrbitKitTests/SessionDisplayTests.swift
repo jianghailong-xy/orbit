@@ -125,7 +125,7 @@ final class SessionDisplayTests: XCTestCase {
     func testRow11_StatusFAILEDReleasedByAFailedTurn_FactsPresent() throws {
         // A failure is a chip at the right end of the row's second line, never a title-line icon
         // (docs/mocks/session-failure-cards, the board's one-line-row fix).
-        try assertDrawn(row: 11, state: .idle, marks: [.failed], group: "Needs you")
+        try assertDrawn(row: 11, state: .idle, marks: [.failed], group: "")
     }
 
     func testRow12_StatusFAILEDReleasedByAFailedTurn_FactsAbsent() throws {

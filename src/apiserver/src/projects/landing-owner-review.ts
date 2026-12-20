@@ -41,15 +41,19 @@ export function ownerReviewHolderOf(raw: string | null | undefined): OwnerReview
 }
 
 /**
- * Prisma filter: AWAITING_OWNER candidates in front of the OWNER (not held by the coordinator).
+ * Prisma filter: AWAITING_OWNER candidates waiting on the OWNER's decision (not held by the
+ * coordinator and not already approved and queued behind another landing on the serial line).
  * Spelled with an OR because `{ not: 'COORDINATOR' }` would drop the NULL rows.
  */
 export const OWNER_HELD_CANDIDATE_WHERE = {
   OR: [{ ownerReviewHolder: null }, { ownerReviewHolder: { not: 'COORDINATOR' } }],
+  ownerApprovalQueuedAt: null,
 } satisfies Prisma.ProjectLandingCandidateWhereInput;
 
 /** The same filter for raw SQL over a candidate aliased `plc`. */
-export const OWNER_HELD_CANDIDATE_SQL = Prisma.raw(`plc."owner_review_holder" IS DISTINCT FROM 'COORDINATOR'`);
+export const OWNER_HELD_CANDIDATE_SQL = Prisma.raw(
+  `(plc."owner_review_holder" IS DISTINCT FROM 'COORDINATOR' AND plc."owner_approval_queued_at" IS NULL)`,
+);
 
 /**
  * Close a candidate's OPEN NEEDS_OWNER coordinator item, with what ended it. A no-op when there is none.

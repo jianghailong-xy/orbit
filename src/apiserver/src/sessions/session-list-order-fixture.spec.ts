@@ -36,7 +36,7 @@ type View = 'open' | 'tagFilter' | 'trash';
 
 const DATE_TITLES = ['Today', 'Yesterday', '2–7 days ago', '8–30 days ago', 'Older'];
 const failed = ({ serverFacts: f }: Row) => f.finishedAt != null && f.endReason == null && f.lastTurnOutcome === 'FAILED';
-const needsOwner = (s: Row) => s.pendingApprovals > 0 || (failed(s) && s.retryAt == null);
+const needsOwner = (s: Row) => s.pendingApprovals > 0;
 const running = ({ serverFacts: f }: Row) => f.turnState === 'IN_FLIGHT' || f.runningWork === true;
 const working = (s: Row) =>
   running(s) || s.serverFacts.turnState === 'QUEUED' || s.serverFacts.sandboxQueued === true || (failed(s) && s.retryAt != null);

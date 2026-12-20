@@ -63,7 +63,7 @@ const AFTER: Record<number, { state: string; icon: string; marks: string[]; icon
   5: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   7: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   9: { state: 'Idle', icon: 'message', marks: [], group: '-' },
-  11: { state: 'Idle', icon: 'message', marks: ['Failed'], group: 'Needs you' },
+  11: { state: 'Idle', icon: 'message', marks: ['Failed'], group: '-' },
   13: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   15: { state: 'Running', icon: 'spinner', marks: [], icons: ['BACKGROUND'], group: 'Working' },
   17: { state: 'Running', icon: 'spinner', marks: ['Needs you'], group: 'Needs you' },
@@ -86,12 +86,12 @@ const BEFORE: Record<number, [glyph: string, header: string, runBadge: string, l
   6: ['message', 'Waiting for your reply', 'Awaiting reply', 'Waiting for your reply', 'Waiting for owner', '-'],
   8: ['minus-circle', 'Interrupted', 'Interrupted', 'Interrupted', 'Interrupted', '-'],
   10: ['check-circle', 'Finished', 'Finished', 'Finished', 'Finished', '-'],
-  12: ['close-circle', 'Failed', 'Failed', 'Failed', 'Failed', 'Needs you'],
+  12: ['close-circle', 'Failed', 'Failed', 'Failed', 'Failed', '-'],
   14: ['check-circle', 'Ended', 'Ended', 'Ended', 'Ended', '-'],
   16: ['code', 'Background process running', 'Awaiting reply', 'Background process running', 'Running in background', '-'],
   18: ['pause-circle', 'Waiting for approval', 'Running', 'Waiting for approval', 'Running', 'Needs you'],
   20: ['clock-circle', 'Queued', 'Queued', 'Queued', 'Queued', 'Working'],
-  22: ['close-circle', 'Failed', 'Failed', 'cancel not honored', 'Failed', 'Needs you'],
+  22: ['close-circle', 'Failed', 'Failed', 'cancel not honored', 'Failed', '-'],
   24: ['check-circle', 'Finished', 'Finished', 'Finished', 'Finished', '-'],
   26: ['check-circle', 'Ended', 'Ended', 'Ended', 'Ended', '-'],
   28: ['loading', 'Running', 'Awaiting reply', 'Running', 'Running', '-'],
@@ -215,7 +215,7 @@ describe('the marks the fixture has no row for, on server-shaped payloads', () =
     expect(SESSION_MARKS.FAILED.tone).toBe('red');
     expect(statusLabel(p)).toBe('Idle');
     expect(orbitLinkStateWord(p)).toBe('Idle · Failed');
-    expect(groupOf(p)).toBe('Needs you');
+    expect(groupOf(p)).toBe('-');
   });
   it('a filed (Completed) session says its state, then Completed after it, never instead of it', () => {
     const p = { ...SITUATIONS['released by End'], lifecycleState: 'COMPLETED', completedAt: '2026-11-24T00:00:00Z' };

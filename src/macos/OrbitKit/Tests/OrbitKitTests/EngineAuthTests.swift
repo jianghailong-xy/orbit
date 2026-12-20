@@ -248,4 +248,78 @@ final class EngineAuthTests: XCTestCase {
         XCTAssertFalse(try JSONDecoder().decode(RunnerInstallState.self,
                                                 from: Data("{\"status\":null}".utf8)).inFlight)
     }
+
+    func testSignInCardCopyAndReauthenticationRulesMatchWeb() throws {
+        XCTAssertEqual(EngineAuth.signedInTitle(engine: "claude", runnerName: "Orbit Cloud"),
+                       "Signed in to Claude Code on “Orbit Cloud”")
+        XCTAssertEqual(EngineAuth.signedInTitle(engine: "codex", accountLabel: "Team", runnerName: "HPC"),
+                       "Signed in to Codex (Team) on “HPC”")
+        XCTAssertEqual(EngineAuth.signedInBody(continues: false), "This runner is ready.")
+        XCTAssertEqual(EngineAuth.signedInBody(continues: true),
+                       "This runner is ready — nothing to re-send, so continue where it left off.")
+
+        let doneJSON = #"{"status":"done","engine":"claude","account":null,"at":"2026-12-19T00:35:00.000Z"}"#
+        let doneState = try JSONDecoder().decode(RunnerLoginState.self, from: Data(doneJSON.utf8))
+        XCTAssertEqual(doneState.at, "2026-12-19T00:35:00.000Z")
+
+        let failedAt = try XCTUnwrap(RelativeTime.parse("2026-12-19T00:30:00.000Z"))
+        let now = try XCTUnwrap(RelativeTime.parse("2026-12-19T00:35:10.000Z"))
+
+        // 1. Stale pre-failure `auth == "yes"` with no post-failure login or heartbeat stays unauthenticated.
+        XCTAssertFalse(EngineAuth.isReauthenticated(
+            failedProvider: "claude", currentProvider: "claude", currentProviderAvailable: true,
+            probeAuthState: "yes", failureAt: failedAt,
+            errorMessage: "Failed to authenticate: Claude Code is installed on this runner but not signed in",
+            loginState: nil, heartbeatAt: nil, now: now))
+
+        // 2. Post-failure `done` relay flips the card to signed-in even while the next heartbeat is within 45 s.
+        XCTAssertTrue(EngineAuth.isReauthenticated(
+            failedProvider: "claude", currentProvider: "claude", currentProviderAvailable: true,
+            targetAccount: "default", probeAuthState: "no", failureAt: failedAt,
+            loginState: doneState, now: now))
+
+        // 3. Different account slot on the relay never satisfies this slot's failure.
+        let otherSlot = RunnerLoginState(status: .done, engine: "claude", account: "acct-2",
+                                         at: "2026-12-19T00:35:00.000Z")
+        XCTAssertFalse(EngineAuth.isReauthenticated(
+            failedProvider: "claude", currentProvider: "claude", currentProviderAvailable: true,
+            targetAccount: "default", probeAuthState: "yes", failureAt: failedAt,
+            loginState: otherSlot, now: now))
+
+        // 4. Terminal CLI login picked up by a post-failure heartbeat (> 5 s) on a "not signed in" refusal.
+        let laterBeat = try XCTUnwrap(RelativeTime.parse("2026-12-19T00:31:00.000Z"))
+        XCTAssertTrue(EngineAuth.isReauthenticated(
+            failedProvider: "claude", currentProvider: "claude", currentProviderAvailable: true,
+            probeAuthState: "yes", failureAt: failedAt,
+            errorMessage: "Failed to authenticate: Claude Code is installed on this runner but not signed in",
+            heartbeatAt: laterBeat, now: now))
+
+        // 5. Switching from a signed-out local engine onto an available API key provider satisfies the card.
+        XCTAssertTrue(EngineAuth.isReauthenticated(
+            failedProvider: "claude", currentProvider: "anthropic-key", currentProviderAvailable: true))
+    }
+
+    func testFailureAfterTurnEndDoesNotTreatAnsweredBubbleAsTheFailedTurn() {
+        var r = TranscriptReducer()
+        r.apply(RunEvent(seq: 1, type: .user, ts: "2026-12-18T04:25:00.000Z",
+                         payload: .object(["text": .string("First question")])))
+        r.apply(RunEvent(seq: 2, type: .assistant, ts: "2026-12-18T04:25:05.000Z",
+                         payload: .object(["text": .string("First answer")])))
+        r.apply(RunEvent(seq: 3, type: .turnEnd, ts: "2026-12-18T04:25:05.000Z",
+                         payload: .object(["subtype": .string("success")])))
+        XCTAssertFalse(r.state.failureFollowsAnsweredMessage)
+
+        // Pre-inbox auth refusal on turn 2: no `user` event was echoed for turn 2.
+        r.apply(RunEvent(seq: 4, type: .error, ts: "2026-12-19T00:30:00.000Z",
+                         payload: .object(["message": .string("Failed to authenticate: not signed in")])))
+        XCTAssertTrue(r.state.failureFollowsAnsweredMessage,
+                      "turn 1 was already closed by turn_end, so retry-message must supply turn 2")
+
+        // When turn 3 echoes its own user bubble before failing, that bubble IS the unanswered turn.
+        r.apply(RunEvent(seq: 5, type: .user, ts: "2026-12-19T00:36:00.000Z",
+                         payload: .object(["text": .string("Third question")])))
+        r.apply(RunEvent(seq: 6, type: .error, ts: "2026-12-19T00:36:02.000Z",
+                         payload: .object(["message": .string("Failed to authenticate: OAuth expired")])))
+        XCTAssertFalse(r.state.failureFollowsAnsweredMessage)
+    }
 }

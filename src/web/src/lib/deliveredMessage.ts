@@ -52,16 +52,29 @@ export function splitRecordedNote(payload: unknown): { text: string; note: strin
   return { text: text.slice(0, text.length - note.length), note: note.trim() };
 }
 
-/** The attachment ids a `user` event echoes, whichever of the two shapes it uses. */
-function echoedAttachmentIds(payload: unknown): string[] {
+/** The attachment refs a `user` event echoes, whichever of the two shapes it uses. */
+function echoedAttachmentRefs(payload: unknown): { id: string; mime?: string; name?: string }[] {
   // New events echo `attachments` (id + mime + name, any type); older ones echo `images` (id only).
   // Same reading as the transcript's (see Transcript.tsx), so a retry sends exactly what the bubble
   // above it shows.
   const { attachments, images } = (payload ?? {}) as { attachments?: unknown; images?: unknown };
   const refs = Array.isArray(attachments) ? attachments : Array.isArray(images) ? images : [];
-  return refs
-    .map((ref) => (ref as { id?: unknown } | null)?.id)
-    .filter((id): id is string => typeof id === 'string');
+  const out: { id: string; mime?: string; name?: string }[] = [];
+  for (const raw of refs) {
+    const ref = raw as { id?: unknown; mime?: unknown; name?: unknown } | null;
+    if (typeof ref?.id !== 'string') continue;
+    out.push({
+      id: ref.id,
+      ...(typeof ref.mime === 'string' && ref.mime ? { mime: ref.mime } : {}),
+      ...(typeof ref.name === 'string' && ref.name ? { name: ref.name } : {}),
+    });
+  }
+  return out;
+}
+
+/** The attachment ids a `user` event echoes, whichever of the two shapes it uses. */
+function echoedAttachmentIds(payload: unknown): string[] {
+  return echoedAttachmentRefs(payload).map((ref) => ref.id);
 }
 
 /**
@@ -155,6 +168,27 @@ export function failureFollowsAnsweredMessage(events: readonly { type: string; p
   for (let i = typed + 1; i < events.length; i++) {
     if (events[i].type === 'turn_end') ended = true;
     else if (ended && retryableFailure(events[i])) return true;
+  }
+  return false;
+}
+
+/** The attachment refs of the latest echoed user event with typed words in `events`. */
+export function lastEchoedUserAttachmentRefs(
+  events: readonly { type: string; payload?: unknown }[],
+): { id: string; mime?: string; name?: string }[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (typedText(events[i])) return echoedAttachmentRefs(events[i].payload);
+  }
+  return [];
+}
+
+/** Whether a `turn_end` follows the latest echoed user event with typed words in `events`. */
+export function lastTypedMessageEnded(events: readonly { type: string; payload?: unknown }[]): boolean {
+  let typed = events.length - 1;
+  while (typed >= 0 && !typedText(events[typed])) typed--;
+  if (typed < 0) return false;
+  for (let i = typed + 1; i < events.length; i++) {
+    if (events[i].type === 'turn_end') return true;
   }
   return false;
 }

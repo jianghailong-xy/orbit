@@ -36,6 +36,23 @@ var codexFailureSamples = []failureSample{
 		said:  codexCapacityMessage, kind: failureCapacity, scope: failureScopeModel, text: codexCapacityMessage,
 	},
 	{
+		// Verbatim from session 35GpHhQsONYsDkbwfsQF3 (Codex Pool free-plan refusal from Orbit pool gateway).
+		where: "session 35GpHhQsONYsDkbwfsQF3 (orbit_pool_model_not_in_plan)",
+		said:  `The ChatGPT account badcompany29@gmx.com on "Codex Pool" is on the free plan, which does not include gpt-6.3-astra.`,
+		code:  "orbit_pool_model_not_in_plan",
+		kind:  failureAccessDenied,
+		scope: failureScopeModel,
+		text:  `The ChatGPT account badcompany29@gmx.com on "Codex Pool" is on the free plan, which does not include gpt-6.3-astra.`,
+	},
+	{
+		// Incident 2026-12-13: ChatGPT backend 400 when an account's plan does not include the requested model.
+		where: "codex-pool-models.ts (incident 2026-12-13)",
+		said:  "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+		kind:  failureAccessDenied,
+		scope: failureScopeModel,
+		text:  "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+	},
+	{
 		// Verbatim from session 33yiyd1Su3ZPLjIzJCuOz (engineinstall_test.go realCodex401).
 		where: "engineinstall_test.go realCodex401", said: realCodex401,
 		kind: failureCredentialRefused, text: "Failed to authenticate: " + realCodex401,
@@ -137,6 +154,16 @@ func TestCodexAppTurnCarriesFailureAndAdmission(t *testing.T) {
 			"turn": map[string]interface{}{"id": "t1", "status": "failed", "error": map[string]interface{}{"message": codexCapacityMessage}}}))
 	if worked.Failure == nil || worked.Failure.Kind != failureCapacity || worked.Failure.Scope != failureScopeModel || worked.Admission == nil || *worked.Admission {
 		t.Fatalf("failure = %+v, admission = %v", worked.Failure, worked.Admission)
+	}
+
+	// Orbit pool-gateway JSON refusal is unwrapped to its plain sentence and classified as model-scoped ACCESS_DENIED.
+	gatewayMsg := `The ChatGPT account badcompany29@gmx.com on "Codex Pool" is on the free plan, which does not include gpt-6.3-astra.`
+	gatewayRaw := `{"error":{"message":"The ChatGPT account badcompany29@gmx.com on \"Codex Pool\" is on the free plan, which does not include gpt-6.3-astra.","type":"orbit_gateway","param":null,"code":"orbit_pool_model_not_in_plan"}}`
+	planRefused := run(t, notification("error", map[string]interface{}{"threadId": "thread-1",
+		"error": map[string]interface{}{"message": gatewayRaw}}), failedTurn)
+	if planRefused.ErrorMsg != gatewayMsg || planRefused.Failure == nil || planRefused.Failure.Kind != failureAccessDenied ||
+		planRefused.Failure.Scope != failureScopeModel || planRefused.Failure.Said != gatewayMsg {
+		t.Fatalf("planRefused = %+v / %+v", planRefused, planRefused.Failure)
 	}
 
 	// A turn that went well carries neither.

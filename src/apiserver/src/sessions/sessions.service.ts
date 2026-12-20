@@ -4199,9 +4199,9 @@ export class SessionsService {
    * workspace can be doing with nobody generating in it, and the one thing `running` deliberately
    * does not cover; a stalled job is still counted, as `stalledJobs`, so a surface can say "no output
    * for a while" rather than either hiding the work or vouching for a job that may be hung.
-   * `needsYou` (a person owes the session an answer, or it failed with no retry armed — the Session
-   * list's Needs you section) is returned separately, and a session it counts is in none of `running`, `jobs` or
-   * `stalledJobs`:
+   * `needsYou` (a person owes the session an answer — pending approvals, live background-job or sub-agent
+   * cards, or owner decisions other than `START_REQUEST`, matching iOS `NeedsYouLogic.isCounted`) is returned
+   * separately, and a session it counts is in none of `running`, `jobs` or `stalledJobs`:
    * the Session list draws that row with the waiting glyph, not the spinner or the breathing
    * terminal, and the expanded sidebar shows its activity dot beside the count — where a turn
    * blocked on you would otherwise light the dot for work that is not moving.
@@ -4232,7 +4232,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded, sandboxQueued] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, sandboxQueued] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4246,7 +4246,6 @@ export class SessionsService {
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
-      this.pausedCoordinatorEndedWorkspaces(ownerId),
       this.sandboxQueuedParkedSessions(open),
     ]);
     const counts = new Map<
@@ -4272,10 +4271,6 @@ export class SessionsService {
       if (session.workspaceId) row(session.workspaceId).queued = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
-    for (const { workspaceId, coordinatorId } of coordinatorEnded) {
-      if (coordinatorId && tallies.needsYou.has(coordinatorId)) continue;
-      row(workspaceId).needsYou += 1;
-    }
     for (const session of tallies.running) row(session.workspaceId).running += 1;
     for (const session of tallies.jobs) {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
@@ -4350,7 +4345,7 @@ export class SessionsService {
    * a folder row, the sidebar's workspace row and the row glyphs cannot say two things.
    */
   private async sessionTallies(ownerId: string, open: Prisma.SessionWhereInput) {
-    const [running, jobs, blocked, jobCards, failed] = await Promise.all([
+    const [running, jobs, blocked, jobCards] = await Promise.all([
       // Rows rather than a `groupBy`, so a session that needs you can be taken back out by id.
       // These are the sessions in flight right now — a handful even for a busy account.
       this.prisma.session.findMany({
@@ -4400,14 +4395,6 @@ export class SessionsService {
           },
         },
       }),
-      // A failure nobody is retrying: released by a failed turn, with no retry armed. Nothing runs
-      // there until somebody picks it up, so the Session list files it under Needs you
-      // (lib/sessionGrouping.ts `sessionNeedsOwner`, OrbitKit `SessionTimeGrouping.needsOwner`), and
-      // the rail counts it with the rest of that section — as its own row only; see `foldedFailures`.
-      this.prisma.session.findMany({
-        where: { ...open, ...releaseWasFailureFilter(), retryAt: null },
-        select: { id: true, workspaceId: true },
-      }),
     ]);
     // The other half of "needs you": decisions only the account owner can take, waiting on the
     // conversation they are asked on. Not an `Approval` row and deliberately never one — see
@@ -4437,14 +4424,7 @@ export class SessionsService {
     for (const session of blocked) {
       if (!session.taskId || (await visibleQuestions(this.prisma, session.approvals)).length) visibleBlocked.push(session);
     }
-    // A failed member of a project is not a row of the list: it is folded into its project's row,
-    // which a failure does not light (web lib/sessionProjects.ts, `heldBy` and the row's `waiting`),
-    // so it is in no Needs you section and the rail leaves it out too. A task run the dispatcher
-    // started, failed and left for its coordinator is the common case, and a busy project has dozens.
-    // Folded is the list's rule: in a project, unless the project's coordinator runs in another
-    // workspace, where the member stays a row of its own.
-    const folded = await this.foldedFailures(failed.map((session) => session.id));
-    for (const session of [...visibleBlocked, ...awaitingDecision, ...failed.filter((f) => !folded.has(f.id))]) {
+    for (const session of [...visibleBlocked, ...awaitingDecision]) {
       if (!session.workspaceId || needsYou.has(session.id)) continue;
       needsYou.set(session.id, session.workspaceId);
     }
@@ -4499,52 +4479,6 @@ export class SessionsService {
       jobsHere.push({ id: session.id, workspaceId: session.workspaceId, stalled: bgJobsStalled(session, nowMs) });
     }
     return { needsYou, running: runningHere, jobs: jobsHere };
-  }
-
-  /** Open projects paused because their coordinator ended (`COORDINATOR_ENDED`): their project rows sit in
-   *  Needs you so the workspace rail counts them too. */
-  private async pausedCoordinatorEndedWorkspaces(
-    ownerId: string,
-  ): Promise<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>> {
-    return this.prisma.$queryRaw<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>>(Prisma.sql`
-      SELECT p.id::text AS "projectId",
-             COALESCE(c.workspace_id, m.workspace_id)::text AS "workspaceId",
-             c.id::text AS "coordinatorId"
-        FROM project p
-        LEFT JOIN session c ON c.id = p.coordinator_session_id AND c.deleted_at IS NULL
-        LEFT JOIN LATERAL (
-          SELECT s.workspace_id
-            FROM session s
-           WHERE s.owner_id = p.owner_id
-             AND s.completed_at IS NULL AND s.archived_at IS NULL AND s.deleted_at IS NULL
-             AND s.workspace_id IS NOT NULL
-             AND s.kind = 'CONVERSATION'
-             AND (${sessionProjectMembershipSql('s')} ->> 'projectId')::uuid = p.id
-           LIMIT 1
-        ) m ON true
-       WHERE p.owner_id = ${ownerId}::uuid
-         AND p.paused_at IS NOT NULL
-         AND p.paused_reason = 'COORDINATOR_ENDED'
-         AND p.status = 'OPEN'
-         AND COALESCE(c.workspace_id, m.workspace_id) IS NOT NULL`);
-  }
-
-  /** Of these sessions, the ones the workspace list folds into a project row rather than listing
-   *  (`workspaceSessionCounts`): a non-coordinator member of a project whose coordinator is not known to run
-   *  in another workspace than the session's own. A failed coordinator puts its own project row in Needs you,
-   *  so it is never folded out. */
-  private async foldedFailures(ids: readonly string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT m.id FROM (
-        SELECT s.id, s.workspace_id, ${sessionProjectMembershipSql('s')} ->> 'projectId' AS project_id
-          FROM session s WHERE s.id = ANY(${[...ids]}::uuid[])
-      ) m
-      JOIN project p ON p.id = m.project_id::uuid
-      LEFT JOIN session c ON c.id = p.coordinator_session_id
-      WHERE (c.workspace_id IS NULL OR c.workspace_id = m.workspace_id)
-        AND (p.coordinator_session_id IS NULL OR m.id <> p.coordinator_session_id)`);
-    return new Set(rows.map((row) => row.id));
   }
 
   /** The Open list's data version; see open-list-version.ts. Only the flat list reads it, for the

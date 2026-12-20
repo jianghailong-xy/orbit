@@ -300,8 +300,9 @@ final class RetrySendWiringTests: XCTestCase {
     }
 
     /// The other half of the same fence: both ends put the re-sent turn's own attachment ids on the
-    /// request. An absence alone would be satisfied by an end that simply stopped saying anything
-    /// while still sending none.
+    /// request — whether read off an echoed bubble in the window or off `GET /sessions/:id/retry-message`
+    /// (for example, a first-run failure on `SessionRunStartCard` before any `user` event echoed, or
+    /// a run whose `user` event scrolled out of the 200-event tail window).
     func testBothEndsReSendAMessageWithTheFilesItWasSentWith() throws {
         let web = try source(Self.workspacePath)
         let console = try source(Self.consolePath)
@@ -309,6 +310,9 @@ final class RetrySendWiringTests: XCTestCase {
         XCTAssertFalse(web.contains("sendMutate({ content: retryText, images: [] })"),
                        "\(Self.workspacePath)'s card retry still sends an empty array, which is the "
                            + "behaviour this end was aligned to and the one both are leaving")
+        XCTAssertFalse(web.contains("attachmentIds: retryIsTheReaders ? retry.attachmentIds : []"),
+                       "\(Self.workspacePath)'s card retry still drops attachments when the words came "
+                           + "from GET /sessions/:id/retry-message")
         XCTAssertTrue(web.contains("attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds"),
                       "\(Self.workspacePath)'s retry carries the ids of the turn it re-sends — from "
                           + "the echoed bubble when in window, and from GET /retry-message otherwise")
@@ -318,7 +322,41 @@ final class RetrySendWiringTests: XCTestCase {
 
     private static let workspacePath = "src/web/src/components/WorkspaceView.tsx"
     private static let signInPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerSignInView.swift"
+    private static let runStartCardPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SessionRunStartCard.swift"
     private static let iosProject = "src/ios/project.yml"
+
+    /// Every card that offers Retry when the window has no echoed user bubble hydrates the server's
+    /// retry-message answer (words AND attachments), and `RetryMessage` decodes those attachments.
+    func testServerRetryMessageCarriesAttachmentsAcrossEveryRetryCard() throws {
+        let json = """
+        {"text":"Move the content in the image to the help page.","attachments":[{"id":"att-1","mime":"image/png","name":"image.png"}]}
+        """
+        let decoded = try JSONDecoder().decode(RetryMessage.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.text, "Move the content in the image to the help page.")
+        XCTAssertEqual(decoded.attachments, [TurnAttachment(id: "att-1", mime: "image/png", name: "image.png")])
+
+        let console = try source(Self.consolePath)
+        let fetch = try section(console, from: "func refreshRetryText() async {", to: "func retryLastMessage")
+        XCTAssertTrue(fetch.contains("serverRetryAttachments = answer?.attachments ?? []"),
+                      "refreshRetryText dropped the server's retry attachments")
+
+        let runStart = try source(Self.runStartCardPath)
+        XCTAssertTrue(runStart.contains("await console.refreshRetryText()"),
+                      "SessionRunStartCardView never asks for the server's retry words and attachments")
+
+        let signIn = try source(Self.signInPath)
+        let authCard = try section(signIn, from: "struct AuthErrorCardView:", to: "struct AntigravityRepairCardView:")
+        XCTAssertTrue(authCard.contains("console.retryMessageText"),
+                      "AuthErrorCardView still reads the window alone instead of falling back to the server")
+        XCTAssertTrue(authCard.contains("await console.refreshRetryText()"),
+                      "AuthErrorCardView never hydrates the server's retry message")
+        XCTAssertTrue(signIn.contains("if repair == .needsKey { await console.refreshRetryText() }"),
+                      "AntigravityRepairCardView never hydrates the server's retry message")
+        let dshCard = try section(signIn, from: "struct DshRepairCardView:", to: "}")
+        XCTAssertFalse(dshCard.isEmpty)
+        XCTAssertTrue(signIn.contains("if repair.isKeyProblem { await console.refreshRetryText() }"),
+                      "DshRepairCardView never hydrates the server's retry message")
+    }
 
     // MARK: another session's message (docs/session-request-reply-contract.md §2.1, §8 criterion 15)
 
@@ -459,6 +497,25 @@ final class RetrySendWiringTests: XCTestCase {
         for file in ["ConsoleModel.swift", "AutoRetryCard.swift", "RunnerSignInView.swift"] {
             XCTAssertFalse(sources.contains(file), "the iOS target no longer compiles \(file)")
         }
+    }
+
+    /// The sign-in card asks the server for pre-inbox failed messages / wake continues and flips to
+    /// its neutral ready state once re-authentication lands.
+    func testSignInCardReadsServerRetryAndUpdatesAfterReauthentication() throws {
+        let raw = try section(try source(Self.signInPath),
+                              from: "struct AuthErrorCardView: View {",
+                              to: "struct AntigravityRepairCardView: View {")
+        let uncommented = raw
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        XCTAssertFalse(uncommented.contains("console.lastUserMessageText"),
+                       "AuthErrorCardView must read retryMessageText rather than the window alone")
+        XCTAssertTrue(uncommented.contains("console.retryMessageText"))
+        XCTAssertTrue(uncommented.contains("console.retryContinues"))
+        XCTAssertTrue(uncommented.contains("await console.refreshRetryText()"))
+        XCTAssertTrue(uncommented.contains("await console.refreshAuthErrorContext()"))
+        XCTAssertTrue(uncommented.contains("console.isSignInFailureResolved("))
     }
 
     /// `send`'s body, from its signature to the accessor below it. Read through one helper because

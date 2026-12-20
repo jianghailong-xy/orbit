@@ -544,7 +544,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!isCoordinatorSession) null
         else landingCandidateHost.unanchoredLiveCandidate(state.window.events)
     }
-    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isWaitingForOwnerApproval }
+    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isWaitingForOwnerApproval && !it.approvalQueued }
     // What the needs-you bar counts in this conversation (iOS `ConsoleModel.openBelowRows`), and which way it lies from
     // the reader: the cards are drawn in the rail before the tail, so they are above only once the reader is past it. A question
     // answered here stops counting with the press, not with the read after it (A08-13).
@@ -870,12 +870,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             state.window.events.filterNot { it.type == "user" && CoordinatorHandoff.isNotePrompt(it.fields.string("text")) }
         )
     }
-    // An Antigravity failure said here is read against the runner and the providers, once, when it first appears.
+    // An Antigravity or sign-in failure said here is read against the runner and the providers, once, when it first appears.
     val antigravityFailure = remember(rows, snapshotDetail) {
-        rows.any { it.event.type in setOf("error", "assistant") && AntigravityRepair.of(it.event.body().trim()) != null } ||
+        rows.any { it.event.type in setOf("error", "assistant", "auth_error") && AntigravityRepair.of(it.event.body().trim()) != null } ||
             AntigravityRepair.of(snapshotDetail?.string("error")) != null
     }
-    LaunchedEffect(antigravityFailure, console.runnerId) { if (antigravityFailure) console.reload() }
+    val authFailure = remember(rows) { rows.any { it.event.type == "auth_error" } }
+    LaunchedEffect(antigravityFailure || authFailure, console.runnerId) { if (antigravityFailure || authFailure) console.reload() }
     // So is a DeepSeek Harness one (A07-5) — and, from a server that doesn't say a session's engine, a session on a key or a pool,
     // whose engine the account's providers say: its cards and its failures follow it.
     val dshFailure = remember(rows, snapshotDetail) {
@@ -1655,6 +1656,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 val waitingProjectId = waitingSnap?.detail?.text("projectId")
                     ?: waitingSnap?.detail?.obj("projectMembership")?.text("projectId")
                 if (waitingMode != null && route.id != null) {
+                    LaunchedEffect(route.id, waitingMode) {
+                        if (waitingMode == CoordinatorWaitingMode.FAILED) console.loadRetryText()
+                    }
                     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) {
                         CoordinatorWaitingStrip(
@@ -1663,7 +1667,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             entries = waitingEntries,
                             onOpenTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
                             onResumeCoordinator = {
-                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.serverRetryText.isNotEmpty()) {
+                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.retryText.isNotEmpty()) {
                                     console.retryLastMessage()
                                 } else {
                                     scope.launch { composer.sendMessage(AutoRetryLogic.continueMessage) }

@@ -109,7 +109,7 @@ class SessionDisplayRowsTest {
     @Test fun row08_stoppedTurn_withoutFacts_drawsToday() = withoutFacts(8)
     @Test fun row09_taskRunFinished_withFacts_isIdleWithNoMark() = withFacts(9, I, listOf(), "-")
     @Test fun row10_taskRunFinished_withoutFacts_drawsToday() = withoutFacts(10)
-    @Test fun row11_releasedByAFailedTurn_withFacts_isIdleFailedInNeedsYou() = withFacts(11, I, listOf("Failed"), "Needs you")
+    @Test fun row11_releasedByAFailedTurn_withFacts_isIdleFailedOutsideNeedsYou() = withFacts(11, I, listOf("Failed"), "-")
     @Test fun row12_releasedByAFailedTurn_withoutFacts_drawsToday() = withoutFacts(12)
     @Test fun row13_releasedByEnd_withFacts_isIdleWithNoMark() = withFacts(13, I, listOf(), "-")
     @Test fun row14_releasedByEnd_withoutFacts_drawsToday() = withoutFacts(14)
@@ -163,7 +163,7 @@ class SessionDisplayRowsTest {
         // The owner's approval of 2026-11-25 dropped Disconnected: the error text is never read.
         val s = json.decodeFromJsonElement(DirectorySession.serializer(), JsonObject(payload(11) + ("error" to JsonPrimitive("Runner went offline"))))
         assertEquals(listOf("Failed"), SessionDisplay.marks(s.displayFacts)!!.map { it.word })
-        assertEquals("Needs you", group(s))
+        assertEquals("-", group(s))
     }
     @Test fun aParkedSessionWithAProcessLeftUpHasTheBackgroundIcon() {
         val held = SessionDisplay.Facts("IDLE", false, "ANSWERED", runningBgCount = 2)
