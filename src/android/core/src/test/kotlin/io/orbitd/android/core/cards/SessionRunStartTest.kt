@@ -271,10 +271,17 @@ class SessionRunStartTest {
         val web = source("src/web/src/components/RunNeverStartedCard.tsx")
         val table = Regex("SOURCE_FIX_ACTIONS\\b[^=]*= \\{(.*?)\\}").find(source("src/shared/src/source.ts"))!!.groupValues[1]
         val actions = Regex("[A-Z_]+: '([A-Z_]+)'").findAll(table).map { it.groupValues[1] }.toSet()
-        assertEquals(12, actions.size)
+        assertEquals(14, actions.size)
         for (action in actions) {
             val (why, body) = SessionRunStart.refusalProse(action)
-            assertTrue("$action: $why", swift.contains("case \"$action\": return (\"$why\", \"$body\")"))
+            val swiftWhy = why.replace('’', '\'')
+            if (action == "CLONE_WORKSPACE_REPO") {
+                // Swift builds this body with nextStep(...), not a literal, so the literal check cannot apply.
+                assertTrue(action, swift.contains("case \"$action\": return (\"$swiftWhy\", nextStep(fixAction: fixAction, ref: nil))"))
+                assertEquals(SessionRunStart.nextStep("CLONE_WORKSPACE_REPO", null), body)
+            } else {
+                assertTrue("$action: $why", swift.contains("case \"$action\": return (\"$swiftWhy\", \"${body.replace('’', '\'')}\")"))
+            }
         }
         fun says(text: String) = assertTrue("the web no longer says $text", web.contains(text.replace('’', '\'')))
         fun card(error: String?, status: String = "FAILED", engine: String = "claude", signedIn: Boolean = false, taskId: String? = null) =
