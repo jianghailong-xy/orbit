@@ -14,8 +14,6 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -40,7 +38,6 @@ struct ScheduledMacPage: View {
         return ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                header(scheduled)
                 // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
                 // no Waiting on you sheet (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16).
                 ForEach(model.ownerRequests?.conditionItems ?? []) { item in
@@ -85,8 +82,11 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
+            // The head is on the window bar: the timeline starts 16pt under the card's top edge.
+            .padding(.top, 16)
             .padding(.bottom, 28)
         }
+        .macWindowBarHeadAbove { header(scheduled) }
         // ↑ / ↓ move the selection to the row above or below, as a click on it would, and stop at the ends (the web's
         // ScheduledPage keyboard). Typing, sheets and other tables keep the keys (`MacArrowKeyHandling`).
         .onMacSessionListArrowStep(
@@ -167,33 +167,24 @@ struct ScheduledMacPage: View {
         return true
     }
 
-    /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).
+    /// "Scheduled" in the boards' blue and the count at the right (Reminders' head), on the window bar above the
+    /// timeline's card (project "macOS one window bar", layout A). The timeline is the leftmost column, so the row
+    /// clears the traffic lights and the sidebar toggle where they share its stretch of the bar.
     private func header(_ scheduled: ScheduledModel) -> some View {
-        let extraLeading = max(
-            0,
-            MacChromeLayout.headerLeading(
-                collapsed: macSidebarCollapsed,
-                fullScreen: macWindowFullScreen,
-                natural: 44
-            ) - 44
-        )
-        return HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
                 .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.brand)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
                 .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
-        // The 44pt band centred on the 34pt title line, whose ink is 48 down the window as the web's (its `h1` starts
-        // at 35, in a 47pt line): 8 under the web's page top. The 11 under it keeps the filter on the web's place.
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 34))
-        .padding(.leading, extraLeading)
-        .padding(.top, MacChromeLayout.webPageTop + 8)
-        .padding(.bottom, 11)
+        .padding(.trailing, 44)
+        .macWindowBarHead(leading: 44, leftmost: true)
     }
 
     /// The workspace filter (web board ① ④).
