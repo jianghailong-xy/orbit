@@ -1163,15 +1163,18 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         state.queued += leaving
         // A message held for its translation that stays in the conversation is skipped below as if
-        // echoed, so its chip follows the listing here: translated while it waits for a runner slot,
-        // it no longer reads "Translating…" until the runner's echo comes (web parity: the snapshot
-        // carries `translation`).
-        let listedTranslation = Dictionary(turns.compactMap { t in t.turnTranslation.map { (t.turnId, $0) } },
+        // echoed, so its chip and translated body follow the listing here: translated while it waits
+        // for a runner slot, it drops "Translating…" and adopts the agent-language `content` so
+        // bilingual and "Show original" do not repeat the owner's original words until the echo comes.
+        let listedTranslation = Dictionary(turns.compactMap { t in t.turnTranslation.map { (t.turnId, (t.content, $0)) } },
                                            uniquingKeysWith: { _, last in last })
         for i in state.items.indices {
             guard case .user(var b) = state.items[i], b.pending, let id = b.turnId,
-                  let translation = listedTranslation[id], b.translation != translation else { continue }
+                  let (content, translation) = listedTranslation[id] else { continue }
+            let nextText = translation.state == .done && !content.isEmpty ? content : b.text
+            guard b.translation != translation || b.text != nextText else { continue }
             b.translation = translation
+            b.text = nextText
             state.items[i] = .user(b)
         }
         // Every row the tail drew before this listing, the accepted head's first — matched below

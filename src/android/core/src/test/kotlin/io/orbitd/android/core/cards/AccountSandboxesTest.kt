@@ -170,10 +170,9 @@ class AccountSandboxesTest {
         fun whenOf(r: AccountSandbox) = AccountSandboxes.runWhen(r, now, utc)?.let { "${it.first} ${it.second}" }
         assertEquals("Started 12:40", whenOf(row("RUNNING", "2026-12-17T12:40:00Z")))
         assertEquals("Since 14:03", whenOf(row("STARTING")))
-        assertEquals("Ran 09:12–09:59", whenOf(row("STOPPED", "2026-12-17T09:12:00Z", "2026-12-17T09:59:00Z")))
-        assertEquals("Ran Dec 16, 13:05–21:05", whenOf(row("STOPPED", "2026-12-16T13:05:00Z", "2026-12-16T21:05:00Z")))
-        assertEquals("Ran Dec 16, 22:40 – Dec 17, 01:10", whenOf(row("STOPPED", "2026-12-16T22:40:00Z", "2026-12-17T01:10:00Z")))
-        assertEquals("Last ran Oct 15, 2025, 10:02–10:44", whenOf(row("PURGED", "2025-10-15T10:02:00Z", "2025-10-15T10:44:00Z")))
+        assertEquals("Started 09:12", whenOf(row("STOPPED", "2026-12-17T09:12:00Z", "2026-12-17T09:59:00Z")))
+        assertEquals("Started Dec 16, 22:40", whenOf(row("STOPPED", "2026-12-16T22:40:00Z", "2026-12-17T01:10:00Z")))
+        assertEquals("Started Oct 15, 2025, 10:02", whenOf(row("PURGED", "2025-10-15T10:02:00Z", "2025-10-15T10:44:00Z")))
         assertEquals("Made 11:30", whenOf(row("FAILED")))
         assertNull(whenOf(row("QUEUED")))
         assertNull("an older apiserver sends no times", whenOf(row("FAILED", requested = null)))

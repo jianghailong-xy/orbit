@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
-import io.orbitd.android.core.drive.ChatFabState
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
@@ -68,34 +67,77 @@ class AssistantExtras(val filter: (String) -> String, val below: @Composable (St
 
 val LocalAssistantExtras = staticCompositionLocalOf<AssistantExtras?> { null }
 
-/** The board's metrics: the button 56 dp, 16 from the edges; the sheet's half detent a little over half the page. */
+/** The sheet's half detent: a little over half the page so the list behind stays scrollable. */
 object ChatMetrics {
-    val fab = 56.dp
-    val fabEdge = 16.dp
     const val HALF = 0.56f
 }
 
 /**
- * The round button (board frame 4, Android 56 dp): its icon is its look — a chat bubble, a spinner while a turn runs, a red count when
- * something waits on the owner, a green check when work finished while the sheet was closed. [label] is what TalkBack reads.
+ * Shared top-bar Chat toggle across Drive, Scheduled, and Wiki
+ * (docs/mocks/page-chat-trigger/02-mobile-decisions-board.html).
+ *
+ * Orthogonal slots:
+ * - Icon: `ic_chat` (tinted primary while open) or a 22dp spinner while `working`.
+ * - Corner badge: amber `needsYou` count capsule when `needsYouCount > 0`, else green check when `updated && !open`.
  */
 @Composable
-fun ChatFab(state: ChatFabState, label: String, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.size(ChatMetrics.fab + 8.dp).testTag("chat-fab").semantics { contentDescription = label }) {
-        FloatingActionButton(onClick = onClick, Modifier.size(ChatMetrics.fab).align(Alignment.BottomStart), shape = CircleShape,
-            containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-            if (state == ChatFabState.WORKING) CircularProgressIndicator(Modifier.size(26.dp).testTag("chat-fab-working"),
-                color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.5.dp)
-            else Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(28.dp))
-        }
-        when (state) {
-            ChatFabState.NEEDS_YOU -> Badge(Modifier.align(Alignment.TopEnd).testTag("chat-fab-count"), containerColor = Color(0xFFD93025),
-                contentColor = Color.White) { Text(if (count > 99) "99+" else "$count", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-            ChatFabState.UPDATED -> Box(Modifier.align(Alignment.TopEnd).size(20.dp).background(LocalOrbitColors.current.success, CircleShape)
-                .testTag("chat-fab-updated"), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(13.dp), tint = Color.White)
+fun PageChatButton(
+    open: Boolean,
+    working: Boolean,
+    needsYouCount: Int,
+    updated: Boolean = false,
+    label: String = "Chat",
+    onClick: () -> Unit,
+    buttonTag: String = "page-chat-button",
+    workingTag: String = "page-chat-working",
+    countTag: String = "page-chat-count",
+    updatedTag: String = "page-chat-updated",
+    modifier: Modifier = Modifier,
+) {
+    val showUpdated = needsYouCount == 0 && updated && !open
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.testTag(buttonTag).semantics { contentDescription = label },
+    ) {
+        Box {
+            if (working) {
+                CircularProgressIndicator(
+                    Modifier.size(22.dp).testTag(workingTag),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    painterResource(R.drawable.ic_chat),
+                    null,
+                    tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
             }
-            else -> Unit
+            if (needsYouCount > 0) {
+                Text(
+                    if (needsYouCount > 99) "99+" else "$needsYouCount",
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 8.dp, y = (-6).dp)
+                        .background(LocalOrbitColors.current.needsYou, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag(countTag),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else if (showUpdated) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-4).dp)
+                        .size(16.dp)
+                        .background(LocalOrbitColors.current.success, CircleShape)
+                        .testTag(updatedTag),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_check), null, Modifier.size(11.dp), tint = Color.White)
+                }
+            }
         }
     }
 }

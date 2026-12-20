@@ -526,4 +526,54 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
     await runTask(third, waits('All of its slots are busy.'));
   });
+  await t.test('project source placement skips non-git folders and allows unknown probes and codeless tasks', async () => {
+    const r1 = await runner('SourceFirst');
+    const r2 = await runner('SourceSecond');
+    const ws = await db.workspace.create({ data: { ownerId, runnerId: r1.id, name: 'SourceCheck' } });
+    const m1 = await attach(ws.id, r1.id, 0);
+    const m2 = await attach(ws.id, r2.id, 1);
+    const project = await db.project.create({ data: { ownerId, title: 'Source Check Project', status: 'OPEN' } });
+    await db.projectCodebase.create({ data: {
+      ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets',
+      remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
+    } });
+    const newTask = (codeless = false) => db.task.create({ data: {
+      ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless,
+    } });
+    const probe = (id: string, isGit: boolean | null) => db.workspaceMachine.update({
+      where: { id }, data: { workDirExists: true, workDirIsGit: isGit },
+    });
+    const run = async (expected: string, codeless = false) => {
+      const task = await newTask(codeless);
+      const reply = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+      assert.ok(reply.status === 200 || reply.status === 201, reply.text);
+      const session = await db.session.findFirstOrThrow({ where: { taskId: task.id } });
+      assert.equal(session.workspaceMachineId, expected);
+    };
+    await probe(m1.id, false);
+    await probe(m2.id, true);
+    await run(m2.id);
+
+    await probe(m2.id, false);
+    const task = await newTask();
+    const refused = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.json.code, 'SOURCE_WORK_DIR_NOT_GIT');
+    assert.match(refused.json.message, /SourceFirst/);
+    assert.match(refused.json.message, /\/repo/);
+    assert.match(refused.json.message, /Clone the project repository/);
+    assert.equal(await db.session.count({ where: { taskId: task.id } }), 0);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
+
+    await run(m1.id, true);
+    await probe(m1.id, null);
+    await run(m1.id);
+    // A known missing remote still has its own refusal, and falls through independently.
+    await probe(m1.id, true);
+    await probe(m2.id, true);
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: {} } });
+    await run(m2.id);
+  });
+
 });

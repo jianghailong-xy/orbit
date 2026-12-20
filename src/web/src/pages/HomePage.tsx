@@ -50,7 +50,7 @@ const EDITABLE_FOR_PAGE =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
 const TARGET_TTL_MS = 1000;
 
-type PinSpan = { start: number; travel: number; stageHeight: number };
+type PinSpan = { start: number; travel: number; stageHeight: number; stageFits: boolean };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -1039,10 +1039,13 @@ export function HomePage() {
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
     const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
     const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
+    const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;
     const layout = {
       start,
       travel,
       stageHeight: stage.offsetHeight,
+      stageFits,
       canShrink: canShrink && maxScale > 1.005,
       maxScale,
       lift0,
@@ -1051,8 +1054,14 @@ export function HomePage() {
     return layout;
   };
 
-  const sceneTop = (span: PinSpan, index: number): number =>
-    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  const sceneTop = (span: PinSpan, index: number): number => {
+    // On the last scene, land at the end of the sticky travel whenever the stage fits with room below it so
+    // the engines strip sits right under the caption instead of a full scene-stretch away on tall viewports.
+    if (index === SCENES.length - 1 && span.stageFits) {
+      return Math.ceil(span.start + span.travel);
+    }
+    return Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  };
 
   const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
     const along = (scrollTop - span.start) / span.travel;

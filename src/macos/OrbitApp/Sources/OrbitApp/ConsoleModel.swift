@@ -38,10 +38,14 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
     /// lands; nil for anything else, or until they're written.
     var localVideoURL: URL? = nil
+    /// A video picked from Photos goes up to Drive, not to the attachments route (`attachDriveVideo`): once
+    /// it's in, this is its path on the agent's mount, which the message carries in its text instead of an
+    /// attachment id. Such a chip never gets a `remoteID`.
+    var drivePath: String? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
-    var isUploading: Bool { remoteID == nil }
+    var isUploading: Bool { remoteID == nil && drivePath == nil }
 }
 
 /// An armed reply: the composer's next send answers one open question instead of starting a fresh
@@ -4029,6 +4033,16 @@ final class ConsoleModel {
         ComposerReferences.materialize(text: source ?? composerText, refs: composerRefs)
     }
 
+    /// The message's words followed by the Drive paths of the videos staged beside them (picked from Photos,
+    /// `attachDriveVideo`), as Drive's picker would have typed them: the agent reads a video there, by path.
+    /// Only for the text that goes out: a draft kept or handed back keeps its chips, and these with them.
+    private func withDriveVideoPaths(_ text: String) -> String {
+        let paths = pendingAttachments.compactMap(\.drivePath)
+        guard !paths.isEmpty else { return text }
+        let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+        return text + lead + paths.joined(separator: " ")
+    }
+
     private func clearComposerDraft() {
         composerText = ""
         composerRefs = [:]
@@ -4122,7 +4136,8 @@ final class ConsoleModel {
         // A leading `!` runs the remainder as a raw shell command on the runner, bypassing claude
         // (mirrors the web composer). A bare `!` with nothing after it is a no-op.
         let (parsedText, shell) = ComposerLogic.parseShell(overrideText ?? composerText)
-        let text = fromComposer ? materializedComposerText(parsedText) : parsedText
+        let typed = fromComposer ? materializedComposerText(parsedText) : parsedText
+        let text = takesChips && !shell ? withDriveVideoPaths(typed) : typed
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
@@ -4986,7 +5001,7 @@ final class ConsoleModel {
             sending = true
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
-                words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
+                words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))
@@ -5001,7 +5016,7 @@ final class ConsoleModel {
         }
         guard let agent = draftAgent else { return }
         let (text, shell) = ComposerLogic.parseShell(composerText)
-        let materializedText = materializedComposerText(text)
+        let materializedText = shell ? materializedComposerText(text) : withDriveVideoPaths(materializedComposerText(text))
         let materializedDraft = materializedComposerText()
         guard !materializedText.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { clearComposerDraft() }
@@ -5445,7 +5460,7 @@ final class ConsoleModel {
             waitingForUploads = false
         }
         let (parsedText, shell) = ComposerLogic.parseShell(composerText)
-        let text = materializedComposerText(parsedText)
+        let text = withDriveVideoPaths(materializedComposerText(parsedText))
         // A `!cmd` runs on the runner beside the engine, so it is not something the engine is
         // stopped for; the button is not offered for one, and this is the backstop.
         guard !shell, !text.isEmpty || canSendAttachmentsAlone else { return }
@@ -5737,6 +5752,30 @@ final class ConsoleModel {
         }
     }
 
+    /// The press that puts `bubble`'s words back, or nil where it is not offered: one rule for the
+    /// conversation's rows and the queued tail's.
+    func putBackAction(_ bubble: UserBubble) -> (() -> Void)? {
+        guard SteerDelivery.offersPutBack(bubble) else { return nil }
+        return { Task { await self.putBack(bubble) } }
+    }
+
+    /// The session as the list holds it, when its runner's update is what holds what it queued — or a full
+    /// runner, run or batch, which is said in the same places by the same rules
+    /// (docs/mocks/queued-card-runner-full): the foot row, the queued page and the tray's waiting rows.
+    func heldSession(in app: AppModel) -> Session? {
+        guard let session = app.session(id: sessionID),
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
+        return session
+    }
+
+    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
+    func cloneWaitCard(in app: AppModel) -> QueuedClone.Card? {
+        guard let session = app.session(id: sessionID) else { return nil }
+        return QueuedClone.card(session: session, workspace: cloneWorkspace,
+                                heard: app.cloneLedger.heard(cloneWorkspace?.id),
+                                storedAt: cloneWorkspaceReadAt)
+    }
+
     /// An interrupt drops the still-queued (not-yet-leased) follow-ups server-side, and the reducer
     /// clears them locally to match (web parity). Rather than silently lose what the user typed, fold
     /// that queued text back into the composer so it can be edited and resent. Called just before the
@@ -5862,6 +5901,45 @@ final class ConsoleModel {
         }
     }
 
+    /// Stage a video picked from Photos: a chip like any staged video's (its first frame, tap to play), whose
+    /// bytes go up to Drive through `upload` rather than to the attachments route — a video is past the inline
+    /// caps — and whose Drive path the message then carries in its text (`withDriveVideoPaths`). `file` is the
+    /// picker's staged copy, which Drive removes once it's in, so the chip plays a copy of its own. A send
+    /// waits for the upload, as it does for an image's.
+    func attachDriveVideo(file: URL, upload: @escaping (URL) async -> String?) {
+        let uid = UUID().uuidString
+        let filename = file.lastPathComponent
+        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "video/quicktime"
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mime,
+                                                    byteCount: size, previewImageData: nil))
+        uploadTasks[uid] = Task {
+            defer { uploadTasks[uid] = nil }
+            // The chip's copy first: Drive removes `file` once it's in.
+            if let url = await copyStagedVideo(file, id: uid, mimeType: mime, filename: filename) {
+                if let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) {
+                    pendingAttachments[idx].localVideoURL = url
+                    Task {
+                        guard let poster = await composerVideoPoster(url: url),
+                              let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                        pendingAttachments[idx].videoPosterData = poster
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            let path = await upload(file)
+            guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+            if let path {
+                pendingAttachments[idx].drivePath = path
+            } else {
+                if let url = pendingAttachments[idx].localVideoURL { try? FileManager.default.removeItem(at: url) }
+                pendingAttachments.remove(at: idx)
+                statusMessage = "Couldn\u{2019}t upload \(filename) to Drive"
+            }
+        }
+    }
+
     /// Wait out the uploads behind the currently staged chips — what `send` holds on so a message
     /// picked up mid-upload still carries its attachments. Every upload resolves one way or the
     /// other (success fills the chip's `remoteID`, failure drops the chip and reports it) and clears
@@ -5907,8 +5985,11 @@ final class ConsoleModel {
                 }
                 await upload.value
                 guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
-                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                let settled = other.pendingAttachments.first(where: { $0.id == chip.id })
+                if let id = settled?.remoteID {
                     pendingAttachments[idx].remoteID = id
+                } else if let path = settled?.drivePath {
+                    pendingAttachments[idx].drivePath = path
                 } else {
                     pendingAttachments.remove(at: idx)
                     statusMessage = other.statusMessage
@@ -8592,6 +8673,16 @@ func writeStagedVideo(_ data: Data, id: String, mimeType: String, filename: Stri
         .appendingPathComponent("orbit-staged-video-\(id)")
         .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
     return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+}
+
+/// The chip's own copy of a video Drive is uploading from a file it will remove: a hard link where it can
+/// be (no bytes copied), a copy otherwise. Off the main actor: a copy can be hundreds of MB.
+func copyStagedVideo(_ file: URL, id: String, mimeType: String, filename: String) async -> URL? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(id)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    if (try? FileManager.default.linkItem(at: file, to: url)) != nil { return url }
+    return (try? FileManager.default.copyItem(at: file, to: url)) != nil ? url : nil
 }
 
 /// A staged video's first frame as a small PNG for the composer chip. Best-effort: nil leaves the

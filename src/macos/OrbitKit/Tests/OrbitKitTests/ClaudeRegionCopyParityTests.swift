@@ -82,9 +82,8 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
             + ClaudeRegionCopy.claudeRegionAttentionDetail(region: "${region}") + "`;",
     ]
 
-    /// The web's declarations this client has no surface for: a grouped Claude Code head counting its
-    /// accounts — the phone's row says Region not supported and nothing else (board 03).
-    private static let webOnly: Set<String> = ["claudeRegionAccounts"]
+    /// The web's declarations this client has no surface for.
+    private static let webOnly: Set<String> = []
 
     func testEveryConstantIsTheWebs() throws {
         let web = try flat(Self.webCopy)
@@ -114,6 +113,14 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
             XCTAssertEqual(ClaudeRegionCopy.claudeRegionChecked(when: "${when}", region: "${region}", viaProxy: viaProxy),
                            "Checked ${when} · Claude’s connection: ${region} (\(words))")
         }
+    }
+
+    /// The grouped Claude Code head's account count, singular and plural.
+    func testTheAccountCountIsTheWebs() throws {
+        assertSays(try flat(Self.webCopy), "export const claudeRegionAccounts = (count: number): string => "
+                   + "`${count} ${count === 1 ? 'account' : 'accounts'}`;", in: Self.webCopy)
+        XCTAssertEqual(ClaudeRegionCopy.claudeRegionAccounts(count: 1), "1 account")
+        XCTAssertEqual(ClaudeRegionCopy.claudeRegionAccounts(count: 3), "3 accounts")
     }
 
     /// The card's body is the refusal sentence behind its code: the web slices it off the shared
@@ -175,7 +182,7 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
         let ported = Set(Self.constants.map(\.name)).union([
             "CLAUDE_REGION_SUPPORTED_REGIONS_URL", "claudeRegionCantUseAnthropicOn", "claudeRegionConnectionIsIn",
             "claudeRegionSubject", "claudeRegionChecked", "anthropicUnavailableOn", "claudeRegionMachineNote",
-            "claudeRegionAttentionDetail",
+            "claudeRegionAttentionDetail", "claudeRegionAccounts",
         ])
         XCTAssertFalse(names.isEmpty, "no declarations read from \(Self.webCopy)")
         for name in names {

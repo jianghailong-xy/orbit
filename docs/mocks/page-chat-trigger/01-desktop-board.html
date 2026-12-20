@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page Chat Trigger — Desktop Web (Today vs. Proposed)</title>
+<style>
+  :root {
+    --bg-base: #ffffff;
+    --bg-raised: #ffffff;
+    --bg-subtle: #fafbfc;
+    --bg-sunken: #f7f8fa;
+    --bg-hover: #f5f6f7;
+    --canvas: #f2f3f5;
+    --border: #dee0e3;
+    --border-subtle: #eceef1;
+    --text-1: #1f2329;
+    --text-2: #646a73;
+    --text-3: #8f959e;
+    --text-4: #a8acb3;
+    --brand: #3370ff;
+    --brand-strong: #245ae0;
+    --brand-tint: #eaf1ff;
+    --brand-border: #bcd3ff;
+    --warning-solid: #fa8c16;
+    --warning-bg: #fff4e6;
+    --success-solid: #2ea121;
+    --success-bg: #e8f6ec;
+    --error: #cf3b35;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e9eaee;
+    font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    color: var(--text-1);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    width: 2240px;
+    padding: 44px 48px 48px;
+    background: #fafafb;
+  }
+
+  /* Board header */
+  .b-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 28px; }
+  h1.b-title { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 6px; color: var(--text-1); }
+  .b-sub { color: var(--text-2); font-size: 15.5px; max-width: 1520px; line-height: 1.5; }
+  .b-tag {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+    border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: var(--brand-tint); color: var(--brand); border: 1px solid var(--brand-border);
+    white-space: nowrap;
+  }
+
+  /* Section bars */
+  .sec-hd {
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 0 16px;
+    font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2);
+  }
+  .sec-hd .pill {
+    padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+  }
+  .sec-hd .pill.today { background: #fdeceb; color: var(--error); border: 1px solid #ffccc7; }
+  .sec-hd .pill.prop { background: var(--brand-tint); color: var(--brand); border: 1px solid var(--brand-border); }
+  .sec-hd .pill.spec { background: #f1f2f4; color: var(--text-2); border: 1px solid var(--border); }
+  .sec-hd::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-bottom: 34px; }
+
+  .frame {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.035);
+    display: flex;
+    flex-direction: column;
+  }
+  .f-label {
+    font-size: 14.5px; font-weight: 650; margin-bottom: 12px;
+    display: flex; gap: 9px; align-items: center; color: var(--text-1);
+  }
+  .f-label .n {
+    display: inline-flex; width: 23px; height: 23px; border-radius: 50%;
+    background: var(--text-1); color: #fff; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 700; flex: none;
+  }
+  .f-label.new .n { background: var(--brand); }
+  .f-label .badge-meta {
+    margin-left: auto; font-size: 11.5px; font-weight: 600;
+    padding: 2px 8px; border-radius: 6px; background: var(--bg-sunken); color: var(--text-2);
+    border: 1px solid var(--border-subtle);
+  }
+  .f-label.new .badge-meta { background: var(--brand-tint); color: var(--brand); border-color: var(--brand-border); }
+
+  .f-cap {
+    color: var(--text-2); font-size: 12.5px; margin-top: 11px; line-height: 1.48;
+  }
+  .f-cap b { color: var(--text-1); }
+
+  /* Callout pins */
+  .mk {
+    display: inline-flex; width: 20px; height: 20px; border-radius: 50%;
+    background: #e5484d; color: #fff; font-size: 11px; font-weight: 700;
+    align-items: center; justify-content: center; position: absolute;
+    box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.18); z-index: 12;
+  }
+  .mk.ok { background: var(--brand); }
+  .mk-inline {
+    display: inline-flex; width: 17px; height: 17px; border-radius: 50%;
+    background: #e5484d; color: #fff; font-size: 10.5px; font-weight: 700;
+    align-items: center; justify-content: center; vertical-align: -2px; margin-right: 3px;
+  }
+  .mk-inline.ok { background: var(--brand); }
+
+  /* App window mock container */
+  .win {
+    position: relative;
+    background: var(--canvas);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    padding: 8px;
+    height: 368px;
+    display: flex;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .panel {
+    background: var(--bg-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .panel.main { flex: 1; }
+  .panel.chat { width: 222px; flex: none; }
+  .panel.insp { width: 196px; flex: none; }
+
+  /* Common SVG icons */
+  svg.ic {
+    width: 14px; height: 14px; stroke: currentColor; fill: none;
+    stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none;
+  }
+  svg.ic-sm { width: 13px; height: 13px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 30px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--bg-raised);
+    color: var(--text-1); font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 550; }
+  .btn.primary-open { background: var(--brand-strong); border-color: var(--brand-strong); color: #fff; font-weight: 600; }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+
+  /* Unified PageChatButton */
+  .pc-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-raised);
+    color: var(--text-1); font-size: 12.5px; font-weight: 500; white-space: nowrap;
+    position: relative;
+  }
+  .pc-btn.open {
+    background: var(--brand-tint); border-color: var(--brand-border);
+    color: var(--brand); font-weight: 600;
+  }
+  .pc-spin {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid var(--brand-border); border-top-color: var(--brand);
+    flex: none;
+  }
+  .pc-spin.white { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
+  .pc-count {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--warning-solid); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1;
+  }
+  .pc-check {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 999px;
+    background: var(--success-solid); color: #fff; font-size: 10px; font-weight: 800; line-height: 1;
+  }
+
+  /* Wiki railed layout */
+  .wk-grid { display: flex; flex: 1; min-height: 0; }
+  .wk-dir {
+    width: 132px; flex: none; background: var(--bg-raised);
+    border-right: 1px solid var(--border-subtle);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .wk-dir-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+  .wk-dir-title span { font-weight: 400; color: var(--text-3); font-size: 12px; }
+  .wk-search {
+    height: 24px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg-sunken); color: var(--text-3); font-size: 11px;
+    padding: 0 7px; display: flex; align-items: center; gap: 4px;
+  }
+  .wk-toc-item { font-size: 11.5px; color: var(--text-2); padding: 3px 6px; border-radius: 5px; }
+  .wk-toc-item.active { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+  .wk-toc-sub { font-size: 11px; color: var(--text-3); padding: 2px 6px 2px 14px; }
+  .wk-dir-foot { margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px; display: flex; gap: 6px; }
+  .wk-dir-foot .mini-btn {
+    font-size: 11px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-2);
+  }
+
+  .wk-main { flex: 1; padding: 14px 18px; position: relative; min-width: 0; }
+  .wk-top-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+    min-height: 30px;
+  }
+  .wk-crumb { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wk-crumb b { color: var(--text-2); font-weight: 500; }
+  .wk-article h3 { font-size: 17px; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .wk-article p { font-size: 12px; color: var(--text-2); margin: 0 0 9px; line-height: 1.55; }
+  .wk-prose-bar { height: 7px; border-radius: 4px; background: #edeff2; margin-bottom: 7px; }
+  .wk-callout {
+    background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 7px;
+    padding: 8px 10px; font-size: 11.5px; color: var(--text-2); margin: 8px 0;
+  }
+  .wk-deadzone {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 64px;
+    background: repeating-linear-gradient(-45deg, rgba(229,72,77,.05), rgba(229,72,77,.05) 6px, transparent 6px, transparent 12px);
+    border-top: 1px dashed rgba(229,72,77,.35);
+    display: flex; align-items: flex-end; padding: 6px 12px;
+    font-size: 10.5px; color: #c93b37; font-weight: 600;
+  }
+
+  /* Wiki Today FAB */
+  .wk-fab {
+    position: absolute; right: 16px; bottom: 16px;
+    width: 48px; height: 48px; border-radius: 50%;
+    background: var(--brand); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 6px 18px rgba(51,112,255,.35), 0 2px 6px rgba(0,0,0,.12);
+    z-index: 6;
+  }
+  .wk-fab-badge {
+    position: absolute; top: -3px; right: -3px;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    background: var(--warning-solid); color: #fff; font-size: 10.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 2px #fff;
+  }
+
+  /* Drive layout */
+  .dr-head {
+    display: flex; align-items: center; gap: 6px;
+    padding: 12px 14px 10px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .dr-head h3 { margin: 0; font-size: 16px; font-weight: 650; }
+  .dr-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .dr-search {
+    width: 92px; height: 30px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-raised); color: var(--text-3); font-size: 12px;
+    padding: 0 8px; display: flex; align-items: center; gap: 5px;
+  }
+  .dr-body { display: flex; flex: 1; min-height: 0; }
+  .dr-side {
+    width: 104px; flex: none; border-right: 1px solid var(--border-subtle);
+    padding: 10px 8px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .dr-nav { font-size: 11.5px; color: var(--text-2); padding: 4px 7px; border-radius: 6px; }
+  .dr-nav.active { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+  .dr-list { flex: 1; padding: 8px 12px; display: flex; flex-direction: column; }
+  .dr-row {
+    display: flex; align-items: center; gap: 8px; padding: 7px 6px;
+    border-bottom: 1px solid var(--border-subtle); font-size: 12px;
+  }
+  .dr-row.sel { background: var(--brand-tint); border-radius: 6px; border-bottom-color: transparent; }
+  .dr-row .name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dr-row .meta { font-size: 11px; color: var(--text-3); }
+
+  /* Scheduled layout */
+  .sc-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .sc-top { padding: 14px 18px 8px; }
+  .sc-top.sticky-hd { border-bottom: 1px solid var(--border-subtle); background: var(--bg-raised); padding-bottom: 10px; }
+  .sc-head { display: flex; align-items: center; gap: 8px; }
+  .sc-head h3 { margin: 0; font-size: 21px; font-weight: 700; color: var(--brand); letter-spacing: -0.015em; }
+  .sc-total-big { margin-left: auto; font-size: 22px; font-weight: 650; color: var(--text-3); }
+  .sc-total-inline { font-size: 15px; font-weight: 600; color: var(--text-3); margin-left: 2px; }
+  .sc-tools { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+  .sc-chip {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-raised); color: var(--text-2);
+  }
+  .sc-list { flex: 1; padding: 6px 18px 10px; overflow: hidden; }
+  .sc-group { font-size: 12px; font-weight: 700; color: var(--text-1); padding: 6px 0 4px; border-bottom: 1px solid var(--border-subtle); display: flex; gap: 6px; }
+  .sc-group span { font-weight: 400; color: var(--text-3); }
+  .sc-row { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+  .sc-row.sel { background: var(--brand-tint); border-radius: 6px; border-bottom-color: transparent; padding-left: 8px; padding-right: 8px; }
+  .sc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success-solid); flex: none; }
+  .sc-dot.warn { background: var(--warning-solid); }
+  .sc-row .t { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc-row .tm { font-size: 11px; color: var(--text-3); }
+  .sc-quickadd {
+    margin: auto 14px 10px; padding: 6px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-subtle);
+    font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px;
+  }
+
+  /* Docked Chat Panel */
+  .ch-head {
+    display: flex; align-items: center; gap: 4px;
+    padding: 9px 10px; border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-raised);
+  }
+  .ch-title {
+    font-size: 12.5px; font-weight: 650; color: var(--text-1);
+    display: inline-flex; align-items: center; gap: 4px;
+    margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ch-icon-btn {
+    width: 22px; height: 22px; border-radius: 5px;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-2); font-size: 12px; position: relative;
+  }
+  .ch-icon-btn.hi { background: var(--brand-tint); color: var(--brand); }
+  .ch-icon-btn.missing {
+    border: 1px dashed #e5484d; color: #e5484d; background: #fdeceb; font-size: 10px; font-weight: 700;
+  }
+  .ch-body { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-base); }
+  .ch-msg { font-size: 11.5px; line-height: 1.45; color: var(--text-1); }
+  .ch-msg.user {
+    align-self: flex-end; background: var(--brand-tint); color: var(--text-1);
+    padding: 6px 9px; border-radius: 8px; max-width: 90%;
+  }
+  .ch-card {
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+    background: var(--bg-subtle); font-size: 11px; color: var(--text-2);
+  }
+  .ch-card b { color: var(--text-1); display: block; margin-bottom: 2px; }
+  .ch-card .tag-w {
+    display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    background: var(--warning-bg); color: #b86600; margin-top: 4px;
+  }
+  .ch-composer {
+    margin: auto 8px 8px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 9px; background: var(--bg-raised);
+  }
+  .ch-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+    background: var(--bg-sunken); color: var(--text-2); border: 1px solid var(--border-subtle);
+    margin-bottom: 5px;
+  }
+  .ch-input { font-size: 11.5px; color: var(--text-3); }
+  .ch-scope { font-size: 10.5px; color: var(--text-3); padding: 4px 10px 7px; }
+
+  /* Inset mini-bar */
+  .inset-bar {
+    position: absolute; left: 10px; right: 10px; bottom: 10px;
+    background: rgba(255,255,255,.96); border: 1px solid var(--brand-border); border-radius: 8px;
+    padding: 6px 10px; display: flex; align-items: center; gap: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.07); font-size: 11.5px;
+  }
+  .inset-bar .lbl { font-size: 10.5px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
+
+  /* State Matrix Section */
+  .state-card {
+    background: #fff; border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px 24px; box-shadow: 0 2px 10px rgba(0,0,0,.035);
+  }
+  .state-grid {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-top: 14px;
+  }
+  .state-cell {
+    border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px 12px;
+    background: var(--bg-subtle); display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .state-cell .s-name { font-size: 12px; font-weight: 650; color: var(--text-1); text-align: center; }
+  .state-cell .s-desc { font-size: 11px; color: var(--text-2); text-align: center; line-height: 1.38; }
+  .state-cell .s-btn-wrap { min-height: 36px; display: flex; align-items: center; justify-content: center; }
+
+  /* Dark mode strip */
+  .dark-strip {
+    margin-top: 16px; background: #202023; border: 1px solid #343437; border-radius: 10px;
+    padding: 14px 18px; display: grid; grid-template-columns: 110px repeat(6, minmax(0, 1fr)); gap: 14px; align-items: center;
+  }
+  .dark-strip .d-lbl { color: #a7adb6; font-size: 12px; font-weight: 650; }
+  .dark-strip .d-cell { display: flex; justify-content: center; }
+  .pc-btn.dark {
+    background: #2b2b2e; border-color: #424246; color: #c9ced5;
+  }
+  .pc-btn.dark.open {
+    background: rgba(91, 140, 255, 0.16); border-color: rgba(91, 140, 255, 0.32); color: #5b8cff;
+  }
+  .pc-btn.dark .pc-spin { border-color: rgba(91, 140, 255, 0.32); border-top-color: #5b8cff; }
+  .pc-btn.dark .pc-count { background: #e0902b; }
+  .pc-btn.dark .pc-check { background: #3fb45b; }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="b-head">
+    <div>
+      <h1 class="b-title">Right-Sidebar Agent Chat Trigger — Unified Design (Desktop Web)</h1>
+      <div class="b-sub">Board 01 · 2026-12-20. Wiki, Drive, and Scheduled already share the same docked chat panel (<code>useChatHost</code> + <code>WikiChatPanel</code> + <code>rightSlot</code>), yet each invented a different way to open it. This proposal unifies all three around one calm top-right <b>Chat</b> toggle (<code>&lt;PageChatButton /&gt;</code>), orthogonal <b>working + waiting</b> badges, and identical panel header controls (<code>+</code>, <code>↗</code>, <code>✕</code>).</div>
+    </div>
+    <span class="b-tag">Option A · Recommended</span>
+  </div>
+
+  <!-- ================= ROW 1: TODAY ================= -->
+  <div class="sec-hd"><span class="pill today">Today</span> Three divergent triggers for the same right-sidebar panel</div>
+  <div class="grid-3">
+
+    <!-- 1. WIKI TODAY -->
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Wiki today — Floating bottom-right FAB<span class="badge-meta">Disappears when open</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="wk-grid">
+            <div class="wk-dir">
+              <div class="wk-dir-title">Wiki <span>· orbit</span></div>
+              <div class="wk-search">Search wiki…</div>
+              <div class="wk-toc-item">Home</div>
+              <div class="wk-toc-item">Activity</div>
+              <div class="wk-toc-item active">Architecture</div>
+              <div class="wk-toc-sub">Right sidebar</div>
+              <div class="wk-toc-sub">Slot stack</div>
+              <div class="wk-toc-item">Decisions</div>
+              <div class="wk-dir-foot"><span class="mini-btn">Share</span></div>
+            </div>
+            <div class="wk-main">
+              <div class="wk-top-row">
+                <div class="wk-crumb">Wiki › Architecture › <b>Right sidebar</b></div>
+              </div>
+              <div class="wk-article">
+                <h3>Right-sidebar shell</h3>
+                <p>All docked sidebars sit beside the main panel with an 8px canvas gap and resize between 320px and 50vw.</p>
+                <div class="wk-callout">Every workspace window hosts at most one right column at a time via <code>rightSlot</code>.</div>
+                <div class="wk-prose-bar" style="width:92%"></div>
+                <div class="wk-prose-bar" style="width:78%"></div>
+                <div class="wk-prose-bar" style="width:86%"></div>
+                <div class="wk-prose-bar" style="width:55%"></div>
+              </div>
+              <div class="wk-deadzone">padding-bottom: 88px reserved for FAB</div>
+              <div class="wk-fab">
+                <svg class="ic" style="width:21px;height:21px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="wk-fab-badge">2</span>
+                <span class="mk" style="left:-10px;top:-8px">1</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline">1</span><b>Bottom-right 52px blue FAB</b> floats over prose (even after clicking ✕ to dismiss), has no visible text label, reserves an 88px bottom scroll dead-zone, and <b>unmounts when open</b> instead of acting as a toggle — forcing full-screen travel to top-right ✕ to close.</div>
+    </div>
+
+    <!-- 2. DRIVE TODAY -->
+    <div class="frame">
+      <div class="f-label"><span class="n">2</span>Drive today — Solid primary "Agents" CTA<span class="badge-meta">Hides docked ✕ &amp; ↗</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="dr-head">
+            <h3>Drive</h3>
+            <div class="dr-actions">
+              <div class="dr-search">Search…</div>
+              <span class="btn sm">Upload</span>
+              <span class="btn sm primary-open" style="position:relative">
+                <span class="pc-spin white"></span>Agents <span class="pc-count">2</span>
+                <span class="mk" style="left:16px;top:-11px">2</span>
+              </span>
+            </div>
+          </div>
+          <div class="dr-body">
+            <div class="dr-side">
+              <div class="dr-nav active">My Drive</div>
+              <div class="dr-nav">Shared</div>
+              <div class="dr-nav">Trash</div>
+              <div class="dr-nav">Storage</div>
+            </div>
+            <div class="dr-list">
+              <div class="dr-row sel"><span class="name">Q4-specs/</span><span class="meta">12 items</span></div>
+              <div class="dr-row"><span class="name">release-notes.md</span><span class="meta">18 KB</span></div>
+              <div class="dr-row"><span class="name">demo-walkthrough.mp4</span><span class="meta">42 MB</span></div>
+              <div class="dr-row"><span class="name">design-tokens.json</span><span class="meta">6 KB</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel chat">
+          <div class="ch-head" style="position:relative">
+            <span class="ch-title">Drive chat ▾ <span class="pc-count">2</span></span>
+            <span class="ch-icon-btn">+</span>
+            <span class="ch-icon-btn missing" title="Hidden by quiet mode">↗</span>
+            <span class="ch-icon-btn missing" title="Hidden by quiet mode">✕</span>
+            <span class="mk" style="right:6px;top:24px">3</span>
+          </div>
+          <div class="ch-body">
+            <div class="ch-msg user">Organize screenshots into Q4-specs</div>
+            <div class="ch-card"><b>2 changes ready</b>Move 2 files into Q4-specs/<span class="tag-w">Needs you</span></div>
+          </div>
+          <div class="ch-composer"><div class="ch-input">Message Drive chat…</div></div>
+          <div class="ch-scope">In My Drive · 1 selected</div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline">2</span>Solid primary <b>"Agents"</b> button is louder than <code>Upload</code>, weak on open vs. closed contrast, and collides with Orbit's Workspaces/Agents section. <span class="mk-inline">3</span><code>quiet</code> mode <b>hides docked ✕ and ↗</b>, breaking muscle memory, and buries <code>Activity</code> inside <code>Title ▾</code>.</div>
+    </div>
+
+    <!-- 3. SCHEDULED TODAY -->
+    <div class="frame">
+      <div class="f-label"><span class="n">3</span>Scheduled today — Tools-row pill (your screenshot)<span class="badge-meta">Scrolls off-screen</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="sc-wrap">
+            <div class="sc-top">
+              <div class="sc-head">
+                <h3>Scheduled</h3>
+                <span class="sc-total-big">6</span>
+              </div>
+              <div class="sc-tools">
+                <span class="sc-chip">All workspaces ▾</span>
+                <span class="pc-btn open" style="margin-left:auto;position:relative">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                  Chat
+                  <span class="mk" style="left:-10px;top:-9px">4</span>
+                </span>
+              </div>
+            </div>
+            <div class="sc-list">
+              <div class="sc-group">Today <span>3</span></div>
+              <div class="sc-row"><span class="sc-dot"></span><span class="t">Daily triage digest</span><span class="tm">09:00</span></div>
+              <div class="sc-row"><span class="sc-dot warn"></span><span class="t">Nightly DB backup check</span><span class="tm">22:00</span></div>
+              <div class="sc-group">Weekly <span>3</span></div>
+              <div class="sc-row"><span class="sc-dot"></span><span class="t">Release readiness audit</span><span class="tm">Mon 10:00</span></div>
+            </div>
+            <div class="sc-quickadd">+ Every weekday at 9am…</div>
+          </div>
+        </div>
+        <div class="panel chat">
+          <div class="ch-head">
+            <span class="ch-title">New chat ▾</span>
+            <span class="ch-icon-btn">+</span>
+            <span class="ch-icon-btn">↗</span>
+            <span class="ch-icon-btn">✕</span>
+          </div>
+          <div class="ch-body">
+            <div class="ch-msg" style="color:var(--text-2)">Ask me to create, pause, or edit any scheduled task.</div>
+            <div class="ch-card"><b>Examples</b>· Pause nightly backup until Monday<br>· Run triage at 8:30 AM</div>
+          </div>
+          <div class="ch-composer"><div class="ch-input">Message Scheduled…</div></div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline">4</span>The calmest visual grammar (neutral → <code>--brand-tint</code> when open), <b>but</b> sits in a secondary <code>.sched-tools</code> row below a large <code>6</code>, scrolls off-screen with the list, and its enum hides the <code>working</code> spinner whenever <code>needs_you &gt; 0</code>.</div>
+    </div>
+  </div>
+
+  <!-- ================= ROW 2: PROPOSED ================= -->
+  <div class="sec-hd"><span class="pill prop">Proposed · Option A</span> One Top-Right Main-Panel Header Toggle &amp; Unified Panel Chrome</div>
+  <div class="grid-3">
+
+    <!-- 4. WIKI PROPOSED -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">4</span>Wiki — Sticky top-right corner toggle<span class="badge-meta">No FAB · No 88px dead-zone</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="wk-grid">
+            <div class="wk-dir">
+              <div class="wk-dir-title">Wiki <span>· orbit</span></div>
+              <div class="wk-search">Search wiki…</div>
+              <div class="wk-toc-item">Home</div>
+              <div class="wk-toc-item">Activity</div>
+              <div class="wk-toc-item active">Architecture</div>
+              <div class="wk-toc-sub">Right sidebar</div>
+              <div class="wk-toc-sub">Slot stack</div>
+              <div class="wk-toc-item">Decisions</div>
+              <div class="wk-dir-foot"><span class="mini-btn">Share</span></div>
+            </div>
+            <div class="wk-main">
+              <div class="wk-top-row">
+                <div class="wk-crumb">Wiki › Architecture › <b>Right sidebar</b></div>
+                <span class="pc-btn open" style="position:relative">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                  Chat
+                  <span class="mk ok" style="left:-10px;top:-9px">1</span>
+                </span>
+              </div>
+              <div class="wk-article">
+                <h3>Right-sidebar shell</h3>
+                <p>All docked sidebars sit beside the main panel with an 8px canvas gap and resize between 320px and 50vw.</p>
+                <div class="wk-callout">Every workspace window hosts at most one right column at a time via <code>rightSlot</code>.</div>
+                <div class="wk-prose-bar" style="width:94%"></div>
+                <div class="wk-prose-bar" style="width:82%"></div>
+                <div class="wk-prose-bar" style="width:88%"></div>
+              </div>
+              <div class="inset-bar">
+                <span class="lbl" style="white-space:nowrap">&lt; 1200px</span>
+                <span style="color:var(--text-2);margin-right:auto;white-space:nowrap">Wiki · orbit</span>
+                <span class="btn sm">Share</span>
+                <span class="pc-btn" style="height:26px;font-size:12px"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="panel chat">
+          <div class="ch-head">
+            <span class="ch-title">Wiki chat ▾</span>
+            <span class="ch-icon-btn">+</span>
+            <span class="ch-icon-btn">↗</span>
+            <span class="ch-icon-btn">✕</span>
+          </div>
+          <div class="ch-body">
+            <div class="ch-msg user">Check if HelpDrawer shares width</div>
+            <div class="ch-msg">Yes — Help borrows <code>.wk-chat-slot</code> via <code>rightSlot</code>.</div>
+          </div>
+          <div class="ch-composer">
+            <div class="ch-chip">Right sidebar ×</div>
+            <div class="ch-input">Ask or edit this doc…</div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline ok">1</span>Zero-chrome sticky top-right <b>Chat</b> pill aligns with the breadcrumb / home-state row — immediately beside the 8px gap to the panel. Neutral when closed (calm reading, zero FAB over prose). Below <code>1200px</code>, sits rightmost in <code>.wk-actions</code> beside <code>Share</code>.</div>
+    </div>
+
+    <!-- 5. DRIVE PROPOSED -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>Drive — Neutral/tinted "Chat" + full panel chrome<span class="badge-meta">Restores ↗, ✕ &amp; Activity</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="dr-head">
+            <h3>Drive</h3>
+            <div class="dr-actions">
+              <div class="dr-search">Search…</div>
+              <span class="btn sm primary">Upload</span>
+              <span class="pc-btn open" style="position:relative">
+                <span class="pc-spin"></span>Chat <span class="pc-count">2</span>
+                <span class="mk ok" style="left:18px;top:-11px">2</span>
+              </span>
+            </div>
+          </div>
+          <div class="dr-body">
+            <div class="dr-side">
+              <div class="dr-nav active">My Drive</div>
+              <div class="dr-nav">Shared</div>
+              <div class="dr-nav">Trash</div>
+              <div class="dr-nav">Storage</div>
+            </div>
+            <div class="dr-list">
+              <div class="dr-row sel"><span class="name">Q4-specs/</span><span class="meta">12 items</span></div>
+              <div class="dr-row"><span class="name">release-notes.md</span><span class="meta">18 KB</span></div>
+              <div class="dr-row"><span class="name">demo-walkthrough.mp4</span><span class="meta">42 MB</span></div>
+              <div class="dr-row"><span class="name">design-tokens.json</span><span class="meta">6 KB</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel chat">
+          <div class="ch-head" style="position:relative">
+            <span class="ch-title">Drive chat ▾ <span class="pc-count">2</span></span>
+            <span class="ch-icon-btn hi" title="Activity (uploads & syncs)">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            </span>
+            <span class="ch-icon-btn">+</span>
+            <span class="ch-icon-btn">↗</span>
+            <span class="ch-icon-btn">✕</span>
+            <span class="mk ok" style="right:6px;top:24px">3</span>
+          </div>
+          <div class="ch-body">
+            <div class="ch-msg user">Organize screenshots into Q4-specs</div>
+            <div class="ch-card"><b>2 changes ready</b>Move 2 files into Q4-specs/<span class="tag-w">Needs you</span></div>
+          </div>
+          <div class="ch-composer"><div class="ch-input">Message Drive chat…</div></div>
+          <div class="ch-scope">In My Drive · 1 selected</div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline ok">2</span><b>Upload</b> keeps visual primary hierarchy; <b>Chat</b> becomes the calm chrome toggle showing orthogonal <code>[spinner] Chat [2]</code> (also fixes missing indicators on macOS Drive). <span class="mk-inline ok">3</span>Panel header restores <b>↗</b> and docked <b>✕</b>, plus a one-click <b>Activity</b> button for uploads &amp; syncs.</div>
+    </div>
+
+    <!-- 6. SCHEDULED PROPOSED -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">6</span>Scheduled — Promoted to sticky top-right header<span class="badge-meta">Stays pinned · Inspector swaps</span></div>
+      <div class="win">
+        <div class="panel main">
+          <div class="sc-wrap">
+            <div class="sc-top sticky-hd">
+              <div class="sc-head">
+                <h3>Scheduled <span class="sc-total-inline">6</span></h3>
+                <span class="pc-btn" style="margin-left:auto;position:relative">
+                  <span class="pc-spin"></span>Chat <span class="pc-count">1</span>
+                  <span class="mk ok" style="left:-10px;top:-9px">4</span>
+                </span>
+              </div>
+              <div class="sc-tools">
+                <span class="sc-chip">All workspaces ▾</span>
+                <span class="sc-chip">Active</span>
+              </div>
+            </div>
+            <div class="sc-list">
+              <div class="sc-group">Today <span>3</span></div>
+              <div class="sc-row sel"><span class="sc-dot"></span><span class="t">Daily triage digest</span><span class="tm">09:00</span></div>
+              <div class="sc-row"><span class="sc-dot warn"></span><span class="t">Nightly DB backup check</span><span class="tm">22:00</span></div>
+              <div class="sc-group">Weekly <span>3</span></div>
+              <div class="sc-row"><span class="sc-dot"></span><span class="t">Release readiness audit</span><span class="tm">Mon 10:00</span></div>
+            </div>
+            <div class="sc-quickadd">+ Every weekday at 9am…</div>
+          </div>
+        </div>
+        <div class="panel insp">
+          <div class="ch-head">
+            <span class="ch-title" style="font-size:12px">Daily triage digest</span>
+            <span class="ch-icon-btn">✕</span>
+          </div>
+          <div class="ch-body" style="gap:6px">
+            <div style="font-size:11px;color:var(--text-3)">Every weekday · 09:00</div>
+            <div class="ch-card"><b>Last run · Done</b>Today 09:01 · 42s</div>
+            <div class="ch-card"><b>Next run</b>Tomorrow 09:00</div>
+            <div style="margin-top:auto;font-size:11px;color:var(--brand);font-weight:500">Edit in Chat ›</div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap"><span class="mk-inline ok">4</span>Count moves inline beside <b>Scheduled</b>; <b>Chat</b> sits in the exact same top-right corner as Wiki &amp; Drive inside a non-scrolling header. Closed by default so <b>ScheduleInspector</b> owns the right column; pressing <b>Chat</b> swaps to the docked Chat panel (carrying the selected schedule chip).</div>
+    </div>
+  </div>
+
+  <!-- ================= ROW 3: BUTTON ANATOMY & STATES ================= -->
+  <div class="sec-hd"><span class="pill spec">Shared Component</span> &lt;PageChatButton /&gt; — Orthogonal State Machine (Light &amp; Dark)</div>
+  <div class="state-card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <div style="font-size:14.5px;font-weight:650">Three independent slots: Container (open/closed) · Leading Icon (glyph vs. spinner) · Trailing Badge (amber count vs. green check)</div>
+      <div style="font-size:12px;color:var(--text-2)">Height: <code>32px</code> · Radius: <code>8px</code> · Tokens: <code>--bg-raised</code> / <code>--brand-tint</code> / <code>--warning-solid</code> / <code>--success-solid</code></div>
+    </div>
+
+    <div class="state-grid">
+      <div class="state-cell">
+        <div class="s-name">1. Closed · Idle</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            Chat
+          </span>
+        </div>
+        <div class="s-desc">Quiet chrome at rest.<br><code>aria-pressed="false"</code></div>
+      </div>
+
+      <div class="state-cell">
+        <div class="s-name">2. Open · Idle</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn open">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            Chat
+          </span>
+        </div>
+        <div class="s-desc">Clearly active toggle.<br><code>aria-pressed="true"</code></div>
+      </div>
+
+      <div class="state-cell">
+        <div class="s-name">3. Closed · Working</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn">
+            <span class="pc-spin"></span>
+            Chat
+          </span>
+        </div>
+        <div class="s-desc">14px spinner replaces icon.<br>Zero horizontal jump.</div>
+      </div>
+
+      <div class="state-cell">
+        <div class="s-name">4. Closed · Needs you</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            Chat <span class="pc-count">2</span>
+          </span>
+        </div>
+        <div class="s-desc">Amber capsule (<code>--warning-solid</code>) for approvals / failed syncs.</div>
+      </div>
+
+      <div class="state-cell" style="border-color:var(--brand-border);background:#f5f8ff">
+        <div class="s-name" style="color:var(--brand)">5. Open · Working + Waiting</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn open">
+            <span class="pc-spin"></span>
+            Chat <span class="pc-count">2</span>
+          </span>
+        </div>
+        <div class="s-desc"><b>Orthogonal!</b> Spinner and count coexist without hiding each other.</div>
+      </div>
+
+      <div class="state-cell">
+        <div class="s-name">6. Closed · Updated</div>
+        <div class="s-btn-wrap">
+          <span class="pc-btn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            Chat <span class="pc-check">✓</span>
+          </span>
+        </div>
+        <div class="s-desc">Unseen Wiki rewrite / background completion. Cleared on open.</div>
+      </div>
+    </div>
+
+    <div class="dark-strip">
+      <div class="d-lbl">Dark theme</div>
+      <div class="d-cell"><span class="pc-btn dark"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat</span></div>
+      <div class="d-cell"><span class="pc-btn dark open"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat</span></div>
+      <div class="d-cell"><span class="pc-btn dark"><span class="pc-spin"></span>Chat</span></div>
+      <div class="d-cell"><span class="pc-btn dark"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat <span class="pc-count">2</span></span></div>
+      <div class="d-cell"><span class="pc-btn dark open"><span class="pc-spin"></span>Chat <span class="pc-count">2</span></span></div>
+      <div class="d-cell"><span class="pc-btn dark"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat <span class="pc-check">✓</span></span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

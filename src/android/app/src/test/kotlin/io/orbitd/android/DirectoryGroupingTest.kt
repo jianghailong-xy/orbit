@@ -98,14 +98,14 @@ class DirectoryGroupingTest {
     @Test fun anEndTheRunnerNeverConfirmedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "endReason" to "user_ended")))
 
-    @Test fun aRealFailureIsUnderNeedsYou() =
-        assertTrue(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")))
+    @Test fun aRealFailureIsNotUnderNeedsYou() =
+        assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")))
 
     @Test fun aFailureBeingRetriedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "retryAt" to "2026-10-04T01:00:00Z")))
 
-    @Test fun factsAbsentGroupsAsBefore() {
-        assertTrue(needsYou(failed("a", "endReason" to "user_ended")))
+    @Test fun factsAbsentAFailureIsNotUnderNeedsYou() {
+        assertFalse(needsYou(failed("a", "endReason" to "user_ended")))
         assertFalse(needsYou(failed("a", "retryAt" to "2026-10-04T01:00:00Z")))
     }
 

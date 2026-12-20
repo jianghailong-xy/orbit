@@ -140,6 +140,65 @@ final class AccountMenuLogicTests: XCTestCase {
         XCTAssertEqual(sole.summary, "All online")
     }
 
+    func testMachinesPinsAndDeduplicatesLocalMacAndPreservesWindowsOS() throws {
+        let now = Date(timeIntervalSince1970: 1_790_640_900) // 2026-09-29T00:15:00Z
+        let cloud = try decodeRunner([
+            "id": "r-cloud", "name": "orbit-cloud", "status": "ONLINE", "online": true,
+            "managed": true, "capabilities": ["os:linux"]
+        ])
+        let hpc = try decodeRunner([
+            "id": "r-hpc", "name": "HPC", "status": "ONLINE", "online": true,
+            "lastHeartbeatAt": "2026-09-29T00:14:55Z", "capabilities": ["os:linux"]
+        ])
+        let winBox = try decodeRunner([
+            "id": "r-win", "name": "win-dev", "displayName": "Windows Workstation",
+            "status": "ONLINE", "online": true,
+            "lastHeartbeatAt": "2026-09-29T00:14:55Z", "capabilities": ["os:windows"]
+        ])
+        let localMacRunner = try decodeRunner([
+            "id": "r-mac", "name": "longdeMac-mini.local", "displayName": "long’s Mac mini",
+            "status": "ONLINE", "online": true,
+            "lastHeartbeatAt": "2026-09-29T00:14:55Z", "capabilities": ["os:darwin"]
+        ])
+
+        // Connected: Orbit Cloud 1st, unified local Mac 2nd (deduplicated from bottom), then HPC and Windows.
+        let connectedLocal = LocalMacSidebarState(
+            title: "long’s Mac mini", trailingTag: "This Mac", indicator: .online, runnerID: "r-mac"
+        )
+        let menu = AccountMenuLogic.machines(
+            runners: [hpc, winBox, cloud, localMacRunner],
+            managedRunnerID: "r-cloud",
+            managedStatus: nil,
+            localMac: connectedLocal,
+            now: now
+        )
+        XCTAssertEqual(menu.rows.map(\.name), ["Orbit Cloud", "long’s Mac mini", "HPC", "Windows Workstation"])
+        XCTAssertEqual(menu.rows[1].isLocalMac, true)
+        XCTAssertEqual(menu.rows[1].tag, "This Mac")
+        XCTAssertEqual(menu.rows[1].runnerID, "r-mac")
+        XCTAssertEqual(menu.rows[1].localIndicator, .online)
+        XCTAssertEqual(menu.rows[3].os, "windows")
+        XCTAssertEqual(menu.summary, "All online")
+
+        // Not connected with zero server runners: still surfaces "This Mac · Off" in the submenu.
+        let notConnected = LocalMacSidebarState(
+            title: "This Mac", trailingTag: "Off", indicator: .notConnected, runnerID: nil
+        )
+        let emptyMenu = AccountMenuLogic.machines(
+            runners: [],
+            managedRunnerID: nil,
+            managedStatus: nil,
+            localMac: notConnected,
+            now: now
+        )
+        XCTAssertFalse(emptyMenu.isEmpty)
+        XCTAssertEqual(emptyMenu.rows.count, 1)
+        XCTAssertEqual(emptyMenu.rows[0].name, "This Mac")
+        XCTAssertEqual(emptyMenu.rows[0].tag, "Off")
+        XCTAssertNil(emptyMenu.rows[0].runnerID)
+        XCTAssertEqual(emptyMenu.summary, "None")
+    }
+
     // MARK: - Model routing
 
     func testModelRoutingValueMatchesPreferences() throws {

@@ -316,6 +316,23 @@ public struct WatchTargetStatus: Codable, Equatable, Sendable {
     public let status: String
     public let running: Bool
     public let queued: Bool
+    /// A SESSION target's facts as its own row carries them (`SessionDisplayFacts`), so the strip words
+    /// it as the session list does: a session a wake will resume never reads "Waiting for your reply".
+    /// Nil on a TASK target and from an older server, which the strip words by `status` alone.
+    @LenientSessionField public var phase: SessionPhase? = nil
+    @LenientSessionField public var released: Bool? = nil
+    @LenientSessionField public var lastTurnOutcome: SessionTurnOutcome? = nil
+    @LenientSessionField public var waitingOn: SessionWaitingOn? = nil
+    @LenientSessionField public var holdReason: SessionHoldReason? = nil
+    @LenientSessionField public var endReason: String? = nil
+    @LenientSessionField public var workFinished: Bool? = nil
+
+    /// What the session display functions read (`SessionDisplay`).
+    public var displayFacts: SessionDisplayFacts {
+        SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
+                            waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
+                            holdReason: holdReason)
+    }
 }
 
 /// What a target looked like to the evaluation that recorded a Match or an expiry.

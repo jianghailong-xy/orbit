@@ -448,6 +448,9 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
     /// Kimi only: the site this account's login is on, `mainland-cn` (kimi.com) or `global` (kimi.ai)
     /// — each account's own (`KimiSite.site(of:)`). Absent before its first sign-in.
     public let kimiRegion: String?
+    /// Claude Code on a Mac only, beside an `unknown` auth: the machine's login Keychain refused to be
+    /// read, so the check could not see a login kept there. Not a sign-out.
+    public let keychainUnreadable: Bool?
     /// Claude Code only: this added slot holds the account a Set as default moved out of ~/.claude.
     /// Unless the owner renamed it, it has no `name` and is called by `email`, else "Former default".
     public let formerDefault: Bool?
@@ -458,7 +461,7 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
                 home: String? = nil, codexHome: String? = nil,
                 fingerprintPrefix: String? = nil, pausedUntil: String? = nil,
                 loginExpiresAt: String? = nil, kimiRegion: String? = nil, activeSessions: Int? = nil,
-                formerDefault: Bool? = nil, email: String? = nil) {
+                formerDefault: Bool? = nil, email: String? = nil, keychainUnreadable: Bool? = nil) {
         self.id = id
         self.name = name
         self.auth = auth
@@ -471,6 +474,7 @@ public struct RunnerEngineAccount: Codable, Equatable, Sendable, Identifiable {
         self.activeSessions = activeSessions
         self.formerDefault = formerDefault
         self.email = email
+        self.keychainUnreadable = keychainUnreadable
     }
 }
 
@@ -484,10 +488,12 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
     public let behindSince: String?
     public let updatedAt: String?
     public let message: String?
+    /// The last update left the CLI unable to start and the runner's own repair did not bring it back.
+    public let broken: Bool?
 
     public init(status: String? = nil, at: String? = nil, okAt: String? = nil,
                 latest: String? = nil, behindSince: String? = nil,
-                updatedAt: String? = nil, message: String? = nil) {
+                updatedAt: String? = nil, message: String? = nil, broken: Bool? = nil) {
         self.status = status
         self.at = at
         self.okAt = okAt
@@ -495,6 +501,7 @@ public struct RunnerEngineUpdate: Codable, Equatable, Sendable {
         self.behindSince = behindSince
         self.updatedAt = updatedAt
         self.message = message
+        self.broken = broken
     }
 }
 

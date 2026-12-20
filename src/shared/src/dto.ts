@@ -1278,6 +1278,10 @@ export interface AgentDirProbe {
   /** Local origin clone URL with credentials removed. Omitted if origin is absent or cannot
    *  be read; the server may use it to fill an empty repo_url, never overwrite one. */
   repoUrl?: string;
+  /** Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+   *  Omitted when unknown (older runner, missing/non-git dir, or failed probe); `{}` when probed
+   *  with no remotes configured. */
+  gitRemotes?: Record<string, string>;
   /** Free bytes on the filesystem holding this directory, as available to an unprivileged
    *  writer. Reported per working directory rather than per machine because one runner's
    *  agents can sit on different mounts, and the only number that can gate a run is the one
@@ -2854,6 +2858,10 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code on macOS only, beside an `unknown` auth: the machine's login Keychain refused to be
+   *  read (locked, or behind a dialog no one answered), so the sign-in check could not see a login kept
+   *  there. Not a sign-out. */
+  keychainUnreadable?: true;
   /** Claude Code only: this added slot holds the account that was the Default before a Set as default
    *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
    *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */

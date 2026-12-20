@@ -245,4 +245,15 @@ class LandingPolicyModelsTest {
         assertFalse("The coordinator holds it", waiting.copy(reviewHolder = LandingReviewHolders.COORDINATOR).waitsOnOwner)
         assertFalse(waiting.copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = false)).waitsOnOwner)
     }
+
+    @Test fun landingPolicyChangeCardFoldsLongTextsOnly() {
+        assertFalse(LandingPolicyCopy.policyTextFolds("Verify: (1) lint passes; (2) unit tests pass."))
+        assertTrue(LandingPolicyCopy.policyTextFolds("x".repeat(321)))
+        assertTrue(LandingPolicyCopy.policyTextFolds((1..7).joinToString("\n") { "$it." }))
+        assertFalse(LandingPolicyCopy.reasonFolds("b.spec.ts already fails on main."))
+        assertTrue(LandingPolicyCopy.reasonFolds("The landing failed six times. ".repeat(10)))
+        assertTrue(LandingPolicyCopy.reasonFolds("a\nb\nc\nd\ne"))
+        assertEquals("Show more", LandingPolicyCopy.changeShowMore)
+        assertEquals("Show less", LandingPolicyCopy.changeShowLess)
+    }
 }

@@ -17343,8 +17343,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
+    const codebase = await this.prisma.projectCodebase.findFirst({
+      where: { ownerId: reads.ownerId, slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
+      select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
+    });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
       ownerId: reads.ownerId, workspace, freeTrial: null, worktree: task.forkRunnerId ? 'fork' : undefined,
+      sourceRepoUrl: codebase?.canonicalRepoUrl,
+      sourceRemote: codebase?.refAuthority === 'REMOTE' ? codebase.remoteName ?? 'origin' : undefined,
       dto: { workspaceId, taskId: task.id, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),

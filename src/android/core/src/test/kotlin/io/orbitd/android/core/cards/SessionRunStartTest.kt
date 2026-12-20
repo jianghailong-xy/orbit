@@ -21,6 +21,19 @@ class SessionRunStartTest {
         put("stderr", "git: fatal: couldn't find remote ref refs/heads/project/34bZ3i4AvgJaaow5E9tH")
     })
 
+    @Test fun nonGitFolderNamesMachineAndFix() {
+        val card = SessionRunStart.card(session(sourceState = "REFUSED", code = "SOURCE_WORK_DIR_NOT_GIT",
+            detail = buildJsonObject {
+                put("fixAction", "CLONE_WORKSPACE_REPO")
+                put("reason", "The work folder /repo is not a git checkout.")
+            }), runnerName = "Machine A")!!
+        val copy = card.toString()
+        for (part in listOf("/repo", "Machine A", "Clone the project repository", "remove the project’s codebase binding")) assertTrue(copy.contains(part))
+        assertFalse(copy.contains("CLONE_WORKSPACE_REPO"))
+        assertFalse(copy.contains("credential", ignoreCase = true))
+        assertFalse(copy.contains("again", ignoreCase = true))
+    }
+
     @Test fun aRefusedRunDrawsTheNeverStartedCard() {
         val card = SessionRunStart.card(refusedBaseline)!!
         assertEquals("This run never started", SessionRunStart.title)
@@ -50,7 +63,7 @@ class SessionRunStartTest {
             .contains("what is missing is its landed commit on the integration line project/x:"))
         assertTrue(SessionRunStart.nextStep("SYNC_INTEGRATION_LINE", null).contains("what is missing is its landed commit on the line this run starts from:"))
         assertTrue(SessionRunStart.nextStep("FIX_REF", null).contains("The repository had no ref for this run to start from when it was resolved:"))
-        assertEquals("Fix it as SOMETHING_NEW says, then start it. Until then, a new start meets the same refusal.",
+        assertEquals("Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal.",
             SessionRunStart.nextStep("SOMETHING_NEW", null))
     }
 

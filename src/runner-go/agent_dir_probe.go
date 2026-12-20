@@ -141,13 +141,36 @@ func scanAgentDirs(ctx context.Context, targets []AgentDirTarget) []AgentDirProb
 		probe := AgentDirProbe{AgentID: t.AgentID, WorkDir: t.WorkDir, Exists: true, IsGitRepo: look.isGit,
 			FreeBytes: look.free, TotalBytes: look.total}
 		if probe.IsGitRepo {
-			if origin, err := gitCtx(ctx, dir, "remote", "get-url", "origin"); err == nil {
-				probe.RepoURL = agentDirRepoURL(origin)
+			if remotes := readGitRemotes(ctx, dir); remotes != nil {
+				probe.GitRemotes = remotes
+				if origin, ok := (*remotes)["origin"]; ok && origin != "" {
+					probe.RepoURL = origin
+				}
 			}
 		}
 		out = append(out, probe)
 	}
 	return out
+}
+
+func readGitRemotes(ctx context.Context, dir string) *map[string]string {
+	out, err := gitCtx(ctx, dir, "remote")
+	if err != nil {
+		return nil
+	}
+	remotes := make(map[string]string)
+	for _, line := range strings.Split(out, "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" {
+			continue
+		}
+		if urlOut, uErr := gitCtx(ctx, dir, "remote", "get-url", name); uErr == nil {
+			remotes[name] = agentDirRepoURL(urlOut)
+		} else {
+			remotes[name] = ""
+		}
+	}
+	return &remotes
 }
 
 // dirLook is what lookAtDir found at one path.

@@ -139,6 +139,12 @@ final class RunnersModel {
         await press { _ = try await self.api.installEngine(id, engine: engine) }
     }
 
+    /// Cancel an engine install in flight or dismiss a failed install / finished update report.
+    @discardableResult
+    func cancelInstall(_ id: String) async -> String? {
+        await press { try await self.api.cancelRunnerInstall(id) }
+    }
+
     /// The machine re-reads its CLIs' model lists; the new ones arrive on a later check-in.
     @discardableResult
     func refreshModels(_ id: String) async -> String? {
@@ -281,6 +287,12 @@ final class RunnersModel {
             await load()
             return APIClient.failureReason(error)
         }
+    }
+
+    /// Dismiss a failed Set as default banner on the runner's record.
+    @discardableResult
+    func dismissSetDefaultFailure(_ id: String, engine: LoginEngine, account: String) async -> String? {
+        await press { try await self.api.dismissSetDefaultFailure(id, engine: engine, account: account) }
     }
 
     /// Use again: the Default removed from Orbit back in its use. Orbit's own record, as the removal is,

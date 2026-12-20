@@ -43,11 +43,15 @@ final class PutBackWiringTests: XCTestCase {
         XCTAssertTrue(console.contains("UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),"),
                       "the conversation")
         // Each asks the one rule before it hands the press on.
-        XCTAssertEqual(console.components(separatedBy: "guard SteerDelivery.offersPutBack(bubble) else { return nil }").count, 2,
-                       "the queued tail's")
-        XCTAssertEqual(console.components(separatedBy: "guard let console, SteerDelivery.offersPutBack(bubble) else { return nil }").count, 2,
-                       "the conversation's")
-        XCTAssertEqual(console.components(separatedBy: "return { Task { await console.putBack(bubble) } }").count, 3)
+        XCTAssertTrue(console.contains("        console.putBackAction(bubble)\n"), "the queued tail's")
+        XCTAssertTrue(console.contains("        console?.putBackAction(bubble)\n"), "the conversation's")
+        XCTAssertFalse(console.contains("SteerDelivery.offersPutBack("), "the rule is asked in one place")
+        let model = try source(app + "ConsoleModel.swift")
+        XCTAssertTrue(model.contains("""
+            func putBackAction(_ bubble: UserBubble) -> (() -> Void)? {
+                guard SteerDelivery.offersPutBack(bubble) else { return nil }
+                return { Task { await self.putBack(bubble) } }
+        """))
         let row = try source(app + "Views/Console/UserTurnRow.swift")
         XCTAssertTrue(row.contains("UserBubbleView(bubble: b, onCancelQueued: cancel, steer: steer, onPutBack: putBack)"))
     }

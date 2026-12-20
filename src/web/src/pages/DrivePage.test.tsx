@@ -746,17 +746,17 @@ describe('the folder tree and the list', () => {
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload and a primary Agents; no Settings gear, no Trash', async () => {
+  it('holds Search Drive, New folder, primary Upload and the Chat toggle; no Settings gear, no Trash', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Agents']);
-    const [search, , , agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Chat']);
+    const [search, , upload] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
+    expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([upload]);
 
     // Storage is Settings' (docs/mocks/drive-settings-to-settings), and so is Trash: opened from Settings → Storage.
     expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
