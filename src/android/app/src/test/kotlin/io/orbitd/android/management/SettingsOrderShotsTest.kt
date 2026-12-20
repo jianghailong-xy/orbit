@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.navigation.Destination
@@ -58,6 +59,8 @@ class SettingsOrderShotsTest {
                     """"defaultPermissionMode":"auto","enableOrchestration":true}}"""
                 listOf("runners") -> """[{"id":"r1","name":"workstation","online":true,"lastHeartbeatAt":"$now","maxConcurrent":4},""" +
                     """{"id":"r2","name":"spare-box","online":false,"lastHeartbeatAt":"${now.minusSeconds(3 * 86_400)}","maxConcurrent":2}]"""
+                listOf("workspaces") -> """[{"id":"w1","name":"alpha-repo","runnerId":"r1","lastActiveAt":"$now"},""" +
+                    """{"id":"w2","name":"beta-docs","runnerId":"r2","lastActiveAt":"${now.minusSeconds(7_200)}"}]"""
                 else -> "[]"
             }
             return ApiResponse(200, body.encodeToByteArray())
@@ -102,7 +105,8 @@ class SettingsOrderShotsTest {
         open(null)
         await("1 needs you")
         val order = listOf(SETTINGS_PERSONAL, GENERAL, "Notifications", "Appearance", SETTINGS_PROFILE, "Shared links", AccessTokens.TITLE,
-            MachinesAndModels.MACHINES, MachinesAndModels.ADD_MACHINE, GithubCopy.INTEGRATIONS, SETTINGS_PROVIDERS, "Sign out")
+            MachinesAndModels.MACHINES, MachinesAndModels.ADD_MACHINE, GithubCopy.INTEGRATIONS, SETTINGS_PROVIDERS,
+            SETTINGS_WORKSPACES, "alpha-repo", "beta-docs", NewWorkspaceCopy.NEW_WORKSPACE, "Sign out")
         val tops = order.map(::top)
         assertEquals("top to bottom: $order", tops.sorted(), tops)
         listOf("Preferences", "Account", "Instance", "Admin", "Email", "Change password", MachinesAndModels.TITLE, SESSION_RECAPS, "Terminals")
