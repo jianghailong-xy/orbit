@@ -143,6 +143,8 @@ object ProjectPage {
     data class StatusCount(val cell: OverviewCell, val text: String)
     data class StatusLine(val total: String, val counts: List<StatusCount>)
     const val noTasksYet = "No tasks yet"
+    /** The task graph's empty state, word for word as the web's `ProjectDependencyGraph` says it. */
+    const val noGraphTasks = "No tasks to draw yet"
 
     /** The overview as one status line (web's `project-status-line`, OrbitKit `ProjectPage.statusLine`):
      * the task count, then every lane that holds something, in the lanes' order, each as its count and
