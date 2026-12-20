@@ -2856,6 +2856,10 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code on macOS only, beside an `unknown` auth: the machine's login Keychain refused to be
+   *  read (locked, or behind a dialog no one answered), so the sign-in check could not see a login kept
+   *  there. Not a sign-out. */
+  keychainUnreadable?: true;
   /** Claude Code only: this added slot holds the account that was the Default before a Set as default
    *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
    *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */
