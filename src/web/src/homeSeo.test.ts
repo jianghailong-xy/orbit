@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { ENGINE_CLI_NAMES, HELP_ADMIN_CATEGORY, HELP_CATEGORIES } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { renderHomeDocument } from './entry-home-ssr';
-import { buildHomeHeadHtml, buildHomeJsonLd, HOME_FAQ, HOME_SEO } from './lib/homeSeo';
+import { buildHelpFaqJsonLd, buildHomeHeadHtml, buildHomeJsonLd, HELP_FAQ, HOME_SEO } from './lib/homeSeo';
 
 const publicFile = (name: string) => resolve(process.cwd(), 'public', name);
 
@@ -16,13 +16,13 @@ describe('homepage SEO and GEO metadata', () => {
     expect(HOME_SEO.description.length).toBeLessThanOrEqual(160);
   });
 
-  it('emits valid Schema.org Organization, WebSite, SoftwareApplication, and FAQPage JSON-LD', () => {
+  it('emits valid Schema.org Organization, WebSite, and SoftwareApplication JSON-LD for the homepage and FAQPage for /help', () => {
     const data = buildHomeJsonLd('0.2.4-beta.6');
     expect(data['@context']).toBe('https://schema.org');
     const graph = data['@graph'] as Array<Record<string, unknown>>;
     const byType = new Map(graph.map((node) => [String(node['@type']), node]));
 
-    expect([...byType.keys()]).toEqual(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage']);
+    expect([...byType.keys()]).toEqual(['Organization', 'WebSite', 'SoftwareApplication']);
 
     const app = byType.get('SoftwareApplication')!;
     expect(app.license).toBeUndefined();
@@ -30,9 +30,12 @@ describe('homepage SEO and GEO metadata', () => {
     expect(app.downloadUrl).toBe('https://orbitd.io/download');
     expect(app.url).toBe('https://orbitd.io/');
 
-    const faq = byType.get('FAQPage')!;
+    const faq = buildHelpFaqJsonLd();
+    expect(faq['@context']).toBe('https://schema.org');
+    expect(faq['@type']).toBe('FAQPage');
+    expect(faq.url).toBe('https://orbitd.io/help');
     const entities = faq.mainEntity as Array<{ name: string; acceptedAnswer: { text: string } }>;
-    expect(entities.map((e) => ({ question: e.name, answer: e.acceptedAnswer.text }))).toEqual(HOME_FAQ);
+    expect(entities.map((e) => ({ question: e.name, answer: e.acceptedAnswer.text }))).toEqual(HELP_FAQ);
   });
 
   it('generates complete head tags and parseable JSON-LD with no executable inline scripts', () => {
@@ -55,13 +58,14 @@ describe('homepage SEO and GEO metadata', () => {
     expect(parsed['@context']).toBe('https://schema.org');
   });
 
-  it('statically renders complete semantic HTML with strict heading hierarchy and every FAQ item', () => {
+  it('statically renders complete semantic HTML with strict heading hierarchy and no FAQ section on the homepage', () => {
     const { bodyHtml } = renderHomeDocument('1.0.0');
     const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${bodyHtml}</body></html>`, 'text/html');
 
     expect(doc.querySelector('header')).not.toBeNull();
     expect(doc.querySelector('main')).not.toBeNull();
     expect(doc.querySelector('footer')).not.toBeNull();
+    expect(doc.querySelector('#faq')).toBeNull();
 
     const h1s = [...doc.querySelectorAll('h1')];
     expect(h1s).toHaveLength(1);
@@ -78,15 +82,13 @@ describe('homepage SEO and GEO metadata', () => {
     for (const engineName of Object.values(ENGINE_CLI_NAMES)) {
       expect(text).toContain(engineName);
     }
-    for (const item of HOME_FAQ) {
-      expect(text).toContain(item.question);
-      expect(text).toContain(item.answer);
-    }
+    expect(text).not.toContain('Questions, answered plainly.');
     expect(text).not.toMatch(/open[- ]source/i);
     expect(text).not.toMatch(/\bMIT\b/);
     expect(text).not.toMatch(/self[- ]?host/i);
     expect(HOME_SEO.description).not.toMatch(/open[- ]source|\bMIT\b|self[- ]?host/i);
     expect(JSON.stringify(buildHomeJsonLd('1.0.0'))).not.toMatch(/open[- ]source|opensource\.org|\bMIT\b|self[- ]?host/i);
+    expect(JSON.stringify(buildHelpFaqJsonLd())).not.toMatch(/open[- ]source|opensource\.org|\bMIT\b|self[- ]?host/i);
   });
 });
 
@@ -127,6 +129,7 @@ describe('public crawl and AI discovery assets', () => {
     expect(locs).toContain('https://orbitd.io/download');
     expect(locs).toContain('https://orbitd.io/help');
     expect(locs).toContain('https://orbitd.io/privacy');
+    expect(locs).toContain('https://orbitd.io/delete-account');
 
     for (const category of HELP_CATEGORIES) {
       const url = `https://orbitd.io/help/${category.slug}`;

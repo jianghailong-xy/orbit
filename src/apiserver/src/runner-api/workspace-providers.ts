@@ -21,6 +21,9 @@ export interface WorkspaceProviderPair {
   models: string[];
   /** Catalog models on a usable pair that are currently refused (e.g. for quota or model health), with why. */
   withheld?: Array<{ model: string; reason: string }>;
+  /** On a usable built-in sign-in whose runner reports its accounts disagreeing: why it is usable, in one sentence
+   *  (`The default account is signed out; "Account 4" is signed in and will be used.`). */
+  note?: string;
   /** The pair the workspace's sessions start on when none is named. */
   default?: true;
 }
@@ -107,13 +110,21 @@ export async function workspaceProviderView(
     // provider_list names only what is in scope: a shared provider outside it is not one this caller can pass.
     if (!provider.inScope) return;
     for (const verdict of own) {
+      // A built-in engine's own sign-in, usable on another account than Default's: say so, so that a signed-out Default
+      // on the machine is not read as the engine being signed out.
+      const note = verdict.reason === undefined && provider.credential.kind === 'login'
+        ? input.engines?.[verdict.engine]?.signInNote : undefined;
       pairs.push({
         provider: verdict.provider,
         engine: verdict.engine,
         builtin: index < builtinCount,
         ...(verdict.reason !== undefined
           ? { usable: false, reason: verdict.reason, models: [] }
-          : { usable: true, models: verdict.models, ...(verdict.withheld?.length ? { withheld: verdict.withheld } : {}) }),
+          : {
+            usable: true, models: verdict.models,
+            ...(verdict.withheld?.length ? { withheld: verdict.withheld } : {}),
+            ...(note ? { note } : {}),
+          }),
       });
     }
   });

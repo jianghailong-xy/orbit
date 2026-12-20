@@ -101,6 +101,15 @@ object ScheduleCopy {
         const val draftShort = "draft"
         /** A schedule row's last-run line ([ScheduleDisplay.lastRunLine]). */
         const val lastRun = "Last run {when}"
+        /**
+         * A Run now's row ([ScheduleDisplay.runRowLine], §8.4): one that covers a slot names it, under way and once it ended
+         * well; any other is an extra run. A scheduled run waiting behind one under way says for which.
+         */
+        const val inPlaceOf = "Run now, in place of {time}"
+        const val inPlaceOfShort = "In place of {time}"
+        const val ranEarly = "Ran early, in place of {time}"
+        const val extraRun = "Extra run"
+        const val waitingBehind = "waiting for the {time} run to end"
     }
     object Tags {
         const val failedInARow = "Failed {count} in a row"
@@ -108,6 +117,7 @@ object ScheduleCopy {
         const val failed = "Failed"
         const val known = "Known"
         const val new = "New"
+        const val waiting = "Waiting"
     }
     val runStates: Map<String, String> = mapOf(
         "QUEUED" to "Queued",
@@ -134,9 +144,11 @@ object ScheduleCopy {
         "CANCELLED_BY_OWNER" to "was stopped by you",
         "OVER_BUDGET" to "was over what you allowed this week",
         "LANDING_FAILED" to "could not land on main",
+        "RAN_EARLY" to "ran early by Run now",
     )
     val runReasonTexts: Map<String, String> = mapOf(
         "OVER_BUDGET" to "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
+        "RAN_EARLY" to "Ran early by Run now",
     )
     val failureReasonsWithSummary: Map<String, String> = mapOf(
         "REPORTED_FAILED" to "reported a failure: {summary}",
@@ -498,11 +510,17 @@ object ScheduleCopy {
         "row.runningShort" to Row.runningShort,
         "row.draftShort" to Row.draftShort,
         "row.lastRun" to Row.lastRun,
+        "row.inPlaceOf" to Row.inPlaceOf,
+        "row.inPlaceOfShort" to Row.inPlaceOfShort,
+        "row.ranEarly" to Row.ranEarly,
+        "row.extraRun" to Row.extraRun,
+        "row.waitingBehind" to Row.waitingBehind,
         "tags.failedInARow" to Tags.failedInARow,
         "tags.held" to Tags.held,
         "tags.failed" to Tags.failed,
         "tags.known" to Tags.known,
         "tags.new" to Tags.new,
+        "tags.waiting" to Tags.waiting,
         "runStates.QUEUED" to runStates.getValue("QUEUED"),
         "runStates.RUNNING" to runStates.getValue("RUNNING"),
         "runStates.AWAITING_APPROVAL" to runStates.getValue("AWAITING_APPROVAL"),
@@ -525,7 +543,9 @@ object ScheduleCopy {
         "failureReasons.CANCELLED_BY_OWNER" to failureReasons.getValue("CANCELLED_BY_OWNER"),
         "failureReasons.OVER_BUDGET" to failureReasons.getValue("OVER_BUDGET"),
         "failureReasons.LANDING_FAILED" to failureReasons.getValue("LANDING_FAILED"),
+        "failureReasons.RAN_EARLY" to failureReasons.getValue("RAN_EARLY"),
         "runReasonTexts.OVER_BUDGET" to runReasonTexts.getValue("OVER_BUDGET"),
+        "runReasonTexts.RAN_EARLY" to runReasonTexts.getValue("RAN_EARLY"),
         "failureReasonsWithSummary.REPORTED_FAILED" to failureReasonsWithSummary.getValue("REPORTED_FAILED"),
         "failureReasonsWithSummary.LANDING_FAILED" to failureReasonsWithSummary.getValue("LANDING_FAILED"),
         "heldReasons.WORKSPACE_NOT_OWNED.clause" to heldReasons.getValue("WORKSPACE_NOT_OWNED").clause,
