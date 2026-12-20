@@ -291,7 +291,8 @@ describe('open by default (board ②, owner Q1 A)', () => {
     const buttons = document.querySelectorAll<HTMLElement>('.files-head-actions button');
     const last = buttons[buttons.length - 1]!;
     expect(last).toBe(fab());
-    expect(last.textContent).toBe('Chat');
+    expect(last.textContent).toBe('Agent');
+    expect(last.querySelector('.anticon-robot')).toBeTruthy();
     expect(document.querySelectorAll('.files-head .orbit-button-primary')).toHaveLength(1);
     expect(document.querySelector('.files-head .orbit-button-primary')?.textContent).toBe('Upload');
     expect(last.classList.contains('orbit-button-primary')).toBe(false);

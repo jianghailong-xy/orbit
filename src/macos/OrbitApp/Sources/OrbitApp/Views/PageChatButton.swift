@@ -17,16 +17,14 @@ struct PageChatButton: View {
     var compact: Bool = false
     /// True for in-page header pills (macOS Wiki/Drive/Scheduled); false inside native iOS `.toolbar` items.
     var pillChrome: Bool = true
-    var label: String = "Chat"
+    var label: String = "Agent"
     var countAccessibilityLabel: String? = nil
     var identifier: String = "page-chat-button"
     let action: () -> Void
 
     private var showUpdated: Bool { needsYouCount == 0 && updated && !open }
 
-    private var glyphName: String {
-        open && compact ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right"
-    }
+    private var glyphName: String { "sparkles" }
 
     private var resolvedAccessibilityLabel: String {
         if needsYouCount > 0 {

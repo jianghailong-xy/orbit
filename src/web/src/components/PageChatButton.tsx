@@ -1,4 +1,4 @@
-import { CheckOutlined, CommentOutlined } from '@ant-design/icons';
+import { CheckOutlined, RobotOutlined } from '@ant-design/icons';
 import type { JSX } from 'react';
 import { Tooltip } from './ui/Tooltip';
 
@@ -59,8 +59,9 @@ export function PageChatButton({
   const state = buttonState(working, needsYouCount, updated, open);
   const showUpdated = needsYouCount === 0 && updated && !open;
   const badgeAria = countLabel ?? defaultCountLabel(needsYouCount);
-  const tooltip = label && label !== 'Chat' ? label : open ? 'Hide chat' : 'Chat';
-  const ariaLabel = label && label !== 'Chat' ? `Chat · ${label}` : undefined;
+  const statusLabel = label && label !== 'Chat' && label !== 'Agent' ? label : null;
+  const tooltip = statusLabel ?? (open ? 'Hide agent' : 'Agent');
+  const ariaLabel = statusLabel ? `Agent · ${statusLabel}` : undefined;
 
   return (
     <Tooltip content={tooltip} side="bottom" align="end">
@@ -78,9 +79,9 @@ export function PageChatButton({
         {working ? (
           <span className="page-chat-btn-ring" data-chat-ring="" aria-hidden="true" />
         ) : (
-          <CommentOutlined className="page-chat-btn-ic" aria-hidden="true" />
+          <RobotOutlined className="page-chat-btn-ic" aria-hidden="true" />
         )}
-        <span className="page-chat-btn-label">Chat</span>
+        <span className="page-chat-btn-label">Agent</span>
         {needsYouCount > 0 ? (
           <span className="page-chat-btn-count" data-chat-count="" aria-label={badgeAria}>
             {needsYouCount > 99 ? '99+' : needsYouCount}

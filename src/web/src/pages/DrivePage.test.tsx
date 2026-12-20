@@ -753,7 +753,7 @@ describe('the header', () => {
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Chat']);
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Agent']);
     const [search, , upload] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([upload]);

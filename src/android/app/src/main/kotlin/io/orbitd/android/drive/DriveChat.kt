@@ -191,10 +191,10 @@ internal fun DriveChatButton(store: DriveStore) {
         store.syncs.any { it.running }
     val count = chats.needsYou + store.syncs.count { it.needsHandling }
     val label = when {
-        count > 0 -> "${DriveChatCopy.FAB_IDLE}, ${DriveChatCopy.fabNeedsYou(count)}"
-        working -> "${DriveChatCopy.FAB_IDLE}, ${DriveChatCopy.FAB_WORKING}"
-        chats.updated && !chats.shown -> "${DriveChatCopy.FAB_IDLE}, ${DriveChatCopy.FAB_UPDATED}"
-        else -> DriveChatCopy.FAB_IDLE
+        count > 0 -> "Agent, ${DriveChatCopy.fabNeedsYou(count)}"
+        working -> "Agent, ${DriveChatCopy.FAB_WORKING}"
+        chats.updated && !chats.shown -> "Agent, ${DriveChatCopy.FAB_UPDATED}"
+        else -> "Agent"
     }
     PageChatButton(
         open = chats.shown,
