@@ -17,59 +17,10 @@ import XCTest
 /// SwiftUI does not exist on Linux and `ConsoleView.swift` is compiled only by the macOS and iOS
 /// jobs, so the rule is asserted over the source, each check written so that putting a scroll back
 /// outside an update is what turns it red.
-final class TranscriptScrollWiringTests: XCTestCase {
-
-    private enum WiringError: Error, CustomStringConvertible {
-        case missing(String)
-        var description: String {
-            switch self {
-            case .missing(let what):
-                return "\(what) was not found above this test. If it moved, move this check with "
-                    + "it rather than deleting it: it is the only gate on Linux that sees whether "
-                    + "the transcript still scrolls only from inside an update."
-            }
-        }
-    }
+final class TranscriptScrollWiringTests: XCTestCase, WiringTestCase {
 
     private static let viewPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift"
     private static let consolePath = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
-
-    private func source(_ relative: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return try String(contentsOf: candidate, encoding: .utf8)
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw WiringError.missing(relative)
-    }
-
-    /// One stretch of a file, so a match elsewhere cannot answer for the part being asserted about.
-    private func section(_ source: String, from: String, to: String) throws -> String {
-        guard let start = source.range(of: from),
-              let end = source.range(of: to, range: start.upperBound..<source.endIndex) else {
-            throw WiringError.missing("\(from) … \(to)")
-        }
-        return String(source[start.lowerBound..<end.lowerBound])
-    }
-
-    /// The code with its comments taken out: several comments NAME `proxy.scrollTo`, and a sentence
-    /// is not a call. (`://` is a URL in a string, not a comment.)
-    private func code(_ source: String) -> String {
-        source.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            var from = line.startIndex
-            while let slashes = line.range(of: "//", range: from..<line.endIndex) {
-                if slashes.lowerBound > line.startIndex, line[line.index(before: slashes.lowerBound)] == ":" {
-                    from = slashes.upperBound
-                    continue
-                }
-                return String(line[..<slashes.lowerBound])
-            }
-            return String(line)
-        }.joined(separator: "\n")
-    }
 
     /// Every block that opens with `opener` (which ends in `{`), braces balanced, opener included.
     private func blocks(opening opener: String, in code: String) -> [String] {
@@ -94,9 +45,9 @@ final class TranscriptScrollWiringTests: XCTestCase {
     }
 
     private func transcriptView() throws -> String {
-        code(try section(try source(Self.viewPath),
-                         from: "struct TranscriptView: View {",
-                         to: "private struct CoastingButton"))
+        codeWithoutTrailingComments(try section(try repoSource(Self.viewPath),
+                                                from: "struct TranscriptView: View {",
+                                                to: "private struct CoastingButton"))
     }
 
     /// No scroll is made from a closure that runs outside an update. The main-queue hops stay — the
@@ -208,10 +159,10 @@ final class TranscriptScrollWiringTests: XCTestCase {
     /// Both review sheets may refresh the console while they are open. Streaming after that read
     /// must not pull the transcript off the preview the owner will return to when closing the sheet.
     func testReviewPresentationKeepsThePreviewAwayFromTheLiveTail() throws {
-        let host = code(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift"))
+        let host = codeWithoutTrailingComments(try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift"))
         XCTAssertTrue(host.contains(".environment(\\.transcriptReviewingCard, approvalReview != nil || promotionReview != nil)"),
                       "both existing sheet hosts tell the transcript that the owner is reviewing")
-        XCTAssertTrue(code(try source(Self.viewPath)).contains("@Environment(\\.transcriptReviewingCard) private var reviewingCard"))
+        XCTAssertTrue(codeWithoutTrailingComments(try repoSource(Self.viewPath)).contains("@Environment(\\.transcriptReviewingCard) private var reviewingCard"))
         let view = try transcriptView()
         let follow = try XCTUnwrap(blocks(opening: ".onChange(of: console.stateRevision) {", in: view).first)
         XCTAssertTrue(follow.contains("if atBottom && !console.detached && !reviewingCard {"),
@@ -243,9 +194,9 @@ final class TranscriptScrollWiringTests: XCTestCase {
     /// (`onAppear`, a session switch) and the List update that makes it, and the trim is the publish
     /// that removes the most rows — a thousand-row window's head.
     func testTheReadingHistoryTrimIsNotPublishedFromInsideTheTranscriptsUpdate() throws {
-        let body = code(try section(try source(Self.consolePath),
-                                    from: "func setReadingHistory(_ reading: Bool) {",
-                                    to: "/// Enforce `maxWindowItems`"))
+        let body = codeWithoutTrailingComments(try section(try repoSource(Self.consolePath),
+                                                           from: "func setReadingHistory(_ reading: Bool) {",
+                                                           to: "/// Enforce `maxWindowItems`"))
         let later = blocks(opening: "Task {", in: body)
         XCTAssertTrue(later.contains { $0.contains("trimWindow()") && $0.contains("publishStateNow()") },
                       "the trim must still be made and published — from the Task, a turn later")

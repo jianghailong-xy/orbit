@@ -5899,6 +5899,30 @@ final class ConsoleModel {
         pendingAttachments += chips.filter { $0.remoteID.map { !staged.contains($0) } ?? true }
     }
 
+    /// The press that puts `bubble`'s words back, or nil where it is not offered: one rule for the
+    /// conversation's rows and the queued tail's.
+    func putBackAction(_ bubble: UserBubble) -> (() -> Void)? {
+        guard SteerDelivery.offersPutBack(bubble) else { return nil }
+        return { Task { await self.putBack(bubble) } }
+    }
+
+    /// The session as the list holds it, when its runner's update is what holds what it queued — or a full
+    /// runner, run or batch, which is said in the same places by the same rules
+    /// (docs/mocks/queued-card-runner-full): the foot row, the queued page and the tray's waiting rows.
+    func heldSession(in app: AppModel) -> Session? {
+        guard let session = app.session(id: sessionID),
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
+        return session
+    }
+
+    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
+    func cloneWaitCard(in app: AppModel) -> QueuedClone.Card? {
+        guard let session = app.session(id: sessionID) else { return nil }
+        return QueuedClone.card(session: session, workspace: cloneWorkspace,
+                                heard: app.cloneLedger.heard(cloneWorkspace?.id),
+                                storedAt: cloneWorkspaceReadAt)
+    }
+
     /// An interrupt drops the still-queued (not-yet-leased) follow-ups server-side, and the reducer
     /// clears them locally to match (web parity). Rather than silently lose what the user typed, fold
     /// that queued text back into the composer so it can be edited and resent. Called just before the

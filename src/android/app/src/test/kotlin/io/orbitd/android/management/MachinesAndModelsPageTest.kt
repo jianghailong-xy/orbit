@@ -57,8 +57,9 @@ class MachinesAndModelsPageTest {
     }
     private fun await(text: String) = compose.waitUntil(60_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     /** Where [text] starts down the page, scrolled out of view or not (boundsInRoot clips to what is on screen). */
-    private fun top(text: String) = top(hasText(text))
-    private fun top(matcher: SemanticsMatcher) = compose.onNode(matcher).fetchSemanticsNode().positionInRoot.y
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+    /** The machine's own row on Settings: a workspace's row under Workspaces names the same machine. */
+    private fun machineRow() = hasText("Old alias") and hasText("running", substring = true) and hasClickAction()
     private fun runnerReads() = fixture.calls.count { it == "GET runners" }
     /** Moves the test clock on by [ms] in frames: a delay in an effect elapses only when the clock moves. */
     private fun advance(ms: Long) { repeat((ms / 500).toInt()) { compose.mainClock.advanceTimeBy(500); compose.waitForIdle() } }
@@ -198,17 +199,17 @@ class MachinesAndModelsPageTest {
         compose.onAllNodesWithContentDescription("More for Old alias").assertCountEquals(0)
         // ...and iOS's disclosure chevron in their place.
         compose.onAllNodesWithTag("runner-chevron:${fixture.RUNNER}").assertCountEquals(1)
-        val runnerRow = hasText("Old alias") and hasText("running", substring = true)
+        val machine = compose.onNode(machineRow()).fetchSemanticsNode().positionInRoot.y
         assertTrue("Personal, then Machines, its machine, Add machine, Integrations, then Providers",
             top(SETTINGS_PERSONAL) < top(MachinesAndModels.MACHINES) &&
-            top(MachinesAndModels.MACHINES) < top(runnerRow) && top(runnerRow) < top(MachinesAndModels.ADD_MACHINE) &&
+            top(MachinesAndModels.MACHINES) < machine && machine < top(MachinesAndModels.ADD_MACHINE) &&
             top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS) && top(GithubCopy.INTEGRATIONS) < top(SETTINGS_PROVIDERS))
         // A machine offline is the Machines header's to count, and not the Providers row's.
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
         revision++
         compose.waitUntil(60_000) { compose.onAllNodes(hasText("1 needs you")).fetchSemanticsNodes().size >= 2 }
         compose.onNode(hasText(SETTINGS_PROVIDERS) and hasText("1 needs you") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(runnerRow and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(machineRow()).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(OrbitRoute(Destination.SETTINGS, "providers"), OrbitRoute(Destination.RUNNER, fixture.RUNNER)), opened) }
         assertEquals(SETTINGS_PROVIDERS, settingsTitle("providers"))
         assertEquals(MachinesAndModels.MACHINES, settingsTitle("machines"))
