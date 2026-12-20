@@ -85,7 +85,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(listing.contains("runnerOffline: inputs.runnerOffline)"),
                       "an offline Runner silences a folder row's spinner, as the workspace row's")
         let inputs = try slice(agents, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["sessions: agents.agentSessions, tagFilter: tagFilter,", "folders: app.sessionFolders,",
+        for part in ["sessions: agents.agentSessions,", "pages: agents.pages(listScope(view)), placements: agents.placements(listScope(view)),",
+                     "tagFilter: tagFilter,", "folders: app.sessionFolders,",
                      "view: view, groupByTag: groupByTag,", "runnerOffline: agents.runnerIsOffline(agent.runnerId)"] {
             XCTAssertTrue(inputs.contains(part), "the grouping's inputs carry `\(part)`")
         }
@@ -269,8 +270,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the view the page was opened in becomes the list's")
         XCTAssertTrue(page.contains("@State private var tagFilter: String?"))
         XCTAssertTrue(page.contains("tagFilter: tagFilter, folderID: address.folderID,"))
-        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new view reloads")
-        XCTAssertTrue(page.contains("await app.agents?.loadSessions(agentID: address.agentID, view: view)"))
+        XCTAssertTrue(page.contains(".task(id: listScope(view).source) {"), "a new view reloads")
+        XCTAssertTrue(page.contains("await app.agents?.loadSessions(listScope(view))"))
         XCTAssertFalse(page.contains("address.view ==") || page.contains("view: address.view"),
                        "nothing reads the opening view but `view` and the seed")
         // The phone's list names a view other than Open under the workspace's name (board Q3).

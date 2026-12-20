@@ -617,6 +617,7 @@ struct AgentPanes: View {
         var view: SessionView
         var sessions: [Session]
         var sessionsLoading: Bool
+        var hasMore: Bool
         var tags: [SessionTag]
         var workspaceHasFolders: Bool
         var focusRequest: Int
@@ -624,10 +625,11 @@ struct AgentPanes: View {
     }
 
     private var freshReadings: Readings {
-        Readings(view: app.sessionListView(for: agent.id), sessions: agents.agentSessions,
-                 sessionsLoading: agents.sessionsLoading, tags: app.sessionTags,
-                 workspaceHasFolders: app.sessionFolders.contains { $0.workspaceId == agent.id },
-                 focusRequest: app.sessionListFocusRequest, openListStatus: app.openListStatus)
+        let scope = listScope(app.sessionListView(for: agent.id))
+        return Readings(view: scope.view, sessions: agents.agentSessions,
+                        sessionsLoading: agents.isLoading(scope), hasMore: agents.hasMore(scope), tags: app.sessionTags,
+                        workspaceHasFolders: app.sessionFolders.contains { $0.workspaceId == agent.id },
+                        focusRequest: app.sessionListFocusRequest, openListStatus: app.openListStatus)
     }
 
     /// Whether the list is on screen. The phone's stack is the only place it is covered; iPad's
@@ -650,7 +652,23 @@ struct AgentPanes: View {
         #if os(iOS)
         if let covered { return covered.sessionsLoading }
         #endif
-        return agents.sessionsLoading
+        return agents.isLoading(listScope(view))
+    }
+    private var hasMore: Bool {
+        #if os(iOS)
+        if let covered { return covered.hasMore }
+        #endif
+        return agents.hasMore(listScope(view))
+    }
+    /// The list this pane shows in `view`, and how it is read.
+    private func listScope(_ view: SessionView) -> SessionListScope {
+        SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,
+                         byTag: tagFilter != nil || groupByTag)
+    }
+    /// Whether the workspace's list has no row to draw. A list read as pages may hold folder rows alone.
+    private func isEmptyList(_ listing: SessionFolderListing) -> Bool {
+        guard listScope(view).isPaged else { return paneSessions.isEmpty }
+        return listing.sessions.isEmpty && listing.folders.allSatisfy { $0.sessionCount == 0 }
     }
     private var sessionTags: [SessionTag] {
         #if os(iOS)
@@ -722,8 +740,8 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #endif
-            if view != .open && !isSearching && agents.hasMoreSessions {
-                SessionListShowMoreRow(agents: agents)
+            if view != .open && !isSearching && hasMore {
+                SessionListShowMoreRow(agents: agents, scope: listScope(view))
             }
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
@@ -801,7 +819,7 @@ struct AgentPanes: View {
                 } actions: {
                     Button("Clear filter") { tagFilter = nil }
                 }
-            } else if folder == nil, paneSessions.isEmpty {
+            } else if folder == nil, isEmptyList(folderListing) {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
                 // will be, while the title's line says "Loading sessions…" (board 02 ④).
@@ -820,7 +838,7 @@ struct AgentPanes: View {
         // Open/Tasks/Runners lists). The pull control shows its own spinner, so reload *without*
         // `reset:` to update the rows in place rather than blanking the list mid-gesture.
         .refreshable {
-            await agents.loadSessions(agentID: agent.id, view: view)
+            await agents.loadSessions(listScope(view))
         }
         // Typing in the column's search field (declared on `AgentContentColumn`) searches the server —
         // every workspace, scope and message text — and the hits show here in place of the sections;
@@ -852,7 +870,8 @@ struct AgentPanes: View {
             }
         }
         #endif
-        // Reload when either the agent or the view changes (one key so a fast switch coalesces), so
+        // Reload when the list read changes: the agent, the view and, in Completed and All, the folder
+        // and whether it is by tag (one key so a fast switch coalesces), so
         // external changes (new sessions, status transitions made from the web) show up without
         // reopening the agent. The task is bound to this pane's lifetime: switching agent/view
         // cancels and restarts it.
@@ -869,12 +888,12 @@ struct AgentPanes: View {
         // second later, otherwise once a minute while the stream is live; while it is down, after
         // 15 s, then 30, 60 and every 120 s (`SessionListPage.streamDown`), and once when it is back;
         // never while the app cannot be seen (docs/list-freshness-design.md §4 R6).
-        .task(id: "\(agent.id)|\(view.rawValue)") {
-            await agents.loadSessions(agentID: agent.id, view: view, reset: true)
+        .task(id: listScope(view).source) {
+            await agents.loadSessions(listScope(view), reset: true)
             await app.projects?.load()
             guard view != .open else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
-                await agents.loadSessions(agentID: agent.id, view: view)
+                await agents.loadSessions(listScope(view))
             }
         }
         #if os(macOS)
@@ -1720,7 +1739,9 @@ struct AgentPanes: View {
     /// What the list's grouping is computed from, read off the models each pass — which is also
     /// what re-runs the body when one of them changes (see `SessionListingMemo`).
     private var listInputs: SessionListInputs {
-        SessionListInputs(workspaceID: agent.id, sessions: agents.agentSessions, tagFilter: tagFilter,
+        SessionListInputs(workspaceID: agent.id, sessions: agents.agentSessions,
+                          pages: agents.pages(listScope(view)), placements: agents.placements(listScope(view)),
+                          tagFilter: tagFilter,
                           folderID: folder?.folderID,
                           accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions,
                           folders: app.sessionFolders, projects: app.projects?.sidebarProjects ?? [],
@@ -1777,6 +1798,8 @@ struct AgentPanes: View {
     }
 
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
+        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),
+                                                              recaps: inputs.recaps) }) { return paged }
         let shownSessions = inputs.shownSessions
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
@@ -2131,25 +2154,26 @@ struct AgentPanes: View {
     }
 }
 
-/// The last row of a Completed / Trash list that answered a full page: reads the list a page longer,
+/// The last row of a Completed / Trash list with more behind what is loaded: reads its next page,
 /// as the web's list does when it is scrolled to its end. Those lists are read a page at a time
 /// because the server builds them whole on every read (`SessionListPage`).
 struct SessionListShowMoreRow: View {
     let agents: AgentsModel
+    let scope: SessionListScope
 
     var body: some View {
         Button {
-            Task { await agents.loadMoreSessions() }
+            Task { await agents.loadNextPage(scope) }
         } label: {
             HStack {
                 Spacer()
-                if agents.loadingMoreSessions { ProgressView().controlSize(.small) }
-                Text(agents.loadingMoreSessions ? "Loading…" : "Show more")
+                if agents.isLoadingMore(scope) { ProgressView().controlSize(.small) }
+                Text(agents.isLoadingMore(scope) ? "Loading…" : "Show more")
                 Spacer()
             }
         }
         .buttonStyle(.borderless)
-        .disabled(agents.loadingMoreSessions)
+        .disabled(agents.isLoadingMore(scope))
         // The separator starts where the session rows' do, not under the centred label.
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }

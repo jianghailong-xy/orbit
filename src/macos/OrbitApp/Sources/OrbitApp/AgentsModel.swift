@@ -78,7 +78,8 @@ final class AgentsModel {
     var loading: Bool { loadState.loading }
     var errorText: String?
 
-    // The selected agent's sessions for the current Open/Completed/Trash view.
+    // The selected agent's sessions for the current Open/Completed/Trash view. Of a list read as pages
+    // (`listings`), the rows those pages hold, its folder pages' too: what is loaded, not what is drawn.
     private(set) var agentSessions: [Session] = []
     /// The same scope across every Workspace, for project wording and coordinator placement (and a
     /// project's sessions page, on every shell).
@@ -111,10 +112,22 @@ final class AgentsModel {
     /// The projects `openPlaced` was last read for, so an unchanged list does not read again.
     @ObservationIgnored private var openPlacedKey: String?
     private(set) var sessionsLoading = false
-    /// How many rows a Completed / Trash / All read of this pane asks for: a page
-    /// (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
+    /// What is loaded of each Completed / All list (`GET /sessions/listing`), the workspace's own and
+    /// each folder page's, all of one workspace and view: switching either starts over.
+    struct SessionListing: Equatable {
+        /// The pages read so far, first to last. None when the first read failed.
+        var pages: [SessionListingPage] = []
+        /// Where the pages' projects are coordinated from, and what waits in them; the last answer
+        /// when a later read fails.
+        var placements: [ProjectPlacement] = []
+        var loadingMore = false
+        var next: String? { pages.last?.next }
+    }
+    private(set) var listings: [SessionListScope: SessionListing] = [:]
+    /// How many rows a flat Completed / Trash / All read of this pane (Trash, or by tag) asks for: a
+    /// page (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
     private(set) var sessionLimit = SessionListPage.size
-    /// The last Completed / Trash / All read answered a full page, so there is probably more behind it.
+    /// The last flat Completed / Trash / All read answered a full page, so there is probably more behind it.
     private(set) var hasMoreSessions = false
     private(set) var loadingMoreSessions = false
     /// The pane's Completed / Trash / All reads, one on the wire per list: a poll, a row action's
@@ -126,14 +139,20 @@ final class AgentsModel {
         let limit: Int?
     }
     let sessionListReads = SingleFlightRead<SessionListReadKey, [Session]>()
+    /// The same for the pages of `listings`, one on the wire per page.
+    private struct ListingPageKey: Hashable {
+        let scope: SessionListScope
+        let after: String?
+    }
+    private let listingPageReads = SingleFlightRead<ListingPageKey, SessionListingPage>()
     /// The project-placement reads that go with them, one on the wire per list of projects.
     private let placementReads = SingleFlightRead<String, [ProjectPlacement]>()
     /// The coordinators and waiting members the last placement read brought for the list on screen,
     /// kept when a later one fails.
     private var placedSessions: [Session] = []
-    /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
-    /// list without the view having to thread the agent id / tab back in.
-    private var lastSessionQuery: (agentID: String, view: SessionView)?
+    /// The list `loadSessions` last ran for, so a row action can silently refresh the same list
+    /// without the view having to thread the agent id / tab back in.
+    private var lastSessionQuery: SessionListScope?
     /// Sessions being moved to Trash from this device (`AppModel.deleteSession`), kept out of this
     /// pane's own Completed / Trash reads until the move has settled: a read already on the wire when
     /// Delete was pressed — this pane's poll, or the re-read a delete just before it started — would
@@ -489,7 +508,7 @@ final class AgentsModel {
         runnerOrder = workspaces.runnerOrder
         if let agentID {
             cancelPendingOpenRowFlush()
-            lastSessionQuery = (agentID, .open)
+            lastSessionQuery = SessionListScope(agentID: agentID, view: .open)
         }
     }
 
@@ -610,13 +629,20 @@ final class AgentsModel {
     /// snapshot (`applyOpenSnapshot`), but Completed / Trash are this pane's own query — so those rows
     /// would otherwise keep the old name until the next fetch. See `AppModel.renameSession`.
     func applyRenamedSession(_ id: String, title: String) {
+        patchListings { $1.patchingRow(id) { $0.settingTitle(title) } }
         guard let index = agentSessions.firstIndex(where: { $0.id == id }) else { return }
         agentSessions[index] = agentSessions[index].settingTitle(title)
     }
 
     /// File this pane's row in a folder on the spot, for the same reason: a Completed row isn't in
-    /// the Open snapshot. See `AppModel.moveSession`.
+    /// the Open snapshot. Of the loaded pages, its entry leaves the lists it is no longer filed in, and
+    /// the folder rows' counts follow it. See `AppModel.moveSession`.
     func applyMovedSession(_ id: String, folderID: String?) {
+        let holder = listings.first { $0.value.pages.holdsEntry(id) }?.key
+        patchListings { scope, pages in
+            let filed = pages.filingEntry(id, in: folderID, scope: scope.folderID)
+            return holder.map { filed.movingTally(from: $0.folderID, to: folderID) } ?? filed
+        }
         guard let index = agentSessions.firstIndex(where: { $0.id == id }) else { return }
         agentSessions[index] = agentSessions[index].settingFolder(folderID)
     }
@@ -625,6 +651,7 @@ final class AgentsModel {
     /// the same reason: a Completed row isn't in the Open snapshot. See `AppModel.moveSession(_:to:…)`.
     func applyMovedSession(_ id: String, toWorkspace workspaceID: String) {
         guard lastSessionQuery?.agentID != workspaceID else { return }
+        dropFromListings(id)
         agentSessions = SessionFilter.removing(id, from: agentSessions)
     }
 
@@ -632,6 +659,7 @@ final class AgentsModel {
     /// Open rows are refreshed through `applyOpenSnapshot`, but those two scopes otherwise wait for
     /// their polling interval after a coordinator rotation or Project deletion.
     func applyProjectRelation(_ summary: ControlSessionSummary) {
+        patchListings { $1.patchingRow(summary.id) { $0.applyingProjectRelation(summary) } }
         guard let index = agentSessions.firstIndex(where: { $0.id == summary.id }) else { return }
         let merged = agentSessions[index].applyingProjectRelation(summary)
         if merged != agentSessions[index] { agentSessions[index] = merged }
@@ -641,6 +669,7 @@ final class AgentsModel {
     /// list may otherwise retain a tappable ghost row until its next successful polling response.
     func discardSession(_ id: String) {
         cancelPendingOpenRowFlush()
+        dropFromListings(id)
         agentSessions = SessionFilter.removing(id, from: agentSessions)
     }
 
@@ -649,12 +678,51 @@ final class AgentsModel {
     func hideTrashedSession(_ id: String) {
         cancelPendingOpenRowFlush()
         trashing.insert(id)
+        dropFromListings(id)
         agentSessions = SessionFilter.removing(id, from: agentSessions)
         allSessions = SessionFilter.removing(id, from: allSessions)
     }
 
     func revealTrashedSession(_ id: String) {
         trashing.remove(id)
+    }
+
+    /// Patch the loaded pages of every list, writing only where one changed.
+    private func patchListings(_ patch: (SessionListScope, [SessionListingPage]) -> [SessionListingPage]) {
+        var patched = listings
+        for (scope, listing) in listings { patched[scope]?.pages = patch(scope, listing.pages) }
+        assignIfChanged(\.listings, patched)
+    }
+
+    /// Take a session's own entry off every loaded page, and one row off the count of the folder it was
+    /// filed in. A project's entry stays: its other members still place it.
+    private func dropFromListings(_ id: String) {
+        let folderID = listings.first { $0.value.pages.removingSessions([id]) != $0.value.pages }?.key.folderID
+        patchListings { $1.removingSessions([id]).movingTally(from: folderID, to: nil) }
+    }
+
+    // MARK: what a list draws from
+
+    /// The loaded pages of a list read from `GET /sessions/listing`, none of them until the first has
+    /// answered; nil for a list read flat, which draws `agentSessions`.
+    func pages(_ scope: SessionListScope) -> [SessionListingPage]? {
+        scope.isPaged ? listings[scope]?.pages ?? [] : nil
+    }
+
+    func placements(_ scope: SessionListScope) -> [ProjectPlacement] { listings[scope]?.placements ?? [] }
+
+    /// Whether the list has nothing to say yet: its first read has not answered.
+    func isLoading(_ scope: SessionListScope) -> Bool {
+        scope.isPaged ? listings[scope] == nil : sessionsLoading
+    }
+
+    /// Whether there is more of the list behind what is loaded.
+    func hasMore(_ scope: SessionListScope) -> Bool {
+        scope.isPaged ? listings[scope]?.next != nil : scope.view != .open && hasMoreSessions
+    }
+
+    func isLoadingMore(_ scope: SessionListScope) -> Bool {
+        scope.isPaged ? listings[scope]?.loadingMore ?? false : loadingMoreSessions
     }
 
     /// Load one agent's sessions for a view. The list endpoint filters by view only, so narrow to
@@ -666,24 +734,36 @@ final class AgentsModel {
     /// keeps the cached rows up and refreshes them in place, so "back" is instant and holds scroll
     /// position instead of flashing an empty spinner. Background polls pass `reset: false` and never
     /// blank, so a list that legitimately has no sessions doesn't flash the spinner every tick.
-    func loadSessions(agentID: String, view: SessionView, reset: Bool = false) async {
+    func loadSessions(_ scope: SessionListScope, reset: Bool = false) async {
+        let (agentID, view) = (scope.agentID, scope.view)
         // Only the initial (`reset`) fetch of a *different* list blanks; re-entering the same one
         // revalidates in place. Compare before overwriting `lastSessionQuery` with the new query.
+        // A folder page or a tag over the same workspace and view is no switch: its rows stay.
         let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false
+        if lastSessionQuery?.source != scope.source {
+            sessionLimit = SessionListPage.size
+            assignIfChanged(\.hasMoreSessions, false)
+        }
         if !sameList {
             cancelPendingOpenRowFlush()
-            sessionLimit = SessionListPage.size
             placedSessions = []
             openPlaced = []
             openPlacedKey = nil
-            assignIfChanged(\.hasMoreSessions, false)
+            assignIfChanged(\.listings, [:])
         }
-        lastSessionQuery = (agentID, view)
+        lastSessionQuery = scope
+        if scope.isPaged {
+            if reset && !sameList { assignIfChanged(\.agentSessions, []) }
+            // A flat load this one replaces no longer writes, so its spinner is cleared here.
+            assignIfChanged(\.sessionsLoading, false)
+            await loadListing(scope)
+            return
+        }
         // Switching workspace or view doesn't stop a fetch already on the wire (the transport is
         // callback-based; task cancellation doesn't reach URLSession), so its late reply lands here
         // after the switch. Only the load still named by `lastSessionQuery` may write — an older
         // one returns without touching the list, the spinner, or the error of its replacement.
-        let isCurrent = { self.lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false }
+        let isCurrent = { self.lastSessionQuery?.source == scope.source }
         if reset && !sameList {
             // With the app's Open snapshot in hand an Open list has its rows already: show them and
             // let the fetch below refresh them in place.
@@ -703,9 +783,9 @@ final class AgentsModel {
             if isCurrent() { adoptOpen(all, agentID: agentID) }
             return
         }
-        // Completed, Trash and All are read a page of this workspace at a time, as the web's list
-        // reads them: the server builds those lists whole on every read, with no version to answer
-        // an unchanged one from. Open stays the account's whole list, read as before.
+        // Trash, and Completed and All by tag, are read flat, a page of this workspace longer at a time,
+        // as the web's list reads them: the server builds those lists whole on every read, with no
+        // version to answer an unchanged one from. Open stays the account's whole list, read as before.
         let limit = view == .open ? nil : sessionLimit
         let workspaceID = view == .open ? nil : agentID
         let api = api
@@ -737,28 +817,117 @@ final class AgentsModel {
     private func projectPlacementRows(for page: [Session], view: SessionView) async -> [Session] {
         let ids = ProjectPlacement.projectIds(in: page, view: view)
         guard !ids.isEmpty else { return [] }
-        let api = api
-        let key = "\(view.rawValue)|\(ids.joined(separator: ","))"
-        if let answers = try? await placementReads.read(key, { try await api.projectPlacement(view: view, projectIds: ids) }) {
-            placedSessions = ProjectPlacement.sessions(answers)
-        }
+        if let answers = await readPlacements(ids, view: view) { placedSessions = ProjectPlacement.sessions(answers) }
         return placedSessions
     }
 
-    /// Show more: the list on screen read again a page longer (Completed / Trash / All).
-    func loadMoreSessions() async {
-        guard let q = lastSessionQuery, q.view != .open, hasMoreSessions, !loadingMoreSessions else { return }
-        sessionLimit += SessionListPage.size
-        loadingMoreSessions = true
-        defer { loadingMoreSessions = false }
-        await loadSessions(agentID: q.agentID, view: q.view)
+    private func readPlacements(_ ids: [String], view: SessionView) async -> [ProjectPlacement]? {
+        let api = api
+        return try? await placementReads.read("\(view.rawValue)|\(ids.joined(separator: ","))") {
+            try await api.projectPlacement(view: view, projectIds: ids)
+        }
+    }
+
+    /// Read a list's loaded pages again from the start (its first page, when it has none), and write
+    /// them together once the projects they name have been placed. Nothing is written when the
+    /// workspace or the view has moved on meanwhile; another list of the same one keeps its own.
+    private func loadListing(_ scope: SessionListScope) async {
+        let isHeld = { self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view } ?? false }
+        var pages: [SessionListingPage] = []
+        var placements: [ProjectPlacement] = []
+        var reads = 0
+        do {
+            repeat {
+                // As many pages as are loaded by now: the list may have grown during the reads.
+                repeat {
+                    let page = try await readListingPage(scope, after: pages.last?.next)
+                    pages = page.restarted ? [page] : pages + [page]
+                    reads += 1
+                } while pages.last?.next != nil && reads < listings[scope]?.pages.count ?? 1
+                placements = await listingPlacements(of: pages, scope)
+            } while pages.last?.next != nil && reads < listings[scope]?.pages.count ?? 1
+            guard isHeld() else { return }
+            write(pages, placements, to: scope)
+        } catch is SingleFlightRead<ListingPageKey, SessionListingPage>.CoolingDown {
+            // The identical read timed out moments ago and has said so; the rows on screen stay.
+        } catch {
+            guard isHeld() else { return }
+            if listings[scope] == nil { listings[scope] = SessionListing() }
+            if lastSessionQuery == scope { assignIfChanged(\.errorText, friendly(error)) }
+        }
+    }
+
+    private func readListingPage(_ scope: SessionListScope, after: String?) async throws -> SessionListingPage {
+        let api = api
+        return try await listingPageReads.read(ListingPageKey(scope: scope, after: after)) {
+            try await api.sessionListing(workspaceId: scope.agentID, view: scope.view, folderId: scope.folderID,
+                                         limit: SessionListPage.size, after: after)
+        }
+    }
+
+    private func listingPlacements(of pages: [SessionListingPage], _ scope: SessionListScope) async -> [ProjectPlacement] {
+        let ids = ProjectPlacement.projectIds(in: pages.flatMap(\.entries))
+        guard !ids.isEmpty else { return [] }
+        return await readPlacements(ids, view: scope.view) ?? placements(scope)
+    }
+
+    private func write(_ pages: [SessionListingPage], _ placements: [ProjectPlacement], to scope: SessionListScope) {
+        var listing = listings[scope] ?? SessionListing()
+        listing.pages = pages.removingSessions(trashing)
+        listing.placements = placements
+        if listings[scope] != listing { listings[scope] = listing }
+        // By tag, the rows on screen are the flat read's.
+        if lastSessionQuery?.isPaged == true { syncListingRows(scope) }
+    }
+
+    /// What the app looks a loaded session up in (`agentSessions`, `allSessions`): the rows of every list
+    /// loaded for this workspace and view, the workspace's own first.
+    private func syncListingRows(_ scope: SessionListScope) {
+        let held = listings.sorted { ($0.key.folderID ?? "") < ($1.key.folderID ?? "") }.map(\.value)
+        var seen = trashing
+        let rows = held.flatMap(\.pages.rows).filter { seen.insert($0.id).inserted }
+        let placed = held.flatMap { ProjectPlacement.sessions($0.placements) }.filter { seen.insert($0.id).inserted }
+        assignIfChanged(\.allSessions, rows + placed)
+        assignIfChanged(\.agentSessions, SessionFilter.forAgent(rows, agentID: scope.agentID, view: scope.view))
+    }
+
+    /// The list's next page: one read after what is loaded, appended — or put in its place, when the
+    /// server answers that the list starts over. A list read flat is read again a page longer. Nothing
+    /// while one is on its way, or at the list's end.
+    func loadNextPage(_ scope: SessionListScope) async {
+        guard hasMore(scope), !isLoadingMore(scope) else { return }
+        guard scope.isPaged else {
+            guard lastSessionQuery?.source == scope.source else { return }
+            sessionLimit += SessionListPage.size
+            loadingMoreSessions = true
+            defer { loadingMoreSessions = false }
+            await loadSessions(scope)
+            return
+        }
+        listings[scope]?.loadingMore = true
+        defer { listings[scope]?.loadingMore = false }
+        do {
+            // A refresh that landed under the read can leave the list ending elsewhere: read on from there.
+            while let after = listings[scope]?.next {
+                let page = try await readListingPage(scope, after: after)
+                guard let held = listings[scope]?.pages, held.last?.next == after else { continue }
+                let pages = page.restarted ? [page] : held + [page]
+                let placements = await listingPlacements(of: pages, scope)
+                guard listings[scope]?.next == after else { continue }
+                write((page.restarted ? [] : listings[scope]?.pages ?? []) + [page], placements, to: scope)
+                return
+            }
+        } catch is SingleFlightRead<ListingPageKey, SessionListingPage>.CoolingDown {
+        } catch {
+            if listings[scope] != nil, lastSessionQuery == scope { assignIfChanged(\.errorText, friendly(error)) }
+        }
     }
 
     /// Silently refresh the currently-shown session list (after a pin/complete/delete row action).
     /// No-op until a list has been loaded.
     func reloadCurrentSessions() async {
-        guard let q = lastSessionQuery else { return }
-        await loadSessions(agentID: q.agentID, view: q.view)
+        guard let scope = lastSessionQuery else { return }
+        await loadSessions(scope)
     }
 
     /// Adopt the app's shared Open snapshot for the list currently on screen.
