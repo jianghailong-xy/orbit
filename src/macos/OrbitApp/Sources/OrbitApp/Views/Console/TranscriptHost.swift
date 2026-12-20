@@ -51,6 +51,13 @@ private struct TranscriptHost: ViewModifier {
     // Split in four so no one expression is the whole chain: a chain this long timed out the type-checker.
     func body(content: Content) -> some View {
         files(reviews(records(values(content))))
+            // The owner requests this conversation filed, each drawn where it was asked.
+            .onChange(of: appModel.ownerRequests?.forSession(console.sessionID), initial: true) { _, requests in
+                console.adoptOwnerRequests(requests ?? [])
+            }
+            .task(id: console.sessionID) {
+                await appModel.ensureOwnerRequestsLoaded(for: console.sessionID)
+            }
             // A host reused for another session (a schedule's pane picking another run) closes what the last one opened.
             .onChange(of: console.sessionID) { _, _ in
                 promotionReview = nil

@@ -135,7 +135,14 @@ final class OwnerRequestDoorsWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("func refreshIfDue(now: Date = Date(), live: Bool) async"))
 
         let view = try appSource("Views/Console/ConsoleView.swift")
-        XCTAssertTrue(view.contains("await appModel.ensureOwnerRequestsLoaded(for: sessionID)"))
+        let host = try appSource("Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains(".onChange(of: appModel.ownerRequests?.forSession(console.sessionID), initial: true) { _, requests in"))
+        XCTAssertTrue(host.contains("console.adoptOwnerRequests(requests ?? [])"))
+        XCTAssertTrue(host.contains(".task(id: console.sessionID) {"))
+        XCTAssertTrue(host.contains("await appModel.ensureOwnerRequestsLoaded(for: console.sessionID)"))
+        XCTAssertFalse(view.contains("appModel.ownerRequests?.forSession("))
+        XCTAssertFalse(view.contains("console.adoptOwnerRequests("))
+        XCTAssertFalse(view.contains("appModel.ensureOwnerRequestsLoaded("))
         let scroll = try slice(view, from: ".onChange(of: console.ownerRequestRequest, initial: true) { _, request in",
                                to: "\n        }")
         XCTAssertTrue(scroll.contains("landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .top, at: Date())"))
