@@ -2303,7 +2303,34 @@ func checkoutHeadIsCaptured(wt *Worktree) bool {
 		return false
 	}
 	named, err := detachedHeadHasNamedRef(wt.Path, head)
-	return err == nil && named
+	if err != nil {
+		return false
+	}
+	if named {
+		return true
+	}
+	// A read-only CANDIDATE_COMMIT checkout is detached at the pin stored in
+	// refs/orbit-base/<session>. After candidate settlement deletes the holding
+	// refs, that pin is no longer reachable from refs/heads, refs/remotes or
+	// refs/tags, but HEAD still names the same commit as the session base and
+	// no new work sits on the detached tip. A commit past that base stays
+	// protected: HEAD would no longer equal the recorded pin.
+	return detachedHeadMatchesSessionBase(wt, head)
+}
+
+// detachedHeadMatchesSessionBase reports whether HEAD is exactly the commit
+// recorded in refs/orbit-base/<session>. Equality, not ancestry: a checkout
+// that moved off the pin has work this session may still need.
+func detachedHeadMatchesSessionBase(wt *Worktree, head string) bool {
+	if wt == nil || wt.Session == "" || head == "" {
+		return false
+	}
+	repo := wt.RepoDir
+	if repo == "" {
+		repo = wt.Path
+	}
+	base, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(wt.Session))
+	return err == nil && base != "" && strings.EqualFold(strings.TrimSpace(head), strings.TrimSpace(base))
 }
 
 // dropEmptyChatBranch removes a wiki chat's checkout and deletes its branch when the run ends with
