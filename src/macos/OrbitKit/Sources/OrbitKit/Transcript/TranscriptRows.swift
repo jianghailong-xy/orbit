@@ -618,8 +618,8 @@ public enum TranscriptRows {
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
-                             chatCards: [TranscriptChatCard] = [],
-                             undeliveredRetry: UserBubble? = nil) -> [TranscriptRow] {
+                             undeliveredRetry: UserBubble? = nil,
+                             chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }

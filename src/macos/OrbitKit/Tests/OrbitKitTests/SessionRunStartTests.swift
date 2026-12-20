@@ -295,10 +295,10 @@ final class SessionRunStartTests: XCTestCase {
 
         // Connection failures carrying "Failed to authenticate" are NOT signed-out errors.
         let connection = SessionRunStart.card(
-            error: "Failed to authenticate: Cloudflare 502 Bad Gateway",
+            error: "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare",
             sourceState: nil, sourceRefusalCode: nil, sourceRefusalDetail: nil,
-            status: .failed, engine: "claude", numTurns: 0)
-        XCTAssertNotEqual(connection?.cause, .engineSignedOut)
+            status: .failed, numTurns: 0, engine: "claude")
+        XCTAssertNil(connection)
     }
 
     func testZeroTurnFailedCatchAllAndExclusions() throws {

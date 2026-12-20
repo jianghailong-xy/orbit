@@ -2208,8 +2208,8 @@ struct TranscriptView: View {
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
-                             chatCards: chatCards?.cards ?? [],
-                             undeliveredRetry: console.undeliveredRetryBubble)
+                             undeliveredRetry: console.undeliveredRetryBubble,
+                             chatCards: chatCards?.cards ?? [])
     }
 
     /// The name a folded watch turn gives its one target (`OrbitExchangeFold.orbitTurn`): the watch's
