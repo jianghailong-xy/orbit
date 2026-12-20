@@ -60,6 +60,8 @@ export function dispatchRefusalNextStep(
         'The runner could not reach the repository or its credentials were refused. Check the network '
         + `connection and the runner's git credentials for this repository, then start it. ${again}`
       );
+    case 'CLONE_WORKSPACE_REPO':
+      return 'Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding.';
     case 'FIX_WORKSPACE_REMOTE':
       return (
         'The checkout on this machine does not have the git remote this project reads from. Add the '

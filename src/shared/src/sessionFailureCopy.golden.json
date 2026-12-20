@@ -657,6 +657,30 @@
       "alert": "Failed · studio-mac isn't ready for this run"
     },
     {
+      "name": "SETUP, SOURCE_WORK_DIR_NOT_GIT",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOURCE_WORK_DIR_NOT_GIT",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The work folder is not a git checkout of the project’s repository.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
       "name": "SETUP, BASE_REF_NOT_FOUND",
       "input": {
         "reason": {

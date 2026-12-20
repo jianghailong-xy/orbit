@@ -1102,12 +1102,14 @@ private struct WikiChatRunningBody: View {
                 WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
-                WikiChatConversation(console: console)
+                // The session page's own transcript, its surroundings the session page's too: `transcriptHost`, outermost.
+                TranscriptView(wikiChat: console)
                     // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
                     // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
                     .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
                     // Drive's change cards and overwrite questions, each after its turn (board drive-chat 02 ② ③).
                     .environment(\.transcriptChatCards, chat.origin == .drive ? driveCards : nil)
+                    .transcriptHost(console)
                 if waking {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
@@ -1249,17 +1251,6 @@ private struct WikiChatEndedLine: View {
     }
 }
 
-/// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
-/// same `TranscriptHost` the session page gives it.
-struct WikiChatConversation: View {
-    let console: ConsoleModel
-
-    var body: some View {
-        TranscriptView(wikiChat: console)
-            .transcriptHost(console)
-    }
-}
-
 // MARK: - the composer (board 43: the session page's, in the panel)
 
 /// The panel's composer is the session page's own (`ComposerView`, board 43 ② ④ ⑤), over the chat's console — a new
@@ -1377,12 +1368,7 @@ struct WikiChatNewComposer: View {
             } else {
                 guard let agent, let agents = model.agents else { return }
                 made = registry.draftModel(
-                    for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                    configuredProviders: agents.configuredProviders,
-                    configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                    providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                    modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
-                    accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+                    for: agent, agents: agents, accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             }
             made.composerText = chat.draftText
             draft = made

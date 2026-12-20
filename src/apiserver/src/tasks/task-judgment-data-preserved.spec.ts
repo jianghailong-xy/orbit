@@ -4050,9 +4050,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
       '2317_retired_checkout_schema_drop',
-      // 2318 adds the nullable `schedule_run.covers_slot_at` column. Additive: no row is written, and no `task`, preserved
-      // relation, trigger, function or DONE fence is named.
+      // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
       '2318_schedule_run_covers_slot',
+      // Catalog-only source refusal constraint and machine remote probe column.
+      '2319_source_remote_missing_and_machine_remotes',
+      // Catalog-only widening of the session source refusal constraint.
+      '2320_source_work_dir_not_git',
       // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
       // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
       // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
@@ -4060,15 +4063,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2324 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
       // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
       // function or DONE fence is named. Written as 2316, renumbered once main held 2318.
-      '2324_failure_code',
-      // 2325 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
-      // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
-      // trigger, function, or DONE fence is touched. Written as 2313, renumbered as main took 2313, 2317 and 2318.
-      '2325_source_remote_missing_and_machine_remotes',
-      // 2326 validates the `session_source_refusal_code_chk` that 2325 re-added NOT VALID, in a file of its own so the
-      // scan runs outside 2325's ACCESS EXCLUSIVE lock. Catalog-only: no row written, and no `task`, preserved relation,
-      // trigger, function, or DONE fence is named. Written as 2323, renumbered to stay after 2325.
-      '2326_source_refusal_code_chk_validate'],
+      '2324_failure_code'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

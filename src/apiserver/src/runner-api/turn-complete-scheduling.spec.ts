@@ -18,6 +18,7 @@ function makeController(
   coordinatorContextKey: string | null = null,
   turnLeaseGeneration = LEASE_GENERATION,
   coordinatorContextEpoch = 0,
+  hasAssistantReply = true,
   acceptanceKey?: string,
 ) {
   const sessionId = '11111111-1111-4111-8111-111111111111';
@@ -122,10 +123,11 @@ function makeController(
       // The reply the completion boundary looks for before it settles a message turn as
       // ANSWERED. This file is about where the session parks and who is woken, over ordinary
       // turns the engine answered, so there is one.
-      findFirst: async () => ({ id: 'assistant-event' }),
+      findFirst: async () => (hasAssistantReply ? { id: 'assistant-event' } : null),
       // The turn's replies, which a failed turn sent with no error is checked against (failedTurnReason): none with
       // text here, so the result each failed case reports is its reason.
       findMany: async () => [],
+      count: async () => 1,
     },
   };
   const prisma = {
@@ -166,7 +168,7 @@ test('an unavailable acceptance check parks even on a failed shell report and ne
     const delays = reason === 'budget' || reason === 'tool_missing' ? [] : [30_000, 120_000, 300_000];
     for (let i = 0; i <= delays.length; i++) {
       const key = TASK_ACCEPTANCE_CLIENT_TURN_PREFIX + (i ? `retry:${i}:previous:0` : 'message:0');
-      const h = makeController(0, 'task', null, LEASE_GENERATION, 0, key);
+      const h = makeController(0, 'task', null, LEASE_GENERATION, 0, true, key);
       await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
         turnId: 'turn-1', status: RunStatus.FAILED, shellExitCode: -1, acceptanceEndReason: reason,
       });
@@ -365,4 +367,34 @@ test('a failed turn from an old runner stores no kind and fails as it did', asyn
   assert.equal(h.sessionWrites[0].error, 'provider failed');
   assert.equal(h.sessionWrites[0].failureKind, null);
   assert.equal(h.sessionWrites[0].admissionFailure, null);
+});
+
+test('a failed unanswered turn with no runtimeSessionId clamps numTurns increment to 0', async () => {
+  const h = makeController(0, null, null, LEASE_GENERATION, 0, false);
+
+  await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
+    turnId: 'turn-1',
+    status: SharedRunStatus.FAILED,
+    numTurns: 1,
+    error: 'failed to start Antigravity: session/new: context deadline exceeded',
+    admission: true,
+  });
+
+  assert.deepEqual(h.statusWrites, [RunStatus.FAILED]);
+  assert.deepEqual(h.sessionWrites[0].numTurns, { increment: 0 });
+});
+
+test('a failed unanswered turn with explicit admission:false still increments numTurns', async () => {
+  const h = makeController(0, null, null, LEASE_GENERATION, 0, false);
+
+  await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
+    turnId: 'turn-1',
+    status: SharedRunStatus.FAILED,
+    numTurns: 1,
+    error: 'engine failed mid-turn',
+    admission: false,
+  });
+
+  assert.deepEqual(h.statusWrites, [RunStatus.FAILED]);
+  assert.deepEqual(h.sessionWrites[0].numTurns, { increment: 1 });
 });

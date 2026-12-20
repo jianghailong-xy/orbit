@@ -66,6 +66,11 @@ public enum ClaudeRegionCopy {
         "Anthropic doesn’t offer Claude in \(region)."
     }
 
+    /// A grouped Claude Code head's count of its accounts on a blocked machine.
+    public static func claudeRegionAccounts(count: Int) -> String {
+        "\(count) \(count == 1 ? "account" : "accounts")"
+    }
+
     /// The new session hero's link where nothing on the page fixes the reason: it explains instead.
     public static let CLAUDE_REGION_DETAILS = "Details"
 

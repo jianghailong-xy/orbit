@@ -623,3 +623,38 @@ func TestSourcePinFourDistinctFailuresAndNetworkOnlyRetry(t *testing.T) {
 		t.Fatalf("missing ref: expected 0 network retries, got %d pauses", pauses)
 	}
 }
+
+func TestSourcePinWorkDirRefusalCodes(t *testing.T) {
+	_, clone, tip := originAndClone(t)
+	noRemote := t.TempDir()
+	mustGit(t, noRemote, "init")
+	unreachable := filepath.Join(t.TempDir(), "missing.git")
+	mustGit(t, clone, "remote", "set-url", "origin", unreachable)
+	for _, tc := range []struct {
+		name, dir, code string
+	}{
+		{"non-git folder", t.TempDir(), sourceRefusalWorkDirNotGit},
+		{"empty work dir", "", sourceRefusalWorkDirNotGit},
+		{"no remote", noRemote, sourceRefusalRemoteMissing},
+		{"configured unreachable remote", clone, sourceRefusalAuthorityUnreachable},
+	} {
+		for _, candidate := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/candidate=%t", tc.name, candidate), func(t *testing.T) {
+				job := selectedJob(tc.dir)
+				if candidate {
+					job.Source.Kind = sourceKindCandidateCommit
+					job.Source.RevisionSha = tip
+					job.Source.Ref = candidateHoldingRefPrefix + "test"
+				}
+				_, refusal := resolveSourceSha(job)
+				if refusal == nil || refusal.Code != tc.code {
+					t.Fatalf("got %+v, want %s", refusal, tc.code)
+				}
+				if tc.code == sourceRefusalWorkDirNotGit &&
+					(refusal.Detail["workDir"] != tc.dir || refusal.Detail["repoUrl"] != job.Source.RepoURL) {
+					t.Fatalf("missing folder or repository detail: %+v", refusal.Detail)
+				}
+			})
+		}
+	}
+}

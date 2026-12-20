@@ -67,6 +67,8 @@ public enum EngineErrors {
         "invalid model selection (",
         // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
         "there was a network issue connecting to the server",
+        // Antigravity unable to reach Google to verify its saved Google sign-in (googleSignInUnreachableErrorPrefix).
+        "antigravity could not check its google sign-in: ",
         // Antigravity exiting abnormally mid-turn or during ACP startup handshake (antigravityExitedErrorPrefixes).
         "antigravity exited ",
         "antigravity signal: ",
@@ -74,6 +76,8 @@ public enum EngineErrors {
         "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: session/set_mode(",
+        "failed to start antigravity: session/set_model: ",
         "failed to start antigravity: agy acp returned no sessionid",
         "failed to start antigravity: prepare the private gemini directory: ",
         "failed to start antigravity: remove legacy approval hook: ",
@@ -98,11 +102,14 @@ public enum EngineErrors {
     /// "There was a network issue connecting to the server, please try again." Retried, and the card names the
     /// runner reaching Google — without the dropped connection's promise that nothing ran, which it doesn't make.
     static let networkIssueErrorPrefix = "there was a network issue connecting to the server"
+    static let googleSignInUnreachableErrorPrefix = "antigravity could not check its google sign-in: "
 
     /// Is this Antigravity saying it could not reach Google's server?
     static func isNetworkIssueErrorText(_ text: String?) -> Bool {
         guard let text else { return false }
-        return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(networkIssueErrorPrefix)
+        let opening = text.drop(while: { $0.isWhitespace }).lowercased()
+        return opening.hasPrefix(networkIssueErrorPrefix)
+            || opening.hasPrefix(googleSignInUnreachableErrorPrefix)
     }
 
     /// Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake
@@ -114,6 +121,8 @@ public enum EngineErrors {
         "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: session/set_mode(",
+        "failed to start antigravity: session/set_model: ",
         "failed to start antigravity: agy acp returned no sessionid",
         "failed to start antigravity: prepare the private gemini directory: ",
         "failed to start antigravity: remove legacy approval hook: ",

@@ -191,7 +191,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			writeSessionMeta(scratchDir, job, execDir)
 		}
 		numTurns := result.NumTurns
-		if numTurns < 1 {
+		if numTurns < 1 && !(result.Status == stFailed && currentRuntimeSessionID(job) == "") {
 			numTurns = 1
 		}
 		emit(evTurnEnd, withContextWindow(map[string]interface{}{

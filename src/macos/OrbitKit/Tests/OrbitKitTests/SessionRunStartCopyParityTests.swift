@@ -90,6 +90,8 @@ final class SessionRunStartCopyParityTests: XCTestCase {
                           "the port dropped \(action)'s sentence")
         }
 
+        assertSays(server, SessionRunStart.nextStep(fixAction: "CLONE_WORKSPACE_REPO", ref: nil), in: Self.refusal)
+
         // Anything else: a plain-language fallback that never exposes internal action names.
         assertSays(server, "Check the refusal details above, fix the repository or workspace setup, then start it.", in: Self.refusal)
     }

@@ -5,6 +5,8 @@
  * below to that file, so a change here that the contract did not make first goes red.
  */
 
+import type { SessionPhaseFields } from './session-phase';
+
 /** The newest predicate grammar this build serves. */
 export const WATCH_PREDICATE_VERSION = 4;
 
@@ -250,7 +252,7 @@ export interface WatchTargetView {
    * above a composer can say it without a read per target. Null on the same terms as `targetTitle`;
    * absent from an older server.
    */
-  targetStatus?: WatchTargetStatusView | null;
+  targetStatus?: WatchSessionTargetStatusView | null;
   /**
    * The task a SESSION target's session runs (`sessions.task_id`), named and standing as a TASK target
    * on that task reads, so a client can draw a task and its run session as one thing. Null on a
@@ -298,6 +300,14 @@ export interface WatchTargetStatusView {
   /** A PENDING session waits on the task with none running, or the session is QUEUED. */
   queued: boolean;
 }
+
+/**
+ * A SESSION target's standing as its own row reads it (`SessionPhaseFields`), so the strip words it as the
+ * session list does (board docs/mocks/session-display-three-states) and never says "Waiting for your
+ * reply" over a session a wake will resume. Absent on a TASK target and from an older server, which a
+ * client words by `status` alone.
+ */
+export interface WatchSessionTargetStatusView extends WatchTargetStatusView, Partial<SessionPhaseFields> {}
 
 export type WatchDeliveryState = 'PENDING' | 'IN_FLIGHT' | 'DELIVERED' | 'DEAD_LETTER';
 export const WATCH_DELIVERY_STATES: readonly WatchDeliveryState[] = ['PENDING', 'IN_FLIGHT', 'DELIVERED', 'DEAD_LETTER'];

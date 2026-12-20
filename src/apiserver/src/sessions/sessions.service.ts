@@ -1776,6 +1776,7 @@ export class SessionsService {
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
       sourceRemote,
+      sourceRepoUrl: source.columns.sourceRepoUrl ?? undefined,
     };
     const ownerPick = opts?.credential?.kind === 'LOGIN' || opts?.credential?.kind === 'PAT';
     const start = selectMachine

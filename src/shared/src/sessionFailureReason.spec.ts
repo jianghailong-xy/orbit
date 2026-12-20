@@ -50,6 +50,7 @@ const TABLE: Array<{ source: 'code' | 'kind' | 'refusal'; value: string; class: 
   { source: 'refusal', value: 'BASE_REPO_MISMATCH', class: 'SETUP' },
   { source: 'refusal', value: 'SOURCE_AUTHORITY_UNREACHABLE', class: 'SETUP' },
   { source: 'refusal', value: 'SOURCE_REMOTE_MISSING', class: 'SETUP' },
+  { source: 'refusal', value: 'SOURCE_WORK_DIR_NOT_GIT', class: 'SETUP' },
   { source: 'refusal', value: 'BASE_REF_NOT_FOUND', class: 'SETUP' },
   { source: 'refusal', value: 'BASE_SHA_UNAVAILABLE', class: 'SETUP' },
   { source: 'refusal', value: 'DEPENDENCY_BASE_NOT_LANDED', class: 'POLICY_GATE' },

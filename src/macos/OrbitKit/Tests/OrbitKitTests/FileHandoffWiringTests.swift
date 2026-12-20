@@ -140,8 +140,9 @@ final class FileHandoffWiringTests: XCTestCase {
     /// A reader who tapped a file and got a Finder window is told why, on every surface that can tap.
     func testEverySurfaceSaysSoWhenAFileIsOnlyShown() throws {
         let surfaces = [
-            "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift": 2,
-            "src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift": 3,
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/AttachmentViews.swift": 1,
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/MonospaceOutputViewer.swift": 1,
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/MarkdownView.swift": 2,
             "src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeFilePreview.swift": 1,
         ]
         for (path, count) in surfaces {

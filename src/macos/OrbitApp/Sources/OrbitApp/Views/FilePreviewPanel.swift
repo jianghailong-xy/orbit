@@ -385,6 +385,8 @@ struct FilePreviewDialogSheet: View {
     var body: some View {
         FilePreviewPanel(file: file, onClose: { dismiss() }, isDialog: true)
             .frame(width: size.width, height: size.height)
+            // A file opens over this sheet: the transcript's own viewer is under it.
+            .environment(\.openTextFilePreview, nil)
     }
 }
 

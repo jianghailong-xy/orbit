@@ -271,7 +271,7 @@ private struct SubagentQueuedWakesKey: EnvironmentKey {
 }
 
 private struct SubagentStopActionKey: EnvironmentKey {
-    static let defaultValue: (@MainActor (String) -> Void)? = nil
+    static let defaultValue: EquatableAction<String>? = nil
 }
 
 extension EnvironmentValues {
@@ -288,7 +288,7 @@ extension EnvironmentValues {
     }
 
     /// Action to stop a queued or running SubAgent by run id. Nil where no console sets it.
-    var subagentStopAction: (@MainActor (String) -> Void)? {
+    var subagentStopAction: EquatableAction<String>? {
         get { self[SubagentStopActionKey.self] }
         set { self[SubagentStopActionKey.self] = newValue }
     }
