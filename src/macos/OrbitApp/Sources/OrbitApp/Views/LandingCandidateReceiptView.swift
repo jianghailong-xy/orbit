@@ -2425,15 +2425,14 @@ extension LandingCandidateReceiptView {
                 .accessibilityIdentifier("landing-unrun-checks")
         } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
             if compact {
-                // A wrapped Label puts its continuation line under the icon; the HStack keeps a hanging indent.
-                HStack(alignment: .firstTextBaseline, spacing: 25.67) {
-                    Image(systemName: "checkmark")
-                    Text(seal).fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.orbitMono)
-                .foregroundStyle(.green)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(seal)
+                // A wrapped Label puts its continuation line under the icon; this style keeps the Label's own icon
+                // and hangs the text, so the one-line look is unchanged.
+                Label(seal, systemImage: "checkmark")
+                    .labelStyle(HangingSealLabelStyle())
+                    .font(.orbitMono)
+                    .foregroundStyle(.green)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(seal)
             } else {
                 Label(seal, systemImage: "checkmark")
                     .font(.orbitMono)
@@ -2747,5 +2746,18 @@ struct LandingDeclineSheet: View {
 
     private func submit() {
         onDecline(kind, OwnerReviewLanding.declineReason(kind: kind, note: note))
+    }
+}
+
+/// The compact checks line: the Label's icon, then text that may wrap with its continuation lines under its first
+/// character. The gap is the one the stock Label drew at the default size and scales with Dynamic Type.
+private struct HangingSealLabelStyle: LabelStyle {
+    @ScaledMetric(relativeTo: .footnote) private var gap: CGFloat = 22
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: gap) {
+            configuration.icon
+            configuration.title.fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
