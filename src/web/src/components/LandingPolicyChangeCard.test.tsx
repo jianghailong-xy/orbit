@@ -110,4 +110,29 @@ describe('LandingPolicyChangeCard policy section', () => {
     expect(host.textContent).toContain(COPY.TEXT_UNCHANGED);
     expect(host.querySelectorAll('[role="radio"]')).toHaveLength(0);
   });
+
+  it('folds long Proposed / Previous texts and a long reason under Show more, never the Changes view', async () => {
+    const tail = ' (4) docs build and the full Vitest suite pass with every check run as written.'.repeat(6);
+    const why = 'The landing for this project has failed six times, never on a test result. '.repeat(5);
+    await mount(request({ previousPolicyText: PREVIOUS + tail, proposedPolicyText: PROPOSED + tail, reason: why }));
+    const folds = () => [...host.querySelectorAll<HTMLButtonElement>('.landing-policy-change-fold')];
+    expect(host.querySelector('.landing-policy-change-text.is-folded')).toBeNull();
+    expect(folds().map((b) => b.textContent)).toEqual([COPY.SHOW_MORE]);
+    expect(host.querySelector('.landing-policy-change-reason-folded')).not.toBeNull();
+    await act(async () => { folds()[0].click(); });
+    expect(host.querySelector('.landing-policy-change-reason-folded')).toBeNull();
+    expect(folds()[0].textContent).toBe(COPY.SHOW_LESS);
+    await pick(COPY.VIEW_PROPOSED);
+    expect(box()?.textContent).toBe(PROPOSED + tail);
+    expect(host.querySelector('.landing-policy-change-text.is-folded')).not.toBeNull();
+    await act(async () => { folds()[0].click(); });
+    expect(host.querySelector('.landing-policy-change-text.is-folded')).toBeNull();
+  });
+
+  it('draws short texts whole, with no fold button', async () => {
+    await mount(request({ previousPolicyText: PREVIOUS, proposedPolicyText: PROPOSED }));
+    await pick(COPY.VIEW_PROPOSED);
+    expect(host.querySelectorAll('.landing-policy-change-fold')).toHaveLength(0);
+    expect(host.querySelector('.is-folded, .landing-policy-change-reason-folded')).toBeNull();
+  });
 });
