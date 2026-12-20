@@ -52,6 +52,8 @@ struct WorkflowBlockView: View {
         .sheet(isPresented: $showingCalls) {
             WorkflowCallsSheet(card: card, fullPayload: fullPayload ?? taskActivity?.fullPayload)
                 .environment(\.taskActivity, taskActivity)
+                // A file opens over this sheet: the transcript's own viewer is under it.
+                .environment(\.openTextFilePreview, nil)
         }
     }
 

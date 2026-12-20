@@ -71,9 +71,10 @@ struct ChatAttachmentFile: View {
     let attachment: TurnAttachment
     @Environment(AttachmentImageStore.self) private var store
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.openTextFilePreview) private var openTextFilePreview
     @State private var fetching = false
-    @State private var textPreview: TextFilePreview?
-    @State private var previewData: Data?
+    /// The viewer outside a transcript (task detail, a review sheet, a guest view), where no host opens it.
+    @State private var fallbackPreview: TextFilePreviewTarget?
     @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
@@ -176,21 +177,7 @@ struct ChatAttachmentFile: View {
         .buttonStyle(.plain)
         .disabled(fetching)
         .help(helpText)
-        .monospaceOutputViewer(
-            isPresented: Binding(
-                get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil; previewData = nil } }
-            ),
-            text: textPreview?.text ?? "",
-            lineCount: textPreview?.lineCount ?? 0,
-            title: name,
-            previewKind: textPreview?.kind ?? .plain,
-            onOpenFile: {
-                if let previewData, !FileHandoff.deliver(previewData, named: name, app: app) {
-                    app?.showToast("Couldn't open that file", detail: name, tone: .error)
-                }
-            }
-        )
+        .textFilePreview($fallbackPreview, app: app)
         #if os(macOS)
         .sheet(item: $macFallbackPreview) { target in
             FilePreviewDialogSheet(file: target)
@@ -213,60 +200,49 @@ struct ChatAttachmentFile: View {
         #endif
         guard !fetching else { return }
         fetching = true
+        let requestedName = name
+        let requestedMime = effectiveMime
         let shouldProbeMetadata = resolvedHit == nil && attachment.mime == nil && !FilePreviewLogic.hasFileExtension(attachment.name)
         Task {
             defer { fetching = false }
-            let data: Data?
-            var resolvedName = name
-            var resolvedMime = effectiveMime
-            if shouldProbeMetadata {
-                if let fetched = await store.attachment(for: attachment.id) {
-                    data = fetched.data
-                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: baseName, headerFileName: fetched.fileName)
-                    resolvedMime = fetched.mime
-                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
-                    resolvedAttachment = ResolvedAttachment(
-                        id: attachment.id,
-                        name: resolvedName,
-                        mime: fetched.mime,
-                        kind: detectedKind
-                    )
-                    #if os(macOS)
-                    if let previewKind = detectedKind {
-                        let request = FilePreviewRequest(
-                            key: "attachment:\(attachment.id)",
-                            name: resolvedName,
-                            path: nil,
-                            mime: fetched.mime,
-                            source: .attachment(id: attachment.id),
-                            kind: previewKind
-                        )
-                        if app?.macFilePreviewPanelAvailable == true {
-                            app?.openMacFilePreview(request)
-                        } else {
-                            macFallbackPreview = request
-                        }
-                        return
-                    }
-                    #endif
-                } else {
-                    data = nil
-                }
-            } else {
-                data = await store.data(for: attachment.id)
-            }
-            guard let data else {
+            guard let file = await store.resolveAttachmentFile(attachment.id, name: requestedName, mime: requestedMime,
+                                                               probe: shouldProbeMetadata) else {
                 // Told its bytes went, the chip says so; anything else may come back.
                 if store.expiry(attachment.id) == nil {
-                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: requestedName, tone: .error)
                 }
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
-                previewData = data
-                textPreview = preview
-            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
-                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+            if shouldProbeMetadata {
+                resolvedAttachment = ResolvedAttachment(id: attachment.id, name: file.name, mime: file.mime, kind: file.kind)
+                #if os(macOS)
+                if let previewKind = file.kind {
+                    let request = FilePreviewRequest(
+                        key: "attachment:\(attachment.id)",
+                        name: file.name,
+                        path: nil,
+                        mime: file.mime,
+                        source: .attachment(id: attachment.id),
+                        kind: previewKind
+                    )
+                    if app?.macFilePreviewPanelAvailable == true {
+                        app?.openMacFilePreview(request)
+                    } else {
+                        macFallbackPreview = request
+                    }
+                    return
+                }
+                #endif
+            }
+            if let preview = TextFilePreview(data: file.data, fileName: file.name, mime: file.mime) {
+                let target = TextFilePreviewTarget(preview: preview, data: file.data, title: file.name)
+                if let openTextFilePreview {
+                    openTextFilePreview(target)
+                } else {
+                    fallbackPreview = target
+                }
+            } else if !FileHandoff.deliver(file.data, named: file.name, app: app) {
+                app?.showToast("Couldn't open that file", detail: file.name, tone: .error)
             }
         }
     }
