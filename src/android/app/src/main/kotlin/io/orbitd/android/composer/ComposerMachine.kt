@@ -1,6 +1,5 @@
 package io.orbitd.android.composer
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -152,10 +151,10 @@ internal object ComposerMachine {
 }
 
 /**
- * The composer's machine pill, under the place pill: "Pick for me · <machine>" when automatic (with a Full badge if all slots
- * are busy), or "<machine>" with a pin glyph when pinned — shown only when the workspace has two or more machines. With none ready
- * it warns "No machine ready". Its menu opens with Pick for me and the recommendation, then every attached machine — Manual-only
- * ones included — with its live availability.
+ * The composer's machine line, quietly seated under the place pill without a competing border: "Pick for me · <machine>" when
+ * automatic (with inline amber "· Full" if all slots are busy), or "<machine>" with a leading pin glyph when pinned — shown only
+ * when the workspace has two or more machines. With none ready it warns "No machine ready". Its menu opens with Pick for me and
+ * the recommendation, then every attached machine — Manual-only ones included — with its live availability.
  */
 @Composable
 internal fun MachinePill(
@@ -179,33 +178,31 @@ internal fun MachinePill(
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val amber = Ink.amber
+    val lineInk = if (refused) amber else muted
+    val leadIcon = when {
+        refused -> R.drawable.ic_warning
+        picked != null -> R.drawable.ic_pin_filled
+        else -> R.drawable.ic_runner
+    }
     Box {
         Row(
-            Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            Modifier.clip(RoundedCornerShape(8.dp))
                 .clickable(enabled = enabled, role = Role.Button) { open = true }
                 .semantics(mergeDescendants = true) { contentDescription = spoken }
                 .testTag("new-session-machine")
-                .heightIn(min = 32.dp).padding(horizontal = 12.dp),
+                .heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(if (refused) R.drawable.ic_warning else R.drawable.ic_runner), null, Modifier.size(15.dp),
-                tint = if (refused) amber else muted)
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (refused) amber else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.widthIn(max = 240.dp))
-            if (picked != null) {
-                Spacer(Modifier.width(5.dp))
-                Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(12.dp), tint = muted)
-            }
+            Icon(painterResource(leadIcon), null, Modifier.size(13.dp), tint = lineInk)
+            Spacer(Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = lineInk, modifier = Modifier.widthIn(max = 240.dp))
             if (full != null) {
-                Spacer(Modifier.width(6.dp))
-                Text(Copy.FULL, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = amber,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(amber.copy(alpha = 0.14f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("· ${Copy.FULL}", style = MaterialTheme.typography.bodySmall, color = amber)
             }
-            Spacer(Modifier.width(6.dp))
-            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
+            Spacer(Modifier.width(5.dp))
+            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp), tint = lineInk)
         }
         OrbitDropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.testTag("new-session-machine-menu").widthIn(min = 260.dp)) {
             MachineOption(Copy.PICK_FOR_ME, ComposerMachine.autoDetail(recommended, picked, preview),

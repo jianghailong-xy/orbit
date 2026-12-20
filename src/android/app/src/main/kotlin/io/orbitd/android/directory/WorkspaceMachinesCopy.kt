@@ -93,7 +93,6 @@ object WorkspaceMachinesCopy {
     fun runsAutomatically(machine: String, full: Boolean = false) =
         "Runs on $machine, picked automatically${if (full) ", all slots busy" else ""}"
     fun runsPinned(machine: String) = "Runs on $machine, pinned"
-    fun overrideLine(machine: String) = "Machine override for this session · $machine"
 
     // SubAgent block (§9.4).
     const val REMOVED_MACHINE = "Removed machine"

@@ -47,42 +47,32 @@ struct WorkspaceMachinePicker: View {
     }
 
     #if os(iOS)
-    /// The machine sits under the place chip as a quiet line that opens the Run on sheet
-    /// ("Pick for me · <machine>" when automatic, "<machine> 📌" when pinned, with a Full badge when
-    /// all slots on the automatic pick are busy). The same line and sheet serve wiki chat and the
-    /// states where the hero gives way to the pending bubble or status cards.
+    /// The machine sits under the place chip as a quiet borderless line in secondary ink that opens the
+    /// Run on sheet ("Pick for me · <machine>" when automatic, with inline amber "· Full" when all slots
+    /// are busy; leading pin swap when pinned). The same line and sheet serve wiki chat and the states
+    /// where the hero gives way to the pending bubble or status cards.
     @ViewBuilder
     private var iosPlacement: some View {
         if let machines = workspace.machines, machines.count > 1 {
             Button { choosingMachine = true } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Image(systemName: machineIcon)
-                        .font(.orbitLabel.weight(.medium))
+                        .font(.orbitMeta.weight(.medium))
                         .foregroundStyle(lineInk)
                     Text(copy.iosLabel)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
-                    if console.explicitMachine != nil {
-                        Image(systemName: "pin.fill")
-                            .font(.orbitMeta.weight(.medium))
-                            .foregroundStyle(lineInk)
-                    }
+                        .foregroundStyle(lineInk)
                     if copy.full != nil {
-                        Text(WorkspaceMachinePickerCopy.fullBadge)
-                            .font(.orbitMeta.weight(.semibold))
+                        Text("· \(WorkspaceMachinePickerCopy.fullBadge)")
                             .foregroundStyle(pillWarning)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(pillWarning.opacity(0.14),
-                                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                     Image(systemName: "chevron.down")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(lineInk)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -104,12 +94,12 @@ struct WorkspaceMachinePicker: View {
     }
 
     private var machineIcon: String {
-        copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer"
+        if copy.noMachineReady { return "exclamationmark.triangle" }
+        return console.explicitMachine != nil ? "pin.fill" : "desktopcomputer"
     }
 
     private var lineInk: Color { copy.noMachineReady ? pillWarning : pillQuiet }
     private var pillWarning: Color { .orange }
-    private var pillText: Color { .primary }
     private var pillQuiet: Color { .secondary }
     private var copy: MachinePillCopy { MachinePillCopy(console: console, agents: agents, app: app) }
 
