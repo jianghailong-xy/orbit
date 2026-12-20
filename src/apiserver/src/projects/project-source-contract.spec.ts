@@ -77,6 +77,8 @@ const NON_CODE_TOKENS = new Set([
   'ASSIGN_ON_FORK_RUNNER', 'FORK_OUTSIDE_PROJECT',
   // SQL 关键字
   'NOT NULL',
+  // G7 的环境子因：errno 名，不是拒绝码。
+  'ENOSPC',
 ]);
 
 test('SR47 正文没有码表之外的错误码', () => {
