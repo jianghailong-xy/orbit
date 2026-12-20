@@ -178,14 +178,14 @@ function Sidebar({ on }: { on: string }) {
   );
 }
 
-/** The project's tasks: where each one sits in the graph, in pixels down and percent across, and what it shows. */
-const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; top: number; detail: ReactNode }> = [
-  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', top: 209, detail: 'Done · evidence confirmed' },
-  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', top: 79, detail: <Chip>build-server · Codex</Chip> },
-  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', top: 209, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
-  { title: 'Build and test the iOS client', state: 'run', left: '35%', top: 339, detail: <Chip>mac-studio · Claude Code</Chip> },
-  { title: 'Update the API docs', state: 'idle', left: '67.8%', top: 144, detail: 'Waits for 1 task' },
-  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', top: 294, detail: 'Waits for 3 tasks' },
+/** The project's tasks: where each one sits in the graph (percent across, and vertical midpoint in the 494-unit viewBox). */
+const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> = [
+  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', midY: 247, detail: 'Done · evidence confirmed' },
+  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
+  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
+  { title: 'Build and test the iOS client', state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
+  { title: 'Update the API docs', state: 'idle', left: '67.8%', midY: 182, detail: 'Waits for 1 task' },
+  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', midY: 332, detail: 'Waits for 3 tasks' },
 ];
 
 function ProjectScene() {
@@ -209,7 +209,7 @@ function ProjectScene() {
           </div>
         </div>
         <div className="home-graph">
-          {/* Each edge leaves a task's right side at its middle (38px down) and enters the next column the same way. */}
+          {/* Each edge leaves a task's right side at its vertical midpoint and enters the next column the same way. */}
           <svg viewBox="0 0 100 494" preserveAspectRatio="none" aria-hidden="true">
             <path className="home-edge--done" d="M32.2 247 H33.6 V117 H35" />
             <path className="home-edge--done" d="M32.2 247 H35" />
@@ -220,7 +220,14 @@ function ProjectScene() {
             <path d="M65 377 H66.4 V332 H67.8" />
           </svg>
           {TASKS.map((t) => (
-            <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
+            <div
+              key={t.title}
+              className={`home-node home-node--${t.state}`}
+              style={{
+                left: t.left,
+                top: `calc(${((t.midY / 494) * 100).toFixed(4)}% - var(--home-node-h, 76px) / 2)`,
+              }}
+            >
               <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
@@ -1037,7 +1044,9 @@ export function HomePage() {
     const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
-    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
+    const rawWinMarginTop = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).marginTop) : NaN;
+    const winMarginTop = Number.isFinite(rawWinMarginTop) ? rawWinMarginTop : 16;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + winMarginTop : 0;
     const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
     const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
     const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;

@@ -492,7 +492,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect(selected()).toEqual(['A project']);
     expect(drawing().textContent).toContain('Billing API v2');
-    expect(drawing().querySelectorAll('.home-node')).toHaveLength(6);
+    const nodes = [...drawing().querySelectorAll('.home-node')] as HTMLElement[];
+    expect(nodes).toHaveLength(6);
+    for (const node of nodes) {
+      expect(node.style.top).toMatch(/^calc\(\d+(?:\.\d+)?% - var\(--home-node-h, 76px\) \/ 2\)$/);
+    }
 
     await openTab('Your machines');
     expect(selected()).toEqual(['Your machines']);
