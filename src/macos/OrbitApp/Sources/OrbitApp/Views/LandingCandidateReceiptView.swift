@@ -2414,19 +2414,21 @@ extension LandingCandidateReceiptView {
     }
 
     /// The tree seal only once every check is done (design §3.4); E2 counts the checks that never ran instead.
-    @ViewBuilder private var verifiedSeal: some View {
+    @ViewBuilder private func verifiedSeal(compact: Bool = false) -> some View {
         let unrun = OwnerReviewLanding.unfinishedInjectionCount(candidate, mode: reviewMode)
         if unrun > 0 {
             Text(OwnerReviewLandingCopy.checksDidntRun(unrun))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(compact ? nil : 1)
+                .fixedSize(horizontal: false, vertical: compact)
                 .accessibilityIdentifier("landing-unrun-checks")
         } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
             Label(seal, systemImage: "checkmark")
                 .font(.orbitMono)
                 .foregroundStyle(.green)
-                .lineLimit(1)
+                .lineLimit(compact ? nil : 1)
+                .fixedSize(horizontal: false, vertical: compact)
         }
     }
 
@@ -2452,7 +2454,7 @@ extension LandingCandidateReceiptView {
                 // (seal and Decline… truncated, Merge into main wrapped onto two lines), the seal takes its own line.
                 if compact {
                     VStack(alignment: .trailing, spacing: 8) {
-                        verifiedSeal
+                        verifiedSeal(compact: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if mode != .question {
                             ViewThatFits(in: .horizontal) {
@@ -2462,7 +2464,7 @@ extension LandingCandidateReceiptView {
                         }
                     }
                 } else {
-                    verifiedSeal
+                    verifiedSeal()
                     Spacer(minLength: 8)
                     if mode != .question { ownerButtons() }
                 }

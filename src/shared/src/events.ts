@@ -203,6 +203,12 @@ export const DROPPED_CONNECTION_ERROR_PREFIX =
  * the list below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
  */
 export const NETWORK_ISSUE_ERROR_PREFIX = 'there was a network issue connecting to the server';
+/**
+ * The runner's message when `agy` could not reach Google to verify its saved Google sign-in
+ * (`antigravityGoogleUnreachableMessage` in runner-go `antigravity_google_session.go`). Not a sign-out;
+ * retried like `NETWORK_ISSUE_ERROR_PREFIX` with the "Can't reach Google" card.
+ */
+export const GOOGLE_SIGN_IN_UNREACHABLE_ERROR_PREFIX = 'antigravity could not check its google sign-in: ';
 
 /**
  * Antigravity (`agy`) exiting abnormally mid-turn (`exitDetail()` in runner-go `antigravity.go` and
@@ -220,6 +226,8 @@ export const ANTIGRAVITY_EXITED_ERROR_PREFIXES = [
   'failed to start antigravity: authenticate agy acp: ',
   'failed to start antigravity: session/new: ',
   'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: session/set_mode(',
+  'failed to start antigravity: session/set_model: ',
   'failed to start antigravity: agy acp returned no sessionid',
   'failed to start antigravity: prepare the private gemini directory: ',
   'failed to start antigravity: remove legacy approval hook: ',
@@ -264,6 +272,8 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'invalid model selection (',
   // Antigravity's own sentence for a request to Google that failed: NETWORK_ISSUE_ERROR_PREFIX.
   'there was a network issue connecting to the server',
+  // Antigravity unable to reach Google to verify its saved Google sign-in: GOOGLE_SIGN_IN_UNREACHABLE_ERROR_PREFIX.
+  'antigravity could not check its google sign-in: ',
   // Antigravity exiting abnormally mid-turn or during ACP handshake: ANTIGRAVITY_EXITED_ERROR_PREFIXES.
   'antigravity exited ',
   'antigravity signal: ',
@@ -271,6 +281,8 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'failed to start antigravity: authenticate agy acp: ',
   'failed to start antigravity: session/new: ',
   'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: session/set_mode(',
+  'failed to start antigravity: session/set_model: ',
   'failed to start antigravity: agy acp returned no sessionid',
   'failed to start antigravity: prepare the private gemini directory: ',
   'failed to start antigravity: remove legacy approval hook: ',
@@ -295,7 +307,11 @@ export function isDroppedConnectionErrorText(text: string | null | undefined): b
  */
 export function isNetworkIssueErrorText(text: string | null | undefined): boolean {
   if (!text) return false;
-  return text.trimStart().toLowerCase().startsWith(NETWORK_ISSUE_ERROR_PREFIX);
+  const opening = text.trimStart().toLowerCase();
+  return (
+    opening.startsWith(NETWORK_ISSUE_ERROR_PREFIX) ||
+    opening.startsWith(GOOGLE_SIGN_IN_UNREACHABLE_ERROR_PREFIX)
+  );
 }
 
 /**

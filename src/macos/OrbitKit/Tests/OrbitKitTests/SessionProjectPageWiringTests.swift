@@ -1156,7 +1156,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         // The conversation reads the project's page as it appears, at the address the sheet will
         // open, so the count is the sheet's before the sheet is ever presented.
         let read = try slice(console, from: ".task(id: projectButtonReadAddress) {", to: ".sheet(item: $projectSheet")
-        XCTAssertTrue(read.contains("if let address = projectButtonReadAddress { await appModel.loadProjectSessions(address) }"))
+        XCTAssertTrue(read.contains("await pollProjectButton(projectButtonReadAddress)"))
+        XCTAssertTrue(console.contains(".task(id: macProjectButtonReadAddress) {\n            await pollProjectButton(macProjectButtonReadAddress)"),
+                      "the Mac's header button is kept current by the same reads")
+        let polled = try slice(console, from: "private func pollProjectButton(_ address: SessionProjectAddress?) async {",
+                               to: "\n    }")
+        XCTAssertTrue(polled.contains("guard let address else { return }\n        await appModel.loadProjectSessions(address)"))
         // While the sheet is open its page reads these itself: the conversation's reads stop.
         let readAddress = try slice(console, from: "private var projectButtonReadAddress: SessionProjectAddress? {", to: "\n    }")
         XCTAssertTrue(readAddress.contains("projectSheet == nil ? projectSheetAddress : nil"))
@@ -1166,7 +1171,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(draw.contains("if active {\n                    SpinnerGlyph(color: .accentColor)"))
         for poll in ["await appModel.pollProjectSessions(address)", "await appModel.loadProjectIntegration(address)",
                      "await appModel.loadProjectMerge(address)"] {
-            XCTAssertTrue(read.contains(poll), "the conversation keeps `\(poll)` current for the button")
+            XCTAssertTrue(polled.contains(poll), "the conversation keeps `\(poll)` current for the button")
         }
         let running = try slice(code(try appSource("AppModel.swift")),
                                 from: "func projectActive(_ projectID: String) -> Bool {", to: "\n    }")

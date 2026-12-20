@@ -8148,6 +8148,7 @@ export class RunnerApiController {
           mergeAfterTurnAt: true,
           // The turn Run now started over the runner's limit, if this session runs one (sessions/run-now.ts).
           overCapacityTurnId: true,
+          runtimeSessionId: true,
         },
       });
       // The word a reply that changes nothing answers, as read here under the lock: a steer's reply reads it from
@@ -8589,6 +8590,18 @@ export class RunnerApiController {
           },
           select: { id: true },
         })) == null;
+      // A failed, unanswered turn that never opened a runtime conversation (no runtimeSessionId
+      // anywhere, nothing billed, and not explicitly marked as a non-admission failure) must not
+      // advance numTurns: older runners or drivers reporting numTurns: 1 on pre-init startup
+      // failure would otherwise leave (numTurns > 0, runtimeSessionId = null), which poisons the
+      // session into MISSING_CONTEXT and blocks every later retry.
+      const neverEstablishedRuntime =
+        failSession
+        && unanswered
+        && !current.runtimeSessionId
+        && !dto.runtimeSessionId
+        && dto.admission !== false
+        && turnCostUsd === 0;
       // ...and a message that is STILL unanswered after that many hand-overs is not owed another:
       // the engine is swallowing it, and putting it back on the queue is the loop this bounds
       // (2026-10-10: one dead turn redelivered 67 times in three minutes, each round starting an
@@ -8988,7 +9001,8 @@ export class RunnerApiController {
       // that counter gates --resume on respawn (queue.buildSession). Counting a shell turn
       // would make a shell-first session (claude never received a message) try to --resume a
       // conversation that was never established, failing with "No conversation found".
-      const turnInc = completedTurn?.kind === 'shell' ? 0 : (dto.numTurns ?? 1);
+      const turnInc =
+        completedTurn?.kind === 'shell' || neverEstablishedRuntime ? 0 : (dto.numTurns ?? 1);
       // Explicit CURRENT_WORK whose exact target won the completion boundary before the engine
       // read it goes back in the queue as an ordinary next turn, exactly like the legacy sweep
       // below does for the no-intent rows it replaced. Nothing read the message, so nothing about

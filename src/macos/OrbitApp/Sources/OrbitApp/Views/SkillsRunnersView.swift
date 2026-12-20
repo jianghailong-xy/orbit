@@ -710,6 +710,10 @@ struct RunnerDetailContent: View {
     @State private var notice: String?
     /// The form's drawn width, so its grouped cards take the Settings pages' web column (A26).
     @State private var formWidth: CGFloat = 0
+    #if os(macOS)
+    /// The one sign-in / add-account card open inside the Engines table on this machine.
+    @State private var tableSignIn: String?
+    #endif
 
     var body: some View {
         let now = Date()
@@ -1189,11 +1193,30 @@ struct RunnerDetailContent: View {
                 // (docs/mocks/engine-update-fix-with-agent/03-mobile.png).
                 if let fix = RunnerAgentFixLogic.engineUpdateState(runner) {
                     VStack(alignment: .leading, spacing: 6) {
-                        RunnerAgentFixButton(state: fix, pressing: fixPressing) {
-                            fixWithAnAgent(RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))
+                        HStack(spacing: 12) {
+                            RunnerAgentFixButton(state: fix, pressing: fixPressing) {
+                                fixWithAnAgent(RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))
+                            }
+                            #if os(macOS)
+                            if runner.install?.mode == "update",
+                               runner.install?.status == "done" || runner.install?.status == "failed" {
+                                Button("Dismiss") { dismissEngineUpdate() }
+                                    .linkButtonStyle()
+                                    .font(.orbitLabel)
+                            }
+                            #endif
                         }
                         RunnerAgentFixLine(state: fix) { openSession($0) }
                     }
+                } else {
+                    #if os(macOS)
+                    if runner.install?.mode == "update",
+                       runner.install?.status == "done" || runner.install?.status == "failed" {
+                        Button("Dismiss") { dismissEngineUpdate() }
+                            .linkButtonStyle()
+                            .font(.orbitLabel)
+                    }
+                    #endif
                 }
                 Button(RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS) { refreshModels() }
             }
@@ -1470,20 +1493,12 @@ struct RunnerDetailContent: View {
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 0) {
-            RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
-                                 // DeepSeek Harness's row carries its own Install and Add key, as the web's does.
-                                 open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
-                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
-                                 show: { show($0) })
-            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
-                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
-                    .buttonStyle(RunnerCapsuleButtonStyle())
-                    .disabled(offline || runners.regionChecking.contains(runner.id))
-                    .padding(.leading, RunnerEngineRow.textInset)
-                    .padding(.bottom, 4)
-            }
-        }
+        RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
+                             open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
+                                ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
+                             show: { show($0) },
+                             sharedSignIn: $tableSignIn,
+                             openSession: { openSession($0) })
         #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
@@ -1573,6 +1588,15 @@ struct RunnerDetailContent: View {
             if let failure = await runners.updateEngines(id) { show(failure) }
         }
     }
+
+    #if os(macOS)
+    private func dismissEngineUpdate() {
+        let id = runner.id
+        Task {
+            if let failure = await runners.cancelInstall(id) { show(failure) }
+        }
+    }
+    #endif
 
     private func dismissUpdateWarning(_ engine: String) {
         let id = runner.id

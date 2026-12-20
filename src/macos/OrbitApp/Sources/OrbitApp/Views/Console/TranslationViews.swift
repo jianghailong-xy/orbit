@@ -7,7 +7,7 @@ import OrbitKit
 // Send as written / Cancel. What each line says is `SessionTranslation.userFoot` / `replyFoot` in OrbitKit, where it
 // is tested; these only draw it and call the console's doors.
 
-/// What the open conversation can do about a translation, provided by `ConsoleView`. `on` is the
+/// What the open conversation can do about a translation, provided by `TranscriptHost`. `on` is the
 /// account's switch with the server able to translate: a reply streaming then is greyed (2A).
 struct TranslationActions: Equatable {
     var on: Bool
@@ -41,24 +41,6 @@ extension EnvironmentValues {
     var translationActions: TranslationActions? {
         get { self[TranslationActionsKey.self] }
         set { self[TranslationActionsKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Settings › Translation for everything drawn off `console`: an answered question keeps the language its card was
-    /// in, and a translated message's foot can do what frames 4–6 say. Every view that hosts a console's transcript
-    /// gives it — the session page and the panels (a schedule's run, a wiki or Drive chat) alike.
-    func sessionTranslation(_ console: ConsoleModel, user: User?) -> some View {
-        environment(\.questionTranslations, console.questionTranslations)
-            .environment(\.translationActions, TranslationActions(
-                on: SessionTranslation.isOn(user),
-                bilingual: SessionTranslation.bilingual(user?.preferences),
-                agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
-                retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
-                sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
-                consoleID: ObjectIdentifier(console)))
     }
 }
 

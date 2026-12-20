@@ -5,25 +5,10 @@ import XCTest
 /// it over their source (as `PromptSuggestionTests` holds the composer): each one reads what OrbitKit
 /// decides — `SessionTranslation.userFoot` / `replyFoot`, `PendingApproval.shownInput`, the composer tag, and
 /// the Settings rows on iOS and macOS.
-final class TranslationWiringTests: XCTestCase {
-
-    private let app = "src/macos/OrbitApp/Sources/OrbitApp/"
-
-    private func source(_ relative: String) throws -> String {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let candidate = dir.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return try String(contentsOf: candidate, encoding: .utf8)
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        throw NSError(domain: "TranslationWiringTests", code: 1,
-                      userInfo: [NSLocalizedDescriptionKey: "\(relative) not found"])
-    }
+final class TranslationWiringTests: XCTestCase, WiringTestCase {
 
     func testTheBubblesDrawTheFootAndTheToggle() throws {
-        let bubbles = try source(app + "Views/Console/MessageBubbles.swift")
+        let bubbles = try appSource("Views/Console/MessageBubbles.swift")
         XCTAssertTrue(bubbles.contains("SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: flipped && !bilingual)"))
         XCTAssertTrue(bubbles.contains("SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage,"))
         // Hover-only accepted Cancel sits before the always-shown translation foot so an invisible
@@ -46,7 +31,7 @@ final class TranslationWiringTests: XCTestCase {
     /// "Show both languages" (02-bilingual.png): both bubbles draw the English OrbitKit hands them, a
     /// reply's collapsible, and the console reads the account's switch.
     func testTheBubblesDrawBothLanguagesWhenTheAccountSaysSo() throws {
-        let bubbles = try source(app + "Views/Console/MessageBubbles.swift")
+        let bubbles = try appSource("Views/Console/MessageBubbles.swift")
         XCTAssertTrue(bubbles.contains("private var bilingual: Bool { translationActions?.bilingual == true }"))
         XCTAssertTrue(bubbles.contains("SessionTranslation.userEnglish(bubble.text, bubble.translation, bilingual: bilingual && !originalHidden)"))
         XCTAssertTrue(bubbles.contains("if let english { BilingualEnglishView(english: english, agentLanguage: agentLanguage) }"))
@@ -60,7 +45,7 @@ final class TranslationWiringTests: XCTestCase {
         // A reply whose blocks pair is drawn block by block, its originals under them (03-interleaved.png).
         XCTAssertTrue(bubbles.contains("if bubble.isFinalized, let pairs {"))
         XCTAssertTrue(bubbles.contains("InterleavedReplyView(pairs: pairs, tail: tail)"))
-        let views = try source(app + "Views/Console/TranslationViews.swift")
+        let views = try appSource("Views/Console/TranslationViews.swift")
         XCTAssertTrue(views.contains("struct InterleavedReplyView: View {"))
         XCTAssertTrue(views.contains("Text(BilingualEnglishView.inline(original))"))
         XCTAssertTrue(views.contains("let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines"))
@@ -78,44 +63,44 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
         XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
         XCTAssertTrue(views.contains("(Text(Self.inline(english)) + (collapsed ? Text(\"\") : tail?.text ?? Text(\"\")))"))
-        let markdown = try source(app + "Views/MarkdownView.swift")
+        let markdown = try appSource("Views/MarkdownView.swift")
         XCTAssertTrue(markdown.contains("tail: tailInline && i == groups.count - 1 ? tail : nil)"), "iOS draws the tail too")
         // iOS tints a Text's links: a shown tail keeps its grey, wherever it is drawn as a SwiftUI Text.
         XCTAssertTrue(markdown.contains("tint(tail?.shown == true ? Color.secondary : nil)"))
         XCTAssertTrue(views.contains(".tailTint(last ? tail : nil)"))
         XCTAssertTrue(views.contains(".tailTint(collapsed ? nil : tail)"))
-        let selectable = try source(app + "Views/Console/SelectableText.swift")
+        let selectable = try appSource("Views/Console/SelectableText.swift")
         XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
-        let translation = try source(app + "Views/Console/TranslationViews.swift")
-        XCTAssertTrue(translation.contains("bilingual: SessionTranslation.bilingual(user?.preferences),"))
-        XCTAssertTrue(translation.contains("agentLanguage: SessionTranslation.agentLanguage(user?.preferences),"))
+        let host = try appSource("Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains("bilingual: SessionTranslation.bilingual(user?.preferences),"))
+        XCTAssertTrue(host.contains("agentLanguage: SessionTranslation.agentLanguage(user?.preferences),"))
     }
 
     /// A message held for its translation stays in the conversation with its foot and its doors (above),
     /// never in the tray, which only waits for the engine (2bb2eb62b, web `inPendingTray`): the tray
     /// draws no translation foot.
     func testTheTrayDrawsNoTranslationFoot() throws {
-        let tray = try source(app + "Views/Console/PendingTrayView.swift")
+        let tray = try appSource("Views/Console/PendingTrayView.swift")
         XCTAssertFalse(tray.contains("TranslationFootView"))
         XCTAssertFalse(tray.contains("translationActions"))
     }
 
     func testTheConsoleHandsTheBubblesItsDoors() throws {
-        let console = try source(app + "Views/Console/ConsoleView.swift")
+        let console = try appSource("Views/Console/ConsoleView.swift")
         // Every transcript host applies `TranscriptHost`, which hands the bubbles the account's translation.
-        let host = try source(app + "Views/Console/TranscriptHost.swift")
-        XCTAssertTrue(host.contains(".sessionTranslation(console, user: appModel.user)"))
-        let translation = try source(app + "Views/Console/TranslationViews.swift")
-        XCTAssertTrue(translation.contains(".environment(\\.translationActions, TranslationActions("))
-        XCTAssertTrue(translation.contains("on: SessionTranslation.isOn(user),"))
+        let host = try appSource("Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains(".environment(\\.questionTranslations, console.questionTranslations)"))
+        XCTAssertTrue(host.contains(".environment(\\.translationActions, translationActions)"))
+        XCTAssertTrue(host.contains("let user = appModel.user\n        return TranslationActions("))
+        XCTAssertTrue(host.contains("on: SessionTranslation.isOn(user),"))
         // The sticky question quotes what the owner wrote, as the bubble under it does.
         XCTAssertTrue(console.contains("let shown = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)"))
         XCTAssertTrue(console.contains("questionCapsule(shown)") && console.contains("Text(shown)"))
-        let model = try source(app + "ConsoleModel.swift")
+        let model = try appSource("ConsoleModel.swift")
         XCTAssertTrue(model.contains("api.retryTurnTranslation(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.sendTurnAsWritten(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.retryReplyTranslation(sessionID: sessionID, seq: seq)"))
-        XCTAssertTrue(translation.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
+        XCTAssertTrue(host.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
         let start = try XCTUnwrap(model.range(of: "func cancelUntranslated(_ bubble: UserBubble) async {"))
         let cancel = String(model[start.upperBound...].prefix(1600))
         // Files are read before the DELETE, which deletes them with the turn.
@@ -131,15 +116,15 @@ final class TranslationWiringTests: XCTestCase {
     }
 
     func testCardsAndTheComposerShowTheTranslation() throws {
-        let cards = try source(app + "Views/ApprovalCards.swift")
+        let cards = try appSource("Views/ApprovalCards.swift")
         XCTAssertTrue(cards.contains("approval.shownInput.map { Approvals.parseQuestions(from: $0) }"))
         XCTAssertTrue(cards.contains("approval.shownInput?[\"plan\"]"))
         XCTAssertTrue(cards.contains("UntranslatedDecisionRow(console: console, approval: approval)"))
-        let composer = try source(app + "Views/ComposerView.swift")
+        let composer = try appSource("Views/ComposerView.swift")
         XCTAssertTrue(composer.contains("ComposerTranslationTag(language: SessionTranslation.language(app.user?.preferences),"))
         XCTAssertTrue(composer.contains("agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),"))
         XCTAssertTrue(composer.contains("focus: requestFocus,"))
-        let tag = try source(app + "Views/Console/TranslationViews.swift")
+        let tag = try appSource("Views/Console/TranslationViews.swift")
         XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable))"),
                       "the tag names the agent language, and says when messages will wait")
         XCTAssertTrue(tag.contains("LongPressGesture(minimumDuration: 0.45)"),
@@ -149,7 +134,7 @@ final class TranslationWiringTests: XCTestCase {
         // passes, and the account is read again when the server announces a change.
         XCTAssertTrue(composer.contains("unavailableUntil: SessionTranslation.temporarilyUnavailableUntil(app.user),"))
         XCTAssertTrue(tag.contains("TimelineView(.explicit([until])) { context in"))
-        let appModel = try source(app + "AppModel.swift")
+        let appModel = try appSource("AppModel.swift")
         XCTAssertTrue(appModel.contains("case .account:\n            whenSeen(\"account\") { app in\n                Task { @MainActor [weak app] in\n"
                                         + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me) }"))
         // A refused card answer draws the reason its 422 gave.
@@ -160,17 +145,17 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(tag.contains(".fixedSize(horizontal: false, vertical: true)"))
         XCTAssertFalse(tag.contains(".minimumScaleFactor(0.85)"))
         // The project done card's "Not yet" refusal is a card answer too: it draws the reason its 422 gave.
-        let done = try source(app + "Views/ProjectDoneCards.swift")
+        let done = try appSource("Views/ProjectDoneCards.swift")
         XCTAssertTrue(done.contains("if let refusedFoot = notYetRefused, let onNotYet {"))
         XCTAssertTrue(done.contains("TranslationFootView(parts: refusedFoot) { action in"))
         for file in ["ConsoleModel.swift", "ProjectsModel.swift"] {
-            XCTAssertTrue(try source(app + file).contains("? SessionTranslation.refusedAnswerFoot(after: error) : nil"), file)
+            XCTAssertTrue(try appSource(file).contains("? SessionTranslation.refusedAnswerFoot(after: error) : nil"), file)
         }
         XCTAssertTrue(composer.contains("app.nav.openSettings(at: .general)"))
     }
 
     func testSettingsHasTheRowsOnBothPlatforms() throws {
-        let ios = try source(app + "Views/SettingsSheet.swift")
+        let ios = try appSource("Views/SettingsSheet.swift")
         XCTAssertTrue(ios.contains("Toggle(TranslationCopy.translateConversations, isOn: $translation)"))
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .owner)"), "Your language is a pushed list")
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .agent)"), "so is Agents work in")
@@ -181,7 +166,7 @@ final class TranslationWiringTests: XCTestCase {
                       "the footer names the agent language")
         XCTAssertTrue(ios.contains("Text(TranslationCopy.unavailable)"))
         XCTAssertTrue(ios.contains(".disabled(unavailable)"))
-        let mac = try source(app + "Views/SettingsMacCorePages.swift")
+        let mac = try appSource("Views/SettingsMacCorePages.swift")
         XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
         XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
         XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.yourLanguage,"),
