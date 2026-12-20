@@ -202,6 +202,21 @@ test('an Antigravity session can leave its workspace when idle or released, and 
   assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
 });
 
+test('a DeepSeek Harness session can leave its workspace when idle or released, and is handed over wherever it goes', () => {
+  const dsh = { runtime: AgentProvider.DSH };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(dsh)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...dsh, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...dsh, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  const moved = { ...dsh, assignedRunnerId: 'destination' };
+  assert.equal(moveIsHandoff(AgentProvider.DSH, true), true);
+  assert.equal(moveIsHandoff(AgentProvider.DSH, false), true);
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+  const handoff = moveTarget([SESSION_MOVE_V1, 'session-handoff/v1']);
+  assert.equal(moveTargetRefusal(moved, handoff), null);
+  const noDsh = { ...handoff, runner: { ...handoff.runner, engines: [{ engine: AgentProvider.DSH, installed: false }] } };
+  assert.equal(moveTargetRefusal(moved, noDsh), "Mac mini can't run DeepSeek Harness");
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs

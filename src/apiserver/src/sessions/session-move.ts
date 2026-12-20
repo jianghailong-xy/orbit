@@ -123,7 +123,6 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   // another directory is unverified (docs/cursor-runtime-contract.md §17.1).
   if (
     s.runtime === AgentProvider.OPENCODE ||
-    s.runtime === AgentProvider.DSH ||
     s.runtime === AgentProvider.CURSOR
   ) {
     return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
