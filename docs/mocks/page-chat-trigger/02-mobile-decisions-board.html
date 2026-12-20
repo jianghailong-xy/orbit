@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page Chat Trigger — Mobile Parity &amp; Open Decisions</title>
+<style>
+  :root {
+    --bg-base: #ffffff;
+    --bg-raised: #ffffff;
+    --bg-subtle: #fafbfc;
+    --bg-sunken: #f7f8fa;
+    --canvas: #f2f3f5;
+    --border: #dee0e3;
+    --border-subtle: #eceef1;
+    --text-1: #1f2329;
+    --text-2: #646a73;
+    --text-3: #8f959e;
+    --brand: #3370ff;
+    --brand-tint: #eaf1ff;
+    --brand-border: #bcd3ff;
+    --warning-solid: #fa8c16;
+    --success-solid: #2ea121;
+    --error: #cf3b35;
+    --android-red: #d93025;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e9eaee;
+    font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    color: var(--text-1);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    width: 2240px;
+    padding: 44px 48px 48px;
+    background: #fafafb;
+  }
+
+  .b-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 28px; }
+  h1.b-title { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 15.5px; max-width: 1560px; line-height: 1.5; }
+  .b-tag {
+    display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; background: var(--brand-tint); color: var(--brand);
+    border: 1px solid var(--brand-border); white-space: nowrap;
+  }
+
+  .sec-hd {
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 0 16px;
+    font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2);
+  }
+  .sec-hd .pill { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+  .sec-hd .pill.today { background: #fdeceb; color: var(--error); border: 1px solid #ffccc7; }
+  .sec-hd .pill.prop { background: var(--brand-tint); color: var(--brand); border: 1px solid var(--brand-border); }
+  .sec-hd .pill.dec { background: #fff4e6; color: #b86600; border: 1px solid #ffd591; }
+  .sec-hd::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  svg.ic {
+    width: 15px; height: 15px; stroke: currentColor; fill: none;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none;
+  }
+
+  /* Phone grid */
+  .mobile-split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 36px; }
+  .group-box {
+    background: #fff; border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.035);
+  }
+  .group-box.prop { border-color: var(--brand-border); }
+  .g-title {
+    font-size: 15px; font-weight: 700; margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .g-title span.sub { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+
+  .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .phone-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .phone {
+    width: 100%; height: 420px; background: #fff;
+    border: 2px solid #2b2e35; border-radius: 28px;
+    overflow: hidden; display: flex; flex-direction: column; position: relative;
+    box-shadow: 0 8px 20px rgba(0,0,0,.08);
+  }
+  .p-status {
+    height: 24px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; font-weight: 700; color: var(--text-1); background: #fff;
+  }
+  .p-bar {
+    height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--border-subtle); background: #fff;
+  }
+  .p-bar .title { font-size: 15px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-bar .back { font-size: 13px; color: var(--brand); font-weight: 500; }
+  .p-icon {
+    width: 30px; height: 30px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-1); position: relative;
+  }
+  .p-icon.active { background: var(--brand-tint); color: var(--brand); }
+  .p-badge {
+    position: absolute; top: 1px; right: 1px;
+    min-width: 15px; height: 15px; padding: 0 3.5px; border-radius: 999px;
+    background: var(--warning-solid); color: #fff; font-size: 9.5px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1.5px #fff;
+  }
+  .p-badge.green { background: var(--success-solid); }
+  .p-badge.red { background: var(--android-red); }
+  .p-spin {
+    width: 17px; height: 17px; border-radius: 50%;
+    border: 2px solid var(--brand-border); border-top-color: var(--brand);
+  }
+
+  .p-body { flex: 1; padding: 12px 14px; position: relative; overflow: hidden; }
+  .p-h { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
+  .p-p { font-size: 11.5px; color: var(--text-2); line-height: 1.5; margin: 0 0 8px; }
+  .p-line { height: 7px; border-radius: 4px; background: #edeff2; margin-bottom: 7px; }
+  .p-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 0; border-bottom: 1px solid var(--border-subtle); font-size: 12px;
+  }
+  .p-row span.m { font-size: 11px; color: var(--text-3); }
+
+  /* Mobile FABs (Today) */
+  .p-fab {
+    position: absolute; right: 14px; bottom: 14px;
+    width: 48px; height: 48px; border-radius: 50%;
+    background: var(--brand); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 5px 14px rgba(51,112,255,.35);
+  }
+  .p-fab.upload {
+    width: 44px; height: 44px; background: #1f2329; box-shadow: 0 4px 12px rgba(0,0,0,.2);
+  }
+  .p-fab.stacked { bottom: 68px; }
+  .p-dead {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 62px;
+    background: repeating-linear-gradient(-45deg, rgba(229,72,77,.05), rgba(229,72,77,.05) 5px, transparent 5px, transparent 10px);
+    border-top: 1px dashed rgba(229,72,77,.35);
+    font-size: 10px; color: #c93b37; font-weight: 600; padding: 5px 10px;
+  }
+  .p-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 185px;
+    background: #fff; border-top: 1px solid var(--border); border-radius: 16px 16px 0 0;
+    box-shadow: 0 -6px 20px rgba(0,0,0,.1); padding: 8px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .p-grab { width: 32px; height: 4px; border-radius: 99px; background: #d5d8de; align-self: center; margin-bottom: 2px; }
+  .p-sheet-hd { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 650; }
+  .p-sheet-msg { font-size: 11px; color: var(--text-2); background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 7px; padding: 6px 8px; }
+  .p-sheet-in { margin-top: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 11px; color: var(--text-3); }
+
+  .p-cap { font-size: 12px; color: var(--text-2); text-align: center; line-height: 1.4; }
+  .p-cap b { color: var(--text-1); }
+  .p-cap .bad { color: var(--error); font-weight: 600; }
+  .p-cap .good { color: var(--brand); font-weight: 600; }
+
+  /* Decision Spotlights */
+  .dec-grid { display: grid; grid-template-columns: 1.15fr 1fr 0.95fr; gap: 24px; }
+  .d-card {
+    background: #fff; border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.035);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .d-card h3 { margin: 0; font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .d-num {
+    display: inline-flex; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--brand); color: #fff; font-size: 12px; font-weight: 700;
+    align-items: center; justify-content: center;
+  }
+
+  .ab-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .ab-box {
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    background: var(--bg-base); display: flex; flex-direction: column;
+  }
+  .ab-box.rec { border: 2px solid var(--brand); }
+  .ab-hd {
+    padding: 7px 11px; font-size: 12px; font-weight: 700;
+    background: var(--bg-sunken); border-bottom: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .ab-box.rec .ab-hd { background: var(--brand-tint); color: var(--brand); border-bottom-color: var(--brand-border); }
+  .ab-body { padding: 14px; position: relative; min-height: 220px; display: flex; flex-direction: column; }
+
+  .pc-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-raised);
+    color: var(--text-1); font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  }
+  .pc-btn.open { background: var(--brand-tint); border-color: var(--brand-border); color: var(--brand); font-weight: 600; }
+  .pc-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--brand-border); border-top-color: var(--brand); }
+  .pc-count {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--warning-solid); color: #fff; font-size: 10.5px; font-weight: 700;
+  }
+  .btn-mini {
+    display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+    border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 12px; font-weight: 500;
+  }
+  .btn-mini.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn-mini.transfer { background: #fff4e6; border-color: #ffd591; color: #b86600; font-weight: 600; }
+
+  /* 4 decisions checklist */
+  .q-list { display: flex; flex-direction: column; gap: 11px; }
+  .q-item {
+    border: 1px solid var(--border-subtle); border-radius: 9px; padding: 11px 13px;
+    background: var(--bg-subtle);
+  }
+  .q-item .qt { font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-1); }
+  .q-item .rec-line { font-size: 12px; color: var(--brand); font-weight: 600; margin-bottom: 2px; }
+  .q-item .alt-line { font-size: 11.5px; color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="b-head">
+    <div>
+      <h1 class="b-title">Mobile Parity (iOS · Android · &lt;640px Web) &amp; Open Decisions</h1>
+      <div class="b-sub">Board 02 · 2026-12-20. Today phone Scheduled already uses a clean top-bar chat icon, while phone Wiki and Drive revert to bottom-right FABs that stack over <b>Upload</b>, hide in <b>Select</b> mode, and steal <code>88pt</code> of reading clearance. Below: unified mobile top-bar parity and visual comparisons of the key open tradeoffs.</div>
+    </div>
+    <span class="b-tag">Mobile + Decisions</span>
+  </div>
+
+  <!-- ================= ROW 1: MOBILE TODAY VS PROPOSED ================= -->
+  <div class="sec-hd"><span class="pill today">Today</span> vs. <span class="pill prop">Proposed</span> Compact Phone Entry Points</div>
+  <div class="mobile-split">
+    <!-- TODAY MOBILE -->
+    <div class="group-box">
+      <div class="g-title">Today on Phones — 2 Bottom FABs + 1 Top-Bar Icon <span class="sub">Inconsistent chrome &amp; collisions</span></div>
+      <div class="phones">
+        <!-- Wiki Phone Today -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar"><span class="back">‹ Wiki</span><span class="title">Right sidebar</span><span class="p-icon">↗</span></div>
+            <div class="p-body">
+              <div class="p-h">Right-sidebar shell</div>
+              <div class="p-p">All docked sidebars sit beside the main panel with an 8px gap and common resize behavior.</div>
+              <div class="p-line" style="width:92%"></div>
+              <div class="p-line" style="width:85%"></div>
+              <div class="p-line" style="width:90%"></div>
+              <div class="p-line" style="width:76%"></div>
+              <div class="p-line" style="width:88%"></div>
+              <div class="p-dead">88pt bottom inset</div>
+              <div class="p-fab">
+                <svg class="ic" style="width:20px;height:20px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="p-badge green" style="top:-2px;right:-2px">✓</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Wiki today</b><br><span class="bad">56pt FAB</span> over prose + 88pt bottom inset.</div>
+        </div>
+
+        <!-- Drive Phone Today -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar"><span class="title">Drive</span><span class="p-icon">🔍</span><span class="p-icon">⋯</span></div>
+            <div class="p-body">
+              <div class="p-row"><span>Q4-specs/</span><span class="m">12 items</span></div>
+              <div class="p-row"><span>release-notes.md</span><span class="m">18 KB</span></div>
+              <div class="p-row"><span>walkthrough.mp4</span><span class="m">42 MB</span></div>
+              <div class="p-row"><span>tokens.json</span><span class="m">6 KB</span></div>
+              <div class="p-row"><span>schema.sql</span><span class="m">14 KB</span></div>
+              <div class="p-fab stacked">
+                <svg class="ic" style="width:20px;height:20px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="p-badge red" style="top:-2px;right:-2px">2</span>
+              </div>
+              <div class="p-fab upload" title="Upload FAB">↑</div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Drive today (Android/iOS)</b><br><span class="bad">Stacked double FABs</span> + red Android badge; hidden in Select mode.</div>
+        </div>
+
+        <!-- Scheduled Phone Today -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar">
+              <span class="title" style="color:var(--brand)">Scheduled</span>
+              <span class="p-icon active">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="p-badge">1</span>
+              </span>
+            </div>
+            <div class="p-body">
+              <div class="p-row"><span>Daily triage digest</span><span class="m">09:00</span></div>
+              <div class="p-row"><span>Nightly DB backup</span><span class="m">22:00</span></div>
+              <div class="p-row"><span>Release audit</span><span class="m">Mon</span></div>
+              <div class="p-sheet">
+                <div class="p-grab"></div>
+                <div class="p-sheet-hd"><span>Scheduled chat ▾</span><span style="color:var(--text-3)">✕</span></div>
+                <div class="p-sheet-msg">Pause nightly backup until Monday?</div>
+                <div class="p-sheet-in">Message Scheduled…</div>
+              </div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Scheduled today</b><br><span class="good">Already uses top-bar icon</span> + half/full bottom sheet.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PROPOSED MOBILE -->
+    <div class="group-box prop">
+      <div class="g-title">Proposed on Phones — Unified Top-Bar Trailing Chat Icon <span class="sub">Zero FAB collisions · Full scroll area</span></div>
+      <div class="phones">
+        <!-- Wiki Phone Proposed -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar">
+              <span class="back">‹ Wiki</span>
+              <span class="title">Right sidebar</span>
+              <span class="p-icon">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="p-badge green">✓</span>
+              </span>
+            </div>
+            <div class="p-body">
+              <div class="p-h">Right-sidebar shell</div>
+              <div class="p-p">All docked sidebars sit beside the main panel with an 8px gap and common resize behavior.</div>
+              <div class="p-line" style="width:94%"></div>
+              <div class="p-line" style="width:86%"></div>
+              <div class="p-line" style="width:90%"></div>
+              <div class="p-line" style="width:76%"></div>
+              <div class="p-line" style="width:88%"></div>
+              <div class="p-line" style="width:92%"></div>
+              <div class="p-line" style="width:68%"></div>
+              <div class="p-line" style="width:82%"></div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Wiki proposed</b><br><span class="good">Top-bar trailing icon</span> + green <code>✓</code> when updated. Unobstructed prose.</div>
+        </div>
+
+        <!-- Drive Phone Proposed -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar">
+              <span class="title">Drive</span>
+              <span class="p-icon">🔍</span>
+              <span class="p-icon">
+                <span class="p-spin"></span>
+                <span class="p-badge">2</span>
+              </span>
+            </div>
+            <div class="p-body">
+              <div class="p-row"><span>Q4-specs/</span><span class="m">12 items</span></div>
+              <div class="p-row"><span>release-notes.md</span><span class="m">18 KB</span></div>
+              <div class="p-row"><span>walkthrough.mp4</span><span class="m">42 MB</span></div>
+              <div class="p-row"><span>tokens.json</span><span class="m">6 KB</span></div>
+              <div class="p-row"><span>schema.sql</span><span class="m">14 KB</span></div>
+              <div class="p-row"><span>notes-dec.md</span><span class="m">4 KB</span></div>
+              <div class="p-fab upload" title="Single Upload FAB on Android">↑</div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Drive proposed</b><br><span class="good">Top-bar spinner + amber badge</span>. Bottom stays clean for Upload / Select bar.</div>
+        </div>
+
+        <!-- Scheduled Phone Proposed -->
+        <div class="phone-col">
+          <div class="phone">
+            <div class="p-status"><span>9:41</span><span>5G 100%</span></div>
+            <div class="p-bar">
+              <span class="title" style="color:var(--brand)">Scheduled</span>
+              <span class="p-icon active">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                <span class="p-badge">1</span>
+              </span>
+            </div>
+            <div class="p-body">
+              <div class="p-row"><span>Daily triage digest</span><span class="m">09:00</span></div>
+              <div class="p-row"><span>Nightly DB backup</span><span class="m">22:00</span></div>
+              <div class="p-row"><span>Release audit</span><span class="m">Mon</span></div>
+              <div class="p-sheet">
+                <div class="p-grab"></div>
+                <div class="p-sheet-hd"><span>Scheduled chat ▾</span><span style="color:var(--text-3)">✕</span></div>
+                <div class="p-sheet-msg">Pause nightly backup until Monday?</div>
+                <div class="p-sheet-in">Message Scheduled…</div>
+              </div>
+            </div>
+          </div>
+          <div class="p-cap"><b>Scheduled proposed</b><br><span class="good">Identical top-bar slot</span> + orthogonal spinner &amp; amber badge.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= ROW 2: DECISION SPOTLIGHTS ================= -->
+  <div class="sec-hd"><span class="pill dec">Open Decisions</span> Key visual tradeoffs for owner sign-off</div>
+  <div class="dec-grid">
+
+    <!-- DECISION 1: WIKI A vs D -->
+    <div class="d-card">
+      <h3><span class="d-num">1</span>Railed Desktop Wiki (≥ 1200px): Sticky Top-Right Pill vs. FAB</h3>
+      <div class="ab-row">
+        <div class="ab-box rec">
+          <div class="ab-hd"><span>Option A · Sticky top-right pill</span><span>Recommended</span></div>
+          <div class="ab-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+              <span style="font-size:11.5px;color:var(--text-3)">Wiki › Architecture › <b style="color:var(--text-2)">Right sidebar</b></span>
+              <span class="pc-btn" style="height:28px;font-size:12px">
+                <svg class="ic" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+                Chat
+              </span>
+            </div>
+            <div style="font-size:15px;font-weight:700;margin-bottom:6px">Right-sidebar shell</div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.55;margin-bottom:10px">When Chat is closed, reading stays completely calm — no floating circle over prose, and the trigger stays in the exact same corner as Drive &amp; Scheduled.</div>
+            <div class="p-line" style="width:94%"></div>
+            <div class="p-line" style="width:82%"></div>
+            <div class="p-line" style="width:88%"></div>
+          </div>
+        </div>
+
+        <div class="ab-box">
+          <div class="ab-hd"><span>Option D · Keep Wiki FAB</span><span style="color:var(--text-3)">Alternative</span></div>
+          <div class="ab-body">
+            <div style="margin-bottom:12px;font-size:11.5px;color:var(--text-3)">Wiki › Architecture › <b style="color:var(--text-2)">Right sidebar</b></div>
+            <div style="font-size:15px;font-weight:700;margin-bottom:6px">Right-sidebar shell</div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.55;margin-bottom:10px">Top-right stays empty, but a saturated 52px circle floats over the reading canvas, unmounts when open, and keeps two patterns alive.</div>
+            <div class="p-line" style="width:94%"></div>
+            <div class="p-line" style="width:72%"></div>
+            <div class="p-fab" style="width:44px;height:44px;right:12px;bottom:12px">
+              <svg class="ic" style="width:19px;height:19px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DECISION 2: DRIVE ROLLUP -->
+    <div class="d-card">
+      <h3><span class="d-num">2</span>Drive Header: Roll Transfers into "Chat" vs. Split Pill</h3>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="ab-box rec">
+          <div class="ab-hd"><span>2A · Unified "Chat" + Activity icon in panel header</span><span>Recommended</span></div>
+          <div style="padding:14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-subtle)">
+              <span style="font-weight:700;font-size:13.5px;margin-right:auto">Drive</span>
+              <span class="btn-mini pri">Upload</span>
+              <span class="pc-btn open"><span class="pc-spin"></span>Chat <span class="pc-count">2</span></span>
+            </div>
+            <div style="font-size:12px;color:var(--text-2);line-height:1.45">Keeps header compact; upload/sync progress and failed-sync counts still surface on <code>Chat</code>, and a dedicated <b>⏱ Activity</b> button inside the panel header gives one-click access.</div>
+          </div>
+        </div>
+
+        <div class="ab-box">
+          <div class="ab-hd"><span>2B · Separate Transfer pill + Chat-only toggle</span><span style="color:var(--text-3)">Alternative</span></div>
+          <div style="padding:14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-subtle)">
+              <span style="font-weight:700;font-size:13.5px;margin-right:auto">Drive</span>
+              <span class="btn-mini transfer"><span class="pc-spin" style="border-color:#ffd591;border-top-color:#b86600"></span>2 transfers</span>
+              <span class="btn-mini pri">Upload</span>
+              <span class="pc-btn"><svg class="ic" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Chat</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-2);line-height:1.45">Pure semantic separation (transfers vs. chat), at the cost of an extra header pill when uploads or syncs are running.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ALL 4 DECISIONS SUMMARY -->
+    <div class="d-card">
+      <h3><span class="d-num">✓</span>Summary of All 4 Decisions</h3>
+      <div class="q-list">
+        <div class="q-item">
+          <div class="qt">1. Railed Desktop Wiki (≥ 1200px)</div>
+          <div class="rec-line">Rec: Option A — Sticky top-right [Chat] pill aligned with breadcrumb</div>
+          <div class="alt-line">Alt: Option D — Keep bottom-right floating FAB on Wiki only</div>
+        </div>
+        <div class="q-item">
+          <div class="qt">2. Label "Chat" &amp; Drive Transfer Rollup</div>
+          <div class="rec-line">Rec: Rename "Agents" → "Chat", keep transfer rollup + header Activity icon</div>
+          <div class="alt-line">Alt: Split non-chat uploads/syncs into a separate transfer pill</div>
+        </div>
+        <div class="q-item">
+          <div class="qt">3. Default-Open Posture (Desktop ≥ 1200px)</div>
+          <div class="rec-line">Rec: Keep per-surface (open on Wiki &amp; Drive; closed on Scheduled)</div>
+          <div class="alt-line">Alt: Force all three closed by default until clicked</div>
+        </div>
+        <div class="q-item">
+          <div class="qt">4. Phone Entry Point (iOS · Android · &lt;640px)</div>
+          <div class="rec-line">Rec: Top-bar trailing chat icon across all 3 surfaces</div>
+          <div class="alt-line">Alt: Keep bottom-right thumb FAB on Wiki/Drive phones</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
