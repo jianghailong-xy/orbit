@@ -2,7 +2,7 @@
  * A heartbeat's directory probes carry the git remotes a checkout names (`gitRemotes`), and both heartbeat paths
  * write them through the one statement they share (link-heartbeat.ts directoryProbesSql): the link's
  * writeLinkBeatReports and the HTTPS route's writeDirectoryProbes. The remotes are kept per machine, on the
- * reporting runner's `workspace_machine` row (migration 2317_source_remote_missing_and_machine_remotes); the
+ * reporting runner's `workspace_machine` row (migration 2325_source_remote_missing_and_machine_remotes); the
  * `workspace` row has no such column and keeps only its own probe columns.
  *
  * For each path, step by step: remotes reported are stored (trimmed) on this runner's machine row and on no other

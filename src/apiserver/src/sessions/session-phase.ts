@@ -220,7 +220,7 @@ interface FactsRow {
   turnState: string | null;
   lastTurnOutcome: string | null;
   error: string | null;
-  /** What `failureReason` is derived from beside the outcome and the error (sessionFailureReason, migration 2316). */
+  /** What `failureReason` is derived from beside the outcome and the error (sessionFailureReason, migration 2324). */
   failureCode: string | null;
   failureKind: string | null;
   failureSaid: string | null;

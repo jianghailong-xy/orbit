@@ -918,7 +918,7 @@ const MAX_DIRECTORY_PROBES = 200;
  * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
  * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
  * statement. The checkout's git remotes have no legacy column: only the machine row keeps them
- * (migration 2317_source_remote_missing_and_machine_remotes). `ids` is the probed workspace ids, for the drift check
+ * (migration 2325_source_remote_missing_and_machine_remotes). `ids` is the probed workspace ids, for the drift check
  * the statement carries.
  */
 function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {

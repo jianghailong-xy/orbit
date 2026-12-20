@@ -41,7 +41,7 @@ export async function carryingTurnOf(
 
 /**
  * Record how the carrying turn ended, with the words it ended with, in the transaction that releases its session.
- * Only the outcome, the error and, for a failure, the code it was recorded with (migration 2316): where the turn is in
+ * Only the outcome, the error and, for a failure, the code it was recorded with (migration 2324): where the turn is in
  * the queue is the release's drain to write. A FAILED outcome must name a code, UNCLASSIFIED included
  * (failure-code-census.spec.ts); any other outcome records none.
  */

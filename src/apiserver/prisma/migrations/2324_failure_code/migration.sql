@@ -1,9 +1,9 @@
--- 2316 — the code a failure was recorded with (the session failure reasons plan, option B, follow-up T4).
+-- 2324 — the code a failure was recorded with (the session failure reasons plan, option B, follow-up T4).
 --
 -- conversation_turn.failure_code  what the place that decided the turn's failure recorded: one of Orbit's codes
 --                                 (SESSION_FAILURE_CODE_CLASSES in @orbit/shared, e.g. RUNNER_LOST, CHECK_MISMATCH),
 --                                 a source refusal code, or UNCLASSIFIED when it decided the failure and no code names
---                                 it. NULL on a turn that did not fail and on every turn written before 2316.
+--                                 it. NULL on a turn that did not fail and on every turn written before 2324.
 -- session.failure_code            the carrying turn's, copied in the write that copies its outcome to
 --                                 last_turn_outcome, beside failure_kind; cleared with `error` when a failed session
 --                                 is revived. The turn keeps its own.

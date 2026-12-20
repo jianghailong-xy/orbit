@@ -737,7 +737,7 @@ export async function freezeSessionSourcePin(
           // The run never started (design §4.2).
           // The failure is the turn's that the dispatch was for, recorded below (design §12.1 W4), and copied here.
           lastTurnOutcome: 'FAILED',
-          // And the code it failed with (migration 2316): the refusal's own, which sessionFailureReason classes as
+          // And the code it failed with (migration 2324): the refusal's own, which sessionFailureReason classes as
           // SETUP or, for a project rule, POLICY_GATE.
           failureCode: refusal.code,
           // The claim's own markers. `run_claimed_at` is what a waiting notice counts from and the

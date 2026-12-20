@@ -8971,7 +8971,7 @@ export class RunnerApiController {
         result: dto.result,
       });
       const turnOutcome = turnEnd?.outcome ?? null;
-      // The code the failure is recorded with (the session failure reasons plan, T4, migration 2316), decided here
+      // The code the failure is recorded with (the session failure reasons plan, T4, migration 2324), decided here
       // for the turn and for the session's copy alike: the server's own verdict where it made one (the check that
       // disagreed or could not be compared, the message nobody answered), else the runner's code, else REASON_MISSING
       // when nothing the runner sent or emitted said why, else UNCLASSIFIED (failureCodeOf). An acceptance verdict is
@@ -9358,7 +9358,7 @@ export class RunnerApiController {
                 : {}),
               ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
               ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
-              // A failure's code rides with its copy, as on the park (migration 2316).
+              // A failure's code rides with its copy, as on the park (migration 2324).
               ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),
             },
           });
@@ -11523,7 +11523,7 @@ export class RunnerApiController {
       const cutOffTurn = !engineFailed && !failureReported
         ? await carryingTurnOf(tx, sessionId, { orLatest: false, inFlightOnly: current.cancelRequestedAt != null })
         : null;
-      // The failure columns this release writes, the code among them (migration 2316): a start the runner refused at
+      // The failure columns this release writes, the code among them (migration 2324): a start the runner refused at
       // its checkout records the refusal's own code (`<CODE>: <reason>`, readDispatchRefusal), else the runner's code,
       // else UNCLASSIFIED (failureCodeOf). The turn that carries the failure records the same code below.
       const releaseFailure = runFailureColumns(dto, failedRun, {

@@ -1,13 +1,13 @@
 /**
  * A FAILED TURN AND ITS SESSION CARRY THE CODE THE FAILURE WAS RECORDED WITH; A REVIVE CLEARS THE SESSION'S.
  *
- * The session failure reasons plan, follow-ups T4 and T5 (migration 2316: conversation_turn.failure_code and
+ * The session failure reasons plan, follow-ups T4 and T5 (migration 2324: conversation_turn.failure_code and
  * session.failure_code; sessionFailureReason in @orbit/shared). Each case posts a real turn-complete or finalize
  * through the controller, or the owner's revive through SessionsService, on a database the real migrations built,
  * reads the rows back over a second connection, and reads `failureReason` the way every session payload does
  * (readOneSessionPhaseFields):
  *
- *   (0) migration 2316 is applied: the two columns exist, nullable, with no default
+ *   (0) migration 2324 is applied: the two columns exist, nullable, with no default
  *   (1) a runner's code on a failed turn        → on the turn and on the session; failureReason HARNESS
  *   (2) an unknown code from a runner           → ignored safely: the request succeeds, the failure is recorded
  *                                                  UNCLASSIFIED, and failureReason has no class; a code only the
@@ -182,12 +182,12 @@ test('a failed turn and its session carry the failure code, and a revive clears 
   });
   const reasonOf = async (id: string) => (await readOneSessionPhaseFields(s.db, id))?.failureReason;
 
-  await t.test('(0) migration 2316 is applied: two nullable columns with no default', async () => {
+  await t.test('(0) migration 2324 is applied: two nullable columns with no default', async () => {
     const applied = (await sql.query(
       `SELECT count(*)::int AS n FROM _prisma_migrations
-        WHERE migration_name = '2316_failure_code' AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+        WHERE migration_name = '2324_failure_code' AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
     )).rows[0] as { n: number };
-    assert.equal(applied.n, 1, 'prisma recorded 2316 applied');
+    assert.equal(applied.n, 1, 'prisma recorded 2324 applied');
     const columns = (await sql.query(
       `SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns
         WHERE column_name = 'failure_code' AND table_name IN ('session', 'conversation_turn')

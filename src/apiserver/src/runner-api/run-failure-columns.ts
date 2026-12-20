@@ -1,7 +1,7 @@
 import { normalizeRunFailure, type RecordedFailureCode, runnerFailureCode, UNCLASSIFIED_FAILURE } from '@orbit/shared';
 
 /** The session columns a run's failure classification is stored in (docs/routing-account-health-design.md §5.1), and
- *  the code it was recorded with (the session failure reasons plan, T4, migration 2316). */
+ *  the code it was recorded with (the session failure reasons plan, T4, migration 2324). */
 export interface RunFailureColumns {
   failureKind: string | null;
   failureCode: RecordedFailureCode | null;

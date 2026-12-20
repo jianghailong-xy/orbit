@@ -1334,7 +1334,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       /**
        * How the turn that carries this release ends (design §12.1, `common/carrying-turn.ts`), recorded in this
        * transaction with its error (`failureDetail`, else `reason`), and copied to `last_turn_outcome` in the release's
-       * own write. FAILED for a failure, with the code this decision records it with (migration 2316), written on the
+       * own write. FAILED for a failure, with the code this decision records it with (migration 2324), written on the
        * turn and copied to the session beside the outcome; CANCELLED for the turn an end nobody honoured cut off, asked
        * only of a session with a turn in flight, the one that has such a turn. Absent, no turn outcome is written.
        */
@@ -1463,7 +1463,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           finishedAt: new Date(),
           // The carrying turn's outcome, copied in the release's own write (design §12.1).
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
-          // And the code a failure was recorded with, beside it (migration 2316).
+          // And the code a failure was recorded with, beside it (migration 2324).
           ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
           cancelRequestedAt: new Date(),
           // Every status this writes is terminal, so the run this reaps stops being live here and

@@ -56,7 +56,7 @@ test('reaper applies the startup watchdog to OpenCode sessions', async () => {
         // The attempt was lost rather than judged, and that is what the project's item records.
         taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
         // Released for a runtime that never came up.
-        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2316).
+        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2324).
         carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
         // Orbit's own fault: sent once more when nothing had run under the turn (sessions/harness-retry.ts).
         harnessRetry: true,
@@ -139,7 +139,7 @@ test('reaper applies the startup watchdog to Antigravity sessions that never rep
         onlyIfNotCancelling: true,
         taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
         // Released for a runtime that never came up.
-        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2316).
+        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2324).
         carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
         // Orbit's own fault: sent once more when nothing had run under the turn (sessions/harness-retry.ts).
         harnessRetry: true,
