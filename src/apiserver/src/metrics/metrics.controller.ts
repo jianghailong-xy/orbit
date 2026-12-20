@@ -12,6 +12,7 @@ import { renderRunnerHintsMetrics } from '../realtime/runner-hints-metrics';
 import { renderLinkHeartbeatMetrics } from '../runner-api/link-heartbeat-metrics';
 import { renderRunEventSeqConflictMetrics } from '../runner-api/run-event-seq-conflicts';
 import { renderCodexResetMetrics } from '../runners/codex-reset-metrics';
+import { renderOpenListSinceMetrics } from '../sessions/open-list-since-metrics';
 import { renderWatchMetrics } from '../watches/watch-metrics';
 import { renderWikiModelMetrics } from '../wiki/wiki-model-metrics';
 import { type CapacitySources, capacitySourcesFrom, renderCapacityMetrics } from './capacity-metrics';
@@ -76,6 +77,7 @@ export async function renderMetrics(prisma?: PrismaService, capacity?: CapacityS
     + renderRunnerHintsMetrics()
     + renderHttpRequestMetrics()
     + renderDriveDirectMetrics()
+    + renderOpenListSinceMetrics()
     + (await renderWatchMetrics(prisma))
     + (await renderWikiModelMetrics(prisma))
     + (await renderFleetMetrics(prisma))

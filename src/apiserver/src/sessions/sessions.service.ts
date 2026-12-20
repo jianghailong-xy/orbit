@@ -494,6 +494,7 @@ import {
 import { deadLetterQueuedWatchWakes } from '../watches/watch-wake-drain';
 import { handBackLandingFixesOfSession, returnQueuedTurns } from '../projects/project-open-item';
 import { type OpenListBase, OpenListDeltaStore } from './open-list-delta';
+import { countOpenListSince } from './open-list-since-metrics';
 import { type OpenListVersionParts, openListEtag, readOpenListVersion, readOpenListVersionParts } from './open-list-version';
 import {
   SESSION_KIND_CONVERSATION,
@@ -4780,8 +4781,12 @@ export class SessionsService {
         })
       : undefined;
     if (since && version !== undefined && this.openListDelta.unchanged(ownerId, scope, since, version)) {
+      countOpenListSince('unchanged');
       return { full: false as const, upserts: [], removedIds: [], cursor: since };
     }
+    // Why this read would be the whole list, read before the build: answering records the new cursor, which may
+    // be `since` itself. A snapshot held here now but evicted while the rows were built still ends up `full`.
+    const miss = since === undefined ? undefined : this.openListDelta.miss(ownerId, scope, since);
     // A runner's heartbeat restamps every row it hosts every 30 seconds; with a few runners that
     // alone would resend most of the list on most polls. The clients that read this delta draw
     // nothing from the raw timestamp — what it decides (the queue gate, capabilities) are fields of
@@ -4817,6 +4822,7 @@ export class SessionsService {
         );
       }
     }
+    if (since !== undefined) countOpenListSince(delta.full ? miss ?? 'full' : 'delta');
     if (delta.full) return delta;
     // Rows have their `id` rewritten to the public spelling on the way out; bare id lists are not
     // walked by that pass, so they are spelled here to match.
