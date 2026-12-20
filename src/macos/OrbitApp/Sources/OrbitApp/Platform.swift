@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import Observation
 import UniformTypeIdentifiers
 import OrbitKit
 #if os(macOS)
@@ -319,7 +320,6 @@ extension View {
             .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                     .fill(OrbitListRowBackgroundModifier.fill(selected: selected, hovered: hovered))
-                    .padding(.vertical, 1)
             )
             .contentShape(Rectangle())
         #else
@@ -990,8 +990,9 @@ private struct WindowTitleRemoved: ViewModifier {
 }
 
 /// Turns off the selection highlight of the `NSTableView` behind a SwiftUI `List`, whose rows draw the web's
-/// selection themselves (`orbitListRow`). Hung behind the list, it looks for the nearest table among its
-/// ancestors' descendants once it is in a window.
+/// selection themselves (`orbitListRow`). Hung behind the list via `.background(...)`, it walks up to its
+/// enclosing container and matches only the foreground sibling table that sits directly over this hook's frame,
+/// ignoring tables behind it (such as `ConsoleView` behind an overlay `SessionProjectPage`) or at other columns.
 private struct TableHighlightRemover: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { HookView() }
     func updateNSView(_ nsView: NSView, context: Context) {
@@ -1000,9 +1001,27 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
     private final class HookView: NSView {
         private weak var cachedTable: NSTableView?
+        private var highlightObservation: NSKeyValueObservation?
+        private var retryScheduled = false
+        private var deferredRetryScheduled = false
+
+        private var hasLiveTable: Bool {
+            guard let table = cachedTable, let window else { return false }
+            return table.window === window && !table.isHiddenOrHasHiddenAncestor
+        }
+
+        private func detachTable() {
+            highlightObservation?.invalidate()
+            highlightObservation = nil
+            cachedTable = nil
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if window == nil {
+                detachTable()
+                return
+            }
             // Apply synchronously first so `selectionHighlightStyle = .none` is set before
             // SwiftUI's OutlineListCoordinator populates and selects rows — flipping the style
             // afterwards triggers AppKit's `_reloadTableForStyleDataChange`, re-firing
@@ -1010,54 +1029,132 @@ private struct TableHighlightRemover: NSViewRepresentable {
             apply()
             if cachedTable == nil, window != nil {
                 // Fallback when the list's own table attaches later in the same pass.
-                DispatchQueue.main.async { [weak self] in self?.apply() }
+                scheduleRetry()
             }
         }
 
         override func layout() {
             super.layout()
-            if cachedTable == nil {
+            if !hasLiveTable {
                 apply()
+                if !hasLiveTable { scheduleRetry() }
+            }
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            if !hasLiveTable, newSize.width > 0, newSize.height > 0 {
+                apply()
+                if !hasLiveTable { scheduleRetry() }
+            }
+        }
+
+        private func scheduleRetry() {
+            guard window != nil, !retryScheduled else { return }
+            retryScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.retryScheduled = false
+                self.apply()
+                if !self.hasLiveTable, self.window != nil, !self.deferredRetryScheduled {
+                    self.deferredRetryScheduled = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self] in
+                        guard let self else { return }
+                        self.deferredRetryScheduled = false
+                        self.apply()
+                    }
+                }
             }
         }
 
         func apply() {
-            guard window != nil else { return }
-            if let table = cachedTable {
+            guard let window else { return }
+            if hasLiveTable, let table = cachedTable {
                 configure(table)
                 return
             }
-            // Only the list this hook sits behind: it shares the list's frame, so its centre lies inside
-            // that table's scroll view. Checked synchronously, the list's own table may not be attached yet,
-            // and the nearest table up the tree is another list's (the sidebar's, the transcript's); caching
-            // that one left this list drawing AppKit's grey selection band behind its rows.
+            if cachedTable != nil {
+                detachTable()
+            }
+            // Only the list this hook sits behind: `.background(TableHighlightRemover())` places the
+            // hook strictly before its `List` in AppKit painter's order (`subviews`), sharing its
+            // horizontal frame and centre. Searching only siblings *after* this hook guarantees we
+            // never latch onto a background list (such as `ConsoleView` underneath an overlay
+            // `SessionProjectPage`) or an unrelated column's table.
             guard bounds.width > 0, bounds.height > 0 else { return }
-            let centre = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
-            var ancestor = superview
-            while let view = ancestor {
-                if let table = Self.firstTable(in: view, containing: centre) {
-                    cachedTable = table
-                    configure(table)
-                    return
+            let hookRect = convert(bounds, to: nil)
+            let centre = NSPoint(x: hookRect.midX, y: hookRect.midY)
+            var child: NSView = self
+            while let ancestor = child.superview {
+                let siblings = ancestor.subviews
+                if let hookIndex = siblings.firstIndex(where: { $0 === child }),
+                   hookIndex + 1 < siblings.count {
+                    for sibling in siblings[(hookIndex + 1)...] {
+                        if let table = Self.firstTable(
+                            in: sibling,
+                            window: window,
+                            containing: centre,
+                            matchingHorizontal: hookRect
+                        ) {
+                            attach(table)
+                            return
+                        }
+                    }
                 }
-                ancestor = view.superview
+                child = ancestor
             }
         }
 
+        private func attach(_ table: NSTableView) {
+            if cachedTable !== table {
+                highlightObservation?.invalidate()
+                cachedTable = table
+                highlightObservation = table.observe(\.selectionHighlightStyle, options: [.new]) { [weak self] table, _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.cachedTable === table else { return }
+                        if table.selectionHighlightStyle != .none {
+                            self.configure(table)
+                        }
+                    }
+                }
+            }
+            configure(table)
+        }
+
         private func configure(_ table: NSTableView) {
-            if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+            if table.selectionHighlightStyle != .none {
+                table.selectionHighlightStyle = .none
+                table.enumerateAvailableRowViews { rowView, _ in
+                    if rowView.selectionHighlightStyle != .none {
+                        rowView.selectionHighlightStyle = .none
+                    }
+                }
+            }
             if table.identifier != MacArrowKeyHandling.selectableListTableIdentifier {
                 table.identifier = MacArrowKeyHandling.selectableListTableIdentifier
             }
         }
 
-        private static func firstTable(in view: NSView, containing point: NSPoint) -> NSTableView? {
+        private static func firstTable(
+            in view: NSView,
+            window: NSWindow,
+            containing point: NSPoint,
+            matchingHorizontal hookRect: NSRect
+        ) -> NSTableView? {
             var queue = [view]
             while !queue.isEmpty {
                 let next = queue.removeFirst()
+                if next.isHidden { continue }
                 if let table = next as? NSTableView {
+                    guard table.window === window, !table.isHiddenOrHasHiddenAncestor else { continue }
                     let host: NSView = table.enclosingScrollView ?? table
-                    if host.convert(host.bounds, to: nil).contains(point) { return table }
+                    guard host.bounds.width > 0, host.bounds.height > 0 else { continue }
+                    let hostRect = host.convert(host.bounds, to: nil)
+                    if hostRect.contains(point),
+                       abs(hostRect.minX - hookRect.minX) <= 4,
+                       abs(hostRect.width - hookRect.width) <= 4 {
+                        return table
+                    }
                     continue
                 }
                 queue.append(contentsOf: next.subviews)
@@ -1067,6 +1164,11 @@ private struct TableHighlightRemover: NSViewRepresentable {
     }
 }
 
+@Observable
+fileprivate final class SessionRowHoverCell {
+    var active = false
+}
+
 /// Keeps hover chrome on at most one list row at a time. Inside a `List` (`NSTableView`),
 /// SwiftUI's `.onHover` can miss a row's exit event (a fast pointer, a scroll under a still
 /// pointer, a menu taking the mouse), which left several rows drawn as hovered at once. A row
@@ -1074,6 +1176,8 @@ private struct TableHighlightRemover: NSViewRepresentable {
 @MainActor
 enum OrbitExclusiveRowHover {
     private static var owner: (id: UUID, clear: () -> Void)?
+    private static var sessionHoverCells: [String: SessionRowHoverCell] = [:]
+    private static var activeSessionKeys: Set<String> = []
 
     static func set(_ id: UUID, hovering: Bool, clear: @escaping () -> Void) {
         if hovering {
@@ -1081,6 +1185,27 @@ enum OrbitExclusiveRowHover {
             owner = (id, clear)
         } else if owner?.id == id {
             owner = nil
+        }
+    }
+
+    /// Per-row hover cell so the row immediately above a hovered or menu-open session row hides
+    /// its bottom hairline without redrawing any other row in the list.
+    static func isSessionHovered(storageKey: String) -> Bool {
+        if let cell = sessionHoverCells[storageKey] { return cell.active }
+        let cell = SessionRowHoverCell()
+        cell.active = activeSessionKeys.contains(storageKey)
+        sessionHoverCells[storageKey] = cell
+        return cell.active
+    }
+
+    static func setSessionHovered(storageKey: String, active: Bool) {
+        if active {
+            activeSessionKeys.insert(storageKey)
+        } else {
+            activeSessionKeys.remove(storageKey)
+        }
+        if let cell = sessionHoverCells[storageKey], cell.active != active {
+            cell.active = active
         }
     }
 }

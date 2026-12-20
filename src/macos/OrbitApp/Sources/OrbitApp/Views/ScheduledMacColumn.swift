@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 import OrbitKit
 
@@ -8,8 +7,38 @@ import OrbitKit
 // to the schedule's detail, Open ↗ to the session page, and one line of when · state · where · engine — and the
 // session page's own transcript and composer. The web's RunPane and NotStartedPane (ScheduledPage.tsx), in its words
 // (`ScheduleCopy.RunPane`, `ScheduleCopy.NotStarted`).
+//
+// The iPhone's page a row pushes, and a regular iPad's detail column, are the same two panes
+// (docs/mocks/schedule-run-session-ios): the head is the navigation bar there — the title over the facts line, and
+// Schedule, which opens the schedule's sheet over the page. No Open ↗: on a phone the page already is the session.
 
 private typealias SC = ScheduleCopy
+
+#if os(iOS)
+/// The Mac's tokens are macOS only: on a phone the panes take the system's colours and Dynamic Type, as the detail
+/// panel's iOS look (`DetailLook`) does. The card is white on the session's white with a hairline, as the board
+/// (schedule-run-session-ios ③) draws it.
+private enum OrbitTokens {
+    enum Palette {
+        static let text1 = Color.primary
+        static let text2 = Color.secondary
+        static let text3 = Color.secondary
+        static let text4 = Color(uiColor: .tertiaryLabel)
+        static let brand = Color.accentColor
+        static let errorSolid = Color.red
+        static let warningSolid = Color.orange
+        static let bgSubtle = Color(uiColor: .systemBackground)
+        static let borderSubtle = Color(uiColor: .separator)
+    }
+}
+
+private extension Font {
+    static let orbitScheduleRunTitle = Font.headline
+    static let orbitScheduleProse = Font.orbitProse
+    static let orbitScheduleBody = Font.orbitSubtext
+    static let orbitScheduleSmall = Font.orbitLabel
+}
+#endif
 
 private let underWayStates: Set<String> = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"]
 
@@ -30,8 +59,8 @@ func scheduleLeftText(_ seconds: TimeInterval) -> String {
 
 // MARK: - the head
 
-/// Title, Schedule ›, Open ↗ and the facts line (01 ① and 02 ①, dashed red).
-private struct ScheduleColumnHead: View {
+/// What a column's head says: the title, the facts line around its state, Schedule › and Open ↗.
+private struct ScheduleColumnHeadFacts {
     let title: String
     let facts: [String]
     let state: String
@@ -39,17 +68,71 @@ private struct ScheduleColumnHead: View {
     let onSchedule: () -> Void
     let onOpen: (() -> Void)?
 
+    /// "Today 06:00 · **New** · ran 24 min · orbit-ws01 · Codex": the state bold, in its tone.
+    var line: Text {
+        let before = facts.first.map { "\($0)\(SC.separator)" } ?? ""
+        let after = facts.dropFirst().map { "\(SC.separator)\($0)" }.joined()
+        return Text(before) + Text(state).fontWeight(.semibold).foregroundColor(stateTone ?? OrbitTokens.Palette.text3)
+            + Text(after)
+    }
+}
+
+extension View {
+    /// The column's head: a band over it on a Mac, the navigation bar on iOS.
+    fileprivate func scheduleColumnHead(_ head: ScheduleColumnHeadFacts) -> some View {
+        #if os(iOS)
+        modifier(ScheduleColumnBar(head: head))
+        #else
+        VStack(spacing: 0) {
+            ScheduleColumnHead(head: head)
+            self
+        }
+        #endif
+    }
+}
+
+#if os(iOS)
+/// A phone's run page bar (schedule-run-session-ios ①, dashed red): back, the title over the facts line, Schedule.
+private struct ScheduleColumnBar: ViewModifier {
+    let head: ScheduleColumnHeadFacts
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(head.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(head.title).font(.headline).lineLimit(1).truncationMode(.tail)
+                        head.line.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityIdentifier("schedule-column-facts")
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // A sheet, so no › (a chevron on a phone means a page).
+                    Button(SC.RunPane.phoneSchedule, action: head.onSchedule)
+                        .accessibilityIdentifier("schedule-column-schedule")
+                }
+            }
+    }
+}
+#else
+/// Title, Schedule ›, Open ↗ and the facts line (01 ① and 02 ①, dashed red).
+private struct ScheduleColumnHead: View {
+    let head: ScheduleColumnHeadFacts
+
     var body: some View {
         // The web's `.sched-run-pane-head`: 16 20 12, the title 17 bold, the links 13, on `--bg-subtle` over a hairline.
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(title).font(.orbitScheduleColumnTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(head.title).font(.orbitScheduleColumnTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
-                Button(SC.RunPane.schedule, action: onSchedule)
+                Button(SC.RunPane.schedule, action: head.onSchedule)
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-column-schedule")
-                if let onOpen {
+                if let onOpen = head.onOpen {
                     Button(SC.RunPane.openSession, action: onOpen)
                         .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                         .accessibilityIdentifier("schedule-column-open")
@@ -65,16 +148,13 @@ private struct ScheduleColumnHead: View {
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 
-    /// "Today 06:00 · **New** · ran 24 min · orbit-ws01 · Codex": the state bold, in its tone.
     private var factsLine: some View {
-        let before = facts.first.map { "\($0)\(SC.separator)" } ?? ""
-        let after = facts.dropFirst().map { "\(SC.separator)\($0)" }.joined()
-        return (Text(before) + Text(state).fontWeight(.semibold).foregroundColor(stateTone ?? OrbitTokens.Palette.text3)
-                + Text(after))
+        head.line
             .font(.orbitScheduleMeta).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
             .accessibilityIdentifier("schedule-column-facts")
     }
 }
+#endif
 
 /// The session's transcript and composer, as the session page draws them (01 ①: "drawn as a normal session").
 private struct ScheduleColumnSession: View {
@@ -113,6 +193,15 @@ struct ScheduleRunPane: View {
     let run: ScheduleRunView
     let sessionID: String
 
+    /// The head has Open ↗ to the session page: on a Mac, not on iOS, where the page already is the session.
+    fileprivate static var opens: Bool {
+        #if os(iOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     var body: some View {
         let scheduled = model.scheduled
         let session = model.session(id: sessionID)
@@ -137,14 +226,14 @@ struct ScheduleRunPane: View {
         // As the web's `b[data-tone]`: a quiet state keeps the line's own colour, only bolder.
         let tone: Color? = underWay ? Optional(OrbitTokens.Palette.brand)
             : view.tag.flatMap { $0.tone == .mute ? nil : $0.tone.color }
+        let head = ScheduleColumnHeadFacts(
+            title: schedule.title,
+            facts: [at, took, schedule.workspaceName, engine].compactMap { $0 },
+            state: state,
+            stateTone: tone,
+            onSchedule: { scheduled?.showSchedule(schedule.id) },
+            onOpen: gone || !Self.opens ? nil : { model.openScheduleRun(sessionID: sessionID) } as (() -> Void))
         VStack(spacing: 0) {
-            ScheduleColumnHead(
-                title: schedule.title,
-                facts: [at, took, schedule.workspaceName, engine].compactMap { $0 },
-                state: state,
-                stateTone: tone,
-                onSchedule: { scheduled?.inspectedAsSchedule = true },
-                onOpen: gone ? nil : { model.openScheduleRun(sessionID: sessionID) })
             if gone {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(SC.RunPane.sessionGone).font(.orbitLabel).foregroundStyle(.secondary)
@@ -159,6 +248,7 @@ struct ScheduleRunPane: View {
                 ScheduleColumnSession(sessionID: sessionID, placeholder: SC.RunPane.placeholder)
             }
         }
+        .scheduleColumnHead(head)
         .accessibilityIdentifier("schedule-run-pane")
     }
 }
@@ -189,14 +279,15 @@ struct ScheduleNotStartedPane: View {
             ?? (isWhen ? ScheduleDisplay.TagTone.held.color : nil)
         let engine = (session?.engine ?? s.engine).map(ProviderEngines.cliName)
         let card = AnyView(ScheduleNotStartedCard(schedule: s, opening: change?.opening, run: run))
+        let open: (() -> Void)? = ScheduleRunPane.opens ? sessionID.map { id in { model.route(to: .session(id)) } } : nil
+        let head = ScheduleColumnHeadFacts(
+            title: s.title,
+            facts: [at, s.workspaceName, engine].compactMap { $0 },
+            state: state,
+            stateTone: tone,
+            onSchedule: { scheduled?.showSchedule(schedule.id) },
+            onOpen: open)
         VStack(spacing: 0) {
-            ScheduleColumnHead(
-                title: s.title,
-                facts: [at, s.workspaceName, engine].compactMap { $0 },
-                state: state,
-                stateTone: tone,
-                onSchedule: { scheduled?.inspectedAsSchedule = true },
-                onOpen: sessionID.map { id in { model.route(to: .session(id)) } })
             if let sessionID {
                 ScheduleColumnSession(sessionID: sessionID, placeholder: SC.ChangeConversation.placeholder,
                                       headCard: card)
@@ -206,6 +297,7 @@ struct ScheduleNotStartedPane: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .scheduleColumnHead(head)
         .task(id: schedule.id) { await scheduled?.loadChange(schedule.id) }
         .accessibilityIdentifier("schedule-not-started-pane")
     }
@@ -338,10 +430,7 @@ struct ScheduleNotStartedCard: View {
                 door(SC.Actions.runNow, prominent: true) {
                     let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
                     // The column becomes that run's session (02 ⑤).
-                    if let started {
-                        scheduled?.inspectedID = s.id
-                        scheduled?.inspectedRunID = started.id
-                    }
+                    if let started { scheduled?.showRun(s.id, runID: started.id) }
                 }
                 if s.state == "PAUSED" || s.state == "HELD" {
                     door(SC.Actions.resume) { await scheduled?.resume(s.id) }
@@ -411,10 +500,7 @@ struct ScheduleNotStartedCard: View {
                                             ?? OrbitTokens.Palette.text1)
                 if lastRun.sessionId != nil {
                     Text(" ")
-                    Button(SC.Inspector.openRun) {
-                        model.scheduled?.inspectedID = schedule.id
-                        model.scheduled?.inspectedRunID = lastRun.id
-                    }
+                    Button(SC.Inspector.openRun) { model.scheduled?.showRun(schedule.id, runID: lastRun.id) }
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-card-open-run")
                 }
@@ -443,4 +529,3 @@ struct ScheduleNotStartedCard: View {
         .accessibilityIdentifier("schedule-card-door-\(title)")
     }
 }
-#endif

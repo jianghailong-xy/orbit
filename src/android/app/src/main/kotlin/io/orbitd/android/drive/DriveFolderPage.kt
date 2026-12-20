@@ -159,6 +159,7 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                 DropdownMenuItem(text = { Text(DriveLogic.REFRESH) }, onClick = { menu = false; store.changed() })
             }
         }
+        DriveChatButton(store)
     })
 
     val folderName = title

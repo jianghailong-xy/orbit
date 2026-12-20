@@ -1424,10 +1424,12 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
         else {
             // Paused is the row's state; Resume and a new duration are its menu's.
             AccountPauseLine(line.pausedUntil)
-            if (!regionBlocked) RunnerPage.signedOutNote(line, alone, engine)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
+            if (!regionBlocked) (RunnerPage.signedOutNote(line, alone, engine) ?: RunnerPage.keychainUnreadableNote(line))
+                ?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             // A Default on the machine's Gemini key is not signed in to Google: alone, it offers that sign-in; beside Google
             // accounts, Add Account is where another joins. An account signed in is signed in again from its menu.
-            if (canSignIn && (!line.envKey || alone) && line.auth != "yes") OutlinedButton(onClick = signIn, enabled = !signInBlocked) {
+            // Not where the Mac's Keychain is locked: a new sign-in would go into the same Keychain.
+            if (canSignIn && (!line.envKey || alone) && line.auth != "yes" && !line.keychainUnreadable) OutlinedButton(onClick = signIn, enabled = !signInBlocked) {
                 Text(if (line.envKey) AccountCopy.SIGN_IN_WITH_GOOGLE else RunnerCopy.SIGN_IN)
             }
         }

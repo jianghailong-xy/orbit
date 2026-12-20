@@ -351,6 +351,8 @@ function sanitizeEngineAccounts(value: unknown, engine: LoginEngine): RunnerEngi
     const loginExpiresAt = auth === 'yes' ? isoInstant(entry.loginExpiresAt) : undefined;
     // Which of Kimi's two sites this account's login is on (kimi.com or kimi.ai).
     const kimiRegion = engine === 'kimi' && isKimiRegion(entry.kimiRegion) ? entry.kimiRegion : undefined;
+    // Why a Claude check came back unknown on a Mac (src/runner-go claudeStoredSignedIn): only beside unknown.
+    const keychainUnreadable = engine === 'claude' && auth === 'unknown' && entry.keychainUnreadable === true;
     out.push({
       id: entry.id,
       ...(name ? { name } : {}),
@@ -360,6 +362,7 @@ function sanitizeEngineAccounts(value: unknown, engine: LoginEngine): RunnerEngi
       ...(kimiRegion ? { kimiRegion } : {}),
       ...(fingerprintPrefix ? { fingerprintPrefix } : {}),
       ...(loginExpiresAt ? { loginExpiresAt } : {}),
+      ...(keychainUnreadable ? { keychainUnreadable } : {}),
     });
   }
   return out.length ? out : undefined;
