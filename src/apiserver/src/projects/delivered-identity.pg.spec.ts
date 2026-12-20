@@ -63,9 +63,8 @@ import { turnStateOfWord } from '../sessions/session-turn-state';
  *      freeze reads, and an older runner's finalize, which reports none, leaves the last live tip;
  *  (9) O-L7 and J-T1a: a DONE task whose work is in another repository is given no route to the
  *      line — no LAND_TASK on a project branch, no candidate on a MAIN line, nothing frozen to observe;
- * (10) O-L7 at §1.4: such work leaves its criterion's landing conjunction as codeless work does —
- *      alone it reads LANDED with the codeless reason, beside an unlanded code task UNKNOWN, beside a
- *      landed one LANDED;
+ * (10) A repository mismatch supplies no landing evidence: its committed work holds the criterion
+ *      UNKNOWN whether alone or beside another task that has landed;
  * (11) O-L7: a repository nobody names is not another one — work whose session has no workspace, or
  *      a workspace with no `repo_url`, stays this line's code task: J9 waits on it, its DONE freezes
  *      and queues it, and it holds its criterion off LANDED.
@@ -718,6 +717,36 @@ test('(6) O-L7: work in another repository is not this line\'s code task — J9 
 
 // ═══ (7) SR36 twice ══════════════════════════════════════════════════════════════════════════════
 
+test('a reassigned task finalizes and routes delivery when GitHub remotes use different transports',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'reassigned', { repoUrl: 'https://github.com/example/orbit.git' });
+      const workspaceId = randomUUID();
+      await stack.db.workspace.create({
+        data: {
+          id: workspaceId, ownerId: w.ownerId, runnerId: w.runnerId, name: 'reassigned-workspace', enabled: true,
+          repoUrl: 'git@github.com:Example/Orbit.git', workDir: '/srv/reassigned-workspace',
+        },
+      });
+      const taskId = await ownerTask(stack, w, 'reassigned-code');
+      await stack.db.task.update({ where: { id: taskId }, data: { assigneeId: workspaceId } });
+      const sessionId = await workSession(stack, w, taskId, {
+        createdMinutesAgo: 20, branch: 'orbit/reassigned-code', branchSha: sha('a'), baseSha: sha('b'), workspaceId,
+      });
+      await confirm(stack, w, taskId);
+      assert.deepEqual(await identityOf(stack, taskId), NOTHING_FROZEN);
+      await finalize(stack, w, sessionId, sha('c'));
+      assert.deepEqual(await identityOf(stack, taskId), {
+        sha: sha('c'), baseSha: sha('b'), branch: 'orbit/reassigned-code', sessionId, frozen: true,
+      });
+      assert.deepEqual(await codeTaskReading(stack, w, taskId), { isCode: true, landed: false, isCodeTs: true });
+      assert.deepEqual(await routesOf(stack, taskId), { landings: 1, candidates: 0 });
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
 test('(7) SR36: canonicalRepoUrlSql answers what canonicalRepoUrl answers', { skip, timeout: 60_000 }, async () => {
   await verifyDisposableDatabase();
   const client = new Client({ connectionString: URL, connectionTimeoutMillis: 2_000 });
@@ -834,7 +863,7 @@ test('(9) O-L7, J-T1a: a DONE task whose work is in another repository is given 
 
 // ═══ (10) the criterion fold ═════════════════════════════════════════════════════════════════════
 
-test('(10) O-L7 at §1.4: work in another repository leaves its criterion\'s conjunction as codeless work does — alone LANDED with the codeless reason, beside an unlanded code task UNKNOWN, beside a landed one LANDED',
+test('(10) a repository mismatch alone is no proof of landing, even beside a landed task',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -866,14 +895,14 @@ test('(10) O-L7 at §1.4: work in another repository leaves its criterion\'s con
       });
 
       const read = await criterionLandings(stack, w);
-      assert.deepEqual(read(alone), { landing: 'LANDED', reason: 'CODELESS' },
-        'a criterion served only by work in another repository waits on it, or reads another reason');
+      assert.deepEqual(read(alone), { landing: 'UNKNOWN', reason: 'NO_RECEIPT' },
+        'a repository mismatch cannot exempt committed work from landing');
       assert.deepEqual(read(waiting), { landing: 'UNKNOWN', reason: 'NO_RECEIPT' },
         'the unlanded code task beside it no longer holds the criterion');
-      assert.deepEqual(read(landed), { landing: 'LANDED', reason: null },
-        'work in another repository withholds LANDED from a criterion whose own work is on main');
+      assert.deepEqual(read(landed), { landing: 'UNKNOWN', reason: 'NO_RECEIPT' },
+        'a receipt for one task cannot settle another task with no receipt');
       // The plain landing lane — the share link's and the coordinator's reads — answers the same.
-      assert.deepEqual(await laneLandings(stack, w, [alone, waiting, landed]), ['LANDED', 'UNKNOWN', 'LANDED']);
+      assert.deepEqual(await laneLandings(stack, w, [alone, waiting, landed]), ['UNKNOWN', 'UNKNOWN', 'UNKNOWN']);
     } finally {
       await stack.db.$disconnect();
     }
