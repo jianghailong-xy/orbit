@@ -791,6 +791,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   // An engine CLI installed on a runner of the account at an orchestrating session's request, and its relay read back.
   'POST /runner/runners/:id/engine-install': { as: SESSION, request: (of) => ({ params: { id: of.runnerId }, body: { engine: 'claude' } }) },
   'GET /runner/runners/:id/engine-install': { as: SESSION, request: (of) => ({ params: { id: of.runnerId } }) },
+  'POST /runner/runners/:id/worktree-reclaim': { as: SESSION, request: (of) => ({ params: { id: of.runnerId }, body: { includeIdle: true } }) },
   // The spares: a delete takes them away. Each owner's goes on the card its calling session holds for it.
   'DELETE /runner/runners/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.runnerId } }) },
   'DELETE /runner/workspaces/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.workspaceId } }) },
@@ -865,6 +866,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
 /** Runner-gate routes the census cannot stand up, each with why and the reading that proves it. */
 export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /runner/runners/:id/worktree-reclaim':
+    'orchestration is asserted before the runner is read by (id, ownerId); another account\'s machine answers 404 before any operation is read (runner-api/runner-worktree-reclaim.controller.ts:46, runners/runners.service.ts:1564)',
   // These are sent through the real owner-card flow in runner-workspace-write.pg.spec.ts.
   'POST /runner/workspaces/:id/machines':
     'Checks the calling owner before consuming the single-use card (runner-api/runner-agents.controller.ts:193); the transaction looks up the runner by owner (workspaces/workspace-machines.service.ts:69).',
@@ -1066,6 +1069,7 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'PATCH /runner/agents/:id': (mine) => ({ params: { id: mine.workspaceId }, body: { description: 'renamed by the census' } }),
   'GET /runner/runners': () => ({ params: {} }),
   'POST /runner/runners/:id/engine-install': (mine) => ({ params: { id: mine.runnerId }, body: { engine: 'claude' } }),
+  'POST /runner/runners/:id/worktree-reclaim': (mine) => ({ params: { id: mine.runnerId }, body: { includeIdle: true } }),
   'GET /runner/runners/:id/engine-install': (mine) => ({ params: { id: mine.runnerId } }),
   'DELETE /runner/runners/:id': (mine) => ({ params: { id: mine.spare.runnerId } }),
   'DELETE /runner/workspaces/:id': (mine) => ({ params: { id: mine.spare.workspaceId } }),
@@ -1773,6 +1777,14 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /runner/worktree-reclaim-result body operationId':
+    'the UPDATE is scoped to the calling runner and that operation while still pending; another account\'s operation matches no row and answers 404 with nothing written (runner-api/runner-api.controller.ts:3907)',
+  'POST /runner/worktree-reclaim-result body skipped[].id':
+    'an opaque checkout id inside the result document, never used to look up a session or checkout; only operationId drives the runner-scoped UPDATE, so a foreign skipped id writes no other account\'s data (runner-api/runner-api.controller.ts:3907)',
+  'GET /runner/runners/:id/worktree-reclaim header x-orbit-session-id':
+    'orchestration.assert resolves that header as a live session of the runner owner before the owner-scoped read; another account\'s session is refused before any operation is read (runner-api/runner-worktree-reclaim.controller.ts:46)',
+  'GET /runner/runners/:id/worktree-reclaim query operationId':
+    'compared only with the operation stored on the runner already scoped by (id, ownerId); another account\'s operation answers 404 with nothing read or written (runners/runners.service.ts:1573)',
   ...Object.fromEntries([
     'GET /runner/workspaces/:id/machines',
     'POST /runner/workspaces/:id/machines',

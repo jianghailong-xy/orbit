@@ -4533,17 +4533,23 @@ func holdsRepository(dir string) bool {
 // not a remote has it: the branch and its commits stay in the repository when the checkout goes, and the
 // checkout comes back from the branch (restoreAbsentCheckout), a park checkpoint undone as on any resume.
 func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps bool) bool {
+	return checkoutHasNothingToLoseReason(path, branch, inDependencies, branchKeeps) == ""
+}
+
+// checkoutHasNothingToLoseReason is checkoutHasNothingToLose with the conservative reason an
+// on-demand reclaim reports. An empty reason means every existing safety check passed.
+func checkoutHasNothingToLoseReason(path, branch string, inDependencies, branchKeeps bool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), checkoutProbeTimeout)
 	defer cancel()
 	gitDir, err := gitPathOut(gitCtx(ctx, path, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
-		return false
+		return "not-a-worktree"
 	}
 	// Per-worktree state in that directory goes with the checkout: somebody's lock on it, and every
 	// half-done operation, some of which leave nothing for `git status` to report.
 	for _, name := range []string{"locked", "rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer"} {
 		if _, err := os.Lstat(filepath.Join(gitDir, name)); !errors.Is(err, os.ErrNotExist) {
-			return false
+			return "git-operation-in-flight"
 		}
 	}
 	// A resume checks out the session's branch (setupWorktree), and the control plane's Adopt settles a
@@ -4551,12 +4557,12 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// be lost, with what it would have told a person.
 	head, err := gitCtx(ctx, path, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil || head != branch {
-		return false
+		return "branch-mismatch"
 	}
 	// Without this a resume falls back on the merge-base with the shared checkout's HEAD, which is not
 	// the fork point of a branch forked from anything else (resolveBaseSha).
 	if _, err := gitCtx(ctx, path, "rev-parse", "--verify", "--quiet", baseRefName(filepath.Base(path))); err != nil {
-		return false
+		return "base-ref-missing"
 	}
 	// Any line but an ignored entry on the lists is something that exists nowhere else. A name git has to
 	// quote is off the lists too, and only keeps a checkout that could have gone. --untracked-files is
@@ -4568,7 +4574,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// directory holding nothing but ignored files by that directory's name, which may be one on the lists.
 	status, err := gitCtx(ctx, path, "status", "--porcelain", "--ignored=matching", "--untracked-files=normal")
 	if err != nil {
-		return false
+		return "status-unknown"
 	}
 	for _, line := range strings.Split(status, "\n") {
 		if line == "" {
@@ -4576,11 +4582,14 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 		}
 		entry, ignored := strings.CutPrefix(line, "!! ")
 		name := filepath.Base(strings.TrimSuffix(entry, "/"))
-		if !ignored || !checkoutIgnoredEntryIsDisposable(entry) {
-			return false
+		if !ignored {
+			return "dirty"
+		}
+		if !checkoutIgnoredEntryIsDisposable(entry) {
+			return "unregenerable-files"
 		}
 		if inDependencies && checkoutDependencyDirs[name] && holdsRepository(filepath.Join(path, entry)) {
-			return false
+			return "nested-repository"
 		}
 	}
 	// `git status` says nothing about a file marked assume-unchanged or skip-worktree, whatever has been
@@ -4589,7 +4598,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// -z, so that a name git would quote is looked for on disk as it is.
 	tracked, err := gitCtx(ctx, path, "ls-files", "-v", "-z")
 	if err != nil {
-		return false
+		return "index-unknown"
 	}
 	for _, line := range strings.Split(tracked, "\x00") {
 		if line == "" || line[0] == 'H' {
@@ -4598,7 +4607,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 		if name, ok := strings.CutPrefix(line, "S "); ok && checkoutAbsent(filepath.Join(path, name)) {
 			continue
 		}
-		return false
+		return "index-flags"
 	}
 	// With no remote this counts all of history, so a repository with nowhere to push to keeps them. With
 	// branchKeeps, the session's branch is one of the places that keep them.
@@ -4607,7 +4616,13 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 		kept = append(kept, "refs/heads/"+branch)
 	}
 	unpushed, err := gitCtx(ctx, path, kept...)
-	return err == nil && unpushed == "0"
+	if err != nil {
+		return "unpushed-unknown"
+	}
+	if unpushed != "0" {
+		return "unpushed"
+	}
+	return ""
 }
 
 // checkoutDriven reports whether anything of this session is at work in this process: a turn, a resident
@@ -4845,6 +4860,13 @@ func checkoutLastActivity(path string) time.Time {
 // Under a storage budget, storage counts the checkout's bytes once it is gone (checkoutStorage.removing); nil counts
 // nothing. reason is why it goes, for the log (resumableReclaimReason).
 func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string, storage *checkoutStorage, reason string) (bool, error) {
+	return reclaimResumableCheckoutWithBranchPolicy(t, pool, root, name, storage, reason, true)
+}
+
+// reclaimResumableCheckoutWithBranchPolicy applies the same fenced reclamation with the caller's
+// choice of whether the session branch alone preserves commits (scheduled GC), or a remote must
+// preserve them too (manual reclaim).
+func reclaimResumableCheckoutWithBranchPolicy(t *Transport, pool *sessionPool, root, name string, storage *checkoutStorage, reason string, branchKeeps bool) (bool, error) {
 	if pool.checkoutDriven(name) {
 		return false, nil
 	}
@@ -4871,7 +4893,7 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	}
 	path := filepath.Join(root, name)
 	lastWrite, idle := checkoutIdleSince(path, 0)
-	if !idle || !checkoutHasNothingToLose(path, branch, true, true) {
+	if !idle || !checkoutHasNothingToLose(path, branch, true, branchKeeps) {
 		return false, nil
 	}
 	if _, err := git(path, "update-ref", absentRefName(name), "refs/heads/"+branch); err != nil {
