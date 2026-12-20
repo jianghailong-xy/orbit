@@ -369,8 +369,22 @@ Plan 仍然靠它保持只读。这个顺序是 agy 内部的，升级后可能�
 agent 用 `write_file` 改写这份受信的 `hooks.json` 仍然要问 owner（§3.6 的 `write_file(<dir>/.agents)` ask 规则），拒绝后文件不变。
 信任一个 hook 仍然等于信任它的代码：它以会话的身份、在每次工具调用前运行。
 
-**钉住程序。** 批准时把每条 hook 命令的第一个词（绝对路径，或按会话的 PATH 找到的裸名字）和命令里其余是已存在普通文件的绝对路径的词
-都按 SHA-256 记下（`agyHookExecutables`）。带 `/` 的相对路径、找不到的程序都不能信任。`hooks.json` 没变但被钉住的程序变了，同样重新问。
+**hook 在哪个目录里跑【实测，agy 1.6.1】。** agy 用 `sh -c <command>` 跑工作区的 hook，工作目录是**那份 `hooks.json` 所在的 `.agents/`**，
+不是会话目录，也不是仓库根；会话开在仓库的子目录里、`hooks.json` 在仓库根的 `.agents/` 里时也一样（与 §14.2 里 `<gd>/config` 的规律一致）。
+`.agents` 或 `hooks.json` 是软链时，1.6.1 不跑里面的 hook。`TestAntigravityACPRealHookRunsInItsAgentsDirectory` 用真 agy 测这一条，
+**每次升级 agy 都要重跑**：工作目录变了，钉住的就不是真正跑的那个脚本。
+
+**钉住程序。** 批准时把每条 hook 命令里的这些词按真实内容的 SHA-256 记下（`agyHookExecutables`）：
+
+- 第一个词，也就是程序：绝对路径、按会话的 PATH 找到的裸名字，或带 `/` 的相对路径（`./guard.sh`）。找不到就不能信任。
+- 其余指向已存在普通文件的词：绝对路径，或从上面那个 `.agents/` 目录解析的相对路径（`sh hook.py`、`python3 scripts/guard.py`、`--script=guard.py`）。
+  相对路径记的是解析软链后的真实路径。
+
+可能指向文件、却钉不住的写法，整份 `hooks.json` 都不能信任，照 §3.5 拒绝、不出卡片：看起来像路径（含 `/`、`\`，或带 `.py` 这样的扩展名）
+但解析不到文件的相对词（URL 也算）、指向目录或悬空软链的相对词、通配符和 `~`、命令里任何位置的 `$` 和反引号、`cd`/`pushd`。
+换成绝对路径的程序就能信任。`--mode deny` 这样的普通词不受影响。`hooks.json` 没变但被钉住的文件变了，同样重新问。
+
+钉不到的：被钉住的脚本自己再加载的文件、按模块名启动的代码（`python3 -m guard`），以及不是命令第一个词、又只写裸名字的程序（`env rico-guard`）。
 注意命令里写的数据文件（比如日志路径）如果存在，也会被钉住，写一次就会重新问；卡片的 "Programs pinned with it" 会列出来。
 
 **runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；无头路径、SubAgent、审批闸门仍调不带记录的 `guardAntigravityProjectConfig`）：

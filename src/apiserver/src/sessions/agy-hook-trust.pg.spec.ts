@@ -278,6 +278,25 @@ test('a changed hooks.json, or a changed program it runs, is not covered: it is 
   });
 });
 
+test('a script the hook names by a relative path is pinned with its interpreter: rewritten, it is asked about again', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'relative');
+    const file = hooksFile('sh hook.py');
+    // As the runner resolves them: the shell on the PATH, and the script in the .agents directory agy runs hooks in.
+    const pins = (script: string) => [
+      { path: '/home/orbit/eric/.agents/hook.py', sha256: sha256(script) }, { path: '/usr/bin/sh', sha256: sha256('sh') },
+    ];
+    const asked = await fileCard(stack, f, card(file, pins('v1')));
+    assert.deepEqual((await storedCard(stack, asked.id)).input.executables, pins('v1'), 'the card lists the script');
+    await stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'allow' }, LOGIN);
+    assert.deepEqual((await trustRows(stack, f.ownerId))[0].executables, pins('v1'));
+    const record: AgyHookTrust = { path: HOOKS_PATH, sha256: sha256(file), executables: pins('v1') };
+    assert.deepEqual((await claim(stack, f, 'antigravity')).agyHookTrust, [record], 'and a claim carries its pin');
+    assert.equal((await fileCard(stack, f, card(file, pins('v1')))).status, 'ALLOWED');
+    assert.equal((await fileCard(stack, f, card(file, pins('v2')))).status, 'PENDING', 'a rewritten script is another question');
+  });
+});
+
 test('MCP config, plugins and every other shape have no trust card: the server files none', { skip, timeout: 120_000 }, async () => {
   await withStack(async (stack) => {
     const f = await account(stack, 'no-card');
