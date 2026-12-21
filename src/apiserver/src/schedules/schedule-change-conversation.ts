@@ -97,6 +97,7 @@ export class ScheduleChangeConversations {
         credential: user.credential,
         runSource: SessionRunSource.SCHEDULE_CHANGE,
         openingSenderClient: senderClient,
+        translate: true,
         changeSchedule: { scheduleId: schedule.id, opening },
       },
     );

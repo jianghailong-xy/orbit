@@ -183,6 +183,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'machines',
       'agents',
       'projects',
+      'wiki',
       'cloud',
       'anywhere',
       'pricing',

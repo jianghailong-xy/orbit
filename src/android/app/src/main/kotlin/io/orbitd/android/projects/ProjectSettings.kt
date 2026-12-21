@@ -450,14 +450,19 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
         try { error = write(refusal, body); return error == null } finally { writing = false }
     }
     val itemId = row?.text("itemId")
+    val escalated = row == null && state.openItems?.obj("recordAsDone") != null
+    val hasCoordinator = doc.text("coordinatorSessionId") != null
     // The last "Not yet…" note was refused untranslated (422 TRANSLATION_FAILED): the card offers Retry and Send as written.
     var notTranslated by remember { mutableStateOf(false) }
     var notTranslatedWhy by remember { mutableStateOf<Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>?>(null) }
-    val notYet: (suspend (String, Boolean) -> Boolean)? = if (itemId == null) null else { note, asWritten ->
+    val notYet: (suspend (String, Boolean) -> Boolean)? = if (itemId == null && !escalated) null else { note, asWritten ->
         press("${ProjectDone.notDeclined} — ") {
             try { api.declineDone(id, itemId, note, asWritten); notTranslated = false }
             catch (failure: Exception) { notTranslated = Translation.refused(failure); notTranslatedWhy = Translation.refusalReason(failure); throw failure }
         }.also { if (it) close() else if (notTranslated) error = null }
+    }
+    val askToLand: (suspend () -> Boolean)? = if (!hasCoordinator) null else suspend {
+        press("${ProjectDone.notDeclined} — ") { api.declineDone(id, itemId, "", false) }.also { if (it) close() }
     }
     Dialog(onDismissRequest = { if (!writing) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.94f).testTag("project-done-sheet"), shape = MaterialTheme.shapes.large) {
@@ -473,7 +478,9 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
                     onNotYet = notYet, notTranslated = notTranslated, notTranslatedWhy = notTranslatedWhy,
                     onReopen = { if (press("${ProjectDone.notReopened} — ") { api.setStatus(id, "OPEN", "reopen:${doc.text("updatedAt")}") }) { record = null; close() } },
                     trailing = { TextButton(onClick = close, enabled = !writing, modifier = Modifier.testTag("project-done-cancel")) {
-                        Text(if (record == null) "Cancel" else "Done") } })
+                        Text(if (record == null) "Cancel" else "Done") } },
+                    escalated = escalated, ownerInitiated = row == null, coordinatorEnded = !hasCoordinator,
+                    onAskCoordinatorToLand = askToLand, onCancel = close)
                 if (unread && row == null) Note(StartProjectCopy.unreadSeal)
             }
         }

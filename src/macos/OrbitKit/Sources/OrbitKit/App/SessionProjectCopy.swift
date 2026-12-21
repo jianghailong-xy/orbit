@@ -18,6 +18,8 @@ public enum SessionProjectCopy {
         "\(text) · \(title)"
     }
 
+    /// A project nothing loaded names: no sidebar row, no coordinator and no member.
+    public static let untitled = "Project"
     public static let noCoordinator = "No coordinator"
     /// A coordinator that is down, and a project paused because its coordinator ended
     /// (docs/mocks/coordinator-down-project-row).

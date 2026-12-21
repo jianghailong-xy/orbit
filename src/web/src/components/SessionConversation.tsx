@@ -1,7 +1,8 @@
-import { useMemo, type ComponentProps, type ContextType } from 'react';
+import { useContext, useMemo, type ComponentProps, type ContextType } from 'react';
 import type { SubagentRunView } from '@orbit/shared';
 import { useNavigate } from 'react-router-dom';
 import { encodeId } from '../lib/idCodec';
+import { useQuestionTranslations } from '../lib/questionTranslations';
 import { useSubagentRuns } from '../lib/subagentRuns';
 import { useWorkflowRuns, WorkflowRunsCtx } from '../lib/workflowRuns';
 import type { SessionStream } from '../lib/useSessionStream';
@@ -12,6 +13,7 @@ import { StartConfirmationCtx } from './ProjectStartedCard';
 import { SubagentQueuedWakesCtx, SubagentStopCtx } from './SubagentCardEnd';
 import { isSandboxLiveNoticeText } from '../lib/orbitWrittenNotice';
 import { useSessionSandboxes } from './SessionSandboxesStrip';
+import { QuestionTranslationsCtx, TranslationCtx } from './TranslationParts';
 import { WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import {
   AuthErrorCtx,
@@ -150,6 +152,8 @@ export function SessionConversation({
     () => ({ sessionId, serverShells: stream.serverBgShells, where: jobWhere }),
     [sessionId, stream.serverBgShells, jobWhere],
   );
+  const translationIsOn = useContext(TranslationCtx)?.on === true;
+  const questionTranslations = useQuestionTranslations(sessionId, stream.approvals, translationIsOn);
   return (
     <SessionNavCtx.Provider value={(rawId) => navigate(`/sessions/${encodeId(rawId)}`)}>
       <SessionProjectIdCtx.Provider value={projectId}>
@@ -181,14 +185,16 @@ export function SessionConversation({
                             <SandboxFixCtx.Provider value={sandboxFixHelp}>
                               <SessionSandboxesCtx.Provider value={sessionSandboxes}>
                                 <FreeModelCtx.Provider value={freeModelHelp}>
-                                  <Transcript
-                                    events={stream.transcriptEvents}
-                                    live={live}
-                                    turnImages={turnImages}
-                                    artifactSessionId={sessionId}
-                                    streamingAfterSeq={stream.streamingAfterSeq}
-                                    inserts={inserts}
-                                  />
+                                  <QuestionTranslationsCtx.Provider value={questionTranslations}>
+                                    <Transcript
+                                      events={stream.transcriptEvents}
+                                      live={live}
+                                      turnImages={turnImages}
+                                      artifactSessionId={sessionId}
+                                      streamingAfterSeq={stream.streamingAfterSeq}
+                                      inserts={inserts}
+                                    />
+                                  </QuestionTranslationsCtx.Provider>
                                 </FreeModelCtx.Provider>
                               </SessionSandboxesCtx.Provider>
                             </SandboxFixCtx.Provider>

@@ -183,7 +183,7 @@ final class ListFreshnessWiringTests: XCTestCase {
 
         let agents = try source("Views/AgentsView.swift")
         XCTAssertTrue(agents.contains("await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {\n"
-                                      + "                await agents.loadSessions(agentID: agent.id, view: view)"),
+                                      + "                await agents.loadSessions(listScope(view))"),
                       "Completed / Trash: the stream's hints, a minute's safety read, a backoff without the stream")
         XCTAssertFalse(agents.contains("try? await Task.sleep(nanoseconds: 4_000_000_000)"))
         let folder = try source("Views/SessionFolderPage.swift")

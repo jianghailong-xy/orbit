@@ -3813,6 +3813,7 @@ private struct ProjectDoneCardView: View {
     var body: some View {
         if let subject = console.projectDone {
             let row = console.doneRequestRow
+            let escalated = row == nil && (console.openItems?.recordAsDone != nil || console.sessionWaitingKind == .recordAsDone)
             let owner = OwnerCardTranslations.ownerLanguage(model.user)
             ProjectDoneCard(
                 // Drawn translated; Record as done sends the console's own request, as written.
@@ -3828,14 +3829,16 @@ private struct ProjectDoneCardView: View {
                 error: checkError,
                 doneCheck: doneCheck,
                 onRecord: { await console.recordProjectDone() },
-                onNotYet: row == nil ? nil : { await console.declineDoneRequest(note: $0) },
+                onNotYet: (row != nil || escalated) ? { await console.declineDoneRequest(note: $0) } : nil,
+                onAskCoordinatorToLand: { await console.declineDoneRequest(note: "") },
+                escalated: escalated,
                 onReopen: { await console.reopenProject() },
                 followUps: followUps,
                 translationFoot: OwnerCardTranslations.doneCardFoot(subject: subject, request: row, owner: owner,
                                                                     showOriginal: showOriginal),
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: console.doneDeclineRefusedUntranslated,
-                onNotYetAsWritten: row == nil ? nil : { await console.declineDoneRequest(note: $0, sendAsWritten: true) })
+                onNotYetAsWritten: (row != nil || escalated) ? { await console.declineDoneRequest(note: $0, sendAsWritten: true) } : nil)
                 .task(id: row?.itemId) {
                     guard row == nil else { return }
                     await rereadCheck()

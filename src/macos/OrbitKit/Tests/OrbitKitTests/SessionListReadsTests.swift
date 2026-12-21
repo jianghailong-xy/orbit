@@ -40,6 +40,23 @@ private final class QueryRecorder: @unchecked Sendable {
     }
 }
 
+private final class PathRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    func append(_ request: URLRequest) {
+        lock.lock()
+        storage.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+        lock.unlock()
+    }
+
+    var sent: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+}
+
 /// The unversioned session lists (Completed, Trash, All) on the wire: every read is a page.
 /// On 2026-12-13 one Mac asked for the whole Completed list — ~14,000 sessions, 55–75 s to build —
 /// about 1,700 times an hour.
@@ -75,7 +92,7 @@ final class SessionListLimitTests: XCTestCase {
         ])
     }
 
-    /// A caller's own page size is the one sent: Show more's longer page, a scheduled chat's history
+    /// A caller's own page size is the one sent: a flat list's longer page, a scheduled chat's history
     /// (web's 100) and a project's own Completed members.
     func testACallersOwnLimitIsTheOneSent() async throws {
         let recorder = QueryRecorder()
@@ -134,6 +151,124 @@ final class SessionListLimitTests: XCTestCase {
         _ = try await client().listSessions(view: .open)
 
         XCTAssertEqual(recorder.sent, [["view": "open"]])
+    }
+}
+
+/// `GET /sessions/listing` on the wire: what the read asks, and its pages decoded.
+final class SessionListingPageTests: XCTestCase {
+    override func tearDown() {
+        SessionListReadsURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    private func client() -> APIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SessionListReadsURLProtocol.self]
+        return APIClient(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore(),
+                         session: URLSession(configuration: configuration))
+    }
+
+    /// A first page of the workspace's list: both kinds of entry, and folders from a server with
+    /// `waitingCount` and `preview` (F1, F2) and from one before them (F3).
+    private static let firstPage = #"""
+    {"folders":[
+       {"folderId":"F1","rowCount":57,"needsYou":2,"running":false,"jobs":true,"waiting":true,"queued":true,
+        "waitingCount":3,"preview":{"title":"Fix login","timestamp":"2026-12-19T08:00:00.000Z","needsYou":false}},
+       {"folderId":"F2","rowCount":0,"needsYou":0,"running":false,"jobs":false,"waiting":false,"queued":false,
+        "waitingCount":0,"preview":null},
+       {"folderId":"F3","rowCount":4,"needsYou":0,"running":true,"jobs":false}],
+     "entries":[
+       {"kind":"session","session":{"id":"S1","status":"SUCCEEDED","projectMembership":
+         {"projectId":"P2","projectTitle":"B","projectStatus":"OPEN","role":"TASK"}}},
+       {"kind":"project","projectId":"P1","placedAt":"2026-12-18T10:00:00.000Z","spokeAt":"2026-12-18T11:00:00.000Z",
+        "memberCount":6,"running":true,"jobs":false,"coordinator":{"id":"C1","status":"AWAITING_INPUT"}},
+       {"kind":"project","projectId":"P3","placedAt":"2026-12-17T10:00:00.000Z","spokeAt":"2026-12-17T11:00:00.000Z",
+        "memberCount":1,"running":false,"jobs":true,"coordinator":null},
+       {"kind":"session","session":{"id":"S2","status":"SUCCEEDED"}}],
+     "next":"p.3.1766052000000.1.1766052000000.P3"}
+    """#
+
+    private func decode(_ json: String) throws -> SessionListingPage {
+        try JSONDecoder().decode(SessionListingPage.self, from: Data(json.utf8))
+    }
+
+    func testAPageDecodesSessionAndProjectEntriesInOrder() throws {
+        let page = try decode(Self.firstPage)
+        XCTAssertEqual(page.next, "p.3.1766052000000.1.1766052000000.P3")
+        XCTAssertFalse(page.restarted, "absent unless the list started again")
+
+        guard page.entries.count == 4,
+              case .session(let first) = page.entries[0], case .project(let held) = page.entries[1],
+              case .project(let alone) = page.entries[2], case .session(let last) = page.entries[3] else {
+            return XCTFail("\(page.entries)")
+        }
+        XCTAssertEqual([first.id, last.id], ["S1", "S2"])
+        XCTAssertEqual(held.projectId, "P1")
+        XCTAssertEqual(held.placedAt, "2026-12-18T10:00:00.000Z")
+        XCTAssertEqual(held.spokeAt, "2026-12-18T11:00:00.000Z")
+        XCTAssertEqual(held.memberCount, 6)
+        XCTAssertTrue(held.running)
+        XCTAssertFalse(held.jobs)
+        XCTAssertEqual(held.coordinator?.id, "C1")
+        XCTAssertEqual(alone, SessionListingProject(projectId: "P3", placedAt: "2026-12-17T10:00:00.000Z",
+                                                    spokeAt: "2026-12-17T11:00:00.000Z", memberCount: 1, jobs: true))
+    }
+
+    func testFolderTalliesDecodeWithAndWithoutTheNewerFields() throws {
+        XCTAssertEqual(try decode(Self.firstPage).folders, [
+            SessionListingFolder(folderId: "F1", rowCount: 57, needsYou: 2, jobs: true, waiting: true, queued: true,
+                                 waitingCount: 3,
+                                 preview: SessionFolderPreview(title: "Fix login", timestamp: "2026-12-19T08:00:00.000Z")),
+            SessionListingFolder(folderId: "F2", rowCount: 0, waitingCount: 0),
+            SessionListingFolder(folderId: "F3", rowCount: 4, running: true),
+        ])
+        // A preview that waits on you carries no timestamp.
+        let waits = try decode(#"""
+        {"folders":[{"folderId":"F","rowCount":1,"needsYou":1,"running":false,"jobs":false,
+          "preview":{"title":"Pick one","timestamp":null,"needsYou":true}}],"entries":[],"next":null}
+        """#)
+        XCTAssertEqual(waits.folders?.first?.preview, SessionFolderPreview(title: "Pick one", needsYou: true))
+    }
+
+    /// The last page has no `next`, a folder's page no `folders`; a restarted one says so.
+    func testTheLastPageAndARestartedOne() throws {
+        XCTAssertEqual(try decode(#"{"entries":[],"next":null}"#), SessionListingPage(entries: []))
+        let restarted = try decode(#"{"folders":[],"entries":[],"next":"c.1","restarted":true}"#)
+        XCTAssertEqual(restarted, SessionListingPage(folders: [], entries: [], next: "c.1", restarted: true))
+    }
+
+    func testAnUnknownKindIsADecodingError() {
+        XCTAssertThrowsError(try decode(#"{"entries":[{"kind":"other"}],"next":null}"#))
+    }
+
+    /// The read names the workspace, the view and a page's limit, and the folder and cursor when given.
+    func testTheReadsPathAndQuery() async throws {
+        let recorder = QueryRecorder()
+        let paths = PathRecorder()
+        SessionListReadsURLProtocol.handler = { request in
+            recorder.append(request)
+            paths.append(request)
+            return Data(Self.firstPage.utf8)
+        }
+
+        let page = try await client().sessionListing(workspaceId: "w1", view: .completed)
+        _ = try await client().sessionListing(workspaceId: "w1", view: .all, folderId: "F1", limit: 20, after: page.next)
+        _ = try await client().sessionListing(workspaceId: "w1", view: .open, folderId: "F1")
+
+        XCTAssertEqual(page, try decode(Self.firstPage))
+        XCTAssertEqual(paths.sent, Array(repeating: "GET /api/sessions/listing", count: 3))
+        XCTAssertEqual(recorder.sent, [
+            ["workspaceId": "w1", "view": "completed", "limit": "40"],
+            ["workspaceId": "w1", "view": "all", "folderId": "F1", "limit": "20",
+             "after": "p.3.1766052000000.1.1766052000000.P3"],
+            ["workspaceId": "w1", "view": "open", "folderId": "F1", "limit": "40"],
+        ])
+    }
+
+    /// The projects a page names: its project entries' and its session entries' own, sorted, once each.
+    func testTheProjectsListingEntriesName() throws {
+        let entries = try decode(Self.firstPage).entries
+        XCTAssertEqual(ProjectPlacement.projectIds(in: entries + entries), ["P1", "P2", "P3"])
     }
 }
 

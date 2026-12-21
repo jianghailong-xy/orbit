@@ -608,7 +608,7 @@ describe('the scope line (board drive-chat 03 ② ④, owner Q3 A)', () => {
     expect(first.body).toMatchObject({ content: 'What is in here?', driveContext: { folderId: 'scans', entryIds: [] } });
 
     await press([...document.querySelectorAll('.files-title a')].find((a) => a.textContent === 'Drive'));
-    expect(scope()).toBe('In all of Drive');
+    expect(scope()).toBeNull();
     await type('Anything big?');
     await press(byLabel('Send'));
     const second = writes.filter((w) => w.path === '/api/sessions/S1/turns/current-work-routing')[1]!;
@@ -619,7 +619,7 @@ describe('the scope line (board drive-chat 03 ② ④, owner Q3 A)', () => {
   it('on a new chat at the top level the first message goes as folderId null', async () => {
     await open('/drive');
     expect(chips()).toEqual([]);
-    expect(scope()).toBe('In all of Drive');
+    expect(scope()).toBeNull();
     await type('Anything big?');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;

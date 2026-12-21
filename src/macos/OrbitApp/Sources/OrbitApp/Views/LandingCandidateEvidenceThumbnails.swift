@@ -113,11 +113,13 @@ struct LandingEvidenceThumbnailGrid: View {
         let name = item.title ?? cover.name
         let label = count > 1 ? "\(name ?? InlineLandingCopy.screenshotLink) +\(count - 1)" : name
         return VStack(alignment: .leading, spacing: 6) {
-            Image(platformImage: cover.image)
-                .resizable()
-                .scaledToFill()
-                .frame(maxWidth: .infinity)
+            Color.clear
                 .frame(height: 84)
+                .overlay(alignment: .top) {
+                    Image(platformImage: cover.image)
+                        .resizable()
+                        .scaledToFill()
+                }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 7))
             if let label {
@@ -130,7 +132,7 @@ struct LandingEvidenceThumbnailGrid: View {
             if let subtitle = item.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.orbitMeta)
-                    .foregroundStyle(item.isFailure ? Color.secondary : Color.green)
+                    .foregroundStyle(Color.secondary)
                     .lineLimit(2)
             }
         }

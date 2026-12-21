@@ -181,3 +181,19 @@ describe('the home on a phone', () => {
     expect(css).toContain('.wk-pl-doc.todo .main > .t { color: var(--text-3); }');
   });
 });
+
+describe("the home's Run now", () => {
+  it("takes the 32px Agent button's box beside it, not a small button's", () => {
+    expect(css).toContain(
+      '.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
+    );
+    // The tooltip's wrapper around an off button adds no line box of its own.
+    expect(css).toContain('.wk-home-state span.wk-status-run { display: inline-flex; }');
+  });
+
+  it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {
+    expect(css).toContain(
+      '.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }',
+    );
+  });
+});

@@ -238,7 +238,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
-import { folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
+import { conversationListPage, folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -440,20 +440,16 @@ import {
   updateSessionConfig,
   switchSessionAccount,
   uploadAttachment,
-  retryTurnTranslation,
-  sendTurnAsWritten,
-  retryReplyTranslation,
   stopSubagentRun,
 } from '../api';
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
   answerRefusedUntranslated,
-  bilingualOn,
   heldForTranslation,
   translationLanguageOf,
   translationOn,
@@ -461,8 +457,8 @@ import {
   unavailableTranslationTag,
   useTranslationUnavailable,
 } from '../lib/translation';
-import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
-import { useQuestionTranslations } from '../lib/questionTranslations';
+import { RefusedSendBack, TranslationCtx } from './TranslationParts';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
@@ -4265,11 +4261,12 @@ export function WorkspaceView({
   const urlFolder = searchParams.get('folder');
   // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
   // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
-  // once, the read the splash warmed, instead of the workspace's own list and then the page.
+  // once, the read the splash warmed, instead of the workspace's own list and then the page. A folder open in place
+  // on the workspace's list keeps the list, where its rows show the session (conversationListPage).
   const [conversationPage, setConversationPage] = useState<string | null>(() => {
     if (urlFolder || pageInUrl) return urlFolder;
     const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
-    return opened && placedByOwnFiling(opened) ? filedListPage(opened) : null;
+    return opened && placedByOwnFiling(opened) ? conversationListPage(opened, opened.workspace?.id ?? scopeWorkspaceId) : null;
   });
   if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
   const folderParam = pageInUrl ? urlFolder : conversationPage;
@@ -5127,20 +5124,26 @@ export function WorkspaceView({
   // project whose row the page shows: that row is the one selected for it. Decided once a conversation,
   // when its row and this workspace's list and folders are in.
   const placedSessionId = useRef<string | null>(null);
+  // Its folder open in place on this list: the folder's rows, the read its open row makes (FolderPreviewRows), say
+  // whether they show it, so the placing below waits for them — on a reload they are not in yet.
+  const openHere = !folderParam && selectedSession?.folderId && openFolders.ids.has(selectedSession.folderId)
+    ? selectedSession.folderId : null;
+  const openHereQ = useInfiniteQuery({
+    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere }),
+    enabled: !!openHere && !!scopeWorkspaceId,
+  });
   useEffect(() => {
     if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
     if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
     // A member is placed where its project's row is, the coordinator's place, once the project's reads say where.
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
+    if (openHere && !listProjectId && !openHereQ.isFetched) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
     // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
-    // open one). One the folder's read doesn't hold yet is placed on the folder's page, as before.
-    const openHere = selectedSession.folderId && openFolders.ids.has(selectedSession.folderId) ? selectedSession.folderId : null;
-    if (!folderParam && openHere && listingRows(qc.getQueryData(sessionListingQuery({
-      runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere,
-    }).queryKey)).some((s) => s.id === selectedId)) return;
+    // open one). One the folder's read doesn't hold is placed on the folder's page, as before.
+    if (openHere && listingRows(openHereQ.data).some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
@@ -5151,7 +5154,7 @@ export function WorkspaceView({
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
-    selectedRole, headerCoordinator, headerCoordinatorRead, openFolders, qc, listRunnerId, listingView]);
+    selectedRole, headerCoordinator, headerCoordinatorRead, openHere, openHereQ.isFetched, openHereQ.data]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -6491,49 +6494,15 @@ export function WorkspaceView({
   // retry a held message's translation or send it as written (1A), retry a reply's (2A) — and whether
   // the account translates now, which greys a streaming reply. The queue is refetched on the stream's
   // `queued_turns_changed` either way; the answer is written into the row so the chip moves at once.
-  const translationIsOn = translationOn(me.data);
-  const translationBilingual = bilingualOn(me.data);
-  const translationAgentLanguage = agentLanguageOf(me.data);
-  const questionTranslations = useQuestionTranslations(selectedId ?? null, approvals, translationIsOn);
   // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
   const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
-  const translationActions = useMemo<TranslationActions>(() => {
-    const settle = (res: TranslationActionResponse) =>
-      setQueued((current) =>
-        current.map((turn) => (turn.turnId === res.turnId ? { ...turn, translation: res.translation } : turn)),
-      );
-    const failed = (what: string) => (e: unknown) =>
-      message.error(what, e instanceof Error ? e.message : undefined);
-    return {
-      on: translationIsOn,
-      bilingual: translationBilingual,
-      agentLanguage: translationAgentLanguage,
-      retryTurn: (turnId) =>
-        selectedId
-          ? retryTurnTranslation(selectedId, turnId).then(settle, failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-      sendAsWritten: (turnId) =>
-        selectedId
-          ? sendTurnAsWritten(selectedId, turnId).then(settle, failed("Couldn't send the message"))
-          : Promise.resolve(),
-      // Withdraw a message held because its translation failed: gone from the conversation, and what
-      // the owner wrote (not a translation) goes back into the composer, as a withdrawn queued message does.
-      cancelTurn: (turnId) => {
-        if (!selectedId) return Promise.resolve();
-        const held = queued.find((turn) => turn.turnId === turnId);
-        return cancelQueuedTurn(selectedId, turnId).then(() => {
-          setQueued((current) => current.filter((turn) => turn.turnId !== turnId));
-          const body = held ? (held.translation?.original ?? held.content) : '';
-          restoreUndeliveredRef.current?.(held?.shell ? `!${body}` : body, held?.attachments);
-        }, failed("Couldn't cancel the message"));
-      },
-      canCancelTurn: (turnId) => queued.some((turn) => turn.turnId === turnId && !turn.opening),
-      retryReply: (seq) =>
-        selectedId
-          ? retryReplyTranslation(selectedId, seq).catch(failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-    };
-  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, queued, setQueued, message]);
+  const translationActions = useSessionTranslation({
+    sessionId: selectedId ?? null,
+    me: me.data,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndeliveredRef.current?.(text, files),
+  });
   // Walk the pages back until the session's first message is loaded, then sit at the top.
   //
   // Scrolling up alone can't get there: each page lands with the reader's position anchored
@@ -8540,19 +8509,7 @@ export function WorkspaceView({
             current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
-        setQueued((current) =>
-          current.some((turn) => turn.turnId === queuedItem.turnId)
-            ? current.map((turn) => {
-                if (turn.turnId !== queuedItem.turnId) return turn;
-                // The active snapshot can see the translation settle before the send returns.
-                if (
-                  queuedItem.translation?.state === 'TRANSLATING' &&
-                  turn.translation && turn.translation.state !== 'TRANSLATING'
-                ) return turn;
-                return { ...turn, ...queuedItem };
-              })
-            : [...current, queuedItem],
-        );
+        setQueued((current) => mergeQueuedTurn(current, queuedItem));
       } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
@@ -14612,7 +14569,6 @@ export function WorkspaceView({
           ) : selectedId ? (
             <div className="workspace-sessions" ref={scrollRef}>
               <TranslationCtx.Provider value={translationActions}>
-              <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
               {/* The way back up and the way to the person's last message live in the header's
@@ -15070,7 +15026,6 @@ export function WorkspaceView({
               )}
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
-              </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
           ) : setupCardPage ? (

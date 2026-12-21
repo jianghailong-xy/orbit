@@ -333,7 +333,7 @@ final class WikiCopyParityTests: XCTestCase {
     /// The row sits right after Projects, draws the book, and its amber number is what waits on the owner
     /// across every space — each space's proposals, the things its plan waits for and its chat rewrites that wait
     /// (`wikiWaiting`) — nothing at zero, and "3 waiting on you" as its accessible name, the Projects row's own words. The
-    /// head's Activity badge is the same number from the same function.
+    /// head's Activity badge counts the current space (`wikiWaitingIn`).
     func testTheDrawerRowCountsWhatTheWebSidebarCounts() throws {
         let web = try source(Self.sidebar)
         assertOrder(web, ["key: 'projects'", "{ key: 'wiki', icon: <SidebarNavIcon name=\"wiki\" />, label: 'Wiki' }"],
@@ -350,7 +350,7 @@ final class WikiCopyParityTests: XCTestCase {
                                                WikiSpace(id: "b", slug: "b", pendingOps: 3)]), 9)
         XCTAssertEqual(WikiCopy.waitingOnYou(6), "6 waiting on you")
         let page = try source(Self.page)
-        assertSays(page, "<WikiActivityButton spaceSlug={space.slug} waiting={wikiWaiting(rows)} on={activity} />",
+        assertSays(page, "<WikiActivityButton spaceSlug={space.slug} waiting={wikiWaitingIn(space)} on={activity} />",
                    in: Self.page)
         XCTAssertEqual(AppSection.wiki.title, "Wiki")
         XCTAssertEqual(AppSection.workSections.firstIndex(of: .wiki), AppSection.workSections.count - 1,
@@ -380,8 +380,9 @@ final class WikiCopyParityTests: XCTestCase {
                            "{ key: 'manage', label: WIKI_MANAGE_SPACES,"],
                     "the head's space: a menu ending at Manage spaces (board docs/mocks/wiki-space-menu)")
         XCTAssertFalse(head.contains("spaces.length < 2"), "one space is a menu too, as on this end (board 47)")
-        assertSays(page, "wikiDefaultSpace(spaces.data ?? [], { workspaceId: readWikiFromWorkspace(), lastSlug: readWikiLastSpace() })",
-                   in: Self.page)
+        // On web, `/wiki` now renders the all-wikis directory (`WikiSpacesPage`, board docs/mocks/wiki-index) instead
+        // of auto-entering a default space; `wikiDefaultSpace` stays shared in `wikiSpace.ts` and `wiki-space.fixture.json`.
+        assertSays(page, "<WikiSpacesPage spaces={spaces.data} />", in: Self.page)
         let rules = try source(Self.spaceLib)
         assertOrder(rules, ["if (bound) return bound;", "if (last) return last;",
                             "(most === null || (space.docs?.written ?? 0) > (most.docs?.written ?? 0) ? space : most)"],
