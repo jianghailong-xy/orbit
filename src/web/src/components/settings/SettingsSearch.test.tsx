@@ -360,9 +360,11 @@ describe('Settings search', () => {
           'Your runners, [Orbit] Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.',
         ],
         ['Let sessions orchestrate', '…ts and runners, via the [orbit] MCP tools.'],
+        ['Language', 'Language used by [Orbit].'],
       ],
       Workspaces: [['[orbit]', 'gpu-box']],
     });
+    await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowDown');
     expect(container.querySelector('.settings-search-hit.chosen .settings-search-hit-label')?.textContent).toBe('orbit');

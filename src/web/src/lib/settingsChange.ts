@@ -2,6 +2,7 @@ import {
   PERSONAL_SETTINGS,
   SETTING_ROWS,
   TRANSLATION_LANGUAGE_NAMES,
+  UI_LANGUAGES,
   isTieredSettingKey,
   type SettingTier,
   type TieredSettingKey,
@@ -114,6 +115,10 @@ export function keyPathLabel(key: TieredSettingKey): string | null {
 }
 
 const THEME_LABELS: Readonly<Record<string, string>> = { system: 'System', light: 'Light', dark: 'Dark' };
+const UI_LANGUAGE_LABELS: Readonly<Record<string, string>> = {
+  system: 'System',
+  ...Object.fromEntries(UI_LANGUAGES.map((language) => [language.code, language.name])),
+};
 export const OPTIMIZE_LABELS: Readonly<Record<string, string>> = { cost: 'Cost', balance: 'Balance', intelligence: 'Intelligence' };
 
 /** A value as the Settings page shows it: `Chinese (Simplified)`, not `zh-Hans`; `On`, not `true`. */
@@ -125,6 +130,8 @@ export function settingValueLabel(key: TieredSettingKey, value: unknown): string
       return TRANSLATION_LANGUAGE_NAMES[value as keyof typeof TRANSLATION_LANGUAGE_NAMES] ?? String(value);
     case 'theme':
       return THEME_LABELS[value as string] ?? String(value);
+    case 'uiLanguage':
+      return UI_LANGUAGE_LABELS[value as string] ?? String(value);
     case 'optimizeFor':
       return OPTIMIZE_LABELS[value as string] ?? String(value);
     case 'defaultPermissionMode':
