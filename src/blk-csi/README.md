@@ -35,7 +35,9 @@ Give the **plugin container only** the following access.
   `/var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~csi/blk/mount`.
 * Include `systemctl`, `systemd-run`, `rbd` and `ceph` in the plugin image. Expose the host
   system bus, `/run/systemd/private` and `/run/systemd/system` to these clients. Host systemd
-  runs `/usr/bin/qemu-storage-daemon` with its RBD module. Require cgroup v2 with systemd IP
+  runs `/usr/bin/qemu-storage-daemon` with its RBD module. Use a librados version that
+  supports the cluster's CephX key type. Verify a connection with the same libraries QSD
+  loads, even when a newer CLI works. Require cgroup v2 with systemd IP
   filtering enabled and a kernel supporting open_tree, mount_setattr and move_mount.
   Treat the plugin and its control socket as node-root access.
 * Install the dedicated raw base64 key at `/etc/orbit-blk/ceph-key` on the host, root 0600 in a
@@ -140,7 +142,10 @@ kubelet, RBAC and guest egress in the real runner Pod.
 On HPC, use the kernel and small guest root built by the [flush rig](../../docs/cloud-runner-microvm-flush.md#how-to-run-it-again)
 and its pinned Cloud Hypervisor v54.1 release binary. The build directory contains
 `kernel/vmlinux`, `rootfs/rootfs.erofs`, its checksum and `ch-v54.1/cloud-hypervisor-static`.
-The local Ceph v20.2.5 container supplies the CLI with just the scratch key.
+The local Ceph v20.2.5 container supplies the CLI with just the scratch key. HPC's
+installed librados 18 returned EINVAL for that key. The harness bind-mounts a private
+copy of the container's v20 client libraries read-only into the transient QSD unit.
+The host packages stay unchanged.
 Verify the spike's monitor and OSD addresses and the guest refusal probe's endpoint list
 are still current before interpreting results. With the owner's approval for this run,
 run these from the repository root. Use the suffix printed by setup. Always tear down

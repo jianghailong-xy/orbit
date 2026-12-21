@@ -105,8 +105,8 @@ install -m 0444 "$build/kernel/vmlinux" "$build/rootfs/rootfs.erofs" "$work"
 install -d -o 10001 -g 10001 -m 0700 "$work/vm"
 (cd "$repo/src/blk-csi" && CGO_ENABLED=0 go test -c -o "$work/proof" .)
 
-# Only CLI binaries come from the local Ceph image. No host admin key or
-# config is mounted. The production argument list and QSD run unchanged.
+# The local toolbox has only the scratch key. HPC's installed librados 18
+# rejects this cluster's key format, so give QSD the same v20 client as the CLI.
 docker run --pull=never --rm -d --name "$client" --network host --cap-drop ALL --security-opt no-new-privileges \
   -v "$secret:$secret:ro" --entrypoint sleep "$toolbox" 1800 >/dev/null
 cleanup() {
@@ -128,6 +128,16 @@ exec docker exec "$client" "${0##*/}" "$@"
 CLI
 chmod 0700 "$work/bin/rbd"
 ln "$work/bin/rbd" "$work/bin/ceph"
+mkdir -m 0755 "$work/rbd20"
+for so in librbd.so.1 librados.so.2 ceph/libceph-common.so.2 libthrift-0.15.0.so; do
+  docker cp -L "$client:/usr/lib64/$so" "$work/rbd20/"
+done
+cat >"$work/bin/systemd-run" <<'UNIT'
+#!/bin/bash
+exec /usr/bin/systemd-run -p "BindReadOnlyPaths=/mnt/tmp/$client/rbd20:/run/orbit-rbd" \
+  --setenv=LD_LIBRARY_PATH=/run/orbit-rbd "$@"
+UNIT
+chmod 0700 "$work/bin/systemd-run"
 
 guest() {
   chgrp 10001 "$root"
