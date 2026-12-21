@@ -252,59 +252,62 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
   const decision = decisions.get(at) ?? null;
   return (
     <div className="wk-pl-page wk-pv-page">
-      <div className="wk-pv-bar" role="toolbar" aria-label="Chat draft preview">
-        <b className="ttl">Previewing a chat draft</b>
-        <span className="sub">
-          over plan v{view.change!.baseVersion} · {total > 0 ? wikiPlanTally(total, decisions) : 'no changes'}
-        </span>
-        <span className="sp" />
-        {total > 0 && (
-          <>
-            <span className="wk-pv-step">
-              <button type="button" className="pv" disabled={at === 0} onClick={() => go(at - 1)} aria-label="Previous change">
-                ‹ Previous
-              </button>
-              <span className="at">
-                Change <b>{at + 1}</b> of {total}
-              </span>
-              <button type="button" className="nx" disabled={at >= total - 1} onClick={() => go(at + 1)} aria-label="Next change">
-                Next ›
-              </button>
-            </span>
-            <Button size="small" onClick={() => void drop()} loading={busy === 'drop'} disabled={busy !== null || decision === 'dropped'}>
-              Drop
-            </Button>
-            <Button size="small" variant="primary" className="wk-pv-keep" onClick={() => decide('kept')} disabled={busy !== null || decision === 'kept'}>
-              Keep
-            </Button>
-            <span className="vbar" />
-          </>
-        )}
-        <Button size="small" onClick={() => void press('discard')} loading={busy === 'discard'} disabled={busy !== null}>
-          Discard
-        </Button>
-        <Button size="small" variant="primary" onClick={() => void press('apply')} loading={busy === 'apply'} disabled={busy !== null}>
-          {anyDropped ? 'Apply kept & rebuild' : 'Apply & rebuild'}
-        </Button>
-        <Button size="small" variant="link" onClick={close}>
-          Close
-        </Button>
-      </div>
-      {failed && (
-        <div className="wk-draft-failed" role="alert">
-          {failed.line}
-          {failed.details.length > 0 && (
-            <ul className="wk-draft-failed-list">
-              {failed.details.map((detail) => (
-                <li key={detail}>{detail}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
       {preview.docs.map((doc) => (
         <PreviewDoc key={doc.slug} doc={doc} at={at} decisions={decisions} refused={refused} onPick={go} />
       ))}
+      {/* Floats at the bottom of the page while it scrolls, the failure (if any) just above it. */}
+      <div className="wk-pv-dock">
+        <div className="wk-pv-bar" role="toolbar" aria-label="Chat draft preview">
+          <b className="ttl">Previewing a chat draft</b>
+          <span className="sub">
+            over plan v{view.change!.baseVersion} · {total > 0 ? wikiPlanTally(total, decisions) : 'no changes'}
+          </span>
+          <span className="sp" />
+          {total > 0 && (
+            <>
+              <span className="wk-pv-step">
+                <button type="button" className="pv" disabled={at === 0} onClick={() => go(at - 1)} aria-label="Previous change">
+                  ‹ Previous
+                </button>
+                <span className="at">
+                  Change <b>{at + 1}</b> of {total}
+                </span>
+                <button type="button" className="nx" disabled={at >= total - 1} onClick={() => go(at + 1)} aria-label="Next change">
+                  Next ›
+                </button>
+              </span>
+              <Button size="small" onClick={() => void drop()} loading={busy === 'drop'} disabled={busy !== null || decision === 'dropped'}>
+                Drop
+              </Button>
+              <Button size="small" variant="primary" className="wk-pv-keep" onClick={() => decide('kept')} disabled={busy !== null || decision === 'kept'}>
+                Keep
+              </Button>
+              <span className="vbar" />
+            </>
+          )}
+          <Button size="small" onClick={() => void press('discard')} loading={busy === 'discard'} disabled={busy !== null}>
+            Discard
+          </Button>
+          <Button size="small" variant="primary" onClick={() => void press('apply')} loading={busy === 'apply'} disabled={busy !== null}>
+            {anyDropped ? 'Apply kept & rebuild' : 'Apply & rebuild'}
+          </Button>
+          <Button size="small" variant="link" onClick={close}>
+            Close
+          </Button>
+        </div>
+        {failed && (
+          <div className="wk-draft-failed" role="alert">
+            {failed.line}
+            {failed.details.length > 0 && (
+              <ul className="wk-draft-failed-list">
+                {failed.details.map((detail) => (
+                  <li key={detail}>{detail}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
