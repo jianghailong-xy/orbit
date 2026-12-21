@@ -657,6 +657,7 @@ struct SettingsMacSharedLinksPage: View {
 /// secure field the sheet clears as it closes.
 struct SettingsMacSecretsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var store: AccountSecretsModel?
     @State private var machine = ""
     @State private var showRemoved = false
@@ -696,15 +697,16 @@ struct SettingsMacSecretsPage: View {
         let unconfirmed = grants.filter { SecretsWords.view($0) == .unconfirmed }
         // A copy whose removal was never confirmed stays in view: it is the one that may still be on a machine.
         let listed = grants.filter { showRemoved || SecretsWords.isLive($0) || SecretsWords.view($0) == .unconfirmed }
-        let machines = listed.map(SecretsWords.machineName).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        let shown = machine.isEmpty ? listed : listed.filter { SecretsWords.machineName($0) == machine }
-        SettingsMacSection(title: "On machines now",
-                           count: "\(live.count) live" + (unconfirmed.isEmpty ? "" : " · \(unconfirmed.count) needs attention"),
-                           note: "Each copy lives on one machine and is removed automatically when its task or session ends.") {
+        let machines = listed.map { SecretsWords.machineName($0, l10n: l10n) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let shown = machine.isEmpty ? listed : listed.filter { SecretsWords.machineName($0, l10n: l10n) == machine }
+        let countText = unconfirmed.isEmpty
+            ? l10n.t(OrbitL10n.Settings.secretsLiveCount, ["count": .number(live.count)])
+            : l10n.t(OrbitL10n.Settings.secretsLiveCountAttention, ["count": .number(live.count), "attention": .number(unconfirmed.count)])
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.secretsOnMachinesNow),
+                           count: countText,
+                           note: l10n.t(OrbitL10n.Settings.secretsOnMachinesNote)) {
             ForEach(unconfirmed) { grant in
-                (Text("⚠ One copy on ") + Text(SecretsWords.machineName(grant)).bold()
-                    + Text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate ")
-                    + Text(grant.label).bold() + Text(" if that machine is not yours anymore."))
+                unconfirmedText(grant)
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.errorSolid)
                     .padding(10)
@@ -713,56 +715,79 @@ struct SettingsMacSecretsPage: View {
             }
             HStack(spacing: 6) {
                 ForEach([""] + machines, id: \.self) { name in
-                    chip(name.isEmpty ? "All machines" : name, on: machine == name) { machine = name }
+                    chip(name.isEmpty ? l10n.t(OrbitL10n.Settings.secretsAllMachines) : name, on: machine == name) { machine = name }
                 }
                 Spacer(minLength: 12)
-                chip("Show removed (30 days)", on: showRemoved) { showRemoved.toggle() }
+                chip(l10n.t(OrbitL10n.Settings.secretsShowRemoved), on: showRemoved) { showRemoved.toggle() }
             }
             if !store.grantsState.hasLoaded, store.grantsError == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else if let error = store.grantsError, grants.isEmpty {
-                retry(error, store)
+            } else if let reason = store.grantsErrorReason, grants.isEmpty {
+                retry("\(l10n.t(OrbitL10n.Settings.secretsCouldNotLoadGrants)) \(reason)", store)
             } else {
-                SettingsMacTable(heads: [("Secret", nil), ("Exposed as", 150), ("Machine", 110), ("Used by", 150),
-                                         ("State", 170), ("", 70)],
-                                 empty: shown.isEmpty ? "No copy of a secret is on a machine." : nil) {
+                SettingsMacTable(heads: [
+                    (l10n.t(OrbitL10n.Settings.secretsColSecret), nil),
+                    (l10n.t(OrbitL10n.Settings.secretsColExposedAs), 150),
+                    (l10n.t(OrbitL10n.Settings.secretsColMachine), 110),
+                    (l10n.t(OrbitL10n.Settings.secretsColUsedBy), 150),
+                    (l10n.t(OrbitL10n.Settings.secretsColState), 170),
+                    ("", 70),
+                ], empty: shown.isEmpty ? l10n.t(OrbitL10n.Settings.secretsEmptyGrants) : nil) {
                     ForEach(shown) { grant in grantRow(grant, store: store, now: now) }
                 }
             }
         }
     }
 
+    private func unconfirmedText(_ grant: SecretGrant) -> Text {
+        l10n.segments(OrbitL10n.Settings.secretsUnconfirmedWarning, [
+            "machine": .text(SecretsWords.machineName(grant, l10n: l10n)),
+            "label": .text(grant.label),
+        ]).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let text): return acc + Text(text)
+            case .tag(_, let children):
+                let inner = children.map { if case .text(let v) = $0 { return v } else { return "" } }.joined()
+                return acc + Text(inner).bold()
+            }
+        }
+    }
+
     private func grantRow(_ grant: SecretGrant, store: AccountSecretsModel, now: Date) -> some View {
         let view = SecretsWords.view(grant)
-        let kind = grant.taskId == nil ? "session" : "task"
-        let usedBy = grant.taskId != nil ? (grant.taskTitle ?? "Untitled task") : (grant.sessionTitle ?? "Untitled session")
+        let kind = grant.taskId == nil ? l10n.t(OrbitL10n.Settings.secretsKindSession) : l10n.t(OrbitL10n.Settings.secretsKindTask)
+        let usedBy = grant.taskId != nil
+            ? (grant.taskTitle ?? l10n.t(OrbitL10n.Settings.secretsUntitledTask))
+            : (grant.sessionTitle ?? l10n.t(OrbitL10n.Settings.secretsUntitledSession))
         let lines: [(String, Color)] = {
             let sub = OrbitTokens.Palette.text3
             switch view {
-            case .active: return [("expires \(SecretsWords.dayAndTime(grant.expiresAt))", sub)]
-            case .waiting: return SecretsWords.deliveryLines(grant, now: now).map { ($0, OrbitTokens.Palette.warningSolid) }
+            case .active:
+                return [(l10n.t(OrbitL10n.Settings.secretsExpiresAt, ["when": .text(SecretsWords.dayAndTime(grant.expiresAt, l10n: l10n))]), sub)]
+            case .waiting:
+                return SecretsWords.deliveryLines(grant, now: now, l10n: l10n).map { ($0, OrbitTokens.Palette.warningSolid) }
             case .removing:
-                return (grant.endReason.flatMap { SecretsWords.endReason[$0] }.map { [($0, sub)] } ?? [])
-                    + [("Waiting for \(SecretsWords.machineName(grant)) to delete it", sub)]
+                return (grant.endReason.flatMap { SecretsWords.endReasonLabel($0, l10n: l10n) }.map { [($0, sub)] } ?? [])
+                    + [(l10n.t(OrbitL10n.Settings.secretsWaitingDelete, ["machine": .text(SecretsWords.machineName(grant, l10n: l10n))]), sub)]
             case .unconfirmed:
-                return [("Runner deleted \(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now))", OrbitTokens.Palette.errorSolid)]
+                return [(l10n.t(OrbitL10n.Settings.secretsRunnerDeletedAt, ["when": .text(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now, l10n: l10n))]), OrbitTokens.Palette.errorSolid)]
             case .removed:
-                let why = grant.endReason.flatMap { SecretsWords.endReason[$0] } ?? "Removed"
-                return [("\(why) · \(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now))", sub)]
+                let why = grant.endReason.flatMap { SecretsWords.endReasonLabel($0, l10n: l10n) } ?? l10n.t(OrbitL10n.Settings.secretsChipRemoved)
+                return [(l10n.t(OrbitL10n.Settings.secretsRemovedAt, ["reason": .text(why), "when": .text(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now, l10n: l10n))]), sub)]
             }
         }()
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(grant.label).font(.orbitTableCell.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
-                sub("\(grant.savedSecretId != nil ? "from saved" : "entered on card") · \(SecretsWords.shortWhen(grant.createdAt, now: now))")
+                sub("\(grant.savedSecretId != nil ? l10n.t(OrbitL10n.Settings.secretsFromSaved) : l10n.t(OrbitL10n.Settings.secretsEnteredOnCard)) · \(SecretsWords.shortWhen(grant.createdAt, now: now, l10n: l10n))")
             }
             .settingsMacColumn(nil)
-            Text("\(grant.exposure == "FILE" ? "file" : "env") \(SecretsWords.exposedName(grant))")
+            Text("\(grant.exposure == "FILE" ? l10n.t(OrbitL10n.Settings.secretsExposureFile) : l10n.t(OrbitL10n.Settings.secretsExposureEnv)) \(SecretsWords.exposedName(grant))")
                 .font(.orbitInlineCode)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(1)
                 .settingsMacColumn(150)
-            (Text(SecretsWords.machineName(grant)) + Text(grant.runner.id == nil ? " (deleted)" : "").foregroundColor(OrbitTokens.Palette.text3))
+            (Text(SecretsWords.machineName(grant, l10n: l10n)) + Text(grant.runner.id == nil ? l10n.t(OrbitL10n.Settings.secretsRunnerDeletedTag) : "").foregroundColor(OrbitTokens.Palette.text3))
                 .font(.orbitTableCell)
                 .settingsMacColumn(110)
             VStack(alignment: .leading, spacing: 2) {
@@ -770,7 +795,7 @@ struct SettingsMacSecretsPage: View {
                     .buttonStyle(.link)
                     .font(.orbitTableCell)
                     .lineLimit(1)
-                sub(SecretsWords.isLive(grant) && view != .removing ? "\(kind) · ends with \(kind)" : kind)
+                sub(SecretsWords.isLive(grant) && view != .removing ? l10n.t(OrbitL10n.Settings.secretsEndsWithKind, ["kind": .text(kind)]) : kind)
             }
             .settingsMacColumn(150)
             VStack(alignment: .leading, spacing: 2) {
@@ -782,10 +807,10 @@ struct SettingsMacSecretsPage: View {
             .settingsMacColumn(170)
             HStack {
                 if view == .active {
-                    Button("Revoke") { Task { await end(grant, store) } }
+                    Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke)) { Task { await end(grant, store) } }
                         .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                 } else if view == .waiting {
-                    Button("Cancel") { Task { await end(grant, store) } }
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { Task { await end(grant, store) } }
                         .buttonStyle(MacWebButtonStyle(small: true))
                 }
             }
@@ -798,37 +823,42 @@ struct SettingsMacSecretsPage: View {
 
     @ViewBuilder private func savedSection(_ store: AccountSecretsModel, now: Date) -> some View {
         let saved = store.saved
-        SettingsMacSection(title: "Saved", count: "\(saved.count)",
-                           note: "Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.",
-                           action: AnyView(Button("Add secret") { adding = true }
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.secretsSavedHeader), count: "\(saved.count)",
+                           note: l10n.t(OrbitL10n.Settings.secretsSavedNote),
+                           action: AnyView(Button(l10n.t(OrbitL10n.Settings.secretsAddSecret)) { adding = true }
                                .buttonStyle(MacWebButtonStyle(kind: .primary, small: true)))) {
             if !store.savedState.hasLoaded, store.savedError == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else if let error = store.savedError, saved.isEmpty {
-                retry(error, store)
+            } else if let reason = store.savedErrorReason, saved.isEmpty {
+                retry("\(l10n.t(OrbitL10n.Settings.secretsCouldNotLoadSaved)) \(reason)", store)
             } else {
-                SettingsMacTable(heads: [("Label", nil), ("Saved", 90), ("Last used", 110), ("Live copies", 170), ("", 130)],
-                                 empty: saved.isEmpty ? "No saved secrets. Add one, or save a key from a request." : nil) {
+                SettingsMacTable(heads: [
+                    (l10n.t(OrbitL10n.Settings.secretsColLabel), nil),
+                    (l10n.t(OrbitL10n.Settings.secretsColSaved), 90),
+                    (l10n.t(OrbitL10n.Settings.secretsColLastUsed), 110),
+                    (l10n.t(OrbitL10n.Settings.secretsColLiveCopies), 170),
+                    ("", 130),
+                ], empty: saved.isEmpty ? l10n.t(OrbitL10n.Settings.secretsEmptySaved) : nil) {
                     ForEach(saved) { secret in
                         let mine = store.grants.filter { $0.savedSecretId == secret.id && SecretsWords.isLive($0) }
                         let waiting = !mine.isEmpty && mine.allSatisfy { $0.state == "PENDING_DELIVERY" }
                         let copies = secret.liveCopies ?? .init(count: 0, runnerNames: [])
                         HStack(alignment: .center, spacing: 12) {
                             Text(secret.label).font(.orbitTableCell.weight(.semibold)).settingsMacColumn(nil)
-                            Text(SecretsWords.dayOf(secret.createdAt)).settingsMacColumn(90)
-                            Text(SecretsWords.lastUsedWhen(secret.lastUsedAt, now: now)).settingsMacColumn(110)
+                            Text(SecretsWords.dayOf(secret.createdAt, l10n: l10n)).settingsMacColumn(90)
+                            Text(SecretsWords.lastUsedWhen(secret.lastUsedAt, now: now, l10n: l10n)).settingsMacColumn(110)
                             Group {
                                 if copies.count == 0 {
-                                    sub("None")
+                                    sub(l10n.t(OrbitL10n.Settings.secretsNone))
                                 } else {
-                                    Text("\(copies.count) · \(copies.runnerNames.joined(separator: ", "))\(waiting ? " (waiting)" : "")")
+                                    Text("\(copies.count) · \(copies.runnerNames.joined(separator: ", "))\(waiting ? l10n.t(OrbitL10n.Settings.secretsWaitingTag) : "")")
                                 }
                             }
                             .settingsMacColumn(170)
                             HStack(spacing: 6) {
-                                Button("Replace") { replacing = secret }
+                                Button(l10n.t(OrbitL10n.Settings.secretsReplace)) { replacing = secret }
                                     .buttonStyle(MacWebButtonStyle(small: true))
-                                Button("Delete") { deleting = secret }
+                                Button(l10n.t(OrbitL10n.Common.delete)) { deleting = secret }
                                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                             }
                             .settingsMacColumn(130)
@@ -839,7 +869,7 @@ struct SettingsMacSecretsPage: View {
                     }
                 }
             }
-            Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")
+            Text(l10n.t(OrbitL10n.Settings.secretsSavedFootnote))
                 .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -877,7 +907,7 @@ struct SettingsMacSecretsPage: View {
             case .removed: return OrbitTokens.Palette.text2
             }
         }()
-        return Text(SecretsWords.chip(view))
+        return Text(SecretsWords.chip(view, l10n: l10n))
             .font(.orbitLabel)
             .foregroundStyle(ink)
             .padding(.horizontal, 6).padding(.vertical, 1)
@@ -887,7 +917,7 @@ struct SettingsMacSecretsPage: View {
     private func retry(_ error: String, _ store: AccountSecretsModel) -> some View {
         HStack(spacing: 8) {
             Text(error)
-            Button("Retry") { Task { await store.load() } }.buttonStyle(MacWebButtonStyle(small: true))
+            Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }.buttonStyle(MacWebButtonStyle(small: true))
         }
         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
         .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -904,7 +934,7 @@ struct SettingsMacSecretsPage: View {
     }
 
     private func end(_ grant: SecretGrant, _ store: AccountSecretsModel) async {
-        let said = await store.end(grant)
+        let said = await store.end(grant, l10n: l10n)
         model.showToast(said.title, subtitle: said.detail, tone: said.failed ? .error : .success)
     }
 }
@@ -920,6 +950,7 @@ private struct SecretValueSheet: View {
     let mode: Mode
     let store: AccountSecretsModel
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var value = ""
@@ -931,20 +962,20 @@ private struct SecretValueSheet: View {
             Text(detail).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             if mode == .add {
-                field("Label") {
-                    TextField("OpenRouter key", text: $label)
+                field(l10n.t(OrbitL10n.Settings.secretsLabelField)) {
+                    TextField(l10n.t(OrbitL10n.Settings.secretsLabelPlaceholder), text: $label)
                         .onChange(of: label) { _, new in if new.count > 100 { label = String(new.prefix(100)) } }
                 }
             }
-            field(mode == .add ? "Value" : "New value") {
-                SecureField(mode == .add ? "Paste the key" : "Paste the new key", text: $value)
+            field(mode == .add ? l10n.t(OrbitL10n.Settings.secretsValueField) : l10n.t(OrbitL10n.Settings.secretsNewValueField)) {
+                SecureField(mode == .add ? l10n.t(OrbitL10n.Settings.secretsValuePlaceholder) : l10n.t(OrbitL10n.Settings.secretsNewValuePlaceholder), text: $value)
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .buttonStyle(MacWebButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button(mode == .add ? "Save" : "Replace") { Task { await submit() } }
+                Button(mode == .add ? l10n.t(OrbitL10n.Common.save) : l10n.t(OrbitL10n.Settings.secretsReplace)) { Task { await submit() } }
                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
                     .disabled(saving || value.isEmpty || (mode == .add && label.trimmingCharacters(in: .whitespaces).isEmpty))
@@ -959,17 +990,15 @@ private struct SecretValueSheet: View {
 
     private var title: String {
         switch mode {
-        case .add: return "Add secret"
-        case .replace(let secret): return "Replace “\(secret.label)”"
+        case .add: return l10n.t(OrbitL10n.Settings.secretsAddSecret)
+        case .replace(let secret): return l10n.t(OrbitL10n.Settings.secretsReplaceTitle, ["label": .text(secret.label)])
         }
     }
 
     private var detail: String {
         switch mode {
-        case .add:
-            return "Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve."
-        case .replace:
-            return "Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them."
+        case .add: return l10n.t(OrbitL10n.Settings.secretsAddDescription)
+        case .replace: return l10n.t(OrbitL10n.Settings.secretsReplaceDescription)
         }
     }
 
@@ -987,18 +1016,20 @@ private struct SecretValueSheet: View {
         case .add:
             let name = label.trimmingCharacters(in: .whitespaces)
             if let failure = await store.add(label: name, value: value) {
-                model.showToast("Couldn't save the secret", subtitle: failure, tone: .error)
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsSaveFailed), subtitle: failure, tone: .error)
             } else {
                 value = ""
-                model.showToast("Secret saved", subtitle: "“\(name)” is offered under “Use saved”.")
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsSavedSuccess),
+                                subtitle: l10n.t(OrbitL10n.Settings.secretsSavedSuccessDetail, ["label": .text(name)]))
                 dismiss()
             }
         case .replace(let secret):
             if let failure = await store.replace(secret, value: value) {
-                model.showToast("Couldn't replace the secret", subtitle: failure, tone: .error)
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsReplaceFailed), subtitle: failure, tone: .error)
             } else {
                 value = ""
-                model.showToast("Secret replaced", subtitle: "Future uses of “\(secret.label)” get the new value.")
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsReplacedSuccess),
+                                subtitle: l10n.t(OrbitL10n.Settings.secretsReplacedSuccessDetail, ["label": .text(secret.label)]))
                 dismiss()
             }
         }
@@ -1010,6 +1041,7 @@ private struct SecretDeleteSheet: View {
     let secret: SavedAccountSecret
     let store: AccountSecretsModel
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var revokeCopies = true
     @State private var deleting = false
@@ -1019,17 +1051,26 @@ private struct SecretDeleteSheet: View {
         let mine = store.grants.filter { $0.savedSecretId == secret.id && SecretsWords.isLive($0) }
         let one = mine.count == 1 ? mine.first : nil
         VStack(alignment: .leading, spacing: 14) {
-            Text("Delete “\(secret.label)”?").font(.orbitHeader)
-            Text("Agents will no longer be offered it under “Use saved”."
-                 + (n > 0 ? " \(n == 1 ? "1 copy" : "\(n) copies") made from it \(n == 1 ? "is" : "are") still on \((secret.liveCopies?.runnerNames ?? []).joined(separator: ", "))." : ""))
+            Text(l10n.t(OrbitL10n.Settings.secretsDeleteTitle, ["label": .text(secret.label)])).font(.orbitHeader)
+            Text(n > 0
+                 ? l10n.t(OrbitL10n.Settings.secretsDeleteDescriptionWithCopies, [
+                    "count": .number(n),
+                    "where": .text((secret.liveCopies?.runnerNames ?? []).joined(separator: ", ")),
+                 ])
+                 : l10n.t(OrbitL10n.Settings.secretsDeleteDescription))
                 .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             if n > 0 {
                 Toggle(isOn: $revokeCopies) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Also revoke the \(SecretsWords.copies(n))")
-                        Text(one.map { "The \($0.taskId != nil ? "task" : "session") “\($0.taskTitle ?? $0.sessionTitle ?? "Untitled")” will lose \(SecretsWords.exposedName($0)) within about 30 s." }
-                             ?? "Each task or session using one loses it within about 30 s.")
+                        Text(l10n.t(OrbitL10n.Settings.secretsAlsoRevokeCopies, ["copies": .text(SecretsWords.copies(n, l10n: l10n))]))
+                        Text(one.map {
+                            l10n.t(OrbitL10n.Settings.secretsDeleteOneCopyDetail, [
+                                "kind": .text($0.taskId != nil ? l10n.t(OrbitL10n.Settings.secretsKindTask) : l10n.t(OrbitL10n.Settings.secretsKindSession)),
+                                "title": .text($0.taskTitle ?? $0.sessionTitle ?? l10n.t(OrbitL10n.Common.untitled)),
+                                "exposed": .text(SecretsWords.exposedName($0)),
+                            ])
+                        } ?? l10n.t(OrbitL10n.Settings.secretsDeleteManyCopiesDetail))
                             .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                     }
                 }
@@ -1037,10 +1078,10 @@ private struct SecretDeleteSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .buttonStyle(MacWebButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("Delete") { Task { await delete(n) } }
+                Button(l10n.t(OrbitL10n.Common.delete)) { Task { await delete(n) } }
                     .buttonStyle(MacWebButtonStyle(kind: .danger))
                     .disabled(deleting)
             }
@@ -1054,10 +1095,10 @@ private struct SecretDeleteSheet: View {
         defer { deleting = false }
         let revoking = n > 0 && revokeCopies
         if let failure = await store.delete(secret, revokeCopies: revoking) {
-            model.showToast("Couldn't delete the secret", subtitle: failure, tone: .error)
+            model.showToast(l10n.t(OrbitL10n.Settings.secretsDeleteFailed), subtitle: failure, tone: .error)
         } else {
-            model.showToast("Secret deleted",
-                            subtitle: revoking ? "Its \(SecretsWords.copies(n)) \(n == 1 ? "is" : "are") being revoked." : nil)
+            model.showToast(l10n.t(OrbitL10n.Settings.secretsDeletedSuccess),
+                            subtitle: revoking ? l10n.t(OrbitL10n.Settings.secretsDeletedSuccessRevoking, ["count": .number(n)]) : nil)
             dismiss()
         }
     }

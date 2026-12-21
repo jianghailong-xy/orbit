@@ -25,6 +25,9 @@ import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveTrashGroup
 import io.orbitd.android.core.drive.DriveUsage
 import io.orbitd.android.core.drive.StorageUsage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
@@ -144,6 +147,7 @@ private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString
  */
 @Composable
 internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var usage by remember { mutableStateOf<DriveUsage?>(null) }
     var trashCount by remember { mutableStateOf<Int?>(null) }
     var other by remember { mutableStateOf<StorageUsage?>(null) }
@@ -165,11 +169,11 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
             if (usage?.stale == true) read() else now = Instant.now()
         }
     }
-    PageBar.Bind(route, DriveLogic.STORAGE)
+    PageBar.Bind(route, l10n.t(Settings.pageStorage))
     LazyColumn(Modifier.fillMaxSize().testTag("drive-storage"), contentPadding = PaddingValues(bottom = 24.dp)) {
         val shown = usage
         if (shown == null) item {
-            if (failed) ErrorBlock(DriveLogic.STORAGE_UNREADABLE, DriveLogic.RETRY) { failed = false; store.changed() }
+            if (failed) ErrorBlock(l10n.t(Settings.storageReadFailed), l10n.t(Common.retry)) { failed = false; store.changed() }
             else LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
         }
         if (shown != null) item {
@@ -177,9 +181,9 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(DriveLogic.storageSize(shown.totalBytes), fontSize = 30.sp, modifier = Modifier.testTag("drive-storage-total"))
-                    Text(DriveLogic.IN_THIS_ACCOUNT, Modifier.padding(bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(l10n.t(Settings.storageInThisAccount), Modifier.padding(bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                DriveLogic.storageFreshness(shown, now, refreshFailed = failed)?.let { note ->
+                DriveLogic.storageFreshness(shown, now, refreshFailed = failed, l10n = l10n)?.let { note ->
                     Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (shown.stale == true) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(note, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("drive-storage-freshness"))
@@ -195,17 +199,17 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                     if (rest > 0.001) Spacer(Modifier.weight(rest.toFloat()))
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    DriveLogic.storageLegend(shown).zip(colours).forEach { (label, colour) ->
+                    DriveLogic.storageLegend(shown, l10n).zip(colours).forEach { (label, colour) ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(8.dp).background(colour, CircleShape))
                             Text(label, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                DriveLogic.storeWarning(shown)?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                DriveLogic.storeWarning(shown, l10n)?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         }
-        shown?.let(DriveLogic::driveQuota)?.let { quota -> item { DriveQuotaCard(quota) } }
+        shown?.let { DriveLogic.driveQuota(it, l10n) }?.let { quota -> item { DriveQuotaCard(quota) } }
         // Trash, a step in from Storage as on the web and the iPhone (docs/mocks/drive-mac-android-files-native ⑱): emptying it makes room.
         if (shown != null) item {
             DriveRow(DriveLogic.TRASH, null, Modifier.testTag("drive-trash-row"), leading = { SmallIcon(R.drawable.ic_trash) },
@@ -215,11 +219,11 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
         }
         val rest = other
         if (rest != null) {
-            item { SectionHeading(DriveLogic.OTHER_STORAGE) }
-            item { StorageRow(DriveLogic.EVERYTHING_ELSE, DriveLogic.storedValue(rest), DriveLogic.everythingElseNote(shown)) }
+            item { SectionHeading(l10n.t(Settings.storageOtherStorage)) }
+            item { StorageRow(l10n.t(Settings.storageEverythingElse), DriveLogic.storedValue(rest, l10n), DriveLogic.everythingElseNote(shown, l10n)) }
             val weeks = rest.weeks.filter { it.bytes > 0 }
             if (weeks.isNotEmpty()) {
-                item { SectionHeading(DriveLogic.ADDED_EACH_WEEK) }
+                item { SectionHeading(l10n.t(Settings.storageAddedEachWeek)) }
                 items(weeks.reversed().take(8), key = { "w:${it.weekStart}" }) { w -> StorageRow(DriveLogic.weekLabel(w.weekStart), DriveLogic.storageSize(w.bytes)) }
             }
         }
@@ -232,6 +236,7 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
  */
 @Composable
 private fun DriveQuotaCard(quota: DriveLogic.DriveQuotaState) {
+    val l10n = LocalOrbitL10n.current
     val colour = when (quota.level) {
         DriveLogic.DriveQuotaState.Level.UNDER -> Color(0xFF0066BE)
         DriveLogic.DriveQuotaState.Level.NEAR -> Color(0xFFC2710C)
@@ -240,7 +245,7 @@ private fun DriveQuotaCard(quota: DriveLogic.DriveQuotaState) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth()
         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp).testTag("drive-quota")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(DriveLogic.DRIVE, Modifier.weight(1f), fontSize = 15.sp)
+            Text(l10n.t(Settings.storageDrive), Modifier.weight(1f), fontSize = 15.sp)
             Text(quota.value, fontSize = DriveMetrics.line,
                 color = if (quota.level == DriveLogic.DriveQuotaState.Level.FULL) colour else MaterialTheme.colorScheme.onSurfaceVariant)
             quota.tag?.let {

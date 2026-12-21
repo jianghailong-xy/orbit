@@ -33,6 +33,9 @@ import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.cards.SandboxDayUsage
 import io.orbitd.android.core.cards.SandboxEvent
 import io.orbitd.android.core.cards.SandboxUsage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.OrbitDropdownMenu
@@ -146,6 +149,7 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
  */
 @Composable
 internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -201,7 +205,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Text(
-                AccountSandboxes.PAGE_DESCRIPTION,
+                l10n.t(Settings.sandboxesPageDescription),
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -217,9 +221,9 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             }
 
             // 1. Enable sandboxes
-            SettingsGroup(null, footer = AccountSandboxes.ENABLE_DESCRIPTION) {
+            SettingsGroup(null, footer = l10n.t(Settings.sandboxesDescription)) {
                 SettingsSwitch(
-                    title = AccountSandboxes.ENABLE_TITLE,
+                    title = l10n.t(Settings.sandboxesEnableTitle),
                     checked = enabled,
                     enabled = record.ready,
                     modifier = Modifier.testTag("sandboxes-enable").settingRow("sandboxesEnabled"),
@@ -234,7 +238,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             }
 
             // 2. Monthly core-hours hero + By day chart (swipe left/right to switch months)
-            SettingsGroup(null, footer = AccountSandboxes.HERO_NOTE) {
+            SettingsGroup(null, footer = l10n.t(Settings.sandboxesHeroNote)) {
                 if (usage != null && current != null) {
                     HorizontalPager(
                         state = pagerState,
@@ -268,7 +272,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 } else {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            AccountSandboxes.THIS_MONTH_FALLBACK,
+                            l10n.t(Settings.sandboxesThisMonth),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -279,7 +283,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
                             )
                             Text(
-                                AccountSandboxes.CORE_HOURS_UNIT,
+                                l10n.t(Settings.sandboxesCoreHoursUnit),
                                 Modifier.padding(bottom = 4.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -290,7 +294,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                                 SandboxDot(AccountSandboxes.DotKind.LIVE)
                             }
                             Text(
-                                AccountSandboxes.runningNowLine(running.size, cores, queued),
+                                AccountSandboxes.runningNowLine(running.size, cores, queued, l10n),
                                 modifier = Modifier.testTag("sandboxes-running-now"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -301,10 +305,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             }
 
             // 3. Running and pending
-            SettingsGroup(AccountSandboxes.RUNNING_AND_PENDING_HEADER) {
+            SettingsGroup(l10n.t(Settings.sandboxesRunningAndPending)) {
                 if (active.isEmpty()) {
                     Text(
-                        if (model.rowsLoaded) AccountSandboxes.EMPTY_RUNNING else AccountSandboxes.LOADING,
+                        if (model.rowsLoaded) l10n.t(Settings.sandboxesEmptyRunning) else l10n.t(Settings.sandboxesLoading),
                         Modifier.padding(16.dp).testTag("sandboxes-running-empty"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -326,7 +330,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             }
 
             // 4. History → All sandboxes
-            SettingsGroup(AccountSandboxes.HISTORY_HEADER) {
+            SettingsGroup(l10n.t(Settings.sandboxesHistory)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -337,7 +341,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        AccountSandboxes.ALL_SANDBOXES_LABEL,
+                        l10n.t(Settings.sandboxesAllSandboxes),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -359,7 +363,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                     HorizontalDivider()
                     if (orderedHistory.isEmpty()) {
                         Text(
-                            if (model.rowsLoaded) AccountSandboxes.EMPTY_HISTORY else AccountSandboxes.LOADING,
+                            if (model.rowsLoaded) l10n.t(Settings.sandboxesEmptyHistory) else l10n.t(Settings.sandboxesLoading),
                             Modifier.padding(16.dp).testTag("sandboxes-history-empty"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -410,6 +414,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             stopping.size,
             android = stopping.count { it.isAndroid },
             windows = stopping.count { it.isWindows },
+            l10n = l10n,
         )
         AlertDialog(
             onDismissRequest = { askingTurnOff = false },
@@ -424,10 +429,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                         model.loadRows()
                         model.loadUsage()
                     }
-                }) { Text(AccountSandboxes.TURN_OFF_CONFIRM, color = Ink.red) }
+                }) { Text(l10n.t(Settings.sandboxesTurnOffConfirm), color = Ink.red) }
             },
             dismissButton = {
-                TextButton(onClick = { askingTurnOff = false }) { Text(AccountSandboxes.CANCEL) }
+                TextButton(onClick = { askingTurnOff = false }) { Text(l10n.t(Common.cancel)) }
             },
         )
     }
@@ -435,22 +440,22 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
     pendingStop?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingStop = null },
-            title = { Text(AccountSandboxes.STOP_TITLE) },
-            text = { Text(AccountSandboxes.stopDescription(target)) },
+            title = { Text(l10n.t(Settings.sandboxesStopTitle)) },
+            text = { Text(AccountSandboxes.stopDescription(target, l10n)) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingStop = null
                     scope.launch { model.stop(target.id)?.let { notice.show(it) } }
-                }) { Text(AccountSandboxes.STOP_CONFIRM, color = Ink.red) }
+                }) { Text(l10n.t(Settings.sandboxesStop), color = Ink.red) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingStop = null }) { Text(AccountSandboxes.CANCEL) }
+                TextButton(onClick = { pendingStop = null }) { Text(l10n.t(Common.cancel)) }
             },
         )
     }
 
     pendingDelete?.let { target ->
-        val question = AccountSandboxes.deleteQuestion(target)
+        val question = AccountSandboxes.deleteQuestion(target, l10n)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text(question.title) },
@@ -459,10 +464,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 TextButton(onClick = {
                     pendingDelete = null
                     scope.launch { model.delete(target.id)?.let { notice.show(it) } }
-                }) { Text(AccountSandboxes.DELETE_CONFIRM, color = Ink.red) }
+                }) { Text(l10n.t(Settings.sandboxesDeleteConfirm), color = Ink.red) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text(AccountSandboxes.CANCEL) }
+                TextButton(onClick = { pendingDelete = null }) { Text(l10n.t(Common.cancel)) }
             },
         )
     }
@@ -490,19 +495,20 @@ private fun ActiveSandboxRow(
     onOpenSession: (String) -> Unit,
     onStop: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val live = row.state == "RUNNING"
     val metered = row.state in AccountSandboxes.meteredStates
     val stateText = when {
-        live -> listOfNotNull("Running", AccountSandboxes.timeLine(row, now)).joinToString(" · ")
-        row.state == "QUEUED" -> AccountSandboxes.queuedPlaceLine(row)
-        row.state in AccountSandboxes.startingStates -> "${AccountSandboxes.stateLine(row)} · ${AccountSandboxes.sandboxSizeLine(row)}"
-        else -> AccountSandboxes.stateLine(row)
+        live -> listOfNotNull(l10n.t(Settings.sandboxesStateRunning), AccountSandboxes.timeLine(row, now, l10n = l10n)).joinToString(" · ")
+        row.state == "QUEUED" -> AccountSandboxes.queuedPlaceLine(row, l10n)
+        row.state in AccountSandboxes.startingStates -> "${AccountSandboxes.stateLine(row, l10n)} · ${AccountSandboxes.sandboxSizeLine(row, l10n)}"
+        else -> AccountSandboxes.stateLine(row, l10n)
     }.let { said ->
         // An Android or Windows machine with a purpose says what it is first (web BillRow): "Windows · win11-dev · Running".
         val machine = AccountSandboxes.machineLabel(row)?.takeIf { AccountSandboxes.purposeLine(row) != null }
         listOfNotNull(machine, said).joinToString(" · ")
     }
-    val res = if (metered) AccountSandboxes.sandboxResourceStrip(row) else null
+    val res = if (metered) AccountSandboxes.sandboxResourceStrip(row, l10n) else null
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("sandbox-active:${row.id}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -511,7 +517,7 @@ private fun ActiveSandboxRow(
             SandboxDot(AccountSandboxes.dotKind(row.state), Modifier.padding(top = 6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    AccountSandboxes.billName(row),
+                    AccountSandboxes.billName(row, l10n = l10n),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -530,7 +536,7 @@ private fun ActiveSandboxRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 32.dp),
                 ) {
-                    Text(AccountSandboxes.STOP_BUTTON, style = MaterialTheme.typography.labelMedium)
+                    Text(l10n.t(Settings.sandboxesStop), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -544,12 +550,12 @@ private fun ActiveSandboxRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ResourceMetric("CPU", res.cpu, Modifier.weight(1f))
-                ResourceMetric("Memory", res.memory, Modifier.weight(1f))
+                ResourceMetric(l10n.t(Settings.sandboxesCpuLabel), res.cpu, Modifier.weight(1f))
+                ResourceMetric(l10n.t(Settings.sandboxesMemoryLabel), res.memory, Modifier.weight(1f))
                 // An Android or Windows machine keeps no disk (web: no Disk meter).
                 if (!row.isEphemeral) Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Disk", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+                        Text(l10n.t(Settings.sandboxesDiskLabel), style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                         Text(
                             res.diskDetail,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
@@ -574,7 +580,7 @@ private fun ActiveSandboxRow(
                 height = 4.dp,
             )
             Text(
-                AccountSandboxes.coreHoursLine(coreHours),
+                AccountSandboxes.coreHoursLine(coreHours, l10n),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -588,8 +594,9 @@ private fun ActiveSandboxRow(
  */
 @Composable
 private fun HistoryStrip(row: AccountSandbox, now: Instant, modifier: Modifier = Modifier) {
-    val ran = AccountSandboxes.runWhen(row, now)
-    val res = AccountSandboxes.historyResources(row)
+    val l10n = LocalOrbitL10n.current
+    val ran = AccountSandboxes.runWhen(row, now, l10n = l10n)
+    val res = AccountSandboxes.historyResources(row, l10n)
     Row(
         modifier
             .fillMaxWidth()
@@ -601,10 +608,10 @@ private fun HistoryStrip(row: AccountSandbox, now: Instant, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (ran != null) ResourceMetric(ran.first, ran.second, Modifier.weight(1.4f)) else Spacer(Modifier.weight(1.4f))
-        ResourceMetric("CPU", res.cpu, Modifier.weight(1f))
-        ResourceMetric("Memory", res.memory, Modifier.weight(1f))
+        ResourceMetric(l10n.t(Settings.sandboxesCpuLabel), res.cpu, Modifier.weight(1f))
+        ResourceMetric(l10n.t(Settings.sandboxesMemoryLabel), res.memory, Modifier.weight(1f))
         if (row.isEphemeral) Spacer(Modifier.weight(1.2f)) else Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ResourceMetric("Disk", res.diskDetail)
+            ResourceMetric(l10n.t(Settings.sandboxesDiskLabel), res.diskDetail)
             res.diskPercent?.let { pct ->
                 Gauge(
                     fraction = pct / 100f,
@@ -626,18 +633,19 @@ private fun ResourceMetric(label: String, value: String, modifier: Modifier = Mo
 
 @Composable
 private fun SessionAttributionLine(row: AccountSandbox, onOpenSession: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val sessionId = row.runsForSessionId
     val sessionTitle = row.runsForSessionTitle
     if (sessionId == null) {
         Text(
-            AccountSandboxes.FOR_YOUR_OWN_TERMINAL,
+            l10n.t(Settings.sandboxesForOwnTerminal),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else if (sessionTitle != null) {
-        val label = sessionTitle.ifBlank { AccountSandboxes.UNTITLED_CONVERSATION }
+        val label = sessionTitle.ifBlank { l10n.t(Settings.sandboxesUntitledConversation) }
         Text(
-            "for $label",
+            l10n.t(Settings.sandboxesForSession, mapOf("title" to label)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
@@ -662,7 +670,8 @@ private fun MonthUsageCardPage(
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
 ) {
-    val label = AccountSandboxes.monthLabel(monthKey)
+    val l10n = LocalOrbitL10n.current
+    val label = AccountSandboxes.monthLabel(monthKey, l10n)
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -670,7 +679,7 @@ private fun MonthUsageCardPage(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (isCurrentMonth) "$label so far" else label,
+                if (isCurrentMonth) l10n.t(Settings.sandboxesMonthSoFar, mapOf("month" to label)) else label,
                 modifier = Modifier.testTag("sandboxes-hero-month"),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -682,7 +691,7 @@ private fun MonthUsageCardPage(
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_chevron_back),
-                        contentDescription = AccountSandboxes.PREVIOUS_MONTH,
+                        contentDescription = l10n.t(Settings.sandboxesPrevMonth),
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -694,7 +703,7 @@ private fun MonthUsageCardPage(
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_chevron_forward),
-                        contentDescription = AccountSandboxes.NEXT_MONTH,
+                        contentDescription = l10n.t(Settings.sandboxesNextMonth),
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isCurrentMonth) 0.35f else 1f),
                     )
@@ -708,7 +717,7 @@ private fun MonthUsageCardPage(
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
             )
             Text(
-                AccountSandboxes.CORE_HOURS_UNIT,
+                l10n.t(Settings.sandboxesCoreHoursUnit),
                 Modifier.padding(bottom = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -720,7 +729,7 @@ private fun MonthUsageCardPage(
                     SandboxDot(AccountSandboxes.DotKind.LIVE)
                 }
                 Text(
-                    AccountSandboxes.runningNowLine(runningCount, cores, queued),
+                    AccountSandboxes.runningNowLine(runningCount, cores, queued, l10n),
                     modifier = Modifier.testTag("sandboxes-running-now"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -746,6 +755,7 @@ private fun ByDayChart(
     selectedDay: Int?,
     onSelect: (Int) -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val totalDays = AccountSandboxes.daysInMonth(month)
     val byDay = remember(month, days) {
         days.filter { it.day.startsWith(month) }
@@ -756,7 +766,7 @@ private fun ByDayChart(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                AccountSandboxes.BY_DAY_TITLE,
+                l10n.t(Settings.sandboxesByDay),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -795,7 +805,7 @@ private fun ByDayChart(
                         if (future) Modifier
                         else Modifier
                             .semantics {
-                                contentDescription = "${AccountSandboxes.dayLabel(month, day)}: ${AccountSandboxes.coreHoursLine(hours)}"
+                                contentDescription = "${AccountSandboxes.dayLabel(month, day, l10n)}: ${AccountSandboxes.coreHoursLine(hours, l10n)}"
                             }
                             .clickable { onSelect(day) },
                     )
@@ -823,12 +833,13 @@ private fun ByDayChart(
             val entry = byDay[day]
             val hours = entry?.coreHours ?: 0.0
             val count = entry?.sandboxes ?: 0
+            val dayText = AccountSandboxes.dayLabel(month, day, l10n)
+            val baseDay = if (today != null && day == today) l10n.t(Settings.sandboxesDaySoFar, mapOf("day" to dayText)) else dayText
             val detail = buildString {
-                append(AccountSandboxes.dayLabel(month, day))
-                if (today != null && day == today) append(", so far")
+                append(baseDay)
                 append(" · ")
-                append(AccountSandboxes.coreHoursLine(hours))
-                if (count > 0) append(" · $count ${if (count == 1) "sandbox" else "sandboxes"}")
+                append(AccountSandboxes.coreHoursLine(hours, l10n))
+                if (count > 0) append(" · ${l10n.t(Settings.sandboxesDaySandboxes, mapOf("count" to count))}")
             }
             Text(
                 detail,
@@ -854,15 +865,16 @@ private fun HistorySandboxRow(
     onStopWaiting: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     var menuOpen by remember { mutableStateOf(false) }
     val hasActions = row.state == "RUNNING" || row.state == "QUEUED" || !row.deleted
     // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
     // docs/mocks/sandbox-run-start-native/history-rows.png).
     val statusLine = when {
-        row.deleted -> AccountSandboxes.deletedLine(row) ?: AccountSandboxes.stateLine(row)
-        row.state == "FAILED" -> AccountSandboxes.failureLine(row)
-        row.state == "QUEUED" -> AccountSandboxes.queuedLine(row)
-        else -> listOfNotNull(AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now, withStart = false)).joinToString(" · ")
+        row.deleted -> AccountSandboxes.deletedLine(row, l10n = l10n) ?: AccountSandboxes.stateLine(row, l10n)
+        row.state == "FAILED" -> AccountSandboxes.failureLine(row, l10n)
+        row.state == "QUEUED" -> AccountSandboxes.queuedLine(row, l10n = l10n)
+        else -> listOfNotNull(AccountSandboxes.stateLine(row, l10n), AccountSandboxes.timeLine(row, now, withStart = false, l10n = l10n)).joinToString(" · ")
     }
     Column(
         Modifier
@@ -876,7 +888,7 @@ private fun HistorySandboxRow(
             SandboxDot(AccountSandboxes.dotKind(row.state), Modifier.padding(top = 6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    AccountSandboxes.billName(row),
+                    AccountSandboxes.billName(row, l10n = l10n),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -907,26 +919,26 @@ private fun HistorySandboxRow(
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_more),
-                            contentDescription = "Sandbox actions",
+                            contentDescription = l10n.t(Settings.moreForItem, mapOf("title" to AccountSandboxes.billName(row, l10n = l10n))),
                             modifier = Modifier.size(18.dp),
                         )
                     }
                     OrbitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (row.state == "RUNNING") {
                             DropdownMenuItem(
-                                text = { Text(AccountSandboxes.STOP_BUTTON) },
+                                text = { Text(l10n.t(Settings.sandboxesStop)) },
                                 onClick = { menuOpen = false; onStop() },
                             )
                         }
                         if (row.state == "QUEUED") {
                             DropdownMenuItem(
-                                text = { Text(AccountSandboxes.STOP_WAITING) },
+                                text = { Text(l10n.t(Settings.sandboxesStopWaiting)) },
                                 onClick = { menuOpen = false; onStopWaiting() },
                             )
                         }
                         if (!row.deleted) {
                             DropdownMenuItem(
-                                text = { Text(AccountSandboxes.DELETE_MENU, color = Ink.red) },
+                                text = { Text(l10n.t(Settings.sandboxesDeleteMenu), color = Ink.red) },
                                 onClick = { menuOpen = false; onDelete() },
                             )
                         }
@@ -936,7 +948,7 @@ private fun HistorySandboxRow(
         }
         Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (timelineOpen) AccountSandboxes.HIDE_HISTORY_BUTTON else AccountSandboxes.HISTORY_BUTTON,
+                if (timelineOpen) l10n.t(Settings.sandboxesHideHistoryButton) else l10n.t(Settings.sandboxesHistoryButton),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable(role = Role.Button, onClick = onToggleHistory).padding(vertical = 2.dp),
@@ -949,12 +961,12 @@ private fun HistorySandboxRow(
             ) {
                 when {
                     historyLoading && events == null -> Text(
-                        AccountSandboxes.LOADING,
+                        l10n.t(Settings.sandboxesLoading),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     historyFailed && events == null -> Text(
-                        AccountSandboxes.HISTORY_LOAD_FAILED,
+                        l10n.t(Settings.sandboxesHistoryLoadFailed),
                         style = MaterialTheme.typography.bodySmall,
                         color = Ink.red,
                     )
@@ -973,9 +985,9 @@ private fun HistorySandboxRow(
                                     ),
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(AccountSandboxes.historyLine(event), style = MaterialTheme.typography.bodySmall)
+                                Text(AccountSandboxes.historyLine(event, l10n), style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    AccountSandboxes.historyTime(event.at),
+                                    AccountSandboxes.historyTime(event.at, l10n = l10n),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

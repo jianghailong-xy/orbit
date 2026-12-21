@@ -8,6 +8,7 @@ import OrbitKit
 /// phone's: "Drive" with its figures and, from 90%, a tag; a bar blue below 90%, orange from 90%, red when full; and from
 /// 90% what happens and how to make room.
 struct DriveQuotaBlock: View {
+    @Environment(\.l10n) private var l10n
     let quota: DriveLogic.DriveQuotaState
 
     private var color: Color {
@@ -21,7 +22,7 @@ struct DriveQuotaBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(DriveLogic.drive).font(.orbitLabel)
+                Text(l10n.t(OrbitL10n.Settings.storageDrive)).font(.orbitLabel)
                 Spacer(minLength: 8)
                 Text(quota.value).font(.orbitLabel).monospacedDigit()
                     .foregroundStyle(quota.level == .full ? Color.red : Color.secondary)
@@ -66,9 +67,10 @@ struct DriveStorageFreshness: View {
 
 /// The failed read's sentence, above its Retry.
 struct DriveStorageReadFailed: View {
+    @Environment(\.l10n) private var l10n
     var body: some View {
         Label {
-            Text(DriveLogic.storageReadFailed).font(.orbitLabel)
+            Text(l10n.t(OrbitL10n.Settings.storageReadFailed)).font(.orbitLabel)
         } icon: {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
         }

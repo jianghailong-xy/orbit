@@ -10,6 +10,9 @@ import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.HttpMethod
@@ -120,28 +123,37 @@ class SandboxesSettingsTest {
     }
 
     @Test fun copyMatchesWebSandboxesPageAndOrbitKit() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val page = readNormalized("src/web/src/pages/settings/SandboxesPage.tsx")
         val index = readNormalized("src/shared/src/settingsIndex.ts")
         val rows = readNormalized("src/web/src/lib/sandboxRows.ts")
         val swift = readNormalized("src/macos/OrbitKit/Sources/OrbitKit/App/AccountSandboxes.swift")
 
-        assertTrue(page.contains(AccountSandboxes.PAGE_DESCRIPTION))
-        assertTrue(page.contains("const ENABLE_TITLE = '${AccountSandboxes.ENABLE_TITLE}';"))
+        val pageKeys = listOf(
+            Settings.sandboxesPageDescription to AccountSandboxes.PAGE_DESCRIPTION,
+            Settings.sandboxesEnableTitle to AccountSandboxes.ENABLE_TITLE,
+            Settings.sandboxesHeroNote to AccountSandboxes.HERO_NOTE,
+            Settings.sandboxesRunningAndPending to AccountSandboxes.RUNNING_AND_PENDING_HEADER,
+            Settings.sandboxesEmptyRunning to AccountSandboxes.EMPTY_RUNNING,
+            Settings.sandboxesPrevMonth to AccountSandboxes.PREVIOUS_MONTH,
+            Settings.sandboxesNextMonth to AccountSandboxes.NEXT_MONTH,
+            Settings.sandboxesHistory to AccountSandboxes.HISTORY_HEADER,
+            Settings.sandboxesAllSandboxes to AccountSandboxes.ALL_SANDBOXES_LABEL,
+            Settings.sandboxesEmptyHistory to AccountSandboxes.EMPTY_HISTORY,
+            Settings.sandboxesStopTitle to AccountSandboxes.STOP_TITLE,
+            Settings.sandboxesStopLinuxDesc to AccountSandboxes.STOP_DESCRIPTION,
+            Settings.sandboxesCouldNotLoad to AccountSandboxes.COULD_NOT_LOAD,
+        )
+        pageKeys.forEach { (key, value) ->
+            assertTrue("SandboxesPage.tsx missing $key", page.contains("t('$key'"))
+            assertEquals(en.t(key), value)
+            assertTrue(zh.t(key).isNotBlank())
+        }
         assertTrue(index.contains("'${AccountSandboxes.ENABLE_DESCRIPTION}'"))
-        assertTrue(page.contains(AccountSandboxes.HERO_NOTE))
-        assertTrue(page.contains("title=\"${AccountSandboxes.RUNNING_AND_PENDING_HEADER}\""))
-        assertTrue(page.contains("'${AccountSandboxes.EMPTY_RUNNING}'"))
-        assertTrue(page.contains("aria-label=\"${AccountSandboxes.PREVIOUS_MONTH}\""))
-        assertTrue(page.contains("aria-label=\"${AccountSandboxes.NEXT_MONTH}\""))
-        assertTrue(page.contains("title=\"${AccountSandboxes.HISTORY_HEADER}\""))
-        assertTrue(page.contains(">${AccountSandboxes.ALL_SANDBOXES_LABEL}<"))
-        assertTrue(page.contains("'${AccountSandboxes.EMPTY_HISTORY}'"))
-        assertTrue(page.contains("title=\"${AccountSandboxes.STOP_TITLE}\""))
-        assertTrue(page.contains("\"${AccountSandboxes.STOP_DESCRIPTION}\""))
-        assertTrue(page.contains(AccountSandboxes.COULD_NOT_LOAD))
-        assertTrue(rows.contains("title: 'Turn sandboxes off?'"))
-        assertTrue(swift.contains(AccountSandboxes.PAGE_DESCRIPTION))
-        assertTrue(swift.contains(AccountSandboxes.HISTORY_LOAD_FAILED))
+        assertTrue(rows.contains("t('settings.sandboxesTurnOffTitle')"))
+        assertTrue(swift.contains("OrbitL10n.Settings.sandboxesPageDescription"))
+        assertTrue(swift.contains("OrbitL10n.Settings.sandboxesHistoryLoadFailed"))
         assertEquals("Sandboxes", settingsTitle("sandboxes"))
     }
 

@@ -75,7 +75,7 @@ class SettingsChangeCopyParityTest {
         for (key in listOf("modelRouting", "optimizeFor")) {
             val place = SettingsFromConversation.place(key)!!
             assertEquals("Model routing", place.webPage)
-            assertSays(pages, "pages/settingsIndex.ts", "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: '${place.webPage}' }")
+            assertSays(pages, "pages/settingsIndex.ts", "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: '${place.webPage}', labelKey: 'settings.pageModelRouting' }")
             assertSays(index, "settingsIndex.ts", "'$key', '/settings/providers/routing', '${place.title}'")
             assertEquals(null, place.section)
             assertEquals("Settings › Model routing", SettingsFromConversation.pathLabel(place))

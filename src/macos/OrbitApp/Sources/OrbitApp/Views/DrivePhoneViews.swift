@@ -2262,6 +2262,7 @@ private struct DriveTrashGroupCard: View {
 
 struct DriveStoragePage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if let model = app.drive { page(model) }
@@ -2271,13 +2272,13 @@ struct DriveStoragePage: View {
         List {
             if let usage = model.usage {
                 Section { total(usage, refreshFailed: model.usageError != nil) }
-                if let quota = DriveLogic.driveQuota(usage) {
+                if let quota = DriveLogic.driveQuota(usage, l10n: l10n) {
                     Section { DriveQuotaBlock(quota: quota).padding(.vertical, 6) }
                 }
             } else if model.usageError != nil {
                 Section {
                     DriveStorageReadFailed()
-                    Button(DriveLogic.retry) { Task { await model.loadStorage() } }
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.loadStorage() } }
                 }
             }
             // Trash opens from here, as on the web: Drive's own list has no Trash row (docs/mocks/drive-ios-files-native ⑥).
@@ -2285,29 +2286,29 @@ struct DriveStoragePage: View {
             if let storage = model.storage {
                 Section {
                     if model.usage != nil || model.usageError == nil {
-                        valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
+                        valueRow(l10n.t(OrbitL10n.Settings.storageEverythingElse), detail: DriveLogic.everythingElseDetail(model.usage, l10n: l10n),
                                  value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
                     }
-                    valueRow(DriveLogic.storedFiles, detail: nil, value: DriveLogic.storedValue(storage))
+                    valueRow(l10n.t(OrbitL10n.Settings.storageStoredFiles), detail: nil, value: DriveLogic.storedValue(storage, l10n: l10n))
                 } header: {
-                    Text(DriveLogic.otherStorage)
+                    Text(l10n.t(OrbitL10n.Settings.storageOtherStorage))
                 } footer: {
-                    Text(DriveLogic.storageFoot)
+                    Text(l10n.t(OrbitL10n.Settings.storageFoot))
                 }
                 if !storage.weeks.isEmpty {
-                    Section(DriveLogic.addedEachWeek) {
+                    Section(l10n.t(OrbitL10n.Settings.storageAddedEachWeek)) {
                         ForEach(storage.weeks.reversed()) { week in
                             rankRow(DriveLogic.weekLabel(week.weekStart), bytes: week.bytes, open: nil)
                         }
                     }
                 }
             } else if let error = model.storageError {
-                Text("Couldn't read this: \(error)").foregroundStyle(.red)
+                Text(l10n.t(OrbitL10n.Settings.storageCouldNotRead, ["reason": .text(error)])).foregroundStyle(.red)
             }
         }
         .listStyle(.insetGrouped)
         .overlay { if model.usage == nil && model.usageError == nil && model.storageError == nil { ProgressView() } }
-        .navigationTitle(DriveLogic.storage)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageStorage))
         .navigationBarTitleDisplayMode(.large)
         .task(id: model.changes) {
             await model.loadStorage()
@@ -2336,19 +2337,19 @@ struct DriveStoragePage: View {
 
     private func total(_ usage: DriveUsage, refreshFailed: Bool) -> some View {
         let bar = DriveLogic.storageBar(usage)
-        let legend = DriveLogic.storageLegend(usage)
+        let legend = DriveLogic.storageLegend(usage, l10n: l10n)
         return VStack(alignment: .leading, spacing: 10) {
             // The freshness note takes the label's place, beside the figure; redrawn by the minute, as a figure turns
             // 10 minutes old while the page is open.
             TimelineView(.everyMinute) { _ in
                 HStack(alignment: .firstTextBaseline) {
                     Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
-                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed) {
+                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed, l10n: l10n) {
                         DriveStorageFreshness(note: note, updating: usage.stale == true)
                         Spacer(minLength: 0)
                     } else {
                         Spacer(minLength: 8)
-                        Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Settings.storageInThisAccount)).font(.orbitSubtext).foregroundStyle(.secondary)
                     }
                 }
             }

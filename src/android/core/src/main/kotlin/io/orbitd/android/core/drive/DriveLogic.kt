@@ -1,8 +1,12 @@
 package io.orbitd.android.core.drive
 
+import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Notifications
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatNumber
 
 import java.time.Duration
 import java.time.Instant
@@ -10,7 +14,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToLong
 
 /**
@@ -618,17 +624,20 @@ object DriveLogic {
         return if (tenths % 10 == 0L) "${tenths / 10} ${units[unit]}" else "${tenths / 10}.${tenths % 10} ${units[unit]}"
     }
 
-    const val IN_THIS_ACCOUNT = "in this account"
+    private val enL10n = OrbitL10n(UiLanguage.EN)
+
+    val IN_THIS_ACCOUNT: String get() = enL10n.t(Settings.storageInThisAccount)
 
     /** The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash. */
-    fun storageLegend(usage: DriveUsage): List<String> = listOf(
-        "Files ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
-        "Trash ${storageSize(usage.trashBytes)}",
-        "Other ${storageSize(usage.otherBytes)}")
+    fun storageLegend(usage: DriveUsage, l10n: OrbitL10n = enL10n): List<String> = listOf(
+        l10n.t(Settings.storageLegendFilesShort, mapOf("size" to storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes)))),
+        l10n.t(Settings.storageLegendTrash, mapOf("size" to storageSize(usage.trashBytes))),
+        l10n.t(Settings.storageLegendOtherShort, mapOf("size" to storageSize(usage.otherBytes))),
+    )
 
-    const val UPDATING = "Updating…"
-    const val STORAGE_UNREADABLE = "Couldn't read storage"
-    const val RETRY = "Retry"
+    val UPDATING: String get() = enL10n.t(Settings.storageUpdating)
+    val STORAGE_UNREADABLE: String get() = enL10n.t(Settings.storageReadFailed)
+    val RETRY: String get() = enL10n.t(Common.retry)
     private val STORAGE_FRESH_FOR: Duration = Duration.ofMinutes(10)
 
     /**
@@ -637,34 +646,43 @@ object DriveLogic {
      * failed and it stays on screen; both on one line; null when there is nothing to say.
      */
     fun storageFreshness(usage: DriveUsage, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
-                         refreshFailed: Boolean = false): String? {
+                         refreshFailed: Boolean = false, l10n: OrbitL10n = enL10n): String? {
         val asOf = instant(usage.asOf)
             ?.takeIf { refreshFailed || Duration.between(it, now) > STORAGE_FRESH_FOR }
-            ?.let { "as of " + fmt(if (day(it, now, zone) == Day.TODAY) "HH:mm" else "MMM d, HH:mm", it, zone) }
-        return listOfNotNull(asOf, UPDATING.takeIf { usage.stale == true }).joinToString(" · ").ifEmpty { null }
+            ?.let {
+                val whenText = if (day(it, now, zone) == Day.TODAY) fmt("HH:mm", it, zone)
+                else if (l10n.language == UiLanguage.EN) fmt("MMM d, HH:mm", it, zone)
+                else "${l10n.formatDate(Date.from(it), TimeZone.getTimeZone(zone))}, ${fmt("HH:mm", it, zone)}"
+                l10n.t(Settings.storageAsOf, mapOf("when" to whenText))
+            }
+        return listOfNotNull(asOf, l10n.t(Settings.storageUpdating).takeIf { usage.stale == true }).joinToString(" · ").ifEmpty { null }
     }
 
     /** What the drive's store says when it is nearly full, or null. */
-    fun storeWarning(usage: DriveUsage): String? {
+    fun storeWarning(usage: DriveUsage, l10n: OrbitL10n = enL10n): String? {
         val used = usage.storeUsedBytes ?: return null
         val quota = usage.storeQuotaBytes ?: return null
         if (usage.nearQuota != true || quota <= 0) return null
-        if (used >= quota) return "The drive's storage is full. Ask the operator to raise the limit."
-        return "Drive storage is ${used * 100 / quota}% full. Uploads stop at 100%. Ask the operator to raise the limit."
+        if (used >= quota) return l10n.t(Settings.storageStoreFull)
+        return l10n.t(Settings.storageStoreNear, mapOf("percent" to (used * 100 / quota)))
     }
 
-    const val OTHER_STORAGE = "Other storage"
-    const val EVERYTHING_ELSE = "Everything else"
-    const val EVERYTHING_ELSE_NOTE = "Conversation pictures, attachments, evidence files and earlier file uploads"
-    const val ADDED_EACH_WEEK = "Added each week"
-    const val DRIVE = "Drive"
+    val OTHER_STORAGE: String get() = enL10n.t(Settings.storageOtherStorage)
+    val EVERYTHING_ELSE: String get() = enL10n.t(Settings.storageEverythingElse)
+    val EVERYTHING_ELSE_NOTE: String get() = enL10n.t(Settings.storageEverythingElseShort)
+    val ADDED_EACH_WEEK: String get() = enL10n.t(Settings.storageAddedEachWeek)
+    val DRIVE: String get() = enL10n.t(Settings.storageDrive)
 
     /** Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited. */
-    fun storedValue(usage: StorageUsage): String = "${storageSize(usage.totalBytes)} · ${files(usage.fileCount)}"
+    fun storedValue(usage: StorageUsage, l10n: OrbitL10n = enL10n): String {
+        val countText = l10n.t(Settings.storageFilesCount, mapOf("count" to usage.fileCount, "formatted" to l10n.formatNumber(usage.fileCount)))
+        return "${storageSize(usage.totalBytes)} · $countText"
+    }
 
     /** Everything else's note: with a Drive quota it says it is not limited, so no one reads the total against the limit. */
-    fun everythingElseNote(usage: DriveUsage?): String =
-        if (usage?.quotaBytes == null) EVERYTHING_ELSE_NOTE else "$EVERYTHING_ELSE_NOTE · not limited"
+    fun everythingElseNote(usage: DriveUsage?, l10n: OrbitL10n = enL10n): String =
+        if (usage?.quotaBytes == null) l10n.t(Settings.storageEverythingElseShort)
+        else l10n.t(Settings.storageEverythingElseNotLimited)
 
     /**
      * The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is, and
@@ -675,16 +693,21 @@ object DriveLogic {
     }
 
     /** The Drive's quota state, null when the account has no Drive quota. */
-    fun driveQuota(usage: DriveUsage): DriveQuotaState? {
+    fun driveQuota(usage: DriveUsage, l10n: OrbitL10n = enL10n): DriveQuotaState? {
         val limit = usage.quotaBytes?.takeIf { it > 0 } ?: return null
         val percent = usage.driveBytes * 100 / limit
-        val value = "${storageSize(usage.driveBytes)} of ${storageSize(limit)}"
-        if (usage.driveBytes >= limit) return DriveQuotaState(DriveQuotaState.Level.FULL, 1.0, value, "Full",
-            "New uploads are refused until the Drive is under ${storageSize(limit)}. Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+        val limitText = storageSize(limit)
+        val value = storageSize(usage.driveBytes) + l10n.t(Settings.storageOfLimit, mapOf("limit" to limitText))
+        if (usage.driveBytes >= limit) return DriveQuotaState(DriveQuotaState.Level.FULL, 1.0, value, l10n.t(Settings.storageFull),
+            l10n.t(Settings.storageNoteFull, mapOf("limit" to limitText)))
         val fraction = usage.driveBytes.toDouble() / limit
         if (percent >= 90) {
-            val room = if (usage.trashBytes > 0) " Emptying Trash makes ${storageSize(usage.trashBytes)} of room." else ""
-            return DriveQuotaState(DriveQuotaState.Level.NEAR, fraction, value, "$percent%", "Uploads stop at ${storageSize(limit)}.$room")
+            val note = if (usage.trashBytes > 0) {
+                l10n.t(Settings.storageNoteNearWithTrash, mapOf("limit" to limitText, "trash" to storageSize(usage.trashBytes)))
+            } else {
+                l10n.t(Settings.storageNoteNear, mapOf("limit" to limitText))
+            }
+            return DriveQuotaState(DriveQuotaState.Level.NEAR, fraction, value, "$percent%", note)
         }
         return DriveQuotaState(DriveQuotaState.Level.UNDER, fraction, value, null, null)
     }

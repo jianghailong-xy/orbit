@@ -433,6 +433,280 @@ extension OrbitL10n {
         public static let updateSignature = "settings.updateSignature"
         public static let updateCancelled = "settings.updateCancelled"
         public static let updateInstallFailed = "settings.updateInstallFailed"
+        public static let sandboxesPageDescription = "settings.sandboxesPageDescription"
+        public static let sandboxesEnableTitle = "settings.sandboxesEnableTitle"
+        public static let sandboxesThisMonth = "settings.sandboxesThisMonth"
+        public static let sandboxesMonthSoFar = "settings.sandboxesMonthSoFar"
+        public static let sandboxesPrevMonth = "settings.sandboxesPrevMonth"
+        public static let sandboxesNextMonth = "settings.sandboxesNextMonth"
+        public static let sandboxesCoreHoursUnit = "settings.sandboxesCoreHoursUnit"
+        public static let sandboxesCoreHoursSingle = "settings.sandboxesCoreHoursSingle"
+        public static let sandboxesCoreHoursPlural = "settings.sandboxesCoreHoursPlural"
+        public static let sandboxesHeroNote = "settings.sandboxesHeroNote"
+        public static let sandboxesByDay = "settings.sandboxesByDay"
+        public static let sandboxesByDayAria = "settings.sandboxesByDayAria"
+        public static let sandboxesToday = "settings.sandboxesToday"
+        public static let sandboxesDaySoFar = "settings.sandboxesDaySoFar"
+        public static let sandboxesDaySandboxes = "settings.sandboxesDaySandboxes"
+        public static let sandboxesRunningAndPending = "settings.sandboxesRunningAndPending"
+        public static let sandboxesEmptyRunning = "settings.sandboxesEmptyRunning"
+        public static let sandboxesLoading = "settings.sandboxesLoading"
+        public static let sandboxesHistory = "settings.sandboxesHistory"
+        public static let sandboxesAllSandboxes = "settings.sandboxesAllSandboxes"
+        public static let sandboxesEmptyHistory = "settings.sandboxesEmptyHistory"
+        public static let sandboxesCouldNotLoad = "settings.sandboxesCouldNotLoad"
+        public static let sandboxesShowMore = "settings.sandboxesShowMore"
+        public static let sandboxesShowingOf = "settings.sandboxesShowingOf"
+        public static let sandboxesStop = "settings.sandboxesStop"
+        public static let sandboxesStopTitle = "settings.sandboxesStopTitle"
+        public static let sandboxesStopLinuxDesc = "settings.sandboxesStopLinuxDesc"
+        public static let sandboxesStopEphemeralDesc = "settings.sandboxesStopEphemeralDesc"
+        public static let sandboxesAndroidStopCopy = "settings.sandboxesAndroidStopCopy"
+        public static let sandboxesWindowsStopCopy = "settings.sandboxesWindowsStopCopy"
+        public static let sandboxesTurnOffTitle = "settings.sandboxesTurnOffTitle"
+        public static let sandboxesTurnOffConfirm = "settings.sandboxesTurnOffConfirm"
+        public static let sandboxesTurnOffNoRunning = "settings.sandboxesTurnOffNoRunning"
+        public static let sandboxesTurnOffOneRunning = "settings.sandboxesTurnOffOneRunning"
+        public static let sandboxesTurnOffManyRunning = "settings.sandboxesTurnOffManyRunning"
+        public static let sandboxesTurnOffWillStop = "settings.sandboxesTurnOffWillStop"
+        public static let sandboxesTurnOffAndroidDiscarded = "settings.sandboxesTurnOffAndroidDiscarded"
+        public static let sandboxesTurnOffWindowsDiscarded = "settings.sandboxesTurnOffWindowsDiscarded"
+        public static let sandboxesTurnOffLinuxKept = "settings.sandboxesTurnOffLinuxKept"
+        public static let sandboxesTurnOffAgentsCannot = "settings.sandboxesTurnOffAgentsCannot"
+        public static let sandboxesTurnOffAgentsCannotWakeLinux = "settings.sandboxesTurnOffAgentsCannotWakeLinux"
+        public static let sandboxesDeleteTitle = "settings.sandboxesDeleteTitle"
+        public static let sandboxesDeleteDesc = "settings.sandboxesDeleteDesc"
+        public static let sandboxesDeleteDiskSize = "settings.sandboxesDeleteDiskSize"
+        public static let sandboxesDeleteDiskUsed = "settings.sandboxesDeleteDiskUsed"
+        public static let sandboxesDeleteMenu = "settings.sandboxesDeleteMenu"
+        public static let sandboxesDeleteConfirm = "settings.sandboxesDeleteConfirm"
+        public static let sandboxesHistoryButton = "settings.sandboxesHistoryButton"
+        public static let sandboxesHideHistoryButton = "settings.sandboxesHideHistoryButton"
+        public static let sandboxesHistoryLoadFailed = "settings.sandboxesHistoryLoadFailed"
+        public static let sandboxesStopWaiting = "settings.sandboxesStopWaiting"
+        public static let sandboxesForOwnTerminal = "settings.sandboxesForOwnTerminal"
+        public static let sandboxesForSession = "settings.sandboxesForSession"
+        public static let sandboxesForPrefix = "settings.sandboxesForPrefix"
+        public static let sandboxesUntitledConversation = "settings.sandboxesUntitledConversation"
+        public static let sandboxesStateStarting = "settings.sandboxesStateStarting"
+        public static let sandboxesStateSeeding = "settings.sandboxesStateSeeding"
+        public static let sandboxesStateRunning = "settings.sandboxesStateRunning"
+        public static let sandboxesStateStopping = "settings.sandboxesStateStopping"
+        public static let sandboxesStateStopped = "settings.sandboxesStateStopped"
+        public static let sandboxesStateCancelled = "settings.sandboxesStateCancelled"
+        public static let sandboxesStateWaking = "settings.sandboxesStateWaking"
+        public static let sandboxesStateFailed = "settings.sandboxesStateFailed"
+        public static let sandboxesStateDeleted = "settings.sandboxesStateDeleted"
+        public static let sandboxesStateQueued = "settings.sandboxesStateQueued"
+        public static let sandboxesStateResetting = "settings.sandboxesStateResetting"
+        public static let sandboxesStateDeviceDiscarded = "settings.sandboxesStateDeviceDiscarded"
+        public static let sandboxesStateStoppedDeviceDiscarded = "settings.sandboxesStateStoppedDeviceDiscarded"
+        public static let sandboxesStateFilesDeleted = "settings.sandboxesStateFilesDeleted"
+        public static let sandboxesStateStoppedFilesDeleted = "settings.sandboxesStateStoppedFilesDeleted"
+        public static let sandboxesStopReasonAgent = "settings.sandboxesStopReasonAgent"
+        public static let sandboxesStopReasonOwner = "settings.sandboxesStopReasonOwner"
+        public static let sandboxesStopReasonAdmin = "settings.sandboxesStopReasonAdmin"
+        public static let sandboxesStopReasonSessionEnded = "settings.sandboxesStopReasonSessionEnded"
+        public static let sandboxesStopReasonTtl = "settings.sandboxesStopReasonTtl"
+        public static let sandboxesStopReasonIdle = "settings.sandboxesStopReasonIdle"
+        public static let sandboxesStopReasonAccountDisabled = "settings.sandboxesStopReasonAccountDisabled"
+        public static let sandboxesStopReasonSwitchedOff = "settings.sandboxesStopReasonSwitchedOff"
+        public static let sandboxesStopReasonLost = "settings.sandboxesStopReasonLost"
+        public static let sandboxesStopReasonOom = "settings.sandboxesStopReasonOom"
+        public static let sandboxesStopReasonNetwork = "settings.sandboxesStopReasonNetwork"
+        public static let sandboxesStopReasonNoCapacity = "settings.sandboxesStopReasonNoCapacity"
+        public static let sandboxesStopReasonSettings = "settings.sandboxesStopReasonSettings"
+        public static let sandboxesPurgeReasonExpired = "settings.sandboxesPurgeReasonExpired"
+        public static let sandboxesPurgeReasonAgent = "settings.sandboxesPurgeReasonAgent"
+        public static let sandboxesPurgeReasonOwner = "settings.sandboxesPurgeReasonOwner"
+        public static let sandboxesPurgeReasonAdmin = "settings.sandboxesPurgeReasonAdmin"
+        public static let sandboxesPurgeReasonAccountDeleted = "settings.sandboxesPurgeReasonAccountDeleted"
+        public static let sandboxesPurgeReasonRecycled = "settings.sandboxesPurgeReasonRecycled"
+        public static let sandboxesPurgeReasonFailedStale = "settings.sandboxesPurgeReasonFailedStale"
+        public static let sandboxesPurgeReasonDiskLost = "settings.sandboxesPurgeReasonDiskLost"
+        public static let sandboxesWaitingForRoom = "settings.sandboxesWaitingForRoom"
+        public static let sandboxesPosition = "settings.sandboxesPosition"
+        public static let sandboxesSinceClock = "settings.sandboxesSinceClock"
+        public static let sandboxesStartedClock = "settings.sandboxesStartedClock"
+        public static let sandboxesStopsNow = "settings.sandboxesStopsNow"
+        public static let sandboxesStopsNowLower = "settings.sandboxesStopsNowLower"
+        public static let sandboxesTimeLeftHours = "settings.sandboxesTimeLeftHours"
+        public static let sandboxesTimeLeftMinutes = "settings.sandboxesTimeLeftMinutes"
+        public static let sandboxesDiskKeptUntil = "settings.sandboxesDiskKeptUntil"
+        public static let sandboxesWhenStarted = "settings.sandboxesWhenStarted"
+        public static let sandboxesWhenSince = "settings.sandboxesWhenSince"
+        public static let sandboxesWhenMade = "settings.sandboxesWhenMade"
+        public static let sandboxesQueuedWaiting = "settings.sandboxesQueuedWaiting"
+        public static let sandboxesQueuedWaitingSince = "settings.sandboxesQueuedWaitingSince"
+        public static let sandboxesQueuedPosition = "settings.sandboxesQueuedPosition"
+        public static let sandboxesHistoryCreated = "settings.sandboxesHistoryCreated"
+        public static let sandboxesHistoryWoken = "settings.sandboxesHistoryWoken"
+        public static let sandboxesHistoryQueuedForRoom = "settings.sandboxesHistoryQueuedForRoom"
+        public static let sandboxesHistoryQueueStarted = "settings.sandboxesHistoryQueueStarted"
+        public static let sandboxesHistoryQueueStartedAfter = "settings.sandboxesHistoryQueueStartedAfter"
+        public static let sandboxesHistoryQueueTimedOut = "settings.sandboxesHistoryQueueTimedOut"
+        public static let sandboxesHistoryQueueTimedOutAfter = "settings.sandboxesHistoryQueueTimedOutAfter"
+        public static let sandboxesHistoryQueueCancelled = "settings.sandboxesHistoryQueueCancelled"
+        public static let sandboxesHistoryQueueCannotFit = "settings.sandboxesHistoryQueueCannotFit"
+        public static let sandboxesHistoryQueueLeft = "settings.sandboxesHistoryQueueLeft"
+        public static let sandboxesHistoryCreatedBy = "settings.sandboxesHistoryCreatedBy"
+        public static let sandboxesHistoryWokenFor = "settings.sandboxesHistoryWokenFor"
+        public static let sandboxesDeletedOn = "settings.sandboxesDeletedOn"
+        public static let sandboxesDeletedReason = "settings.sandboxesDeletedReason"
+        public static let sandboxesDeletedOnReason = "settings.sandboxesDeletedOnReason"
+        public static let sandboxesFailedReason = "settings.sandboxesFailedReason"
+        public static let sandboxesBillMade = "settings.sandboxesBillMade"
+        public static let sandboxesNothingRunning = "settings.sandboxesNothingRunning"
+        public static let sandboxesRunningNowSingleCore = "settings.sandboxesRunningNowSingleCore"
+        public static let sandboxesRunningNowMultiCore = "settings.sandboxesRunningNowMultiCore"
+        public static let sandboxesRunningNowQueued = "settings.sandboxesRunningNowQueued"
+        public static let sandboxesHomeOff = "settings.sandboxesHomeOff"
+        public static let sandboxesHomeRunning = "settings.sandboxesHomeRunning"
+        public static let sandboxesHomeQueued = "settings.sandboxesHomeQueued"
+        public static let sandboxesHomeRunningQueued = "settings.sandboxesHomeRunningQueued"
+        public static let sandboxesCpuLabel = "settings.sandboxesCpuLabel"
+        public static let sandboxesMemoryLabel = "settings.sandboxesMemoryLabel"
+        public static let sandboxesDiskLabel = "settings.sandboxesDiskLabel"
+        public static let sandboxesResourcesAria = "settings.sandboxesResourcesAria"
+        public static let sandboxesWhenAndResourcesAria = "settings.sandboxesWhenAndResourcesAria"
+        public static let sandboxesCoreSingle = "settings.sandboxesCoreSingle"
+        public static let sandboxesCorePlural = "settings.sandboxesCorePlural"
+        public static let sandboxesDiskSize = "settings.sandboxesDiskSize"
+        public static let sandboxesDiskOf = "settings.sandboxesDiskOf"
+        public static let sandboxesWaitSec = "settings.sandboxesWaitSec"
+        public static let sandboxesWaitMin = "settings.sandboxesWaitMin"
+        public static let sandboxesWaitMinSec = "settings.sandboxesWaitMinSec"
+        public static let sandboxesWaitHours = "settings.sandboxesWaitHours"
+        public static let sandboxesWaitHoursMin = "settings.sandboxesWaitHoursMin"
+        public static let storageDrive = "settings.storageDrive"
+        public static let storageFull = "settings.storageFull"
+        public static let storageOfLimit = "settings.storageOfLimit"
+        public static let storageDriveSplit = "settings.storageDriveSplit"
+        public static let storageNoteNear = "settings.storageNoteNear"
+        public static let storageNoteNearWithTrash = "settings.storageNoteNearWithTrash"
+        public static let storageNoteFull = "settings.storageNoteFull"
+        public static let storageOpenTrash = "settings.storageOpenTrash"
+        public static let storageReadFailed = "settings.storageReadFailed"
+        public static let storageReading = "settings.storageReading"
+        public static let storageKeptCaption = "settings.storageKeptCaption"
+        public static let storageLegendDriveFiles = "settings.storageLegendDriveFiles"
+        public static let storageLegendTrash = "settings.storageLegendTrash"
+        public static let storageLegendOther = "settings.storageLegendOther"
+        public static let storageLegendFilesShort = "settings.storageLegendFilesShort"
+        public static let storageLegendOtherShort = "settings.storageLegendOtherShort"
+        public static let storageDriveStorage = "settings.storageDriveStorage"
+        public static let storageStoreFull = "settings.storageStoreFull"
+        public static let storageStoreNear = "settings.storageStoreNear"
+        public static let storageEverythingElse = "settings.storageEverythingElse"
+        public static let storageEverythingElseDesc = "settings.storageEverythingElseDesc"
+        public static let storageEverythingElseDescQuota = "settings.storageEverythingElseDescQuota"
+        public static let storageEverythingElseShort = "settings.storageEverythingElseShort"
+        public static let storageEverythingElseNotLimited = "settings.storageEverythingElseNotLimited"
+        public static let storageFilesCount = "settings.storageFilesCount"
+        public static let storageInThisAccount = "settings.storageInThisAccount"
+        public static let storageOtherStorage = "settings.storageOtherStorage"
+        public static let storageStoredFiles = "settings.storageStoredFiles"
+        public static let storageAddedEachWeek = "settings.storageAddedEachWeek"
+        public static let storageFoot = "settings.storageFoot"
+        public static let storageUpdating = "settings.storageUpdating"
+        public static let storageAsOf = "settings.storageAsOf"
+        public static let storageCouldNotRead = "settings.storageCouldNotRead"
+        public static let secretsOnMachinesNow = "settings.secretsOnMachinesNow"
+        public static let secretsLiveCount = "settings.secretsLiveCount"
+        public static let secretsLiveCountAttention = "settings.secretsLiveCountAttention"
+        public static let secretsOnMachinesNote = "settings.secretsOnMachinesNote"
+        public static let secretsUnconfirmedWarning = "settings.secretsUnconfirmedWarning"
+        public static let secretsMachineFilter = "settings.secretsMachineFilter"
+        public static let secretsAllMachines = "settings.secretsAllMachines"
+        public static let secretsShowRemoved = "settings.secretsShowRemoved"
+        public static let secretsCouldNotLoadGrants = "settings.secretsCouldNotLoadGrants"
+        public static let secretsEmptyGrants = "settings.secretsEmptyGrants"
+        public static let secretsSavedHeader = "settings.secretsSavedHeader"
+        public static let secretsAddSecret = "settings.secretsAddSecret"
+        public static let secretsSavedNote = "settings.secretsSavedNote"
+        public static let secretsCouldNotLoadSaved = "settings.secretsCouldNotLoadSaved"
+        public static let secretsEmptySaved = "settings.secretsEmptySaved"
+        public static let secretsSavedFootnote = "settings.secretsSavedFootnote"
+        public static let secretsDeliveryCancelled = "settings.secretsDeliveryCancelled"
+        public static let secretsCopyRevoked = "settings.secretsCopyRevoked"
+        public static let secretsCopyOnMachine = "settings.secretsCopyOnMachine"
+        public static let secretsEndCopyFailed = "settings.secretsEndCopyFailed"
+        public static let secretsColSecret = "settings.secretsColSecret"
+        public static let secretsColExposedAs = "settings.secretsColExposedAs"
+        public static let secretsColMachine = "settings.secretsColMachine"
+        public static let secretsColUsedBy = "settings.secretsColUsedBy"
+        public static let secretsColState = "settings.secretsColState"
+        public static let secretsColLabel = "settings.secretsColLabel"
+        public static let secretsColSaved = "settings.secretsColSaved"
+        public static let secretsColLastUsed = "settings.secretsColLastUsed"
+        public static let secretsColLiveCopies = "settings.secretsColLiveCopies"
+        public static let secretsFromSaved = "settings.secretsFromSaved"
+        public static let secretsEnteredOnCard = "settings.secretsEnteredOnCard"
+        public static let secretsExposureFile = "settings.secretsExposureFile"
+        public static let secretsExposureEnv = "settings.secretsExposureEnv"
+        public static let secretsRunnerDeletedTag = "settings.secretsRunnerDeletedTag"
+        public static let secretsUntitledTask = "settings.secretsUntitledTask"
+        public static let secretsUntitledSession = "settings.secretsUntitledSession"
+        public static let secretsKindTask = "settings.secretsKindTask"
+        public static let secretsKindSession = "settings.secretsKindSession"
+        public static let secretsEndsWithKind = "settings.secretsEndsWithKind"
+        public static let secretsExpiresAt = "settings.secretsExpiresAt"
+        public static let secretsWaitingDelete = "settings.secretsWaitingDelete"
+        public static let secretsRunnerDeletedAt = "settings.secretsRunnerDeletedAt"
+        public static let secretsRemovedAt = "settings.secretsRemovedAt"
+        public static let secretsChipActive = "settings.secretsChipActive"
+        public static let secretsChipWaiting = "settings.secretsChipWaiting"
+        public static let secretsChipRemoving = "settings.secretsChipRemoving"
+        public static let secretsChipUnconfirmed = "settings.secretsChipUnconfirmed"
+        public static let secretsChipRemoved = "settings.secretsChipRemoved"
+        public static let secretsEndTaskEnded = "settings.secretsEndTaskEnded"
+        public static let secretsEndSessionEnded = "settings.secretsEndSessionEnded"
+        public static let secretsEndExpired = "settings.secretsEndExpired"
+        public static let secretsEndWithdrawn = "settings.secretsEndWithdrawn"
+        public static let secretsEndRevoked = "settings.secretsEndRevoked"
+        public static let secretsEndMoved = "settings.secretsEndMoved"
+        public static let secretsEndRunnerDeleted = "settings.secretsEndRunnerDeleted"
+        public static let secretsEndKeyUnreadable = "settings.secretsEndKeyUnreadable"
+        public static let secretsEndDeliveryFailed = "settings.secretsEndDeliveryFailed"
+        public static let secretsUnknownMachine = "settings.secretsUnknownMachine"
+        public static let secretsOffline = "settings.secretsOffline"
+        public static let secretsLastHeartbeat = "settings.secretsLastHeartbeat"
+        public static let secretsFetchedNotAcked = "settings.secretsFetchedNotAcked"
+        public static let secretsNotFetchedFor = "settings.secretsNotFetchedFor"
+        public static let secretsTodayTime = "settings.secretsTodayTime"
+        public static let secretsNone = "settings.secretsNone"
+        public static let secretsWaitingTag = "settings.secretsWaitingTag"
+        public static let secretsReplace = "settings.secretsReplace"
+        public static let secretsSavedSuccess = "settings.secretsSavedSuccess"
+        public static let secretsSavedSuccessDetail = "settings.secretsSavedSuccessDetail"
+        public static let secretsSaveFailed = "settings.secretsSaveFailed"
+        public static let secretsAddDescription = "settings.secretsAddDescription"
+        public static let secretsLabelField = "settings.secretsLabelField"
+        public static let secretsLabelPlaceholder = "settings.secretsLabelPlaceholder"
+        public static let secretsValueField = "settings.secretsValueField"
+        public static let secretsValuePlaceholder = "settings.secretsValuePlaceholder"
+        public static let secretsReplacedSuccess = "settings.secretsReplacedSuccess"
+        public static let secretsReplacedSuccessDetail = "settings.secretsReplacedSuccessDetail"
+        public static let secretsReplaceFailed = "settings.secretsReplaceFailed"
+        public static let secretsReplaceTitle = "settings.secretsReplaceTitle"
+        public static let secretsReplaceDescription = "settings.secretsReplaceDescription"
+        public static let secretsNewValueField = "settings.secretsNewValueField"
+        public static let secretsNewValuePlaceholder = "settings.secretsNewValuePlaceholder"
+        public static let secretsDeletedSuccess = "settings.secretsDeletedSuccess"
+        public static let secretsDeletedSuccessRevoking = "settings.secretsDeletedSuccessRevoking"
+        public static let secretsDeleteFailed = "settings.secretsDeleteFailed"
+        public static let secretsDeleteTitle = "settings.secretsDeleteTitle"
+        public static let secretsDeleteDescription = "settings.secretsDeleteDescription"
+        public static let secretsDeleteDescriptionWithCopies = "settings.secretsDeleteDescriptionWithCopies"
+        public static let secretsAlsoRevokeCopies = "settings.secretsAlsoRevokeCopies"
+        public static let secretsDeleteOneCopyDetail = "settings.secretsDeleteOneCopyDetail"
+        public static let secretsDeleteManyCopiesDetail = "settings.secretsDeleteManyCopiesDetail"
+        public static let secretsLiveCopiesCount = "settings.secretsLiveCopiesCount"
+        public static let secretsSpanSec = "settings.secretsSpanSec"
+        public static let secretsSpanMin = "settings.secretsSpanMin"
+        public static let secretsSpanHour = "settings.secretsSpanHour"
+        public static let secretsSpanDay = "settings.secretsSpanDay"
+        public static let secretsSpanAgo = "settings.secretsSpanAgo"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -868,6 +1142,280 @@ extension OrbitL10n {
         "settings.updateSignature": [.text("The download isn’t signed with this app’s certificate and was deleted.")],
         "settings.updateCancelled": [.text("The update was cancelled.")],
         "settings.updateInstallFailed": [.text("Android couldn’t install the update.")],
+        "settings.sandboxesPageDescription": [.text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.")],
+        "settings.sandboxesEnableTitle": [.text("Enable sandboxes")],
+        "settings.sandboxesThisMonth": [.text("This month")],
+        "settings.sandboxesMonthSoFar": [.arg("month"), .text(" so far")],
+        "settings.sandboxesPrevMonth": [.text("Previous month")],
+        "settings.sandboxesNextMonth": [.text("Next month")],
+        "settings.sandboxesCoreHoursUnit": [.text("core-hours")],
+        "settings.sandboxesCoreHoursSingle": [.arg("num"), .text(" core-hour")],
+        "settings.sandboxesCoreHoursPlural": [.arg("num"), .text(" core-hours")],
+        "settings.sandboxesHeroNote": [.text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.")],
+        "settings.sandboxesByDay": [.text("By day")],
+        "settings.sandboxesByDayAria": [.text("Core-hours by day, "), .arg("month")],
+        "settings.sandboxesToday": [.text("Today")],
+        "settings.sandboxesDaySoFar": [.arg("day"), .text(", so far")],
+        "settings.sandboxesDaySandboxes": [.plural("count", ["one": [.arg("count"), .text(" sandbox")], "other": [.arg("count"), .text(" sandboxes")]])],
+        "settings.sandboxesRunningAndPending": [.text("Running and pending")],
+        "settings.sandboxesEmptyRunning": [.text("No sandbox is running or starting.")],
+        "settings.sandboxesLoading": [.text("Loading…")],
+        "settings.sandboxesHistory": [.text("History")],
+        "settings.sandboxesAllSandboxes": [.text("All sandboxes")],
+        "settings.sandboxesEmptyHistory": [.text("No sandbox yet. An agent creates one when a check needs it.")],
+        "settings.sandboxesCouldNotLoad": [.text("Couldn't load sandboxes.")],
+        "settings.sandboxesShowMore": [.text("Show more")],
+        "settings.sandboxesShowingOf": [.text("Showing "), .arg("shown"), .text(" of "), .arg("total")],
+        "settings.sandboxesStop": [.text("Stop")],
+        "settings.sandboxesStopTitle": [.text("Stop this sandbox?")],
+        "settings.sandboxesStopLinuxDesc": [.text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.")],
+        "settings.sandboxesStopEphemeralDesc": [.text("It stops adding core-hours. "), .arg("copy")],
+        "settings.sandboxesAndroidStopCopy": [.text("The Android device and its data are discarded. It cannot be woken.")],
+        "settings.sandboxesWindowsStopCopy": [.text("Stopping this Windows sandbox deletes its files and installed programs.")],
+        "settings.sandboxesTurnOffTitle": [.text("Turn sandboxes off?")],
+        "settings.sandboxesTurnOffConfirm": [.text("Turn off")],
+        "settings.sandboxesTurnOffNoRunning": [.text("No sandbox is running.")],
+        "settings.sandboxesTurnOffOneRunning": [.text("1 running sandbox will stop. It keeps its disk for 30 days.")],
+        "settings.sandboxesTurnOffManyRunning": [.arg("count"), .text(" running sandboxes will stop. Each keeps its disk for 30 days.")],
+        "settings.sandboxesTurnOffWillStop": [.plural("count", ["one": [.text("1 sandbox will stop.")], "other": [.arg("count"), .text(" sandboxes will stop.")]])],
+        "settings.sandboxesTurnOffAndroidDiscarded": [.text("Android devices are discarded.")],
+        "settings.sandboxesTurnOffWindowsDiscarded": [.text("Windows sandboxes are discarded with their files and installed programs.")],
+        "settings.sandboxesTurnOffLinuxKept": [.text("Linux disks are kept for 30 days.")],
+        "settings.sandboxesTurnOffAgentsCannot": [.arg("stops"), .text(" Agents cannot create or wake a sandbox until you turn this on again.")],
+        "settings.sandboxesTurnOffAgentsCannotWakeLinux": [.arg("stops"), .text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")],
+        "settings.sandboxesDeleteTitle": [.text("Delete this sandbox ("), .arg("image"), .text(")?")],
+        "settings.sandboxesDeleteDesc": [.text("This deletes "), .arg("used"), .text(" and everything on it now, not after 30 days. It cannot be undone.")],
+        "settings.sandboxesDeleteDiskSize": [.text("its "), .arg("gb"), .text(" GB disk")],
+        "settings.sandboxesDeleteDiskUsed": [.text("its disk ("), .arg("disk"), .text(" used)")],
+        "settings.sandboxesDeleteMenu": [.text("Delete…")],
+        "settings.sandboxesDeleteConfirm": [.text("Delete")],
+        "settings.sandboxesHistoryButton": [.text("History")],
+        "settings.sandboxesHideHistoryButton": [.text("Hide history")],
+        "settings.sandboxesHistoryLoadFailed": [.text("Couldn't load the history. Close and open it to try again.")],
+        "settings.sandboxesStopWaiting": [.text("Stop waiting")],
+        "settings.sandboxesForOwnTerminal": [.text("for your own terminal")],
+        "settings.sandboxesForSession": [.text("for "), .arg("title")],
+        "settings.sandboxesForPrefix": [.text("for ")],
+        "settings.sandboxesUntitledConversation": [.text("Untitled conversation")],
+        "settings.sandboxesStateStarting": [.text("Starting")],
+        "settings.sandboxesStateSeeding": [.text("Copying checkout")],
+        "settings.sandboxesStateRunning": [.text("Running")],
+        "settings.sandboxesStateStopping": [.text("Stopping")],
+        "settings.sandboxesStateStopped": [.text("Stopped")],
+        "settings.sandboxesStateCancelled": [.text("Cancelled")],
+        "settings.sandboxesStateWaking": [.text("Waking")],
+        "settings.sandboxesStateFailed": [.text("Failed")],
+        "settings.sandboxesStateDeleted": [.text("Deleted")],
+        "settings.sandboxesStateQueued": [.text("Queued")],
+        "settings.sandboxesStateResetting": [.text("Resetting")],
+        "settings.sandboxesStateDeviceDiscarded": [.text("Device discarded")],
+        "settings.sandboxesStateStoppedDeviceDiscarded": [.text("Stopped: "), .arg("reason"), .text(" · Device discarded")],
+        "settings.sandboxesStateFilesDeleted": [.text("Stopped · Files deleted")],
+        "settings.sandboxesStateStoppedFilesDeleted": [.text("Stopped: "), .arg("reason"), .text(" · Files deleted")],
+        "settings.sandboxesStopReasonAgent": [.text("stopped by an agent")],
+        "settings.sandboxesStopReasonOwner": [.text("stopped by you")],
+        "settings.sandboxesStopReasonAdmin": [.text("stopped by an administrator")],
+        "settings.sandboxesStopReasonSessionEnded": [.text("its session ended")],
+        "settings.sandboxesStopReasonTtl": [.text("its time ran out")],
+        "settings.sandboxesStopReasonIdle": [.text("idle for 15 minutes")],
+        "settings.sandboxesStopReasonAccountDisabled": [.text("the account is disabled")],
+        "settings.sandboxesStopReasonSwitchedOff": [.text("sandboxes were switched off")],
+        "settings.sandboxesStopReasonLost": [.text("its Pod was lost")],
+        "settings.sandboxesStopReasonOom": [.text("it ran out of memory")],
+        "settings.sandboxesStopReasonNetwork": [.text("its network was not confined")],
+        "settings.sandboxesStopReasonNoCapacity": [.text("no room to wake it right now")],
+        "settings.sandboxesStopReasonSettings": [.text("turned off in Settings")],
+        "settings.sandboxesPurgeReasonExpired": [.text("30 days after its last stop")],
+        "settings.sandboxesPurgeReasonAgent": [.text("by an agent")],
+        "settings.sandboxesPurgeReasonOwner": [.text("by you")],
+        "settings.sandboxesPurgeReasonAdmin": [.text("by an administrator")],
+        "settings.sandboxesPurgeReasonAccountDeleted": [.text("the account was deleted")],
+        "settings.sandboxesPurgeReasonRecycled": [.text("recycled to make room for a new sandbox")],
+        "settings.sandboxesPurgeReasonFailedStale": [.text("removed after failing")],
+        "settings.sandboxesPurgeReasonDiskLost": [.text("its disk was lost")],
+        "settings.sandboxesWaitingForRoom": [.text("Waiting for room")],
+        "settings.sandboxesPosition": [.text("position "), .arg("pos")],
+        "settings.sandboxesSinceClock": [.text("since "), .arg("time")],
+        "settings.sandboxesStartedClock": [.text("started "), .arg("time")],
+        "settings.sandboxesStopsNow": [.text("Stops now")],
+        "settings.sandboxesStopsNowLower": [.text("stops now")],
+        "settings.sandboxesTimeLeftHours": [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")],
+        "settings.sandboxesTimeLeftMinutes": [.arg("minutes"), .text("m left")],
+        "settings.sandboxesDiskKeptUntil": [.text("Disk kept until "), .arg("date")],
+        "settings.sandboxesWhenStarted": [.text("Started")],
+        "settings.sandboxesWhenSince": [.text("Since")],
+        "settings.sandboxesWhenMade": [.text("Made")],
+        "settings.sandboxesQueuedWaiting": [.text("Queued: waiting for room")],
+        "settings.sandboxesQueuedWaitingSince": [.text("Queued: waiting for room since "), .arg("time")],
+        "settings.sandboxesQueuedPosition": [.text("Queued · position "), .arg("pos")],
+        "settings.sandboxesHistoryCreated": [.text("Created")],
+        "settings.sandboxesHistoryWoken": [.text("Woken")],
+        "settings.sandboxesHistoryQueuedForRoom": [.text("Queued for room")],
+        "settings.sandboxesHistoryQueueStarted": [.text("Started in the queue")],
+        "settings.sandboxesHistoryQueueStartedAfter": [.text("Started after "), .arg("wait"), .text(" in the queue")],
+        "settings.sandboxesHistoryQueueTimedOut": [.text("Left the queue: no room")],
+        "settings.sandboxesHistoryQueueTimedOutAfter": [.text("Left the queue after "), .arg("wait"), .text(": no room")],
+        "settings.sandboxesHistoryQueueCancelled": [.text("Left the queue: stopped")],
+        "settings.sandboxesHistoryQueueCannotFit": [.text("Left the queue: too large to fit")],
+        "settings.sandboxesHistoryQueueLeft": [.text("Left the queue")],
+        "settings.sandboxesHistoryCreatedBy": [.text(" by ")],
+        "settings.sandboxesHistoryWokenFor": [.text(" for ")],
+        "settings.sandboxesDeletedOn": [.arg("label"), .text(" on "), .arg("date")],
+        "settings.sandboxesDeletedReason": [.text("Deleted: "), .arg("reason")],
+        "settings.sandboxesDeletedOnReason": [.text("Deleted on "), .arg("date"), .text(": "), .arg("reason")],
+        "settings.sandboxesFailedReason": [.text("Failed: "), .arg("reason")],
+        "settings.sandboxesBillMade": [.arg("name"), .text(", made "), .arg("date")],
+        "settings.sandboxesNothingRunning": [.text("Nothing running now")],
+        "settings.sandboxesRunningNowSingleCore": [.arg("count"), .text(" running now · "), .arg("cores"), .text(" core · adds "), .arg("cores"), .text(" core-hour an hour")],
+        "settings.sandboxesRunningNowMultiCore": [.arg("count"), .text(" running now · "), .arg("cores"), .text(" cores · adds "), .arg("cores"), .text(" core-hours an hour")],
+        "settings.sandboxesRunningNowQueued": [.arg("running"), .text(" · "), .arg("queued"), .text(" waiting for room")],
+        "settings.sandboxesHomeOff": [.text("Off")],
+        "settings.sandboxesHomeRunning": [.arg("count"), .text(" running")],
+        "settings.sandboxesHomeQueued": [.arg("count"), .text(" queued")],
+        "settings.sandboxesHomeRunningQueued": [.arg("running"), .text(" running · "), .arg("queued"), .text(" queued")],
+        "settings.sandboxesCpuLabel": [.text("CPU")],
+        "settings.sandboxesMemoryLabel": [.text("Memory")],
+        "settings.sandboxesDiskLabel": [.text("Disk")],
+        "settings.sandboxesResourcesAria": [.text("Resources for "), .arg("name")],
+        "settings.sandboxesWhenAndResourcesAria": [.text("When and resources for "), .arg("name")],
+        "settings.sandboxesCoreSingle": [.arg("num"), .text(" core")],
+        "settings.sandboxesCorePlural": [.arg("num"), .text(" cores")],
+        "settings.sandboxesDiskSize": [.arg("gb"), .text(" GB disk")],
+        "settings.sandboxesDiskOf": [.arg("used"), .text(" of "), .arg("total")],
+        "settings.sandboxesWaitSec": [.arg("seconds"), .text(" s")],
+        "settings.sandboxesWaitMin": [.arg("minutes"), .text(" min")],
+        "settings.sandboxesWaitMinSec": [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")],
+        "settings.sandboxesWaitHours": [.arg("hours"), .text(" h")],
+        "settings.sandboxesWaitHoursMin": [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
+        "settings.storageDrive": [.text("Drive")],
+        "settings.storageFull": [.text("Full")],
+        "settings.storageOfLimit": [.text(" of "), .arg("limit")],
+        "settings.storageDriveSplit": [.text("Files "), .arg("files"), .text(" · Trash "), .arg("trash"), .text(", older versions included. Stays until you delete it.")],
+        "settings.storageNoteNear": [.text("Uploads stop at "), .arg("limit"), .text(".")],
+        "settings.storageNoteNearWithTrash": [.text("Uploads stop at "), .arg("limit"), .text(". Emptying Trash makes "), .arg("trash"), .text(" of room.")],
+        "settings.storageNoteFull": [.text("New uploads are refused until the Drive is under "), .arg("limit"), .text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota.")],
+        "settings.storageOpenTrash": [.text("Open Trash")],
+        "settings.storageReadFailed": [.text("Couldn't read storage")],
+        "settings.storageReading": [.text("Reading storage…")],
+        "settings.storageKeptCaption": [.text("kept in this account, each file once")],
+        "settings.storageLegendDriveFiles": [.text("Drive files "), .arg("size")],
+        "settings.storageLegendTrash": [.text("Trash "), .arg("size")],
+        "settings.storageLegendOther": [.text("Everything else "), .arg("size")],
+        "settings.storageLegendFilesShort": [.text("Files "), .arg("size")],
+        "settings.storageLegendOtherShort": [.text("Other "), .arg("size")],
+        "settings.storageDriveStorage": [.text("Drive storage")],
+        "settings.storageStoreFull": [.text("The drive's storage is full. Ask the operator to raise the limit.")],
+        "settings.storageStoreNear": [.text("Drive storage is "), .arg("percent"), .text("% full. Uploads stop at 100%. Ask the operator to raise the limit.")],
+        "settings.storageEverythingElse": [.text("Everything else")],
+        "settings.storageEverythingElseDesc": [.text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
+        "settings.storageEverythingElseDescQuota": [.text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
+        "settings.storageEverythingElseShort": [.text("Conversation pictures, attachments, evidence files and earlier file uploads")],
+        "settings.storageEverythingElseNotLimited": [.text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")],
+        "settings.storageFilesCount": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("formatted"), .text(" files")]])],
+        "settings.storageInThisAccount": [.text("in this account")],
+        "settings.storageOtherStorage": [.text("Other storage")],
+        "settings.storageStoredFiles": [.text("Stored files")],
+        "settings.storageAddedEachWeek": [.text("Added each week")],
+        "settings.storageFoot": [.text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
+        "settings.storageUpdating": [.text("Updating…")],
+        "settings.storageAsOf": [.text("as of "), .arg("when")],
+        "settings.storageCouldNotRead": [.text("Couldn't read this: "), .arg("reason")],
+        "settings.secretsOnMachinesNow": [.text("On machines now")],
+        "settings.secretsLiveCount": [.arg("count"), .text(" live")],
+        "settings.secretsLiveCountAttention": [.arg("count"), .text(" live · "), .arg("attention"), .text(" needs attention")],
+        "settings.secretsOnMachinesNote": [.text("Each copy lives on one machine and is removed automatically when its task or session ends.")],
+        "settings.secretsUnconfirmedWarning": [.text("⚠ One copy on "), .tag(0, [.arg("machine")]), .text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), .tag(1, [.arg("label")]), .text(" if that machine is not yours anymore.")],
+        "settings.secretsMachineFilter": [.text("Machine")],
+        "settings.secretsAllMachines": [.text("All machines")],
+        "settings.secretsShowRemoved": [.text("Show removed (30 days)")],
+        "settings.secretsCouldNotLoadGrants": [.text("Couldn’t load the copies:")],
+        "settings.secretsEmptyGrants": [.text("No copy of a secret is on a machine.")],
+        "settings.secretsSavedHeader": [.text("Saved")],
+        "settings.secretsAddSecret": [.text("Add secret")],
+        "settings.secretsSavedNote": [.text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.")],
+        "settings.secretsCouldNotLoadSaved": [.text("Couldn’t load your saved secrets:")],
+        "settings.secretsEmptySaved": [.text("No saved secrets. Add one, or save a key from a request.")],
+        "settings.secretsSavedFootnote": [.text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")],
+        "settings.secretsDeliveryCancelled": [.text("Delivery cancelled")],
+        "settings.secretsCopyRevoked": [.text("Copy revoked")],
+        "settings.secretsCopyOnMachine": [.text("“"), .arg("label"), .text("” on "), .arg("machine"), .text(".")],
+        "settings.secretsEndCopyFailed": [.text("Couldn't end the copy")],
+        "settings.secretsColSecret": [.text("Secret")],
+        "settings.secretsColExposedAs": [.text("Exposed as")],
+        "settings.secretsColMachine": [.text("Machine")],
+        "settings.secretsColUsedBy": [.text("Used by")],
+        "settings.secretsColState": [.text("State")],
+        "settings.secretsColLabel": [.text("Label")],
+        "settings.secretsColSaved": [.text("Saved")],
+        "settings.secretsColLastUsed": [.text("Last used")],
+        "settings.secretsColLiveCopies": [.text("Live copies")],
+        "settings.secretsFromSaved": [.text("from saved")],
+        "settings.secretsEnteredOnCard": [.text("entered on card")],
+        "settings.secretsExposureFile": [.text("file")],
+        "settings.secretsExposureEnv": [.text("env")],
+        "settings.secretsRunnerDeletedTag": [.text(" (deleted)")],
+        "settings.secretsUntitledTask": [.text("Untitled task")],
+        "settings.secretsUntitledSession": [.text("Untitled session")],
+        "settings.secretsKindTask": [.text("task")],
+        "settings.secretsKindSession": [.text("session")],
+        "settings.secretsEndsWithKind": [.arg("kind"), .text(" · ends with "), .arg("kind")],
+        "settings.secretsExpiresAt": [.text("expires "), .arg("when")],
+        "settings.secretsWaitingDelete": [.text("Waiting for "), .arg("machine"), .text(" to delete it")],
+        "settings.secretsRunnerDeletedAt": [.text("Runner deleted "), .arg("when")],
+        "settings.secretsRemovedAt": [.arg("reason"), .text(" · "), .arg("when")],
+        "settings.secretsChipActive": [.text("Active")],
+        "settings.secretsChipWaiting": [.text("Waiting for delivery")],
+        "settings.secretsChipRemoving": [.text("Removing")],
+        "settings.secretsChipUnconfirmed": [.text("Removal unconfirmed")],
+        "settings.secretsChipRemoved": [.text("Removed")],
+        "settings.secretsEndTaskEnded": [.text("Task ended")],
+        "settings.secretsEndSessionEnded": [.text("Session ended")],
+        "settings.secretsEndExpired": [.text("Expired")],
+        "settings.secretsEndWithdrawn": [.text("Withdrawn")],
+        "settings.secretsEndRevoked": [.text("Revoked")],
+        "settings.secretsEndMoved": [.text("Session moved to another machine")],
+        "settings.secretsEndRunnerDeleted": [.text("Runner deleted")],
+        "settings.secretsEndKeyUnreadable": [.text("Machine could not read its key")],
+        "settings.secretsEndDeliveryFailed": [.text("Delivery failed")],
+        "settings.secretsUnknownMachine": [.text("Unknown machine")],
+        "settings.secretsOffline": [.arg("machine"), .text(" is offline")],
+        "settings.secretsLastHeartbeat": [.text("Last heartbeat "), .arg("ago")],
+        "settings.secretsFetchedNotAcked": [.arg("machine"), .text(" fetched it "), .arg("ago"), .text(" but hasn't confirmed it")],
+        "settings.secretsNotFetchedFor": [.arg("machine"), .text(" hasn't fetched it for "), .arg("span")],
+        "settings.secretsTodayTime": [.text("Today, "), .arg("time")],
+        "settings.secretsNone": [.text("None")],
+        "settings.secretsWaitingTag": [.text(" (waiting)")],
+        "settings.secretsReplace": [.text("Replace")],
+        "settings.secretsSavedSuccess": [.text("Secret saved")],
+        "settings.secretsSavedSuccessDetail": [.text("“"), .arg("label"), .text("” is offered under “Use saved”.")],
+        "settings.secretsSaveFailed": [.text("Couldn't save the secret")],
+        "settings.secretsAddDescription": [.text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve.")],
+        "settings.secretsLabelField": [.text("Label")],
+        "settings.secretsLabelPlaceholder": [.text("OpenRouter key")],
+        "settings.secretsValueField": [.text("Value")],
+        "settings.secretsValuePlaceholder": [.text("Paste the key")],
+        "settings.secretsReplacedSuccess": [.text("Secret replaced")],
+        "settings.secretsReplacedSuccessDetail": [.text("Future uses of “"), .arg("label"), .text("” get the new value.")],
+        "settings.secretsReplaceFailed": [.text("Couldn't replace the secret")],
+        "settings.secretsReplaceTitle": [.text("Replace “"), .arg("label"), .text("”")],
+        "settings.secretsReplaceDescription": [.text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them.")],
+        "settings.secretsNewValueField": [.text("New value")],
+        "settings.secretsNewValuePlaceholder": [.text("Paste the new key")],
+        "settings.secretsDeletedSuccess": [.text("Secret deleted")],
+        "settings.secretsDeletedSuccessRevoking": [.plural("count", ["one": [.text("Its 1 live copy is being revoked.")], "other": [.text("Its "), .arg("count"), .text(" live copies are being revoked.")]])],
+        "settings.secretsDeleteFailed": [.text("Couldn't delete the secret")],
+        "settings.secretsDeleteTitle": [.text("Delete “"), .arg("label"), .text("”?")],
+        "settings.secretsDeleteDescription": [.text("Agents will no longer be offered it under “Use saved”.")],
+        "settings.secretsDeleteDescriptionWithCopies": [.plural("count", ["one": [.text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), .arg("where"), .text(".")], "other": [.text("Agents will no longer be offered it under “Use saved”. "), .arg("count"), .text(" copies made from it are still on "), .arg("where"), .text(".")]])],
+        "settings.secretsAlsoRevokeCopies": [.text("Also revoke the "), .arg("copies")],
+        "settings.secretsDeleteOneCopyDetail": [.text("The "), .arg("kind"), .text(" “"), .arg("title"), .text("” will lose "), .arg("exposed"), .text(" within about 30 s.")],
+        "settings.secretsDeleteManyCopiesDetail": [.text("Each task or session using one loses it within about 30 s.")],
+        "settings.secretsLiveCopiesCount": [.plural("count", ["one": [.text("1 live copy")], "other": [.arg("count"), .text(" live copies")]])],
+        "settings.secretsSpanSec": [.arg("count"), .text(" s")],
+        "settings.secretsSpanMin": [.arg("count"), .text(" min")],
+        "settings.secretsSpanHour": [.arg("count"), .text(" h")],
+        "settings.secretsSpanDay": [.arg("count"), .text(" d")],
+        "settings.secretsSpanAgo": [.arg("span"), .text(" ago")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -1303,5 +1851,279 @@ extension OrbitL10n {
         "settings.updateSignature": [.text("下载文件未使用本应用证书签名，已被删除。")],
         "settings.updateCancelled": [.text("已取消更新。")],
         "settings.updateInstallFailed": [.text("Android 无法安装该更新。")],
+        "settings.sandboxesPageDescription": [.text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。")],
+        "settings.sandboxesEnableTitle": [.text("启用沙盒")],
+        "settings.sandboxesThisMonth": [.text("本月")],
+        "settings.sandboxesMonthSoFar": [.arg("month"), .text("至今")],
+        "settings.sandboxesPrevMonth": [.text("上个月")],
+        "settings.sandboxesNextMonth": [.text("下个月")],
+        "settings.sandboxesCoreHoursUnit": [.text("核时")],
+        "settings.sandboxesCoreHoursSingle": [.arg("num"), .text(" 核时")],
+        "settings.sandboxesCoreHoursPlural": [.arg("num"), .text(" 核时")],
+        "settings.sandboxesHeroNote": [.text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。")],
+        "settings.sandboxesByDay": [.text("按天")],
+        "settings.sandboxesByDayAria": [.arg("month"), .text("每日核时")],
+        "settings.sandboxesToday": [.text("今天")],
+        "settings.sandboxesDaySoFar": [.arg("day"), .text("，至今")],
+        "settings.sandboxesDaySandboxes": [.plural("count", ["one": [.arg("count"), .text(" 个沙盒")], "other": [.arg("count"), .text(" 个沙盒")]])],
+        "settings.sandboxesRunningAndPending": [.text("运行中与等待中")],
+        "settings.sandboxesEmptyRunning": [.text("当前没有运行中或启动中的沙盒。")],
+        "settings.sandboxesLoading": [.text("加载中…")],
+        "settings.sandboxesHistory": [.text("历史记录")],
+        "settings.sandboxesAllSandboxes": [.text("所有沙盒")],
+        "settings.sandboxesEmptyHistory": [.text("暂无沙盒。当检查需要时，Agent 会自动创建。")],
+        "settings.sandboxesCouldNotLoad": [.text("无法加载沙盒列表。")],
+        "settings.sandboxesShowMore": [.text("显示更多")],
+        "settings.sandboxesShowingOf": [.text("已显示 "), .arg("shown"), .text(" / "), .arg("total")],
+        "settings.sandboxesStop": [.text("停止")],
+        "settings.sandboxesStopTitle": [.text("停止此沙盒？")],
+        "settings.sandboxesStopLinuxDesc": [.text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。")],
+        "settings.sandboxesStopEphemeralDesc": [.text("停止后将不再累计核时。"), .arg("copy")],
+        "settings.sandboxesAndroidStopCopy": [.text("Android 设备及其数据将被丢弃，无法再唤醒。")],
+        "settings.sandboxesWindowsStopCopy": [.text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。")],
+        "settings.sandboxesTurnOffTitle": [.text("关闭沙盒功能？")],
+        "settings.sandboxesTurnOffConfirm": [.text("关闭")],
+        "settings.sandboxesTurnOffNoRunning": [.text("当前没有运行中的沙盒。")],
+        "settings.sandboxesTurnOffOneRunning": [.text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。")],
+        "settings.sandboxesTurnOffManyRunning": [.arg("count"), .text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。")],
+        "settings.sandboxesTurnOffWillStop": [.plural("count", ["one": [.text("1 个沙盒将被停止。")], "other": [.arg("count"), .text(" 个沙盒将被停止。")]])],
+        "settings.sandboxesTurnOffAndroidDiscarded": [.text("Android 设备将被丢弃。")],
+        "settings.sandboxesTurnOffWindowsDiscarded": [.text("Windows 沙盒及其文件和已安装程序将被丢弃。")],
+        "settings.sandboxesTurnOffLinuxKept": [.text("Linux 磁盘将保留 30 天。")],
+        "settings.sandboxesTurnOffAgentsCannot": [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。")],
+        "settings.sandboxesTurnOffAgentsCannotWakeLinux": [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。")],
+        "settings.sandboxesDeleteTitle": [.text("删除此沙盒（"), .arg("image"), .text("）？")],
+        "settings.sandboxesDeleteDesc": [.text("此操作将立即删除"), .arg("used"), .text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。")],
+        "settings.sandboxesDeleteDiskSize": [.text("其 "), .arg("gb"), .text(" GB 磁盘")],
+        "settings.sandboxesDeleteDiskUsed": [.text("其磁盘（已用 "), .arg("disk"), .text("）")],
+        "settings.sandboxesDeleteMenu": [.text("删除…")],
+        "settings.sandboxesDeleteConfirm": [.text("删除")],
+        "settings.sandboxesHistoryButton": [.text("历史记录")],
+        "settings.sandboxesHideHistoryButton": [.text("隐藏历史记录")],
+        "settings.sandboxesHistoryLoadFailed": [.text("无法加载历史记录，请关闭后重新展开重试。")],
+        "settings.sandboxesStopWaiting": [.text("停止等待")],
+        "settings.sandboxesForOwnTerminal": [.text("用于你自己的终端")],
+        "settings.sandboxesForSession": [.text("用于 "), .arg("title")],
+        "settings.sandboxesForPrefix": [.text("用于 ")],
+        "settings.sandboxesUntitledConversation": [.text("未命名对话")],
+        "settings.sandboxesStateStarting": [.text("启动中")],
+        "settings.sandboxesStateSeeding": [.text("正在复制代码工作区")],
+        "settings.sandboxesStateRunning": [.text("运行中")],
+        "settings.sandboxesStateStopping": [.text("停止中")],
+        "settings.sandboxesStateStopped": [.text("已停止")],
+        "settings.sandboxesStateCancelled": [.text("已取消")],
+        "settings.sandboxesStateWaking": [.text("唤醒中")],
+        "settings.sandboxesStateFailed": [.text("失败")],
+        "settings.sandboxesStateDeleted": [.text("已删除")],
+        "settings.sandboxesStateQueued": [.text("排队中")],
+        "settings.sandboxesStateResetting": [.text("重置中")],
+        "settings.sandboxesStateDeviceDiscarded": [.text("设备已丢弃")],
+        "settings.sandboxesStateStoppedDeviceDiscarded": [.text("已停止："), .arg("reason"), .text(" · 设备已丢弃")],
+        "settings.sandboxesStateFilesDeleted": [.text("已停止 · 文件已删除")],
+        "settings.sandboxesStateStoppedFilesDeleted": [.text("已停止："), .arg("reason"), .text(" · 文件已删除")],
+        "settings.sandboxesStopReasonAgent": [.text("由 Agent 停止")],
+        "settings.sandboxesStopReasonOwner": [.text("由你停止")],
+        "settings.sandboxesStopReasonAdmin": [.text("由管理员停止")],
+        "settings.sandboxesStopReasonSessionEnded": [.text("所属会话已结束")],
+        "settings.sandboxesStopReasonTtl": [.text("运行时间已到期")],
+        "settings.sandboxesStopReasonIdle": [.text("空闲超过 15 分钟")],
+        "settings.sandboxesStopReasonAccountDisabled": [.text("账号已停用")],
+        "settings.sandboxesStopReasonSwitchedOff": [.text("沙盒功能已关闭")],
+        "settings.sandboxesStopReasonLost": [.text("对应 Pod 已丢失")],
+        "settings.sandboxesStopReasonOom": [.text("内存不足")],
+        "settings.sandboxesStopReasonNetwork": [.text("网络未隔离")],
+        "settings.sandboxesStopReasonNoCapacity": [.text("当前无足够容量唤醒")],
+        "settings.sandboxesStopReasonSettings": [.text("已在设置中关闭")],
+        "settings.sandboxesPurgeReasonExpired": [.text("上次停止后已满 30 天")],
+        "settings.sandboxesPurgeReasonAgent": [.text("由 Agent 删除")],
+        "settings.sandboxesPurgeReasonOwner": [.text("由你删除")],
+        "settings.sandboxesPurgeReasonAdmin": [.text("由管理员删除")],
+        "settings.sandboxesPurgeReasonAccountDeleted": [.text("账号已删除")],
+        "settings.sandboxesPurgeReasonRecycled": [.text("已回收以腾出空间给新沙盒")],
+        "settings.sandboxesPurgeReasonFailedStale": [.text("失败后已被清理")],
+        "settings.sandboxesPurgeReasonDiskLost": [.text("磁盘已丢失")],
+        "settings.sandboxesWaitingForRoom": [.text("正在等待空闲资源")],
+        "settings.sandboxesPosition": [.text("第 "), .arg("pos"), .text(" 位")],
+        "settings.sandboxesSinceClock": [.text("始于 "), .arg("time")],
+        "settings.sandboxesStartedClock": [.text("开始于 "), .arg("time")],
+        "settings.sandboxesStopsNow": [.text("即将停止")],
+        "settings.sandboxesStopsNowLower": [.text("即将停止")],
+        "settings.sandboxesTimeLeftHours": [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
+        "settings.sandboxesTimeLeftMinutes": [.text("剩余 "), .arg("minutes"), .text(" 分钟")],
+        "settings.sandboxesDiskKeptUntil": [.text("磁盘保留至 "), .arg("date")],
+        "settings.sandboxesWhenStarted": [.text("启动于")],
+        "settings.sandboxesWhenSince": [.text("始于")],
+        "settings.sandboxesWhenMade": [.text("创建于")],
+        "settings.sandboxesQueuedWaiting": [.text("排队中：正在等待空闲资源")],
+        "settings.sandboxesQueuedWaitingSince": [.text("排队中：自 "), .arg("time"), .text(" 起等待空闲资源")],
+        "settings.sandboxesQueuedPosition": [.text("排队中 · 第 "), .arg("pos"), .text(" 位")],
+        "settings.sandboxesHistoryCreated": [.text("已创建")],
+        "settings.sandboxesHistoryWoken": [.text("已唤醒")],
+        "settings.sandboxesHistoryQueuedForRoom": [.text("已进入资源排队")],
+        "settings.sandboxesHistoryQueueStarted": [.text("排队结束并已启动")],
+        "settings.sandboxesHistoryQueueStartedAfter": [.text("排队 "), .arg("wait"), .text(" 后已启动")],
+        "settings.sandboxesHistoryQueueTimedOut": [.text("已离开队列：无空闲资源")],
+        "settings.sandboxesHistoryQueueTimedOutAfter": [.text("等待 "), .arg("wait"), .text(" 后离开队列：无空闲资源")],
+        "settings.sandboxesHistoryQueueCancelled": [.text("已离开队列：已停止")],
+        "settings.sandboxesHistoryQueueCannotFit": [.text("已离开队列：所需规格过大")],
+        "settings.sandboxesHistoryQueueLeft": [.text("已离开队列")],
+        "settings.sandboxesHistoryCreatedBy": [.text("，由 ")],
+        "settings.sandboxesHistoryWokenFor": [.text("，用于 ")],
+        "settings.sandboxesDeletedOn": [.arg("label"), .text("（"), .arg("date"), .text("）")],
+        "settings.sandboxesDeletedReason": [.text("已删除："), .arg("reason")],
+        "settings.sandboxesDeletedOnReason": [.text("已于 "), .arg("date"), .text(" 删除："), .arg("reason")],
+        "settings.sandboxesFailedReason": [.text("失败："), .arg("reason")],
+        "settings.sandboxesBillMade": [.arg("name"), .text("，创建于 "), .arg("date")],
+        "settings.sandboxesNothingRunning": [.text("当前没有运行中的沙盒")],
+        "settings.sandboxesRunningNowSingleCore": [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")],
+        "settings.sandboxesRunningNowMultiCore": [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")],
+        "settings.sandboxesRunningNowQueued": [.arg("running"), .text(" · "), .arg("queued"), .text(" 个等待资源")],
+        "settings.sandboxesHomeOff": [.text("已关闭")],
+        "settings.sandboxesHomeRunning": [.arg("count"), .text(" 个运行中")],
+        "settings.sandboxesHomeQueued": [.arg("count"), .text(" 个排队中")],
+        "settings.sandboxesHomeRunningQueued": [.arg("running"), .text(" 个运行中 · "), .arg("queued"), .text(" 个排队中")],
+        "settings.sandboxesCpuLabel": [.text("CPU")],
+        "settings.sandboxesMemoryLabel": [.text("内存")],
+        "settings.sandboxesDiskLabel": [.text("磁盘")],
+        "settings.sandboxesResourcesAria": [.arg("name"), .text(" 的资源占用")],
+        "settings.sandboxesWhenAndResourcesAria": [.arg("name"), .text(" 的运行时间与资源占用")],
+        "settings.sandboxesCoreSingle": [.arg("num"), .text(" 核")],
+        "settings.sandboxesCorePlural": [.arg("num"), .text(" 核")],
+        "settings.sandboxesDiskSize": [.arg("gb"), .text(" GB 磁盘")],
+        "settings.sandboxesDiskOf": [.arg("used"), .text(" / "), .arg("total")],
+        "settings.sandboxesWaitSec": [.arg("seconds"), .text(" 秒")],
+        "settings.sandboxesWaitMin": [.arg("minutes"), .text(" 分钟")],
+        "settings.sandboxesWaitMinSec": [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")],
+        "settings.sandboxesWaitHours": [.arg("hours"), .text(" 小时")],
+        "settings.sandboxesWaitHoursMin": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
+        "settings.storageDrive": [.text("网盘")],
+        "settings.storageFull": [.text("已满")],
+        "settings.storageOfLimit": [.text(" / "), .arg("limit")],
+        "settings.storageDriveSplit": [.text("文件 "), .arg("files"), .text(" · 废纸篓 "), .arg("trash"), .text("（含历史版本）。手动删除前一直保留。")],
+        "settings.storageNoteNear": [.text("达到 "), .arg("limit"), .text(" 后将停止上传。")],
+        "settings.storageNoteNearWithTrash": [.text("达到 "), .arg("limit"), .text(" 后将停止上传。清空废纸篓可腾出 "), .arg("trash"), .text(" 空间。")],
+        "settings.storageNoteFull": [.text("在网盘用量降至 "), .arg("limit"), .text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。")],
+        "settings.storageOpenTrash": [.text("打开废纸篓")],
+        "settings.storageReadFailed": [.text("无法读取存储信息")],
+        "settings.storageReading": [.text("正在读取存储信息…")],
+        "settings.storageKeptCaption": [.text("保存在此账号中，同一文件只计一次")],
+        "settings.storageLegendDriveFiles": [.text("网盘文件 "), .arg("size")],
+        "settings.storageLegendTrash": [.text("废纸篓 "), .arg("size")],
+        "settings.storageLegendOther": [.text("其他内容 "), .arg("size")],
+        "settings.storageLegendFilesShort": [.text("文件 "), .arg("size")],
+        "settings.storageLegendOtherShort": [.text("其他 "), .arg("size")],
+        "settings.storageDriveStorage": [.text("网盘存储空间")],
+        "settings.storageStoreFull": [.text("网盘存储空间已满，请联系运维人员提高上限。")],
+        "settings.storageStoreNear": [.text("网盘存储空间已使用 "), .arg("percent"), .text("%。达到 100% 后将停止上传，请联系运维人员提高上限。")],
+        "settings.storageEverythingElse": [.text("其他内容")],
+        "settings.storageEverythingElseDesc": [.text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
+        "settings.storageEverythingElseDescQuota": [.text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
+        "settings.storageEverythingElseShort": [.text("会话图片、附件、证据文件及早期上传文件")],
+        "settings.storageEverythingElseNotLimited": [.text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")],
+        "settings.storageFilesCount": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("formatted"), .text(" 个文件")]])],
+        "settings.storageInThisAccount": [.text("在此账号中")],
+        "settings.storageOtherStorage": [.text("其他存储")],
+        "settings.storageStoredFiles": [.text("已存文件")],
+        "settings.storageAddedEachWeek": [.text("每周新增")],
+        "settings.storageFoot": [.text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
+        "settings.storageUpdating": [.text("更新中…")],
+        "settings.storageAsOf": [.text("截至 "), .arg("when")],
+        "settings.storageCouldNotRead": [.text("无法读取："), .arg("reason")],
+        "settings.secretsOnMachinesNow": [.text("当前位于机器上")],
+        "settings.secretsLiveCount": [.arg("count"), .text(" 份生效中")],
+        "settings.secretsLiveCountAttention": [.arg("count"), .text(" 份生效中 · "), .arg("attention"), .text(" 项需注意")],
+        "settings.secretsOnMachinesNote": [.text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。")],
+        "settings.secretsUnconfirmedWarning": [.text("⚠ 位于 "), .tag(0, [.arg("machine")]), .text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), .tag(1, [.arg("label")]), .text("。")],
+        "settings.secretsMachineFilter": [.text("机器")],
+        "settings.secretsAllMachines": [.text("全部机器")],
+        "settings.secretsShowRemoved": [.text("显示已删除（30 天内）")],
+        "settings.secretsCouldNotLoadGrants": [.text("无法加载密钥副本：")],
+        "settings.secretsEmptyGrants": [.text("当前没有任何机器上存有密钥副本。")],
+        "settings.secretsSavedHeader": [.text("已保存")],
+        "settings.secretsAddSecret": [.text("添加密钥")],
+        "settings.secretsSavedNote": [.text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。")],
+        "settings.secretsCouldNotLoadSaved": [.text("无法加载已保存的密钥：")],
+        "settings.secretsEmptySaved": [.text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。")],
+        "settings.secretsSavedFootnote": [.text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")],
+        "settings.secretsDeliveryCancelled": [.text("已取消下发")],
+        "settings.secretsCopyRevoked": [.text("已撤销副本")],
+        "settings.secretsCopyOnMachine": [.text("位于 "), .arg("machine"), .text(" 的“"), .arg("label"), .text("”。")],
+        "settings.secretsEndCopyFailed": [.text("无法终止该副本")],
+        "settings.secretsColSecret": [.text("密钥")],
+        "settings.secretsColExposedAs": [.text("注入方式")],
+        "settings.secretsColMachine": [.text("机器")],
+        "settings.secretsColUsedBy": [.text("使用者")],
+        "settings.secretsColState": [.text("状态")],
+        "settings.secretsColLabel": [.text("名称")],
+        "settings.secretsColSaved": [.text("保存时间")],
+        "settings.secretsColLastUsed": [.text("最近使用")],
+        "settings.secretsColLiveCopies": [.text("生效副本")],
+        "settings.secretsFromSaved": [.text("来自已保存")],
+        "settings.secretsEnteredOnCard": [.text("在请求卡中输入")],
+        "settings.secretsExposureFile": [.text("文件")],
+        "settings.secretsExposureEnv": [.text("环境变量")],
+        "settings.secretsRunnerDeletedTag": [.text("（已删除）")],
+        "settings.secretsUntitledTask": [.text("未命名任务")],
+        "settings.secretsUntitledSession": [.text("未命名会话")],
+        "settings.secretsKindTask": [.text("任务")],
+        "settings.secretsKindSession": [.text("会话")],
+        "settings.secretsEndsWithKind": [.arg("kind"), .text(" · 随"), .arg("kind"), .text("结束")],
+        "settings.secretsExpiresAt": [.arg("when"), .text(" 过期")],
+        "settings.secretsWaitingDelete": [.text("等待 "), .arg("machine"), .text(" 删除")],
+        "settings.secretsRunnerDeletedAt": [.text("Runner 已删除于 "), .arg("when")],
+        "settings.secretsRemovedAt": [.arg("reason"), .text(" · "), .arg("when")],
+        "settings.secretsChipActive": [.text("生效中")],
+        "settings.secretsChipWaiting": [.text("等待下发")],
+        "settings.secretsChipRemoving": [.text("移除中")],
+        "settings.secretsChipUnconfirmed": [.text("未确认移除")],
+        "settings.secretsChipRemoved": [.text("已移除")],
+        "settings.secretsEndTaskEnded": [.text("任务已结束")],
+        "settings.secretsEndSessionEnded": [.text("会话已结束")],
+        "settings.secretsEndExpired": [.text("已过期")],
+        "settings.secretsEndWithdrawn": [.text("已撤回")],
+        "settings.secretsEndRevoked": [.text("已撤销")],
+        "settings.secretsEndMoved": [.text("会话已迁移到另一台机器")],
+        "settings.secretsEndRunnerDeleted": [.text("Runner 已删除")],
+        "settings.secretsEndKeyUnreadable": [.text("机器无法读取其密钥")],
+        "settings.secretsEndDeliveryFailed": [.text("下发失败")],
+        "settings.secretsUnknownMachine": [.text("未知机器")],
+        "settings.secretsOffline": [.arg("machine"), .text(" 已离线")],
+        "settings.secretsLastHeartbeat": [.text("上次心跳："), .arg("ago")],
+        "settings.secretsFetchedNotAcked": [.arg("machine"), .text(" 在 "), .arg("ago"), .text(" 已拉取，但尚未确认")],
+        "settings.secretsNotFetchedFor": [.arg("machine"), .text(" 已 "), .arg("span"), .text(" 未拉取")],
+        "settings.secretsTodayTime": [.text("今天 "), .arg("time")],
+        "settings.secretsNone": [.text("无")],
+        "settings.secretsWaitingTag": [.text("（等待中）")],
+        "settings.secretsReplace": [.text("替换")],
+        "settings.secretsSavedSuccess": [.text("密钥已保存")],
+        "settings.secretsSavedSuccessDetail": [.text("“"), .arg("label"), .text("”将出现在“使用已保存”中。")],
+        "settings.secretsSaveFailed": [.text("无法保存密钥")],
+        "settings.secretsAddDescription": [.text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。")],
+        "settings.secretsLabelField": [.text("名称")],
+        "settings.secretsLabelPlaceholder": [.text("OpenRouter key")],
+        "settings.secretsValueField": [.text("密钥值")],
+        "settings.secretsValuePlaceholder": [.text("粘贴密钥")],
+        "settings.secretsReplacedSuccess": [.text("密钥已替换")],
+        "settings.secretsReplacedSuccessDetail": [.text("后续使用“"), .arg("label"), .text("”时将获取新值。")],
+        "settings.secretsReplaceFailed": [.text("无法替换密钥")],
+        "settings.secretsReplaceTitle": [.text("替换“"), .arg("label"), .text("”")],
+        "settings.secretsReplaceDescription": [.text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")],
+        "settings.secretsNewValueField": [.text("新密钥值")],
+        "settings.secretsNewValuePlaceholder": [.text("粘贴新密钥")],
+        "settings.secretsDeletedSuccess": [.text("密钥已删除")],
+        "settings.secretsDeletedSuccessRevoking": [.plural("count", ["one": [.text("其 1 份生效副本正在撤销中。")], "other": [.text("其 "), .arg("count"), .text(" 份生效副本正在撤销中。")]])],
+        "settings.secretsDeleteFailed": [.text("无法删除密钥")],
+        "settings.secretsDeleteTitle": [.text("删除“"), .arg("label"), .text("”？")],
+        "settings.secretsDeleteDescription": [.text("Agent 将不再在“使用已保存”中看到此密钥。")],
+        "settings.secretsDeleteDescriptionWithCopies": [.plural("count", ["one": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), .arg("where"), .text(" 上。")], "other": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), .arg("count"), .text(" 份副本仍在 "), .arg("where"), .text(" 上。")]])],
+        "settings.secretsAlsoRevokeCopies": [.text("同时撤销这 "), .arg("copies")],
+        "settings.secretsDeleteOneCopyDetail": [.arg("kind"), .text("“"), .arg("title"), .text("”将在约 30 秒内失去 "), .arg("exposed"), .text("。")],
+        "settings.secretsDeleteManyCopiesDetail": [.text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。")],
+        "settings.secretsLiveCopiesCount": [.plural("count", ["one": [.text("1 份生效副本")], "other": [.arg("count"), .text(" 份生效副本")]])],
+        "settings.secretsSpanSec": [.arg("count"), .text(" 秒")],
+        "settings.secretsSpanMin": [.arg("count"), .text(" 分钟")],
+        "settings.secretsSpanHour": [.arg("count"), .text(" 小时")],
+        "settings.secretsSpanDay": [.arg("count"), .text(" 天")],
+        "settings.secretsSpanAgo": [.arg("span"), .text("前")],
     ]
 }

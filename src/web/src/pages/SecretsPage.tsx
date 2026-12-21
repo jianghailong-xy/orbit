@@ -11,15 +11,15 @@ import { PasswordInput } from '../components/ui/PasswordInput';
 import { Spinner } from '../components/ui/Spinner';
 import { TableFrame } from '../components/ui/Table';
 import {
-  END_REASON,
-  GRANT_CHIP,
   copies,
   createSavedSecret,
   dayAndTime,
   dayOf,
   deleteSavedSecret,
   deliveryLines,
+  endReasonLabel,
   exposedName,
+  grantChip,
   grantView,
   isLive,
   lastUsedWhen,
@@ -33,6 +33,7 @@ import {
   type SecretGrant,
 } from '../lib/accountSecrets';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import './SecretsPage.css';
 
@@ -44,6 +45,7 @@ const ALL = '';
  * only in Add and Replace, which the owner types (a value must never pass through an agent).
  */
 export function SecretsPage(): JSX.Element {
+  const { t, segments } = useLocale();
   const qc = useQueryClient();
   const grantsQ = useQuery(secretGrantsQuery());
   const savedQ = useQuery(savedSecretsQuery());
@@ -60,38 +62,42 @@ export function SecretsPage(): JSX.Element {
   const unconfirmed = grants.filter((grant) => grantView(grant) === 'UNCONFIRMED');
   // A copy whose removal was never confirmed stays in view: it is the one that may still be on a machine.
   const listed = grants.filter((grant) => showRemoved || isLive(grant) || grantView(grant) === 'UNCONFIRMED');
-  const machines = [...new Set(listed.map(machineName))];
-  const shown = machine === ALL ? listed : listed.filter((grant) => machineName(grant) === machine);
+  const machines = [...new Set(listed.map((grant) => machineName(grant, t)))];
+  const shown = machine === ALL ? listed : listed.filter((grant) => machineName(grant, t) === machine);
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['account-secrets'] });
   const revoke = useEndGrant();
 
   return (
     <div className="settings-page settings-page--wide secrets-page">
-      <SettingsHeader
-        title="Secrets"
-        description="Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
-      />
+      <SettingsHeader title={t('settings.pageSecrets')} description={t('settings.subtitleSecrets')} />
 
-      <section className="secrets-section" aria-label="On machines now">
+      <section className="secrets-section" aria-label={t('settings.secretsOnMachinesNow')}>
         <div className="secrets-section-head">
-          <h2>On machines now</h2>
+          <h2>{t('settings.secretsOnMachinesNow')}</h2>
           <span className="secrets-count">
-            {`${live.length} live`}
-            {unconfirmed.length > 0 && ` · ${unconfirmed.length} needs attention`}
+            {unconfirmed.length > 0
+              ? t('settings.secretsLiveCountAttention', { count: live.length, attention: unconfirmed.length })
+              : t('settings.secretsLiveCount', { count: live.length })}
           </span>
         </div>
-        <p className="secrets-section-note">
-          Each copy lives on one machine and is removed automatically when its task or session ends.
-        </p>
+        <p className="secrets-section-note">{t('settings.secretsOnMachinesNote')}</p>
         {unconfirmed.map((grant) => (
           <div key={grant.id} className="secrets-warning" role="alert">
-            ⚠ One copy on <b>{machineName(grant)}</b> could not be confirmed removed: the runner was deleted before it
-            checked in. Rotate <b>{grant.label}</b> if that machine is not yours anymore.
+            {renderSegments(
+              segments('settings.secretsUnconfirmedWarning', {
+                machine: machineName(grant, t),
+                label: grant.label,
+              }),
+              {
+                0: (children) => <b>{children}</b>,
+                1: (children) => <b>{children}</b>,
+              },
+            )}
           </div>
         ))}
         <div className="secrets-filters">
-          <div className="secrets-chips" role="group" aria-label="Machine">
+          <div className="secrets-chips" role="group" aria-label={t('settings.secretsMachineFilter')}>
             {[ALL, ...machines].map((name) => (
               <button
                 key={name || 'all'}
@@ -100,7 +106,7 @@ export function SecretsPage(): JSX.Element {
                 aria-pressed={machine === name}
                 onClick={() => setMachine(name)}
               >
-                {name || 'All machines'}
+                {name || t('settings.secretsAllMachines')}
               </button>
             ))}
           </div>
@@ -110,7 +116,7 @@ export function SecretsPage(): JSX.Element {
             aria-pressed={showRemoved}
             onClick={() => setShowRemoved((on) => !on)}
           >
-            Show removed (30 days)
+            {t('settings.secretsShowRemoved')}
           </button>
         </div>
         {grantsQ.isPending ? (
@@ -119,9 +125,9 @@ export function SecretsPage(): JSX.Element {
           </div>
         ) : grantsQ.isError ? (
           <div className="following-empty">
-            Couldn’t load the copies: {grantsQ.error.message}{' '}
+            {t('settings.secretsCouldNotLoadGrants')} {grantsQ.error.message}{' '}
             <Button size="small" onClick={() => void grantsQ.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           </div>
         ) : (
@@ -129,36 +135,30 @@ export function SecretsPage(): JSX.Element {
         )}
       </section>
 
-      <section className="secrets-section" aria-label="Saved">
+      <section className="secrets-section" aria-label={t('settings.secretsSavedHeader')}>
         <div className="secrets-section-head">
-          <h2>Saved</h2>
+          <h2>{t('settings.secretsSavedHeader')}</h2>
           <span className="secrets-count">{saved.length}</span>
           <Button variant="primary" size="small" className="secrets-add" onClick={() => setAdding(true)}>
-            Add secret
+            {t('settings.secretsAddSecret')}
           </Button>
         </div>
-        <p className="secrets-section-note">
-          Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't
-          remove copies already on machines.
-        </p>
+        <p className="secrets-section-note">{t('settings.secretsSavedNote')}</p>
         {savedQ.isPending ? (
           <div className="following-empty">
             <Spinner />
           </div>
         ) : savedQ.isError ? (
           <div className="following-empty">
-            Couldn’t load your saved secrets: {savedQ.error.message}{' '}
+            {t('settings.secretsCouldNotLoadSaved')} {savedQ.error.message}{' '}
             <Button size="small" onClick={() => void savedQ.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           </div>
         ) : (
           <SavedTable saved={saved} grants={grants} now={now} onReplace={setReplacing} onDelete={setDeleting} />
         )}
-        <p className="secrets-footnote">
-          Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their
-          task or session ends, or until you revoke them.
-        </p>
+        <p className="secrets-footnote">{t('settings.secretsSavedFootnote')}</p>
       </section>
 
       {adding && <AddDialog onClose={() => setAdding(false)} onDone={refresh} />}
@@ -206,6 +206,7 @@ function Table({ head, empty, children }: { head: string[]; empty: string | null
 
 /** Revoke a live copy, or Cancel one still waiting for delivery. */
 function useEndGrant() {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   return useMutation({
@@ -213,26 +214,38 @@ function useEndGrant() {
     onSuccess: (_, grant) => {
       void qc.invalidateQueries({ queryKey: ['account-secrets'] });
       message.success(
-        grant.state === 'PENDING_DELIVERY' ? 'Delivery cancelled' : 'Copy revoked',
-        `“${grant.label}” on ${machineName(grant)}.`,
+        grant.state === 'PENDING_DELIVERY' ? t('settings.secretsDeliveryCancelled') : t('settings.secretsCopyRevoked'),
+        t('settings.secretsCopyOnMachine', { label: grant.label, machine: machineName(grant, t) }),
       );
     },
-    onError: (e: Error) => message.error("Couldn't end the copy", e.message),
+    onError: (e: Error) => message.error(t('settings.secretsEndCopyFailed'), e.message),
   });
 }
 
 /** The On machines now table. */
-function GrantsTable({ grants, now, revoke }: {
+function GrantsTable({
+  grants,
+  now,
+  revoke,
+}: {
   grants: SecretGrant[];
   now: number;
   revoke: ReturnType<typeof useEndGrant>;
 }) {
+  const { t } = useLocale();
   const endingId = revoke.isPending ? revoke.variables?.id : null;
   const onEnd = (grant: SecretGrant) => revoke.mutate(grant);
   return (
     <Table
-      head={['Secret', 'Exposed as', 'Machine', 'Used by', 'State', '']}
-      empty={grants.length === 0 ? 'No copy of a secret is on a machine.' : null}
+      head={[
+        t('settings.secretsColSecret'),
+        t('settings.secretsColExposedAs'),
+        t('settings.secretsColMachine'),
+        t('settings.secretsColUsedBy'),
+        t('settings.secretsColState'),
+        '',
+      ]}
+      empty={grants.length === 0 ? t('settings.secretsEmptyGrants') : null}
     >
       {grants.map((grant) => (
         <GrantRow key={grant.id} grant={grant} now={now} ending={endingId === grant.id} onEnd={() => onEnd(grant)} />
@@ -241,43 +254,68 @@ function GrantsTable({ grants, now, revoke }: {
   );
 }
 
-function GrantRow({ grant, now, ending, onEnd }: { grant: SecretGrant; now: number; ending: boolean; onEnd: () => void }) {
+function GrantRow({
+  grant,
+  now,
+  ending,
+  onEnd,
+}: {
+  grant: SecretGrant;
+  now: number;
+  ending: boolean;
+  onEnd: () => void;
+}) {
+  const { t, locale } = useLocale();
   const view = grantView(grant);
-  const chip = GRANT_CHIP[view];
-  const kind = grant.taskId ? 'task' : 'session';
+  const chip = grantChip(view, t);
+  const kind = grant.taskId ? t('settings.secretsKindTask') : t('settings.secretsKindSession');
   const usedBy = grant.taskId
-    ? { to: `/tasks/${encodeId(grant.taskId)}`, title: grant.taskTitle ?? 'Untitled task' }
-    : { to: `/sessions/${encodeId(grant.sessionId)}`, title: grant.sessionTitle ?? 'Untitled session' };
+    ? { to: `/tasks/${encodeId(grant.taskId)}`, title: grant.taskTitle ?? t('settings.secretsUntitledTask') }
+    : { to: `/sessions/${encodeId(grant.sessionId)}`, title: grant.sessionTitle ?? t('settings.secretsUntitledSession') };
   const stateLines: { text: string; tone?: 'warn' | 'bad' }[] =
     view === 'ACTIVE'
-      ? [{ text: `expires ${dayAndTime(grant.expiresAt)}` }]
+      ? [{ text: t('settings.secretsExpiresAt', { when: dayAndTime(grant.expiresAt, locale) }) }]
       : view === 'WAITING'
-        ? deliveryLines(grant, now).map((text) => ({ text, tone: 'warn' as const }))
+        ? deliveryLines(grant, now, t).map((text) => ({ text, tone: 'warn' as const }))
         : view === 'REMOVING'
-          ? [...(grant.endReason ? [{ text: END_REASON[grant.endReason] }] : []), { text: `Waiting for ${machineName(grant)} to delete it` }]
+          ? [
+              ...(grant.endReason ? [{ text: endReasonLabel(grant.endReason, t) }] : []),
+              { text: t('settings.secretsWaitingDelete', { machine: machineName(grant, t) }) },
+            ]
           : view === 'UNCONFIRMED'
-            ? [{ text: `Runner deleted ${shortWhen(grant.removedAt ?? grant.createdAt, now)}`, tone: 'bad' }]
-            : [{ text: `${grant.endReason ? END_REASON[grant.endReason] : 'Removed'} · ${shortWhen(grant.removedAt ?? grant.createdAt, now)}` }];
+            ? [{ text: t('settings.secretsRunnerDeletedAt', { when: shortWhen(grant.removedAt ?? grant.createdAt, now, locale) }), tone: 'bad' }]
+            : [
+                {
+                  text: t('settings.secretsRemovedAt', {
+                    reason: grant.endReason ? endReasonLabel(grant.endReason, t) : t('settings.secretsChipRemoved'),
+                    when: shortWhen(grant.removedAt ?? grant.createdAt, now, locale),
+                  }),
+                },
+              ];
   return (
     <tr className={view === 'REMOVED' ? 'secrets-row-ended' : undefined} data-grant={grant.id}>
       <td>
         <div className="secrets-title">{grant.label}</div>
         <div className="secrets-sub">
-          {grant.savedSecretId ? 'from saved' : 'entered on card'} · {shortWhen(grant.createdAt, now)}
+          {grant.savedSecretId ? t('settings.secretsFromSaved') : t('settings.secretsEnteredOnCard')} ·{' '}
+          {shortWhen(grant.createdAt, now, locale)}
         </div>
       </td>
       <td>
         <code className="secrets-exposed">
-          {grant.exposure === 'FILE' ? 'file' : 'env'} {exposedName(grant)}
+          {grant.exposure === 'FILE' ? t('settings.secretsExposureFile') : t('settings.secretsExposureEnv')}{' '}
+          {exposedName(grant)}
         </code>
       </td>
       <td>
-        {machineName(grant)}
-        {grant.runner.id === null && <span className="secrets-sub"> (deleted)</span>}
+        {machineName(grant, t)}
+        {grant.runner.id === null && <span className="secrets-sub">{t('settings.secretsRunnerDeletedTag')}</span>}
       </td>
       <td>
         <Link to={usedBy.to}>{usedBy.title}</Link>
-        <div className="secrets-sub">{isLive(grant) && view !== 'REMOVING' ? `${kind} · ends with ${kind}` : kind}</div>
+        <div className="secrets-sub">
+          {isLive(grant) && view !== 'REMOVING' ? t('settings.secretsEndsWithKind', { kind }) : kind}
+        </div>
       </td>
       <td>
         <Badge tone={chip.tone}>{chip.text}</Badge>
@@ -290,12 +328,12 @@ function GrantRow({ grant, now, ending, onEnd }: { grant: SecretGrant; now: numb
       <td className="secrets-actions">
         {view === 'ACTIVE' && (
           <Button size="small" danger loading={ending} onClick={onEnd}>
-            Revoke
+            {t('settings.accessTokensRevoke')}
           </Button>
         )}
         {view === 'WAITING' && (
           <Button size="small" loading={ending} onClick={onEnd}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         )}
       </td>
@@ -303,17 +341,30 @@ function GrantRow({ grant, now, ending, onEnd }: { grant: SecretGrant; now: numb
   );
 }
 
-function SavedTable({ saved, grants, now, onReplace, onDelete }: {
+function SavedTable({
+  saved,
+  grants,
+  now,
+  onReplace,
+  onDelete,
+}: {
   saved: SavedSecret[];
   grants: SecretGrant[];
   now: number;
   onReplace: (secret: SavedSecret) => void;
   onDelete: (secret: SavedSecret) => void;
 }) {
+  const { t, locale } = useLocale();
   return (
     <Table
-      head={['Label', 'Saved', 'Last used', 'Live copies', '']}
-      empty={saved.length === 0 ? 'No saved secrets. Add one, or save a key from a request.' : null}
+      head={[
+        t('settings.secretsColLabel'),
+        t('settings.secretsColSaved'),
+        t('settings.secretsColLastUsed'),
+        t('settings.secretsColLiveCopies'),
+        '',
+      ]}
+      empty={saved.length === 0 ? t('settings.secretsEmptySaved') : null}
     >
       {saved.map((secret) => {
         const mine = grants.filter((grant) => grant.savedSecretId === secret.id && isLive(grant));
@@ -322,21 +373,21 @@ function SavedTable({ saved, grants, now, onReplace, onDelete }: {
         return (
           <tr key={secret.id} data-saved={secret.id}>
             <td className="secrets-title">{secret.label}</td>
-            <td>{dayOf(secret.createdAt)}</td>
-            <td>{lastUsedWhen(secret.lastUsedAt, now)}</td>
+            <td>{dayOf(secret.createdAt, locale)}</td>
+            <td>{lastUsedWhen(secret.lastUsedAt, now, t, locale)}</td>
             <td>
               {count === 0 ? (
-                <span className="secrets-sub">None</span>
+                <span className="secrets-sub">{t('settings.secretsNone')}</span>
               ) : (
-                `${count} · ${runnerNames.join(', ')}${waiting ? ' (waiting)' : ''}`
+                `${count} · ${runnerNames.join(', ')}${waiting ? t('settings.secretsWaitingTag') : ''}`
               )}
             </td>
             <td className="secrets-actions">
               <Button size="small" onClick={() => onReplace(secret)}>
-                Replace
+                {t('settings.secretsReplace')}
               </Button>
               <Button size="small" danger onClick={() => onDelete(secret)}>
-                Delete
+                {t('common.delete')}
               </Button>
             </td>
           </tr>
@@ -347,6 +398,7 @@ function SavedTable({ saved, grants, now, onReplace, onDelete }: {
 }
 
 function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { t } = useLocale();
   const message = useToast();
   const [label, setLabel] = useState('');
   const [value, setValue] = useState('');
@@ -355,39 +407,44 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => voi
     gcTime: 0,
     onSuccess: () => {
       onDone();
-      message.success('Secret saved', `“${label.trim()}” is offered under “Use saved”.`);
+      message.success(t('settings.secretsSavedSuccess'), t('settings.secretsSavedSuccessDetail', { label: label.trim() }));
       onClose();
     },
-    onError: (e: Error) => message.error("Couldn't save the secret", e.message),
+    onError: (e: Error) => message.error(t('settings.secretsSaveFailed'), e.message),
   });
   return (
     <Dialog
       open
       onClose={onClose}
-      title="Add secret"
-      description="Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve."
+      title={t('settings.secretsAddSecret')}
+      description={t('settings.secretsAddDescription')}
       width={460}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" loading={add.isPending} disabled={!label.trim() || !value} onClick={() => add.mutate()}>
-            Save
+            {t('common.save')}
           </Button>
         </>
       }
     >
       <div className="secrets-form">
         <label className="secrets-field">
-          <span>Label</span>
-          <Input value={label} maxLength={100} placeholder="OpenRouter key" onChange={(event) => setLabel(event.target.value)} />
+          <span>{t('settings.secretsLabelField')}</span>
+          <Input
+            value={label}
+            maxLength={100}
+            placeholder={t('settings.secretsLabelPlaceholder')}
+            onChange={(event) => setLabel(event.target.value)}
+          />
         </label>
         <label className="secrets-field">
-          <span>Value</span>
+          <span>{t('settings.secretsValueField')}</span>
           <PasswordInput
             value={value}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Paste the key"
+            placeholder={t('settings.secretsValuePlaceholder')}
             onChange={(event) => setValue(event.target.value)}
           />
         </label>
@@ -397,6 +454,7 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => voi
 }
 
 function ReplaceDialog({ secret, onClose, onDone }: { secret: SavedSecret; onClose: () => void; onDone: () => void }) {
+  const { t } = useLocale();
   const message = useToast();
   const [value, setValue] = useState('');
   const replace = useMutation({
@@ -404,34 +462,37 @@ function ReplaceDialog({ secret, onClose, onDone }: { secret: SavedSecret; onClo
     gcTime: 0,
     onSuccess: () => {
       onDone();
-      message.success('Secret replaced', `Future uses of “${secret.label}” get the new value.`);
+      message.success(
+        t('settings.secretsReplacedSuccess'),
+        t('settings.secretsReplacedSuccessDetail', { label: secret.label }),
+      );
       onClose();
     },
-    onError: (e: Error) => message.error("Couldn't replace the secret", e.message),
+    onError: (e: Error) => message.error(t('settings.secretsReplaceFailed'), e.message),
   });
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`Replace “${secret.label}”`}
-      description="Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them."
+      title={t('settings.secretsReplaceTitle', { label: secret.label })}
+      description={t('settings.secretsReplaceDescription')}
       width={460}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" loading={replace.isPending} disabled={!value} onClick={() => replace.mutate()}>
-            Replace
+            {t('settings.secretsReplace')}
           </Button>
         </>
       }
     >
       <label className="secrets-field">
-        <span>New value</span>
+        <span>{t('settings.secretsNewValueField')}</span>
         <PasswordInput
           value={value}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Paste the new key"
+          placeholder={t('settings.secretsNewValuePlaceholder')}
           onChange={(event) => setValue(event.target.value)}
         />
       </label>
@@ -439,13 +500,19 @@ function ReplaceDialog({ secret, onClose, onDone }: { secret: SavedSecret; onClo
   );
 }
 
-function DeleteDialog({ secret, grants, onClose, onDone }: {
+function DeleteDialog({
+  secret,
+  grants,
+  onClose,
+  onDone,
+}: {
   secret: SavedSecret;
   /** The live copies made from it. */
   grants: SecretGrant[];
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const n = secret.liveCopies.count;
   const [revokeCopies, setRevokeCopies] = useState(n > 0);
@@ -453,41 +520,51 @@ function DeleteDialog({ secret, grants, onClose, onDone }: {
     mutationFn: () => deleteSavedSecret(secret.id, n > 0 && revokeCopies),
     onSuccess: () => {
       onDone();
-      message.success('Secret deleted', n > 0 && revokeCopies ? `Its ${copies(n)} ${n === 1 ? 'is' : 'are'} being revoked.` : undefined);
+      message.success(
+        t('settings.secretsDeletedSuccess'),
+        n > 0 && revokeCopies ? t('settings.secretsDeletedSuccessRevoking', { count: n }) : undefined,
+      );
       onClose();
     },
-    onError: (e: Error) => message.error("Couldn't delete the secret", e.message),
+    onError: (e: Error) => message.error(t('settings.secretsDeleteFailed'), e.message),
   });
   const where = secret.liveCopies.runnerNames.join(', ');
   const one = grants.length === 1 ? grants[0] : null;
+  const copiesLabel = copies(n, t);
+  const revokeLabel = t('settings.secretsAlsoRevokeCopies', { copies: copiesLabel });
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`Delete “${secret.label}”?`}
+      title={t('settings.secretsDeleteTitle', { label: secret.label })}
       width={420}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" danger loading={remove.isPending} onClick={() => remove.mutate()}>
-            Delete
+            {t('common.delete')}
           </Button>
         </>
       }
     >
       <p className="secrets-dialog-text">
-        Agents will no longer be offered it under “Use saved”.
-        {n > 0 && ` ${n === 1 ? '1 copy' : `${n} copies`} made from it ${n === 1 ? 'is' : 'are'} still on ${where}.`}
+        {n > 0
+          ? t('settings.secretsDeleteDescriptionWithCopies', { count: n, where })
+          : t('settings.secretsDeleteDescription')}
       </p>
       {n > 0 && (
         <label className="secrets-revoke-choice">
-          <Checkbox checked={revokeCopies} onCheckedChange={setRevokeCopies} aria-label={`Also revoke the ${copies(n)}`} />
+          <Checkbox checked={revokeCopies} onCheckedChange={setRevokeCopies} aria-label={revokeLabel} />
           <span>
-            <span>{`Also revoke the ${copies(n)}`}</span>
+            <span>{revokeLabel}</span>
             <span className="secrets-sub">
               {one
-                ? `The ${one.taskId ? 'task' : 'session'} “${one.taskTitle ?? one.sessionTitle ?? 'Untitled'}” will lose ${exposedName(one)} within about 30 s.`
-                : 'Each task or session using one loses it within about 30 s.'}
+                ? t('settings.secretsDeleteOneCopyDetail', {
+                    kind: one.taskId ? t('settings.secretsKindTask') : t('settings.secretsKindSession'),
+                    title: one.taskTitle ?? one.sessionTitle ?? t('common.untitled'),
+                    exposed: exposedName(one),
+                  })
+                : t('settings.secretsDeleteManyCopiesDetail')}
             </span>
           </span>
         </label>

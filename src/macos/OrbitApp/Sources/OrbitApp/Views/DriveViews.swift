@@ -2457,17 +2457,18 @@ struct DriveTrashPane: View {
 /// total, each file once, split in a bar into the Drive's files, its Trash and everything else; then a card for the Drive,
 /// with Open Trash in it (docs/mocks/drive-mac-android-files-native ⑨), and one for everything else.
 struct DriveStoragePane: View {
+    @Environment(\.l10n) private var l10n
     let model: DriveModel
     let openTrash: () -> Void
 
     var body: some View {
-        SettingsMacPageBody(head: AnyView(SettingsMacHead(title: DriveLogic.storage, subtitle: ""))) {
+        SettingsMacPageBody(head: AnyView(SettingsMacHead(title: l10n.t(OrbitL10n.Settings.pageStorage), subtitle: ""))) {
             VStack(alignment: .leading, spacing: 0) {
                 if let usage = model.usage { total(usage).padding(.bottom, 20) }
                 SettingsMacCard {
                     if let usage = model.usage {
                         driveBlock(usage)
-                        if let warning = DriveLogic.storeWarning(usage) { storeRow(warning) }
+                        if let warning = DriveLogic.storeWarning(usage, l10n: l10n) { storeRow(warning) }
                     } else {
                         unread
                     }
@@ -2476,7 +2477,8 @@ struct DriveStoragePane: View {
                     SettingsMacCard { everythingElse(other) }.padding(.top, 12)
                 }
                 if model.storage == nil, let error = model.storageError {
-                    Text("Couldn't read this: \(error)").font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
+                    Text(l10n.t(OrbitL10n.Settings.storageCouldNotRead, ["reason": .text(error)]))
+                        .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
                         .padding(.top, 12)
                 }
             }
@@ -2499,14 +2501,16 @@ struct DriveStoragePane: View {
     private func total(_ usage: DriveUsage) -> some View {
         let files = max(0, usage.driveBytes - usage.trashBytes)
         let whole = Double(max(usage.totalBytes, 1))
-        let parts = [Part(label: "Drive files", bytes: files, color: OrbitTokens.Palette.brand),
-                     Part(label: "Trash", bytes: usage.trashBytes, color: OrbitTokens.Palette.text3),
-                     Part(label: DriveLogic.everythingElse, bytes: usage.otherBytes, color: OrbitTokens.Palette.successSolid)]
+        let parts = [
+            Part(label: l10n.t(OrbitL10n.Settings.storageLegendDriveFiles, ["size": .text(DriveLogic.storageSize(files))]), bytes: files, color: OrbitTokens.Palette.brand),
+            Part(label: l10n.t(OrbitL10n.Settings.storageLegendTrash, ["size": .text(DriveLogic.storageSize(usage.trashBytes))]), bytes: usage.trashBytes, color: OrbitTokens.Palette.text3),
+            Part(label: l10n.t(OrbitL10n.Settings.storageLegendOther, ["size": .text(DriveLogic.storageSize(usage.otherBytes))]), bytes: usage.otherBytes, color: OrbitTokens.Palette.successSolid),
+        ]
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(DriveLogic.storageSize(usage.totalBytes))
                     .font(.orbitFigure).foregroundStyle(OrbitTokens.Palette.text1).monospacedDigit()
-                Text("kept in this account, each file once")
+                Text(l10n.t(OrbitL10n.Settings.storageKeptCaption))
                     .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text2)
             }
             .frame(minHeight: 44)
@@ -2517,7 +2521,7 @@ struct DriveStoragePane: View {
                     ForEach(parts) { part in
                         HStack(spacing: 6) {
                             Circle().fill(part.color).frame(width: 8, height: 8)
-                            Text("\(part.label) \(DriveLogic.storageSize(part.bytes))")
+                            Text(part.label)
                                 .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
                         }
                     }
@@ -2550,16 +2554,16 @@ struct DriveStoragePane: View {
     /// amber with the percent from 90% and red with Full at or past it, then what it is made of and, from 90%, what
     /// happens; Open Trash at its end.
     private func driveBlock(_ usage: DriveUsage) -> some View {
-        let quota = DriveLogic.driveQuota(usage)
+        let quota = DriveLogic.driveQuota(usage, l10n: l10n)
         let files = max(0, usage.driveBytes - usage.trashBytes)
         let tint: Color = quota?.level == .full ? OrbitTokens.Palette.error : OrbitTokens.Palette.warning
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Text(DriveLogic.drive).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(l10n.t(OrbitL10n.Settings.storageDrive)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
                 Spacer(minLength: 0)
                 // Redrawn by the minute: a figure turns 10 minutes old while the page is open.
                 TimelineView(.everyMinute) { _ in
-                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: model.usageError != nil) {
+                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: model.usageError != nil, l10n: l10n) {
                         DriveStorageFreshness(note: note, updating: usage.stale == true)
                     }
                 }
@@ -2568,7 +2572,7 @@ struct DriveStoragePane: View {
                     (Text(DriveLogic.storageSize(usage.driveBytes))
                         .font(.orbitListSubtitle.weight(.medium))
                         .foregroundColor(quota?.level == .full ? OrbitTokens.Palette.error : OrbitTokens.Palette.text1)
-                     + Text(usage.quotaBytes.map { " of \(DriveLogic.storageSize($0))" } ?? "")
+                     + Text(usage.quotaBytes.map { l10n.t(OrbitL10n.Settings.storageOfLimit, ["limit": .text(DriveLogic.storageSize($0))]) } ?? "")
                         .font(.orbitListSubtitle)
                         .foregroundColor(OrbitTokens.Palette.text2))
                         .monospacedDigit()
@@ -2583,7 +2587,10 @@ struct DriveStoragePane: View {
                     height: 6, rounded: true)
                     .padding(.top, 8).padding(.bottom, 6)
             }
-            Text("Files \(DriveLogic.storageSize(files)) · Trash \(DriveLogic.storageSize(usage.trashBytes)), older versions included. Stays until you delete it.")
+            Text(l10n.t(OrbitL10n.Settings.storageDriveSplit, [
+                "files": .text(DriveLogic.storageSize(files)),
+                "trash": .text(DriveLogic.storageSize(usage.trashBytes)),
+            ]))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2599,7 +2606,7 @@ struct DriveStoragePane: View {
             }
             Button(action: openTrash) {
                 HStack(spacing: 4) {
-                    Text("Open Trash").font(.orbitListSubtitle)
+                    Text(l10n.t(OrbitL10n.Settings.storageOpenTrash)).font(.orbitListSubtitle)
                     Image(systemName: "chevron.right").font(.orbitDisclosure)
                 }
                 .foregroundStyle(OrbitTokens.Palette.brand)
@@ -2636,7 +2643,7 @@ struct DriveStoragePane: View {
 
     private func storeRow(_ warning: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Drive storage").font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            Text(l10n.t(OrbitL10n.Settings.storageDriveStorage)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
             Text(warning).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.warning)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -2648,12 +2655,12 @@ struct DriveStoragePane: View {
     /// The Drive's card while there is no figure to show: the first read on its way, or failed.
     private var unread: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(DriveLogic.drive).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            Text(l10n.t(OrbitL10n.Settings.storageDrive)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
             if model.usageError != nil {
                 DriveStorageReadFailed()
-                Button(DriveLogic.retry) { Task { await model.loadStorage() } }.controlSize(.small)
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.loadStorage() } }.controlSize(.small)
             } else {
-                Text("Reading storage…").font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                Text(l10n.t(OrbitL10n.Settings.storageReading)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2661,13 +2668,20 @@ struct DriveStoragePane: View {
     }
 
     private func everythingElse(_ bytes: Int) -> some View {
-        let limited = model.usage?.quotaBytes != nil ? " Not counted against the Drive's quota." : ""
-        let count = model.storage.map { " · \($0.fileCount.formatted()) \($0.fileCount == 1 ? "file" : "files")" } ?? ""
+        let descKey = model.usage?.quotaBytes != nil
+            ? OrbitL10n.Settings.storageEverythingElseDescQuota
+            : OrbitL10n.Settings.storageEverythingElseDesc
+        let count = model.storage.map {
+            " · " + l10n.t(OrbitL10n.Settings.storageFilesCount, [
+                "count": .number($0.fileCount),
+                "formatted": .text(l10n.formatNumber(Double($0.fileCount))),
+            ])
+        } ?? ""
         return HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(DriveLogic.everythingElse).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(l10n.t(OrbitL10n.Settings.storageEverythingElse)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: 22)
-                Text("Conversation pictures, attachments, evidence files and earlier uploads.\(limited) Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")
+                Text(l10n.t(descKey))
                     .font(.orbitNote)
                     .lineSpacing(4.5)
                     .foregroundStyle(OrbitTokens.Palette.text2)

@@ -594,42 +594,55 @@ public enum DriveLogic {
     }
 
     /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash.
-    public static func storageLegend(_ usage: DriveUsage) -> [String] {
-        ["Files \(storageSize(max(0, usage.driveBytes - usage.trashBytes)))",
-         "Trash \(storageSize(usage.trashBytes))",
-         "Other \(storageSize(usage.otherBytes))"]
+    public static func storageLegend(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        [
+            l10n.t(OrbitL10n.Settings.storageLegendFilesShort, ["size": .text(storageSize(max(0, usage.driveBytes - usage.trashBytes)))]),
+            l10n.t(OrbitL10n.Settings.storageLegendTrash, ["size": .text(storageSize(usage.trashBytes))]),
+            l10n.t(OrbitL10n.Settings.storageLegendOtherShort, ["size": .text(storageSize(usage.otherBytes))]),
+        ]
     }
 
     /// When the Drive's figures cannot be read and there are none to keep showing.
-    public static let storageReadFailed = "Couldn't read storage"
-    public static let retry = "Retry"
+    public static var storageReadFailed: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageReadFailed) }
+    public static var retry: String { OrbitL10n(.en).t(OrbitL10n.Common.retry) }
 
     /// What is said beside the total (docs/mocks/drive-usage-states): "Updating…" while the figure is `stale`,
     /// "as of 14:02" (with the day when it is not today) once it is over 10 minutes old, or when a refresh failed and
     /// it is being kept; both on one line; nil otherwise.
     public static func storageFreshness(_ usage: DriveUsage, now: Date, refreshFailed: Bool = false,
-                                        calendar: Calendar = .current) -> String? {
+                                        calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         var parts: [String] = []
         if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
-            let pattern = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
-            parts.append("as of \(format(asOf, pattern, calendar))")
+            let whenText: String
+            if calendar.isDate(asOf, inSameDayAs: now) {
+                whenText = format(asOf, "HH:mm", calendar)
+            } else if l10n.language == .en {
+                whenText = format(asOf, "MMM d, HH:mm", calendar)
+            } else {
+                whenText = "\(l10n.formatDate(asOf, template: "MMMd", timeZone: calendar.timeZone)), \(format(asOf, "HH:mm", calendar))"
+            }
+            parts.append(l10n.t(OrbitL10n.Settings.storageAsOf, ["when": .text(whenText)]))
         }
-        if usage.stale == true { parts.append("Updating…") }
+        if usage.stale == true { parts.append(l10n.t(OrbitL10n.Settings.storageUpdating)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What the drive's store says when it is nearly full, or nil.
-    public static func storeWarning(_ usage: DriveUsage) -> String? {
+    public static func storeWarning(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard usage.nearQuota == true, let used = usage.storeUsedBytes, let quota = usage.storeQuotaBytes, quota > 0 else {
             return nil
         }
-        if used >= quota { return "The drive's storage is full. Ask the operator to raise the limit." }
-        return "Drive storage is \(used * 100 / quota)% full. Uploads stop at 100%. Ask the operator to raise the limit."
+        if used >= quota { return l10n.t(OrbitL10n.Settings.storageStoreFull) }
+        return l10n.t(OrbitL10n.Settings.storageStoreNear, ["percent": .number(used * 100 / quota)])
     }
 
     /// Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited.
-    public static func storedValue(_ usage: StorageUsage) -> String {
-        "\(storageSize(usage.totalBytes)) · \(files(usage.fileCount))"
+    public static func storedValue(_ usage: StorageUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let countText = l10n.t(OrbitL10n.Settings.storageFilesCount, [
+            "count": .number(usage.fileCount),
+            "formatted": .text(l10n.formatNumber(Double(usage.fileCount))),
+        ])
+        return "\(storageSize(usage.totalBytes)) · \(countText)"
     }
 
     /// The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is,
@@ -649,29 +662,34 @@ public enum DriveLogic {
     }
 
     /// The Drive's quota state, nil when the account has no Drive quota.
-    public static func driveQuota(_ usage: DriveUsage) -> DriveQuotaState? {
+    public static func driveQuota(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> DriveQuotaState? {
         guard let limit = usage.quotaBytes, limit > 0 else { return nil }
         let percent = usage.driveBytes * 100 / limit
-        let value = "\(storageSize(usage.driveBytes)) of \(storageSize(limit))"
+        let limitText = storageSize(limit)
+        let value = storageSize(usage.driveBytes) + l10n.t(OrbitL10n.Settings.storageOfLimit, ["limit": .text(limitText)])
         if usage.driveBytes >= limit {
-            return DriveQuotaState(level: .full, fraction: 1, value: value, tag: "Full",
-                note: "New uploads are refused until the Drive is under \(storageSize(limit)). Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+            return DriveQuotaState(level: .full, fraction: 1, value: value, tag: l10n.t(OrbitL10n.Settings.storageFull),
+                note: l10n.t(OrbitL10n.Settings.storageNoteFull, ["limit": .text(limitText)]))
         }
         if percent >= 90 {
-            let room = usage.trashBytes > 0 ? " Emptying Trash makes \(storageSize(usage.trashBytes)) of room." : ""
+            let note = usage.trashBytes > 0
+                ? l10n.t(OrbitL10n.Settings.storageNoteNearWithTrash, ["limit": .text(limitText), "trash": .text(storageSize(usage.trashBytes))])
+                : l10n.t(OrbitL10n.Settings.storageNoteNear, ["limit": .text(limitText)])
             return DriveQuotaState(level: .near, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: "\(percent)%",
-                note: "Uploads stop at \(storageSize(limit)).\(room)")
+                note: note)
         }
         return DriveQuotaState(level: .under, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: nil, note: nil)
     }
 
-    public static let drive = "Drive"
-    public static let everythingElse = "Everything else"
-    public static let everythingElseNote = "Conversation pictures, attachments, evidence files and earlier file uploads"
+    public static var drive: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageDrive) }
+    public static var everythingElse: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageEverythingElse) }
+    public static var everythingElseNote: String { OrbitL10n(.en).t(OrbitL10n.Settings.storageEverythingElseShort) }
 
     /// Everything else's detail: with a Drive quota it says it is not limited, so no one reads the total against the limit.
-    public static func everythingElseDetail(_ usage: DriveUsage?) -> String {
-        usage?.quotaBytes == nil ? everythingElseNote : "\(everythingElseNote) · not limited"
+    public static func everythingElseDetail(_ usage: DriveUsage?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        usage?.quotaBytes == nil
+            ? l10n.t(OrbitL10n.Settings.storageEverythingElseShort)
+            : l10n.t(OrbitL10n.Settings.storageEverythingElseNotLimited)
     }
 
     /// "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift).

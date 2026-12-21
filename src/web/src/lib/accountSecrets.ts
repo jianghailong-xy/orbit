@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
+import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import { api } from '../api';
 import { streamPoll } from './listBudget';
+import { englishTranslator, type Translator } from './locale';
 
 /**
  * Settings → Secrets (project "Secrets management page"): every copy of a secret on a machine, and the saved
@@ -83,13 +85,26 @@ export const deleteSavedSecret = (id: string, revokeCopies: boolean) =>
 /** How a row reads: the state chip, its tone, and whether it needs the owner's attention. */
 export type GrantView = 'ACTIVE' | 'WAITING' | 'REMOVING' | 'UNCONFIRMED' | 'REMOVED';
 
-export const GRANT_CHIP: Record<GrantView, { text: string; tone: 'green' | 'orange' | 'blue' | 'red' | 'default' }> = {
-  ACTIVE: { text: 'Active', tone: 'green' },
-  WAITING: { text: 'Waiting for delivery', tone: 'orange' },
-  REMOVING: { text: 'Removing', tone: 'blue' },
-  UNCONFIRMED: { text: 'Removal unconfirmed', tone: 'red' },
-  REMOVED: { text: 'Removed', tone: 'default' },
+const GRANT_CHIP_KEY: Record<GrantView, { key: Parameters<Translator['t']>[0]; tone: 'green' | 'orange' | 'blue' | 'red' | 'default' }> = {
+  ACTIVE: { key: 'settings.secretsChipActive', tone: 'green' },
+  WAITING: { key: 'settings.secretsChipWaiting', tone: 'orange' },
+  REMOVING: { key: 'settings.secretsChipRemoving', tone: 'blue' },
+  UNCONFIRMED: { key: 'settings.secretsChipUnconfirmed', tone: 'red' },
+  REMOVED: { key: 'settings.secretsChipRemoved', tone: 'default' },
 };
+
+export const GRANT_CHIP: Record<GrantView, { text: string; tone: 'green' | 'orange' | 'blue' | 'red' | 'default' }> = {
+  ACTIVE: { text: englishTranslator.t(GRANT_CHIP_KEY.ACTIVE.key), tone: 'green' },
+  WAITING: { text: englishTranslator.t(GRANT_CHIP_KEY.WAITING.key), tone: 'orange' },
+  REMOVING: { text: englishTranslator.t(GRANT_CHIP_KEY.REMOVING.key), tone: 'blue' },
+  UNCONFIRMED: { text: englishTranslator.t(GRANT_CHIP_KEY.UNCONFIRMED.key), tone: 'red' },
+  REMOVED: { text: englishTranslator.t(GRANT_CHIP_KEY.REMOVED.key), tone: 'default' },
+};
+
+export const grantChip = (view: GrantView, t: Translator['t'] = englishTranslator.t) => ({
+  text: t(GRANT_CHIP_KEY[view].key),
+  tone: GRANT_CHIP_KEY[view].tone,
+});
 
 /**
  * "Removal unconfirmed" is not a state of its own: it is REMOVED with endReason RUNNER_DELETED, the one case where a
@@ -104,67 +119,105 @@ export function grantView(grant: SecretGrant): GrantView {
 /** Still (possibly) on a machine: counted as live, and Revoke/Cancel apply. */
 export const isLive = (grant: SecretGrant) => grant.state !== 'REMOVED';
 
-export const END_REASON: Record<GrantEndReason, string> = {
-  TASK_ENDED: 'Task ended',
-  SESSION_ENDED: 'Session ended',
-  EXPIRED: 'Expired',
-  WITHDRAWN: 'Withdrawn',
-  REVOKED: 'Revoked',
-  MOVED: 'Session moved to another machine',
-  RUNNER_DELETED: 'Runner deleted',
-  KEY_UNREADABLE: 'Machine could not read its key',
-  DELIVERY_FAILED: 'Delivery failed',
+const END_REASON_KEY: Record<GrantEndReason, Parameters<Translator['t']>[0]> = {
+  TASK_ENDED: 'settings.secretsEndTaskEnded',
+  SESSION_ENDED: 'settings.secretsEndSessionEnded',
+  EXPIRED: 'settings.secretsEndExpired',
+  WITHDRAWN: 'settings.secretsEndWithdrawn',
+  REVOKED: 'settings.secretsEndRevoked',
+  MOVED: 'settings.secretsEndMoved',
+  RUNNER_DELETED: 'settings.secretsEndRunnerDeleted',
+  KEY_UNREADABLE: 'settings.secretsEndKeyUnreadable',
+  DELIVERY_FAILED: 'settings.secretsEndDeliveryFailed',
 };
 
-export const machineName = (grant: SecretGrant) => grant.runner.name ?? 'Unknown machine';
+export const END_REASON: Record<GrantEndReason, string> = {
+  TASK_ENDED: englishTranslator.t(END_REASON_KEY.TASK_ENDED),
+  SESSION_ENDED: englishTranslator.t(END_REASON_KEY.SESSION_ENDED),
+  EXPIRED: englishTranslator.t(END_REASON_KEY.EXPIRED),
+  WITHDRAWN: englishTranslator.t(END_REASON_KEY.WITHDRAWN),
+  REVOKED: englishTranslator.t(END_REASON_KEY.REVOKED),
+  MOVED: englishTranslator.t(END_REASON_KEY.MOVED),
+  RUNNER_DELETED: englishTranslator.t(END_REASON_KEY.RUNNER_DELETED),
+  KEY_UNREADABLE: englishTranslator.t(END_REASON_KEY.KEY_UNREADABLE),
+  DELIVERY_FAILED: englishTranslator.t(END_REASON_KEY.DELIVERY_FAILED),
+};
+
+export const endReasonLabel = (reason: GrantEndReason, t: Translator['t'] = englishTranslator.t) =>
+  t(END_REASON_KEY[reason]);
+
+export const machineName = (grant: SecretGrant, tArg?: Translator['t']) =>
+  grant.runner.name ?? (typeof tArg === 'function' ? tArg : englishTranslator.t)('settings.secretsUnknownMachine');
 
 /** How long since `iso`, as the mockup words it: "20 s", "6 min", "3 h", "2 d". */
-export function span(iso: string, now: number): string {
+export function span(iso: string, now: number, t: Translator['t'] = englishTranslator.t): string {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} min`;
-  if (s < 86_400) return `${Math.floor(s / 3600)} h`;
-  return `${Math.floor(s / 86_400)} d`;
+  if (s < 60) return t('settings.secretsSpanSec', { count: s });
+  if (s < 3600) return t('settings.secretsSpanMin', { count: Math.floor(s / 60) });
+  if (s < 86_400) return t('settings.secretsSpanHour', { count: Math.floor(s / 3600) });
+  return t('settings.secretsSpanDay', { count: Math.floor(s / 86_400) });
 }
 
-const ago = (iso: string, now: number) => `${span(iso, now)} ago`;
+const ago = (iso: string, now: number, t: Translator['t']) =>
+  t('settings.secretsSpanAgo', { span: span(iso, now, t) });
 
 /** Why a copy waiting for delivery has not arrived, and since when: one line, or two with the last heartbeat. */
-export function deliveryLines(grant: SecretGrant, now: number): string[] {
+export function deliveryLines(grant: SecretGrant, now: number, t: Translator['t'] = englishTranslator.t): string[] {
   const hint = grant.deliveryHint;
-  const machine = machineName(grant);
+  const machine = machineName(grant, t);
   if (!hint) return [];
-  if (hint.reason === 'RUNNER_OFFLINE') return [`${machine} is offline`, `Last heartbeat ${ago(hint.since, now)}`];
-  const beat = grant.runner.lastHeartbeatAt ? [`Last heartbeat ${ago(grant.runner.lastHeartbeatAt, now)}`] : [];
-  if (hint.reason === 'FETCHED_NOT_ACKED') return [`${machine} fetched it ${ago(hint.since, now)} but hasn't confirmed it`, ...beat];
-  return [`${machine} hasn't fetched it for ${span(hint.since, now)}`, ...beat];
+  if (hint.reason === 'RUNNER_OFFLINE') {
+    return [
+      t('settings.secretsOffline', { machine }),
+      t('settings.secretsLastHeartbeat', { ago: ago(hint.since, now, t) }),
+    ];
+  }
+  const beat = grant.runner.lastHeartbeatAt
+    ? [t('settings.secretsLastHeartbeat', { ago: ago(grant.runner.lastHeartbeatAt, now, t) })]
+    : [];
+  if (hint.reason === 'FETCHED_NOT_ACKED') {
+    return [t('settings.secretsFetchedNotAcked', { machine, ago: ago(hint.since, now, t) }), ...beat];
+  }
+  return [t('settings.secretsNotFetchedFor', { machine, span: span(hint.since, now, t) }), ...beat];
 }
 
-const TIME = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const formatTime24 = (at: Date, locale: UiLanguage): string =>
+  new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+
+const formatShortDay = (at: Date, locale: UiLanguage): string =>
+  formatUiDate(at, locale, { month: 'short', day: 'numeric' });
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** "01:28" today, "Nov 12" before. */
-export function shortWhen(iso: string, now: number): string {
+export function shortWhen(iso: string, now: number, locale: UiLanguage = 'en'): string {
   const at = new Date(iso);
-  return sameDay(at, new Date(now)) ? TIME.format(at) : DAY.format(at);
+  return sameDay(at, new Date(now)) ? formatTime24(at, locale) : formatShortDay(at, locale);
 }
 
 /** "Today, 01:28" today, "Nov 2" before. */
-export function lastUsedWhen(iso: string | null, now: number): string {
-  if (!iso) return 'Never';
+export function lastUsedWhen(
+  iso: string | null,
+  now: number,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
+  if (!iso) return t('settings.accessTokensExpiryNever');
   const at = new Date(iso);
-  return sameDay(at, new Date(now)) ? `Today, ${TIME.format(at)}` : DAY.format(at);
+  return sameDay(at, new Date(now))
+    ? t('settings.secretsTodayTime', { time: formatTime24(at, locale) })
+    : formatShortDay(at, locale);
 }
 
 /** "Nov 9". */
-export const dayOf = (iso: string) => DAY.format(new Date(iso));
+export const dayOf = (iso: string, locale: UiLanguage = 'en') => formatShortDay(new Date(iso), locale);
 
 /** "Nov 17, 01:28". */
-export const dayAndTime = (iso: string) => `${dayOf(iso)}, ${TIME.format(new Date(iso))}`;
+export const dayAndTime = (iso: string, locale: UiLanguage = 'en') =>
+  `${dayOf(iso, locale)}, ${formatTime24(new Date(iso), locale)}`;
 
 /** What the copy is called on the machine: the env name or the file path. */
 export const exposedName = (grant: SecretGrant) => grant.envName ?? grant.filePath ?? '';
 
-export const copies = (n: number) => (n === 1 ? '1 live copy' : `${n} live copies`);
+export const copies = (n: number, t: Translator['t'] = englishTranslator.t) =>
+  t('settings.secretsLiveCopiesCount', { count: n });

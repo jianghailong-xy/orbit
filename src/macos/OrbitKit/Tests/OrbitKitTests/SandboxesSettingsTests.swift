@@ -294,25 +294,35 @@ final class SandboxesSettingsTests: XCTestCase {
     // MARK: - Copy parity & wiring
 
     func testCopyMatchesWebSandboxesPage() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try read("src/web/src/pages/settings/SandboxesPage.tsx")
         let index = try read("src/shared/src/settingsIndex.ts")
         let rows = try read("src/web/src/lib/sandboxRows.ts")
 
-        XCTAssertTrue(page.contains(AccountSandboxes.pageDescription))
-        XCTAssertTrue(page.contains("const ENABLE_TITLE = '\(AccountSandboxes.enableTitle)';"))
+        let pageKeys: [(String, String)] = [
+            (OrbitL10n.Settings.sandboxesPageDescription, AccountSandboxes.pageDescription),
+            (OrbitL10n.Settings.sandboxesEnableTitle, AccountSandboxes.enableTitle),
+            (OrbitL10n.Settings.sandboxesHeroNote, AccountSandboxes.heroNote),
+            (OrbitL10n.Settings.sandboxesRunningAndPending, AccountSandboxes.runningAndPendingHeader),
+            (OrbitL10n.Settings.sandboxesEmptyRunning, AccountSandboxes.emptyRunning),
+            (OrbitL10n.Settings.sandboxesPrevMonth, AccountSandboxes.previousMonth),
+            (OrbitL10n.Settings.sandboxesNextMonth, AccountSandboxes.nextMonth),
+            (OrbitL10n.Settings.sandboxesHistory, AccountSandboxes.historyHeader),
+            (OrbitL10n.Settings.sandboxesAllSandboxes, AccountSandboxes.allSandboxesLabel),
+            (OrbitL10n.Settings.sandboxesEmptyHistory, AccountSandboxes.emptyHistory),
+            (OrbitL10n.Settings.sandboxesStopTitle, AccountSandboxes.stopTitle),
+            (OrbitL10n.Settings.sandboxesStopLinuxDesc, AccountSandboxes.stopDescription),
+            (OrbitL10n.Settings.sandboxesCouldNotLoad, AccountSandboxes.couldNotLoad),
+        ]
+        for (key, value) in pageKeys {
+            XCTAssertTrue(page.contains("t('\(key)'"), "SandboxesPage.tsx missing \(key)")
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         XCTAssertTrue(index.contains("'\(AccountSandboxes.enableDescription)'"))
-        XCTAssertTrue(page.contains(AccountSandboxes.heroNote))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.runningAndPendingHeader)\""))
-        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyRunning)'"))
-        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.previousMonth)\""))
-        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.nextMonth)\""))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.historyHeader)\""))
-        XCTAssertTrue(page.contains(">\(AccountSandboxes.allSandboxesLabel)<"))
-        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyHistory)'"))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.stopTitle)\""))
-        XCTAssertTrue(page.contains("\"\(AccountSandboxes.stopDescription)\""))
-        XCTAssertTrue(page.contains(AccountSandboxes.couldNotLoad))
-        XCTAssertTrue(rows.contains("title: 'Turn sandboxes off?'"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffTitle')"))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.sandboxesTurnOffTitle).isEmpty)
     }
 
     func testIOSSandboxesWiringAndConventions() throws {
@@ -439,8 +449,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 3, android: 1, windows: 1).description,
                        "3 sandboxes will stop. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
         let rows = try read("src/web/src/lib/sandboxRows.ts")
-        XCTAssertTrue(rows.contains("windows > 0 && 'Windows sandboxes are discarded with their files and installed programs.',"))
-        XCTAssertTrue(rows.contains("export const WINDOWS_STOP_COPY = '\(AccountSandboxes.windowsStopCopy)';"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffWindowsDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesWindowsStopCopy')"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.sandboxesWindowsStopCopy), AccountSandboxes.windowsStopCopy)
 
         // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
         XCTAssertEqual(AccountSandboxes.enableDescription,
@@ -449,8 +460,8 @@ final class SandboxesSettingsTests: XCTestCase {
         // Both Settings pages count Android and Windows apart when they ask.
         for page in ["SettingsMacSandboxesPage.swift", "SandboxesSettingsView.swift"] {
             let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/" + page)
-            XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count)"), page)
-            XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row))"), page)
+            XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count,"), page)
+            XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row, l10n: l10n))"), page)
         }
     }
 

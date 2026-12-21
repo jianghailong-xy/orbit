@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { queryOptions } from '@tanstack/react-query';
+import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import { api, ApiError, authedFetch, type ShareLink } from '../api';
+import { englishTranslator, type Translator } from './locale';
 
 /**
  * Drive: the account's drive as the owner's routes answer it (docs/drive-technical-design.md §4.1,
@@ -308,15 +310,21 @@ export function formatBinarySize(bytes: number): string {
  * (the reader's time, with the day when it is not today) once it is over 10 minutes old, or when reading it again failed
  * and it stays on screen; both on one line; null otherwise. OrbitKit and the Android core say the same.
  */
-export function storageFreshness(usage: { asOf?: string; stale?: boolean }, now = new Date(), refreshFailed = false): string | null {
+export function storageFreshness(
+  usage: { asOf?: string; stale?: boolean },
+  now = new Date(),
+  refreshFailed = false,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string | null {
   const parts: string[] = [];
   const at = usage.asOf ? new Date(usage.asOf) : null;
   if (at && (refreshFailed || now.getTime() - at.getTime() > 10 * 60_000)) {
     const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    const day = at.toDateString() === now.toDateString() ? '' : `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `;
-    parts.push(`as of ${day}${time}`);
+    const day = at.toDateString() === now.toDateString() ? '' : `${formatUiDate(at, locale, { month: 'short', day: 'numeric' })}, `;
+    parts.push(t('settings.storageAsOf', { when: `${day}${time}` }));
   }
-  if (usage.stale) parts.push('Updating…');
+  if (usage.stale) parts.push(t('settings.storageUpdating'));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 

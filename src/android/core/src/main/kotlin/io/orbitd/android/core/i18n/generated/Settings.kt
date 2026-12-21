@@ -436,6 +436,280 @@ object Settings {
     const val updateSignature = "settings.updateSignature"
     const val updateCancelled = "settings.updateCancelled"
     const val updateInstallFailed = "settings.updateInstallFailed"
+    const val sandboxesPageDescription = "settings.sandboxesPageDescription"
+    const val sandboxesEnableTitle = "settings.sandboxesEnableTitle"
+    const val sandboxesThisMonth = "settings.sandboxesThisMonth"
+    const val sandboxesMonthSoFar = "settings.sandboxesMonthSoFar"
+    const val sandboxesPrevMonth = "settings.sandboxesPrevMonth"
+    const val sandboxesNextMonth = "settings.sandboxesNextMonth"
+    const val sandboxesCoreHoursUnit = "settings.sandboxesCoreHoursUnit"
+    const val sandboxesCoreHoursSingle = "settings.sandboxesCoreHoursSingle"
+    const val sandboxesCoreHoursPlural = "settings.sandboxesCoreHoursPlural"
+    const val sandboxesHeroNote = "settings.sandboxesHeroNote"
+    const val sandboxesByDay = "settings.sandboxesByDay"
+    const val sandboxesByDayAria = "settings.sandboxesByDayAria"
+    const val sandboxesToday = "settings.sandboxesToday"
+    const val sandboxesDaySoFar = "settings.sandboxesDaySoFar"
+    const val sandboxesDaySandboxes = "settings.sandboxesDaySandboxes"
+    const val sandboxesRunningAndPending = "settings.sandboxesRunningAndPending"
+    const val sandboxesEmptyRunning = "settings.sandboxesEmptyRunning"
+    const val sandboxesLoading = "settings.sandboxesLoading"
+    const val sandboxesHistory = "settings.sandboxesHistory"
+    const val sandboxesAllSandboxes = "settings.sandboxesAllSandboxes"
+    const val sandboxesEmptyHistory = "settings.sandboxesEmptyHistory"
+    const val sandboxesCouldNotLoad = "settings.sandboxesCouldNotLoad"
+    const val sandboxesShowMore = "settings.sandboxesShowMore"
+    const val sandboxesShowingOf = "settings.sandboxesShowingOf"
+    const val sandboxesStop = "settings.sandboxesStop"
+    const val sandboxesStopTitle = "settings.sandboxesStopTitle"
+    const val sandboxesStopLinuxDesc = "settings.sandboxesStopLinuxDesc"
+    const val sandboxesStopEphemeralDesc = "settings.sandboxesStopEphemeralDesc"
+    const val sandboxesAndroidStopCopy = "settings.sandboxesAndroidStopCopy"
+    const val sandboxesWindowsStopCopy = "settings.sandboxesWindowsStopCopy"
+    const val sandboxesTurnOffTitle = "settings.sandboxesTurnOffTitle"
+    const val sandboxesTurnOffConfirm = "settings.sandboxesTurnOffConfirm"
+    const val sandboxesTurnOffNoRunning = "settings.sandboxesTurnOffNoRunning"
+    const val sandboxesTurnOffOneRunning = "settings.sandboxesTurnOffOneRunning"
+    const val sandboxesTurnOffManyRunning = "settings.sandboxesTurnOffManyRunning"
+    const val sandboxesTurnOffWillStop = "settings.sandboxesTurnOffWillStop"
+    const val sandboxesTurnOffAndroidDiscarded = "settings.sandboxesTurnOffAndroidDiscarded"
+    const val sandboxesTurnOffWindowsDiscarded = "settings.sandboxesTurnOffWindowsDiscarded"
+    const val sandboxesTurnOffLinuxKept = "settings.sandboxesTurnOffLinuxKept"
+    const val sandboxesTurnOffAgentsCannot = "settings.sandboxesTurnOffAgentsCannot"
+    const val sandboxesTurnOffAgentsCannotWakeLinux = "settings.sandboxesTurnOffAgentsCannotWakeLinux"
+    const val sandboxesDeleteTitle = "settings.sandboxesDeleteTitle"
+    const val sandboxesDeleteDesc = "settings.sandboxesDeleteDesc"
+    const val sandboxesDeleteDiskSize = "settings.sandboxesDeleteDiskSize"
+    const val sandboxesDeleteDiskUsed = "settings.sandboxesDeleteDiskUsed"
+    const val sandboxesDeleteMenu = "settings.sandboxesDeleteMenu"
+    const val sandboxesDeleteConfirm = "settings.sandboxesDeleteConfirm"
+    const val sandboxesHistoryButton = "settings.sandboxesHistoryButton"
+    const val sandboxesHideHistoryButton = "settings.sandboxesHideHistoryButton"
+    const val sandboxesHistoryLoadFailed = "settings.sandboxesHistoryLoadFailed"
+    const val sandboxesStopWaiting = "settings.sandboxesStopWaiting"
+    const val sandboxesForOwnTerminal = "settings.sandboxesForOwnTerminal"
+    const val sandboxesForSession = "settings.sandboxesForSession"
+    const val sandboxesForPrefix = "settings.sandboxesForPrefix"
+    const val sandboxesUntitledConversation = "settings.sandboxesUntitledConversation"
+    const val sandboxesStateStarting = "settings.sandboxesStateStarting"
+    const val sandboxesStateSeeding = "settings.sandboxesStateSeeding"
+    const val sandboxesStateRunning = "settings.sandboxesStateRunning"
+    const val sandboxesStateStopping = "settings.sandboxesStateStopping"
+    const val sandboxesStateStopped = "settings.sandboxesStateStopped"
+    const val sandboxesStateCancelled = "settings.sandboxesStateCancelled"
+    const val sandboxesStateWaking = "settings.sandboxesStateWaking"
+    const val sandboxesStateFailed = "settings.sandboxesStateFailed"
+    const val sandboxesStateDeleted = "settings.sandboxesStateDeleted"
+    const val sandboxesStateQueued = "settings.sandboxesStateQueued"
+    const val sandboxesStateResetting = "settings.sandboxesStateResetting"
+    const val sandboxesStateDeviceDiscarded = "settings.sandboxesStateDeviceDiscarded"
+    const val sandboxesStateStoppedDeviceDiscarded = "settings.sandboxesStateStoppedDeviceDiscarded"
+    const val sandboxesStateFilesDeleted = "settings.sandboxesStateFilesDeleted"
+    const val sandboxesStateStoppedFilesDeleted = "settings.sandboxesStateStoppedFilesDeleted"
+    const val sandboxesStopReasonAgent = "settings.sandboxesStopReasonAgent"
+    const val sandboxesStopReasonOwner = "settings.sandboxesStopReasonOwner"
+    const val sandboxesStopReasonAdmin = "settings.sandboxesStopReasonAdmin"
+    const val sandboxesStopReasonSessionEnded = "settings.sandboxesStopReasonSessionEnded"
+    const val sandboxesStopReasonTtl = "settings.sandboxesStopReasonTtl"
+    const val sandboxesStopReasonIdle = "settings.sandboxesStopReasonIdle"
+    const val sandboxesStopReasonAccountDisabled = "settings.sandboxesStopReasonAccountDisabled"
+    const val sandboxesStopReasonSwitchedOff = "settings.sandboxesStopReasonSwitchedOff"
+    const val sandboxesStopReasonLost = "settings.sandboxesStopReasonLost"
+    const val sandboxesStopReasonOom = "settings.sandboxesStopReasonOom"
+    const val sandboxesStopReasonNetwork = "settings.sandboxesStopReasonNetwork"
+    const val sandboxesStopReasonNoCapacity = "settings.sandboxesStopReasonNoCapacity"
+    const val sandboxesStopReasonSettings = "settings.sandboxesStopReasonSettings"
+    const val sandboxesPurgeReasonExpired = "settings.sandboxesPurgeReasonExpired"
+    const val sandboxesPurgeReasonAgent = "settings.sandboxesPurgeReasonAgent"
+    const val sandboxesPurgeReasonOwner = "settings.sandboxesPurgeReasonOwner"
+    const val sandboxesPurgeReasonAdmin = "settings.sandboxesPurgeReasonAdmin"
+    const val sandboxesPurgeReasonAccountDeleted = "settings.sandboxesPurgeReasonAccountDeleted"
+    const val sandboxesPurgeReasonRecycled = "settings.sandboxesPurgeReasonRecycled"
+    const val sandboxesPurgeReasonFailedStale = "settings.sandboxesPurgeReasonFailedStale"
+    const val sandboxesPurgeReasonDiskLost = "settings.sandboxesPurgeReasonDiskLost"
+    const val sandboxesWaitingForRoom = "settings.sandboxesWaitingForRoom"
+    const val sandboxesPosition = "settings.sandboxesPosition"
+    const val sandboxesSinceClock = "settings.sandboxesSinceClock"
+    const val sandboxesStartedClock = "settings.sandboxesStartedClock"
+    const val sandboxesStopsNow = "settings.sandboxesStopsNow"
+    const val sandboxesStopsNowLower = "settings.sandboxesStopsNowLower"
+    const val sandboxesTimeLeftHours = "settings.sandboxesTimeLeftHours"
+    const val sandboxesTimeLeftMinutes = "settings.sandboxesTimeLeftMinutes"
+    const val sandboxesDiskKeptUntil = "settings.sandboxesDiskKeptUntil"
+    const val sandboxesWhenStarted = "settings.sandboxesWhenStarted"
+    const val sandboxesWhenSince = "settings.sandboxesWhenSince"
+    const val sandboxesWhenMade = "settings.sandboxesWhenMade"
+    const val sandboxesQueuedWaiting = "settings.sandboxesQueuedWaiting"
+    const val sandboxesQueuedWaitingSince = "settings.sandboxesQueuedWaitingSince"
+    const val sandboxesQueuedPosition = "settings.sandboxesQueuedPosition"
+    const val sandboxesHistoryCreated = "settings.sandboxesHistoryCreated"
+    const val sandboxesHistoryWoken = "settings.sandboxesHistoryWoken"
+    const val sandboxesHistoryQueuedForRoom = "settings.sandboxesHistoryQueuedForRoom"
+    const val sandboxesHistoryQueueStarted = "settings.sandboxesHistoryQueueStarted"
+    const val sandboxesHistoryQueueStartedAfter = "settings.sandboxesHistoryQueueStartedAfter"
+    const val sandboxesHistoryQueueTimedOut = "settings.sandboxesHistoryQueueTimedOut"
+    const val sandboxesHistoryQueueTimedOutAfter = "settings.sandboxesHistoryQueueTimedOutAfter"
+    const val sandboxesHistoryQueueCancelled = "settings.sandboxesHistoryQueueCancelled"
+    const val sandboxesHistoryQueueCannotFit = "settings.sandboxesHistoryQueueCannotFit"
+    const val sandboxesHistoryQueueLeft = "settings.sandboxesHistoryQueueLeft"
+    const val sandboxesHistoryCreatedBy = "settings.sandboxesHistoryCreatedBy"
+    const val sandboxesHistoryWokenFor = "settings.sandboxesHistoryWokenFor"
+    const val sandboxesDeletedOn = "settings.sandboxesDeletedOn"
+    const val sandboxesDeletedReason = "settings.sandboxesDeletedReason"
+    const val sandboxesDeletedOnReason = "settings.sandboxesDeletedOnReason"
+    const val sandboxesFailedReason = "settings.sandboxesFailedReason"
+    const val sandboxesBillMade = "settings.sandboxesBillMade"
+    const val sandboxesNothingRunning = "settings.sandboxesNothingRunning"
+    const val sandboxesRunningNowSingleCore = "settings.sandboxesRunningNowSingleCore"
+    const val sandboxesRunningNowMultiCore = "settings.sandboxesRunningNowMultiCore"
+    const val sandboxesRunningNowQueued = "settings.sandboxesRunningNowQueued"
+    const val sandboxesHomeOff = "settings.sandboxesHomeOff"
+    const val sandboxesHomeRunning = "settings.sandboxesHomeRunning"
+    const val sandboxesHomeQueued = "settings.sandboxesHomeQueued"
+    const val sandboxesHomeRunningQueued = "settings.sandboxesHomeRunningQueued"
+    const val sandboxesCpuLabel = "settings.sandboxesCpuLabel"
+    const val sandboxesMemoryLabel = "settings.sandboxesMemoryLabel"
+    const val sandboxesDiskLabel = "settings.sandboxesDiskLabel"
+    const val sandboxesResourcesAria = "settings.sandboxesResourcesAria"
+    const val sandboxesWhenAndResourcesAria = "settings.sandboxesWhenAndResourcesAria"
+    const val sandboxesCoreSingle = "settings.sandboxesCoreSingle"
+    const val sandboxesCorePlural = "settings.sandboxesCorePlural"
+    const val sandboxesDiskSize = "settings.sandboxesDiskSize"
+    const val sandboxesDiskOf = "settings.sandboxesDiskOf"
+    const val sandboxesWaitSec = "settings.sandboxesWaitSec"
+    const val sandboxesWaitMin = "settings.sandboxesWaitMin"
+    const val sandboxesWaitMinSec = "settings.sandboxesWaitMinSec"
+    const val sandboxesWaitHours = "settings.sandboxesWaitHours"
+    const val sandboxesWaitHoursMin = "settings.sandboxesWaitHoursMin"
+    const val storageDrive = "settings.storageDrive"
+    const val storageFull = "settings.storageFull"
+    const val storageOfLimit = "settings.storageOfLimit"
+    const val storageDriveSplit = "settings.storageDriveSplit"
+    const val storageNoteNear = "settings.storageNoteNear"
+    const val storageNoteNearWithTrash = "settings.storageNoteNearWithTrash"
+    const val storageNoteFull = "settings.storageNoteFull"
+    const val storageOpenTrash = "settings.storageOpenTrash"
+    const val storageReadFailed = "settings.storageReadFailed"
+    const val storageReading = "settings.storageReading"
+    const val storageKeptCaption = "settings.storageKeptCaption"
+    const val storageLegendDriveFiles = "settings.storageLegendDriveFiles"
+    const val storageLegendTrash = "settings.storageLegendTrash"
+    const val storageLegendOther = "settings.storageLegendOther"
+    const val storageLegendFilesShort = "settings.storageLegendFilesShort"
+    const val storageLegendOtherShort = "settings.storageLegendOtherShort"
+    const val storageDriveStorage = "settings.storageDriveStorage"
+    const val storageStoreFull = "settings.storageStoreFull"
+    const val storageStoreNear = "settings.storageStoreNear"
+    const val storageEverythingElse = "settings.storageEverythingElse"
+    const val storageEverythingElseDesc = "settings.storageEverythingElseDesc"
+    const val storageEverythingElseDescQuota = "settings.storageEverythingElseDescQuota"
+    const val storageEverythingElseShort = "settings.storageEverythingElseShort"
+    const val storageEverythingElseNotLimited = "settings.storageEverythingElseNotLimited"
+    const val storageFilesCount = "settings.storageFilesCount"
+    const val storageInThisAccount = "settings.storageInThisAccount"
+    const val storageOtherStorage = "settings.storageOtherStorage"
+    const val storageStoredFiles = "settings.storageStoredFiles"
+    const val storageAddedEachWeek = "settings.storageAddedEachWeek"
+    const val storageFoot = "settings.storageFoot"
+    const val storageUpdating = "settings.storageUpdating"
+    const val storageAsOf = "settings.storageAsOf"
+    const val storageCouldNotRead = "settings.storageCouldNotRead"
+    const val secretsOnMachinesNow = "settings.secretsOnMachinesNow"
+    const val secretsLiveCount = "settings.secretsLiveCount"
+    const val secretsLiveCountAttention = "settings.secretsLiveCountAttention"
+    const val secretsOnMachinesNote = "settings.secretsOnMachinesNote"
+    const val secretsUnconfirmedWarning = "settings.secretsUnconfirmedWarning"
+    const val secretsMachineFilter = "settings.secretsMachineFilter"
+    const val secretsAllMachines = "settings.secretsAllMachines"
+    const val secretsShowRemoved = "settings.secretsShowRemoved"
+    const val secretsCouldNotLoadGrants = "settings.secretsCouldNotLoadGrants"
+    const val secretsEmptyGrants = "settings.secretsEmptyGrants"
+    const val secretsSavedHeader = "settings.secretsSavedHeader"
+    const val secretsAddSecret = "settings.secretsAddSecret"
+    const val secretsSavedNote = "settings.secretsSavedNote"
+    const val secretsCouldNotLoadSaved = "settings.secretsCouldNotLoadSaved"
+    const val secretsEmptySaved = "settings.secretsEmptySaved"
+    const val secretsSavedFootnote = "settings.secretsSavedFootnote"
+    const val secretsDeliveryCancelled = "settings.secretsDeliveryCancelled"
+    const val secretsCopyRevoked = "settings.secretsCopyRevoked"
+    const val secretsCopyOnMachine = "settings.secretsCopyOnMachine"
+    const val secretsEndCopyFailed = "settings.secretsEndCopyFailed"
+    const val secretsColSecret = "settings.secretsColSecret"
+    const val secretsColExposedAs = "settings.secretsColExposedAs"
+    const val secretsColMachine = "settings.secretsColMachine"
+    const val secretsColUsedBy = "settings.secretsColUsedBy"
+    const val secretsColState = "settings.secretsColState"
+    const val secretsColLabel = "settings.secretsColLabel"
+    const val secretsColSaved = "settings.secretsColSaved"
+    const val secretsColLastUsed = "settings.secretsColLastUsed"
+    const val secretsColLiveCopies = "settings.secretsColLiveCopies"
+    const val secretsFromSaved = "settings.secretsFromSaved"
+    const val secretsEnteredOnCard = "settings.secretsEnteredOnCard"
+    const val secretsExposureFile = "settings.secretsExposureFile"
+    const val secretsExposureEnv = "settings.secretsExposureEnv"
+    const val secretsRunnerDeletedTag = "settings.secretsRunnerDeletedTag"
+    const val secretsUntitledTask = "settings.secretsUntitledTask"
+    const val secretsUntitledSession = "settings.secretsUntitledSession"
+    const val secretsKindTask = "settings.secretsKindTask"
+    const val secretsKindSession = "settings.secretsKindSession"
+    const val secretsEndsWithKind = "settings.secretsEndsWithKind"
+    const val secretsExpiresAt = "settings.secretsExpiresAt"
+    const val secretsWaitingDelete = "settings.secretsWaitingDelete"
+    const val secretsRunnerDeletedAt = "settings.secretsRunnerDeletedAt"
+    const val secretsRemovedAt = "settings.secretsRemovedAt"
+    const val secretsChipActive = "settings.secretsChipActive"
+    const val secretsChipWaiting = "settings.secretsChipWaiting"
+    const val secretsChipRemoving = "settings.secretsChipRemoving"
+    const val secretsChipUnconfirmed = "settings.secretsChipUnconfirmed"
+    const val secretsChipRemoved = "settings.secretsChipRemoved"
+    const val secretsEndTaskEnded = "settings.secretsEndTaskEnded"
+    const val secretsEndSessionEnded = "settings.secretsEndSessionEnded"
+    const val secretsEndExpired = "settings.secretsEndExpired"
+    const val secretsEndWithdrawn = "settings.secretsEndWithdrawn"
+    const val secretsEndRevoked = "settings.secretsEndRevoked"
+    const val secretsEndMoved = "settings.secretsEndMoved"
+    const val secretsEndRunnerDeleted = "settings.secretsEndRunnerDeleted"
+    const val secretsEndKeyUnreadable = "settings.secretsEndKeyUnreadable"
+    const val secretsEndDeliveryFailed = "settings.secretsEndDeliveryFailed"
+    const val secretsUnknownMachine = "settings.secretsUnknownMachine"
+    const val secretsOffline = "settings.secretsOffline"
+    const val secretsLastHeartbeat = "settings.secretsLastHeartbeat"
+    const val secretsFetchedNotAcked = "settings.secretsFetchedNotAcked"
+    const val secretsNotFetchedFor = "settings.secretsNotFetchedFor"
+    const val secretsTodayTime = "settings.secretsTodayTime"
+    const val secretsNone = "settings.secretsNone"
+    const val secretsWaitingTag = "settings.secretsWaitingTag"
+    const val secretsReplace = "settings.secretsReplace"
+    const val secretsSavedSuccess = "settings.secretsSavedSuccess"
+    const val secretsSavedSuccessDetail = "settings.secretsSavedSuccessDetail"
+    const val secretsSaveFailed = "settings.secretsSaveFailed"
+    const val secretsAddDescription = "settings.secretsAddDescription"
+    const val secretsLabelField = "settings.secretsLabelField"
+    const val secretsLabelPlaceholder = "settings.secretsLabelPlaceholder"
+    const val secretsValueField = "settings.secretsValueField"
+    const val secretsValuePlaceholder = "settings.secretsValuePlaceholder"
+    const val secretsReplacedSuccess = "settings.secretsReplacedSuccess"
+    const val secretsReplacedSuccessDetail = "settings.secretsReplacedSuccessDetail"
+    const val secretsReplaceFailed = "settings.secretsReplaceFailed"
+    const val secretsReplaceTitle = "settings.secretsReplaceTitle"
+    const val secretsReplaceDescription = "settings.secretsReplaceDescription"
+    const val secretsNewValueField = "settings.secretsNewValueField"
+    const val secretsNewValuePlaceholder = "settings.secretsNewValuePlaceholder"
+    const val secretsDeletedSuccess = "settings.secretsDeletedSuccess"
+    const val secretsDeletedSuccessRevoking = "settings.secretsDeletedSuccessRevoking"
+    const val secretsDeleteFailed = "settings.secretsDeleteFailed"
+    const val secretsDeleteTitle = "settings.secretsDeleteTitle"
+    const val secretsDeleteDescription = "settings.secretsDeleteDescription"
+    const val secretsDeleteDescriptionWithCopies = "settings.secretsDeleteDescriptionWithCopies"
+    const val secretsAlsoRevokeCopies = "settings.secretsAlsoRevokeCopies"
+    const val secretsDeleteOneCopyDetail = "settings.secretsDeleteOneCopyDetail"
+    const val secretsDeleteManyCopiesDetail = "settings.secretsDeleteManyCopiesDetail"
+    const val secretsLiveCopiesCount = "settings.secretsLiveCopiesCount"
+    const val secretsSpanSec = "settings.secretsSpanSec"
+    const val secretsSpanMin = "settings.secretsSpanMin"
+    const val secretsSpanHour = "settings.secretsSpanHour"
+    const val secretsSpanDay = "settings.secretsSpanDay"
+    const val secretsSpanAgo = "settings.secretsSpanAgo"
 }
 
 internal val settingsEn: Map<String, List<Node>> = mapOf(
@@ -871,6 +1145,280 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.updateSignature" to listOf(Node.Text("The download isn’t signed with this app’s certificate and was deleted.")),
     "settings.updateCancelled" to listOf(Node.Text("The update was cancelled.")),
     "settings.updateInstallFailed" to listOf(Node.Text("Android couldn’t install the update.")),
+    "settings.sandboxesPageDescription" to listOf(Node.Text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.")),
+    "settings.sandboxesEnableTitle" to listOf(Node.Text("Enable sandboxes")),
+    "settings.sandboxesThisMonth" to listOf(Node.Text("This month")),
+    "settings.sandboxesMonthSoFar" to listOf(Node.Arg("month"), Node.Text(" so far")),
+    "settings.sandboxesPrevMonth" to listOf(Node.Text("Previous month")),
+    "settings.sandboxesNextMonth" to listOf(Node.Text("Next month")),
+    "settings.sandboxesCoreHoursUnit" to listOf(Node.Text("core-hours")),
+    "settings.sandboxesCoreHoursSingle" to listOf(Node.Arg("num"), Node.Text(" core-hour")),
+    "settings.sandboxesCoreHoursPlural" to listOf(Node.Arg("num"), Node.Text(" core-hours")),
+    "settings.sandboxesHeroNote" to listOf(Node.Text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.")),
+    "settings.sandboxesByDay" to listOf(Node.Text("By day")),
+    "settings.sandboxesByDayAria" to listOf(Node.Text("Core-hours by day, "), Node.Arg("month")),
+    "settings.sandboxesToday" to listOf(Node.Text("Today")),
+    "settings.sandboxesDaySoFar" to listOf(Node.Arg("day"), Node.Text(", so far")),
+    "settings.sandboxesDaySandboxes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes"))))),
+    "settings.sandboxesRunningAndPending" to listOf(Node.Text("Running and pending")),
+    "settings.sandboxesEmptyRunning" to listOf(Node.Text("No sandbox is running or starting.")),
+    "settings.sandboxesLoading" to listOf(Node.Text("Loading…")),
+    "settings.sandboxesHistory" to listOf(Node.Text("History")),
+    "settings.sandboxesAllSandboxes" to listOf(Node.Text("All sandboxes")),
+    "settings.sandboxesEmptyHistory" to listOf(Node.Text("No sandbox yet. An agent creates one when a check needs it.")),
+    "settings.sandboxesCouldNotLoad" to listOf(Node.Text("Couldn't load sandboxes.")),
+    "settings.sandboxesShowMore" to listOf(Node.Text("Show more")),
+    "settings.sandboxesShowingOf" to listOf(Node.Text("Showing "), Node.Arg("shown"), Node.Text(" of "), Node.Arg("total")),
+    "settings.sandboxesStop" to listOf(Node.Text("Stop")),
+    "settings.sandboxesStopTitle" to listOf(Node.Text("Stop this sandbox?")),
+    "settings.sandboxesStopLinuxDesc" to listOf(Node.Text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.")),
+    "settings.sandboxesStopEphemeralDesc" to listOf(Node.Text("It stops adding core-hours. "), Node.Arg("copy")),
+    "settings.sandboxesAndroidStopCopy" to listOf(Node.Text("The Android device and its data are discarded. It cannot be woken.")),
+    "settings.sandboxesWindowsStopCopy" to listOf(Node.Text("Stopping this Windows sandbox deletes its files and installed programs.")),
+    "settings.sandboxesTurnOffTitle" to listOf(Node.Text("Turn sandboxes off?")),
+    "settings.sandboxesTurnOffConfirm" to listOf(Node.Text("Turn off")),
+    "settings.sandboxesTurnOffNoRunning" to listOf(Node.Text("No sandbox is running.")),
+    "settings.sandboxesTurnOffOneRunning" to listOf(Node.Text("1 running sandbox will stop. It keeps its disk for 30 days.")),
+    "settings.sandboxesTurnOffManyRunning" to listOf(Node.Arg("count"), Node.Text(" running sandboxes will stop. Each keeps its disk for 30 days.")),
+    "settings.sandboxesTurnOffWillStop" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 sandbox will stop.")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes will stop."))))),
+    "settings.sandboxesTurnOffAndroidDiscarded" to listOf(Node.Text("Android devices are discarded.")),
+    "settings.sandboxesTurnOffWindowsDiscarded" to listOf(Node.Text("Windows sandboxes are discarded with their files and installed programs.")),
+    "settings.sandboxesTurnOffLinuxKept" to listOf(Node.Text("Linux disks are kept for 30 days.")),
+    "settings.sandboxesTurnOffAgentsCannot" to listOf(Node.Arg("stops"), Node.Text(" Agents cannot create or wake a sandbox until you turn this on again.")),
+    "settings.sandboxesTurnOffAgentsCannotWakeLinux" to listOf(Node.Arg("stops"), Node.Text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")),
+    "settings.sandboxesDeleteTitle" to listOf(Node.Text("Delete this sandbox ("), Node.Arg("image"), Node.Text(")?")),
+    "settings.sandboxesDeleteDesc" to listOf(Node.Text("This deletes "), Node.Arg("used"), Node.Text(" and everything on it now, not after 30 days. It cannot be undone.")),
+    "settings.sandboxesDeleteDiskSize" to listOf(Node.Text("its "), Node.Arg("gb"), Node.Text(" GB disk")),
+    "settings.sandboxesDeleteDiskUsed" to listOf(Node.Text("its disk ("), Node.Arg("disk"), Node.Text(" used)")),
+    "settings.sandboxesDeleteMenu" to listOf(Node.Text("Delete…")),
+    "settings.sandboxesDeleteConfirm" to listOf(Node.Text("Delete")),
+    "settings.sandboxesHistoryButton" to listOf(Node.Text("History")),
+    "settings.sandboxesHideHistoryButton" to listOf(Node.Text("Hide history")),
+    "settings.sandboxesHistoryLoadFailed" to listOf(Node.Text("Couldn't load the history. Close and open it to try again.")),
+    "settings.sandboxesStopWaiting" to listOf(Node.Text("Stop waiting")),
+    "settings.sandboxesForOwnTerminal" to listOf(Node.Text("for your own terminal")),
+    "settings.sandboxesForSession" to listOf(Node.Text("for "), Node.Arg("title")),
+    "settings.sandboxesForPrefix" to listOf(Node.Text("for ")),
+    "settings.sandboxesUntitledConversation" to listOf(Node.Text("Untitled conversation")),
+    "settings.sandboxesStateStarting" to listOf(Node.Text("Starting")),
+    "settings.sandboxesStateSeeding" to listOf(Node.Text("Copying checkout")),
+    "settings.sandboxesStateRunning" to listOf(Node.Text("Running")),
+    "settings.sandboxesStateStopping" to listOf(Node.Text("Stopping")),
+    "settings.sandboxesStateStopped" to listOf(Node.Text("Stopped")),
+    "settings.sandboxesStateCancelled" to listOf(Node.Text("Cancelled")),
+    "settings.sandboxesStateWaking" to listOf(Node.Text("Waking")),
+    "settings.sandboxesStateFailed" to listOf(Node.Text("Failed")),
+    "settings.sandboxesStateDeleted" to listOf(Node.Text("Deleted")),
+    "settings.sandboxesStateQueued" to listOf(Node.Text("Queued")),
+    "settings.sandboxesStateResetting" to listOf(Node.Text("Resetting")),
+    "settings.sandboxesStateDeviceDiscarded" to listOf(Node.Text("Device discarded")),
+    "settings.sandboxesStateStoppedDeviceDiscarded" to listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Device discarded")),
+    "settings.sandboxesStateFilesDeleted" to listOf(Node.Text("Stopped · Files deleted")),
+    "settings.sandboxesStateStoppedFilesDeleted" to listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Files deleted")),
+    "settings.sandboxesStopReasonAgent" to listOf(Node.Text("stopped by an agent")),
+    "settings.sandboxesStopReasonOwner" to listOf(Node.Text("stopped by you")),
+    "settings.sandboxesStopReasonAdmin" to listOf(Node.Text("stopped by an administrator")),
+    "settings.sandboxesStopReasonSessionEnded" to listOf(Node.Text("its session ended")),
+    "settings.sandboxesStopReasonTtl" to listOf(Node.Text("its time ran out")),
+    "settings.sandboxesStopReasonIdle" to listOf(Node.Text("idle for 15 minutes")),
+    "settings.sandboxesStopReasonAccountDisabled" to listOf(Node.Text("the account is disabled")),
+    "settings.sandboxesStopReasonSwitchedOff" to listOf(Node.Text("sandboxes were switched off")),
+    "settings.sandboxesStopReasonLost" to listOf(Node.Text("its Pod was lost")),
+    "settings.sandboxesStopReasonOom" to listOf(Node.Text("it ran out of memory")),
+    "settings.sandboxesStopReasonNetwork" to listOf(Node.Text("its network was not confined")),
+    "settings.sandboxesStopReasonNoCapacity" to listOf(Node.Text("no room to wake it right now")),
+    "settings.sandboxesStopReasonSettings" to listOf(Node.Text("turned off in Settings")),
+    "settings.sandboxesPurgeReasonExpired" to listOf(Node.Text("30 days after its last stop")),
+    "settings.sandboxesPurgeReasonAgent" to listOf(Node.Text("by an agent")),
+    "settings.sandboxesPurgeReasonOwner" to listOf(Node.Text("by you")),
+    "settings.sandboxesPurgeReasonAdmin" to listOf(Node.Text("by an administrator")),
+    "settings.sandboxesPurgeReasonAccountDeleted" to listOf(Node.Text("the account was deleted")),
+    "settings.sandboxesPurgeReasonRecycled" to listOf(Node.Text("recycled to make room for a new sandbox")),
+    "settings.sandboxesPurgeReasonFailedStale" to listOf(Node.Text("removed after failing")),
+    "settings.sandboxesPurgeReasonDiskLost" to listOf(Node.Text("its disk was lost")),
+    "settings.sandboxesWaitingForRoom" to listOf(Node.Text("Waiting for room")),
+    "settings.sandboxesPosition" to listOf(Node.Text("position "), Node.Arg("pos")),
+    "settings.sandboxesSinceClock" to listOf(Node.Text("since "), Node.Arg("time")),
+    "settings.sandboxesStartedClock" to listOf(Node.Text("started "), Node.Arg("time")),
+    "settings.sandboxesStopsNow" to listOf(Node.Text("Stops now")),
+    "settings.sandboxesStopsNowLower" to listOf(Node.Text("stops now")),
+    "settings.sandboxesTimeLeftHours" to listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m left")),
+    "settings.sandboxesTimeLeftMinutes" to listOf(Node.Arg("minutes"), Node.Text("m left")),
+    "settings.sandboxesDiskKeptUntil" to listOf(Node.Text("Disk kept until "), Node.Arg("date")),
+    "settings.sandboxesWhenStarted" to listOf(Node.Text("Started")),
+    "settings.sandboxesWhenSince" to listOf(Node.Text("Since")),
+    "settings.sandboxesWhenMade" to listOf(Node.Text("Made")),
+    "settings.sandboxesQueuedWaiting" to listOf(Node.Text("Queued: waiting for room")),
+    "settings.sandboxesQueuedWaitingSince" to listOf(Node.Text("Queued: waiting for room since "), Node.Arg("time")),
+    "settings.sandboxesQueuedPosition" to listOf(Node.Text("Queued · position "), Node.Arg("pos")),
+    "settings.sandboxesHistoryCreated" to listOf(Node.Text("Created")),
+    "settings.sandboxesHistoryWoken" to listOf(Node.Text("Woken")),
+    "settings.sandboxesHistoryQueuedForRoom" to listOf(Node.Text("Queued for room")),
+    "settings.sandboxesHistoryQueueStarted" to listOf(Node.Text("Started in the queue")),
+    "settings.sandboxesHistoryQueueStartedAfter" to listOf(Node.Text("Started after "), Node.Arg("wait"), Node.Text(" in the queue")),
+    "settings.sandboxesHistoryQueueTimedOut" to listOf(Node.Text("Left the queue: no room")),
+    "settings.sandboxesHistoryQueueTimedOutAfter" to listOf(Node.Text("Left the queue after "), Node.Arg("wait"), Node.Text(": no room")),
+    "settings.sandboxesHistoryQueueCancelled" to listOf(Node.Text("Left the queue: stopped")),
+    "settings.sandboxesHistoryQueueCannotFit" to listOf(Node.Text("Left the queue: too large to fit")),
+    "settings.sandboxesHistoryQueueLeft" to listOf(Node.Text("Left the queue")),
+    "settings.sandboxesHistoryCreatedBy" to listOf(Node.Text(" by ")),
+    "settings.sandboxesHistoryWokenFor" to listOf(Node.Text(" for ")),
+    "settings.sandboxesDeletedOn" to listOf(Node.Arg("label"), Node.Text(" on "), Node.Arg("date")),
+    "settings.sandboxesDeletedReason" to listOf(Node.Text("Deleted: "), Node.Arg("reason")),
+    "settings.sandboxesDeletedOnReason" to listOf(Node.Text("Deleted on "), Node.Arg("date"), Node.Text(": "), Node.Arg("reason")),
+    "settings.sandboxesFailedReason" to listOf(Node.Text("Failed: "), Node.Arg("reason")),
+    "settings.sandboxesBillMade" to listOf(Node.Arg("name"), Node.Text(", made "), Node.Arg("date")),
+    "settings.sandboxesNothingRunning" to listOf(Node.Text("Nothing running now")),
+    "settings.sandboxesRunningNowSingleCore" to listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" core · adds "), Node.Arg("cores"), Node.Text(" core-hour an hour")),
+    "settings.sandboxesRunningNowMultiCore" to listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" cores · adds "), Node.Arg("cores"), Node.Text(" core-hours an hour")),
+    "settings.sandboxesRunningNowQueued" to listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" waiting for room")),
+    "settings.sandboxesHomeOff" to listOf(Node.Text("Off")),
+    "settings.sandboxesHomeRunning" to listOf(Node.Arg("count"), Node.Text(" running")),
+    "settings.sandboxesHomeQueued" to listOf(Node.Arg("count"), Node.Text(" queued")),
+    "settings.sandboxesHomeRunningQueued" to listOf(Node.Arg("running"), Node.Text(" running · "), Node.Arg("queued"), Node.Text(" queued")),
+    "settings.sandboxesCpuLabel" to listOf(Node.Text("CPU")),
+    "settings.sandboxesMemoryLabel" to listOf(Node.Text("Memory")),
+    "settings.sandboxesDiskLabel" to listOf(Node.Text("Disk")),
+    "settings.sandboxesResourcesAria" to listOf(Node.Text("Resources for "), Node.Arg("name")),
+    "settings.sandboxesWhenAndResourcesAria" to listOf(Node.Text("When and resources for "), Node.Arg("name")),
+    "settings.sandboxesCoreSingle" to listOf(Node.Arg("num"), Node.Text(" core")),
+    "settings.sandboxesCorePlural" to listOf(Node.Arg("num"), Node.Text(" cores")),
+    "settings.sandboxesDiskSize" to listOf(Node.Arg("gb"), Node.Text(" GB disk")),
+    "settings.sandboxesDiskOf" to listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total")),
+    "settings.sandboxesWaitSec" to listOf(Node.Arg("seconds"), Node.Text(" s")),
+    "settings.sandboxesWaitMin" to listOf(Node.Arg("minutes"), Node.Text(" min")),
+    "settings.sandboxesWaitMinSec" to listOf(Node.Arg("minutes"), Node.Text(" min "), Node.Arg("seconds"), Node.Text(" s")),
+    "settings.sandboxesWaitHours" to listOf(Node.Arg("hours"), Node.Text(" h")),
+    "settings.sandboxesWaitHoursMin" to listOf(Node.Arg("hours"), Node.Text(" h "), Node.Arg("minutes"), Node.Text(" min")),
+    "settings.storageDrive" to listOf(Node.Text("Drive")),
+    "settings.storageFull" to listOf(Node.Text("Full")),
+    "settings.storageOfLimit" to listOf(Node.Text(" of "), Node.Arg("limit")),
+    "settings.storageDriveSplit" to listOf(Node.Text("Files "), Node.Arg("files"), Node.Text(" · Trash "), Node.Arg("trash"), Node.Text(", older versions included. Stays until you delete it.")),
+    "settings.storageNoteNear" to listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text(".")),
+    "settings.storageNoteNearWithTrash" to listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text(". Emptying Trash makes "), Node.Arg("trash"), Node.Text(" of room.")),
+    "settings.storageNoteFull" to listOf(Node.Text("New uploads are refused until the Drive is under "), Node.Arg("limit"), Node.Text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota.")),
+    "settings.storageOpenTrash" to listOf(Node.Text("Open Trash")),
+    "settings.storageReadFailed" to listOf(Node.Text("Couldn't read storage")),
+    "settings.storageReading" to listOf(Node.Text("Reading storage…")),
+    "settings.storageKeptCaption" to listOf(Node.Text("kept in this account, each file once")),
+    "settings.storageLegendDriveFiles" to listOf(Node.Text("Drive files "), Node.Arg("size")),
+    "settings.storageLegendTrash" to listOf(Node.Text("Trash "), Node.Arg("size")),
+    "settings.storageLegendOther" to listOf(Node.Text("Everything else "), Node.Arg("size")),
+    "settings.storageLegendFilesShort" to listOf(Node.Text("Files "), Node.Arg("size")),
+    "settings.storageLegendOtherShort" to listOf(Node.Text("Other "), Node.Arg("size")),
+    "settings.storageDriveStorage" to listOf(Node.Text("Drive storage")),
+    "settings.storageStoreFull" to listOf(Node.Text("The drive's storage is full. Ask the operator to raise the limit.")),
+    "settings.storageStoreNear" to listOf(Node.Text("Drive storage is "), Node.Arg("percent"), Node.Text("% full. Uploads stop at 100%. Ask the operator to raise the limit.")),
+    "settings.storageEverythingElse" to listOf(Node.Text("Everything else")),
+    "settings.storageEverythingElseDesc" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
+    "settings.storageEverythingElseDescQuota" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
+    "settings.storageEverythingElseShort" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads")),
+    "settings.storageEverythingElseNotLimited" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")),
+    "settings.storageFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("formatted"), Node.Text(" files"))))),
+    "settings.storageInThisAccount" to listOf(Node.Text("in this account")),
+    "settings.storageOtherStorage" to listOf(Node.Text("Other storage")),
+    "settings.storageStoredFiles" to listOf(Node.Text("Stored files")),
+    "settings.storageAddedEachWeek" to listOf(Node.Text("Added each week")),
+    "settings.storageFoot" to listOf(Node.Text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
+    "settings.storageUpdating" to listOf(Node.Text("Updating…")),
+    "settings.storageAsOf" to listOf(Node.Text("as of "), Node.Arg("when")),
+    "settings.storageCouldNotRead" to listOf(Node.Text("Couldn't read this: "), Node.Arg("reason")),
+    "settings.secretsOnMachinesNow" to listOf(Node.Text("On machines now")),
+    "settings.secretsLiveCount" to listOf(Node.Arg("count"), Node.Text(" live")),
+    "settings.secretsLiveCountAttention" to listOf(Node.Arg("count"), Node.Text(" live · "), Node.Arg("attention"), Node.Text(" needs attention")),
+    "settings.secretsOnMachinesNote" to listOf(Node.Text("Each copy lives on one machine and is removed automatically when its task or session ends.")),
+    "settings.secretsUnconfirmedWarning" to listOf(Node.Text("⚠ One copy on "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text(" if that machine is not yours anymore.")),
+    "settings.secretsMachineFilter" to listOf(Node.Text("Machine")),
+    "settings.secretsAllMachines" to listOf(Node.Text("All machines")),
+    "settings.secretsShowRemoved" to listOf(Node.Text("Show removed (30 days)")),
+    "settings.secretsCouldNotLoadGrants" to listOf(Node.Text("Couldn’t load the copies:")),
+    "settings.secretsEmptyGrants" to listOf(Node.Text("No copy of a secret is on a machine.")),
+    "settings.secretsSavedHeader" to listOf(Node.Text("Saved")),
+    "settings.secretsAddSecret" to listOf(Node.Text("Add secret")),
+    "settings.secretsSavedNote" to listOf(Node.Text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.")),
+    "settings.secretsCouldNotLoadSaved" to listOf(Node.Text("Couldn’t load your saved secrets:")),
+    "settings.secretsEmptySaved" to listOf(Node.Text("No saved secrets. Add one, or save a key from a request.")),
+    "settings.secretsSavedFootnote" to listOf(Node.Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")),
+    "settings.secretsDeliveryCancelled" to listOf(Node.Text("Delivery cancelled")),
+    "settings.secretsCopyRevoked" to listOf(Node.Text("Copy revoked")),
+    "settings.secretsCopyOnMachine" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” on "), Node.Arg("machine"), Node.Text(".")),
+    "settings.secretsEndCopyFailed" to listOf(Node.Text("Couldn't end the copy")),
+    "settings.secretsColSecret" to listOf(Node.Text("Secret")),
+    "settings.secretsColExposedAs" to listOf(Node.Text("Exposed as")),
+    "settings.secretsColMachine" to listOf(Node.Text("Machine")),
+    "settings.secretsColUsedBy" to listOf(Node.Text("Used by")),
+    "settings.secretsColState" to listOf(Node.Text("State")),
+    "settings.secretsColLabel" to listOf(Node.Text("Label")),
+    "settings.secretsColSaved" to listOf(Node.Text("Saved")),
+    "settings.secretsColLastUsed" to listOf(Node.Text("Last used")),
+    "settings.secretsColLiveCopies" to listOf(Node.Text("Live copies")),
+    "settings.secretsFromSaved" to listOf(Node.Text("from saved")),
+    "settings.secretsEnteredOnCard" to listOf(Node.Text("entered on card")),
+    "settings.secretsExposureFile" to listOf(Node.Text("file")),
+    "settings.secretsExposureEnv" to listOf(Node.Text("env")),
+    "settings.secretsRunnerDeletedTag" to listOf(Node.Text(" (deleted)")),
+    "settings.secretsUntitledTask" to listOf(Node.Text("Untitled task")),
+    "settings.secretsUntitledSession" to listOf(Node.Text("Untitled session")),
+    "settings.secretsKindTask" to listOf(Node.Text("task")),
+    "settings.secretsKindSession" to listOf(Node.Text("session")),
+    "settings.secretsEndsWithKind" to listOf(Node.Arg("kind"), Node.Text(" · ends with "), Node.Arg("kind")),
+    "settings.secretsExpiresAt" to listOf(Node.Text("expires "), Node.Arg("when")),
+    "settings.secretsWaitingDelete" to listOf(Node.Text("Waiting for "), Node.Arg("machine"), Node.Text(" to delete it")),
+    "settings.secretsRunnerDeletedAt" to listOf(Node.Text("Runner deleted "), Node.Arg("when")),
+    "settings.secretsRemovedAt" to listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when")),
+    "settings.secretsChipActive" to listOf(Node.Text("Active")),
+    "settings.secretsChipWaiting" to listOf(Node.Text("Waiting for delivery")),
+    "settings.secretsChipRemoving" to listOf(Node.Text("Removing")),
+    "settings.secretsChipUnconfirmed" to listOf(Node.Text("Removal unconfirmed")),
+    "settings.secretsChipRemoved" to listOf(Node.Text("Removed")),
+    "settings.secretsEndTaskEnded" to listOf(Node.Text("Task ended")),
+    "settings.secretsEndSessionEnded" to listOf(Node.Text("Session ended")),
+    "settings.secretsEndExpired" to listOf(Node.Text("Expired")),
+    "settings.secretsEndWithdrawn" to listOf(Node.Text("Withdrawn")),
+    "settings.secretsEndRevoked" to listOf(Node.Text("Revoked")),
+    "settings.secretsEndMoved" to listOf(Node.Text("Session moved to another machine")),
+    "settings.secretsEndRunnerDeleted" to listOf(Node.Text("Runner deleted")),
+    "settings.secretsEndKeyUnreadable" to listOf(Node.Text("Machine could not read its key")),
+    "settings.secretsEndDeliveryFailed" to listOf(Node.Text("Delivery failed")),
+    "settings.secretsUnknownMachine" to listOf(Node.Text("Unknown machine")),
+    "settings.secretsOffline" to listOf(Node.Arg("machine"), Node.Text(" is offline")),
+    "settings.secretsLastHeartbeat" to listOf(Node.Text("Last heartbeat "), Node.Arg("ago")),
+    "settings.secretsFetchedNotAcked" to listOf(Node.Arg("machine"), Node.Text(" fetched it "), Node.Arg("ago"), Node.Text(" but hasn't confirmed it")),
+    "settings.secretsNotFetchedFor" to listOf(Node.Arg("machine"), Node.Text(" hasn't fetched it for "), Node.Arg("span")),
+    "settings.secretsTodayTime" to listOf(Node.Text("Today, "), Node.Arg("time")),
+    "settings.secretsNone" to listOf(Node.Text("None")),
+    "settings.secretsWaitingTag" to listOf(Node.Text(" (waiting)")),
+    "settings.secretsReplace" to listOf(Node.Text("Replace")),
+    "settings.secretsSavedSuccess" to listOf(Node.Text("Secret saved")),
+    "settings.secretsSavedSuccessDetail" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” is offered under “Use saved”.")),
+    "settings.secretsSaveFailed" to listOf(Node.Text("Couldn't save the secret")),
+    "settings.secretsAddDescription" to listOf(Node.Text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve.")),
+    "settings.secretsLabelField" to listOf(Node.Text("Label")),
+    "settings.secretsLabelPlaceholder" to listOf(Node.Text("OpenRouter key")),
+    "settings.secretsValueField" to listOf(Node.Text("Value")),
+    "settings.secretsValuePlaceholder" to listOf(Node.Text("Paste the key")),
+    "settings.secretsReplacedSuccess" to listOf(Node.Text("Secret replaced")),
+    "settings.secretsReplacedSuccessDetail" to listOf(Node.Text("Future uses of “"), Node.Arg("label"), Node.Text("” get the new value.")),
+    "settings.secretsReplaceFailed" to listOf(Node.Text("Couldn't replace the secret")),
+    "settings.secretsReplaceTitle" to listOf(Node.Text("Replace “"), Node.Arg("label"), Node.Text("”")),
+    "settings.secretsReplaceDescription" to listOf(Node.Text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them.")),
+    "settings.secretsNewValueField" to listOf(Node.Text("New value")),
+    "settings.secretsNewValuePlaceholder" to listOf(Node.Text("Paste the new key")),
+    "settings.secretsDeletedSuccess" to listOf(Node.Text("Secret deleted")),
+    "settings.secretsDeletedSuccessRevoking" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Its 1 live copy is being revoked.")), "other" to listOf(Node.Text("Its "), Node.Arg("count"), Node.Text(" live copies are being revoked."))))),
+    "settings.secretsDeleteFailed" to listOf(Node.Text("Couldn't delete the secret")),
+    "settings.secretsDeleteTitle" to listOf(Node.Text("Delete “"), Node.Arg("label"), Node.Text("”?")),
+    "settings.secretsDeleteDescription" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”.")),
+    "settings.secretsDeleteDescriptionWithCopies" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), Node.Arg("where"), Node.Text(".")), "other" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. "), Node.Arg("count"), Node.Text(" copies made from it are still on "), Node.Arg("where"), Node.Text("."))))),
+    "settings.secretsAlsoRevokeCopies" to listOf(Node.Text("Also revoke the "), Node.Arg("copies")),
+    "settings.secretsDeleteOneCopyDetail" to listOf(Node.Text("The "), Node.Arg("kind"), Node.Text(" “"), Node.Arg("title"), Node.Text("” will lose "), Node.Arg("exposed"), Node.Text(" within about 30 s.")),
+    "settings.secretsDeleteManyCopiesDetail" to listOf(Node.Text("Each task or session using one loses it within about 30 s.")),
+    "settings.secretsLiveCopiesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 live copy")), "other" to listOf(Node.Arg("count"), Node.Text(" live copies"))))),
+    "settings.secretsSpanSec" to listOf(Node.Arg("count"), Node.Text(" s")),
+    "settings.secretsSpanMin" to listOf(Node.Arg("count"), Node.Text(" min")),
+    "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" h")),
+    "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" d")),
+    "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text(" ago")),
 )
 
 internal val settingsZhHans: Map<String, List<Node>> = mapOf(
@@ -1306,4 +1854,278 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.updateSignature" to listOf(Node.Text("下载文件未使用本应用证书签名，已被删除。")),
     "settings.updateCancelled" to listOf(Node.Text("已取消更新。")),
     "settings.updateInstallFailed" to listOf(Node.Text("Android 无法安装该更新。")),
+    "settings.sandboxesPageDescription" to listOf(Node.Text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。")),
+    "settings.sandboxesEnableTitle" to listOf(Node.Text("启用沙盒")),
+    "settings.sandboxesThisMonth" to listOf(Node.Text("本月")),
+    "settings.sandboxesMonthSoFar" to listOf(Node.Arg("month"), Node.Text("至今")),
+    "settings.sandboxesPrevMonth" to listOf(Node.Text("上个月")),
+    "settings.sandboxesNextMonth" to listOf(Node.Text("下个月")),
+    "settings.sandboxesCoreHoursUnit" to listOf(Node.Text("核时")),
+    "settings.sandboxesCoreHoursSingle" to listOf(Node.Arg("num"), Node.Text(" 核时")),
+    "settings.sandboxesCoreHoursPlural" to listOf(Node.Arg("num"), Node.Text(" 核时")),
+    "settings.sandboxesHeroNote" to listOf(Node.Text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。")),
+    "settings.sandboxesByDay" to listOf(Node.Text("按天")),
+    "settings.sandboxesByDayAria" to listOf(Node.Arg("month"), Node.Text("每日核时")),
+    "settings.sandboxesToday" to listOf(Node.Text("今天")),
+    "settings.sandboxesDaySoFar" to listOf(Node.Arg("day"), Node.Text("，至今")),
+    "settings.sandboxesDaySandboxes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个沙盒")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒"))))),
+    "settings.sandboxesRunningAndPending" to listOf(Node.Text("运行中与等待中")),
+    "settings.sandboxesEmptyRunning" to listOf(Node.Text("当前没有运行中或启动中的沙盒。")),
+    "settings.sandboxesLoading" to listOf(Node.Text("加载中…")),
+    "settings.sandboxesHistory" to listOf(Node.Text("历史记录")),
+    "settings.sandboxesAllSandboxes" to listOf(Node.Text("所有沙盒")),
+    "settings.sandboxesEmptyHistory" to listOf(Node.Text("暂无沙盒。当检查需要时，Agent 会自动创建。")),
+    "settings.sandboxesCouldNotLoad" to listOf(Node.Text("无法加载沙盒列表。")),
+    "settings.sandboxesShowMore" to listOf(Node.Text("显示更多")),
+    "settings.sandboxesShowingOf" to listOf(Node.Text("已显示 "), Node.Arg("shown"), Node.Text(" / "), Node.Arg("total")),
+    "settings.sandboxesStop" to listOf(Node.Text("停止")),
+    "settings.sandboxesStopTitle" to listOf(Node.Text("停止此沙盒？")),
+    "settings.sandboxesStopLinuxDesc" to listOf(Node.Text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。")),
+    "settings.sandboxesStopEphemeralDesc" to listOf(Node.Text("停止后将不再累计核时。"), Node.Arg("copy")),
+    "settings.sandboxesAndroidStopCopy" to listOf(Node.Text("Android 设备及其数据将被丢弃，无法再唤醒。")),
+    "settings.sandboxesWindowsStopCopy" to listOf(Node.Text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。")),
+    "settings.sandboxesTurnOffTitle" to listOf(Node.Text("关闭沙盒功能？")),
+    "settings.sandboxesTurnOffConfirm" to listOf(Node.Text("关闭")),
+    "settings.sandboxesTurnOffNoRunning" to listOf(Node.Text("当前没有运行中的沙盒。")),
+    "settings.sandboxesTurnOffOneRunning" to listOf(Node.Text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。")),
+    "settings.sandboxesTurnOffManyRunning" to listOf(Node.Arg("count"), Node.Text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。")),
+    "settings.sandboxesTurnOffWillStop" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个沙盒将被停止。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒将被停止。"))))),
+    "settings.sandboxesTurnOffAndroidDiscarded" to listOf(Node.Text("Android 设备将被丢弃。")),
+    "settings.sandboxesTurnOffWindowsDiscarded" to listOf(Node.Text("Windows 沙盒及其文件和已安装程序将被丢弃。")),
+    "settings.sandboxesTurnOffLinuxKept" to listOf(Node.Text("Linux 磁盘将保留 30 天。")),
+    "settings.sandboxesTurnOffAgentsCannot" to listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。")),
+    "settings.sandboxesTurnOffAgentsCannotWakeLinux" to listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。")),
+    "settings.sandboxesDeleteTitle" to listOf(Node.Text("删除此沙盒（"), Node.Arg("image"), Node.Text("）？")),
+    "settings.sandboxesDeleteDesc" to listOf(Node.Text("此操作将立即删除"), Node.Arg("used"), Node.Text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。")),
+    "settings.sandboxesDeleteDiskSize" to listOf(Node.Text("其 "), Node.Arg("gb"), Node.Text(" GB 磁盘")),
+    "settings.sandboxesDeleteDiskUsed" to listOf(Node.Text("其磁盘（已用 "), Node.Arg("disk"), Node.Text("）")),
+    "settings.sandboxesDeleteMenu" to listOf(Node.Text("删除…")),
+    "settings.sandboxesDeleteConfirm" to listOf(Node.Text("删除")),
+    "settings.sandboxesHistoryButton" to listOf(Node.Text("历史记录")),
+    "settings.sandboxesHideHistoryButton" to listOf(Node.Text("隐藏历史记录")),
+    "settings.sandboxesHistoryLoadFailed" to listOf(Node.Text("无法加载历史记录，请关闭后重新展开重试。")),
+    "settings.sandboxesStopWaiting" to listOf(Node.Text("停止等待")),
+    "settings.sandboxesForOwnTerminal" to listOf(Node.Text("用于你自己的终端")),
+    "settings.sandboxesForSession" to listOf(Node.Text("用于 "), Node.Arg("title")),
+    "settings.sandboxesForPrefix" to listOf(Node.Text("用于 ")),
+    "settings.sandboxesUntitledConversation" to listOf(Node.Text("未命名对话")),
+    "settings.sandboxesStateStarting" to listOf(Node.Text("启动中")),
+    "settings.sandboxesStateSeeding" to listOf(Node.Text("正在复制代码工作区")),
+    "settings.sandboxesStateRunning" to listOf(Node.Text("运行中")),
+    "settings.sandboxesStateStopping" to listOf(Node.Text("停止中")),
+    "settings.sandboxesStateStopped" to listOf(Node.Text("已停止")),
+    "settings.sandboxesStateCancelled" to listOf(Node.Text("已取消")),
+    "settings.sandboxesStateWaking" to listOf(Node.Text("唤醒中")),
+    "settings.sandboxesStateFailed" to listOf(Node.Text("失败")),
+    "settings.sandboxesStateDeleted" to listOf(Node.Text("已删除")),
+    "settings.sandboxesStateQueued" to listOf(Node.Text("排队中")),
+    "settings.sandboxesStateResetting" to listOf(Node.Text("重置中")),
+    "settings.sandboxesStateDeviceDiscarded" to listOf(Node.Text("设备已丢弃")),
+    "settings.sandboxesStateStoppedDeviceDiscarded" to listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 设备已丢弃")),
+    "settings.sandboxesStateFilesDeleted" to listOf(Node.Text("已停止 · 文件已删除")),
+    "settings.sandboxesStateStoppedFilesDeleted" to listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 文件已删除")),
+    "settings.sandboxesStopReasonAgent" to listOf(Node.Text("由 Agent 停止")),
+    "settings.sandboxesStopReasonOwner" to listOf(Node.Text("由你停止")),
+    "settings.sandboxesStopReasonAdmin" to listOf(Node.Text("由管理员停止")),
+    "settings.sandboxesStopReasonSessionEnded" to listOf(Node.Text("所属会话已结束")),
+    "settings.sandboxesStopReasonTtl" to listOf(Node.Text("运行时间已到期")),
+    "settings.sandboxesStopReasonIdle" to listOf(Node.Text("空闲超过 15 分钟")),
+    "settings.sandboxesStopReasonAccountDisabled" to listOf(Node.Text("账号已停用")),
+    "settings.sandboxesStopReasonSwitchedOff" to listOf(Node.Text("沙盒功能已关闭")),
+    "settings.sandboxesStopReasonLost" to listOf(Node.Text("对应 Pod 已丢失")),
+    "settings.sandboxesStopReasonOom" to listOf(Node.Text("内存不足")),
+    "settings.sandboxesStopReasonNetwork" to listOf(Node.Text("网络未隔离")),
+    "settings.sandboxesStopReasonNoCapacity" to listOf(Node.Text("当前无足够容量唤醒")),
+    "settings.sandboxesStopReasonSettings" to listOf(Node.Text("已在设置中关闭")),
+    "settings.sandboxesPurgeReasonExpired" to listOf(Node.Text("上次停止后已满 30 天")),
+    "settings.sandboxesPurgeReasonAgent" to listOf(Node.Text("由 Agent 删除")),
+    "settings.sandboxesPurgeReasonOwner" to listOf(Node.Text("由你删除")),
+    "settings.sandboxesPurgeReasonAdmin" to listOf(Node.Text("由管理员删除")),
+    "settings.sandboxesPurgeReasonAccountDeleted" to listOf(Node.Text("账号已删除")),
+    "settings.sandboxesPurgeReasonRecycled" to listOf(Node.Text("已回收以腾出空间给新沙盒")),
+    "settings.sandboxesPurgeReasonFailedStale" to listOf(Node.Text("失败后已被清理")),
+    "settings.sandboxesPurgeReasonDiskLost" to listOf(Node.Text("磁盘已丢失")),
+    "settings.sandboxesWaitingForRoom" to listOf(Node.Text("正在等待空闲资源")),
+    "settings.sandboxesPosition" to listOf(Node.Text("第 "), Node.Arg("pos"), Node.Text(" 位")),
+    "settings.sandboxesSinceClock" to listOf(Node.Text("始于 "), Node.Arg("time")),
+    "settings.sandboxesStartedClock" to listOf(Node.Text("开始于 "), Node.Arg("time")),
+    "settings.sandboxesStopsNow" to listOf(Node.Text("即将停止")),
+    "settings.sandboxesStopsNowLower" to listOf(Node.Text("即将停止")),
+    "settings.sandboxesTimeLeftHours" to listOf(Node.Text("剩余 "), Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
+    "settings.sandboxesTimeLeftMinutes" to listOf(Node.Text("剩余 "), Node.Arg("minutes"), Node.Text(" 分钟")),
+    "settings.sandboxesDiskKeptUntil" to listOf(Node.Text("磁盘保留至 "), Node.Arg("date")),
+    "settings.sandboxesWhenStarted" to listOf(Node.Text("启动于")),
+    "settings.sandboxesWhenSince" to listOf(Node.Text("始于")),
+    "settings.sandboxesWhenMade" to listOf(Node.Text("创建于")),
+    "settings.sandboxesQueuedWaiting" to listOf(Node.Text("排队中：正在等待空闲资源")),
+    "settings.sandboxesQueuedWaitingSince" to listOf(Node.Text("排队中：自 "), Node.Arg("time"), Node.Text(" 起等待空闲资源")),
+    "settings.sandboxesQueuedPosition" to listOf(Node.Text("排队中 · 第 "), Node.Arg("pos"), Node.Text(" 位")),
+    "settings.sandboxesHistoryCreated" to listOf(Node.Text("已创建")),
+    "settings.sandboxesHistoryWoken" to listOf(Node.Text("已唤醒")),
+    "settings.sandboxesHistoryQueuedForRoom" to listOf(Node.Text("已进入资源排队")),
+    "settings.sandboxesHistoryQueueStarted" to listOf(Node.Text("排队结束并已启动")),
+    "settings.sandboxesHistoryQueueStartedAfter" to listOf(Node.Text("排队 "), Node.Arg("wait"), Node.Text(" 后已启动")),
+    "settings.sandboxesHistoryQueueTimedOut" to listOf(Node.Text("已离开队列：无空闲资源")),
+    "settings.sandboxesHistoryQueueTimedOutAfter" to listOf(Node.Text("等待 "), Node.Arg("wait"), Node.Text(" 后离开队列：无空闲资源")),
+    "settings.sandboxesHistoryQueueCancelled" to listOf(Node.Text("已离开队列：已停止")),
+    "settings.sandboxesHistoryQueueCannotFit" to listOf(Node.Text("已离开队列：所需规格过大")),
+    "settings.sandboxesHistoryQueueLeft" to listOf(Node.Text("已离开队列")),
+    "settings.sandboxesHistoryCreatedBy" to listOf(Node.Text("，由 ")),
+    "settings.sandboxesHistoryWokenFor" to listOf(Node.Text("，用于 ")),
+    "settings.sandboxesDeletedOn" to listOf(Node.Arg("label"), Node.Text("（"), Node.Arg("date"), Node.Text("）")),
+    "settings.sandboxesDeletedReason" to listOf(Node.Text("已删除："), Node.Arg("reason")),
+    "settings.sandboxesDeletedOnReason" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 删除："), Node.Arg("reason")),
+    "settings.sandboxesFailedReason" to listOf(Node.Text("失败："), Node.Arg("reason")),
+    "settings.sandboxesBillMade" to listOf(Node.Arg("name"), Node.Text("，创建于 "), Node.Arg("date")),
+    "settings.sandboxesNothingRunning" to listOf(Node.Text("当前没有运行中的沙盒")),
+    "settings.sandboxesRunningNowSingleCore" to listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时")),
+    "settings.sandboxesRunningNowMultiCore" to listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时")),
+    "settings.sandboxesRunningNowQueued" to listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" 个等待资源")),
+    "settings.sandboxesHomeOff" to listOf(Node.Text("已关闭")),
+    "settings.sandboxesHomeRunning" to listOf(Node.Arg("count"), Node.Text(" 个运行中")),
+    "settings.sandboxesHomeQueued" to listOf(Node.Arg("count"), Node.Text(" 个排队中")),
+    "settings.sandboxesHomeRunningQueued" to listOf(Node.Arg("running"), Node.Text(" 个运行中 · "), Node.Arg("queued"), Node.Text(" 个排队中")),
+    "settings.sandboxesCpuLabel" to listOf(Node.Text("CPU")),
+    "settings.sandboxesMemoryLabel" to listOf(Node.Text("内存")),
+    "settings.sandboxesDiskLabel" to listOf(Node.Text("磁盘")),
+    "settings.sandboxesResourcesAria" to listOf(Node.Arg("name"), Node.Text(" 的资源占用")),
+    "settings.sandboxesWhenAndResourcesAria" to listOf(Node.Arg("name"), Node.Text(" 的运行时间与资源占用")),
+    "settings.sandboxesCoreSingle" to listOf(Node.Arg("num"), Node.Text(" 核")),
+    "settings.sandboxesCorePlural" to listOf(Node.Arg("num"), Node.Text(" 核")),
+    "settings.sandboxesDiskSize" to listOf(Node.Arg("gb"), Node.Text(" GB 磁盘")),
+    "settings.sandboxesDiskOf" to listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total")),
+    "settings.sandboxesWaitSec" to listOf(Node.Arg("seconds"), Node.Text(" 秒")),
+    "settings.sandboxesWaitMin" to listOf(Node.Arg("minutes"), Node.Text(" 分钟")),
+    "settings.sandboxesWaitMinSec" to listOf(Node.Arg("minutes"), Node.Text(" 分 "), Node.Arg("seconds"), Node.Text(" 秒")),
+    "settings.sandboxesWaitHours" to listOf(Node.Arg("hours"), Node.Text(" 小时")),
+    "settings.sandboxesWaitHoursMin" to listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
+    "settings.storageDrive" to listOf(Node.Text("网盘")),
+    "settings.storageFull" to listOf(Node.Text("已满")),
+    "settings.storageOfLimit" to listOf(Node.Text(" / "), Node.Arg("limit")),
+    "settings.storageDriveSplit" to listOf(Node.Text("文件 "), Node.Arg("files"), Node.Text(" · 废纸篓 "), Node.Arg("trash"), Node.Text("（含历史版本）。手动删除前一直保留。")),
+    "settings.storageNoteNear" to listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。")),
+    "settings.storageNoteNearWithTrash" to listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。清空废纸篓可腾出 "), Node.Arg("trash"), Node.Text(" 空间。")),
+    "settings.storageNoteFull" to listOf(Node.Text("在网盘用量降至 "), Node.Arg("limit"), Node.Text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。")),
+    "settings.storageOpenTrash" to listOf(Node.Text("打开废纸篓")),
+    "settings.storageReadFailed" to listOf(Node.Text("无法读取存储信息")),
+    "settings.storageReading" to listOf(Node.Text("正在读取存储信息…")),
+    "settings.storageKeptCaption" to listOf(Node.Text("保存在此账号中，同一文件只计一次")),
+    "settings.storageLegendDriveFiles" to listOf(Node.Text("网盘文件 "), Node.Arg("size")),
+    "settings.storageLegendTrash" to listOf(Node.Text("废纸篓 "), Node.Arg("size")),
+    "settings.storageLegendOther" to listOf(Node.Text("其他内容 "), Node.Arg("size")),
+    "settings.storageLegendFilesShort" to listOf(Node.Text("文件 "), Node.Arg("size")),
+    "settings.storageLegendOtherShort" to listOf(Node.Text("其他 "), Node.Arg("size")),
+    "settings.storageDriveStorage" to listOf(Node.Text("网盘存储空间")),
+    "settings.storageStoreFull" to listOf(Node.Text("网盘存储空间已满，请联系运维人员提高上限。")),
+    "settings.storageStoreNear" to listOf(Node.Text("网盘存储空间已使用 "), Node.Arg("percent"), Node.Text("%。达到 100% 后将停止上传，请联系运维人员提高上限。")),
+    "settings.storageEverythingElse" to listOf(Node.Text("其他内容")),
+    "settings.storageEverythingElseDesc" to listOf(Node.Text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
+    "settings.storageEverythingElseDescQuota" to listOf(Node.Text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
+    "settings.storageEverythingElseShort" to listOf(Node.Text("会话图片、附件、证据文件及早期上传文件")),
+    "settings.storageEverythingElseNotLimited" to listOf(Node.Text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")),
+    "settings.storageFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个文件"))))),
+    "settings.storageInThisAccount" to listOf(Node.Text("在此账号中")),
+    "settings.storageOtherStorage" to listOf(Node.Text("其他存储")),
+    "settings.storageStoredFiles" to listOf(Node.Text("已存文件")),
+    "settings.storageAddedEachWeek" to listOf(Node.Text("每周新增")),
+    "settings.storageFoot" to listOf(Node.Text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
+    "settings.storageUpdating" to listOf(Node.Text("更新中…")),
+    "settings.storageAsOf" to listOf(Node.Text("截至 "), Node.Arg("when")),
+    "settings.storageCouldNotRead" to listOf(Node.Text("无法读取："), Node.Arg("reason")),
+    "settings.secretsOnMachinesNow" to listOf(Node.Text("当前位于机器上")),
+    "settings.secretsLiveCount" to listOf(Node.Arg("count"), Node.Text(" 份生效中")),
+    "settings.secretsLiveCountAttention" to listOf(Node.Arg("count"), Node.Text(" 份生效中 · "), Node.Arg("attention"), Node.Text(" 项需注意")),
+    "settings.secretsOnMachinesNote" to listOf(Node.Text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。")),
+    "settings.secretsUnconfirmedWarning" to listOf(Node.Text("⚠ 位于 "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text("。")),
+    "settings.secretsMachineFilter" to listOf(Node.Text("机器")),
+    "settings.secretsAllMachines" to listOf(Node.Text("全部机器")),
+    "settings.secretsShowRemoved" to listOf(Node.Text("显示已删除（30 天内）")),
+    "settings.secretsCouldNotLoadGrants" to listOf(Node.Text("无法加载密钥副本：")),
+    "settings.secretsEmptyGrants" to listOf(Node.Text("当前没有任何机器上存有密钥副本。")),
+    "settings.secretsSavedHeader" to listOf(Node.Text("已保存")),
+    "settings.secretsAddSecret" to listOf(Node.Text("添加密钥")),
+    "settings.secretsSavedNote" to listOf(Node.Text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。")),
+    "settings.secretsCouldNotLoadSaved" to listOf(Node.Text("无法加载已保存的密钥：")),
+    "settings.secretsEmptySaved" to listOf(Node.Text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。")),
+    "settings.secretsSavedFootnote" to listOf(Node.Text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")),
+    "settings.secretsDeliveryCancelled" to listOf(Node.Text("已取消下发")),
+    "settings.secretsCopyRevoked" to listOf(Node.Text("已撤销副本")),
+    "settings.secretsCopyOnMachine" to listOf(Node.Text("位于 "), Node.Arg("machine"), Node.Text(" 的“"), Node.Arg("label"), Node.Text("”。")),
+    "settings.secretsEndCopyFailed" to listOf(Node.Text("无法终止该副本")),
+    "settings.secretsColSecret" to listOf(Node.Text("密钥")),
+    "settings.secretsColExposedAs" to listOf(Node.Text("注入方式")),
+    "settings.secretsColMachine" to listOf(Node.Text("机器")),
+    "settings.secretsColUsedBy" to listOf(Node.Text("使用者")),
+    "settings.secretsColState" to listOf(Node.Text("状态")),
+    "settings.secretsColLabel" to listOf(Node.Text("名称")),
+    "settings.secretsColSaved" to listOf(Node.Text("保存时间")),
+    "settings.secretsColLastUsed" to listOf(Node.Text("最近使用")),
+    "settings.secretsColLiveCopies" to listOf(Node.Text("生效副本")),
+    "settings.secretsFromSaved" to listOf(Node.Text("来自已保存")),
+    "settings.secretsEnteredOnCard" to listOf(Node.Text("在请求卡中输入")),
+    "settings.secretsExposureFile" to listOf(Node.Text("文件")),
+    "settings.secretsExposureEnv" to listOf(Node.Text("环境变量")),
+    "settings.secretsRunnerDeletedTag" to listOf(Node.Text("（已删除）")),
+    "settings.secretsUntitledTask" to listOf(Node.Text("未命名任务")),
+    "settings.secretsUntitledSession" to listOf(Node.Text("未命名会话")),
+    "settings.secretsKindTask" to listOf(Node.Text("任务")),
+    "settings.secretsKindSession" to listOf(Node.Text("会话")),
+    "settings.secretsEndsWithKind" to listOf(Node.Arg("kind"), Node.Text(" · 随"), Node.Arg("kind"), Node.Text("结束")),
+    "settings.secretsExpiresAt" to listOf(Node.Arg("when"), Node.Text(" 过期")),
+    "settings.secretsWaitingDelete" to listOf(Node.Text("等待 "), Node.Arg("machine"), Node.Text(" 删除")),
+    "settings.secretsRunnerDeletedAt" to listOf(Node.Text("Runner 已删除于 "), Node.Arg("when")),
+    "settings.secretsRemovedAt" to listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when")),
+    "settings.secretsChipActive" to listOf(Node.Text("生效中")),
+    "settings.secretsChipWaiting" to listOf(Node.Text("等待下发")),
+    "settings.secretsChipRemoving" to listOf(Node.Text("移除中")),
+    "settings.secretsChipUnconfirmed" to listOf(Node.Text("未确认移除")),
+    "settings.secretsChipRemoved" to listOf(Node.Text("已移除")),
+    "settings.secretsEndTaskEnded" to listOf(Node.Text("任务已结束")),
+    "settings.secretsEndSessionEnded" to listOf(Node.Text("会话已结束")),
+    "settings.secretsEndExpired" to listOf(Node.Text("已过期")),
+    "settings.secretsEndWithdrawn" to listOf(Node.Text("已撤回")),
+    "settings.secretsEndRevoked" to listOf(Node.Text("已撤销")),
+    "settings.secretsEndMoved" to listOf(Node.Text("会话已迁移到另一台机器")),
+    "settings.secretsEndRunnerDeleted" to listOf(Node.Text("Runner 已删除")),
+    "settings.secretsEndKeyUnreadable" to listOf(Node.Text("机器无法读取其密钥")),
+    "settings.secretsEndDeliveryFailed" to listOf(Node.Text("下发失败")),
+    "settings.secretsUnknownMachine" to listOf(Node.Text("未知机器")),
+    "settings.secretsOffline" to listOf(Node.Arg("machine"), Node.Text(" 已离线")),
+    "settings.secretsLastHeartbeat" to listOf(Node.Text("上次心跳："), Node.Arg("ago")),
+    "settings.secretsFetchedNotAcked" to listOf(Node.Arg("machine"), Node.Text(" 在 "), Node.Arg("ago"), Node.Text(" 已拉取，但尚未确认")),
+    "settings.secretsNotFetchedFor" to listOf(Node.Arg("machine"), Node.Text(" 已 "), Node.Arg("span"), Node.Text(" 未拉取")),
+    "settings.secretsTodayTime" to listOf(Node.Text("今天 "), Node.Arg("time")),
+    "settings.secretsNone" to listOf(Node.Text("无")),
+    "settings.secretsWaitingTag" to listOf(Node.Text("（等待中）")),
+    "settings.secretsReplace" to listOf(Node.Text("替换")),
+    "settings.secretsSavedSuccess" to listOf(Node.Text("密钥已保存")),
+    "settings.secretsSavedSuccessDetail" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("”将出现在“使用已保存”中。")),
+    "settings.secretsSaveFailed" to listOf(Node.Text("无法保存密钥")),
+    "settings.secretsAddDescription" to listOf(Node.Text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。")),
+    "settings.secretsLabelField" to listOf(Node.Text("名称")),
+    "settings.secretsLabelPlaceholder" to listOf(Node.Text("OpenRouter key")),
+    "settings.secretsValueField" to listOf(Node.Text("密钥值")),
+    "settings.secretsValuePlaceholder" to listOf(Node.Text("粘贴密钥")),
+    "settings.secretsReplacedSuccess" to listOf(Node.Text("密钥已替换")),
+    "settings.secretsReplacedSuccessDetail" to listOf(Node.Text("后续使用“"), Node.Arg("label"), Node.Text("”时将获取新值。")),
+    "settings.secretsReplaceFailed" to listOf(Node.Text("无法替换密钥")),
+    "settings.secretsReplaceTitle" to listOf(Node.Text("替换“"), Node.Arg("label"), Node.Text("”")),
+    "settings.secretsReplaceDescription" to listOf(Node.Text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")),
+    "settings.secretsNewValueField" to listOf(Node.Text("新密钥值")),
+    "settings.secretsNewValuePlaceholder" to listOf(Node.Text("粘贴新密钥")),
+    "settings.secretsDeletedSuccess" to listOf(Node.Text("密钥已删除")),
+    "settings.secretsDeletedSuccessRevoking" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其 1 份生效副本正在撤销中。")), "other" to listOf(Node.Text("其 "), Node.Arg("count"), Node.Text(" 份生效副本正在撤销中。"))))),
+    "settings.secretsDeleteFailed" to listOf(Node.Text("无法删除密钥")),
+    "settings.secretsDeleteTitle" to listOf(Node.Text("删除“"), Node.Arg("label"), Node.Text("”？")),
+    "settings.secretsDeleteDescription" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。")),
+    "settings.secretsDeleteDescriptionWithCopies" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。")), "other" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), Node.Arg("count"), Node.Text(" 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。"))))),
+    "settings.secretsAlsoRevokeCopies" to listOf(Node.Text("同时撤销这 "), Node.Arg("copies")),
+    "settings.secretsDeleteOneCopyDetail" to listOf(Node.Arg("kind"), Node.Text("“"), Node.Arg("title"), Node.Text("”将在约 30 秒内失去 "), Node.Arg("exposed"), Node.Text("。")),
+    "settings.secretsDeleteManyCopiesDetail" to listOf(Node.Text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。")),
+    "settings.secretsLiveCopiesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 份生效副本")), "other" to listOf(Node.Arg("count"), Node.Text(" 份生效副本"))))),
+    "settings.secretsSpanSec" to listOf(Node.Arg("count"), Node.Text(" 秒")),
+    "settings.secretsSpanMin" to listOf(Node.Arg("count"), Node.Text(" 分钟")),
+    "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" 小时")),
+    "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" 天")),
+    "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text("前")),
 )
