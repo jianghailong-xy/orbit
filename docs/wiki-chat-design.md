@@ -87,7 +87,7 @@
   - 占位文字沿用 wiki 的两句：`Ask or suggest a change`；有卡片等你按时是 `Reply or edit the draft`。
   - 面板宽 374 px 时工具栏一行放得下，不挤压模型芯片（效果图 43 ⑥ 是反例）。
   - 和 session 页不同的只有两处：换 provider 与账号只在完整会话页（`↗`）；新聊天的第一句是 owner 的原话（§4.2），所以 `!` 命令要等聊天开始以后再发。
-- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。
+- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它不进 workspace 的会话列表（Open、Completed、All、Trash、侧栏计数都不算它），只在 wiki 旁的聊天列表里；按 id 打开时页头有来处标签 `From Wiki`。
 
 | 窗口宽 | 面板 | 目录栏 |
 |---|---|---|

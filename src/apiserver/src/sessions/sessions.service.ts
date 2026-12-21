@@ -4234,6 +4234,8 @@ export class SessionsService {
       openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
+      // Nor a wiki chat, which is in no session list either (listShape).
+      wikiChatSpaceId: null,
     } as const;
     const [active, queued, tallies, diskHeld, capacityHeld, sandboxQueued] = await Promise.all([
       this.prisma.session.groupBy({
@@ -4650,6 +4652,7 @@ export class SessionsService {
       // a workspace's own sessions (docs/scheduled-tasks-design.md §7.4): every other view, folder and project read,
       // and the delta that reads this, leave it out. `listRowsByIds` names its sessions: a link card to a run is by id.
       // A schedule's change conversation (§8.2) is in no list at all: it is reached from its schedule.
+      // Nor is a wiki chat (`wiki_chat_space_id`): it is listed beside its space's wiki, and opened from there.
       visibility: view === 'system'
         ? visibility
         : filters.scheduled
@@ -4668,7 +4671,7 @@ export class SessionsService {
                      AND ct.delivered_at IS NOT NULL
                 )
               )`
-          : Prisma.sql`(${visibility}) AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`,
+          : Prisma.sql`(${visibility}) AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE') AND s.wiki_chat_space_id IS NULL`,
       orderBy,
       pageLimit,
     } };
@@ -5226,6 +5229,7 @@ export class SessionsService {
         : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
+      wikiChatSpaceId: null,
     };
     // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
     const tallies = async () => {
@@ -14843,7 +14847,7 @@ export class SessionsService {
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
           // Open sessions only, as the list's Open view has them: a completed one is not counted.
-          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
+          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, wikiChatSpaceId: null, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];
@@ -14947,7 +14951,7 @@ export class SessionsService {
       SELECT s.id FROM "session" s
       WHERE s.owner_id = ${ownerId}::uuid AND s.workspace_id = ${workspaceId}::uuid
         AND s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.help_ask IS NULL
-        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`;
+        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE') AND s.wiki_chat_space_id IS NULL`;
     let purged = 0;
     for (const { id } of rows) {
       try {
