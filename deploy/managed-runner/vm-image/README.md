@@ -11,7 +11,9 @@ pinned in [pins.env](pins.env):
    [rootfs/build-rootfs.sh](rootfs/build-rootfs.sh) into an uncompressed erofs image built with
    `-E noinline_data`, so erofs maps every file directly and DAX works over virtio-pmem
    (finding 3 of [docs/cloud-runner-microvm-spike.md](../../docs/cloud-runner-microvm-spike.md)):
-   every VM on the node shares the host's one page-cache copy of the root.
+   every VM on the node shares the host's one page-cache copy of the root. It carries the guest's
+   PID 1, `/usr/sbin/orbit-vm-init`, built from [src/vm-init](../../../src/vm-init) with the runner
+   image's own Go.
 3. **The VM image** ([image/](image)): one image holding the kernel, the root and Cloud
    Hypervisor, with pinned digests, built by [image/build-vm-image.sh](image/build-vm-image.sh).
    The production launcher lands in it from its own task; the image carries no entrypoint, the
@@ -33,6 +35,8 @@ deploy/managed-runner/vm-image/test/test-guest-flush.sh /mnt/tmp/orbit-vm-image/
 deploy/managed-runner/vm-image/test/test-boot.sh        /mnt/tmp/orbit-vm-image/kernel/vmlinux \
                                                         /mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs
 deploy/managed-runner/vm-image/test/test-fsync-kill.sh  /mnt/tmp/orbit-vm-image/kernel/vmlinux
+deploy/managed-runner/vm-image/test/test-init.py        /mnt/tmp/orbit-vm-image/kernel/vmlinux \
+                                                        /mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs
 ```
 
 `build-vm-image.sh` leaves the image on the build host and writes
@@ -54,7 +58,7 @@ never published to the production registry without the owner's OK.**
 
 The root build also refuses a runner image whose `Env` has an entry with white space (the guest's
 init reads the file line by line), and checks the root carries what the guest needs:
-`/usr/local/bin/orbit`, `tini`, `mkfs.xfs` and `xfs_growfs`, `bwrap`, `ip`, `fusermount3`.
+`/usr/sbin/orbit-vm-init`, `/usr/local/bin/orbit`, `tini`, `setpriv`, `mkfs.xfs` and `xfs_growfs`, `bwrap`, `ip`, `fusermount3`.
 
 ## The kernel options the design requires
 
@@ -100,7 +104,7 @@ that is exactly why the decision is worth writing down.
 v54.2 exists (2026-12-15) and changes only qcow and the build, neither of which the design uses;
 the pin stays on the exact binary the evidence comes from. Re-evaluate when a release carries
 7d40055aa6b4 **and** every host that can run a VM Pod has ≥ 6.8 — until then a CH bump follows the
-same procedure as a kernel bump: change the pins, rebuild, and run all three tests before the
+same procedure as a kernel bump: change the pins, rebuild, and run all four tests before the
 image ships.
 
 ## Taking a new 6.12.y kernel
@@ -124,9 +128,10 @@ The procedure for a new point release:
    patch the fragment to make it pass without understanding why the option is required (each line
    names its finding); either restore the behavior in the fragment or record why the design no
    longer needs it, in the commit that changes it.
-4. **Prove it.** Run all three tests (above): the flush test (guest flushes and the daemon's
+4. **Prove it.** Run all four tests (above): the flush test (guest flushes and the daemon's
    fdatasync calls match), the boot test (the guest reports the requested CPU count and DAX on
-   the root), and the kill test (every fsync-reported record survives SIGKILL of the daemon).
+   the root), the kill test (every fsync-reported record survives SIGKILL of the daemon), and the init
+   test (among the rest, the clock and the CPU and memory check depend on the kernel).
    Then time a fixed build on it — findings 15 and 16 were both silent kernel gaps that only a
    timed build showed (the capacity-check task owns the comparison).
 5. **Ship it.** Commit the pins, the fragment and the resolved config; rebuild the VM image;
@@ -153,6 +158,11 @@ was made against.
   Every reported record must be present, and the daemon's strace must count at least as many
   fdatasync calls as reported records. (The Ceph-side proof, three kills with zero lost, is in
   the flush doc; the end-to-end one against the production rig is the check task's.)
+- **test-init.py** — the guest init, unchanged, in the VM the launcher builds: the format table,
+  the CPU and memory check, the config disk, what the runner may do and see, Codex's sandbox, a
+  stop, a grown volume, the idle reclaim and the clock over 30 minutes. The image has no way in to
+  look around, so the checks inside the guest run in the runner's place, as uid 10001. Name cases
+  after the work directory to run only those; its docstring says how long they take.
 
 ## Layout
 
@@ -176,5 +186,6 @@ vm-image/
     ├── test-guest-flush.sh      flushes reach the daemon, counted both sides
     ├── test-boot.sh             CPU count and DAX on the root, on a KVM host
     ├── test-fsync-kill.sh       fsync-acknowledged data survives SIGKILL of the daemon
+    ├── test-init.py             the guest init: volume, config disk, stop, idle reclaim, clock
     └── daxcheck.c               statx DAX probe for the guest
 ```
