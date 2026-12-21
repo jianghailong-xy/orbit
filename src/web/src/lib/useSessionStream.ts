@@ -1,6 +1,6 @@
 import type { SessionTurnPlacement, TurnTranslation } from '@orbit/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionReach } from './sessionReach';
 import {
   type ActiveSessionTurn,
@@ -578,7 +578,11 @@ export function useSessionStream({
   }, [thinkStartedAt]);
 
   // Subscribe to the session's event stream; reset only when the selection changes.
-  useEffect(() => {
+  // A layout effect so its reset lands before the browser paints: the render that switched
+  // `selectedId` still holds the last session's events (scoped away to nothing) and its settled
+  // `seeding`, and as a passive effect that frame was painted — an empty pane flashing between
+  // the old transcript and the new one, or its skeleton.
+  useLayoutEffect(() => {
     setEventsSessionId(selectedId);
     setQueuedSessionId(selectedId);
     // Keep API-accepted turns across navigation. Rendering is session-scoped above, the list is
