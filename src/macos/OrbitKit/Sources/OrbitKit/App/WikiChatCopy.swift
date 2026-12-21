@@ -25,7 +25,7 @@ public enum WikiChatCopy {
     public static let ask = "Ask"
     public static let emptyHint = "Ask about this page, or say what should change."
     public static let emptyNote = "Nothing in the wiki changes until you apply it."
-    public static let placeholder = "Ask about this page, or say what should change"
+    public static let placeholder = "Ask or suggest a change"
     public static let placeholderDraft = "Reply, or say what to change in the draft"
     public static let noWorktree = "Turn on worktrees for a workspace in this repository to chat here"
     public static let chooseWorkspace = "Choose where this space's chats run"
