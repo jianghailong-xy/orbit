@@ -1016,7 +1016,8 @@ def drive_upload(t, name, data):
 
 def drive_entry(t, name):
     status, listed = http("GET", "/drive/entries", token=t)
-    items = listed.get("items", listed) if isinstance(listed, dict) else listed
+    assert status == 200, (status, listed)
+    items = listed["entries"]  # GET /drive/entries: {folder, entries, nextCursor}
     return next((e for e in items if e.get("name") == name), None)
 
 
@@ -1027,10 +1028,12 @@ def walk_drive():
     name = f"from-owner-{int(time.time())}.bin"
     drive_upload(t, name, data)
     word = "drive"
-    result = run_in_session(state, sh_marked(word, f"set -e; D=$HOME/Drive; findmnt -no FSTYPE $D | sed 's/^/FSTYPE=/'; "
+    nonce = secrets.token_hex(8)
+    # ~/Drive is a link to the mount (/run/orbit-drive/drive): -T names the filesystem that holds it, and $D/ follows it.
+    result = run_in_session(state, sh_marked(word, f"set -e; D=$HOME/Drive; findmnt -no FSTYPE -T $D/ | sed 's/^/FSTYPE=/'; "
                                                    f"echo READ=$(sha256sum $D/{name} | cut -c1-64); "
-                                                   f"echo 'written in the guest of a VM runner' > $D/from-guest.txt; sync $D/from-guest.txt; "
-                                                   f"echo WROTE=$(sha256sum $D/from-guest.txt | cut -c1-64); ls -ln $D | tail -n +2 | awk '{{print \"LS=\"$3\":\"$4\":\"$9}}'"), word)
+                                                   f"echo 'written in the guest of a VM runner {nonce}' > $D/from-guest.txt; sync $D/from-guest.txt; "
+                                                   f"echo WROTE=$(sha256sum $D/from-guest.txt | cut -c1-64); ls -ln $D/ | tail -n +2 | awk '{{print \"LS=\"$3\":\"$4\":\"$9}}'"), word)
     print(result[:3000])
     check("the Drive is mounted in the guest", said(result, "FSTYPE") == "fuse.orbit-drive", result[-1500:])
     check("the guest reads the owner's file whole", said(result, "READ") == hashlib.sha256(data).hexdigest(), result[-1500:])
