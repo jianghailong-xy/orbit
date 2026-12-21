@@ -21,39 +21,39 @@ export class HelpAskController {
   @Post()
   // Typed, and carrying no id: HelpAsk reads it by hand all the same, as a client may send anything.
   create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody): Promise<{ id: string }> {
-    return this.ask.create(user.userId, body);
+    return this.ask.create(user.ownerId, body);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('conversations')
   list(@CurrentUser() user: AuthUser): Promise<HelpAskList> {
-    return this.ask.list(user.userId);
+    return this.ask.list(user.ownerId);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskConversation> {
-    return this.ask.get(user.userId, id);
+    return this.ask.get(user.ownerId, id);
   }
 
   /** A follow-up question in the same Ask. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/messages')
   followUp(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskFollowUpBody): Promise<HelpAskConversation> {
-    return this.ask.followUp(user.userId, id, body);
+    return this.ask.followUp(user.ownerId, id, body);
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/stuck')
   stuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskStuck> {
-    return this.ask.stuck(user.userId, id);
+    return this.ask.stuck(user.ownerId, id);
   }
 
   /** Still stuck → Ask your admin: the conversation, as a task in an admin's own list. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/admin')
   askAdmin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskAdminResult> {
-    return this.ask.askAdmin(user.userId, id);
+    return this.ask.askAdmin(user.ownerId, id);
   }
 }

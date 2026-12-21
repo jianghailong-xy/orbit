@@ -84,7 +84,7 @@ export class HelpFeedbackController {
   @Post()
   @HttpCode(204)
   record(@CurrentUser() user: AuthUser, @Body() body: HelpFeedbackDto): Promise<void> {
-    return this.feedback.record(user.userId, body);
+    return this.feedback.record(user.actorId, body);
   }
 }
 

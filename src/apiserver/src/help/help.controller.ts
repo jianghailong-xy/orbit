@@ -56,7 +56,7 @@ export class HelpController {
 
   /** Whether the reader is an administrator, read per request as AdminRoleGuard does. Signed out is not. */
   private async admin(req: { user?: AuthUser }): Promise<boolean> {
-    const userId = req.user?.userId;
+    const userId = req.user?.actorId;
     if (!userId) return false;
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     return user?.role === 'ADMIN';
