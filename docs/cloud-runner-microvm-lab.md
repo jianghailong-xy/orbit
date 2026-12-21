@@ -14,11 +14,11 @@ result cites the Orbit background job that ran it (`bgj_…`). The lab is driven
 
 | Part | What it was |
 | --- | --- |
-| Host | One machine with KVM. Nothing of the lab ran in its own k3s, and its Ceph was touched only inside the scratch namespace. |
+| Host | One machine with KVM, which also runs production: nothing of the lab ran in the host's own k3s, and the cluster's Ceph was touched only inside the scratch namespace. |
 | k3s | Two QEMU/KVM guests on a private link (10.77.9.0/24): `orbit-vmlab-k3s` (k3s server, the runc and Ceph-CSI node) and `orbit-vmlab-vm` (k3s agent with nested KVM, labelled and tainted `orbit.dev/vm-runner`). k3s v1.37.2. |
 | Ceph | The cluster's pool `kubernetes`, RADOS namespace `orbit-vm-lab`, two keys limited to it (`client.orbit-vm-lab-csi`, `client.orbit-vm-lab-blk`, caps `profile rbd pool=kubernetes namespace=orbit-vm-lab`). Approved by the owner. librbd 20.2.5. |
 | Server | The apiserver built from this branch, PostgreSQL 16, NATS and the link gateway, on the host's loopback and the lab link; a fake model that runs the commands it is sent. |
-| Images | `orbit-blk-csi` from commit 7668790049 (staged daemon start), the VM Pod image and guest from the project's branch, Ceph-CSI v3.18.2. |
+| Images | `orbit-blk-csi` from commit 7668790049 (staged daemon start), later upgraded to the defect fixes (c2ccc263f0, then e856133ba4); the VM Pod image and guest from the project's branch; Ceph-CSI v3.18.2. |
 
 ## Install, by the runbook
 
@@ -51,8 +51,8 @@ result cites the Orbit background job that ran it (`bgj_…`). The lab is driven
 | 12 | A failed daemon start with a wrong key | pass after defect 3 landed: the plugin's own Ceph check refuses the start before any record or daemon; the runner waits with `VOLUME_NOT_MOUNTED: cannot read Ceph watchers: rbd: exit status 13` as its last error; no receipt, no power-off; once the key is back the same generation starts in 13 s and answers. The first runs found that no reason was shown | bgj_57d38ebff8c9 (earlier bgj_8fc70c081cca, bgj_58ae1da2bcda) |
 | 13 | A failed daemon start with the monitors out of reach | pass after defect 3 landed: the record seals STOPPED (NODE_AND_CEPH) with no receipt and no power-off; with the monitors still out of reach the manager retires that generation by itself (`POD_RESTARTING_VOLUME_FAILED`) and starts the next; once mended it is READY and answers. The first run found defect 3 | bgj_d888c6b50ad1 (first run bgj_0d6e0c7b4b34, way out bgj_e93a61cc5a45) |
 
-Steps 6 to 9 and 11 to 13 were each run more than once while the lab script was made to check them right; the jobs
-above are the runs the results come from, and the earlier ones are named in their rows where they add something.
+Several steps were run more than once while the lab script was made to check them right; the jobs above are the
+runs the results come from, and the earlier ones are named in their rows where they add something.
 
 ### Step 9: what the first run found
 
@@ -92,7 +92,7 @@ record sealed with no receipt and no power-off, and a new generation on the next
   attempted; no receipt was written and the node was not powered off. But the kubelet kept retrying the publish for
   the same Pod, every retry failing with `HTTP 409` on the record's create, and the manager kept the runner STARTING on
   that Pod with no error shown. It never retired the sealed generation, so no new generation started, also after the
-  monitors were reachable again. Deleting the Pod, as the runbook does, brought generation 23 up READY in 31 s and
+  monitors were reachable again. Deleting the Pod by hand brought generation 23 up READY in 31 s and
   answered the message that had waited (bgj_e93a61cc5a45).
 
 The fix landed on the project's line (c4b883052e, 4e50f92445, 9a40e90104, e1d1170572, e856133ba4). The manager now
@@ -109,12 +109,13 @@ failure, which the manager reads from the runner namespace's events.
 | 6.3 the manifests, the label and the taint | pass | bgj_bf0877f75c6e |
 | 6.4 `node-setup.sh remove` | pass: none of its files left, the key included | bgj_bf0877f75c6e |
 | 6.5 the storage daemon's key | pass: `client.orbit-vm-lab-blk` removed | bgj_bf0877f75c6e |
-| The lab's own: its claims and RBD images, Ceph-CSI's objects and key, the namespace, the nodes, the server, its images, its directory | pass on the second run. The first stopped at `rbd rm`: one image was still watched by the stopped runc node's client; the second waited out that watch | bgj_bf0877f75c6e, bgj_cdb9068dfc0d |
+| The lab's own: its claims and RBD images, Ceph-CSI's objects and key, the namespace, the nodes, the server, its images, its directory | pass on the second run. The first stopped at `rbd rm` on an image that still had a watcher, a client on the lab's runc node; the second, with the nodes stopped, waited until Ceph dropped that watch | bgj_bf0877f75c6e, bgj_cdb9068dfc0d |
 | The removal check | pass: no unit, process, port, container, image or directory of the lab on the host; no RBD namespace `orbit-vm-lab`, no RADOS object in it and no Ceph client of the lab | bgj_cdb9068dfc0d |
 
-Left on purpose: the public base images the lab ran (`postgres:16-alpine`, `nats:2.15-alpine`, the Ceph CLI image),
-which the host had in use before. The cluster's OSD blocklist lists four entries of 192.168.1.11 with no expiry; the
-lab's clients were seen as 192.168.1.12, and the plugin's own entries expire after 60 s, so those are not the lab's.
+Left on purpose: the public base images the lab ran (`postgres:16-alpine`, `nats:2.15-alpine`, the Ceph CLI image):
+they are public, and other work on the host may use them. The cluster's OSD blocklist lists four entries of
+192.168.1.11 that do not expire; the lab's clients were seen as 192.168.1.12, and the plugin's own entries expire after
+60 s, so those are not the lab's.
 
 ## Defects
 
