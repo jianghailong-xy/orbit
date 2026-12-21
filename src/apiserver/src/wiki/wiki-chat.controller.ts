@@ -127,6 +127,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/check')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   check(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
