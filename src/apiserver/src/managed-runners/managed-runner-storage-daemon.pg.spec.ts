@@ -46,6 +46,7 @@ import {
 } from './managed-runner-resources';
 import { managedRunnerHeartbeat } from './managed-runner-sleep';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const WAIT = 'STORAGE_DAEMON_NOT_STOPPED';
@@ -112,7 +113,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     w.profile.runner.vm = { ...TEST_VM_CONFIG };
     w.profile.capacity.compute.kvmSlots = 4;
     await w.runtime.worker.stop();
-    const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime);
+    const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
     const adminId = await w.makeUser('admin');
     const ownerId = await w.makeUser('pilot');
     const select = (enabled: boolean) => controller.setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled });
@@ -590,7 +591,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     const adminId = await w.makeUser('admin');
     const ownerId = await w.makeUser('pilot');
     await w.service.ensure(ownerId, `ensure-${ownerId}`);
-    await new ManagedRunnerSizeAdminController(w.prisma, w.runtime).setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled: true });
+    await new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime)).setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled: true });
     w.cluster.blkPlugin = false;
     w.cluster.podPhase = 'Pending';
     w.cluster.kubeletReportsDeletions = false;

@@ -603,10 +603,24 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     return mapping;
   }
 
+  /**
+   * An administrator's VM runner for an account that has no mapping yet (ManagedRunnerSizeAdminController.setVmShape):
+   * the mapping a sign-in would make, with `vmShape` set before the manager first admits it, so its first start is a VM
+   * start. Held to what a sign-in is: an enabled environment, an account not disabled, the eligibility rule. The manager
+   * is woken to start it now. Answers the mapping made, or the one a concurrent sign-in made first, whatever its shape.
+   */
+  async createVmMapping(ownerId: string): Promise<ManagedRunner> {
+    const runtime = this.operable();
+    await this.refuseDisabledOwner(ownerId);
+    const mapping = await this.createEligibleMapping(ownerId, `admin-vm-shape:${randomUUID()}`, runtime, true);
+    runtime.worker.kick();
+    return mapping;
+  }
+
   /** An explicit ensure's new mapping, after the decision that the owner may have one. */
-  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime): Promise<ManagedRunner> {
+  private async createEligibleMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, vmShape = false): Promise<ManagedRunner> {
     if (!(await this.eligibility.eligible(ownerId))) throw new ForbiddenException(managedRunnerNotEligibleReason());
-    return this.createMapping(ownerId, idempotencyKey, runtime);
+    return this.createMapping(ownerId, idempotencyKey, runtime, vmShape);
   }
 
   private revisionConflict(mapping: Pick<ManagedRunner, 'revision'>): ConflictException {
@@ -626,7 +640,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    * one placement chose (managed-runner-placement.ts), and the mapping stays on its location for good. A
    * concurrent request that loses the owner's unique key reads the winner.
    */
-  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime): Promise<ManagedRunner> {
+  private async createMapping(ownerId: string, idempotencyKey: string, runtime: AvailableRuntime, vmShape = false): Promise<ManagedRunner> {
     const { profile } = runtime;
     const placed = await placeNewMapping(this.prisma, runtime);
     if (!placed) {
@@ -662,6 +676,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               pvcName: backend.names(runner.id).volume,
               resourceProfileId: profile.resourceProfileId,
               lastRequestKey: idempotencyKey,
+              ...(vmShape ? { vmShape: true } : {}),
             },
           });
         },

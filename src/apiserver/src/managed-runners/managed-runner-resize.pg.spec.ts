@@ -49,6 +49,7 @@ import type { ReconcileOutcome } from './managed-runner-manager';
 import { managedPodName, managedPvcName } from './managed-runner-resources';
 import { managedRunnerHeartbeat } from './managed-runner-sleep';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 import { recordManagedDemand } from './managed-runner-work';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -304,7 +305,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
   await t.test('(6) held by background jobs: the owner and the administrator are told what it waits for', async () => {
     const w = managedRunnerWorld(db);
     const { ownerId, mapping } = await w.readyRunner('resize-jobs');
-    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime, new ManagedRunnerService(prisma, { enabled: true, problem: null }, w.runtime));
     const told = async () => {
       const owner = (await w.service.status(ownerId)).resize;
       const answer = await admin.read(ownerId);
@@ -350,7 +351,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
   });
   await t.test('(7) its data volume follows its cores: 128 GiB at 1 core, grown to 256 GiB on the recreate at 2, never shrunk', async () => {
     const w = managedRunnerWorld(db, { diskGiBPerCore: 128 });
-    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime, new ManagedRunnerService(prisma, { enabled: true, problem: null }, w.runtime));
     const ownerId = await w.makeUser('volume-follows');
     const actor: AuthUser = { userId: ownerId, email: 'admin@example.invalid' };
     await w.service.ensure(ownerId, 'ensure-volume-follows');
@@ -429,7 +430,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
   await t.test('(8) a growth the storage pool has no room for refuses the size, and nothing is written', async () => {
     // Room for one 2-core runner's 256 GiB and 34 GiB more: not for 4 cores' 512 GiB.
     const w = managedRunnerWorld(db, { diskGiBPerCore: 128, capacity: { storage: { usable: '300Gi', headroom: '10Gi' } } });
-    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime, new ManagedRunnerService(prisma, { enabled: true, problem: null }, w.runtime));
     const { ownerId, mapping } = await w.readyRunner('volume-no-room');
     assert.equal(readReservation(mapping.reservation)!.storage!.durableBytes, 256 * GiB, 'the profile\'s 2 cores × 128 GiB');
     const before = await w.ledger();

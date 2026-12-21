@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { Module, ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { MANAGED_RUNNER_SLEEP_CAPABILITY, toUuid, uuidToBase62 } from '@orbit/shared';
@@ -18,6 +18,7 @@ import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME } from './managed-runner-runtime';
 import { checkManagedRunnerSize, MANAGED_RUNNER_UNSCHEDULABLE, profileDefaultSize, profileMinimumSize, unschedulableMessage } from './managed-runner-size';
 import { MANAGED_RUNNER_SIZE_ACTIVITY, ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 
 /**
  * Admin → Users sets one account's Cloud Runner size: `GET|PUT|DELETE /admin/users/:id/cloud-runner-size`. Over real
@@ -118,6 +119,10 @@ function store() {
       findUnique: async ({ where }: { where: { id: string } }) => users.find((user) => user.id === where.id) ?? null,
     },
     managedRunner: {
+      findUnique: async ({ where }: { where: { ownerId: string } }) => {
+        const row = mappings.find((mapping) => mapping.ownerId === where.ownerId);
+        return row ? { id: row.id } : null;
+      },
       findFirst: async ({ where, select }: { where: { ownerId: string; deletedAt: null }; select: Record<string, boolean> }) => {
         const row = mappings.find((mapping) => mapping.ownerId === where.ownerId && mapping.deletedAt === null);
         return row ? pick(row, select) : null;
@@ -153,8 +158,21 @@ function store() {
 
 const jwt = new JwtService({ secret: SECRET, signOptions: { expiresIn: '1h' } });
 
-async function boot(t: { after: (fn: () => Promise<void>) => void }) {
+/** What ManagedRunnerService.createVmMapping is asked here, and answers: by default a new VM-shaped mapping. */
+interface VmMappingStub {
+  asked: string[];
+  answer: (ownerId: string) => Promise<{ id: string; vmShape: boolean }>;
+}
+
+async function boot(t: { after: (fn: () => Promise<void>) => void }, profile: AnyManagedRunnerProfile = kubernetesProfile) {
   const db = store();
+  const vmMappings: VmMappingStub = { asked: [], answer: async () => ({ id: randomUUID(), vmShape: true }) };
+  const managedRunners = {
+    createVmMapping: async (ownerId: string) => {
+      vmMappings.asked.push(ownerId);
+      return vmMappings.answer(ownerId);
+    },
+  };
   @Module({
     controllers: [ManagedRunnerSizeAdminController],
     providers: [
@@ -165,7 +183,8 @@ async function boot(t: { after: (fn: () => Promise<void>) => void }) {
       { provide: JwtService, useValue: jwt },
       { provide: PrismaService, useValue: db.prisma },
       { provide: MANAGED_RUNNER_GATE, useValue: { enabled: true, problem: null } },
-      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile: kubernetesProfile, worker: { kick: () => undefined } } },
+      { provide: MANAGED_RUNNER_RUNTIME, useValue: { available: true, profile, worker: { kick: () => undefined } } },
+      { provide: ManagedRunnerService, useValue: managedRunners },
     ],
   })
   class SizeModule {}
@@ -186,7 +205,7 @@ async function boot(t: { after: (fn: () => Promise<void>) => void }) {
     });
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   };
-  return { ...db, call };
+  return { ...db, call, vmMappings };
 }
 
 test('an administrator sets the most a Cloud Runner can have, 8 cores and 64 GiB, and reads it back', async (t) => {
@@ -397,5 +416,63 @@ test('VM selection requires an administrator, a boolean body and an enabled VM p
   assert.equal((await select(admin, { enabled: true })).status, 409);
   assert.deepEqual(mappings, before);
   assert.deepEqual(writes, []);
+  assert.deepEqual(activities, []);
+});
+
+/** The Kubernetes profile with VM runners on. */
+const vmProfile = { ...kubernetesProfile, runner: { ...(kubernetesProfile as { runner: object }).runner, vm: { enabled: true } } } as unknown as AnyManagedRunnerProfile;
+
+test('an account with no Cloud Runner yet gets one made in the VM shape, so its first start is a VM start', async t => {
+  const { call, vmMappings, activities, writes } = await boot(t, vmProfile);
+  const answer = await call('PUT', unmapped, admin, { enabled: true }, 'cloud-runner-vm-shape');
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.deepEqual(answer.body, { vmShape: true });
+  assert.deepEqual(vmMappings.asked, [unmapped.id], 'the runner is made through the service, as a sign-in makes one');
+  assert.equal(activities.length, 1);
+  assert.equal(activities[0].type, 'managed_runner.vm_shape');
+  assert.equal(activities[0].actorId, admin.id);
+  assert.deepEqual(
+    { ...(activities[0].payload as Record<string, unknown>), mappingId: undefined },
+    { userId: unmapped.id, email: unmapped.email, mappingId: undefined, before: null, after: true },
+  );
+  assert.deepEqual(writes, [], 'no existing mapping was written');
+});
+
+test('an account the eligibility rule refuses gets no VM runner, and nothing is recorded', async t => {
+  const { call, vmMappings, activities } = await boot(t, vmProfile);
+  vmMappings.answer = async () => { throw new ForbiddenException('not eligible'); };
+  const answer = await call('PUT', unmapped, admin, { enabled: true }, 'cloud-runner-vm-shape');
+  assert.equal(answer.status, 403);
+  assert.deepEqual(activities, []);
+});
+
+test('VM shape off for an account with no Cloud Runner makes none; VM runners off in the profile make none either', async t => {
+  const on = await boot(t, vmProfile);
+  const off = await on.call('PUT', unmapped, admin, { enabled: false }, 'cloud-runner-vm-shape');
+  assert.equal(off.status, 409);
+  assert.equal(off.body.message, 'This account has no Cloud Runner in this environment.');
+  assert.deepEqual(on.vmMappings.asked, []);
+
+  const disabled = await boot(t);
+  const refused = await disabled.call('PUT', unmapped, admin, { enabled: true }, 'cloud-runner-vm-shape');
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.message, 'VM runners are disabled in this environment.');
+  assert.deepEqual(disabled.vmMappings.asked, []);
+});
+
+test('an account that already has a Cloud Runner is switched, not given a second one', async t => {
+  const { call, vmMappings } = await boot(t, vmProfile);
+  // member's runner is READY; the switch's own capacity path is the store's to answer, and is not this test's.
+  await call('PUT', member, admin, { enabled: true }, 'cloud-runner-vm-shape');
+  assert.deepEqual(vmMappings.asked, []);
+});
+
+test('a runc runner a sign-in made first is not reported as a VM one: it goes to the switch', async t => {
+  const { call, vmMappings, activities } = await boot(t, vmProfile);
+  vmMappings.answer = async () => ({ id: randomUUID(), vmShape: false });
+  // The store has no mapping for the switch to find, so the switch refuses; what matters is that no VM row was claimed.
+  const answer = await call('PUT', unmapped, admin, { enabled: true }, 'cloud-runner-vm-shape');
+  assert.equal(answer.status, 409);
+  assert.deepEqual(vmMappings.asked, [unmapped.id]);
   assert.deepEqual(activities, []);
 });

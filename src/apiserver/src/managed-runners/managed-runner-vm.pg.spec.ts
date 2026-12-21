@@ -12,6 +12,7 @@ import { bootstrapCredentialOf, managedPodName, managedSecretName, managedVmSecr
 import type { Pod, Secret } from './kube-client';
 import { managedRunnerHeartbeat } from './managed-runner-sleep';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+import { ManagedRunnerService } from './managed-runner.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -29,7 +30,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   w.profile.runner.vm = TEST_VM_CONFIG;
   w.profile.capacity.compute.kvmSlots = 1;
   await w.runtime.worker.stop();
-  const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime);
+  const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
   const adminId = await w.makeUser('vm-admin');
   const admin = { userId: adminId, email: 'admin@example.invalid' };
   const pilot = await w.makeUser('vm-pilot');

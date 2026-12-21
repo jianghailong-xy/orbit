@@ -40,6 +40,7 @@ import {
 import { managedRunnerResizeHold } from './managed-runner-sleep';
 import { coresText } from './sandbox-sizes';
 import { managedRunnerResize, managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
+import { ManagedRunnerService } from './managed-runner.service';
 import type { ManagedRunnerReason, ManagedRunnerResize } from '@orbit/shared';
 
 /** The Activity row of a Cloud Runner size set or cleared: the administrator's, with the size before and after. */
@@ -83,6 +84,10 @@ type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
  * (managed-runner-capacity.ts `growStorageShare`), and the manager grows the volume before the next instance mounts it.
  * When the pool has no room for it, the size is refused (409, saying so) and nothing is written: a size is never
  * stored that the runner's volume cannot follow. A smaller size keeps the volume, and its share, as they are.
+ *
+ * The VM shape (`cloud-runner-vm-shape`) is switched on a runner that has a mapping. An account with none yet, as one an
+ * administrator created and that has not signed in, is given one in the VM shape (ManagedRunnerService.createVmMapping),
+ * so that its first start is a VM start.
  */
 @UseGuards(JwtAuthGuard, ManagedRunnerEnabledGuard, AdminRoleGuard)
 @PatForbidden('ADMIN')
@@ -93,6 +98,7 @@ export class ManagedRunnerSizeAdminController {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
+    private readonly managedRunners: ManagedRunnerService,
   ) {}
 
   @Get(':id/cloud-runner-size')
@@ -123,6 +129,18 @@ export class ManagedRunnerSizeAdminController {
     const profile = this.profile();
     if (profile.backend === 'docker' || (enabled && !profile.runner.vm?.enabled)) throw new ConflictException('VM runners are disabled in this environment.');
     const email = await this.account(userId);
+    // An account with no runner yet gets one now, made in the VM shape, so its first start is a VM start. A sign-in that
+    // made a runc one first is switched below like any other.
+    if (enabled && !(await this.prisma.managedRunner.findUnique({ where: { ownerId: userId }, select: { id: true } }))) {
+      const made = await this.managedRunners.createVmMapping(userId);
+      if (made.vmShape) {
+        await this.prisma.activity.create({ data: {
+          actorId: admin.userId, type: 'managed_runner.vm_shape', credentialKind: 'LOGIN',
+          payload: { userId, email, mappingId: made.id, before: null, after: true },
+        } });
+        return { vmShape: true };
+      }
+    }
     await withTransactionRetry(this.prisma, async tx => {
       await tx.$queryRaw`SELECT id FROM managed_runner WHERE owner_id = ${userId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const row = await tx.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null } });

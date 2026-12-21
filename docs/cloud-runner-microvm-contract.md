@@ -573,6 +573,9 @@ runc is clearing the flag and letting it wake. A live generation's reservation h
 the old and new amounts until it stops; a sleeping runner checks capacity and reserves again on
 wake. Cancelling a pending change releases its extra capacity. A change during Pod or credential
 provisioning is refused (§8 Manager: "Rollback is a wake under the old shape, on the same PVC").
+For an account that has no mapping yet, `{"enabled": true}` makes one, as a sign-in would (the same eligibility rule),
+with `vmShape` already set, and wakes the manager: its first start is a VM start. An administrator does this between
+creating the account and its first sign-in, which would otherwise make a runc mapping at once.
 
 **Admission** (`managed-runner-admission.ts`): the guard learns the VM template as a second allowed shape
 — it resolves `blk.orbit.dev` inline volumes to their mapping by the `runner` attribute and applies the
