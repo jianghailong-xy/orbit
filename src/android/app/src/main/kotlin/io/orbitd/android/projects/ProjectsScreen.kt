@@ -614,12 +614,12 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = l10n.t(Projects.projectMoreActions) }) {
                         Text("⋯", style = MaterialTheme.typography.titleLarge) }
                     OrbitDropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
-                        DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyLink(l10n)) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied(l10n) })
+                        DropdownMenuItem(text = { Column { Text(SharePanelCopy.share(l10n)); SharePanel.menuStatus(state.share, l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                             onClick = { menu = false; dialog = ProjectDialog.Share })
-                        DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown(l10n)) }, onClick = {
                             menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks, l10n)))
-                            state.copied = SharePanelCopy.markdownCopied
+                            state.copied = SharePanelCopy.markdownCopied(l10n)
                         })
                         OrbitMenuDivider()
                         statusActions.forEach { action ->
@@ -1084,16 +1084,17 @@ private fun GroupLabel(text: String, ink: Color = MaterialTheme.colorScheme.onSu
  *  of 2 · nothing was pushed`, and `Open session ›` — the whole row opens that session. No Review: nothing is asked of the owner. */
 @Composable
 private fun BeingFixedRow(row: JsonObject, now: Instant, enabled: Boolean, tagPrefix: String = "open-item", openSession: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val tag = "$tagPrefix:${row.text("itemId")}"
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = openSession).padding(vertical = 10.dp).testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Icon(painterResource(R.drawable.ic_person), null, Modifier.padding(top = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.text("title").orEmpty(), Modifier.testTag("$tag:title"), fontWeight = FontWeight.SemiBold)
-            Text(LandingFix.beingFixedLine(row, now), Modifier.testTag("$tag:being-fixed"), style = MaterialTheme.typography.labelMedium,
+            Text(LandingFix.beingFixedLine(row, now, l10n), Modifier.testTag("$tag:being-fixed"), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(LandingFixWindowCopy.OPEN_SESSION_LINK, Modifier.testTag("$tag:open-session"), style = MaterialTheme.typography.labelMedium,
+        Text(l10n.t(Projects.watchStripOpenSession), Modifier.testTag("$tag:open-session"), style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
     }
     HorizontalDivider()

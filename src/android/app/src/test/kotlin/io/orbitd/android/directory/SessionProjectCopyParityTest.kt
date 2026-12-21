@@ -83,6 +83,7 @@ class SessionProjectCopyParityTest {
             put("state", "RUNNING"); put("kind", "LAND_PROMOTION"); put("phase", "CHECK"); put("startedAt", "2026-10-05T11:20:00Z"); put("liveness", "LIVE") } }
         assertEquals("Merge to main · checking · 4m", SessionProjectCopy.landingLine(job, now)!!.text)
         assertTrue("checking" !in SessionProjectCopy.landingLine(job, now, l10n = zh)!!.text)
+        assertTrue(SessionProjectCopy.landingLine(job, now, l10n = zh)!!.text.endsWith(" · 4 分钟"))
     }
 
     /** The landing line says a job's kind and phase as the project page does. */

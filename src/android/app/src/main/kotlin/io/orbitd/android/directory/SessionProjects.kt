@@ -273,7 +273,7 @@ object SessionProjectGrouping {
             val pauseSaid = when (pauseLineKind) {
                 SessionProjectRow.PauseLine.DAILY_LIMIT -> SessionLine(ProjectPauseCopy.pausedAtLimit(pause.fuseObserved, pause.fuseLimit, l10n), SessionLine.Tone.WARNING)
                 SessionProjectRow.PauseLine.COORDINATOR_ENDED -> SessionLine(CoordinatorDownCopy.pausedCoordinatorEnded(l10n), SessionLine.Tone.WARNING)
-                SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pause.pausedAt, now), l10n), SessionLine.Tone.PREVIEW)
+                SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pause.pausedAt, now, l10n), l10n), SessionLine.Tone.PREVIEW)
                 null -> null
             }
             val (selected, target) = when {
@@ -290,7 +290,7 @@ object SessionProjectGrouping {
                     SessionProjectRow.CoordinatorDown.RETRYING -> SessionLine(CoordinatorDownCopy.coordinatorRetrying(l10n), SessionLine.Tone.PREVIEW)
                 } to SessionProjectRow.Target.Session(coordinator.id)
                 coordinator != null && held != null -> SessionLine(listOfNotNull(SessionProjectCopy.coordinatorLead(held.text("leadKind"), l10n),
-                    ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now)).joinToString(" · "), SessionLine.Tone.RUNNING) to
+                    ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now, l10n)).joinToString(" · "), SessionLine.Tone.RUNNING) to
                     SessionProjectRow.Target.Session(coordinator.id)
                 coordinator != null && coordinatorLine != null && !runnerOffline && coordinator.isRunning() -> coordinatorLine to SessionProjectRow.Target.Session(coordinator.id)
                 landing != null -> landing to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
@@ -441,7 +441,7 @@ object SessionProjectCopy {
             // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so its quiet is not silence). A healthy
             // long check stays "checking".
             val state = phaseWord(job.text("phase"), main, l10n)
-            val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
+            val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now, l10n),
                 if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
             return SessionLine(text, SessionLine.Tone.RUNNING)
         }
@@ -450,7 +450,7 @@ object SessionProjectCopy {
         val state = if (!running) l10n.t(Sessions.projectStateQueued)
             else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() }, l10n)
             else phaseWord(job.text("phase"), main, l10n)
-        val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
+        val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now, l10n),
             if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
         return SessionLine(text, if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
     }
@@ -608,7 +608,7 @@ internal object ActiveCandidateLineCopy {
                 SessionLine.Tone.WARNING,
             )
         }
-        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now)
+        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now, l10n)
         return when (candidate.state) {
             LandingCandidateStates.PREPARING -> SessionLine(
                 listOfNotNull(mergeCheck(l10n), preparing(l10n), elapsed).joinToString(" · "),

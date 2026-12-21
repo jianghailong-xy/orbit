@@ -1,5 +1,6 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -445,7 +446,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
                     if (asking && title.isNotEmpty()) Text(title, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { review(false) }, Modifier.testTag("$tag:close")) { Icon(painterResource(R.drawable.ic_close), CardPreviews.close) }
+                IconButton(onClick = { review(false) }, Modifier.testTag("$tag:close")) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.close)) }
             }
             HorizontalDivider()
             card(inReview = true)

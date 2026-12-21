@@ -517,7 +517,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 runner = runner?.let { if (onCloud) RunnerCopy.MANAGED_RUNNER_LABEL else it.name },
                                 cloud = onCloud,
                                 disabled = !workspace.enabled,
-                                stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status)?.label ?: l10n.t(Common.offline) else null,
+                                stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status, l10n)?.label ?: l10n.t(Common.offline) else null,
                                 waiting = sessions.needsYouCount(),
                                 running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
@@ -547,7 +547,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 iconTint = MaterialTheme.colorScheme.primary,
                                 onClick = { select(dest, OrbitRoute(Destination.DRAFT, id = machine.id, origin = Origin.DRAWER)) },
                                 modifier = Modifier.testTag("setup-machine:${machine.id}")) {
-                                Text(MachineSetupCopy.setupTitle(machine.name), color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                                Text(MachineSetupCopy.setupTitle(machine.name, l10n), color = MaterialTheme.colorScheme.primary, maxLines = 1,
                                     fontWeight = FontWeight.SemiBold.takeIf { machine.managed })
                             }
                             if (machine.managed && index < machinesToSetUp.lastIndex) {
@@ -833,7 +833,7 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData, l10n: io.orbitd.a
     Destination.DRIVE_STORAGE -> l10n.t(SettingsKeys.pageStorage)
     Destination.SETTINGS -> if (route.id == "workspace") data.workspaces.firstOrNull { ObjectId.same(it.id, route.workspaceId) }?.name
         ?.let { l10n.t(SettingsKeys.workspaceNamedSettings, mapOf("name" to it)) } ?: settingsTitle(route.id, l10n = l10n) else settingsTitle(route.id, route.recordId, l10n)
-    Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed, l10n = l10n) }, l10n)
+    Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }, l10n)
     Destination.BUILD -> l10n.t(SettingsKeys.buildInformation)
     else -> route.destination.name.lowercase().replaceFirstChar(Char::uppercase)
 }

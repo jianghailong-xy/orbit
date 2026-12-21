@@ -444,7 +444,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
                 takenOver = null
             } catch (cancel: CancellationException) { throw cancel }
             catch (e: Exception) {
-                takenOver = io.orbitd.android.tasks.TaskRunHandoff.readConflict(e)
+                takenOver = io.orbitd.android.tasks.TaskRunHandoff.readConflict(e, l10n)
                 if (takenOver == null) retryError = directoryError(e, l10n)
             } finally { retryInFlight = false }
             reloadRetryState()

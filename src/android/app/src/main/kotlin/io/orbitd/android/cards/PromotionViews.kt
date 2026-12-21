@@ -128,7 +128,7 @@ internal fun SheetHead(title: String, tag: String, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).semantics { heading() }.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        IconButton(onClick = close, modifier = Modifier.testTag("$tag:close")) { Icon(painterResource(R.drawable.ic_close), CardPreviews.close) }
+        IconButton(onClick = close, modifier = Modifier.testTag("$tag:close")) { Icon(painterResource(R.drawable.ic_close), LocalOrbitL10n.current.t(Common.close)) }
     }
 }
 

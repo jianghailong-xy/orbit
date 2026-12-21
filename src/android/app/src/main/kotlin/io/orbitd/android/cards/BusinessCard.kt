@@ -258,10 +258,10 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         doors()
     }
     confirming?.let { verb -> AlertDialog(onDismissRequest = { confirming = null },
-        title = { Text(if (verb == CardVerb.REOPEN_TASK) TaskReopenCopy.modalTitle else "${verb.labelIn(l10n)}?") },
+        title = { Text(if (verb == CardVerb.REOPEN_TASK) io.orbitd.android.tasks.TaskReopenWords(l10n).modalTitle else "${verb.labelIn(l10n)}?") },
         text = { Text(when (verb) {
             // The task panel's own question (`TaskReopen`): a receipt's reopen is a second place to press the one door.
-            CardVerb.REOPEN_TASK -> TaskReopen.paragraphs(buildJsonObject { (card.context.obj("view")?.text("projectId"))?.let { put("projectId", it) } })
+            CardVerb.REOPEN_TASK -> TaskReopen.paragraphs(buildJsonObject { (card.context.obj("view")?.text("projectId"))?.let { put("projectId", it) } }, l10n)
                 .joinToString("\n\n")
             CardVerb.CONFIRM_MERGE -> "Merge the displayed source revision into ${card.source.text("upstreamRef")}. The server checks this exact revision again."
             CardVerb.WIKI_REVERT -> "Take back the changes shown in this run's revert plan."

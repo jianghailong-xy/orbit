@@ -64,7 +64,7 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            if (view == null) error = githubWhy(e)
+            if (view == null) error = githubWhy(e, l10n)
         } finally {
             if (resumes > 0 || wasConnecting) connecting = false
         }
@@ -78,7 +78,7 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
                 throw cancel
             } catch (e: Exception) {
                 connecting = false
-                OrbitToasts.show(GithubCopy.connectFailed(l10n), detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(GithubCopy.connectFailed(l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             }
         }
     }
@@ -91,7 +91,7 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(GithubCopy.disconnectFailed(l10n), detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(GithubCopy.disconnectFailed(l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             } finally {
                 disconnecting = false
             }

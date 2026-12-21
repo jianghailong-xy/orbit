@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.tasks.TaskReopenCopy
 import io.orbitd.android.text.MarkdownText
@@ -352,7 +353,7 @@ internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.co
                 if (answer.notShown) Text(reviewWords.answerNotShown, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
             }
         }
-        if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+        if (undelivered) Text(LocalOrbitL10n.current.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
         event?.let { ToldFold("${card.key}:told", it, reviewWords.reviewerWasTold) }
     }
 }

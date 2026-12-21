@@ -180,11 +180,11 @@ internal fun MachineSetupCard(
     val create = { if (canCreate && candidate != null) onCreate(candidate, shownName.trim(), if (fromGithub) runOn else listOf(runnerId)) }
 
     val notice = when {
-        setup != null -> if (fromGithub && setup == "preparing") null else ManagedRunner.Setup.NOTICE.getValue(setup)
+        setup != null -> if (fromGithub && setup == "preparing") null else ManagedRunner.Setup.notice(setup, l10n)
         // Never heard from is a machine still coming up, not one gone away, nor one too old to check folders.
-        offline -> if (MachineSetup.isConnecting(current)) MachineSetupCopy.setupConnectingCreate(machine) else MachineSetupCopy.setupOfflineCreate(machine)
-        !fromGithub && !usable -> if (MachineSetup.updatesItself(current)) MachineSetupCopy.setupUpdatingCreate(machine)
-            else MachineSetupCopy.setupNeedsUpdate(machine)
+        offline -> if (MachineSetup.isConnecting(current)) MachineSetupCopy.setupConnectingCreate(machine, l10n) else MachineSetupCopy.setupOfflineCreate(machine, l10n)
+        !fromGithub && !usable -> if (MachineSetup.updatesItself(current)) MachineSetupCopy.setupUpdatingCreate(machine, l10n)
+            else MachineSetupCopy.setupNeedsUpdate(machine, l10n)
         else -> null
     }
 
@@ -478,10 +478,10 @@ private fun GithubFolderStep(
         )
         val clone = (repository as? PickedFolder.Github)?.pick
         when {
-            createError != null -> VerdictText(MachineSetupCopy.setupCreateFailed(createError), FolderVerdict.Tone.BAD)
+            createError != null -> VerdictText(MachineSetupCopy.setupCreateFailed(createError, l10n), FolderVerdict.Tone.BAD)
             clone != null -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    MachineSetupCopy.setupGithubDonePath(clone.repository, MachineSetup.homeShortPath(clone.path)),
+                    MachineSetupCopy.setupGithubDonePath(clone.repository, MachineSetup.homeShortPath(clone.path), l10n),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
@@ -532,14 +532,14 @@ internal fun MetaText(text: String) {
 }
 
 @Composable
-internal fun CheckingText(machine: String) = MetaText(MachineSetupCopy.setupChecking(machine))
+internal fun CheckingText(machine: String) = MetaText(MachineSetupCopy.setupChecking(machine, LocalOrbitL10n.current))
 
 /** A check the machine gave no answer to, and the way to ask it again. */
 @Composable
 internal fun NoAnswerRow(machine: String, onAgain: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        VerdictText(MachineSetupCopy.setupNoAnswer(machine), FolderVerdict.Tone.BAD)
+        VerdictText(MachineSetupCopy.setupNoAnswer(machine, l10n), FolderVerdict.Tone.BAD)
         Text(
             MachineSetupCopy.checkAgain(l10n = l10n),
             style = MaterialTheme.typography.labelSmall,
@@ -698,7 +698,7 @@ private fun CloneStatusLine(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(MachineSetupCopy.cloneRetryFailed(l10n = l10n), detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(MachineSetupCopy.cloneRetryFailed(l10n = l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             } finally {
                 retrying = false
             }
@@ -712,7 +712,7 @@ private fun CloneStatusLine(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(MachineSetupCopy.setupGithubConnectFailed(githubWhy(e)), tone = ToastTone.ERROR)
+                OrbitToasts.show(MachineSetupCopy.setupGithubConnectFailed(githubWhy(e, l10n), l10n), tone = ToastTone.ERROR)
             }
         }
     }
@@ -732,9 +732,9 @@ private fun CloneStatusLine(
     ) {
         if (failure != null) {
             val reason = when (failure) {
-                CloneFailure.APP_REMOVED -> MachineSetupCopy.cloneAppRemoved(repository)
+                CloneFailure.APP_REMOVED -> MachineSetupCopy.cloneAppRemoved(repository, l10n)
                 CloneFailure.SIGN_IN_EXPIRED -> MachineSetupCopy.cloneSignInExpired(l10n = l10n)
-                else -> MachineSetupCopy.cloneCouldNot(repository, WorkspaceClone.reason(line.cloneError))
+                else -> MachineSetupCopy.cloneCouldNot(repository, WorkspaceClone.reason(line.cloneError), l10n)
             }
             Text(
                 buildAnnotatedString {

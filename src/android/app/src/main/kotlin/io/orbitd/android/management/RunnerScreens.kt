@@ -335,7 +335,7 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
                         val offset = if (dragged) drag?.offset ?: 0f else 0f
                         translationY = if (pinned.isNotEmpty() && index == pinned.size) offset.coerceAtLeast(0f) else offset
                     }) {
-                    RunnerRow(runner, model.workspacesOf(id), model.latestVersion, now, ManagedRunner.row(id, managed), isPinned, managedId,
+                    RunnerRow(runner, model.workspacesOf(id), model.latestVersion, now, ManagedRunner.row(id, managed, LocalOrbitL10n.current), isPinned, managedId,
                         canMoveUp = remove != null && index > pinned.size, canMoveDown = remove != null && !isPinned && index < shown.lastIndex,
                         open = { openRunner(id) }, remove = remove?.let { { it(runner) } },
                         move = { by -> scope.launch {
@@ -499,7 +499,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     val managedReader = rememberManagedRunner(api, ask = true)
     FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
     val managed = managedReader.shown?.takeIf { ObjectId.same(it.status.runnerId, id) }
-    val managedRow = ManagedRunner.row(id, managed?.status)
+    val managedRow = ManagedRunner.row(id, managed?.status, l10n)
     val runner = model.runner(id)
     if (runner == null) {
         if (model.loaded) RunnerGone(l10n.t(Sessions.approvalWorkspaceRunner)) else Text(if (model.failed) model.error.orEmpty() else l10n.t(Common.loading), Modifier.padding(24.dp), color = Ink.muted)
@@ -918,7 +918,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
     // Cursor CLI on a runner too old for it, a platform it doesn't run on or a build other than the pinned one: the row says what
     // fixes it (iOS 2's four states). Its page installs a missing build, or puts the pinned one back.
     val cursor = if (engine == ProviderEngines.CURSOR) CursorRuntime.state(runner) else null
-    val cursorHint = cursor?.takeIf { it.blocksRow }?.let { CursorRuntime.hint(it, health) }
+    val cursorHint = cursor?.takeIf { it.blocksRow }?.let { CursorRuntime.hint(it, health, l10n) }
     // An engine the machine lacks opens its page where that page installs it (MachinesAndModels.installsFromPage).
     val opens = installed || cursor == CursorRuntime.RunnerState.NOT_INSTALLED || (cursor == null && MachinesAndModels.installsFromPage(runner, engine))
     Row(Modifier.fillMaxWidth().clickable(enabled = opens, role = Role.Button, onClick = open).padding(vertical = 8.dp)

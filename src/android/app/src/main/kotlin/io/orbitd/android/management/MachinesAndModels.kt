@@ -119,7 +119,7 @@ internal object MachinesAndModels {
     /** SettingsHome.machinesAndModelsValue: "1 needs you" — how many lines Needs you holds; with none, how many of the account's machines
      * can take work right now. */
     fun settingsValue(needsYou: Int, runners: List<JsonObject>, l10n: OrbitL10n = en): String =
-        if (needsYou > 0) l10n.t(Common.needsYouCount, mapOf("count" to needsYou)) else settingsRunnersValue(runners)
+        if (needsYou > 0) l10n.t(Common.needsYouCount, mapOf("count" to needsYou)) else settingsRunnersValue(runners, l10n)
 
     // Needs you
 

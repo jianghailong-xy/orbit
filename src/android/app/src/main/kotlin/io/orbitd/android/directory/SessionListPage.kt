@@ -243,7 +243,7 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
                 Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
                     .clearAndSetSemantics { contentDescription = SessionListCopy.COORDINATOR_LABEL(l10n) },
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-            ScheduledChatLogic.originTag(session.chatOrigin)?.let { tag ->
+            ScheduledChatLogic.originTag(session.chatOrigin, l10n)?.let { tag ->
                 Text(tag, Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp).testTag("session-origin-tag"),
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }

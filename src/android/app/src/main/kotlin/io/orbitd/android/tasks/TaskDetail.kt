@@ -305,13 +305,13 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 if (!TaskDetailLogic.hasDependencies(task)) DropdownMenuItem(text = { Text(detailWords.addPrerequisite) }, enabled = enabled,
                     modifier = Modifier.testTag("task-add-prerequisite"), onClick = { menu = false; sheet = "dependency" })
                 OrbitMenuDivider()
-                DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); data.notice = SharePanelCopy.linkCopied })
-                DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(data.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
+                DropdownMenuItem(text = { Text(SharePanelCopy.copyLink(l10n)) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); data.notice = SharePanelCopy.linkCopied(l10n) })
+                DropdownMenuItem(text = { Column { Text(SharePanelCopy.share(l10n)); SharePanel.menuStatus(data.share, l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                     enabled = enabled, onClick = { menu = false; sheet = "share" })
-                DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
+                DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown(l10n)) }, onClick = {
                     menu = false
                     clipboard.setText(AnnotatedString(TaskMarkdown.task(task, webUrl, l10n) { iso -> TaskTime.local(iso, l10n = l10n) ?: "—" }))
-                    data.notice = SharePanelCopy.markdownCopied
+                    data.notice = SharePanelCopy.markdownCopied(l10n)
                 })
                 // Setting the status by hand starts nothing and confirms nothing, so it is held here rather than beside the
                 // presses under the title.
@@ -407,7 +407,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                         task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }?.let {
                             Text(modelName(it, task, data), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
                     }
-                    TaskJudgment.chip(task)?.let { chip ->
+                    TaskJudgment.chip(task, l10n)?.let { chip ->
                         Text("${if (chip.isGate) "◈" else "✓"} ${chip.text}", Modifier.testTag("task-judgment").background(
                             if (chip.isGate) LocalOrbitColors.current.needsYou.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                             .padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium,
@@ -435,7 +435,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 if (verifier == null) Text(judgmentWords.verificationSubjectHint.getValue("MISSING"), style = MaterialTheme.typography.bodySmall, color = muted)
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(verifier.text("title") ?: detailWords.untitledTask, Modifier.weight(1f), maxLines = 2)
-                    TaskStatusPill(TaskJudgment.verifierPill(verifier))
+                    TaskStatusPill(TaskJudgment.verifierPill(verifier, l10n))
                     OutlinedButton(onClick = { verifier.text("id")?.let { open(OrbitRoute(Destination.TASK, it)) } }) { Text(judgmentWords.verifierCardEntry) }
                 }
             }
@@ -577,7 +577,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
     confirm?.let { pending ->
         val (title, body, action) = when (pending) {
             DetailConfirm.Delete -> Triple(listWords.deleteTitle, listWords.deleteMessage, detailWords.deleteTask)
-            DetailConfirm.Reopen -> Triple(reopenWords.modalTitle, TaskReopen.paragraphs(task).joinToString("\n\n"), reopenWords.modalOK)
+            DetailConfirm.Reopen -> Triple(reopenWords.modalTitle, TaskReopen.paragraphs(task, l10n).joinToString("\n\n"), reopenWords.modalOK)
             is DetailConfirm.RemoveInput -> Triple(detailWords.removeInputTitle, detailWords.removeInputDetail, detailWords.remove)
             is DetailConfirm.RemovePrerequisite -> Triple(detailWords.removePrerequisiteTitle, detailWords.removePrerequisiteDetail, detailWords.remove)
         }
@@ -671,9 +671,9 @@ private fun ActionRow(row: TaskActionRow, canStart: Boolean, enabled: Boolean, t
     } }
     val trailing: (@Composable (Modifier, Boolean) -> Unit)? = row.trailing?.let { trailing -> { modifier, prominent ->
         val label = when (trailing) {
-            is TaskActionRow.Trailing.OpenRun -> TaskRunHandoff.openTheRun
+            is TaskActionRow.Trailing.OpenRun -> TaskRunHandoff.openTheRun(l10n)
             TaskActionRow.Trailing.RunNow -> detailWords.runNow
-            TaskActionRow.Trailing.Retry -> TaskRunHandoff.retryEntryLabel
+            TaskActionRow.Trailing.Retry -> l10n.t(Common.retry)
             TaskActionRow.Trailing.Gate -> judgmentWords.gateActionLabel
         }
         val press: () -> Unit = if (trailing is TaskActionRow.Trailing.OpenRun) ({ trailing.sessionId?.let { open(OrbitRoute(Destination.SESSION, it)) } }) else run

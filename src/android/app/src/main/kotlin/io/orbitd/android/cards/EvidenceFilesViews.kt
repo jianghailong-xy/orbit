@@ -1,6 +1,7 @@
 package io.orbitd.android.cards
 
 import io.orbitd.android.core.cards.EvidenceFileWords
+import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.i18n.LocalOrbitL10n
 import android.app.Activity
 import android.content.Context
@@ -401,7 +402,7 @@ fun EvidenceFilesSheet(cards: SessionCardsModel) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(fileWords.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { store.close() }, Modifier.testTag("evidence-files:close")) {
-                    Icon(painterResource(R.drawable.ic_close), CardPreviews.close)
+                    Icon(painterResource(R.drawable.ic_close), LocalOrbitL10n.current.t(Common.close))
                 }
             }
             HorizontalDivider()

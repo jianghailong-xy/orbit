@@ -355,7 +355,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     var confirmingSetup by remember { mutableStateOf(false) }
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
-    val managedRow = ManagedRunner.row(managedRunnerId, managedStatus)
+    val managedRow = ManagedRunner.row(managedRunnerId, managedStatus, l10n)
     fun setUp() = scope.launch {
         managed.ensure()
         managed.refusal?.let { notice.show(it); return@launch }
@@ -441,7 +441,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                     SettingsLink(l10n.t(Settings.pageStorage), R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
                 }
                 if (sandboxesAvailable) {
-                    val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                    val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes, l10n)
                     SettingsLink(
                         l10n.t(Settings.pageSandboxes),
                         R.drawable.ic_cloud,
@@ -454,7 +454,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
         val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
-        SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it) },
+        SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it, l10n) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
             managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
@@ -521,7 +521,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                         )
                         OrbitDropdownMenu(newWorkspaceMenu, onDismissRequest = { newWorkspaceMenu = false }) {
                             Text(
-                                NewWorkspaceCopy.NEW_WORKSPACE_ON,
+                                NewWorkspaceCopy.newWorkspaceOn(l10n),
                                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -532,7 +532,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                                         Column {
                                             Text(machine.name, maxLines = 1)
                                             Text(
-                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online),
+                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online, l10n),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )

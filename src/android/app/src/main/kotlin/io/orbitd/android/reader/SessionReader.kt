@@ -332,10 +332,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         })
         runnerUpdatingRow?.takeIf(RunnerUpdateNow::offered)?.let { runner ->
             val version = RunnerUpdateNow.version(runner)
-            RunnerUpdateNowButton(RunnerPage.displayName(runner), version, { RunnerPage.updateTurns(runner, System.currentTimeMillis()) }, {
+            RunnerUpdateNowButton(RunnerPage.displayName(runner), version, { RunnerPage.updateTurns(runner, System.currentTimeMillis(), l10n) }, {
                 runCatching { api.mutate(RunnerUpdateNow.path(runnerId), body = RunnerUpdateNow.request()) }
                     .fold({
-                        app.realtime.refreshDirectory(); OrbitToasts.show(RunnerUpdateNow.toast(version), tone = ToastTone.INFO)
+                        app.realtime.refreshDirectory(); OrbitToasts.show(RunnerUpdateNow.toast(version, l10n), tone = ToastTone.INFO)
                         // The runner answers on its next heartbeat, after that read: read again until it reports the restart.
                         updateNowScope.launch {
                             RunnerUpdateNow.awaitAnswer({
@@ -1781,7 +1781,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         handoffBusy = true
                         try { handoffApi.post(handoffProject, action, successor) }
                         catch (cancel: CancellationException) { throw cancel }
-                        catch (e: Exception) { OrbitToasts.show(CoordinatorHandoff.refusal(e), tone = ToastTone.ERROR) }
+                        catch (e: Exception) { OrbitToasts.show(CoordinatorHandoff.refusal(e, l10n), tone = ToastTone.ERROR) }
                         finally { handoffBusy = false; app.realtime.refreshSession() }
                     }
                 })

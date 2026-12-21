@@ -407,7 +407,7 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
                 .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
             val parsed = graph?.let(DependencyGraph::of)
-            StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
+            StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now(), l10n = l10n),
                 request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
                 hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
                 draft = draft, onDraft = { edited = it },

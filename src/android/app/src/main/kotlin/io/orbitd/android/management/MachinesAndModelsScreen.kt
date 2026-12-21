@@ -239,30 +239,32 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
 /** Machines & models' Managed runner section (board 3): the managed runner the server offers this account, and its Set up. */
 @Composable
 internal fun ManagedRunnerSection(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
-    FormSection(ManagedRunner.Entry.TITLE) { ManagedRunnerEntryRow(display, busy, setUp) }
+    FormSection(ManagedRunner.Entry.title(LocalOrbitL10n.current)) { ManagedRunnerEntryRow(display, busy, setUp) }
 }
 
 /** The managed runner's Set up row, as the section above draws it and Settings' Machines group draws it at its top. */
 @Composable
 internal fun ManagedRunnerEntryRow(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = setUp).padding(vertical = 8.dp)
         .testTag("managed-runner-entry"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("+", Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(display.title)
-            Text(ManagedRunner.Entry.SUBTITLE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text(ManagedRunner.Entry.subtitle(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
-        TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.Entry.ACTION) }
+        TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.ensure(l10n)) }
     }
 }
 
 /** The question asked before Set up on an account that already has a machine or a workspace (D3). */
 @Composable
 internal fun ManagedRunnerSetupConfirm(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("managed-runner-confirm"),
-        title = { Text(ManagedRunner.Confirm.TITLE) }, text = { Text(ManagedRunner.Confirm.BODY) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(ManagedRunner.Confirm.CONFIRM) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ManagedRunner.Confirm.CANCEL) } })
+        title = { Text(ManagedRunner.Confirm.title(l10n)) }, text = { Text(ManagedRunner.Confirm.body(l10n)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(ManagedRunner.ensure(l10n)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(l10n.t(Common.cancel)) } })
 }
 
 /** A line for each thing that waits on a person, in the web's words, each with its way out: a machine's record, a pool's page. */
@@ -372,7 +374,7 @@ private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
                 else if (deepSeek != null) DeepSeekBalance.rowValue(DeepSeekBalance.state(model.balances[deepSeek], l10n), l10n)?.let {
                     Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall)
                 }
-                else if (cursor != null) CursorCopy.rowValue(key)?.let { Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall) }
+                else if (cursor != null) CursorCopy.rowValue(key, l10n)?.let { Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall) }
                 if (record != null) Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
             }
         }

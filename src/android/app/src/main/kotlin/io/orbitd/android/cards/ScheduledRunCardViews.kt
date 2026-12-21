@@ -110,7 +110,7 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
         Text(listOfNotNull(ScheduledRunCards.meta(model, l10n),
             event?.ts?.let(RelativeTime::format)).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall, color = secondary)
-        if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall,
+        if (undelivered) Text(l10n.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall,
             color = LocalOrbitColors.current.needsYou)
         ScheduledRunRaw("${card.key}:raw", event)
     }

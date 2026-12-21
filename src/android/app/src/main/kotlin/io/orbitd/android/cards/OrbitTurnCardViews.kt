@@ -254,7 +254,7 @@ private fun OpenTaskSession(run: String, open: (String) -> Unit) =
 
 @Composable
 private fun Undelivered() =
-    Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+    Text(LocalOrbitL10n.current.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
 
 /** The block the agent read: the turn's own words, or — for a turn whose words are written in at delivery — the control plane's note,
  * which is then the whole turn. Folded under [heading]. */

@@ -1,5 +1,6 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -155,7 +156,8 @@ private val StartReviewPadding = 16.dp
 /** The review's one heading: its title with FROM ORBIT beside it, and Close — a phone sheet's word for it (section 1.2). */
 @Composable
 internal fun StartReviewTitleBar(close: (() -> Unit)?, closeTag: String, closeEnabled: Boolean = true) {
-    val startWords = StartProjectWords(LocalOrbitL10n.current)
+    val l10n = LocalOrbitL10n.current
+    val startWords = StartProjectWords(l10n)
     val accent = MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = StartReviewPadding, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +165,7 @@ internal fun StartReviewTitleBar(close: (() -> Unit)?, closeTag: String, closeEn
         Text(startWords.fromOrbit, Modifier.border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
             .testTag("start-review-badge"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 0.6.sp)
         Spacer(Modifier.weight(1f))
-        close?.let { TextButton(onClick = it, enabled = closeEnabled, modifier = Modifier.testTag(closeTag)) { Text(CardPreviews.close) } }
+        close?.let { TextButton(onClick = it, enabled = closeEnabled, modifier = Modifier.testTag(closeTag)) { Text(l10n.t(Common.close)) } }
     }
     HorizontalDivider()
 }
@@ -275,7 +277,8 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
 private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
     escalationSeconds: Int, draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
     branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?) {
-    val startWords = StartProjectWords(LocalOrbitL10n.current)
+    val l10n = LocalOrbitL10n.current
+    val startWords = StartProjectWords(l10n)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val main = draft.main
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -286,7 +289,7 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                 StartProjectCopy.SettingRow.COORDINATOR -> Column(Modifier.padding(12.dp).testTag("$tag-coordinator"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Who decides what, for the line and check chosen; the coordinator a start opens; what still comes to the owner.
-                    Text(if (draft.agentPushes) RunSettings.automaticSaysAgentPush(main) else RunSettings.automaticSays(draft.line, draft.hasMergeCheck, main),
+                    Text(if (draft.agentPushes) RunSettings.automaticSaysAgentPush(main, l10n = l10n) else RunSettings.automaticSays(draft.line, draft.hasMergeCheck, main, l10n = l10n),
                         Modifier.testTag("$tag-says"), style = MaterialTheme.typography.bodySmall, color = muted)
                     if (!hasCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = muted)
@@ -305,16 +308,16 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                         toggle = { open = if (open == key) null else key }) {
                         when (row) {
                             StartProjectCopy.SettingRow.LINE -> Choices(listOf(
-                                Triple("PROJECT_BRANCH", RunSettings.lineProjectBranch,
-                                    "${StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)} — ${RunSettings.lineProjectBranchHint}"),
-                                Triple("MAIN", RunSettings.lineMain(main), RunSettings.lineMainHint(main))), draft.line, editable, "$tag-line") { value ->
+                                Triple("PROJECT_BRANCH", l10n.t(Projects.startRunLineProjectBranch),
+                                    "${StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)} — ${l10n.t(Projects.startRunLineProjectBranchHint)}"),
+                                Triple("MAIN", RunSettings.lineMain(main, l10n = l10n), RunSettings.lineMainHint(main, l10n = l10n))), draft.line, editable, "$tag-line") { value ->
                                 // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
                                 open = null
                                 onDraft(draft.copy(line = value, deliveryMode = if (value != "MAIN" && draft.deliveryMode != null) "PLATFORM" else draft.deliveryMode))
                             }
                             StartProjectCopy.SettingRow.DELIVERY -> Choices(listOf(
-                                Triple("PLATFORM", RunSettings.deliveryPlatform, RunSettings.deliveryPlatformHint(main)),
-                                Triple("AGENT_PUSH", RunSettings.deliveryAgentPush, RunSettings.deliveryAgentPushHint(main))),
+                                Triple("PLATFORM", l10n.t(Projects.startRunDeliveryPlatform), RunSettings.deliveryPlatformHint(main, l10n = l10n)),
+                                Triple("AGENT_PUSH", l10n.t(Projects.startRunDeliveryAgentPush), RunSettings.deliveryAgentPushHint(main, l10n = l10n))),
                                 RunSettings.delivery(draft.line, draft.deliveryMode), editable, "$tag-delivery") { value ->
                                 open = null; onDraft(draft.copy(deliveryMode = value))
                             }
@@ -322,10 +325,10 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                                 MainBranchChoices(main, branches, lastChoice?.branch, "$tag-main-branch-picker", inline = true, enabled = editable) {
                                     open = null; onDraft(draft.copy(upstream = it))
                                 }
-                                if (lastChoice != null && main == lastChoice.branch) Hint(RunSettings.lastChoiceFor(lastChoice.repository), "$tag-main-branch-last")
+                                if (lastChoice != null && main == lastChoice.branch) Hint(RunSettings.lastChoiceFor(lastChoice.repository, l10n = l10n), "$tag-main-branch-last")
                             }
                             StartProjectCopy.SettingRow.AT_MOST -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.weight(1f), color = muted)
+                                Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks, l10n = l10n)}", Modifier.weight(1f), color = muted)
                                 Stepper(draft.maxConcurrentTasks, 1..StartProjectCopy.maxConcurrentTasks, editable, "$tag-at-most") { onDraft(draft.copy(maxConcurrentTasks = it)) }
                             }
                             else -> Unit
@@ -382,7 +385,8 @@ private fun Hint(text: String, tag: String? = null) = Text(text, if (tag == null
 @Composable
 private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: StartProjectCopy.PlanView, graph: DependencyGraph?, starting: Boolean,
     tag: String, onViewTasks: () -> Unit, fill: Boolean) {
-    val startWords = StartProjectWords(LocalOrbitL10n.current)
+    val l10n = LocalOrbitL10n.current
+    val startWords = StartProjectWords(l10n)
     var graphOpen by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -411,7 +415,7 @@ private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: S
             }
         }
         is StartProjectCopy.PlanOutcome.Pannable -> PannablePlanGraph(outcome.layout, outcome.edges, StartProjectCopy.planGraphReadableScale.toFloat(),
-            Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), graph?.let { "${ProjectGraphLayout.summary(it.taskCount, outcome.layout.placements.map { p -> p.mark })} · ${startWords.zoomOutForWholePlan}" }.orEmpty(),
+            Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), graph?.let { "${ProjectGraphLayout.summary(it.taskCount, outcome.layout.placements.map { p -> p.mark }, l10n = l10n)} · ${startWords.zoomOutForWholePlan}" }.orEmpty(),
             (if (fill) Modifier.weight(1f) else Modifier.height(StartProjectCopy.planPreviewHeight.dp)).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(surface)
                 .testTag("$tag-plan-pannable"), "$tag-plan", open = { graphOpen = true }, press = pressTask)
         StartProjectCopy.PlanOutcome.Levels -> plan.levels?.forEachIndexed { at, level -> PlanLevel(at + 1, level, tag) }
@@ -452,7 +456,8 @@ internal fun OpenGraphControl(modifier: Modifier, tag: String, open: () -> Unit)
 @Composable
 fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>, fresh: Boolean, result: CardActionState,
     open: (String) -> Unit, discuss: ((String) -> Unit)?, recorded: CardInput? = null, close: (() -> Unit)? = null, submit: (CardVerb, CardInput) -> Unit) {
-    val startWords = StartProjectWords(LocalOrbitL10n.current)
+    val l10n = LocalOrbitL10n.current
+    val startWords = StartProjectWords(l10n)
     val doc = card.context
     // The coordinator's why in the owner's language (Settings › Translation), flipped whole to its own words by the foot.
     var showOriginal by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -491,7 +496,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
             val chat = discuss?.let { hand -> CardDiscussion.context(card)?.let { context -> { hand(context) } } }
             if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             StartProjectCard(card.projectId.orEmpty(), doc.text("title").orEmpty(), asked = true,
-                askedAgo = ProjectTime.ago(card.source.text("waitingSince"), Instant.now()), request = request, criteria = criteria,
+                askedAgo = ProjectTime.ago(card.source.text("waitingSince"), Instant.now(), l10n = l10n), request = request, criteria = criteria,
                 plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)), hasCoordinator = true,
                 escalationSeconds = doc.number("exceptionEscalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
                 draft = draft, onDraft = { edited = it }, standing = standing,
@@ -517,8 +522,9 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
  * in one line and only opens to be read. */
 @Composable
 fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen: () -> Unit) {
-    val startWords = StartProjectWords(LocalOrbitL10n.current)
-    val preview = CardPreviews.preview(card) ?: return
+    val l10n = LocalOrbitL10n.current
+    val startWords = StartProjectWords(l10n)
+    val preview = CardPreviews.preview(card, l10n) ?: return
     val request = StartProjectCopy.request(card.source)
     val started = ProjectDoc.started(card.context)
     val gone = started != true && (request == null || StartProjectCopy.standing(card.objectId, request, reads["openItems"] as? JsonObject,
@@ -584,7 +590,7 @@ internal fun MainBranchPicker(value: String, branches: ProjectMainBranch.Branche
     Dialog(close) { Surface(Modifier.testTag("$tag-picker"), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp).heightIn(max = 520.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(RunSettings.mainBranch, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(LocalOrbitL10n.current.t(Projects.startRunMainBranch), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = close, modifier = Modifier.testTag("$tag-picker-cancel")) { Text(LocalOrbitL10n.current.t(Common.cancel)) }
             }
             MainBranchChoices(value, branches, remembered, "$tag-picker", inline = false, pick = pick)
@@ -597,27 +603,28 @@ internal fun MainBranchPicker(value: String, branches: ProjectMainBranch.Branche
 @Composable
 internal fun ColumnScope.MainBranchChoices(value: String, branches: ProjectMainBranch.Branches?, remembered: String?, tag: String, inline: Boolean,
     enabled: Boolean = true, pick: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var query by rememberSaveable { mutableStateOf("") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val names = (branches?.names.orEmpty() + listOfNotNull(remembered) + value).distinct()
     val typed = query.trim()
     val shown = if (typed.isEmpty()) names else names.filter { it.contains(typed, ignoreCase = true) }
     val offered = typed.takeIf { it.isNotEmpty() && it !in names && RunSettings.isBranchName(it) }
-    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("$tag-field"), placeholder = { Text(RunSettings.typeABranch) },
+    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("$tag-field"), placeholder = { Text(l10n.t(Projects.startRunTypeABranch)) },
         singleLine = true, enabled = enabled, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
     // Whose branches these are — or, with none reported, that the name is typed.
-    Text(branches?.let { RunSettings.branchesIn(it.workspaceName) } ?: RunSettings.typeABranch, Modifier.padding(top = 12.dp, bottom = 2.dp)
+    Text(branches?.let { RunSettings.branchesIn(it.workspaceName, l10n = l10n) } ?: l10n.t(Projects.startRunTypeABranch), Modifier.padding(top = 12.dp, bottom = 2.dp)
         .testTag("$tag-head"), style = MaterialTheme.typography.labelMedium, color = muted)
     @Composable fun row(name: String) = Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { pick(name) }.testTag("$tag:$name").padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, Modifier.weight(1f, fill = false), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            if (name == remembered) Text(RunSettings.lastChosen, style = MaterialTheme.typography.labelSmall, color = muted)
+            if (name == remembered) Text(l10n.t(Projects.startRunLastChosen), style = MaterialTheme.typography.labelSmall, color = muted)
         }
         if (name == value) Text("✓", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary)
     }
-    @Composable fun use(name: String) = Text(RunSettings.useBranch(name), Modifier.fillMaxWidth().clickable(enabled = enabled) { pick(name) }
+    @Composable fun use(name: String) = Text(RunSettings.useBranch(name, l10n = l10n), Modifier.fillMaxWidth().clickable(enabled = enabled) { pick(name) }
         .testTag("$tag-use").padding(vertical = 12.dp), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     // In place, the list is part of the review's own scroll: a second scroll inside it would fight the sheet's.
     if (inline) Column {
@@ -628,7 +635,7 @@ internal fun ColumnScope.MainBranchChoices(value: String, branches: ProjectMainB
         offered?.let { name -> item(key = "use") { use(name) } }
     }
     HorizontalDivider()
-    Text(RunSettings.mainBranchHint, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = muted)
+    Text(l10n.t(Projects.startRunMainBranchHint), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = muted)
 }
 
 /** One level of the plan: its number, then the one task by label with Now / You, or several side by side. */

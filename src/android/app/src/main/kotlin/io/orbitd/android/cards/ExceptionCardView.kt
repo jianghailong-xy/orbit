@@ -478,7 +478,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
         scope.launch {
             try { doorsNow.replace(id, revision, workspaceId); reads++ }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { repairFailed = words.l10n.t(Projects.projectReplaceFailed, mapOf("reason" to failureReason(failure))) }
+            catch (failure: Exception) { repairFailed = words.l10n.t(Projects.projectReplaceFailed, mapOf("reason" to failureReason(failure, words.l10n))) }
             finally { repairing = false }
         }
     }

@@ -166,9 +166,10 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
         commitWorkDir()
         commitInstructions()
     }
-    val subtitle = remember(live, saved, runners) {
+    val subtitleL10n = io.orbitd.android.i18n.LocalOrbitL10n.current
+    val subtitle = remember(live, saved, runners, subtitleL10n) {
         val managedId = runners.firstOrNull { it.flag("managed") }?.text("id")
-        settingsWorkspaceSubtitle(live ?: saved, runners, managedId)
+        settingsWorkspaceSubtitle(live ?: saved, runners, managedId, subtitleL10n)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (fromSettings && (subtitle != null || openWorkspace != null)) {

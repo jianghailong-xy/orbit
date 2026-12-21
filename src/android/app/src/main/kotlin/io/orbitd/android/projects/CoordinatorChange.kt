@@ -89,7 +89,7 @@ object CoordinatorChange {
         val away = reason == null && onlineRunnerIds != null && runnerId !in onlineRunnerIds
         // The managed runner asleep is not offline: the shared state, and a press still opens there (a message wakes it).
         Row(id, name, reason ?: usual, reason, current = false, runnerOffline = away,
-            runnerState = if (away) ManagedRunner.row(runnerId, managed)?.label else null)
+            runnerState = if (away) ManagedRunner.row(runnerId, managed, l10n)?.label else null)
     }.sortedByDescending { it.current }
 
     /** From `GET /projects/:id/coordinator/status`: none when there is no conversation (or it is in the bin), completed when it has

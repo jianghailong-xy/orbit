@@ -725,7 +725,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration, l10n) },
                         now = now,
                         mergeJob = mergeJob,
-                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }
+                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed, l10n = l10n) }
                             ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
                         jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
                         abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
