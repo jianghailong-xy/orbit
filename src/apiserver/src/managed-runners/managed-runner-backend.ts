@@ -207,9 +207,9 @@ export interface ManagedInstance {
   readonly removing: boolean;
   /** How it ended, by its host's report: its runner's exit code (null when the host gives none),
    *  whether it was killed at its memory limit, and whether its host evicted it for filling its
-   *  temporary storage (`storageFull`, Kubernetes: present only when true). Null while it has not
-   *  ended, or when it never ran. */
-  readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean } | null;
+   *  temporary storage (`storageFull`, Kubernetes: present only when true), and why in one line by a VM
+   *  runner's launcher (`message`, never a secret). Null while it has not ended, or when it never ran. */
+  readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean; readonly message?: string } | null;
   /** The image it was made from, when its host says and that is not the one this backend makes instances from
    *  now (Docker: the image ID against the profile's `runner.image`, which an upgrade moves on; Kubernetes: a Pod
    *  container's image against the profile's `runner.image`, or its `runner.stableImage` for the `stable` channel).

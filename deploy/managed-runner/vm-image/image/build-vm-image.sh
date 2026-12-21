@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the VM runner Pod image from the built kernel and root and the pinned Cloud Hypervisor
-# release (all pins in pins.env).
+# Build the VM runner Pod image from the launcher's source, the built kernel and root and the pinned
+# Cloud Hypervisor release (all pins in pins.env).
 #
 #   build-vm-image.sh [WORK]     (default WORK=/mnt/tmp/orbit-vm-image, holding kernel/ and
 #                                 rootfs/ from build-kernel.sh and build-rootfs.sh)
@@ -16,6 +16,7 @@ WORK=${1:-/mnt/tmp/orbit-vm-image}
 
 CH_URL=https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/$CH_VERSION
 CH=$WORK/ch-$CH_VERSION
+LAUNCHER=$HERE/../../../../src/vm-launcher
 mkdir -p "$CH"
 [ -s "$CH/cloud-hypervisor-static" ] || curl -fsSL --retry 3 -o "$CH/cloud-hypervisor-static" "$CH_URL/cloud-hypervisor-static"
 [ -s "$CH/ch-remote-static" ] || curl -fsSL --retry 3 -o "$CH/ch-remote-static" "$CH_URL/ch-remote-static"
@@ -36,9 +37,10 @@ ln "$WORK/kernel/vmlinux" "$ctx/stage/vmlinux"
 cp "$CH/cloud-hypervisor-static" "$ctx/stage/cloud-hypervisor"
 cp "$CH/ch-remote-static" "$ctx/stage/ch-remote"
 inputs=$( (cd "$ctx" && sha256sum Dockerfile stage/vmlinux stage/cloud-hypervisor stage/ch-remote \
-           && cat "$WORK/rootfs/rootfs.erofs.sha256" && sha256sum "$HERE/../pins.env") | sha256sum | cut -c1-12)
+           && cat "$WORK/rootfs/rootfs.erofs.sha256" && sha256sum "$HERE/../pins.env" \
+           && cat "$LAUNCHER"/go.mod "$LAUNCHER"/*.go) | sha256sum | cut -c1-12)
 tag=orbit-vm-runner:$inputs
-docker build -q \
+docker build -q --build-context vm-launcher-source="$LAUNCHER" --build-arg RUNNER_IMAGE="$RUNNER_IMAGE" \
   --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" --build-arg PASST_VERSION="$PASST_VERSION" \
   -t "$tag" "$ctx" >/dev/null
 docker image inspect "$tag" --format '{{.Id}} {{.Size}}'
