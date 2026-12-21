@@ -389,9 +389,10 @@ function WikiFrame({
         </div>
       </div>
 
-      {/* The home has no status row, so Run now stands at the end of its content line; Activity's is in its status row. */}
+      {/* The home has no status row, so Run now stands at the end of its content line, or beside Agent in the corner
+          when Agent is there; Activity's is in its status row. */}
       {space && (home || activity) && (
-        <WikiHomeState spaceId={space.id} action={home ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />
+        <WikiHomeState spaceId={space.id} action={home && !titleRowHidden ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />
       )}
 
       {space && search}
@@ -430,6 +431,7 @@ function WikiFrame({
 
       {space && titleRowHidden && (
         <div className="wk-chat-corner">
+          {home && <WikiHomeRunNow spaceId={space.id} />}
           <WikiChatTrigger />
         </div>
       )}
