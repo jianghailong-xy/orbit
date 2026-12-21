@@ -62,6 +62,10 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertTrue(EngineErrors.isNetworkIssueErrorText("  " + issue))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(issue))
         XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.networkIssueErrorPrefix))
+        let googleCheck = "Antigravity could not check its Google sign-in: agy could not reach Google (a network error)."
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(googleCheck))
+        XCTAssertTrue(EngineErrors.isNetworkIssueErrorText(googleCheck))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(googleCheck))
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agy said \"" + issue + "\" twice."))
         XCTAssertFalse(EngineErrors.isNetworkIssueErrorText(nil))
         // Antigravity exiting abnormally mid-turn or during ACP handshake is retried.
@@ -73,6 +77,8 @@ final class EngineErrorsTests: XCTestCase {
             "failed to start Antigravity: authenticate agy acp: context deadline exceeded",
             "failed to start Antigravity: session/new: context deadline exceeded",
             "failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/set_mode(accept-edits): context deadline exceeded",
+            "failed to start Antigravity: session/set_model: context deadline exceeded",
             "failed to start Antigravity: agy acp returned no sessionId",
             "failed to start Antigravity: prepare the private Gemini directory: input/output error",
             "send prompt to Antigravity: write |1: broken pipe",

@@ -195,7 +195,7 @@
       }
     },
     {
-      "name": "A policy with no clause markers names no place",
+      "name": "A one-line policy with no clause markers names no place",
       "previous": "Run the unit tests and the e2e suite before merging.",
       "proposed": "Run the unit tests, the e2e suite and lint before merging.",
       "expected": {
@@ -291,12 +291,12 @@
       }
     },
     {
-      "name": "No markers in either text: every line is a clause of its own",
+      "name": "No markers in either text: every line is a clause of its own, named by its number",
       "previous": "Run lint.\nRun the unit tests.\nRun e2e on Linux.",
       "proposed": "Run lint.\nRun the unit tests twice.\nRun e2e on Linux.",
       "expected": {
         "state": "changed",
-        "summary": "1 insertion",
+        "summary": "1 insertion in line 2",
         "clauses": [
           {
             "label": null,
@@ -312,6 +312,100 @@
               {
                 "op": "=",
                 "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "No markers: a changed line is named by its heading, the words before a colon, and a line without one by its number",
+      "previous": "Run the checks for the areas a candidate touches.\n- Runner changes: go vet and the move tests pass.\n- Apiserver changes: the move PG specs pass.\n- Web changes: vitest on the changed components.\nNo new Chinese string literals.",
+      "proposed": "Run the checks for the areas a candidate touches.\n- Runner changes: go vet and the move tests pass, run with -v.\n- Apiserver changes: the move and handoff PG specs pass.\n- Web changes: vitest on the changed components.\nNo new non-English string literals.",
+      "expected": {
+        "state": "changed",
+        "summary": "3 changes in “Runner changes”, “Apiserver changes” and line 5",
+        "clauses": [
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "- Runner changes: go vet and the move tests pass"
+              },
+              {
+                "op": "+",
+                "text": ", run with -v"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "- Apiserver changes: the move "
+              },
+              {
+                "op": "+",
+                "text": "and handoff "
+              },
+              {
+                "op": "=",
+                "text": "PG specs pass."
+              }
+            ]
+          },
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "No new "
+              },
+              {
+                "op": "-",
+                "text": "Chinese "
+              },
+              {
+                "op": "+",
+                "text": "non-English "
+              },
+              {
+                "op": "=",
+                "text": "string literals."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A colon past the first seven words is not a heading",
+      "previous": "Verify the work.\nRun every check in this list before it lands: lint and unit tests.",
+      "proposed": "Verify the work.\nRun every check in this list before it lands: lint, typecheck and unit tests.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 insertion in line 2",
+        "clauses": [
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "Run every check in this list before it lands: lint "
+              },
+              {
+                "op": "+",
+                "text": ", typecheck "
+              },
+              {
+                "op": "=",
+                "text": "and unit tests."
               }
             ]
           }

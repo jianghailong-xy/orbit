@@ -35,6 +35,14 @@ describe('the desktop Wiki', () => {
   it('keeps the directory beside every page, scrolling on its own', () => {
     expect(block).toMatch(/\.wk-layout > \.wk-dir-col \{ position: sticky; top: 0; max-height: [^;]+; overflow-y: auto;/);
   });
+
+  it('pins home-state to row 1 and main to row 2 beside the railed directory so the chat corner never pushes main below the viewport', () => {
+    expect(block).toContain('.wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }');
+    expect(block).toContain('.wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }');
+    expect(css).toContain('.wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }');
+    expect(css).toContain('.wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state');
+    expect(css).toContain('.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back)');
+  });
 });
 
 /**
@@ -97,9 +105,9 @@ describe('Activity on a desktop', () => {
     expect(wide).toContain('.wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }');
   });
 
-  it('draws another space’s plan banners on a desktop too, where the cards stand for its own banners', () => {
+  it('hides the phone’s banners on a desktop, where the cards stand for them', () => {
     expect(css).toContain('\n.wk-banner { display: none;');
-    expect(css).toContain('\n.wk-banner.wk-plan-banner.elsewhere { display: flex; }');
+    expect(css).not.toContain('.wk-banner.wk-plan-banner.elsewhere');
   });
 
   it('breaks a long word in a Review row where the card ends, rather than cutting it off', () => {

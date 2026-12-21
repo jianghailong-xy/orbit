@@ -281,3 +281,50 @@ test('engineState marks authUnknown when the judged login reports auth unknown, 
   assert.equal(signedOut.signedOut, true);
   assert.equal(signedOut.authUnknown, undefined);
 });
+
+/**
+ * A runner that reports several accounts of one engine is judged on the account a run there would use (2026-12-17:
+ * Derien's Mac reported Claude's Default signed out and "Account 4" signed in; provider_list called Claude signed out
+ * though every session started on Account 4). Default's top-level answer never stands in for the routed account's.
+ */
+test('engineState judges the account a run would use, not Default, and judges Cursor and an offline runner by the report', () => {
+  const HOUR = 3_600_000;
+  const multi = (engine: string, defaultAuth: string, otherAuth: string, over: Record<string, unknown> = {}) => ({
+    id: '00000000-0000-0000-0000-000000000097',
+    planUsage: null,
+    name: 'mac', displayName: null, status: 'ONLINE', lastHeartbeatAt: NOW, presence: { lastBeatAt: NOW },
+    engines: [{
+      engine, installed: true, auth: defaultAuth,
+      accounts: [
+        { id: 'default', auth: defaultAuth, home: `/Users/d/.${engine}` },
+        { id: 'aaa6d87a', auth: otherAuth, home: `/Users/d/.orbit/${engine}/aaa6d87a` },
+      ],
+    }],
+    accountNames: { [engine]: { aaa6d87a: 'Account 4' } }, accountPauses: null, defaultRemoved: null, capabilities: null, region: null,
+    ...over,
+  }) as unknown as RouteRunner;
+  const pinned = (engine: string, id: string) => ({ ...agent, [`${engine}Account`]: id }) as unknown as RouteAgent;
+
+  for (const engine of ['claude', 'codex', 'kimi', 'cursor'] as const) {
+    assert.equal(engineState(engine, agent, multi(engine, 'no', 'yes'), NOW).signedOut, false,
+      `${engine}: Automatic runs on the signed-in account`);
+    assert.equal(engineState(engine, agent, multi(engine, 'no', 'no'), NOW).signedOut, true, `${engine}: every account is signed out`);
+    assert.equal(engineState(engine, pinned(engine, 'default'), multi(engine, 'no', 'yes'), NOW).signedOut, true,
+      `${engine}: a workspace pinned to the signed-out Default is judged on it`);
+    assert.equal(engineState(engine, pinned(engine, 'aaa6d87a'), multi(engine, 'yes', 'no'), NOW).signedOut, true,
+      `${engine}: a workspace pinned to a signed-out account is judged on it`);
+    assert.equal(engineState(engine, agent, multi(engine, 'no', 'unknown'), NOW).authUnknown, true,
+      `${engine}: Automatic's pick may be signed in`);
+  }
+  // The preflight lets Cursor and an offline runner through; routing judges them by the last report.
+  const offline = { lastHeartbeatAt: new Date(NOW.getTime() - 24 * HOUR), presence: { lastBeatAt: new Date(NOW.getTime() - 24 * HOUR) } };
+  assert.equal(engineState('claude', agent, multi('claude', 'no', 'no', offline), NOW).signedOut, true, 'offline: by the last report');
+  assert.equal(engineState('claude', agent, multi('claude', 'no', 'yes', offline), NOW).signedOut, false, 'offline: by the last report');
+  // A Default the owner removed from Orbit is never the one judged.
+  assert.equal(engineState('claude', agent, multi('claude', 'no', 'yes', { defaultRemoved: ['claude'] }), NOW).signedOut, false);
+  assert.equal(engineState('claude', pinned('claude', 'default'), multi('claude', 'no', 'yes', { defaultRemoved: ['claude'] }), NOW).signedOut,
+    false, 'a pin to a removed Default runs on Automatic');
+  // A credential in the workspace's env is exempt.
+  const keyed = { ...agent, env: { ANTHROPIC_API_KEY: 'sk-ant-test' } } as unknown as RouteAgent;
+  assert.equal(engineState('claude', keyed, multi('claude', 'no', 'no'), NOW).signedOut, false, 'an env key is exempt');
+});

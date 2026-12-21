@@ -99,6 +99,9 @@ struct SessionRow: View {
     /// Whether the row may be dragged onto a folder (the Mac and the iPad).
     var draggable = false
     var drag: SessionDragState? = nil
+    /// The next row in the same section on macOS, so this row hides its bottom hairline when the
+    /// row directly below it is selected or hovered.
+    var nextSessionID: String? = nil
     private var isCompleted: Bool {
         scope == .completed || (scope == .all && session.effectiveLifecycleState == .completed)
     }
@@ -112,7 +115,7 @@ struct SessionRow: View {
 
     var body: some View {
         SessionListRow(
-            subject: session, navigation: navigation, onOpen: onOpen,
+            subject: session, nextSessionID: nextSessionID, navigation: navigation, onOpen: onOpen,
             leading: leadingActions, trailing: trailingActions,
             leadingFullSwipe: canPerformPositiveAction,
             draggable: draggable, drag: drag,

@@ -1,8 +1,8 @@
 # Orbit
 
-> Orbit is an open-source (MIT) control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.
+> Orbit is a control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.
 
-Orbit is available as a hosted service at https://orbitd.io (open registration, pre-1.0, best effort with no SLA) and as a self-hosted Docker Compose + PostgreSQL stack under the MIT license.
+Orbit is available as a hosted service at https://orbitd.io (open registration, pre-1.0, best effort with no SLA) and as a self-hosted Docker Compose + PostgreSQL stack.
 
 ## Supported Coding Agent Engines
 
@@ -36,7 +36,7 @@ Orbit runs nine coding agent engines, chosen per session, using your existing su
 
 ## Source & Documentation
 
-- [GitHub Repository](https://github.com/jianghailong-xy/orbit): Source code (MIT license).
+- [GitHub Repository](https://github.com/jianghailong-xy/orbit): Source code.
 - [Releases & Changelog](https://github.com/jianghailong-xy/orbit/releases): Tagged releases, checksums, and release notes.
 - [Self-Hosting Guide](https://github.com/jianghailong-xy/orbit/blob/main/docs/self-hosting.md): Deploying Orbit with Docker Compose, PostgreSQL, HTTPS, and backups.
 - [Security Policy](https://github.com/jianghailong-xy/orbit/blob/main/SECURITY.md): Security boundaries and private vulnerability reporting.

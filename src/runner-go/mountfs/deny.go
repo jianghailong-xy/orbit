@@ -487,7 +487,10 @@ func (g *gitConfig) current() ([][]string, error) {
 				add(target)
 			}
 		case gitKeyProgram:
-			if word := firstWord(value); word != "" {
+			// A bare command name without a path separator (e.g. core.editor = vim,
+			// credential.helper = store) is resolved on PATH or as a git builtin, not
+			// against the worktree root.
+			if word := firstWord(value); word != "" && strings.ContainsAny(word, "/\\") {
 				add(g.abs(word, g.root))
 			}
 		}

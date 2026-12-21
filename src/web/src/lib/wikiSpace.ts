@@ -121,8 +121,8 @@ export function wikiWaitingIn(space: Counted): number {
 }
 
 /**
- * What waits on the owner across every space (§12.3.3): the sidebar's Wiki count and the head's
- * Activity badge, both from here.
+ * What waits on the owner across every space (§12.3.3): the app sidebar's Wiki count. Activity's badge
+ * inside a wiki uses `wikiWaitingIn` for the space on screen alone.
  */
 export function wikiWaiting(spaces: readonly Counted[]): number {
   return spaces.reduce((sum, space) => sum + wikiWaitingIn(space), 0);

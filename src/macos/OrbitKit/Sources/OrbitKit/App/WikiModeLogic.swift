@@ -36,6 +36,7 @@ public enum WikiModeCopy {
 
     // MARK: Trash (docs/mocks/wiki-trash): the foot of the page, the question Move to Trash asks, and Trash itself
 
+    public static let dangerZone = SettingsCopy.dangerZone                        // WIKI_DANGER_ZONE
     public static let trashTitle = "Move to Trash"                                // WIKI_TRASH_TITLE
     public static let trashOpen = "Move to Trash…"                                // WIKI_TRASH_OPEN
     public static let trashConfirm = "Move to Trash"                              // WIKI_TRASH_CONFIRM
@@ -280,7 +281,7 @@ public enum WikiModeLogic {
             case .reviewMode:  return WikiModeCopy.reviewMode
             case .workspaces:  return WikiModeCopy.workspaces
             case .maintenance: return WikiModeCopy.maintenance
-            case .trash:       return WikiModeCopy.trashTitle
+            case .trash:       return WikiModeCopy.dangerZone
             }
         }
     }
@@ -288,7 +289,7 @@ public enum WikiModeLogic {
     /// The three modes, in the order both clients list them (`WIKI_MODE_ORDER`).
     public static let modes: [WikiReviewMode] = [.manual, .tiered, .automatic]
     /// The mode a space is made with, which the list tags `default` (`WIKI_DEFAULT_REVIEW_MODE`).
-    public static let defaultMode: WikiReviewMode = .tiered
+    public static let defaultMode: WikiReviewMode = .automatic
 
     /// The mode a space runs in: the one its settings name, and `manual` for one that names none — a
     /// space made before review modes existed (contract `space.settings.reviewMode.unset`).

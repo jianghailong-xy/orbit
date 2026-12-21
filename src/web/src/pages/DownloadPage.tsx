@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { getToken } from '../api';
 import { Button, LinkButton } from '../components/ui/Button';
+import { servesPublicHome } from '../lib/publicHome';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { OrbitAppIcon } from './LoginPage';
@@ -83,8 +84,8 @@ export function DownloadPage() {
   );
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-  const showSelfHostedNote = Boolean(origin && hostname && hostname !== 'orbitd.io');
+  const showHostedLinks = servesPublicHome();
+  const showSelfHostedNote = Boolean(origin && !showHostedLinks);
   const authed = Boolean(getToken());
 
   useEffect(() => {
@@ -337,7 +338,7 @@ export function DownloadPage() {
                 Download
               </Link>
               <Link to="/help">Docs</Link>
-              <Link to="/#pricing">Pricing</Link>
+              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
             </div>
             <div className="download-nav-right">
               {authed ? (
@@ -397,20 +398,6 @@ export function DownloadPage() {
           </aside>
         )}
       </main>
-
-      <div className="download-wrap">
-        <footer className="download-footer">
-          <span>Orbit is open source under the MIT licence.</span>
-          <nav aria-label="More">
-            <Link to="/download" aria-current="page">
-              Download
-            </Link>
-            <Link to="/help">Docs</Link>
-            <Link to="/#pricing">Pricing</Link>
-            <Link to="/privacy">Privacy</Link>
-          </nav>
-        </footer>
-      </div>
     </div>
   );
 }

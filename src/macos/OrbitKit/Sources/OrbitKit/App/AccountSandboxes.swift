@@ -443,13 +443,13 @@ public enum AccountSandboxes {
     }
 
     /// "12:40" on the reader's today, "Dec 16, 21:05" on another day of this year, "Oct 15, 2025, 10:02" before it.
-    private static func when(_ date: Date, now: Date, timeZone: TimeZone, withDay: Bool = false) -> String {
+    private static func when(_ date: Date, now: Date, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = timeZone
-        if !withDay && calendar.isDate(date, inSameDayAs: now) {
+        if calendar.isDate(date, inSameDayAs: now) {
             f.dateFormat = "HH:mm"
         } else {
             let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
@@ -461,10 +461,9 @@ public enum AccountSandboxes {
     private static let historyStartingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING"]
 
     /// When a sandbox ran, as the first cell of its History row's strip (web `runWhen`,
-    /// docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 while it runs, Since 14:03 while it starts,
-    /// Ran 09:12–09:59 once its last run has stopped (Last ran … once deleted, Ran Dec 16, 22:40 – Dec 17, 01:10 across
-    /// midnight), Made 11:30 for one that never ran. Nil while it waits for room or stops, and from an apiserver that sends
-    /// no times.
+    /// docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 when its latest run started (Started Dec 16,
+    /// 22:40 on another day), whether it runs, has stopped or is deleted; Since 14:03 while it starts, Made 11:30 for one
+    /// that never ran. Nil while it waits for room or stops, and from an apiserver that sends no times.
     public static func runWhen(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> (label: String, value: String)? {
         if row.state == "RUNNING" || row.state == "SEEDING" {
             return row.runStartedAt.flatMap(RelativeTime.parse).map { ("Started", when($0, now: now, timeZone: timeZone)) }
@@ -477,16 +476,7 @@ public enum AccountSandboxes {
             guard row.requestedAt != nil, let made = RelativeTime.parse(row.createdAt) else { return nil }
             return ("Made", when(made, now: now, timeZone: timeZone))
         }
-        let label = row.state == "PURGED" ? "Last ran" : "Ran"
-        guard let stop = row.stoppedAt.flatMap(RelativeTime.parse) else {
-            return ("Started", when(start, now: now, timeZone: timeZone))
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        if calendar.isDate(start, inSameDayAs: stop) {
-            return (label, "\(when(start, now: now, timeZone: timeZone))–\(when(stop, now: stop, timeZone: timeZone))")
-        }
-        return (label, "\(when(start, now: now, timeZone: timeZone, withDay: true)) – \(when(stop, now: now, timeZone: timeZone, withDay: true))")
+        return ("Started", when(start, now: now, timeZone: timeZone))
     }
 
     /// What a sandbox holds, on its History row's strip (web `historyResources`): the cores and memory it asked for, and

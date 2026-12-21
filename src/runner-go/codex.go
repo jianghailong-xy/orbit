@@ -76,7 +76,42 @@ var codexFailureRules = []failureRule{
 	{Prefix: "You've hit your usage limit.", Kind: failureUsageLimit},
 	{Prefix: "You\u2019ve hit your usage limit.", Kind: failureUsageLimit},
 	{Prefix: "Selected model is at capacity", Kind: failureCapacity, Scope: failureScopeModel},
+	{Code: "orbit_pool_model_not_in_plan", Kind: failureAccessDenied, Scope: failureScopeModel},
+	{Prefix: "The '", AndContains: "' model is not supported when using Codex with a ChatGPT account", Kind: failureAccessDenied, Scope: failureScopeModel},
 	{Prefix: "unexpected status 401 Unauthorized", Kind: failureCredentialRefused, Text: asAuthError},
+}
+
+// unwrapOrbitGatewayError pulls the plain sentence and code out of Orbit's own pool-gateway JSON error
+// envelope (`{"error":{"message":"...","type":"orbit_gateway","code":"..."}}`), which codex reports raw
+// as error.message on HTTP 4xx responses. Leaves any other text untouched.
+func unwrapOrbitGatewayError(raw string) (string, string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.HasPrefix(trimmed, "{") {
+		return "", "", false
+	}
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &envelope); err != nil {
+		return "", "", false
+	}
+	if envelope.Error.Type != "orbit_gateway" || strings.TrimSpace(envelope.Error.Message) == "" {
+		return "", "", false
+	}
+	return strings.TrimSpace(envelope.Error.Message), strings.TrimSpace(envelope.Error.Code), true
+}
+
+// normalizeCodexError unwraps an Orbit pool-gateway JSON body into its plain sentence and gateway code,
+// keeping non-gateway errors unchanged.
+func normalizeCodexError(said, code string) (string, string) {
+	if msg, gwCode, ok := unwrapOrbitGatewayError(said); ok {
+		return msg, firstNonEmpty(gwCode, code)
+	}
+	return said, code
 }
 
 // codexTurnFailureOf is what a failed Codex turn failed with; unclassified for any other end. A spent quota
@@ -85,7 +120,8 @@ func codexTurnFailureOf(result codexTurnResult) engineFailure {
 	if result.Status != stFailed {
 		return engineFailure{}
 	}
-	failure := matchFailure(codexFailureRules, firstNonEmpty(result.failureSaid, result.Error), result.failureCode)
+	said, code := normalizeCodexError(firstNonEmpty(result.failureSaid, result.Error), result.failureCode)
+	failure := matchFailure(codexFailureRules, said, code)
 	if failure.Kind == failureUsageLimit {
 		failure.Until = codexUsageLimitReset(failure.Said, time.Local)
 	}
@@ -205,7 +241,11 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 					"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
 				})
 			}
-			emit(evTurnEnd, codexTurnEndPayload(result, 1, 0, job))
+			numTurns := 1
+			if result.Status == stFailed && !result.PromptAcknowledged && currentRuntimeSessionID(job) == "" {
+				numTurns = 0
+			}
+			emit(evTurnEnd, codexTurnEndPayload(result, numTurns, 0, job))
 			liveFiles, livePatches := liveDiff(job.WT)
 			liveBaseSha := job.WT.baseSha()
 			if err := completeTurn(TurnCompleteRequest{
@@ -214,7 +254,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 				Result:           result.Result,
 				Error:            codexTurnError(result),
 				Subtype:          result.Subtype,
-				NumTurns:         1,
+				NumTurns:         numTurns,
 				CostUsd:          0,
 				Usage:            result.Usage,
 				RuntimeSessionID: currentRuntimeSessionID(job),
@@ -738,7 +778,10 @@ func handleCodexEvent(msg map[string]interface{}, emit emitFn, result *codexTurn
 	case "turn.failed", "error":
 		result.Status = stFailed
 		result.Subtype = eventType
-		result.Error = asAuthError(firstString(msg, "message", "error", "details"))
+		said, code := normalizeCodexError(firstString(msg, "message", "error", "details"), "")
+		result.failureSaid = said
+		result.failureCode = code
+		result.Error = asAuthError(said)
 		if result.Error != "" {
 			emit(evError, map[string]interface{}{"message": result.Error})
 		}

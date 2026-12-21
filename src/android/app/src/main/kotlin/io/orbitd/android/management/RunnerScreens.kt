@@ -690,7 +690,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
                 }
             }
-            FormSection(footer = RunnerCopy.REMOVE_FOOTER) {
+            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
                 TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
             }
             Spacer(Modifier.height(48.dp))
@@ -1424,10 +1424,12 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
         else {
             // Paused is the row's state; Resume and a new duration are its menu's.
             AccountPauseLine(line.pausedUntil)
-            if (!regionBlocked) RunnerPage.signedOutNote(line, alone, engine)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
+            if (!regionBlocked) (RunnerPage.signedOutNote(line, alone, engine) ?: RunnerPage.keychainUnreadableNote(line))
+                ?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             // A Default on the machine's Gemini key is not signed in to Google: alone, it offers that sign-in; beside Google
             // accounts, Add Account is where another joins. An account signed in is signed in again from its menu.
-            if (canSignIn && (!line.envKey || alone) && line.auth != "yes") OutlinedButton(onClick = signIn, enabled = !signInBlocked) {
+            // Not where the Mac's Keychain is locked: a new sign-in would go into the same Keychain.
+            if (canSignIn && (!line.envKey || alone) && line.auth != "yes" && !line.keychainUnreadable) OutlinedButton(onClick = signIn, enabled = !signInBlocked) {
                 Text(if (line.envKey) AccountCopy.SIGN_IN_WITH_GOOGLE else RunnerCopy.SIGN_IN)
             }
         }
@@ -1549,7 +1551,7 @@ internal fun signInPage(url: String?): String? = url?.takeIf { runCatching { jav
 
 /** RunnerSignInModel: one engine/account's sign-in relay on a runner, read every 2s while it is in flight. */
 @Stable
-private class SignInRelay(private val api: ManagementApi, val runnerId: String, val engine: String, val account: String?, val adding: Boolean) {
+private class SignInRelay(private val api: ManagementApi, val runnerId: String, val engine: String, val account: String?, val adding: Boolean, val sinceMs: Long? = null) {
     var relay by mutableStateOf<JsonObject?>(null); private set
     var busy by mutableStateOf(false); private set
     var submitting by mutableStateOf(false); private set
@@ -1560,16 +1562,23 @@ private class SignInRelay(private val api: ManagementApi, val runnerId: String, 
     private var startedHere = false
     private var poll: Job? = null
 
+    private fun slot(value: String?) = value?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
+
     private val mine get(): Boolean {
         val relayEngine = relay?.str("engine") ?: return true
         if (relayEngine != engine) return false
         if (adding) return startedHere
-        return account == null || relay?.str("account") == account
+        return slot(account) == slot(relay?.str("account"))
     }
     private fun inFlight(status: String?) = status in setOf("pending", "awaiting_code", "awaiting_approval")
     val status get(): String? {
         val reported = if (mine) relay?.str("status") else null
-        return if (watched || inFlight(reported)) reported else null
+        if (watched || inFlight(reported)) return reported
+        if (reported == "done" && sinceMs != null) {
+            val atMs = relay?.str("at")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+            if (atMs != null && atMs >= sinceMs) return "done"
+        }
+        return null
     }
     /** A sign-in of this card's is under way: one another device started for the account is followed, not started over. */
     val underWay get() = inFlight(status)
@@ -1638,10 +1647,10 @@ internal fun RunnerSignInCard(api: ManagementApi, runner: JsonObject, engine: St
                              autoStart: Boolean = false, signInTitle: String? = null, onUseApiKey: (() -> Unit)? = null,
                              onClose: (() -> Unit)? = null, onSignedIn: (() -> Unit)? = null,
                              apiKeyLabel: String = io.orbitd.android.composer.MachineSetupCopy.SETUP_USE_API_KEY,
-                             apiKeyHint: String? = null) {
+                             apiKeyHint: String? = null, sinceMs: Long? = null, hidden: Boolean = false) {
     val runnerId = runner.text("id")
     val scope = rememberCoroutineScope()
-    val relay = remember(runnerId, engine, account) { SignInRelay(api, runnerId, engine, account, adding = accountName != null) }
+    val relay = remember(runnerId, engine, account, sinceMs) { SignInRelay(api, runnerId, engine, account, adding = accountName != null, sinceMs = sinceMs) }
     // A card adding an account signs in under its name: nothing starts while it has none.
     val named = accountName == null || accountName.isNotBlank()
     val uri = LocalUriHandler.current
@@ -1655,6 +1664,7 @@ internal fun RunnerSignInCard(api: ManagementApi, runner: JsonObject, engine: St
     }
     val done = relay.status == "done"
     LaunchedEffect(done) { if (done) onSignedIn?.invoke() }
+    if (hidden) return
     fun open(url: String) { runCatching { uri.openUri(url) } }
     val page = signInPage(relay.url)
     @Composable fun cancel() = TextButton(onClick = { scope.launch { if (relay.cancel(scope)) onClose?.invoke() } }, enabled = !relay.busy) {

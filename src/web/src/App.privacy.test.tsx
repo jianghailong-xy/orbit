@@ -10,7 +10,7 @@ import { ThemeProvider } from './lib/theme';
 
 /**
  * The privacy policy at /privacy, the page Google's consent screen links to: it opens for anyone,
- * signed out or in, says what the owner wrote and nothing else, and the login page links to it.
+ * signed out or in, and says what the owner wrote and nothing else.
  *
  * Mounted as main.tsx mounts it — the theme (which reads a signed-in account), BootGate around the
  * App, under the real BrowserRouter on jsdom's own history — so the routes and BootGate's bypass list
@@ -63,12 +63,15 @@ let requests: string[] = [];
 let sentTo: string[] = [];
 /** Whether the stored session still signs in: no, and the account read and the refresh answer 401. */
 let sessionAlive = true;
+/** Hostname seen by window.location.hostname (orbitd.io serves hosted Pricing/Privacy links). */
+let currentHostname = 'localhost';
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear(); // signed out
   requests = [];
   sessionAlive = true;
+  currentHostname = 'localhost';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -106,6 +109,7 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -185,7 +189,8 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, inside the homepage header and footer frame', async () => {
+  it('says what the task gives, word for word, inside the homepage header frame without a footer on orbitd.io', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/privacy');
 
     const article = container.querySelector('article');
@@ -198,7 +203,7 @@ describe('the privacy policy at /privacy', () => {
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
     ]);
 
-    // Top navigation bar and footer mirror HomePage / DownloadPage.
+    // Top navigation bar mirrors HomePage / DownloadPage on orbitd.io; no footer is rendered.
     expect(
       [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
@@ -209,15 +214,22 @@ describe('the privacy policy at /privacy', () => {
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(container.querySelector('.privacy-footer > span')?.textContent).toBe('Orbit');
+    expect(container.querySelector('footer')).toBeNull();
+  });
+
+  it('omits Pricing nav link off orbitd.io', async () => {
+    await visit('/privacy');
+
     expect(
-      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+      [...container.querySelectorAll('.privacy-nav-links a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
     ).toEqual([
       ['Download', '/download'],
       ['Docs', '/help'],
-      ['Pricing', '/#pricing'],
-      ['Privacy', '/privacy'],
     ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
   it('opens the same page signed in, showing Open Orbit with nothing of the app read for it', async () => {
@@ -260,8 +272,74 @@ describe('the privacy policy at /privacy', () => {
   });
 });
 
+describe('the account deletion page at /delete-account', () => {
+  it('opens signed out, at its own address, without asking the server anything first', async () => {
+    await visit('/delete-account');
+
+    expect(addressBar()).toBe('/delete-account');
+    expect(container.querySelector('h1')?.textContent).toBe('Delete your Orbit account');
+    expect(container.querySelector('input[type="password"]'), 'a login form').toBeNull();
+    expect(requests).toEqual([]);
+    expect(sentTo).toEqual([]);
+    expect(document.title).toBe('Delete your Orbit account — Orbit');
+  });
+
+  it('gives the steps, what is deleted and what is kept, as Google Play asks of an account deletion URL', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/delete-account');
+
+    const article = container.querySelector('article')!;
+    expect([...article.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'How to delete it',
+      'What is deleted',
+      'What is kept',
+    ]);
+    expect(article.textContent).toContain('open Settings and choose Delete Account');
+    expect(article.textContent).toContain('Within 30 days');
+    expect([...article.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['privacy@orbitd.io', 'mailto:privacy@orbitd.io?subject=Delete%20my%20Orbit%20account'],
+      ['Delete your data', '/delete-data'],
+      ['Privacy Policy', '/privacy'],
+    ]);
+    expect(container.querySelector('footer')).toBeNull();
+  });
+});
+
+describe('the data deletion page at /delete-data', () => {
+  it('opens signed out, at its own address, without asking the server anything first', async () => {
+    await visit('/delete-data');
+
+    expect(addressBar()).toBe('/delete-data');
+    expect(container.querySelector('h1')?.textContent).toBe('Delete your Orbit data');
+    expect(container.querySelector('input[type="password"]'), 'a login form').toBeNull();
+    expect(requests).toEqual([]);
+    expect(sentTo).toEqual([]);
+    expect(document.title).toBe('Delete your Orbit data — Orbit');
+  });
+
+  it('says how to delete data while keeping the account, as Google Play asks of a delete data URL', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/delete-data');
+
+    const article = container.querySelector('article')!;
+    expect([...article.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Delete it yourself',
+      'Ask us to delete it',
+      'What is kept',
+    ]);
+    expect(article.textContent).toContain('without deleting your Orbit account');
+    expect(article.textContent).toContain('deleted permanently after 30 days');
+    expect([...article.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['privacy@orbitd.io', 'mailto:privacy@orbitd.io?subject=Delete%20my%20Orbit%20data'],
+      ['Delete your account', '/delete-account'],
+      ['Privacy Policy', '/privacy'],
+    ]);
+  });
+});
+
 describe('the login page', () => {
-  it('links the policy at its foot, and the link opens it', async () => {
+  it('links Pricing on orbitd.io and renders without a footer', async () => {
+    currentHostname = 'orbitd.io';
     await visit('/login');
     expect(
       [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
@@ -270,14 +348,17 @@ describe('the login page', () => {
       ['Docs', '/help'],
       ['Pricing', '/#pricing'],
     ]);
-    const link = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Privacy');
-    expect(link, 'the Privacy link').toBeTruthy();
-    expect(link!.getAttribute('href')).toBe('/privacy');
-    expect(link!.closest('footer'), 'the page footer').not.toBeNull();
+    expect(container.querySelector('footer')).toBeNull();
+  });
 
-    // jsdom follows no link, so the page load the click starts is replayed.
-    await visit(link!.getAttribute('href')!);
-    expect(addressBar()).toBe('/privacy');
-    expect(blocks()).toEqual(LINES);
+  it('omits Pricing on self-hosted domains and renders without a footer', async () => {
+    await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 });

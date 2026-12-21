@@ -19,14 +19,14 @@ import {
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
-import { ACCOUNT_ENGINES, isLoginEngine, sanitizeRunnerEngines } from '../common/runner-engines';
+import { ACCOUNT_ENGINES, isLoginEngine, usedRunnerEngines } from '../common/runner-engines';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { PrismaService } from '../prisma/prisma.service';
 import { keyCredential, usableProviderScope } from '../providers/custom-provider';
 import { catalogModels, presetModelPrice } from '../providers/model-catalog';
 import type { UsageProviderRow } from '../providers/plan-usage.service';
 import { isPoolCandidate } from '../providers/pool-admission';
-import { keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
+import { accountModels, keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
@@ -56,7 +56,7 @@ import {
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
-import { claudeAccountStates, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
+import { claudeAccountStates, engineAuth, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
 import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
@@ -279,9 +279,9 @@ export async function subagentRouteInput(
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
 
-  // The runner's word on each engine; for every engine that keeps accounts, the account a run there would use, as a
-  // task run reads it: its sign-in and its quota.
-  const health = sanitizeRunnerEngines(runner?.engines);
+  // The runner's word on each engine, as Orbit uses it (without a Default its owner removed); for every engine that
+  // keeps accounts, the account a run there would use, as a task run reads it: its sign-in and its quota.
+  const health = runner ? usedRunnerEngines(runner) : null;
   const states: Record<string, ModelRoutingEngineState> = {};
   // A SubAgent's Claude accounts (§4.2): the pinned one alone, else every one the runner reports.
   let claudeAccounts: SubagentAccount[] | null = null;
@@ -308,15 +308,23 @@ export async function subagentRouteInput(
   const engines: Record<string, SubagentEngineReport> | null = health
     ? Object.fromEntries(health.map((entry) => {
       const state = states[entry.engine];
-      const signedOut = state?.signedOut === true || entry.auth === 'no';
-      const authUnknown = isLoginEngine(entry.engine) && !signedOut
-        && (state ? state.authUnknown === true : entry.auth === 'unknown');
+      // The sign-in a run there would use (engineAuth): the routed account's for an engine that keeps accounts, the
+      // one login's for one that does not. Only with no workspace to judge it for is it the runner's top-level word,
+      // which is Default's: never in place of the routed account's, which may be signed in while Default is not.
+      const auth = state ? (state.signedOut ? 'no' : state.authUnknown ? 'unknown' : 'yes')
+        : agent && runner ? engineAuth(entry.engine, agent.env, agent, runner, reads.now)
+          : entry.auth;
+      const signedOut = auth === 'no';
+      const authUnknown = isLoginEngine(entry.engine) && auth === 'unknown';
       return [entry.engine, {
         installed: entry.installed,
-        // The account a run there would use, or the CLI's own answer when that is plainly no.
         signedOut,
         ...(authUnknown ? { authUnknown: true } : {}),
         ...(state?.regionBlocked ? { regionBlocked: true } : {}),
+        // Why the runner's accounts read as they do, where they disagree (engineState): provider_list's note on a usable
+        // pair, and the reason a workspace pinned to a signed-out account is refused.
+        ...(state?.signInNote && !signedOut ? { signInNote: state.signInNote } : {}),
+        ...(state?.pinnedSignedOut && signedOut ? { pinnedSignedOut: state.pinnedSignedOut } : {}),
       }];
     }))
     : null;
@@ -473,16 +481,19 @@ async function readConfiguredProviders(
         credential: { kind: 'pool', engine: pool.engine },
         engines: [{ engine: AgentProvider.CODEX, prices: catalogPrices(openai, catalog, AgentProvider.CODEX) }] } };
     }
+    const poolHasKey = pool.engine === AgentProvider.CODEX && keyCanRun(poolKeys.filter((key) => key.poolId === pool.id));
     const members: SubagentPoolMember[] = pool.engine === AgentProvider.CODEX
       ? logins.filter((login) => login.poolId === pool.id).map((login) => {
         const usage = login.usage as PlanUsageSnapshot | null;
         const spent = later(login.spentUntil);
+        const memberOffered = poolHasKey ? null : accountModels(login);
         return {
           label: login.email ?? login.accountId,
           quota: spent ? { utilization: 100, window: 'usage limit' } : fullestWindow(usage, now),
           ...quotaTiming(usage, now),
           paused: later(login.pausedUntil) || later(login.throttledUntil),
           unreadable: !spent && !usage,
+          ...(memberOffered ? { offeredModels: memberOffered } : {}),
           ...healthOf(subjectKey({ type: 'pool-login', poolId: pool.id, accountId: login.accountId })),
         };
       })

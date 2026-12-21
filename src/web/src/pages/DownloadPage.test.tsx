@@ -46,6 +46,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let clientsPayload: LatestClientsResponse | null = MANIFEST_ANSWER;
 let requests: string[] = [];
+let currentHostname = 'localhost';
 
 function mountAt(path: string) {
   window.history.replaceState({}, '', path);
@@ -71,6 +72,19 @@ beforeEach(() => {
   localStorage.clear();
   clientsPayload = MANIFEST_ANSWER;
   requests = [];
+  currentHostname = 'localhost';
+  const realLocation = window.location;
+  vi.stubGlobal(
+    'location',
+    new Proxy({} as Location, {
+      get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
+        const value: unknown = Reflect.get(realLocation, key, realLocation);
+        return typeof value === 'function' ? value.bind(realLocation) : value;
+      },
+      set: (_, key, value) => Reflect.set(realLocation, key, value, realLocation),
+    }),
+  );
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -157,6 +171,9 @@ describe('/download public route and entry points', () => {
     expect(container.querySelectorAll('.login-icon').length).toBe(1);
     expect(container.textContent).not.toContain('Back to Orbit');
     expect(container.textContent).not.toContain('GitHub');
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.querySelector('footer')).toBeNull();
 
     expect(
       Array.from(container.querySelectorAll('.download-nav-links a')).map((a) => ({
@@ -167,19 +184,6 @@ describe('/download public route and entry points', () => {
     ).toEqual([
       { text: 'Download', href: '/download', current: 'page' },
       { text: 'Docs', href: '/help', current: null },
-      { text: 'Pricing', href: '/#pricing', current: null },
-    ]);
-    expect(
-      Array.from(container.querySelectorAll('.download-footer nav a')).map((a) => ({
-        text: a.textContent?.trim(),
-        href: a.getAttribute('href'),
-        current: a.getAttribute('aria-current'),
-      })),
-    ).toEqual([
-      { text: 'Download', href: '/download', current: 'page' },
-      { text: 'Docs', href: '/help', current: null },
-      { text: 'Pricing', href: '/#pricing', current: null },
-      { text: 'Privacy', href: '/privacy', current: null },
     ]);
 
     expect(container.textContent).toContain('Download Orbit');
@@ -213,19 +217,66 @@ describe('/download public route and entry points', () => {
     expect(container.textContent).toContain('Coming soon');
   });
 
-  it('links to /download from the login page footer beside Privacy', async () => {
+  it('shows Pricing link on orbitd.io without a footer and omits the self-hosted note', async () => {
+    currentHostname = 'orbitd.io';
+    mountAt('/download');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      Array.from(container.querySelectorAll('.download-nav-links a')).map((a) => ({
+        text: a.textContent?.trim(),
+        href: a.getAttribute('href'),
+        current: a.getAttribute('aria-current'),
+      })),
+    ).toEqual([
+      { text: 'Download', href: '/download', current: 'page' },
+      { text: 'Docs', href: '/help', current: null },
+      { text: 'Pricing', href: '/#pricing', current: null },
+    ]);
+    expect(container.querySelector('footer')).toBeNull();
+    expect(container.textContent).not.toContain('Signing in to this server?');
+  });
+
+  it('links to /download from the login page top nav and renders without a footer', async () => {
     mountAt('/login');
     await act(async () => {
       await Promise.resolve();
     });
 
-    const footerLinks = Array.from(container.querySelectorAll('.login-footer a')).map((a) => ({
-      text: a.textContent?.trim(),
-      href: a.getAttribute('href'),
-    }));
-    expect(footerLinks).toEqual([
-      { text: 'Download apps', href: '/download' },
-      { text: 'Privacy', href: '/privacy' },
+    expect(
+      Array.from(container.querySelectorAll('.login-nav-links a')).map((a) => ({
+        text: a.textContent?.trim(),
+        href: a.getAttribute('href'),
+      })),
+    ).toEqual([
+      { text: 'Download', href: '/download' },
+      { text: 'Docs', href: '/help' },
     ]);
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.querySelector('footer')).toBeNull();
+
+    act(() => root!.unmount());
+    root = null;
+    currentHostname = 'orbitd.io';
+    mountAt('/login');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      Array.from(container.querySelectorAll('.login-nav-links a')).map((a) => ({
+        text: a.textContent?.trim(),
+        href: a.getAttribute('href'),
+      })),
+    ).toEqual([
+      { text: 'Download', href: '/download' },
+      { text: 'Docs', href: '/help' },
+      { text: 'Pricing', href: '/#pricing' },
+    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 });

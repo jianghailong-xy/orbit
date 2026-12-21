@@ -238,7 +238,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
-import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
+import { folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -692,7 +692,8 @@ import {
 } from '@orbit/shared';
 import {
   failureFollowsAnsweredMessage,
-  hasTypedUserMessageInWindow,
+  lastEchoedUserAttachmentRefs,
+  lastTypedMessageEnded,
   lastTypedUserMessage,
 } from '../lib/deliveredMessage';
 import {
@@ -935,6 +936,8 @@ interface ComposerSendVars {
   /** Attachments the control plane already holds, referenced by id — what a re-send carries
    *  of the message it re-sends. Nothing is uploaded again; the bytes never moved. */
   attachmentIds?: string[];
+  /** Known mime/name metadata for `attachmentIds`, so optimistic bubbles and put-back chips keep their kinds. */
+  attachmentRefs?: readonly TurnAttachmentRef[];
   shell?: boolean;
   intent?: SessionTurnIntent;
   /** Set only by answering a `CONFIRM_SWITCH` — the one thing that authorises stopping the
@@ -977,9 +980,13 @@ function returnHereState(): { returnTo: string } {
 
 /** A send's files, as a pending bubble draws them and as Put back stages them again. */
 function pendingAttachmentsOf(vars: ComposerSendVars): { id: string; mime?: string; name?: string }[] {
+  const refById = new Map((vars.attachmentRefs ?? []).map((ref) => [ref.id, ref]));
   return [
     ...vars.images.flatMap((im) => (im.id ? [{ id: im.id, mime: im.mime || 'application/octet-stream', name: im.name }] : [])),
-    ...(vars.attachmentIds ?? []).map((id) => ({ id })),
+    ...(vars.attachmentIds ?? []).map((id) => {
+      const ref = refById.get(id);
+      return { id, ...(ref?.mime ? { mime: ref.mime } : {}), ...(ref?.name ? { name: ref.name } : {}) };
+    }),
   ];
 }
 
@@ -2410,7 +2417,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
                   </button>
                 </Tooltip>
               )}
-              {openable && !fixing && draftPreviewText !== null ? (
+              {openable && !fixing && !active && draftPreviewText !== null ? (
                 <>
                   <span className="session-draft-pill" aria-hidden="true">
                     {DRAFT_PENCIL_SVG}
@@ -6733,7 +6740,8 @@ export function WorkspaceView({
   };
   // Any other message accepted for the next turn whose echo has not come is as much the reader's to take
   // back (the server refuses once a runner has it): its bubble offers Cancel with its copy and time.
-  const acceptedTurnCancels = selectedTrashed
+  // Never on a terminal session (e.g. a failed un-echoed turn shown above RunNeverStartedCard).
+  const acceptedTurnCancels = selectedTrashed || runTerminal
     ? null
     : new Map(
         acceptedUserTurns.flatMap((turn) =>
@@ -8084,6 +8092,7 @@ export function WorkspaceView({
       turnId?: string;
       queuedItem?: QueuedTurn;
       created?: boolean;
+      revived?: boolean;
       assignedRunnerId?: string | null;
       /** Where the message actually landed, when the server routed it to the run that holds this
        *  session's task (`docs/session-message-routing-contract.md` §2.1). */
@@ -8110,6 +8119,14 @@ export function WorkspaceView({
       const attachmentIds = [
         ...(vars.attachmentIds ?? []),
         ...imgs.map((im) => im.id).filter((x): x is string => !!x),
+      ];
+      const refById = new Map((vars.attachmentRefs ?? []).map((ref) => [ref.id, ref]));
+      const queuedAttachments = [
+        ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime, ...(im.name ? { name: im.name } : {}) }] : [])),
+        ...(vars.attachmentIds ?? []).map((id) => {
+          const ref = refById.get(id);
+          return { id, mimeType: ref?.mime ?? '', ...(ref?.name ? { name: ref.name } : {}) };
+        }),
       ];
       // A pending bubble carries its own key, so its Retry is the same send to the server.
       const operation = vars.clientTurnId
@@ -8155,10 +8172,6 @@ export function WorkspaceView({
           // server snapshot comes round (which is authoritative, and does carry them) still hands the
           // files back to the composer. A re-send knows only the ids it was given; the snapshot fills
           // in what each one is a moment later.
-          const attachments = [
-            ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime }] : [])),
-            ...(vars.attachmentIds ?? []).map((id) => ({ id, mimeType: '' })),
-          ];
           const queuedItem =
             placement === 'accepted' && !res.translation
               ? undefined
@@ -8169,7 +8182,7 @@ export function WorkspaceView({
                   // Held for its translation: on the queue, whatever its place will be once delivered.
                   placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
                   ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
-                  ...(attachments.length ? { attachments } : {}),
+                  ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                   ...(res.translation ? { translation: res.translation } : {}),
                 };
           return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
@@ -8215,6 +8228,7 @@ export function WorkspaceView({
                     shell,
                     placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
                     ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
+                    ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
             return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
@@ -8276,9 +8290,16 @@ export function WorkspaceView({
                     content,
                     shell,
                     placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
+                    ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
-            return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+            return {
+              id: selected.id,
+              turnId: res.turnId,
+              queuedItem,
+              revived: true,
+              clientTurnId: operation.clientTurnId,
+            };
           }
           // Try continues THIS conversation; a new session would not be that.
           if (vars.model) throw new Error(sessionSendBlockedMessage(freshReason));
@@ -8408,7 +8429,7 @@ export function WorkspaceView({
       }
     },
     onSuccess: (
-      { id, turnId, queuedItem, created, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
+      { id, turnId, queuedItem, created, revived, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
       vars,
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
@@ -8513,7 +8534,12 @@ export function WorkspaceView({
       }
       if (!vars.held && !pending) setImages([]);
       setView((current) => (current === 'all' ? current : 'open')); // a new/continued session lives in Open, which All lists too
-      if (queuedItem)
+      if (queuedItem) {
+        if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
+          );
+        }
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
             ? current.map((turn) => {
@@ -8527,7 +8553,7 @@ export function WorkspaceView({
               })
             : [...current, queuedItem],
         );
-      else {
+      } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
         // paint immediately and are replaced, by turn id (or the new session's first user event),
@@ -8536,7 +8562,9 @@ export function WorkspaceView({
           const key = turnId ?? `initial:${id}`;
           setAcceptedUserTurns((current) =>
             [
-              ...current.filter((turn) => turn.key !== key),
+              ...current.filter(
+                (turn) => turn.key !== key && !(revived && turn.sessionId === id && turn.source === 'activeSnapshot'),
+              ),
               {
                 key,
                 sessionId: id,
@@ -8544,19 +8572,13 @@ export function WorkspaceView({
                 turnId,
                 text: vars.content,
                 acceptedAt: new Date().toISOString(),
-                attachments: vars.images.flatMap((image) =>
-                  image.id
-                    ? [
-                        {
-                          id: image.id,
-                          mime: image.mime || 'application/octet-stream',
-                          name: image.name,
-                        },
-                      ]
-                    : [],
-                ),
+                attachments: pendingAttachmentsOf(vars),
               },
             ].slice(-32),
+          );
+        } else if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
       }
@@ -8814,20 +8836,84 @@ export function WorkspaceView({
       onUndo: () => restoreMut.mutate({ ...session, notify: false }),
     });
   };
+  const folderListingEntries = (folderId: string, pages: readonly SessionListingPage[]) =>
+    sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+      ...listingOptions,
+      view: listingView,
+      folderId,
+      motion: (s) => statusGlyphMotion(s),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+    }).entries;
+  // A row currently shown inside an inline-expanded folder on the workspace list.
+  const inOpenFolder = (id: string): SessionListItem | undefined => {
+    for (const [folderId, sessions] of folderSteps.current) {
+      if (!openFolders.ids.has(folderId)) continue;
+      const found = sessions.find((s) => s.id === id);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
+  // sessions in preview order (needs-you first, then listing order — including loaded rows past
+  // the preview cap so completing the last previewed row advances to the row sliding into view).
+  const openFolderSessionsOf = (id: string): SessionListItem[] | null => {
+    if (openFolder) return null;
+    const fromSteps = [...folderSteps.current.entries()]
+      .find(([folderId, sessions]) => openFolders.ids.has(folderId) && sessions.some((s) => s.id === id))?.[0];
+    const folderId = fromSteps ?? (
+      selectedSession?.id === id && selectedSession.folderId && openFolders.ids.has(selectedSession.folderId)
+        ? selectedSession.folderId
+        : null
+    );
+    if (!folderId) return null;
+    const cached = qc.getQueryData(
+      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+    );
+    if (cached?.pages.length) {
+      const ordered = folderPreviewOrder(
+        folderListingEntries(folderId, cached.pages),
+        (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)),
+      );
+      const sessions = ordered.flatMap((e): SessionListItem[] =>
+        e.kind === 'project' ? (e.coordinator ? [e.coordinator] : []) : [e],
+      );
+      if (sessions.some((s) => s.id === id)) return sessions;
+    }
+    return folderSteps.current.get(folderId) ?? null;
+  };
   // Completing/trashing the Open session drops it from the Open list. Keep the
   // selection at the same row: step to the next session down (or the previous one
   // when we just completed the last row) so the cursor stays put instead of jumping
-  // to the top of the list. With nothing left to land on, fall back to the workspace's
+  // to the top of the list. Inside an inline-expanded folder, stay inside that folder
+  // until no sessions remain there, then step to the nearest visible session in the list.
+  // With nothing left to land on, fall back to the workspace's
   // list (same move as the tab switcher) — that re-scopes the left column (a null
   // `selected` would collapse `scopeWorkspaceId` and leak every workspace's sessions) and
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
-    const idx = orderedSessions.findIndex((s) => s.id === id);
-    const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
-    if (next) {
-      navigate(sessionPath(next.id));
-      return;
+    const inFolder = openFolderSessionsOf(id);
+    if (inFolder) {
+      const fIdx = inFolder.findIndex((s) => s.id === id);
+      const nextInFolder = fIdx >= 0 ? (inFolder[fIdx + 1] ?? inFolder[fIdx - 1]) : null;
+      if (nextInFolder) {
+        navigate(sessionPath(nextInFolder.id));
+        return;
+      }
+      const visible = stepLines().flatMap((line) => ('session' in line ? [line.session] : []));
+      const vIdx = visible.findIndex((s) => s.id === id);
+      const nextVisible = vIdx >= 0 ? (visible[vIdx + 1] ?? visible[vIdx - 1]) : (orderedSessions[0] ?? null);
+      if (nextVisible) {
+        navigate(sessionPath(nextVisible.id));
+        return;
+      }
+    } else {
+      const idx = orderedSessions.findIndex((s) => s.id === id);
+      const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
+      if (next) {
+        navigate(sessionPath(next.id));
+        return;
+      }
     }
     const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
     navigate(a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
@@ -8996,7 +9082,7 @@ export function WorkspaceView({
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
         }
-        const row = orderedSessions.find((s) => s.id === menuOpenId);
+        const row = orderedSessions.find((s) => s.id === menuOpenId) ?? inOpenFolder(menuOpenId);
         const source = selectedSession?.id === menuOpenId ? selectedSession : row;
         const sourceView = source ? sessionRowView(source) : rowView;
         if (
@@ -9029,13 +9115,14 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
+  }, [menuOpenId, orderedSessions, openFolders, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
     folderListing.projects, effectiveView, completeProjectMut]);
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
+      !inOpenFolder(menuOpenId) &&
       !folderListing.projects.some((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
-  }, [menuOpenId, orderedSessions, folderListing.projects, projectColumnOpen, projectMembers]);
+  }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
     mutationFn: (session: SessionToastTarget) => deleteSession(session.id),
     onSuccess: (_d, session) => {
@@ -10887,38 +10974,12 @@ export function WorkspaceView({
   // transcript could stop at a different one.
   // Memoized: it builds a fresh object, and the two cards below hold it in a dependency list that
   // exists to keep them from being rebuilt on every render.
+  const echoedRetry = useMemo(() => lastTypedUserMessage(events), [events]);
+  const echoedAttachmentRefs = useMemo(() => lastEchoedUserAttachmentRefs(events), [events]);
   const retry = useMemo(
     () => lastTypedUserMessage(events, detailForSelected?.prompt, selected?.numTurns),
     [events, detailForSelected?.prompt, selected?.numTurns],
   );
-  const retryText = retry.text;
-  // …and the server's answer, for the sessions the line above cannot answer for. It is fetched
-  // only when a card says it needs it (AutoRetryHelp.onNeedRetryText): the events here are this
-  // page's newest 200, which hold a conversation's last message and not a run's — that one is at
-  // seq 1, thousands of tool events back. Asked per session, so switching away drops the ask.
-  //
-  // Words only: `retry.attachmentIds` are read off the bubble this page holds, and a page holding
-  // no bubble has no files to name — so the fallback re-sends the message's text and nothing else.
-  const retryFromWindow = useMemo(() => hasTypedUserMessageInWindow(events), [events]);
-  const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
-  const retryIsTheReaders = retryFromWindow && !!retryText && !retry.sessionMessage && !failureAfterAnswer;
-  const fallbackOpeningRetryText =
-    !retryFromWindow && !retry.sessionMessage && !failureAfterAnswer ? retryText : '';
-  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
-  const serverRetry = useQuery({
-    queryKey: ['session', selectedId, 'retry-message'],
-    meta: { entities: ['session'] },
-    queryFn: () => getSessionRetryMessage(selectedId!),
-    enabled: !!selectedId && (retryMessageAskedFor === selectedId || (!!neverStarted && !retryIsTheReaders)),
-  }).data;
-  const serverRetryText = serverRetry?.text ?? '';
-  const serverRetryAttachmentIds = useMemo(
-    () => (serverRetry?.attachments ?? []).map((a) => a.id),
-    [serverRetry?.attachments],
-  );
-  const resolvedServerRetryText = serverRetry?.nothingToResend
-    ? ''
-    : (serverRetryText || fallbackOpeningRetryText);
   // Whose words the window's answer is an answer for. Another Orbit session's are not the reader's
   // to send again: through `send` they would go out in the owner's name, signed by nobody. So that
   // press goes to the server's own chooser (`resendFromSession`, docs/session-request-reply-contract.md
@@ -10929,13 +10990,39 @@ export function WorkspaceView({
   // sent, which the chooser refuses to walk past).
   //
   // Nor are the window's latest words the ones a retry re-sends when the failure came after they had
-  // been answered: then it is about a message the window never saw (failureFollowsAnsweredMessage),
-  // and only the server can say which. On 2026-10-31 the sign-in card quoted the answered Watch notice
-  // above a message the runner had refused before echoing it.
-  // The words a re-send would carry: the reader's own when they are the reader's to send, and the
-  // server's answer whenever the press would be the server's own re-send — including when it
-  // answers with nothing, which is the one thing the window cannot rule out.
-  const autoRetryText = retryIsTheReaders ? retryText : resolvedServerRetryText;
+  // been answered: then it is about a message the window never saw (failureFollowsAnsweredMessage, or
+  // a never-started run after an ended turn), and only the server can say which — or when no user
+  // event was echoed at all (a first-run failure or a 200-event tail window), where only the server's
+  // answer carries the message's attachments.
+  const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
+  const neverStartedAfterEndedTurn = useMemo(
+    () => !!neverStarted && lastTypedMessageEnded(events),
+    [neverStarted, events],
+  );
+  const retryIsTheReaders =
+    !!echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+  const needsServerRetryNow =
+    !retryIsTheReaders &&
+    !selectedTrashed &&
+    !selectedMissing &&
+    (!!neverStarted || !!dshQueueRepair || !!antigravityQueueRepair || coordinatorWaitingMode === 'failed');
+  const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
+  const serverRetry = useQuery({
+    queryKey: ['session', selectedId, 'retry-message'],
+    meta: { entities: ['session'] },
+    queryFn: () => getSessionRetryMessage(selectedId!),
+    enabled: !!selectedId && (retryMessageAskedFor === selectedId || needsServerRetryNow),
+  }).data;
+  const serverRetryText = serverRetry?.text ?? '';
+  const openingPromptFallback =
+    !echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn
+      ? retry.text
+      : '';
+  // The words a re-send would carry: the reader's own echoed bubble when it is in the window, else
+  // the server's answer (falling back to the 0-turn opening prompt while the fetch is pending or empty).
+  const autoRetryText = retryIsTheReaders
+    ? echoedRetry.text
+    : serverRetryText || (!serverRetry?.nothingToResend ? openingPromptFallback : '');
   // …and whether the server said there is nothing at all for a re-send to carry. The card swaps
   // its verb for a continue then — and there is nothing to quote or to hand `send` as the reader's
   // words, because the continue is the platform's own sentence (`CONTINUE_MESSAGE`). Only while the
@@ -10945,15 +11032,45 @@ export function WorkspaceView({
   // Read off the same bubble as the words, or off the server's answer when the window held none or
   // held somebody else's — the route and the words must never come from two different messages.
   const retryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  const retryAttachmentRefs: readonly TurnAttachmentRef[] = useMemo(() => {
+    if (retryIsTheReaders) return echoedAttachmentRefs;
+    if (nothingToResend) return [];
+    if (serverRetry?.attachments?.length) return serverRetry.attachments;
+    if (openingPromptFallback && selectedId) {
+      return (
+        acceptedUserTurns.find((t) => t.sessionId === selectedId && t.key === `initial:${selectedId}`)?.attachments ??
+        []
+      );
+    }
+    return [];
+  }, [
+    retryIsTheReaders,
+    echoedAttachmentRefs,
+    nothingToResend,
+    serverRetry?.attachments,
+    openingPromptFallback,
+    selectedId,
+    acceptedUserTurns,
+  ]);
+  const retryAttachmentIds = useMemo(
+    () => retryAttachmentRefs.map((ref) => ref.id),
+    [retryAttachmentRefs],
+  );
+  const serverRetryAttachmentIds = retryIsTheReaders ? [] : retryAttachmentIds;
   const resendFromSession = useMutation({
     // With whatever the composer has picked — pressing Retry after choosing a provider means
     // "re-send this there", and the server moves the session as it would on a send.
-    mutationFn: (sessionId: string) =>
-      resendSessionRetryMessage(sessionId, {
+    mutationFn: (vars: string | { sessionId: string; model?: string }) => {
+      const sessionId = typeof vars === 'string' ? vars : vars.sessionId;
+      const retryModel = typeof vars === 'string' ? undefined : vars.model;
+      return resendSessionRetryMessage(sessionId, {
         ...(pendingResumeProvider ? { provider: pendingResumeProvider } : {}),
         ...(pendingResumeAccount ? { account: pendingResumeAccount } : {}),
-      }),
-    onSuccess: (_answer, sessionId) => qc.invalidateQueries({ queryKey: ['session', sessionId] }),
+        ...(retryModel ? { model: retryModel } : {}),
+      });
+    },
+    onSuccess: (_answer, vars) =>
+      qc.invalidateQueries({ queryKey: ['session', typeof vars === 'string' ? vars : vars.sessionId] }),
     // Said, not returned: an error toast stays until it is dismissed, and React Query waits on what
     // `onError` hands back before the press stops being in flight. Returned, a press that failed — or
     // whose answer was lost — held Retry disabled for as long as the toast stood, and pressing again
@@ -11026,8 +11143,8 @@ export function WorkspaceView({
             attachments?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[],
           ) => {
             const body = text.trim();
-            if (!body) return;
-            setText((draft) => (draft.trim() ? `${draft}\n\n${body}` : body));
+            if (!body && !attachments?.length) return;
+            if (body) setText((draft) => (draft.trim() ? `${draft}\n\n${body}` : body));
             stageRestored(attachments);
             setTimeout(() => taRef.current?.focus(), 0);
           },
@@ -11247,12 +11364,17 @@ export function WorkspaceView({
               modelSeedState.current = dirtyContextSeed(modelContextKey);
               setModel(next.value);
             }
+            if (!nothingToResend && retryFromSession && selectedId) {
+              resendFromSessionMutate({ sessionId: selectedId, model: next.value });
+              return;
+            }
             sendMutate({
               content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
               images: [],
               attachmentIds: !nothingToResend
                 ? (retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds)
                 : [],
+              attachmentRefs: nothingToResend ? undefined : retryAttachmentRefs,
               model: next.value,
               source: 'autoRetry',
               held: true,
@@ -11294,6 +11416,7 @@ export function WorkspaceView({
                     // The files of the bubble THOSE words came from — or the attachments the server's
                     // chooser found on the turn when the window holds no echoed bubble for it.
                     attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
+                    attachmentRefs: retryAttachmentRefs,
                     source: 'autoRetry',
                   });
                 }
@@ -11350,6 +11473,8 @@ export function WorkspaceView({
       autoRetryText,
       nothingToResend,
       retry,
+      retryAttachmentIds,
+      retryAttachmentRefs,
       retryIsTheReaders,
       serverRetryAttachmentIds,
       retryInFlight,
@@ -12008,13 +12133,7 @@ export function WorkspaceView({
             view={listingView}
             selectedId={selectedId}
             poll={(query) => listPollMs(controlLive, query)}
-            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
-              ...listingOptions,
-              view: listingView,
-              folderId: row.folder.id,
-              motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
-            }).entries}
+            entries={(pages) => folderListingEntries(row.folder.id, pages)}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
               if (sessions) folderSteps.current.set(folderId, sessions);
@@ -12185,7 +12304,7 @@ export function WorkspaceView({
   // The sign-in card's Retry is the same press through the same two doors, so it makes the same
   // promise: the window's words only while they are the reader's own to send. Another session's go
   // to the server's chooser, and are quoted — and routed — only as the server answered them.
-  const authRetryText = retryIsTheReaders ? retryText : resolvedServerRetryText;
+  const authRetryText = autoRetryText;
   const authRetryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
   // The account the session is on, while its runner reports it signed out: the card names it and signs
   // that one in. Signing in the runner's own login instead left the session where it was. Once the
@@ -12356,6 +12475,7 @@ export function WorkspaceView({
                     // As the quota card's: the reader's echoed bubble carries its files, and when
                     // the window holds no echoed bubble the server's chooser supplies them.
                     attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
+                    attachmentRefs: retryAttachmentRefs,
                   });
                 }
           : undefined,
@@ -12404,6 +12524,8 @@ export function WorkspaceView({
       live,
       configMut.mutate,
       retry,
+      retryAttachmentIds,
+      retryAttachmentRefs,
       authRetryText,
       authRetryFromSession,
       nothingToResend,
@@ -12562,7 +12684,7 @@ export function WorkspaceView({
     }
   };
   // The free-model line's Try: the last message again on the next free model, or the platform's continue where
-  // the window holds no words of the reader's. The composer follows the model, and keeps its own draft.
+  // there is no message to re-send. The composer follows the model, and keeps its own draft.
   const freeModelHelp: FreeModelHelp = {
     onTry:
       !selectedTrashed && !selectedMissing && (live || resumable)
@@ -12572,16 +12694,24 @@ export function WorkspaceView({
               modelSeedState.current = dirtyContextSeed(modelContextKey);
               setModel(next);
             }
+            if (!nothingToResend && retryFromSession && selectedId) {
+              resendFromSessionMutate({ sessionId: selectedId, model: next });
+              return;
+            }
+            const hasRetryWords = !nothingToResend && !!autoRetryText;
             sendMutate({
-              content: retryIsTheReaders ? retryText : CONTINUE_MESSAGE,
+              content: hasRetryWords ? autoRetryText : CONTINUE_MESSAGE,
               images: [],
-              attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+              attachmentIds: hasRetryWords ? retryAttachmentIds : [],
+              attachmentRefs: hasRetryWords ? retryAttachmentRefs : undefined,
               model: next,
               held: true,
             });
           }
         : undefined,
     disabled: retryInFlight,
+    onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
+    retryWordsAreTheReaders: retryIsTheReaders,
   };
   const pickEffort = (v: string): void => {
     if (v === shownEffort) return;
@@ -13572,10 +13702,13 @@ export function WorkspaceView({
       );
     }
     const watching = sessionWatching(watchingBySession, entry.id);
-    const draftPreview = formatSessionDraftPreview(
-      savedSessionDrafts[entry.id],
-      imagesByDraft[entry.id],
-    );
+    const active = entry.id === selectedId;
+    const draftPreview = active
+      ? null
+      : formatSessionDraftPreview(
+          savedSessionDrafts[entry.id],
+          imagesByDraft[entry.id],
+        );
     return (
       <SessionEntryRow
         key={entry.id}
@@ -13588,7 +13721,7 @@ export function WorkspaceView({
         watchingLine={watching?.line ?? null}
         draftPreviewText={draftPreview?.text ?? null}
         draftAttachmentOnly={draftPreview?.attachmentOnly ?? false}
-        active={entry.id === selectedId}
+        active={active}
         renaming={renamingId === entry.id}
         menuOpen={menuOpenId === entry.id}
         pressAt={pressMenu?.id === entry.id ? pressMenu : null}
@@ -17675,9 +17808,10 @@ export function usePendingTray({
       // so a draft keeps its place above the words rather than losing them to it. Nor does a turn
       // nobody typed come back (`returnsToComposer`). Translated, it comes back as the owner wrote it,
       // not as the English delivered (Settings › Translation).
-      const body =
-        withdrawn && returnsToComposer(withdrawn) ? (withdrawn.translation?.original ?? withdrawn.content).trim() : '';
-      if (body) restoreUndelivered?.(withdrawn?.shell ? `!${body}` : body, withdrawn?.attachments);
+      if (withdrawn && returnsToComposer(withdrawn)) {
+        const body = (withdrawn.translation?.original ?? withdrawn.content).trim();
+        restoreUndelivered?.(body && withdrawn.shell ? `!${body}` : body, withdrawn?.attachments);
+      }
     } catch {
       message.info('This message is already being processed and cannot be withdrawn');
     }

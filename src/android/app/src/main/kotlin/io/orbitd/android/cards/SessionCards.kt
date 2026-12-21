@@ -404,7 +404,7 @@ internal fun SessionCards(
     val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true || startConfirmations?.leftToItsTurn(it) == true }
     val awaitingCandidate = (awaitingLandingCandidate
         ?: ProjectOpenItemLandings.awaitingLandingCandidate(session.snapshot?.standing?.get("openItems") as? JsonObject))
-        ?.takeIf { it.isAwaitingOwner }
+        ?.takeIf { it.isAwaitingOwner && !it.approvalQueued }
     Column(Modifier.fillMaxWidth().testTag("interaction-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         drawn.forEach { card ->
             key(cards.handle, card.key, card.binding) {

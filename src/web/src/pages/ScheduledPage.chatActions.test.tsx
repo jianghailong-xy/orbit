@@ -195,7 +195,7 @@ async function reload(): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const chatButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.sched-chat-btn')!;
+const chatButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('[data-schedule-chat]')!;
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-frame');
 const title = (): string | null => document.querySelector('.wk-chat-title .t')?.textContent ?? null;
@@ -389,13 +389,13 @@ describe('the Chat button states (board 3 ①)', () => {
     expect(document.querySelector('[data-chat-count]')!.textContent).toBe('3');
   });
 
-  it('counts an envelope card waiting in a chat, read from the chat’s own cards, ahead of the ring', async () => {
+  it('shows the waiting card count alongside the working ring orthogonally', async () => {
     openSessions = [asRow('S-open', { status: 'RUNNING', phase: 'RUNNING' })];
     cards = { run: null, cards: [{ id: 'c1', kind: 'UPDATE', state: 'PENDING' }, { id: 'c2', kind: 'UPDATE', state: 'ALLOWED' }], records: [] };
     await open('/scheduled');
     expect(chatButton().getAttribute('data-state')).toBe('needs_you');
     expect(document.querySelector('[data-chat-count]')!.textContent).toBe('1');
-    expect(document.querySelector('[data-chat-ring]')).toBeNull();
+    expect(document.querySelector('[data-chat-ring]')).toBeTruthy();
   });
 });
 

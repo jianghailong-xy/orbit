@@ -9,6 +9,7 @@ import { App } from './App';
 import { BootGate } from './components/BootGate';
 import { ThemeProvider } from './lib/theme';
 import { HELP_DRAWER_EVENT } from './lib/help/openHelpDrawer';
+import { HELP_FAQ } from './lib/homeSeo';
 
 /**
  * The help center at /help and /help/:category/:slug (docs/mocks/help-center board 01 §3–4), mounted as main.tsx
@@ -106,6 +107,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: Array<{ url: string; auth: string | null }> = [];
 let sentTo: string[] = [];
+let currentHostname = 'localhost';
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
 
@@ -114,6 +116,7 @@ beforeEach(() => {
   localStorage.clear();
   requests = [];
   sentTo = [];
+  currentHostname = 'localhost';
   votes = [];
   account = NEW_ACCOUNT;
   sessionAlive = true;
@@ -174,6 +177,7 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
+        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -418,19 +422,42 @@ describe('the /help home', () => {
       ['Orbit', '/'],
       ['Download', '/download'],
       ['Docs', '/help'],
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
+    expect(container.querySelector('footer')).toBeNull();
+
+    expect(container.querySelector('#faq-heading')?.textContent).toBe(
+      'Questions, answered plainly. How Orbit connects to your machines, runs agents, and works with Orbit Cloud.',
+    );
+    const faqItems = [...container.querySelectorAll('#faq .help-faq-item')];
+    expect(faqItems).toHaveLength(HELP_FAQ.length);
+    expect(
+      faqItems.map((el) => ({
+        question: el.querySelector('h3')?.textContent,
+        answer: el.querySelector('p')?.textContent,
+      })),
+    ).toEqual(HELP_FAQ);
+    const jsonLd = JSON.parse(container.querySelector('script[type="application/ld+json"]')?.textContent ?? '{}');
+    expect(jsonLd['@type']).toBe('FAQPage');
+    expect(jsonLd.url).toBe('https://orbitd.io/help');
+  });
+
+  it('shows Pricing link in the help header on orbitd.io and renders without a footer', async () => {
+    currentHostname = 'orbitd.io';
+    await visit('/help');
+
+    expect(
+      [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Orbit', '/'],
+      ['Download', '/download'],
+      ['Docs', '/help'],
       ['Pricing', '/#pricing'],
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(container.querySelector('.help-footer > span')?.textContent).toBe('Orbit');
-    expect(
-      [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([
-      ['Download', '/download'],
-      ['Docs', '/help'],
-      ['Pricing', '/#pricing'],
-      ['Privacy', '/privacy'],
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
   it('ticks nothing for a new account, and offers Start on the first step', async () => {

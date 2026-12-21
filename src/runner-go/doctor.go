@@ -498,27 +498,42 @@ const claudeStatusRefreshWindow = 10 * time.Minute
 // does only while its token is inside the window. Everything else is still the CLI's to answer: a
 // login with no refresh token, which nothing can refresh — signed out, or signed in some way only the
 // CLI knows, an API key say — and one nothing could be read of.
-func claudeStoredSignedIn(ctx context.Context, env []string) bool {
+//
+// keychainUnreadable is that there was no file and the Keychain refused the read for any reason but
+// having no such item: locked, or behind a dialog nobody is there to answer. The CLI reads the same
+// Keychain, so `auth status` would answer signed out for a login that is there (long's Mac mini,
+// 2026-12-12 to 12-18: Signed out on a login made in July and never touched).
+func claudeStoredSignedIn(ctx context.Context, env []string) (signedIn, keychainUnreadable bool) {
 	if env == nil {
 		env = os.Environ()
 	}
 	dir, err := effectiveClaudeConfigDir(env, "")
 	if err != nil {
-		return false
+		return false, false
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, ".credentials.json")); err == nil {
 		login, err := parseClaudeOAuthLogin(b)
-		return err == nil && login.refreshable
+		return err == nil && login.refreshable, false
 	}
-	if runtime.GOOS != "darwin" {
-		return false
+	if !claudeCredentialsUseKeychain {
+		return false, false
 	}
 	b, err := keychainCredentials(ctx, claudeKeychainService(strings.TrimSpace(envValue(env, "CLAUDE_CONFIG_DIR"))))
 	if err != nil {
-		return false
+		var exit *exec.ExitError
+		return false, errors.As(err, &exit) && exit.ExitCode() != claudeKeychainNotFound
 	}
 	login, err := parseClaudeOAuthLogin(b)
-	return err == nil && login.refreshable && login.expiresWithin(claudeStatusRefreshWindow, time.Now())
+	return err == nil && login.refreshable && login.expiresWithin(claudeStatusRefreshWindow, time.Now()), false
+}
+
+// claudeKeychainUnreadable is claudeStoredSignedIn's keychainUnreadable on its own, for the report of
+// a login whose check came back unknown (EngineAccountReport.KeychainUnreadable).
+func claudeKeychainUnreadable(env []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, unreadable := claudeStoredSignedIn(ctx, env)
+	return unreadable
 }
 
 // probeAuthIn is probeAuth asked with env as the CLI's environment (nil: this process's own), so one
@@ -528,8 +543,13 @@ func claudeStoredSignedIn(ctx context.Context, env []string) bool {
 func probeAuthIn(ctx context.Context, bin, binPath string, env []string) authState {
 	switch bin {
 	case providerClaude:
-		if claudeStoredSignedIn(ctx, env) {
+		signedIn, keychainUnreadable := claudeStoredSignedIn(ctx, env)
+		if signedIn {
 			return authYes
+		}
+		// Not signed out: the login may be in the Keychain the CLI could not open either.
+		if keychainUnreadable {
+			return authUnknown
 		}
 		if isManagedLinuxImage() && !claudeHasLocalCredentialOrEnv(env) {
 			return authNo

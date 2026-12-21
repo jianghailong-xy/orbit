@@ -186,6 +186,8 @@ struct WikiSettingsPage: View {
         case .trash:
             Section {
                 Button(WikiModeCopy.trashOpen, role: .destructive, action: actions.moveToTrash)
+            } header: {
+                Text(WikiModeLogic.SettingsSection.trash.title).foregroundStyle(.red)
             } footer: {
                 Text(WikiModeCopy.trashNote)
             }

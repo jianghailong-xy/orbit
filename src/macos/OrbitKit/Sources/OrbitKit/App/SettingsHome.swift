@@ -36,16 +36,18 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
 /// The groups and rows are the web Settings nav's (`SettingsLayout.tsx`, `settingsIndex.ts`):
 /// Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens — then
 /// Resources — Storage, Sandboxes — then Machines, then Integrations' GitHub
-/// (docs/github-workspace-design.md §8), then Providers.
+/// (docs/github-workspace-design.md §8), then Providers, then Workspaces.
 /// Machines comes up to third (owner, 2026-11-25): a machine is what a person opens Settings for
 /// most, so the group lists the machines themselves, each opening its own page, and ends in Add
 /// machine — as the web nav lists them; it holds no fixed rows, and the view draws it from the
-/// machines. Providers stays one row opening its page. The web's pages the app has
-/// no page for yet (Feishu, Workspaces) are left out. Storage is listed only while the server has Drive on, as on the
-/// web; it is Drive's Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
+/// machines. Providers stays one row opening its page. Workspaces lists every workspace (most
+/// recently used first, no fold), each opening its own Settings page, and ends in New workspace
+/// (docs/mocks/mobile-workspace-settings). The web's page the app has no page for yet (Feishu) is
+/// left out. Storage is listed only while the server has Drive on, as on the web; it is Drive's
+/// Storage page, and Drive's Trash opens from it (docs/mocks/drive-ios-files-native ⑥).
 public enum SettingsHome {
     public enum Group: String, CaseIterable, Sendable {
-        case personal, resources, machines, integrations, providers
+        case personal, resources, machines, integrations, providers, workspaces
     }
 
     public enum Row: String, CaseIterable, Sendable {
@@ -85,10 +87,12 @@ public enum SettingsHome {
         case .integrations: return GithubCopy.INTEGRATIONS
         case .machines:     return MachinesAndModels.machines
         case .providers:    return nil
+        case .workspaces:   return "Workspaces"
         }
     }
 
-    /// The rows a group shows, in order. Machines has none of its own: its rows are the machines.
+    /// The rows a group shows, in order. Machines and Workspaces have none of their own: their rows
+    /// are the machines and the workspaces.
     public static func rows(_ group: Group) -> [Row] {
         switch group {
         case .personal:     return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]
@@ -96,6 +100,7 @@ public enum SettingsHome {
         case .integrations: return [.github]
         case .machines:     return []
         case .providers:    return [.providers]
+        case .workspaces:   return []
         }
     }
 
@@ -188,6 +193,57 @@ public enum SettingsHome {
     /// Whether this device lets Orbit alert at all. Nil while that hasn't been asked yet.
     public static func notificationsValue(allowed: Bool?) -> String? {
         allowed.map { $0 ? "On" : "Off" }
+    }
+
+    // MARK: - Workspaces group (docs/mocks/mobile-workspace-settings)
+
+    /// Link shown at the top of a workspace's Settings page when opened from Settings (closes
+    /// Settings and jumps to that workspace's sessions).
+    public static let openWorkspace = "Open workspace"
+
+    /// Most recently used first; never-used (or no `lastActiveAt`) last, keeping the list's own order.
+    /// Matches the web's `byRecentUse` (`SettingsLayout.tsx`) and macOS (`SettingsMacSidebar`).
+    public static func workspacesByRecentUse(_ workspaces: [Agent]) -> [Agent] {
+        let at = { (w: Agent) in w.lastActiveAt.flatMap(RelativeTime.parse)?.timeIntervalSince1970 ?? 0 }
+        return workspaces.enumerated()
+            .sorted { at($0.element) != at($1.element) ? at($0.element) > at($1.element) : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    /// Trailing muted label on a Workspaces row in Settings: `"N machines"` when multiple machines are
+    /// attached, else the primary machine's display name (Orbit Cloud for managed).
+    public static func workspaceMachineLabel(_ workspace: Agent, runners: [Runner], managedRunnerID: String?) -> String? {
+        if let machines = workspace.machines, machines.count > 1 {
+            return "\(machines.count) machines"
+        }
+        let targetID = workspace.recommendedRunnerID ?? workspace.runnerId
+        guard let targetID, let runner = runners.first(where: { $0.id == targetID }) else { return nil }
+        return RunnerPageFormat.displayName(runner, managedRunnerID: managedRunnerID)
+    }
+
+    /// Subtitle shown under a workspace's name on its Settings page: repository without scheme/suffix
+    /// when known, else the machine label.
+    public static func workspaceSubtitle(_ workspace: Agent, runners: [Runner], managedRunnerID: String?) -> String? {
+        if let raw = workspace.repoUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            var trimmed = raw
+            for prefix in ["https://", "http://"] where trimmed.hasPrefix(prefix) {
+                trimmed = String(trimmed.dropFirst(prefix.count))
+                break
+            }
+            if trimmed.hasSuffix(".git") { trimmed = String(trimmed.dropLast(4)) }
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedRunnerID)
+    }
+
+    /// Where Settings lands after deleting a workspace from inside Settings: on a phone, back to the
+    /// Settings list; on a two-column iPad sheet, the next workspace in recent-use order (else General).
+    public static func pathAfterDeletingWorkspace(_ deletedID: String, remaining: [Agent], twoColumns: Bool) -> [NavNode] {
+        guard twoColumns else { return [] }
+        if let next = workspacesByRecentUse(remaining).first(where: { $0.id != deletedID }) {
+            return [.workspaceSettings(workspaceID: next.id)]
+        }
+        return [.settingsPage(.general)]
     }
 }
 
@@ -447,6 +503,10 @@ public enum SettingsCopy {
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
     public static let signOutTitle = "Sign out?"
+
+    // MARK: Danger Zone (shared heading for destructive settings sections across the system)
+
+    public static let dangerZone = "Danger Zone"
 
     // MARK: Delete account (App Store Review Guideline 5.1.1(v))
 

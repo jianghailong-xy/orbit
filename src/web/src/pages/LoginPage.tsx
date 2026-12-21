@@ -20,6 +20,7 @@ import {
   startGoogleSignIn,
   takeGoogleSignIn,
 } from '../lib/googleSignIn';
+import { servesPublicHome } from '../lib/publicHome';
 import './LoginPage.css';
 
 interface AuthResponse {
@@ -240,6 +241,7 @@ export function LoginPage() {
   const appleOffered = Boolean(methods?.appleWeb);
   const googleOffered = Boolean(methods?.google);
   const signupLine = signupLineFor(methods);
+  const showHostedLinks = servesPublicHome();
 
   return (
     <div className="login-page login-view">
@@ -253,7 +255,7 @@ export function LoginPage() {
             <div className="login-nav-links">
               <a href="/download">Download</a>
               <a href="/help">Docs</a>
-              <a href="/#pricing">Pricing</a>
+              {showHostedLinks && <a href="/#pricing">Pricing</a>}
             </div>
           </nav>
         </div>
@@ -347,16 +349,6 @@ export function LoginPage() {
           </div>
         </form>
       </main>
-
-      <div className="login-wrap">
-        <footer className="login-footer">
-          <span>Orbit is open source under the MIT licence.</span>
-          <div className="login-footer-links">
-            <a href="/download">Download apps</a>
-            <a href="/privacy">Privacy</a>
-          </div>
-        </footer>
-      </div>
     </div>
   );
 }

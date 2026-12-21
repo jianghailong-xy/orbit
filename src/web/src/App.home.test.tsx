@@ -8,7 +8,7 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
 import { welcomeAgentPrompt } from './lib/welcomeCopy';
@@ -186,21 +186,12 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'cloud',
       'anywhere',
       'pricing',
-      'faq',
     ]);
-  });
-
-  it('renders every visible FAQ item matching the structured data source', async () => {
-    await visit('/');
-
-    const faqItems = [...container.querySelectorAll('#faq .home-faq-item')];
-    expect(faqItems).toHaveLength(HOME_FAQ.length);
-    expect(
-      faqItems.map((el) => ({
-        question: el.querySelector('h3')?.textContent,
-        answer: el.querySelector('p')?.textContent,
-      })),
-    ).toEqual(HOME_FAQ);
+    expect(container.querySelector('#faq')).toBeNull();
+    expect(container.querySelector('.home-close h2')?.textContent).toBe('Start in Orbit Cloud.');
+    expect(container.querySelector('.home-close p')?.textContent).toBe(
+      'Sign up and start your first session with nothing to install. Add your own machines whenever you want.',
+    );
   });
 
   it('is the front page whatever query the link to it carried', async () => {
@@ -501,7 +492,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect(selected()).toEqual(['A project']);
     expect(drawing().textContent).toContain('Billing API v2');
-    expect(drawing().querySelectorAll('.home-node')).toHaveLength(6);
+    const nodes = [...drawing().querySelectorAll('.home-node')] as HTMLElement[];
+    expect(nodes).toHaveLength(6);
+    for (const node of nodes) {
+      expect(node.style.top).toMatch(/^calc\(\d+(?:\.\d+)?% - var\(--home-node-h, 76px\) \/ 2\)$/);
+    }
 
     await openTab('Your machines');
     expect(selected()).toEqual(['Your machines']);
@@ -517,13 +512,17 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
     expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
+    expect(cloudSection?.querySelectorAll('.home-cloud-bridge .home-cloud-lane')).toHaveLength(2);
+    expect(cloudSection?.querySelectorAll('.home-cloud-stage .home-cloud-vstem')).toHaveLength(3);
+    expect(cloudSection?.querySelector('.home-cloud-pill--out')?.textContent).toContain('outputs persist to ~/Drive');
+    expect(cloudSection?.querySelector('.home-cloud-drive .home-panel-head-right')?.textContent).toBe('Web & Phone');
     expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
     expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
     expect(container.querySelector('.home-caption')?.textContent).toBe(
-      'Six sessions open, three of them waiting on you, each saying what it wants. A drawing with demo data.',
+      'Six sessions open, three of them waiting on you, each saying what it wants.',
     );
   });
 
@@ -533,11 +532,12 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     const pin = container.querySelector('.home-pin') as HTMLDivElement;
     const stage = pin.firstElementChild as HTMLDivElement;
 
-    // Mirror a 900px desktop viewport: 60px sticky nav, 356px hero above the pin, 4 stretches of 0.75 * 900px = 675px.
+    // Mirror a 900px desktop viewport where the natural-height stage (755px) sits below the 60px sticky nav
+    // with slack beneath it, plus 356px hero above the pin and 4 stretches of 495px.
     const PIN_TOP = 356;
     const STICK_AT = 60;
-    const STAGE_HEIGHT = 840;
-    const TRAVEL = 4 * 675;
+    const STAGE_HEIGHT = 755;
+    const TRAVEL = 4 * 495;
     stage.style.top = `${STICK_AT}px`;
     Object.defineProperty(pin, 'offsetHeight', { value: STAGE_HEIGHT + TRAVEL, configurable: true });
     Object.defineProperty(stage, 'offsetHeight', { value: STAGE_HEIGHT, configurable: true });
@@ -581,6 +581,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
     expect(selected()).toEqual(['What needs you']);
+    // The final scene lands at the end of the pinned travel so the engines strip sits directly below the stage.
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + TRAVEL));
 
     // One more Space leaves the pinned stage cleanly to the engines strip and sections below.
     const afterPin = PIN_TOP - STICK_AT + TRAVEL + STAGE_HEIGHT;
@@ -608,7 +610,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     // Starting late inside "A project" (where native Space's ~860px jump used to skip "Orbit Cloud" straight to
     // "Your machines"), pressing Space once moves strictly to "Orbit Cloud".
-    page.scrollTop = 860;
+    page.scrollTop = 700;
     await act(async () => {
       page.dispatchEvent(new Event('scroll'));
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -629,9 +631,24 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await press({ key: ' ', code: 'Space' });
     expect(scrolledTo.slice(countBefore)).toEqual([
       Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1,
-      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1,
+      Math.ceil(PIN_TOP - STICK_AT + TRAVEL),
     ]);
     autoApplyScroll = true;
+
+    // When a short viewport caps the stage at max-height (so the window may need vertical panning), the final
+    // scene still lands at the start of its stretch so the reader sees the top of the window first.
+    Object.defineProperty(stage, 'offsetHeight', { value: 900 - STICK_AT, configurable: true });
+    Object.defineProperty(pin, 'offsetHeight', { value: 900 - STICK_AT + TRAVEL, configurable: true });
+    page.dispatchEvent(new Event('wheel'));
+    page.scrollTop = Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1;
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(selected()).toEqual(['Your machines']);
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+    expect(page.scrollTop).toBe(Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1);
 
     // Space on a focused interactive button is left untouched for native activation.
     const tab = container.querySelector('[role="tab"]') as HTMLButtonElement;

@@ -10,6 +10,11 @@
   line-height: 1.55;
   letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
+  --home-nav-h: 60px;
+  --home-win-h: 580px;
+  --home-node-h: 76px;
+  --home-win-base-radius: 12px;
+  --home-stage-extra: 104px;
   --home-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 24px 60px -20px rgba(15, 23, 42, 0.18);
 }
 
@@ -42,9 +47,10 @@
   padding: 0 24px;
 }
 
-/* The Orbit mark without the glow the sign-in page gives it. */
-.home-page .login-icon {
-  filter: none;
+/* Monochrome Orbit mark on the homepage. */
+.home-logo {
+  display: block;
+  flex-shrink: 0;
 }
 
 .home-mono {
@@ -56,7 +62,7 @@
 .home-nav {
   display: flex;
   align-items: center;
-  height: 60px;
+  height: var(--home-nav-h);
 }
 
 .home-brand {
@@ -68,9 +74,9 @@
   letter-spacing: -0.02em;
 }
 
-.home-brand .login-icon {
-  width: 24px;
-  height: 24px;
+.home-brand .home-logo {
+  width: 28px;
+  height: 28px;
 }
 
 .home-nav-links {
@@ -168,7 +174,7 @@
 }
 
 .home-sub {
-  max-width: 640px;
+  max-width: 660px;
   margin-top: 20px;
   color: var(--text-2);
   font-size: 18px;
@@ -390,9 +396,17 @@
 }
 
 .home-scenes {
+  position: relative;
+  z-index: 1;
   display: flex;
+  align-items: center;
   justify-content: center;
   margin-top: 52px;
+}
+
+.home-stage-meta,
+.home-stage-step {
+  display: none;
 }
 
 .home-seg {
@@ -427,12 +441,14 @@
 
 /* ---- The app window ---- */
 .home-window {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr) 340px;
-  height: 580px;
+  height: var(--home-win-h);
   margin-top: 16px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--home-win-base-radius);
   background: var(--bg-raised);
   box-shadow: var(--home-shadow);
   overflow: hidden;
@@ -457,9 +473,9 @@
   font-size: 13.5px;
 }
 
-.home-side-app .login-icon {
-  width: 18px;
-  height: 18px;
+.home-side-app .home-logo {
+  width: 22px;
+  height: 22px;
 }
 
 .home-item {
@@ -560,7 +576,7 @@
 }
 
 /* The task graph: three columns placed by percentage, so it follows the window's width; the edges are an SVG
-   stretched over it whose x runs 0 to 100 and whose y is in pixels. */
+   stretched over it whose x runs 0 to 100 and whose y scales smoothly with the graph's height. */
 .home-graph {
   position: relative;
   flex: 1;
@@ -574,7 +590,7 @@
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 494px;
+  height: 100%;
 }
 
 .home-graph path {
@@ -593,7 +609,7 @@
 .home-node {
   position: absolute;
   width: 30%;
-  height: 76px;
+  height: var(--home-node-h);
   padding: 9px 11px 9px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -867,6 +883,8 @@
 }
 
 .home-caption {
+  position: relative;
+  z-index: 1;
   margin-top: 14px;
   color: var(--text-3);
   font-size: 12.5px;
@@ -882,7 +900,7 @@
   --home-chrome: 1;
   --home-win-scale: 1;
   --home-win-lift: 0px;
-  --home-win-radius: 12px;
+  --home-win-radius: var(--home-win-base-radius);
 }
 
 .home-pin::after {
@@ -893,11 +911,19 @@
 
 .home-pin-stage {
   position: sticky;
-  top: 60px;
+  top: var(--home-nav-h);
   display: flex;
   flex-direction: column;
-  max-height: calc(var(--app-vh) - 60px);
+  max-height: calc(var(--app-vh) - var(--home-nav-h));
   padding: 12px 0 16px;
+}
+
+.home-stage-mat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .home-pin .home-scenes {
@@ -916,9 +942,8 @@
 }
 
 .home-engines {
-  margin-top: 20px;
-  padding: 36px 0 40px;
-  border-top: 1px solid var(--border-subtle);
+  margin-top: 8px;
+  padding: 24px 0 44px;
   text-align: center;
 }
 
@@ -976,6 +1001,76 @@
 }
 
 /* ---- Lists inside a window or a panel ---- */
+.home-specs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.home-spec {
+  min-width: 0;
+  padding: 8px 11px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.home-spec:first-child {
+  padding-left: 18px;
+}
+
+.home-spec:last-child {
+  border-right: 0;
+}
+
+.home-spec span {
+  display: block;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.home-spec strong {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-list-group {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 72%, var(--bg-raised));
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.home-row-sub {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 1680px) {
+  .home-row-sub {
+    display: inline;
+  }
+}
+
 .home-rows {
   flex: 1;
   min-height: 0;
@@ -1091,6 +1186,30 @@
   margin-top: 12px;
 }
 
+.home-talk-artifact {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 12px;
+}
+
+.home-talk-artifact .anticon {
+  color: var(--text-2);
+}
+
+.home-talk-artifact b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .home-stack {
   flex: 1;
   min-height: 0;
@@ -1135,11 +1254,22 @@
 .home-sec {
   padding: 84px 0;
   border-top: 1px solid var(--border-subtle);
-  scroll-margin-top: 64px;
+  scroll-margin-top: calc(var(--home-nav-h) + 4px);
+}
+
+.home-sec--band {
+  padding: 64px 32px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-subtle);
+}
+
+.home-sec--band + .home-sec {
+  border-top: 0;
 }
 
 .home-sec h2 {
-  max-width: 760px;
+  max-width: 880px;
   font-size: 34px;
   line-height: 1.16;
   font-weight: 540;
@@ -1162,6 +1292,8 @@
 }
 
 .home-panel {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-raised);
@@ -1169,6 +1301,15 @@
   font-size: 13px;
   line-height: 1.45;
   letter-spacing: -0.006em;
+}
+
+.home-panel-foot {
+  margin-top: auto;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 12px;
 }
 
 .home-panel-head {
@@ -1258,6 +1399,11 @@
   gap: 8px;
   min-width: 0;
   margin-right: 12px;
+}
+
+.home-cmdbar-line:has(.home-cmdbar-code--prose) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
 }
 
 .home-cmdbar-prompt {
@@ -1430,7 +1576,7 @@
 .home-cloud-stage {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(248px, 1.08fr) minmax(112px, 148px) minmax(286px, 1.32fr) minmax(34px, 54px) minmax(218px, 0.92fr);
+  grid-template-columns: minmax(248px, 1.08fr) minmax(116px, 148px) minmax(286px, 1.32fr) minmax(52px, 74px) minmax(218px, 0.92fr);
   align-items: center;
   margin-top: 40px;
   padding: 22px;
@@ -1559,13 +1705,21 @@
   height: 276px;
 }
 
-.home-cloud-bridge svg,
-.home-cloud-out svg {
+.home-cloud-svg--h {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.home-cloud-lane {
+  display: contents;
+}
+
+.home-cloud-vstem,
+.home-cloud-arr-v {
+  display: none;
 }
 
 .home-cloud-pill {
@@ -1583,15 +1737,21 @@
 }
 
 .home-cloud-pill--claim {
-  top: 85px;
+  top: 47.8%;
   border: 1px solid var(--brand-border);
   color: var(--brand);
 }
 
 .home-cloud-pill--return {
-  top: 240px;
+  top: 91.3%;
   border: 1px solid color-mix(in srgb, var(--success-solid) 45%, var(--border));
   color: var(--success);
+}
+
+.home-cloud-pill--out {
+  display: none;
+  border: 1px solid var(--border);
+  color: var(--text-2);
 }
 
 .home-cloud-pool {
@@ -2169,6 +2329,7 @@
 
 .home-plan--featured {
   border-color: var(--brand-border);
+  box-shadow: var(--home-shadow);
 }
 
 .home-plan-top {
@@ -2229,7 +2390,8 @@
 
 .home-plan-rows .home-row {
   min-height: 40px;
-  padding: 7px 18px;
+  padding: 7px 15px;
+  gap: 4px 8px;
 }
 
 .home-plan-foot {
@@ -2240,34 +2402,6 @@
 .home-plan-foot .home-pill {
   width: 100%;
   height: 38px;
-}
-
-/* ---- FAQ ---- */
-.home-faq {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px 48px;
-  margin-top: 40px;
-}
-
-.home-faq-item {
-  padding-top: 20px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.home-faq-item h3 {
-  font-size: 16px;
-  font-weight: 560;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-  color: var(--text-1);
-}
-
-.home-faq-item p {
-  margin-top: 10px;
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: var(--text-2);
 }
 
 /* ---- Closing ---- */
@@ -2306,12 +2440,1553 @@
   font-size: 13px;
 }
 
+.home-footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.home-footer-brand .home-logo {
+  width: 24px;
+  height: 24px;
+}
+
 .home-footer nav {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 26px;
   margin-left: auto;
   color: var(--text-2);
+}
+
+/* ---- Larger displays: command 1080p, QHD and 5K/6K monitors with edge-anchored navigation, an editorial
+   two-column hero masthead, a framed studio control-plane stage, and proportional interior density. Vertical
+   growth inside .home-window stays gated on viewport height so wide-but-short windows never clip. ---- */
+@media (min-width: 1680px) {
+  .home-page {
+    --home-win-base-radius: 14px;
+  }
+
+  .home-bar > .home-wrap {
+    max-width: clamp(1600px, 94vw, 2840px);
+    padding: 0 clamp(36px, 3vw, 76px);
+  }
+
+  .home-wrap {
+    max-width: clamp(1480px, 86vw, 2560px);
+    padding: 0 clamp(36px, 2.8vw, 68px);
+  }
+
+  .home-hero h1 {
+    font-size: clamp(62px, 3.35vw, 94px);
+    line-height: 1.02;
+    letter-spacing: -0.044em;
+  }
+
+  .home-sub {
+    max-width: 760px;
+    font-size: clamp(18.5px, 0.9vw, 22px);
+    line-height: 1.5;
+  }
+
+  .home-scenes {
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .home-stage-meta,
+  .home-stage-step {
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .home-stage-step {
+    justify-content: flex-end;
+  }
+
+  .home-stage-step .home-mono {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-raised);
+    color: var(--text-2);
+    font-size: 11.5px;
+  }
+
+  .home-window {
+    grid-template-columns: 236px minmax(0, 1fr) 416px;
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.03),
+      0 2px 6px rgba(15, 23, 42, 0.05),
+      0 32px 80px -24px rgba(15, 23, 42, 0.22);
+  }
+
+  :root[data-theme='dark'] .home-window {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.04),
+      0 2px 8px rgba(0, 0, 0, 0.4),
+      0 36px 88px -24px rgba(0, 0, 0, 0.72);
+  }
+
+  .home-engines {
+    margin-top: 16px;
+    padding: 32px 0 56px;
+  }
+
+  .home-engines-list {
+    gap: 14px;
+    margin-top: 26px;
+  }
+
+  .home-engine {
+    gap: 12px;
+    padding: 18px 10px 16px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    background: var(--bg-subtle);
+  }
+
+  .home-sec h2 {
+    max-width: min(1320px, 82%);
+    font-size: clamp(38px, 2.15vw, 56px);
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+  }
+
+  .home-two,
+  .home-three {
+    gap: clamp(24px, 1.8vw, 36px);
+    margin-top: 48px;
+  }
+
+  .home-panel {
+    border-radius: 15px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 14px 36px -22px rgba(15, 23, 42, 0.12);
+  }
+
+  :root[data-theme='dark'] .home-panel {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 16px 36px -22px rgba(0, 0, 0, 0.55);
+  }
+
+  .home-sec--band {
+    padding: 80px 56px;
+    border-radius: 24px;
+  }
+
+  .home-cloud-stage {
+    grid-template-columns:
+      minmax(280px, 1.08fr) minmax(140px, 186px) minmax(340px, 1.34fr) minmax(66px, 96px) minmax(256px, 0.94fr);
+    padding: 32px;
+    border-radius: 18px;
+  }
+
+  .home-anywhere {
+    grid-template-columns: minmax(0, 1fr) 368px;
+    gap: 0 32px;
+    margin-top: 48px;
+  }
+
+  .home-desktop-split {
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+
+  .home-points {
+    gap: 28px 48px;
+    margin-top: 40px;
+    font-size: 15px;
+  }
+
+  .home-points > p {
+    padding-top: 18px;
+    padding-right: clamp(20px, 2.4vw, 64px);
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .home-aside {
+    max-width: 920px;
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 1680px) and (min-height: 561px) {
+  .home-page {
+    --home-stage-extra: 132px;
+  }
+
+  .home-stage-mat {
+    padding: 14px 24px 14px;
+    border-radius: 22px;
+  }
+
+  .home-stage-mat::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border: 1px solid var(--border);
+    border-radius: inherit;
+    background-color: var(--bg-sunken);
+    background-image:
+      radial-gradient(72% 58% at 50% 0%, var(--brand-tint), transparent 72%),
+      radial-gradient(var(--border) 1px, transparent 1px);
+    background-size:
+      100% 100%,
+      22px 22px;
+    box-shadow:
+      inset 0 1px 0 var(--bg-raised),
+      0 2px 10px -4px rgba(15, 23, 42, 0.06);
+    opacity: var(--home-chrome, 1);
+    pointer-events: none;
+  }
+
+  :root[data-theme='dark'] .home-stage-mat::before {
+    background-image:
+      radial-gradient(72% 58% at 50% 0%, var(--brand-tint), transparent 74%),
+      radial-gradient(var(--border-subtle) 1px, transparent 1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 8px 28px -12px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (min-width: 1800px) {
+  .home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.44fr) minmax(420px, 0.76fr);
+    grid-template-rows: 1fr auto;
+    column-gap: clamp(48px, 3.8vw, 92px);
+  }
+
+  .home-hero > h1 {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: end;
+    max-width: 12em;
+  }
+
+  .home-hero > .home-sub {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    max-width: 44ch;
+    margin-top: 0;
+    padding-left: clamp(28px, 2vw, 44px);
+    border-left: 1px solid var(--border);
+  }
+
+  .home-hero > .home-cta {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    margin-top: 0;
+    padding-top: 24px;
+    padding-left: clamp(28px, 2vw, 44px);
+    border-left: 1px solid var(--border);
+  }
+
+  .home-hero > .home-pin,
+  .home-hero > .home-engines {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1680px) and (min-height: 900px) {
+  .home-page {
+    --home-nav-h: 66px;
+    --home-win-h: clamp(640px, calc(var(--app-vh) - 280px), 760px);
+    --home-node-h: 88px;
+    --home-stage-extra: 146px;
+    font-size: 15.5px;
+  }
+
+  .home-brand {
+    font-size: 17px;
+  }
+
+  .home-brand .login-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .home-nav-links {
+    gap: 32px;
+    font-size: 14.5px;
+  }
+
+  .home-pill {
+    height: 36px;
+    padding: 0 17px;
+    font-size: 14.5px;
+  }
+
+  .home-pill--lg {
+    height: 46px;
+    padding: 0 22px;
+    font-size: 15px;
+  }
+
+  .home-hero {
+    padding-top: 64px;
+  }
+
+  .home-stage-mat {
+    padding: 18px 26px 18px;
+    border-radius: 24px;
+  }
+
+  .home-seg button {
+    padding: 6px 16px;
+    font-size: 13.5px;
+  }
+
+  .home-window {
+    margin-top: 16px;
+    font-size: 14px;
+  }
+
+  .home-head {
+    height: 52px;
+    padding: 0 22px;
+  }
+
+  .home-head b {
+    font-size: 15px;
+  }
+
+  .home-chat .home-head b {
+    font-size: 14px;
+  }
+
+  .home-counts {
+    font-size: 12.5px;
+  }
+
+  .home-side {
+    padding: 16px 12px;
+  }
+
+  .home-side-app {
+    font-size: 14.5px;
+  }
+
+  .home-item {
+    height: 34px;
+  }
+
+  .home-spec {
+    padding: 10px 16px;
+  }
+
+  .home-spec:first-child {
+    padding-left: 22px;
+  }
+
+  .home-spec span {
+    font-size: 11px;
+  }
+
+  .home-spec strong {
+    font-size: 12.5px;
+  }
+
+  .home-list-group {
+    height: 32px;
+    padding: 0 22px;
+    font-size: 11px;
+  }
+
+  .home-row {
+    min-height: 52px;
+    padding: 9px 18px;
+  }
+
+  .home-main .home-row {
+    padding: 10px 22px;
+  }
+
+  .home-row-sub {
+    font-size: 12.5px;
+  }
+
+  .home-foot {
+    min-height: 44px;
+    padding: 10px 22px;
+    font-size: 12.5px;
+  }
+
+  .home-node {
+    padding: 12px 14px 12px 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  .home-node-title {
+    height: 38px;
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+
+  .home-node p {
+    font-size: 12px;
+  }
+
+  .home-chip {
+    height: 21px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .home-talk .home-step {
+    padding: 8px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: var(--bg-subtle);
+  }
+
+  .home-card {
+    font-size: 13.5px;
+  }
+
+  .home-card-title {
+    font-size: 12.5px;
+  }
+
+  .home-choice {
+    font-size: 13px;
+  }
+
+  .home-btn {
+    height: 30px;
+    font-size: 13px;
+  }
+
+  .home-cmd {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .home-caption {
+    margin-top: 14px;
+    color: var(--text-2);
+    font-size: 13.5px;
+  }
+
+  .home-sec {
+    padding: 100px 0;
+  }
+
+  .home-panel {
+    font-size: 14px;
+  }
+
+  .home-plan-price strong {
+    font-size: 40px;
+  }
+
+  .home-close {
+    padding: 116px 0;
+  }
+
+  .home-close h2 {
+    font-size: 48px;
+  }
+
+  .home-close p {
+    font-size: 18.5px;
+  }
+}
+
+@media (min-width: 2200px) {
+  .home-window {
+    grid-template-columns: 272px minmax(0, 1fr) 488px;
+  }
+
+  .home-sec--band {
+    padding: 92px 64px;
+    border-radius: 26px;
+  }
+
+  .home-cloud-stage {
+    grid-template-columns:
+      minmax(310px, 1.08fr) minmax(152px, 204px) minmax(380px, 1.34fr) minmax(72px, 108px) minmax(280px, 0.94fr);
+    padding: 36px;
+  }
+
+  .home-anywhere {
+    grid-template-columns: minmax(0, 1fr) 404px;
+    gap: 0 36px;
+  }
+
+  .home-desktop-split {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1120px) {
+  .home-page {
+    --home-nav-h: 72px;
+    --home-win-h: clamp(780px, calc(var(--app-vh) - 330px), 960px);
+    --home-node-h: 102px;
+    --home-stage-extra: 162px;
+    font-size: 16px;
+  }
+
+  .home-brand {
+    gap: 11px;
+    font-size: 19px;
+  }
+
+  .home-brand .login-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .home-nav-links {
+    gap: 38px;
+    margin-left: 48px;
+    font-size: 15.5px;
+  }
+
+  .home-pill {
+    height: 40px;
+    padding: 0 19px;
+    font-size: 15px;
+  }
+
+  .home-pill--lg {
+    height: 50px;
+    padding: 0 26px;
+    font-size: 16px;
+  }
+
+  .home-hero {
+    padding-top: 76px;
+  }
+
+  .home-pin {
+    margin-top: 56px;
+  }
+
+  .home-stage-mat {
+    padding: 24px 34px 22px;
+    border-radius: 26px;
+  }
+
+  .home-stage-mat::before {
+    background-size:
+      100% 100%,
+      26px 26px;
+  }
+
+  .home-stage-meta,
+  .home-stage-step {
+    font-size: 13.5px;
+  }
+
+  .home-stage-step .home-mono {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+
+  .home-seg {
+    padding: 4px;
+  }
+
+  .home-seg button {
+    padding: 8px 20px;
+    font-size: 14.5px;
+  }
+
+  .home-window {
+    margin-top: 18px;
+    font-size: 15.5px;
+  }
+
+  .home-head {
+    height: 58px;
+    padding: 0 24px;
+  }
+
+  .home-head b {
+    font-size: 16.5px;
+  }
+
+  .home-chat .home-head b {
+    font-size: 15.5px;
+  }
+
+  .home-counts {
+    gap: 18px;
+    font-size: 13.5px;
+  }
+
+  .home-side {
+    padding: 20px 16px;
+  }
+
+  .home-side-app {
+    gap: 10px;
+    padding: 2px 10px 16px;
+    font-size: 16px;
+  }
+
+  .home-side-app .login-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .home-item {
+    gap: 10px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 7px;
+  }
+
+  .home-item .anticon {
+    font-size: 15px;
+  }
+
+  .home-group {
+    margin: 20px 10px 8px;
+    font-size: 12.5px;
+  }
+
+  .home-os {
+    font-size: 11.5px;
+  }
+
+  .home-dot {
+    width: 8px;
+    height: 8px;
+  }
+
+  .home-spec {
+    padding: 12px 20px;
+  }
+
+  .home-spec:first-child {
+    padding-left: 24px;
+  }
+
+  .home-spec span {
+    font-size: 11.5px;
+  }
+
+  .home-spec strong {
+    margin-top: 2px;
+    font-size: 13.5px;
+  }
+
+  .home-list-group {
+    height: 36px;
+    padding: 0 24px;
+    font-size: 11.5px;
+  }
+
+  .home-row {
+    min-height: 60px;
+    padding: 11px 20px;
+    gap: 6px 12px;
+  }
+
+  .home-main .home-row {
+    padding: 12px 24px;
+  }
+
+  .home-row-sub {
+    font-size: 13.5px;
+  }
+
+  .home-row-right,
+  .home-meta {
+    font-size: 13.5px;
+  }
+
+  .home-foot {
+    min-height: 50px;
+    padding: 11px 24px;
+    font-size: 13.5px;
+  }
+
+  .home-graph {
+    background-size: 22px 22px;
+  }
+
+  .home-graph path {
+    stroke-width: 1.65;
+  }
+
+  .home-node {
+    padding: 14px 17px 14px 19px;
+    border-radius: 10px;
+  }
+
+  .home-node-title {
+    height: 44px;
+    font-size: 15px;
+    line-height: 21px;
+  }
+
+  .home-node p {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+
+  .home-chip {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+
+  .home-node .home-chip {
+    line-height: 24px;
+  }
+
+  .home-tag {
+    height: 24px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .home-thread {
+    padding: 22px 22px 0;
+  }
+
+  .home-talk {
+    padding: 26px 30px;
+  }
+
+  .home-talk .home-me {
+    max-width: 560px;
+    padding: 12px 16px;
+  }
+
+  .home-talk .home-step {
+    padding: 10px 14px;
+    margin-top: 10px;
+  }
+
+  .home-talk-artifact {
+    margin-top: 18px;
+    padding: 11px 16px;
+    border-radius: 10px;
+    font-size: 13.5px;
+  }
+
+  .home-stack {
+    padding: 20px 22px;
+  }
+
+  .home-stack-head {
+    margin-top: 20px;
+    font-size: 13px;
+  }
+
+  .home-stack .home-row {
+    min-height: 42px;
+  }
+
+  .home-step {
+    margin-top: 10px;
+    font-size: 13.5px;
+  }
+
+  .home-work {
+    font-size: 13px;
+  }
+
+  .home-card {
+    margin-top: 18px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+
+  .home-card-title {
+    padding: 10px 15px;
+    font-size: 13.5px;
+  }
+
+  .home-card-body {
+    padding: 13px 15px 15px;
+  }
+
+  .home-choice {
+    padding: 9px 12px;
+    font-size: 14px;
+  }
+
+  .home-btn {
+    height: 34px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .home-rec {
+    font-size: 13px;
+  }
+
+  .home-cmd {
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+
+  .home-composer {
+    margin: 18px 22px 22px;
+    padding: 14px 16px;
+  }
+
+  .home-composer-row {
+    font-size: 13.5px;
+  }
+
+  .home-caption {
+    margin-top: 18px;
+    font-size: 15px;
+  }
+
+  .home-engines-label {
+    font-size: 15.5px;
+  }
+
+  .home-engine {
+    padding: 22px 12px 18px;
+    border-radius: 16px;
+  }
+
+  .home-engine-mark {
+    transform: scale(1.12);
+    transform-origin: center;
+  }
+
+  .home-engine b {
+    font-size: 14px;
+  }
+
+  .home-sec {
+    padding: 118px 0;
+  }
+
+  .home-cmdbar {
+    height: 52px;
+    padding: 0 6px;
+  }
+
+  .home-cmdbar-tabs button {
+    height: 38px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+
+  .home-page .home-cmdbar-code {
+    font-size: 14px;
+  }
+
+  .home-cmdbar-copy {
+    height: 38px;
+    padding: 0 17px;
+    font-size: 14px;
+  }
+
+  .home-panel {
+    font-size: 15px;
+  }
+
+  .home-panel-head {
+    height: 48px;
+    padding: 0 20px;
+    font-size: 13.5px;
+  }
+
+  .home-panel-body {
+    padding: 18px 20px;
+  }
+
+  .home-panel-foot {
+    padding: 13px 20px;
+    font-size: 13.5px;
+  }
+
+  .home-stage {
+    gap: 14px;
+    padding: 2px 20px;
+  }
+
+  .home-stage-text {
+    padding: 12px 0;
+  }
+
+  .home-stage-text p {
+    font-size: 13.5px;
+  }
+
+  .home-cloud-card {
+    font-size: 14.5px;
+  }
+
+  .home-cloud-body {
+    padding: 16px 18px;
+  }
+
+  .home-cloud-pool {
+    padding: 16px;
+  }
+
+  .home-cloud-sb {
+    padding: 10px 13px 10px 15px;
+  }
+
+  .home-cloud-sb-top {
+    font-size: 13.5px;
+  }
+
+  .home-cloud-sb-sub {
+    font-size: 12.5px;
+  }
+
+  .home-cloud-file {
+    padding: 11px 18px;
+  }
+
+  .home-cloud-file-info b {
+    font-size: 13.5px;
+  }
+
+  .home-cloud-file-info span {
+    font-size: 12px;
+  }
+
+  .home-cloud-bridge,
+  .home-cloud-out {
+    height: 320px;
+  }
+
+  .home-cloud-pill {
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .home-desktop,
+  .home-handset {
+    font-size: 14.5px;
+  }
+
+  .home-mhead {
+    height: 44px;
+    padding: 0 18px;
+  }
+
+  .home-mhead b {
+    font-size: 14px;
+  }
+
+  .home-mbody {
+    padding: 16px 18px;
+  }
+
+  .home-desktop-row {
+    padding: 9px 10px;
+  }
+
+  .home-desktop-row b {
+    font-size: 13.5px;
+  }
+
+  .home-desktop-row span {
+    font-size: 12.5px;
+  }
+
+  .home-note {
+    margin-top: 16px;
+    font-size: 15px;
+  }
+
+  .home-points {
+    gap: 32px 56px;
+    font-size: 16px;
+  }
+
+  .home-plan-top {
+    padding: 26px 24px 22px;
+  }
+
+  .home-plan-head b {
+    font-size: 17.5px;
+  }
+
+  .home-plan-price strong {
+    font-size: 46px;
+  }
+
+  .home-plan-desc {
+    font-size: 14.5px;
+  }
+
+  .home-plan-rows .home-row {
+    min-height: 46px;
+    padding: 9px 22px;
+  }
+
+  .home-plan-foot {
+    padding: 18px 24px 20px;
+  }
+
+  .home-plan-foot .home-pill {
+    height: 44px;
+  }
+
+  .home-close {
+    padding: 136px 0;
+  }
+
+  .home-close h2 {
+    font-size: 56px;
+  }
+
+  .home-close p {
+    max-width: 600px;
+    font-size: 20px;
+  }
+
+  .home-footer {
+    padding: 34px 0 52px;
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 2600px) {
+  .home-page {
+    --home-win-base-radius: 16px;
+  }
+
+  .home-window {
+    grid-template-columns: 304px minmax(0, 1fr) 556px;
+  }
+
+  .home-anywhere {
+    grid-template-columns: minmax(0, 1fr) 436px;
+    gap: 0 40px;
+  }
+
+  .home-desktop-split {
+    grid-template-columns: 304px minmax(0, 1fr);
+  }
+
+  .home-cloud-stage {
+    grid-template-columns:
+      minmax(340px, 1.08fr) minmax(164px, 224px) minmax(420px, 1.36fr) minmax(80px, 118px) minmax(310px, 0.96fr);
+    padding: 42px;
+    border-radius: 22px;
+  }
+
+  .home-sec--band {
+    padding: 104px 76px;
+    border-radius: 30px;
+  }
+}
+
+@media (min-width: 2600px) and (min-height: 1320px) {
+  .home-page {
+    --home-nav-h: 76px;
+    --home-win-h: clamp(900px, calc(var(--app-vh) - 360px), 1040px);
+    --home-node-h: 116px;
+    --home-stage-extra: 178px;
+    font-size: 16.5px;
+  }
+
+  .home-brand {
+    gap: 12px;
+    font-size: 20px;
+  }
+
+  .home-brand .login-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .home-nav-links {
+    gap: 42px;
+    margin-left: 52px;
+    font-size: 16.5px;
+  }
+
+  .home-pill {
+    height: 42px;
+    padding: 0 21px;
+    font-size: 15.5px;
+  }
+
+  .home-pill--lg {
+    height: 54px;
+    padding: 0 28px;
+    font-size: 17px;
+  }
+
+  .home-hero {
+    padding-top: 84px;
+  }
+
+  .home-pin {
+    margin-top: 64px;
+  }
+
+  .home-stage-mat {
+    padding: 28px 40px 24px;
+    border-radius: 30px;
+  }
+
+  .home-stage-mat::before {
+    background-size:
+      100% 100%,
+      28px 28px;
+  }
+
+  .home-stage-meta,
+  .home-stage-step {
+    font-size: 14px;
+  }
+
+  .home-seg button {
+    padding: 9px 22px;
+    font-size: 15.5px;
+  }
+
+  .home-window {
+    margin-top: 20px;
+    font-size: 16.5px;
+  }
+
+  .home-head {
+    height: 64px;
+    padding: 0 28px;
+  }
+
+  .home-head b {
+    font-size: 18px;
+  }
+
+  .home-chat .home-head b {
+    font-size: 16.5px;
+  }
+
+  .home-counts {
+    gap: 20px;
+    font-size: 14.5px;
+  }
+
+  .home-side {
+    padding: 22px 18px;
+  }
+
+  .home-side-app {
+    padding: 2px 10px 18px;
+    font-size: 17.5px;
+  }
+
+  .home-side-app .login-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .home-item {
+    gap: 11px;
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 8px;
+  }
+
+  .home-item .anticon {
+    font-size: 16px;
+  }
+
+  .home-group {
+    margin: 22px 12px 9px;
+    font-size: 13px;
+  }
+
+  .home-os {
+    font-size: 12.5px;
+  }
+
+  .home-spec {
+    padding: 14px 22px;
+  }
+
+  .home-spec:first-child {
+    padding-left: 28px;
+  }
+
+  .home-spec span {
+    font-size: 12.5px;
+  }
+
+  .home-spec strong {
+    font-size: 14.5px;
+  }
+
+  .home-list-group {
+    height: 40px;
+    padding: 0 28px;
+    font-size: 12px;
+  }
+
+  .home-row {
+    min-height: 66px;
+    padding: 13px 24px;
+    gap: 6px 14px;
+  }
+
+  .home-main .home-row {
+    padding: 14px 28px;
+  }
+
+  .home-row-sub,
+  .home-row-right,
+  .home-meta {
+    font-size: 14.5px;
+  }
+
+  .home-foot {
+    min-height: 54px;
+    padding: 12px 28px;
+    font-size: 14.5px;
+  }
+
+  .home-graph {
+    background-size: 26px 26px;
+  }
+
+  .home-graph path {
+    stroke-width: 1.85;
+  }
+
+  .home-node {
+    padding: 16px 20px 16px 22px;
+    border-radius: 12px;
+  }
+
+  .home-node::before {
+    width: 3.5px;
+  }
+
+  .home-node-title {
+    height: 48px;
+    font-size: 16.5px;
+    line-height: 23px;
+  }
+
+  .home-node p {
+    margin-top: 7px;
+    font-size: 14.5px;
+    line-height: 22px;
+  }
+
+  .home-chip {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+
+  .home-node .home-chip {
+    line-height: 26px;
+  }
+
+  .home-tag {
+    height: 26px;
+    padding: 0 11px;
+    font-size: 13.5px;
+  }
+
+  .home-thread {
+    padding: 26px 26px 0;
+  }
+
+  .home-talk {
+    padding: 32px 38px;
+  }
+
+  .home-talk .home-me {
+    max-width: 640px;
+    padding: 14px 18px;
+  }
+
+  .home-talk .home-step {
+    padding: 12px 16px;
+    margin-top: 12px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .home-talk-artifact {
+    margin-top: 22px;
+    padding: 13px 18px;
+    border-radius: 11px;
+    font-size: 15px;
+  }
+
+  .home-stack {
+    padding: 24px 26px;
+  }
+
+  .home-stack-head {
+    margin-top: 22px;
+    font-size: 14px;
+  }
+
+  .home-stack .home-row {
+    min-height: 46px;
+  }
+
+  .home-work {
+    font-size: 14px;
+  }
+
+  .home-card {
+    margin-top: 20px;
+    border-radius: 13px;
+    font-size: 16px;
+  }
+
+  .home-card-title {
+    padding: 11px 16px;
+    font-size: 14px;
+  }
+
+  .home-card-body {
+    padding: 15px 17px 17px;
+  }
+
+  .home-choice {
+    padding: 10px 14px;
+    font-size: 15px;
+  }
+
+  .home-btn {
+    height: 36px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
+
+  .home-rec {
+    font-size: 13.5px;
+  }
+
+  .home-cmd {
+    padding: 13px 16px;
+    font-size: 14px;
+  }
+
+  .home-composer {
+    margin: 22px 26px 26px;
+    padding: 16px 18px;
+    border-radius: 14px;
+  }
+
+  .home-composer-row {
+    margin-top: 14px;
+    font-size: 14.5px;
+  }
+
+  .home-send {
+    width: 28px;
+    height: 28px;
+    font-size: 12.5px;
+  }
+
+  .home-caption {
+    margin-top: 20px;
+    font-size: 16px;
+  }
+
+  .home-engines-label {
+    font-size: 16.5px;
+  }
+
+  .home-engine {
+    gap: 14px;
+    padding: 26px 14px 22px;
+    border-radius: 18px;
+  }
+
+  .home-engine-mark {
+    transform: scale(1.22);
+  }
+
+  .home-engine b {
+    font-size: 14.5px;
+  }
+
+  .home-sec {
+    padding: 132px 0;
+  }
+
+  .home-cmdbar {
+    height: 56px;
+    padding: 0 7px;
+  }
+
+  .home-cmdbar-tabs button {
+    height: 42px;
+    padding: 0 16px;
+    font-size: 14.5px;
+  }
+
+  .home-page .home-cmdbar-code {
+    font-size: 15px;
+  }
+
+  .home-cmdbar-copy {
+    height: 42px;
+    padding: 0 20px;
+    font-size: 14.5px;
+  }
+
+  .home-panel {
+    border-radius: 18px;
+    font-size: 16px;
+  }
+
+  .home-panel-head {
+    height: 52px;
+    padding: 0 22px;
+    font-size: 14.5px;
+  }
+
+  .home-panel-body {
+    padding: 22px 24px;
+  }
+
+  .home-panel-foot {
+    padding: 15px 22px;
+    font-size: 14.5px;
+  }
+
+  .home-cloud-card {
+    border-radius: 14px;
+    font-size: 15.5px;
+  }
+
+  .home-cloud-seg {
+    height: 13px;
+    border-radius: 3px;
+  }
+
+  .home-cloud-bridge,
+  .home-cloud-out {
+    height: 344px;
+  }
+
+  .home-cloud-pill {
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+
+  .home-desktop {
+    border-radius: 18px;
+    font-size: 15.5px;
+  }
+
+  .home-handset {
+    border-radius: 32px;
+    font-size: 15px;
+  }
+
+  .home-desktop-bar {
+    height: 40px;
+    padding: 0 18px;
+    font-size: 13px;
+  }
+
+  .home-mhead {
+    height: 48px;
+    padding: 0 20px;
+  }
+
+  .home-mhead b {
+    font-size: 15px;
+  }
+
+  .home-mbody {
+    padding: 20px 22px;
+  }
+
+  .home-desktop-row {
+    padding: 10px 12px;
+  }
+
+  .home-desktop-row b {
+    font-size: 14.5px;
+  }
+
+  .home-desktop-row span {
+    font-size: 13px;
+  }
+
+  .home-note {
+    font-size: 16px;
+  }
+
+  .home-points {
+    gap: 36px 64px;
+    font-size: 16.5px;
+  }
+
+  .home-plan-top {
+    padding: 30px 28px 26px;
+  }
+
+  .home-plan-head b {
+    font-size: 19px;
+  }
+
+  .home-plan-price strong {
+    font-size: 52px;
+  }
+
+  .home-plan-desc {
+    font-size: 15.5px;
+  }
+
+  .home-plan-rows .home-row {
+    min-height: 50px;
+    padding: 10px 26px;
+  }
+
+  .home-plan-foot {
+    padding: 20px 28px 22px;
+  }
+
+  .home-plan-foot .home-pill {
+    height: 48px;
+  }
+
+  .home-close {
+    padding: 152px 0;
+  }
+
+  .home-close h2 {
+    font-size: 64px;
+  }
+
+  .home-close p {
+    max-width: 640px;
+    font-size: 21px;
+  }
+
+  .home-footer {
+    padding: 38px 0 60px;
+    font-size: 15px;
+  }
 }
 
 /* ---- Narrower windows. The task graph needs about 630px for its machine labels to fit, so the drawn sidebar
@@ -2339,6 +4014,7 @@
     padding: 0 0 16px;
   }
 
+  .home-stage-mat,
   .home-pin .home-window {
     flex: none;
   }
@@ -2379,28 +4055,83 @@
 
   .home-cloud-stage {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 16px;
+    gap: 0;
+    padding: 14px;
+  }
+
+  .home-cloud-left {
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+
+  .home-cloud-left > .home-cloud-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .home-cloud-left > .home-cloud-card--local {
+    border-top: 1px dashed var(--border);
+    background: color-mix(in srgb, var(--bg-subtle) 92%, var(--brand-tint));
   }
 
   .home-cloud-bridge {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    height: auto;
-    padding: 2px 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 420px;
+    height: 58px;
+    margin: 0 auto;
   }
 
-  .home-cloud-bridge svg,
+  .home-cloud-lane {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+  }
+
   .home-cloud-out {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+  }
+
+  .home-cloud-svg--h,
+  .home-cloud-arr-h {
     display: none;
   }
 
+  .home-cloud-arr-v {
+    display: inline;
+  }
+
+  .home-cloud-vstem {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    display: block;
+    width: 12px;
+    height: 100%;
+    transform: translateX(-50%);
+    overflow: visible;
+    pointer-events: none;
+  }
+
   .home-cloud-pill {
-    position: static;
+    position: relative;
+    left: auto;
+    top: auto;
     transform: none;
+  }
+
+  .home-cloud-pill--out {
+    display: inline-flex;
   }
 
   .home-plan-desc {
@@ -2461,6 +4192,22 @@
 @media (max-width: 700px) {
   .home-nav-links {
     display: none;
+  }
+
+  .home-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-spec:nth-child(2) {
+    border-right: 0;
+  }
+
+  .home-spec:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .home-spec:nth-child(3) {
+    padding-left: 18px;
   }
 
   /* The graph becomes its tasks in order: done, running, waiting. */
@@ -2541,9 +4288,21 @@
 
   .home-head,
   .home-main .home-row,
+  .home-list-group,
   .home-foot {
     padding-left: 14px;
     padding-right: 14px;
+  }
+
+  .home-spec,
+  .home-spec:first-child,
+  .home-spec:nth-child(3) {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .home-talk-artifact {
+    flex-wrap: wrap;
   }
 
   .home-talk {
@@ -2563,6 +4322,10 @@
     display: none;
   }
 
+  .home-cloud-drive .home-panel-head-right {
+    display: inline;
+  }
+
   .home-row {
     white-space: normal;
   }
@@ -2579,12 +4342,41 @@
     padding: 7px 14px;
   }
 
+  .home-cloud-stage {
+    padding: 12px;
+  }
+
+  .home-cloud-body {
+    padding: 10px 13px;
+  }
+
+  .home-cloud-local {
+    padding: 9px 13px;
+  }
+
+  .home-cloud-seg {
+    height: 8px;
+  }
+
+  .home-cloud-file {
+    padding: 7px 13px;
+  }
+
+  .home-cloud-sub-extra {
+    display: none;
+  }
+
   .home-cloud-kv {
     flex-wrap: wrap;
   }
 
   .home-sec {
     padding: 56px 0;
+  }
+
+  .home-sec--band {
+    padding: 40px 16px;
+    border-radius: 16px;
   }
 
   .home-engines {
@@ -2611,8 +4403,7 @@
   }
 
   .home-points,
-  .home-desktop-split,
-  .home-faq {
+  .home-desktop-split {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2658,7 +4449,7 @@
 
 .home-bar--scrolled {
   border-bottom-color: var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  background: color-mix(in srgb, var(--bg-base) 88%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
 }
@@ -2732,7 +4523,11 @@
    the 13px UI drawing renders at crisp native resolution. */
 @media (prefers-reduced-motion: no-preference) and (min-width: 1021px) and (min-height: 561px) {
   .home-pin-stage {
-    padding-top: clamp(16px, calc((var(--app-vh) - 730px) * 0.42), 96px);
+    padding-top: clamp(
+      14px,
+      calc((var(--app-vh) - var(--home-nav-h) - var(--home-win-h) - var(--home-stage-extra, 104px)) * 0.46),
+      320px
+    );
   }
 
   .home-pin[data-hero-shrink='true'] .home-scenes {
@@ -2746,6 +4541,7 @@
   }
 
   .home-pin[data-chrome-hidden='true'] .home-scenes {
+    visibility: hidden;
     pointer-events: none;
   }
 
@@ -2764,7 +4560,7 @@
 
   .home-pin[data-hero-shrink='true'][data-settled='true'] .home-window {
     transform: none;
-    border-radius: 12px;
+    border-radius: var(--home-win-base-radius);
     will-change: auto;
   }
 }

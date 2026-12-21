@@ -269,6 +269,9 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
     public let session: ScheduleRunSessionRef?
     /// What a run its condition started asked to run that its door refused, with no card (§7); nil or [] for none.
     public var refusedCommands: [String]? = nil
+    /// The slot an owner's Run now runs early (§8.4): its row reads "Run now, in place of 10:00". Nil for any other
+    /// run, and absent from a server that predates it.
+    public var coversSlotAt: String? = nil
     /// The list's timeline runs only (`ScheduleTimelineRun`): whether its finding was new, and whether the owner
     /// was told. Nil from the other reads, where `ScheduleDisplay.runFindingFacts` works it out from findings.
     public var newFinding: Bool? = nil
@@ -300,6 +303,7 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
     private enum CodingKeys: String, CodingKey {
         case id, scheduleId, scheduleRevision, plannedAt, trigger, state, attempt, startedAt, endedAt, sessionId
         case key, summary, failureReason, heldReason, reasonText, session, newFinding, notified, refusedCommands
+        case coversSlotAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -323,6 +327,7 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
         newFinding = try? c.decodeIfPresent(Bool.self, forKey: .newFinding)
         notified = try? c.decodeIfPresent(Bool.self, forKey: .notified)
         refusedCommands = try? c.decodeIfPresent([String].self, forKey: .refusedCommands)
+        coversSlotAt = try? c.decodeIfPresent(String.self, forKey: .coversSlotAt)
     }
 }
 

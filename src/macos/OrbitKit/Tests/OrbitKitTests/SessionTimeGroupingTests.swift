@@ -140,28 +140,28 @@ final class SessionTimeGroupingTests: XCTestCase {
         XCTAssertEqual(out.map(\.title), ["Yesterday", "Older"])
     }
 
-    // MARK: Needs you reads a failure from the session facts
+    // MARK: Failed sessions stay out of Needs you
 
     private func failed(_ fields: String) throws -> Session {
         try JSONDecoder().decode(Session.self, from: Data(#"{"id":"s","title":"s","status":"FAILED","runStatus":"FAILED","createdAt":"2026-07-08T09:00:00Z",\#(fields)}"#.utf8))
     }
-    private func needsYou(_ fields: String) throws -> Bool {
-        sections([try failed(fields)]).first?.title == "Needs you"
+    private func sectionTitle(_ fields: String) throws -> String? {
+        sections([try failed(fields)]).first?.title
     }
     private let released = #""phase":"IDLE","released":true,"lastTurnOutcome":"FAILED""#
 
     func testEndNeverConfirmedIsNotUnderNeedsYou() throws {
-        XCTAssertFalse(try needsYou(released + #","endReason":"user_ended""#))
+        XCTAssertEqual(try sectionTitle(released + #","endReason":"user_ended""#), "Today")
     }
-    func testRealFailureIsUnderNeedsYou() throws {
-        XCTAssertTrue(try needsYou(released))
+    func testFailedWithoutRetryIsNotUnderNeedsYou() throws {
+        XCTAssertEqual(try sectionTitle(released), "Today")
     }
-    func testFailureBeingRetriedIsNotUnderNeedsYou() throws {
-        XCTAssertFalse(try needsYou(released + #","retryAt":"2026-07-08T13:00:00Z""#))
+    func testFailureBeingRetriedIsUnderWorking() throws {
+        XCTAssertEqual(try sectionTitle(released + #","retryAt":"2026-07-08T13:00:00Z""#), "Working")
     }
-    func testFactsAbsentGroupsAsBefore() throws {
-        XCTAssertTrue(try needsYou(#""endReason":"user_ended""#))
-        XCTAssertFalse(try needsYou(#""retryAt":"2026-07-08T13:00:00Z""#))
+    func testFactsAbsentAlsoKeepsFailuresOutOfNeedsYou() throws {
+        XCTAssertEqual(try sectionTitle(#""endReason":"user_ended""#), "Today")
+        XCTAssertEqual(try sectionTitle(#""retryAt":"2026-07-08T13:00:00Z""#), "Working")
     }
 
     func testQueuedSessionsSortBelowRunningOnesInWorking() throws {

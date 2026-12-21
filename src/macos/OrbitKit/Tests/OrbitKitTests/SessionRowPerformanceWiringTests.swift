@@ -204,6 +204,12 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         XCTAssertTrue(console.contains("EquatableAction(id: ObjectIdentifier(console))"),
                       "ConsoleView environment callbacks must use EquatableAction so TranscriptView is not invalidated every render")
+        XCTAssertTrue(console.contains(".environment(\\.subagentStopAction, EquatableAction(id: ObjectIdentifier(console))"))
+        XCTAssertTrue(console.contains("struct TranscriptChatCards: Equatable {"))
+        let scheduledChat = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ScheduledChatViews.swift")
+        XCTAssertTrue(scheduledChat.contains("var scheduledChatOpenSchedule: EquatableAction<String>? {"))
+        XCTAssertTrue(scheduledChat.contains("struct AssistantTextFilter: Equatable {"))
+        XCTAssertTrue(scheduledChat.contains("var assistantTextFilter: AssistantTextFilter? {"))
         XCTAssertTrue(console.contains(".environment(\\.turnFeet, console.turnFeet)"),
                       "ConsoleView must pass cached console.turnFeet rather than recomputing TurnFoot.feet per render")
         XCTAssertTrue(console.contains("TranscriptRowsMemo"),
