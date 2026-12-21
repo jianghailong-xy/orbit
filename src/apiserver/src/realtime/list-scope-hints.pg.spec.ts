@@ -8,6 +8,7 @@ import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import type { Subscription } from 'rxjs';
 import { ControlEventType, uuidToBase62, type ControlEvent } from '@orbit/shared';
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { EventsController } from '../events/events.controller';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -526,4 +527,25 @@ test('soundness: whenever a tick sends no hint naming W, a since= read of W\'s c
   console.log(JSON.stringify({ soundness: { seed, steps, namedReads: named, skippedReads: skipped } }));
   // The property was exercised both ways.
   assert.ok(named > 0 && skipped > steps / 2, `the sequence named ${named} and skipped ${skipped} workspace reads`);
+});
+
+test('a tick is timed once, its items the hints it sent', { skip }, async (t) => {
+  const f = await fixture(t);
+  // Ticked here: no timer of its own fires during the test.
+  const poller = new OpenListHints(f.prisma, 3_600_000, 3_600_000);
+  t.after(() => poller.stop());
+  let told = 0;
+  for (const scoped of [true, false]) {
+    const subscription = poller.watch(f.ownerId, { scoped }).subscribe(() => { told += 1; });
+    t.after(() => subscription.unsubscribe());
+  }
+  const tick = () => (poller as unknown as { tick(): Promise<void> }).tick();
+  resetBackgroundLoopMetrics();
+  await tick();
+  assert.equal(told, 2);
+  const first = loopTicks('open_list_hints');
+  assert.deepEqual([first.count, first.items, first.failed], [1, 2, 0]);
+  await tick();
+  const second = loopTicks('open_list_hints');
+  assert.deepEqual([second.count, second.items, second.failed], [2, 2, 0], 'nothing moved, so nobody was told');
 });
