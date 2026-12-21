@@ -513,6 +513,12 @@ def install_upgrade():
     take down (no daemon record for its target) leaves the node once the new one answers its unpublish."""
     install_images()
     install_config()
+    # Section 2 applies the DaemonSet alone; a commit that changed rbac.yaml needs it applied as well (the report's
+    # runbook findings), and step 1.6's check of the manager's events then holds.
+    code, said = runbook("""./render.sh "$C" rbac.yaml | $K apply -f -
+MANAGER=system:serviceaccount:$MANAGER_SERVICE_ACCOUNT_NAMESPACE:$MANAGER_SERVICE_ACCOUNT
+$K auth can-i list events -n "$MANAGED_RUNNER_NAMESPACE" --as $MANAGER""")
+    check("1.6 the manager may list events in the runner namespace", code == 0 and said.strip().splitlines()[-1].strip() == "yes", said)
     code, said = runbook("""./render.sh "$C" daemonset.yaml | $K apply -f -
 $K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
 $K -n orbit-blk-system logs daemonset/orbit-blk-csi -c plugin --tail=50""")
@@ -1348,6 +1354,9 @@ def failed_start(label, break_it, mend_it, refused_before_start=False):
                   "cannot read Ceph watchers" in why and (rec is None or not (rec.get("start") or {}).get("daemon"))
                   and unit.get("ActiveState") != "active", rec)
             check(f"{label}: the runner waits, it is not READY and not FAILED", m["management_state"] not in ("READY", "FAILED"), m["last_error"])
+            shown = m["last_error"] or {}
+            check(f"{label}: the runner's last error says why: {shown.get('code')}: {shown.get('detail')}",
+                  shown.get("code") == "VOLUME_NOT_MOUNTED" and "Ceph" in (shown.get("detail") or ""), shown)
         else:
             gen = until("a generation whose start failed", lambda: next(
                 (g for g in range(before["generation"] + 1, before["generation"] + 6)
@@ -1359,8 +1368,11 @@ def failed_start(label, break_it, mend_it, refused_before_start=False):
             # stop needs the usual proof from the node and from Ceph.
             check(f"{label}: generation {gen}'s record sealed STOPPED, proof {stop.get('proof')}",
                   stop.get("verdict") == "STOPPED" and stop.get("proof") in ("BEFORE_RBD_OPEN", "NODE_AND_CEPH") and rec["immutable"], stop)
-            m = mapping(state)
-            print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
+            m = until("the manager past the sealed generation by itself", lambda: (lambda m: m if m["generation"] > gen else None)(mapping(state)), 600, 3)
+            shown = m["last_error"] or {}
+            print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": shown}, indent=1, default=str))
+            check(f"{label}: with the fault still there, the manager retired generation {gen} by itself and went on to {m['generation']}: "
+                  f"{shown.get('code')}", m["generation"] > gen and shown.get("code") in ("POD_RESTARTING_VOLUME_FAILED", "POD_VOLUME_FAILED", "VOLUME_NOT_MOUNTED"), shown)
         receipts = kubectl("-n", RUNNERS, "get", "configmaps", "-o", "name", ok=False)
         check(f"{label}: no fencing receipt was written, the node was not powered off",
               "mr-fence-" not in receipts and on("vm", "journalctl --list-boots --no-pager | tail -1 | awk '{print $2}'").strip() == boots, receipts)
