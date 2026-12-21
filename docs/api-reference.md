@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 629 |
+| `user` | 630 |
 | `admin` | 50 |
 | `runner` | 290 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1021** |
+| **Total** | **1022** |
 
 ## Public routes
 
@@ -460,6 +460,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/providers/shared-pools/:id/people/:userId` | body `UpdateSharedPoolPersonDto`; path `id`, `userId` | `SharedPoolsController.setRole` |
 | `GET` | `/api/providers/subagent-tiers` | — | `ProvidersController.subagentTiers` |
 | `POST` | `/api/providers/test` | body `TestModelProviderDto` | `ProvidersController.test` |
+| `PATCH` | `/api/push/locale` | body `UpdateDeviceLocaleDto` | `PushController.updateLocale` |
 | `POST` | `/api/push/register` | body `RegisterDeviceTokenDto` | `PushController.register` |
 | `POST` | `/api/push/unregister` | body `UnregisterDeviceTokenDto` | `PushController.unregister` |
 | `GET` | `/api/push/web-config` | — | `PushController.webConfig` |
