@@ -313,7 +313,9 @@ or owner action turns the wait into a pass. The rest of the gate is unchanged â€
 report recorded when observed, the Pod object gone, FENCING for a Pod that ends unobserved, and the
 operator's receipt for an unreachable node, on the record section's terms (`NODE_POWER_OFF` of the start
 part's node; `STORAGE_FENCE` listing the start part's client address and nonce among
-`blocklistedClients`, persistent, `expiresAt: null`).
+`blocklistedClients`, persistent, `expiresAt: null`). A generation whose record is missing, malformed or
+unbound names no daemon: only `NODE_POWER_OFF` of the node the mapping recorded for its Pod releases it (the
+record section, "A generation with no usable record").
 
 ## 4. The read-only config disk
 

@@ -408,9 +408,10 @@ manager can read ConfigMaps and cannot write them. For a VM-shaped runner the re
 record of its storage daemon (ConfigMap `blk-<runner-uuid>-<generation>` in `orbit-blk-system`), so it must also
 match that record's `start` part: `nodeName` and `nodeUid` are its `node`, `rbdImage` its `image`, and a
 `STORAGE_FENCE` lists its `daemon.watcher` address and nonce among `blocklistedClients`, both exactly as
-written there. It is read both while the mapping is `FENCING` and while it waits on
-`STORAGE_DAEMON_NOT_STOPPED`. The operator's runbook still has to remove the
-stale Pod object and attachment (`node.kubernetes.io/out-of-service`); the gate waits for both. A
+written there. When that record is missing, malformed or not this predecessor's, only a `NODE_POWER_OFF` of the
+recorded node is accepted. The receipt is read both while the mapping is `FENCING` and while it waits on
+`STORAGE_DAEMON_NOT_STOPPED`, and the mapping's `lastError.detail` names the receipt that releases the wait.
+The operator's runbook still has to remove the stale Pod object and attachment (`node.kubernetes.io/out-of-service`); the gate waits for both. A
 Pod whose node cannot report keeps the manager's finalizer, and so its object, however it is
 deleted: once the node is powered off or fenced and the receipt is in place, the operator takes the
 finalizer off as well, and the manager reads the receipt when the object is gone:

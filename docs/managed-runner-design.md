@@ -470,8 +470,36 @@ no weaker than today's:
   - The blocklist entry librbd adds itself, when it breaks a dead owner's exclusive lock, is not a fence. On the home
     cluster it expires after an hour (`rbd_blocklist_expire_seconds` 0, so `mon_osd_blocklist_default_expire` 3600 s).
 
-Either receipt must name the start part's node by name and UID, and its image. So a generation with no bound start part
-(its record is missing or malformed) has no daemon a receipt can be checked against, and none is accepted for it.
+Either receipt must name the start part's node by name and UID, and its image.
+
+**A generation with no usable record.** Its record is missing, malformed, or not bound to the predecessor the mapping
+recorded, so nothing names its daemon. One example is a VM Pod that ended before its volume was published. The gate waits
+as for any other holder, in `STORAGE_DAEMON_NOT_STOPPED` after an observed stop and otherwise in FENCING. One thing
+releases it: an operator's `NODE_POWER_OFF` receipt for the node the mapping recorded for that Pod. The receipt is
+bound to the predecessor field by field as always (runner, generation, Pod name and UID, node, PVC UID, volume handle,
+image), needs the independent observation, and keeps the node out until its stale Pods are gone.
+
+That cannot let two daemons write:
+- **Any daemon of that generation ran on that node.** The plugin starts one only for a Pod the API says is bound to the
+  plugin's own node, with that generation in its annotations. A Pod's node never changes, and admission lets a
+  generation have one Pod.
+- **The power-off ends it, recorded or not.** It also ends a publish that was still under way there. A missing record does
+  not prove that no daemon ran, since a record can be lost, and the gate does not take it as proof.
+- **None starts afterwards.** The gate also needs the Pod object gone. A publish reads that Pod from the API first, so the
+  node's kubelet cannot get one through for it once the node returns.
+- **A doubt about the node keeps the gate shut.** If what is left of the record names another node than the mapping, a
+  daemon may be on either, and one receipt covers one node, so none is accepted. The same holds when the mapping recorded no
+  node. The manager records it while the Pod is there, also from a Pod that has already ended. If the record still gives the
+  node's UID, the receipt has to match it.
+
+`STORAGE_FENCE` is not accepted here. It blocklists clients by address and nonce, and without a record nobody can say which
+client the daemon was. Ceph's watcher list does not settle it: a frozen daemon is not on it, and a publish still under way
+has no client yet. The other candidate, the plugin's word that it never published the volume, was not taken: the plugin keeps
+nothing but the record, so once that is lost it cannot tell "never published" from "published and lost".
+
+The wait's cause, on the mapping's `lastError.detail`, names the receipt that releases it: the ConfigMap, the method, the node
+and the generation, and for a recorded daemon also the client a `STORAGE_FENCE` has to list. Where none does, it says why. The
+accepted receipt is kept in the mapping's proof with the node it covered (`unrecordedDaemon`).
 
 **Prototype.** `scripts/microvm-spike/stop-proof/` ran this on .3 on 2026-12-16 (bgj_9dc471cc8d67). It used a scratch
 image and a key that reached only that image's RBD namespace. `blk-node.sh` stood in for the plugin and kept the record
