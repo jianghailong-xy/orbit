@@ -1251,10 +1251,10 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + '(managed-runners/managed-runner-manager.ts:1460) — all of it, and a member\'s 403 with nothing written, sent over HTTP '
     + 'in managed-runners/managed-runner-volume-switch.pg.spec.ts',
   'PUT /admin/users/:id/cloud-runner-vm-shape':
-    'an administrator selects another account\'s Cloud Runner shape by design, and any member is refused 403 by AdminRoleGuard '
+    'an administrator selects another account\'s Cloud Runner shape by design, and any member is refused 403 by AdminRoleGuard (users/admin-role.guard.ts:21) '
     + 'before the controller reads or writes the mapping. The census server runs with managed runners off, where every caller '
     + 'is refused 404 MANAGED_RUNNER_DISABLED by ManagedRunnerEnabledGuard. When enabled, setVmShape locks the live mapping '
-    + 'by the path user id, checks its backend and environment, and writes that mapping id alone. The request body takes only '
+    + 'by the path user id (managed-runners/managed-runner-size-admin.controller.ts:127), checks its backend and environment, and writes that mapping id alone (:143). The request body takes only '
     + 'a boolean. The HTTP refusals are covered by managed-runners/managed-runner-size-admin.http.spec.ts and the one-runner '
     + 'selection, capacity refusal and rollback by managed-runners/managed-runner-vm.pg.spec.ts.',
   'GET /admin/users/:id/cloud-runner-size':
