@@ -22,12 +22,12 @@ export class AdminModelTiersController {
   /** The rows in order, and every model id offered to the asking admin now with the row it gets. */
   @Get()
   list(@CurrentUser() admin: AuthUser) {
-    return this.tiers.list(admin.userId);
+    return this.tiers.list(admin.ownerId);
   }
 
   @Post()
   create(@CurrentUser() admin: AuthUser, @Body() dto: CreateModelTierDto) {
-    return this.tiers.create(admin.userId, dto);
+    return this.tiers.create(admin.actorId, dto);
   }
 
   @Put('order')
@@ -38,7 +38,7 @@ export class AdminModelTiersController {
   /** The three switches; one left out stays as it is. */
   @Patch('adaptive')
   setAdaptive(@CurrentUser() admin: AuthUser, @Body() dto: UpdateModelTierAdaptiveDto) {
-    return this.tiers.setAdaptive(admin.userId, dto);
+    return this.tiers.setAdaptive(admin.actorId, dto);
   }
 
   @Get(':id/history')
@@ -50,25 +50,25 @@ export class AdminModelTiersController {
   @Post(':id/undo')
   @HttpCode(200)
   undo(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tiers.undo(admin.userId, id);
+    return this.tiers.undo(admin.actorId, id);
   }
 
   @Post(':id/lock')
   @HttpCode(200)
   lock(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tiers.lock(admin.userId, id);
+    return this.tiers.lock(admin.actorId, id);
   }
 
   @Post(':id/unlock')
   @HttpCode(200)
   unlock(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tiers.unlock(admin.userId, id);
+    return this.tiers.unlock(admin.actorId, id);
   }
 
   @Post(':id/put-back')
   @HttpCode(200)
   putBack(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tiers.putBack(admin.userId, id);
+    return this.tiers.putBack(admin.actorId, id);
   }
 
   @Patch(':id')
