@@ -763,20 +763,29 @@ describe('wiki contract', () => {
         const tainted = mode === 'automatic' ? { effect: 'verifying', byMode: { mode, trust: null } } : { effect: 'pending', byMode: null };
         expect(effect({ origin, mode, tainted: true }), `${mode}: tainted`).toEqual(tainted);
         expect(effect({ origin, mode, tainted: true, op: 'amend', target: machine }), `${mode}: a tainted amend`).toEqual(tainted);
-        expect(effect({ origin, mode, tainted: true, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
+        const owners = { ownerVouched: true, machineWritten: false, live: true };
+        const vouched = { ownerVouched: true, machineWritten: true, live: true };
+        const gone = { ownerVouched: true, machineWritten: false, live: false };
+        // In Automatic the agent decides changes to the owner's entries too (2026-12-21), never on a tainted op's word.
+        const onVouched = mode === 'automatic' ? 'verifying' : 'pending';
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: vouched }).effect).toBe('pending');
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: owners }).effect).toBe('pending');
         expect(effect({ origin, mode, tainted: true, op: 'reinforce', target: machine }).effect, `${mode}: a tainted reinforce`).toBe('pending');
         for (const op of ['supersede', 'retire'] as const) expect(effect({ origin, mode, tainted: true, op, target: machine }).effect).toBe('pending');
+        expect(effect({ origin, mode, op: 'amend', target: owners }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: vouched }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: gone }).effect).toBe('pending');
         expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: false } }).effect).toBe('pending');
-        expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
         // Negative ops (retire/supersede): Tiered NEVER instant-applies them; Automatic routes non-tainted
-        // Machine-Tier targets to verifying while Vouched-Tier targets always stay pending.
+        // live targets to verifying, the owner's own among them.
         for (const op of ['supersede', 'retire'] as const) {
           const expectedNegative = mode === 'automatic'
             ? { effect: 'verifying', byMode: { mode: 'automatic', trust: null } }
             : { effect: 'pending', byMode: null };
           expect(effect({ origin, mode, op, target: machine }), `${mode}: ${op} on Machine-Tier`).toEqual(expectedNegative);
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: false } }).effect, `${mode}: ${op} owner`).toBe('pending');
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: true } }).effect, `${mode}: ${op} vouched`).toBe('pending');
+          expect(effect({ origin, mode, op, target: owners }).effect, `${mode}: ${op} owner`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: vouched }).effect, `${mode}: ${op} vouched`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: gone }).effect, `${mode}: ${op} not live`).toBe('pending');
           expect(effect({ origin, mode, op, target: null }).effect, `${mode}: ${op} null target`).toBe('pending');
         }
         // And what the effect policy already applies, it applies as before: no mode is recorded against it.

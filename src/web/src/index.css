@@ -10073,6 +10073,26 @@ button.chat-jump-start:focus-visible {
     animation: none;
   }
 }
+/* A cold open's conversation is laid out but hidden until it is whole (useRevealHeld): its rows keep
+   their real geometry, so the tail pin, the older-page trigger and every measurement read the truth,
+   and the skeleton is drawn over them, in the wrap, where the scroller's own scrolling cannot move it. */
+.workspace-sessions.reveal-held {
+  scrollbar-color: transparent transparent;
+}
+.workspace-sessions.reveal-held > * {
+  visibility: hidden;
+}
+.transcript-reveal-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+@media (min-width: 961px) {
+  .transcript-reveal-cover {
+    padding-top: 16px;
+  }
+}
 .chat-msg {
   max-width: 80%;
   padding: 8px 12px;

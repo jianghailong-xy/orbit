@@ -965,6 +965,34 @@ test('evidence · reopening: what was rejected for want of text waits for its ve
     const done = await h.service.recordVerifications(agent(owner.id, web), tiered, [verdict(add.opId!, 'supported')]);
     assert.equal((done.outcomes[0] as { trust?: string }).trust, 'unreviewed', 'and its verdict is capped like any tainted op\'s');
   });
+
+  await t.test('an amend of the owner\'s own entry is the agent\'s to decide once the space is automatic (2026-12-21)', async () => {
+    const bound = await workspace(h, owner.id);
+    const tiered = await modeSpace(h, owner, 'tiered', bound);
+    const records = await session(h, owner.id, bound, machine);
+    const said = await event(h, records, 'assistant', { text: 'The overlay links node_modules and rebuilds the shared dist.' });
+    const reads = { runner: machine, headers: { 'x-orbit-session-id': records } };
+    const written = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${tiered}/changesets`, {
+      rationale: 'the owner writes one', ops: [{ op: 'add', entry: pitfall('The owner\'s overlay rule') }],
+    });
+    expectStatus(written, 200, 'the owner writes');
+    const ownerEntry = toUuid(written.body.ops[0].entryId);
+    const amendOf = (summary: string) => ({ op: 'amend', entryId: ownerEntry, baseRevision: 1, changes: { summary }, sources: [{ kind: 'event', ref: said }] });
+    const [held] = await propose(h, reads, [amendOf('The overlay also rebuilds the shared dist.')]);
+    assert.equal((await opRow(h, held.opId!)).decision, 'pending', 'Tiered holds it for the owner');
+    await setMode(h, owner, tiered, 'automatic');
+    const moved = await h.service.verifyWaitingOpsForMaintenance(owner.id, tiered);
+    assert.equal(moved, 1, 'what waited from before goes to its verification on the next run');
+    assert.equal((await opRow(h, held.opId!)).decision, 'verifying');
+    assert.equal(await h.service.verifyWaitingOpsForMaintenance(owner.id, tiered), 0, 'a second run finds nothing left to move');
+    const done = await h.service.recordVerifications(agent(owner.id, records), tiered, [verdict(held.opId!, 'supported')]);
+    assert.equal(done.outcomes[0].status, 'applied', 'its verdict changes the owner\'s entry');
+    const entry = await h.sql.query(`SELECT "current_revision", "trust" FROM "wiki_entry" WHERE "id" = $1`, [ownerEntry]);
+    assert.equal(entry.rows[0].current_revision, 2);
+    assert.equal(entry.rows[0].trust, 'auto', 'it is the machine\'s text now, no longer the owner\'s');
+    const [fresh] = await propose(h, reads, [{ ...amendOf('The overlay rebuilds the shared dist each run.'), baseRevision: 2 }]);
+    assert.equal((await opRow(h, fresh.opId!)).decision, 'verifying', 'a new one goes straight to its verification');
+  });
 });
 
 // ── 5. what rests on a note ─────────────────────────────────────────────────────────────────────

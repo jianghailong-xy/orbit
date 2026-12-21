@@ -5,8 +5,10 @@ import { Prisma } from '@prisma/client';
 export interface WikiReviewTarget {
   /** The owner wrote or confirmed it: its trust, or any revision of it the owner authored. */
   ownerVouched: boolean;
-  /** It is live with the machine's trust, which is all a mode ever changes. */
+  /** It is live with the machine's trust, which is all Manual and Tiered ever change. */
   machineWritten: boolean;
+  /** It is live at all: active and not a principle, which is what Automatic may change (`floors.ownerVouchedWaits`). */
+  live: boolean;
 }
 
 type TargetRow = { id: string; kind: string; status: string; trust: string };
@@ -27,6 +29,7 @@ export async function wikiReviewTargets(
   return new Map(entries.map((entry) => [entry.id, {
     ownerVouched: trusted(entry) || revised.has(entry.id),
     machineWritten: entry.kind !== 'principle' && entry.status === 'active' && WIKI_MACHINE_TRUST.includes(entry.trust as WikiTrust),
+    live: entry.kind !== 'principle' && entry.status === 'active',
   }]));
 }
 
