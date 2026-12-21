@@ -14145,16 +14145,226 @@ button.chat-jump-start:focus-visible {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
-/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
-   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
-.chat-tool-created {
-  padding: 0 10px 6px 58px;
+/* Unified create-tool card (docs/mocks/task-create-card-polish, Option A): one purple-railed card
+   for Create task, Create project and Create tasks — top bar toggles call details, row(s) open the
+   created object(s), with zero duplicate title or nested card border. */
+.chat-tool-card.chat-tool-create {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  background: var(--bg-raised);
 }
-.chat-tool-created > :first-child {
+.chat-tool-create-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.chat-tool-create-head:hover {
+  background: var(--bg-hover);
+}
+.chat-tool-create-head.no-detail {
+  cursor: default;
+}
+.chat-tool-create-head.no-detail:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--tone-bg);
+  color: var(--tone);
+  font-size: 12px;
+}
+.chat-tool-create-sep {
+  flex: none;
+  color: var(--text-4);
+}
+.chat-tool-create-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.chat-tool-create-meta b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.chat-tool-create-meta .is-err {
+  color: var(--error);
+}
+.chat-tool-create-skeleton {
+  display: inline-block;
+  width: 140px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-inset);
+  vertical-align: middle;
+}
+.chat-tool-create-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  max-width: 45%;
+  min-width: 0;
+}
+.chat-tool-create-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat-tool-create-status.is-project-status {
+  max-width: 100%;
+}
+.chat-tool-create-status-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13.5px;
+}
+.chat-tool-create-status.is-live {
+  color: var(--brand);
+}
+.chat-tool-create-status.is-done {
+  color: var(--success);
+}
+.chat-tool-create-status.is-failed {
+  color: var(--error);
+}
+.chat-tool-create-status.is-attention {
+  color: var(--warning);
+}
+.chat-tool-create-status.is-idle {
+  color: var(--text-3);
+}
+.chat-tool-create .orbit-button.olc-run {
+  height: 22px;
+  margin-right: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chat-tool-create .orbit-button.olc-run:hover:where(:not(:disabled)) {
+  background: var(--brand-tint-hover);
+  color: var(--brand);
+}
+.chat-tool-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-title {
+  color: var(--brand);
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-chev {
+  color: var(--brand);
+}
+.chat-tool-create-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.chat-tool-create-title.is-muted {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.chat-tool-create-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 11px;
+}
+.chat-tool-create-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 8px;
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.chat-tool-create-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+}
+.chat-tool-create-batch-row + .chat-tool-create-batch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-tool-create-batch-row:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-batch-row .olc-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-batch-row .olc-title a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-batch-row .olc-title a:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.chat-tool-create-batch-row .olc-skeleton {
   margin-top: 0;
 }
-.chat-tool-created > :last-child {
-  margin-bottom: 0;
+.chat-tool-create-batch-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-tool-create .chat-tool-detail {
+  border-top: 1px solid var(--border-subtle);
 }
 .chat-subagent-sync {
   display: flex;
