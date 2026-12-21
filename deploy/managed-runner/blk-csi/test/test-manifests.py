@@ -151,6 +151,7 @@ def rbac():
             (PLUGIN, "get", "pods", RUNNERS, "yes"), (PLUGIN, "get", "persistentvolumeclaims", RUNNERS, "yes"), (PLUGIN, "get", "persistentvolumes", None, "yes"),
             (PLUGIN, "get", "nodes", None, "yes"), (PLUGIN, "get", "secrets", RUNNERS, "no"), (PLUGIN, "get", "secrets", SYSTEM, "no"),
             (PLUGIN, "create", "pods", RUNNERS, "no"), (PLUGIN, "patch", "nodes", None, "no"), (PLUGIN, "get", "pods", "kube-system", "no"),
+            (MANAGER, "list", "events", RUNNERS, "yes"), (MANAGER, "create", "events", RUNNERS, "no"), (MANAGER, "list", "events", SYSTEM, "no"),
             (MANAGER, "get", "secrets", SYSTEM, "no"), (MANAGER, "create", "pods", SYSTEM, "no")):
         said = kubectl("auth", "can-i", verb, what, *(["-n", namespace] if namespace else ["-A"]), "--as", who, ok=False).strip().splitlines()[-1]
         check(f"{who.split(':')[-1]} {verb} {what} in {namespace or 'the cluster'}: {want}", said == want, said)

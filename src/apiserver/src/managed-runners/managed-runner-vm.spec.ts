@@ -6,7 +6,9 @@ import { decidePodAdmission, type PodAdmissionMapping } from './managed-runner-a
 import { computeShare } from './managed-runner-capacity';
 import { parseManagedRunnerProfile, selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
 import { buildManagedPod, buildManagedRunnerPod, buildManagedSecret, managedPvcName, managedSecretName, managedVmSecretName, podIdentityProblem } from './managed-runner-resources';
-import type { Pod } from './kube-client';
+import { volumeMountFailure } from './kubernetes-backend';
+import { STUCK_QUOTE_MAX } from './sandbox-stuck-reason';
+import type { KubeEvent, Pod } from './kube-client';
 
 const profile = testManagedRunnerProfile({ files: true });
 const vmProfile: ManagedRunnerProfile = {
@@ -171,4 +173,42 @@ test('admission accepts the VM shape and rejects each variation', () => {
     mutate(pod);
     assert.equal(decide(pod).allowed, false, name);
   }
+});
+
+test("a VM volume's mount failure is the plugin's latest words, short, with no address, name or key in them", () => {
+  const pod = vmPod();
+  pod.spec.nodeName = 'vm-node-1';
+  const at = (minute: number, message: string, reason = 'FailedMount'): KubeEvent => ({
+    metadata: { name: `e${minute}` }, type: 'Warning', reason, message, lastTimestamp: new Date(Date.UTC(2026, 11, 22, 0, minute)).toISOString(),
+  });
+  const blk = (said: string, code = 'Unavailable') => `MountVolume.SetUp failed for volume "blk" : rpc error: code = ${code} desc = ${said}`;
+  const failure = (...events: KubeEvent[]) => volumeMountFailure(pod, events);
+
+  assert.equal(failure(), null);
+  assert.equal(failure(at(1, blk('cannot read Ceph watchers: rbd: exit status 13'))), 'cannot read Ceph watchers: rbd: exit status 13');
+  assert.equal(failure(at(3, blk('newer')), at(2, blk('older'))), 'newer', 'by time, not by place');
+  // What is not about this volume, or says only that the first failure cannot be retried, hides nothing.
+  assert.equal(failure(
+    at(1, blk('the reserved storage unit did not start')),
+    at(2, blk("generation 3's record is sealed; a new generation is needed", 'FailedPrecondition')),
+    at(3, 'MountVolume.SetUp failed for volume "bootstrap" : secret "mr-boot-x" not found'),
+    at(4, 'Unable to attach or mount volumes: unmounted volumes=[blk], unattached volumes=[], failed to process volumes=[]: context deadline exceeded'),
+    at(5, 'Back-off pulling image', 'BackOff'),
+  ), 'the reserved storage unit did not start');
+  assert.equal(failure(at(1, 'MountVolume.SetUp failed for volume "blk" : kubernetes.io/csi: mounter.SetUpAt failed to get CSI client: driver name blk.orbit.dev not found in the list of registered CSI drivers')),
+    'kubernetes.io/csi: mounter.SetUpAt failed to get CSI client: driver name blk.orbit.dev not found in the list of registered CSI drivers');
+
+  const image = 'csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c';
+  const cleaned = failure(at(1, blk(`ceph watcher 192.0.2.20:0/42 nonce 42 on kubernetes/${image}, seen from vm-node-1`)))!;
+  assert.doesNotMatch(cleaned, /192\.0\.2|csi-vol|vm-node-1/);
+  assert.match(cleaned, /^ceph watcher \[address\]\/42 nonce 42 on /);
+  // A cephx key as Ceph prints it: AES, and the longer aes256k. (Neither is a key of anything.)
+  for (const key of [`${'A'.repeat(38)}==`, `${'B'.repeat(59)}=`]) {
+    for (const text of [`bad key ${key} for client`, `key = ${key}`, `--key=${key}`]) {
+      const said = failure(at(1, blk(text)))!;
+      assert.equal(said.includes(key.slice(0, 20)), false, said);
+      assert.match(said, /\[redacted\]/);
+    }
+  }
+  assert.ok(failure(at(1, blk('unit is active, '.repeat(100))))!.length <= STUCK_QUOTE_MAX);
 });

@@ -299,8 +299,8 @@ function slowRetryScheduled(status: ManagedRunnerStatus): boolean {
 
 /** The causes a stopped instance is restarted or failed for: `managedRunnerNextTry` speaks for these alone. */
 const STOPPED_CAUSES: ReadonlySet<string> = new Set([
-  'POD_RESTARTING', 'POD_RESTARTING_OUT_OF_MEMORY', 'POD_RESTARTING_STORAGE_FULL',
-  'POD_TERMINATED', 'POD_OUT_OF_MEMORY', 'POD_STORAGE_FULL',
+  'POD_RESTARTING', 'POD_RESTARTING_OUT_OF_MEMORY', 'POD_RESTARTING_STORAGE_FULL', 'POD_RESTARTING_VOLUME_FAILED',
+  'POD_TERMINATED', 'POD_OUT_OF_MEMORY', 'POD_STORAGE_FULL', 'POD_VOLUME_FAILED',
 ]);
 
 /**

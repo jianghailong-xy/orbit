@@ -131,7 +131,9 @@ a single automatic lock at the recorded address after blocklisting that exact cl
 Without a recorded watcher the plugin blocklists nothing and waits for Ceph's own timeout.
 The next observation must see no holder. A blocklist entry alone never authorizes
 replacement. Failed probes and other clients keep the record at NOT_STOPPED. A STOPPED
-ConfigMap is immutable. The next published generation prunes earlier records.
+ConfigMap is immutable. A publish for a generation whose record is sealed answers `FailedPrecondition`,
+"generation N's record is sealed; a new generation is needed", and touches neither the record nor the image:
+the manager starts the next generation. The next published generation prunes earlier records.
 The 30-second sweep also stops orphan units after a Pod disappears, moves or is replaced.
 A deletion timestamp alone preserves the guest's shutdown grace period.
 

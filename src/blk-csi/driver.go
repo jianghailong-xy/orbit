@@ -105,6 +105,14 @@ func (d *driver) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolu
 		return nil, unavailable(err)
 	}
 	defer unlock()
+	// The kubelet retries a failed publish for as long as the Pod lives, but a
+	// generation's daemon starts at most once. Say so before asking the host or
+	// Ceph anything: only the manager's next generation can go on.
+	if old, err := d.k.get(ctx, s.name()); err == nil && old.final() {
+		return nil, status.Errorf(codes.FailedPrecondition, "generation %d's record is sealed; a new generation is needed", s.Generation)
+	} else if err != nil && !errors.Is(err, missing) {
+		return nil, unavailable(err)
+	}
 	if reasons := d.holders(ctx, s); len(reasons) != 0 {
 		return nil, status.Error(codes.Unavailable, strings.Join(reasons, ", "))
 	}

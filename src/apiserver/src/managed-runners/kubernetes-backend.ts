@@ -5,6 +5,7 @@ import {
   KubeApiError,
   KubeUnreachableError,
   isRetryableKubeError,
+  type KubeEvent,
   type ManagedKubeClient,
   type PersistentVolume,
   type PersistentVolumeClaim,
@@ -12,6 +13,7 @@ import {
   type PodContainerStatus,
   type Secret,
 } from './kube-client';
+import { redactSecrets } from '../common/secret-redaction';
 import { LEGACY_MANAGED_ADMISSION_DENIAL_MARKER, MANAGED_ADMISSION_DENIAL_MARKER, podImages } from './managed-runner-admission';
 import {
   ManagedRunnerConflict,
@@ -80,6 +82,7 @@ import {
 } from './managed-runner-resources';
 import { profileDefaultSize, runnerVolumeBytes, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { schedulerMessage, unschedulableSince } from './sandbox-queue';
+import { eventTime, quoteKubernetes } from './sandbox-stuck-reason';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -92,7 +95,7 @@ import { schedulerMessage, unschedulableSince } from './sandbox-queue';
  *   stop report   the kubelet's terminal container states (podStopConfirmed), kept on the Pod by the
  *                 manager's finalizer until the manager has recorded them, whoever deleted it
  *   stop          the Pod deleted by UID with its termination grace (`stopInstance`), for the owner's
- *                 Update Now alone (`ownerStopsOnly`)
+ *                 Update Now (`ownerStopsOnly`) and for a VM-shaped Pod whose volume can no longer mount
  *   released      no VolumeAttachment names the volume's PV; for a VM-shaped generation, whose volume is never
  *                 attached, its storage daemon's record says STOPPED (`storageDaemonHolders`)
  *   fencing       an operator's receipt in ConfigMap `mr-fence-<runner uuid>`
@@ -210,6 +213,38 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/**
+ * A VM-shaped Pod on its node whose volumes are not mounted: the kubelet makes a Pod's sandbox only once they are, and
+ * says so in its `PodReadyToStartContainers` condition.
+ */
+function podMounting(pod: Pod): boolean {
+  return isManagedVmPod(pod) && podPreparing(pod)
+    && ![...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].some((c) => c.state?.running || c.state?.terminated)
+    && !(pod.status?.conditions ?? []).some((c) => c.type === 'PodReadyToStartContainers' && c.status === 'True');
+}
+
+/** What the kubelet and the gRPC client put before a CSI driver's own words in a FailedMount event. */
+const MOUNT_FAILURE_PREFIX = /^MountVolume\.\w+ failed for volume "blk" : (?:rpc error: code = \w+ desc = )?/;
+/** The plugin's answer to every publish after a failed one (src/blk-csi/driver.go): it hides why that one failed. */
+const SEALED_RECORD = /record is sealed; a new generation is needed/;
+/** A Ceph key, or any other padded base64 of a key's length. */
+const BASE64_KEY = /[A-Za-z0-9+/]{20,}={1,2}/g;
+
+/**
+ * Why `pod`'s direct-attached volume does not mount: the storage plugin's own words in the latest FailedMount event about
+ * that volume, with addresses, the node's and the volume's names and anything like a secret taken out, at most
+ * STUCK_QUOTE_MAX characters. Null when there is none.
+ */
+export function volumeMountFailure(pod: Pod, events: KubeEvent[]): string | null {
+  const latest = events
+    .filter((e) => e.reason === 'FailedMount' && MOUNT_FAILURE_PREFIX.test(e.message ?? '') && !SEALED_RECORD.test(e.message!))
+    .reduce<KubeEvent | null>((best, e) => (!best || eventTime(e) >= eventTime(best) ? e : best), null);
+  if (!latest) return null;
+  const said = redactSecrets(latest.message!.replace(MOUNT_FAILURE_PREFIX, '')).text.replace(BASE64_KEY, '[redacted]');
+  const image = podImages(pod)[0];
+  return quoteKubernetes(undefined, said, { imageRef: image, defaultImage: image, nodeNames: [pod.spec.nodeName ?? ''] }) || null;
+}
+
 /** Since when the scheduler has found no node with room for `pod`, and what it said; null when it has not refused it. */
 function unschedulableOf(pod: Pod): { since: Date; detail: string } | null {
   const since = unschedulableSince(pod);
@@ -240,6 +275,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     phase: pod.status?.phase,
     running: pod.status?.phase === 'Running',
     preparing: podPreparing(pod),
+    ...(podMounting(pod) ? { mounting: true as const } : {}),
     unschedulable: unschedulableOf(pod),
     terminated,
     stopConfirmed: podStopConfirmed(pod),
@@ -380,6 +416,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     if (!this.directAttached(mapping)) return null;
     const { holders, release } = await this.storageDaemon(predecessor, backing);
     return holders.map((holder) => `${holder.slice(0, DETAIL_MAX)}; ${release}`);
+  }
+
+  async mountFailure(instance: KubeInstance): Promise<string | null> {
+    return volumeMountFailure(instance.pod, await this.kube.listEvents(`involvedObject.uid=${instance.uid}`));
   }
 
   /**
@@ -548,7 +588,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   }
 
   /**
-   * Asks the recorded Pod to stop, for the owner's Update Now: deleted by UID — a successor under the same name is
+   * Asks the recorded Pod to stop, for the owner's Update Now, or because it never ran and never can: deleted by UID — a successor under the same name is
    * never touched — with the grace every managed Pod is made with, never a shorter one. The kubelet sends the runner
    * SIGTERM, and its ordinary shutdown stops its turns, which stay resumable; past the grace it is killed. The
    * stop-report finalizer keeps the deleted Pod, so the kubelet's terminal report of it stays to be read

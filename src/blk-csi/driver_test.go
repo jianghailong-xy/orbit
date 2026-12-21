@@ -221,7 +221,11 @@ func TestPublishRollback(t *testing.T) {
 				t.Error("incomplete identity passed")
 			}
 			h.fault, h.f.fail = "", ""
-			if _, err = d.NodePublishVolume(t.Context(), h.f.request); status.Code(err) != codes.Unavailable || h.launches != 1 {
+			want = codes.Unavailable
+			if h.f.read(t, 1).final() {
+				want = codes.FailedPrecondition
+			}
+			if _, err = d.NodePublishVolume(t.Context(), h.f.request); status.Code(err) != want || h.launches != 1 {
 				t.Fatal("reused a failed generation", err)
 			}
 		})
@@ -294,7 +298,7 @@ func TestStopProof(t *testing.T) {
 	if f.writes != writes {
 		t.Fatal("immutable record rewritten")
 	}
-	if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.Unavailable {
+	if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatal("restarted a final generation", err)
 	}
 	f.generation("2")
@@ -446,7 +450,7 @@ func TestOrphanSweep(t *testing.T) {
 func TestUnboundStopProof(t *testing.T) {
 	d, h := testDriver(t)
 	f := h.f
-	unpublish(t, d, f, codes.Unavailable)
+	unpublish(t, d, f, codes.OK) // No record: nothing of this driver can be live.
 	publish(t, d, f)
 	unpublish(t, d, f, codes.OK)
 	for _, change := range []struct {
@@ -525,6 +529,50 @@ func TestFailedStartRelease(t *testing.T) {
 			publish(t, d, h.f)
 			if len(h.f.cm) != 1 || h.f.read(t, 2).Start.Daemon.Watcher == nil {
 				t.Fatal("the next generation did not start and prune the sealed record")
+			}
+		})
+	}
+}
+
+// The kubelet retries the publish of a Pod whose daemon start failed until the
+// manager deletes that Pod.
+func TestRepublishSealedGeneration(t *testing.T) {
+	const sealed = "generation 1's record is sealed; a new generation is needed"
+	for _, fault := range []string{"wrong key", "open", "zero"} {
+		t.Run(fault, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			h.fault = fault
+			if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.Unavailable {
+				t.Fatal(err)
+			}
+			before, writes, halts, cleanups := f.cm["blk-"+runner+"-1"], f.writes, h.halts, h.cleanups
+			if !before.Immutable || !f.read(t, 1).final() {
+				t.Fatalf("the failed start was not sealed: %+v", before)
+			}
+			h.events = nil
+			// The same answer whether the fault lasts, Ceph is gone, something else holds the image, or all is well.
+			for _, now := range []string{fault, "Ceph", "held", ""} {
+				h.fault, h.ws = now, nil
+				if now == "held" {
+					h.ws = []watcher{remoteWatch}
+				}
+				_, err := d.NodePublishVolume(t.Context(), f.request)
+				if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != sealed {
+					t.Fatalf("with %q: %v", now, err)
+				}
+			}
+			if h.launches != 1 || h.opens != 1 || h.bindings != 0 || h.halts != halts || h.cleanups != cleanups || len(h.events) != 0 || len(h.blocked) != 0 {
+				t.Fatalf("a refused publish touched the host or Ceph: %+v", h)
+			}
+			if f.writes != writes || !reflect.DeepEqual(f.cm["blk-"+runner+"-1"], before) || len(f.cm) != 1 {
+				t.Fatal("the sealed record was touched")
+			}
+			h.fault, h.ws = "", nil
+			f.generation("2")
+			publish(t, d, f)
+			if h.launches != 2 || f.read(t, 2).Start.Daemon.Watcher == nil {
+				t.Fatal("the next generation did not start")
 			}
 		})
 	}
