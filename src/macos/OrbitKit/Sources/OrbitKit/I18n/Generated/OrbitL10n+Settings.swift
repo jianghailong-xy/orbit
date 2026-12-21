@@ -10,6 +10,49 @@ extension OrbitL10n {
         public static let system = "settings.system"
         public static let light = "settings.light"
         public static let dark = "settings.dark"
+        public static let buildInformation = "settings.buildInformation"
+        public static let buildAppSection = "settings.buildAppSection"
+        public static let buildDeviceSection = "settings.buildDeviceSection"
+        public static let packageLabel = "settings.packageLabel"
+        public static let buildLabel = "settings.buildLabel"
+        public static let sourceShaLabel = "settings.sourceShaLabel"
+        public static let sourceTreeLabel = "settings.sourceTreeLabel"
+        public static let sourceClean = "settings.sourceClean"
+        public static let sourceModified = "settings.sourceModified"
+        public static let deviceLabel = "settings.deviceLabel"
+        public static let androidLabel = "settings.androidLabel"
+        public static let osBuildLabel = "settings.osBuildLabel"
+        public static let androidVersion = "settings.androidVersion"
+        public static let aboutVersion = "settings.aboutVersion"
+        public static let aboutUpdates = "settings.aboutUpdates"
+        public static let checkForUpdates = "settings.checkForUpdates"
+        public static let receiveBetaUpdates = "settings.receiveBetaUpdates"
+        public static let receiveBetaUpdatesHint = "settings.receiveBetaUpdatesHint"
+        public static let updateTitle = "settings.updateTitle"
+        public static let updateDisabled = "settings.updateDisabled"
+        public static let updateChecking = "settings.updateChecking"
+        public static let updateCurrent = "settings.updateCurrent"
+        public static let updateAvailable = "settings.updateAvailable"
+        public static let updateInstall = "settings.updateInstall"
+        public static let updateNotesShowMore = "settings.updateNotesShowMore"
+        public static let updateNotesShowLess = "settings.updateNotesShowLess"
+        public static let updateNow = "settings.updateNow"
+        public static let updateLater = "settings.updateLater"
+        public static let updateHide = "settings.updateHide"
+        public static let updateTryAgain = "settings.updateTryAgain"
+        public static let updateOpenSettings = "settings.updateOpenSettings"
+        public static let updateDownloading = "settings.updateDownloading"
+        public static let updateVerifying = "settings.updateVerifying"
+        public static let updatePermission = "settings.updatePermission"
+        public static let updateInstalling = "settings.updateInstalling"
+        public static let updateOffline = "settings.updateOffline"
+        public static let updateRateLimited = "settings.updateRateLimited"
+        public static let updateCheckFailed = "settings.updateCheckFailed"
+        public static let updateDownloadFailed = "settings.updateDownloadFailed"
+        public static let updateChecksum = "settings.updateChecksum"
+        public static let updateSignature = "settings.updateSignature"
+        public static let updateCancelled = "settings.updateCancelled"
+        public static let updateInstallFailed = "settings.updateInstallFailed"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -22,6 +65,49 @@ extension OrbitL10n {
         "settings.system": [.text("System")],
         "settings.light": [.text("Light")],
         "settings.dark": [.text("Dark")],
+        "settings.buildInformation": [.text("Build information")],
+        "settings.buildAppSection": [.text("App")],
+        "settings.buildDeviceSection": [.text("System")],
+        "settings.packageLabel": [.text("Package")],
+        "settings.buildLabel": [.text("Build")],
+        "settings.sourceShaLabel": [.text("Source SHA")],
+        "settings.sourceTreeLabel": [.text("Source tree")],
+        "settings.sourceClean": [.text("clean")],
+        "settings.sourceModified": [.text("modified")],
+        "settings.deviceLabel": [.text("Device")],
+        "settings.androidLabel": [.text("Android")],
+        "settings.osBuildLabel": [.text("OS build")],
+        "settings.androidVersion": [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")],
+        "settings.aboutVersion": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")],
+        "settings.aboutUpdates": [.text("Updates")],
+        "settings.checkForUpdates": [.text("Check for updates")],
+        "settings.receiveBetaUpdates": [.text("Receive beta updates")],
+        "settings.receiveBetaUpdatesHint": [.text("Beta releases ship earlier and may be less stable.")],
+        "settings.updateTitle": [.text("Update available")],
+        "settings.updateDisabled": [.text("Debug builds don’t receive release updates.")],
+        "settings.updateChecking": [.text("Checking for updates…")],
+        "settings.updateCurrent": [.text("Orbit is up to date.")],
+        "settings.updateAvailable": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") is available.")],
+        "settings.updateInstall": [.text("Download and install")],
+        "settings.updateNotesShowMore": [.text("Show more")],
+        "settings.updateNotesShowLess": [.text("Show less")],
+        "settings.updateNow": [.text("Update")],
+        "settings.updateLater": [.text("Later")],
+        "settings.updateHide": [.text("Hide")],
+        "settings.updateTryAgain": [.text("Try again")],
+        "settings.updateOpenSettings": [.text("Open settings")],
+        "settings.updateDownloading": [.text("Downloading… "), .arg("received"), .text(" of "), .arg("total")],
+        "settings.updateVerifying": [.text("Checking the download…")],
+        "settings.updatePermission": [.text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back.")],
+        "settings.updateInstalling": [.text("Waiting for Android to install the update…")],
+        "settings.updateOffline": [.text("Couldn’t reach GitHub. Check your connection and try again.")],
+        "settings.updateRateLimited": [.text("GitHub’s limit for update checks was reached. Try again after "), .arg("time"), .text(".")],
+        "settings.updateCheckFailed": [.text("Couldn’t check for updates. Try again later.")],
+        "settings.updateDownloadFailed": [.text("The download didn’t finish. Try again.")],
+        "settings.updateChecksum": [.text("The download didn’t match its published SHA-256 and was deleted.")],
+        "settings.updateSignature": [.text("The download isn’t signed with this app’s certificate and was deleted.")],
+        "settings.updateCancelled": [.text("The update was cancelled.")],
+        "settings.updateInstallFailed": [.text("Android couldn’t install the update.")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -34,5 +120,48 @@ extension OrbitL10n {
         "settings.system": [.text("跟随系统")],
         "settings.light": [.text("浅色")],
         "settings.dark": [.text("深色")],
+        "settings.buildInformation": [.text("构建信息")],
+        "settings.buildAppSection": [.text("应用")],
+        "settings.buildDeviceSection": [.text("系统")],
+        "settings.packageLabel": [.text("包名")],
+        "settings.buildLabel": [.text("构建版本")],
+        "settings.sourceShaLabel": [.text("源码 SHA")],
+        "settings.sourceTreeLabel": [.text("源码树")],
+        "settings.sourceClean": [.text("干净")],
+        "settings.sourceModified": [.text("已修改")],
+        "settings.deviceLabel": [.text("设备")],
+        "settings.androidLabel": [.text("Android")],
+        "settings.osBuildLabel": [.text("系统版本")],
+        "settings.androidVersion": [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")],
+        "settings.aboutVersion": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")],
+        "settings.aboutUpdates": [.text("更新")],
+        "settings.checkForUpdates": [.text("检查更新")],
+        "settings.receiveBetaUpdates": [.text("接收测试版更新")],
+        "settings.receiveBetaUpdatesHint": [.text("测试版发布更早，稳定性可能略低。")],
+        "settings.updateTitle": [.text("发现新版本")],
+        "settings.updateDisabled": [.text("调试版不接收正式发布更新。")],
+        "settings.updateChecking": [.text("正在检查更新…")],
+        "settings.updateCurrent": [.text("Orbit 已是最新版本。")],
+        "settings.updateAvailable": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") 已发布。")],
+        "settings.updateInstall": [.text("下载并安装")],
+        "settings.updateNotesShowMore": [.text("展开更多")],
+        "settings.updateNotesShowLess": [.text("收起")],
+        "settings.updateNow": [.text("更新")],
+        "settings.updateLater": [.text("稍后")],
+        "settings.updateHide": [.text("隐藏")],
+        "settings.updateTryAgain": [.text("重试")],
+        "settings.updateOpenSettings": [.text("打开设置")],
+        "settings.updateDownloading": [.text("正在下载… "), .arg("received"), .text(" / "), .arg("total")],
+        "settings.updateVerifying": [.text("正在校验下载文件…")],
+        "settings.updatePermission": [.text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。")],
+        "settings.updateInstalling": [.text("正在等待 Android 安装更新…")],
+        "settings.updateOffline": [.text("无法连接到 GitHub，请检查网络连接后重试。")],
+        "settings.updateRateLimited": [.text("已达到 GitHub 更新检查频率限制，请在 "), .arg("time"), .text(" 后重试。")],
+        "settings.updateCheckFailed": [.text("无法检查更新，请稍后再试。")],
+        "settings.updateDownloadFailed": [.text("下载未完成，请重试。")],
+        "settings.updateChecksum": [.text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。")],
+        "settings.updateSignature": [.text("下载文件未使用本应用证书签名，已被删除。")],
+        "settings.updateCancelled": [.text("已取消更新。")],
+        "settings.updateInstallFailed": [.text("Android 无法安装该更新。")],
     ]
 }

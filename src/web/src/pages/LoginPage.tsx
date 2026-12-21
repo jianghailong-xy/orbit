@@ -1,10 +1,9 @@
 import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, setSession } from '../api';
+import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Button } from '../components/ui/Button';
 import {
-  APPLE_SIGN_IN_NOT_FROM_THIS_TAB,
-  APPLE_SIGN_IN_UNSTARTABLE,
   appleErrorMessage,
   appleExchangeFailure,
   startAppleSignIn,
@@ -12,14 +11,13 @@ import {
 } from '../lib/appleSignIn';
 import {
   createCodeVerifier,
-  GOOGLE_SIGN_IN_NOT_FROM_THIS_TAB,
-  GOOGLE_SIGN_IN_UNSTARTABLE,
   googleErrorMessage,
   googleExchangeFailure,
   type SignInMethods,
   startGoogleSignIn,
   takeGoogleSignIn,
 } from '../lib/googleSignIn';
+import { useLocale, type Translator } from '../lib/locale';
 import { servesPublicHome } from '../lib/publicHome';
 import './LoginPage.css';
 
@@ -46,12 +44,12 @@ export function loginDestination(next: string | null): string {
 }
 
 /** Whether a new person can open an account from this page, and with what — aligned with iPhone LoginView. */
-function signupLineFor(methods: SignInMethods | null): string | null {
+function signupLineFor(methods: SignInMethods | null, t: Translator['t']): string | null {
   const apple = Boolean(methods?.appleWeb && methods?.appleSignup);
   const google = Boolean(methods?.google && methods?.googleSignup);
-  if (apple && google) return 'New to Orbit? Continue with Apple or Google to create an account.';
-  if (apple) return 'New to Orbit? Sign in with Apple to create an account.';
-  if (google) return 'New to Orbit? Continue with Google to create an account.';
+  if (apple && google) return t('auth.signupAppleAndGoogle');
+  if (apple) return t('auth.signupAppleOnly');
+  if (google) return t('auth.signupGoogleOnly');
   return null;
 }
 
@@ -62,6 +60,7 @@ function signupLineFor(methods: SignInMethods | null): string | null {
 export const REMEMBERED_EMAIL_KEY = 'orbit_login_email';
 
 export function LoginPage() {
+  const { t } = useLocale();
   // Read once: with an email already there, the password is the only field left to type.
   const [remembered] = useState(() => localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '');
   const [email, setEmail] = useState(remembered);
@@ -78,11 +77,11 @@ export function LoginPage() {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = 'Sign in — Orbit';
+    document.title = t('auth.pageTitleSignIn');
     return () => {
       document.title = prev;
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     let live = true;
@@ -111,7 +110,7 @@ export function LoginPage() {
       started?.next ? `/login?next=${encodeURIComponent(started.next)}` : '/login',
     );
     if (ticket === null) {
-      setError(googleErrorMessage(failure!));
+      setError(googleErrorMessage(failure!, t));
       return;
     }
     if (!started) {
@@ -122,7 +121,7 @@ export function LoginPage() {
         method: 'POST',
         body: { ticket, codeVerifier: createCodeVerifier() },
       }).catch(() => {});
-      setError(GOOGLE_SIGN_IN_NOT_FROM_THIS_TAB);
+      setError(t('auth.errorGoogleNotFromThisTab'));
       return;
     }
     setGoogleBusy(true);
@@ -136,7 +135,7 @@ export function LoginPage() {
         location.href = loginDestination(started.next);
       })
       .catch((err) => {
-        setError(googleExchangeFailure(err));
+        setError(googleExchangeFailure(err, t));
         setGoogleBusy(false);
       });
   }, []);
@@ -154,7 +153,7 @@ export function LoginPage() {
       started?.next ? `/login?next=${encodeURIComponent(started.next)}` : '/login',
     );
     if (ticket === null) {
-      setError(appleErrorMessage(failure!));
+      setError(appleErrorMessage(failure!, t));
       return;
     }
     if (!started) {
@@ -162,7 +161,7 @@ export function LoginPage() {
         method: 'POST',
         body: { ticket, codeVerifier: createCodeVerifier() },
       }).catch(() => {});
-      setError(APPLE_SIGN_IN_NOT_FROM_THIS_TAB);
+      setError(t('auth.errorAppleNotFromThisTab'));
       return;
     }
     setAppleBusy(true);
@@ -175,7 +174,7 @@ export function LoginPage() {
         location.href = loginDestination(started.next);
       })
       .catch((err) => {
-        setError(appleExchangeFailure(err));
+        setError(appleExchangeFailure(err, t));
         setAppleBusy(false);
       });
   }, []);
@@ -200,7 +199,7 @@ export function LoginPage() {
     try {
       await startAppleSignIn(new URLSearchParams(window.location.search).get('next'));
     } catch {
-      setError(APPLE_SIGN_IN_UNSTARTABLE);
+      setError(t('auth.errorAppleUnstartable'));
       setAppleBusy(false);
     }
   };
@@ -212,7 +211,7 @@ export function LoginPage() {
     try {
       await startGoogleSignIn(new URLSearchParams(window.location.search).get('next'));
     } catch {
-      setError(GOOGLE_SIGN_IN_UNSTARTABLE);
+      setError(t('auth.errorGoogleUnstartable'));
       setGoogleBusy(false);
     }
   };
@@ -233,14 +232,14 @@ export function LoginPage() {
       // reload so BootGate pre-warms that first screen behind the splash.
       location.href = loginDestination(next);
     } catch (err) {
-      setError((err as Error).message || "Couldn't sign in");
+      setError((err as Error).message || t('auth.couldNotSignIn'));
       setBusy(false);
     }
   };
 
   const appleOffered = Boolean(methods?.appleWeb);
   const googleOffered = Boolean(methods?.google);
-  const signupLine = signupLineFor(methods);
+  const signupLine = signupLineFor(methods, t);
   const showHostedLinks = servesPublicHome();
 
   return (
@@ -253,9 +252,12 @@ export function LoginPage() {
               Orbit
             </a>
             <div className="login-nav-links">
-              <a href="/download">Download</a>
-              <a href="/help">Docs</a>
-              {showHostedLinks && <a href="/#pricing">Pricing</a>}
+              <a href="/download">{t('auth.navDownload')}</a>
+              <a href="/help">{t('auth.navDocs')}</a>
+              {showHostedLinks && <a href="/#pricing">{t('auth.navPricing')}</a>}
+            </div>
+            <div style={{ marginLeft: 'auto' }}>
+              <SignedOutLanguageSwitcher />
             </div>
           </nav>
         </div>
@@ -263,20 +265,20 @@ export function LoginPage() {
 
       <main className="login-main">
         <div className="login-head">
-          <h1 className="login-title">Welcome back</h1>
-          <p className="login-subtitle">Sign in to continue to Orbit</p>
+          <h1 className="login-title">{t('auth.welcomeBack')}</h1>
+          <p className="login-subtitle">{t('auth.signInSubtitle')}</p>
         </div>
 
         <form className="login-form" onSubmit={submit}>
           <div className="login-fields">
             <label className="login-field">
-              <span className="login-field-label">Email</span>
+              <span className="login-field-label">{t('auth.email')}</span>
               <span className="login-field-box">
                 <input
                   type="email"
                   name="email"
                   autoComplete="username"
-                  placeholder="you@example.com"
+                  placeholder={t('auth.emailPlaceholder')}
                   autoFocus={!remembered}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -284,13 +286,13 @@ export function LoginPage() {
               </span>
             </label>
             <label className="login-field">
-              <span className="login-field-label">Password</span>
+              <span className="login-field-label">{t('auth.password')}</span>
               <span className="login-field-box">
                 <input
                   type={showsPassword ? 'text' : 'password'}
                   name="password"
                   autoComplete="current-password"
-                  placeholder="Enter your password"
+                  placeholder={t('auth.passwordPlaceholder')}
                   autoFocus={Boolean(remembered)}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -298,7 +300,7 @@ export function LoginPage() {
                 <button
                   type="button"
                   className="login-eye"
-                  aria-label={showsPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showsPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   onClick={() => setShowsPassword((v) => !v)}
                 >
                   {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
@@ -313,12 +315,12 @@ export function LoginPage() {
             )}
 
             <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
-              {busy ? 'Signing in…' : 'Sign In'}
+              {busy ? t('auth.signingIn') : t('auth.signInButton')}
             </button>
 
             {(appleOffered || googleOffered) && (
               <>
-                <div className="login-or">or</div>
+                <div className="login-or">{t('auth.or')}</div>
                 {appleOffered && (
                   <Button
                     className="login-apple"
@@ -328,7 +330,7 @@ export function LoginPage() {
                     disabled={busy || googleBusy}
                     onClick={continueWithApple}
                   >
-                    Continue with Apple
+                    {t('auth.continueWithApple')}
                   </Button>
                 )}
                 {googleOffered && (
@@ -340,7 +342,7 @@ export function LoginPage() {
                     disabled={busy || appleBusy}
                     onClick={continueWithGoogle}
                   >
-                    Continue with Google
+                    {t('auth.continueWithGoogle')}
                   </Button>
                 )}
                 {signupLine && <p className="login-signup">{signupLine}</p>}

@@ -32,6 +32,47 @@ extension OrbitL10n {
         public static let yearAgo = "common.yearAgo"
         public static let yearFromNow = "common.yearFromNow"
         public static let addToOrbit = "common.addToOrbit"
+        public static let shareAddToSession = "common.shareAddToSession"
+        public static let shareWorkspace = "common.shareWorkspace"
+        public static let shareRecent = "common.shareRecent"
+        public static let shareAllWorkspaces = "common.shareAllWorkspaces"
+        public static let shareYouSentRecently = "common.shareYouSentRecently"
+        public static let shareOtherOpenSessions = "common.shareOtherOpenSessions"
+        public static let shareOffline = "common.shareOffline"
+        public static let shareNoMatches = "common.shareNoMatches"
+        public static let shareNoMatchingSessions = "common.shareNoMatchingSessions"
+        public static let shareNoOpenSessions = "common.shareNoOpenSessions"
+        public static let shareNoWorkspacesMatch = "common.shareNoWorkspacesMatch"
+        public static let shareNoWorkspaces = "common.shareNoWorkspaces"
+        public static let shareNoWorkspaceAndroid = "common.shareNoWorkspaceAndroid"
+        public static let shareChooseWorkspace = "common.shareChooseWorkspace"
+        public static let shareSignInFirst = "common.shareSignInFirst"
+        public static let shareSignInDetail = "common.shareSignInDetail"
+        public static let shareUnsupported = "common.shareUnsupported"
+        public static let shareNothingToAdd = "common.shareNothingToAdd"
+        public static let shareNothingShared = "common.shareNothingShared"
+        public static let shareAddFailed = "common.shareAddFailed"
+        public static let shareOpenToSend = "common.shareOpenToSend"
+        public static let shareOpenToFinish = "common.shareOpenToFinish"
+        public static let shareTooLarge = "common.shareTooLarge"
+        public static let shareFilesCount = "common.shareFilesCount"
+        public static let shareAddedTo = "common.shareAddedTo"
+        public static let shareInWorkspace = "common.shareInWorkspace"
+        public static let shareAllSessionsIn = "common.shareAllSessionsIn"
+        public static let shareSearchSessionsIn = "common.shareSearchSessionsIn"
+        public static let shareSearchSessions = "common.shareSearchSessions"
+        public static let shareYouSentAgo = "common.shareYouSentAgo"
+        public static let shareActiveAgo = "common.shareActiveAgo"
+        public static let shareSearchWorkspaces = "common.shareSearchWorkspaces"
+        public static let shareNewSessionIn = "common.shareNewSessionIn"
+        public static let shareFilesAdded = "common.shareFilesAdded"
+        public static let shareTextAdded = "common.shareTextAdded"
+        public static let shareTargetGone = "common.shareTargetGone"
+        public static let shareSessionGone = "common.shareSessionGone"
+        public static let shareSessionGoneDetail = "common.shareSessionGoneDetail"
+        public static let shareTextItem = "common.shareTextItem"
+        public static let shareLinkItem = "common.shareLinkItem"
+        public static let shareFileItem = "common.shareFileItem"
     }
 
     static let commonEn: [String: [Node]] = [
@@ -66,6 +107,47 @@ extension OrbitL10n {
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" year ago")], "other": [.arg("count"), .text(" years ago")]])],
         "common.yearFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" year")], "other": [.text("in "), .arg("count"), .text(" years")]])],
         "common.addToOrbit": [.text("Add to Orbit")],
+        "common.shareAddToSession": [.text("Add to session")],
+        "common.shareWorkspace": [.text("Workspace")],
+        "common.shareRecent": [.text("Recent")],
+        "common.shareAllWorkspaces": [.text("All workspaces")],
+        "common.shareYouSentRecently": [.text("You sent recently")],
+        "common.shareOtherOpenSessions": [.text("Other open sessions")],
+        "common.shareOffline": [.text("Offline")],
+        "common.shareNoMatches": [.text("No sessions match")],
+        "common.shareNoMatchingSessions": [.text("No matching sessions")],
+        "common.shareNoOpenSessions": [.text("No open sessions")],
+        "common.shareNoWorkspacesMatch": [.text("No workspaces match")],
+        "common.shareNoWorkspaces": [.text("Add a workspace in Orbit first.")],
+        "common.shareNoWorkspaceAndroid": [.text("No workspace to start a session in")],
+        "common.shareChooseWorkspace": [.text("Choose workspace")],
+        "common.shareSignInFirst": [.text("Sign in to Orbit first")],
+        "common.shareSignInDetail": [.text("Open Orbit and sign in, then share again.")],
+        "common.shareUnsupported": [.text("Not supported")],
+        "common.shareNothingToAdd": [.text("Nothing here can be added to Orbit.")],
+        "common.shareNothingShared": [.text("Nothing to add: the app shared no files or text.")],
+        "common.shareAddFailed": [.text("Couldn't add these items. Try again.")],
+        "common.shareOpenToSend": [.text("Open Orbit to write your message and send.")],
+        "common.shareOpenToFinish": [.text("Open Orbit to finish")],
+        "common.shareTooLarge": [.text("Too large (max "), .arg("mb"), .text(" MB)")],
+        "common.shareFilesCount": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
+        "common.shareAddedTo": [.text("Added to “"), .arg("title"), .text("”")],
+        "common.shareInWorkspace": [.text("In "), .arg("name")],
+        "common.shareAllSessionsIn": [.text("All sessions in "), .arg("name")],
+        "common.shareSearchSessionsIn": [.text("Search sessions in "), .arg("name")],
+        "common.shareSearchSessions": [.text("Search sessions")],
+        "common.shareYouSentAgo": [.text("you sent "), .arg("ago")],
+        "common.shareActiveAgo": [.text("active "), .arg("ago")],
+        "common.shareSearchWorkspaces": [.text("Search "), .arg("count"), .text(" workspaces")],
+        "common.shareNewSessionIn": [.text("New session in "), .arg("workspace")],
+        "common.shareFilesAdded": [.plural("count", ["one": [.arg("count"), .text(" shared file added")], "other": [.arg("count"), .text(" shared files added")]])],
+        "common.shareTextAdded": [.text("Shared text added")],
+        "common.shareTargetGone": [.text("That session is gone, so the shared items are in a new session")],
+        "common.shareSessionGone": [.text("That session has ended")],
+        "common.shareSessionGoneDetail": [.text("Your shared items are in a new session draft instead.")],
+        "common.shareTextItem": [.text("Text")],
+        "common.shareLinkItem": [.text("Link")],
+        "common.shareFileItem": [.text("File")],
     ]
 
     static let commonZhHans: [String: [Node]] = [
@@ -100,5 +182,46 @@ extension OrbitL10n {
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" 年前")], "other": [.arg("count"), .text(" 年前")]])],
         "common.yearFromNow": [.plural("count", ["one": [.arg("count"), .text(" 年后")], "other": [.arg("count"), .text(" 年后")]])],
         "common.addToOrbit": [.text("添加到 Orbit")],
+        "common.shareAddToSession": [.text("添加到会话")],
+        "common.shareWorkspace": [.text("工作区")],
+        "common.shareRecent": [.text("最近")],
+        "common.shareAllWorkspaces": [.text("所有工作区")],
+        "common.shareYouSentRecently": [.text("你最近发送的")],
+        "common.shareOtherOpenSessions": [.text("其他打开的会话")],
+        "common.shareOffline": [.text("离线")],
+        "common.shareNoMatches": [.text("没有匹配的会话")],
+        "common.shareNoMatchingSessions": [.text("没有匹配的会话")],
+        "common.shareNoOpenSessions": [.text("没有打开的会话")],
+        "common.shareNoWorkspacesMatch": [.text("没有匹配的工作区")],
+        "common.shareNoWorkspaces": [.text("请先在 Orbit 中添加一个工作区。")],
+        "common.shareNoWorkspaceAndroid": [.text("没有可用于新建会话的工作区")],
+        "common.shareChooseWorkspace": [.text("选择工作区")],
+        "common.shareSignInFirst": [.text("请先登录 Orbit")],
+        "common.shareSignInDetail": [.text("打开 Orbit 并登录，然后再重新分享。")],
+        "common.shareUnsupported": [.text("不支持")],
+        "common.shareNothingToAdd": [.text("这里没有可添加到 Orbit 的内容。")],
+        "common.shareNothingShared": [.text("没有可添加的内容：该应用未分享文件或文本。")],
+        "common.shareAddFailed": [.text("无法添加这些项目，请重试。")],
+        "common.shareOpenToSend": [.text("打开 Orbit 编写消息并发送。")],
+        "common.shareOpenToFinish": [.text("打开 Orbit 完成操作")],
+        "common.shareTooLarge": [.text("文件过大（最大 "), .arg("mb"), .text(" MB）")],
+        "common.shareFilesCount": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
+        "common.shareAddedTo": [.text("已添加到“"), .arg("title"), .text("”")],
+        "common.shareInWorkspace": [.text("在 "), .arg("name"), .text(" 中")],
+        "common.shareAllSessionsIn": [.arg("name"), .text(" 中的全部会话")],
+        "common.shareSearchSessionsIn": [.text("搜索 "), .arg("name"), .text(" 中的会话")],
+        "common.shareSearchSessions": [.text("搜索会话")],
+        "common.shareYouSentAgo": [.text("你发送于 "), .arg("ago")],
+        "common.shareActiveAgo": [.text("活跃于 "), .arg("ago")],
+        "common.shareSearchWorkspaces": [.text("搜索 "), .arg("count"), .text(" 个工作区")],
+        "common.shareNewSessionIn": [.text("在 "), .arg("workspace"), .text(" 中新建会话")],
+        "common.shareFilesAdded": [.plural("count", ["one": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")], "other": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")]])],
+        "common.shareTextAdded": [.text("已添加分享的文本")],
+        "common.shareTargetGone": [.text("该会话已不存在，已将分享内容放入新会话")],
+        "common.shareSessionGone": [.text("该会话已结束")],
+        "common.shareSessionGoneDetail": [.text("你分享的内容已放入新的会话草稿中。")],
+        "common.shareTextItem": [.text("文本")],
+        "common.shareLinkItem": [.text("链接")],
+        "common.shareFileItem": [.text("文件")],
     ]
 }

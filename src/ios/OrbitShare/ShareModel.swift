@@ -27,9 +27,9 @@ final class ShareModel {
             }
         }
 
-        var title: String {
+        func title(l10n: OrbitL10n) -> String {
             switch self {
-            case .newSession(let w): return ShareCopy.newSession(in: w.name)
+            case .newSession(let w): return ShareCopy.newSession(in: w.name, l10n: l10n)
             case .session(let row): return row.title
             }
         }
@@ -217,10 +217,11 @@ final class ShareModel {
         do {
             entry = try ShareInbox(root: container).write(target: destination.target, items: sources, note: text)
         } catch {
-            phase = .failed(ShareCopy.addFailed)
+            phase = .failed(l10n.t(OrbitL10n.Common.shareAddFailed))
             return
         }
         cleanUp()
+        let title = destination.title(l10n: l10n)
         #if os(macOS)
         let notified = NSWorkspace.shared.open(ShareHandoffLink.url(target: entry.target, entryID: entry.id))
         #else
@@ -228,9 +229,9 @@ final class ShareModel {
             phase = .opened
             return
         }
-        let notified = await Self.notify(entry: entry, title: destination.title, l10n: l10n)
+        let notified = await Self.notify(entry: entry, title: title, l10n: l10n)
         #endif
-        phase = .done(title: destination.title, notified: notified)
+        phase = .done(title: title, notified: notified)
     }
 
     func cleanUp() {

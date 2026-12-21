@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createTranslator,
   englishMessages,
+  type Segment,
   type UiLanguage,
   type UiLanguagePreference,
 } from '@orbit/shared';
@@ -13,8 +14,21 @@ import { updateWebPushLocale } from './webPush';
 
 export { UI_LANGUAGE_STORAGE_KEY, resolveUiLanguage } from './uiLanguage';
 
-type Translator = ReturnType<typeof createTranslator>;
-const englishTranslator: Translator = createTranslator('en', englishMessages);
+export type Translator = ReturnType<typeof createTranslator>;
+export const englishTranslator: Translator = createTranslator('en', englishMessages);
+
+/** Render parsed catalog rich-text segments with renderer-owned indexed tag components. */
+export function renderSegments(
+  segments: readonly Segment[],
+  tags: Readonly<Record<number, (children: ReactNode) => ReactNode>>,
+): ReactNode {
+  return segments.map((segment, index) => {
+    if (segment.type === 'text') return <Fragment key={index}>{segment.text}</Fragment>;
+    const children = renderSegments(segment.children, tags);
+    const render = tags[segment.index];
+    return <Fragment key={index}>{render ? render(children) : children}</Fragment>;
+  });
+}
 
 export interface LocaleContextValue {
   preference: UiLanguagePreference;

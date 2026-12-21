@@ -35,6 +35,47 @@ object Common {
     const val yearAgo = "common.yearAgo"
     const val yearFromNow = "common.yearFromNow"
     const val addToOrbit = "common.addToOrbit"
+    const val shareAddToSession = "common.shareAddToSession"
+    const val shareWorkspace = "common.shareWorkspace"
+    const val shareRecent = "common.shareRecent"
+    const val shareAllWorkspaces = "common.shareAllWorkspaces"
+    const val shareYouSentRecently = "common.shareYouSentRecently"
+    const val shareOtherOpenSessions = "common.shareOtherOpenSessions"
+    const val shareOffline = "common.shareOffline"
+    const val shareNoMatches = "common.shareNoMatches"
+    const val shareNoMatchingSessions = "common.shareNoMatchingSessions"
+    const val shareNoOpenSessions = "common.shareNoOpenSessions"
+    const val shareNoWorkspacesMatch = "common.shareNoWorkspacesMatch"
+    const val shareNoWorkspaces = "common.shareNoWorkspaces"
+    const val shareNoWorkspaceAndroid = "common.shareNoWorkspaceAndroid"
+    const val shareChooseWorkspace = "common.shareChooseWorkspace"
+    const val shareSignInFirst = "common.shareSignInFirst"
+    const val shareSignInDetail = "common.shareSignInDetail"
+    const val shareUnsupported = "common.shareUnsupported"
+    const val shareNothingToAdd = "common.shareNothingToAdd"
+    const val shareNothingShared = "common.shareNothingShared"
+    const val shareAddFailed = "common.shareAddFailed"
+    const val shareOpenToSend = "common.shareOpenToSend"
+    const val shareOpenToFinish = "common.shareOpenToFinish"
+    const val shareTooLarge = "common.shareTooLarge"
+    const val shareFilesCount = "common.shareFilesCount"
+    const val shareAddedTo = "common.shareAddedTo"
+    const val shareInWorkspace = "common.shareInWorkspace"
+    const val shareAllSessionsIn = "common.shareAllSessionsIn"
+    const val shareSearchSessionsIn = "common.shareSearchSessionsIn"
+    const val shareSearchSessions = "common.shareSearchSessions"
+    const val shareYouSentAgo = "common.shareYouSentAgo"
+    const val shareActiveAgo = "common.shareActiveAgo"
+    const val shareSearchWorkspaces = "common.shareSearchWorkspaces"
+    const val shareNewSessionIn = "common.shareNewSessionIn"
+    const val shareFilesAdded = "common.shareFilesAdded"
+    const val shareTextAdded = "common.shareTextAdded"
+    const val shareTargetGone = "common.shareTargetGone"
+    const val shareSessionGone = "common.shareSessionGone"
+    const val shareSessionGoneDetail = "common.shareSessionGoneDetail"
+    const val shareTextItem = "common.shareTextItem"
+    const val shareLinkItem = "common.shareLinkItem"
+    const val shareFileItem = "common.shareFileItem"
 }
 
 internal val commonEn: Map<String, List<Node>> = mapOf(
@@ -69,6 +110,47 @@ internal val commonEn: Map<String, List<Node>> = mapOf(
     "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" year ago")), "other" to listOf(Node.Arg("count"), Node.Text(" years ago"))))),
     "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" year")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" years"))))),
     "common.addToOrbit" to listOf(Node.Text("Add to Orbit")),
+    "common.shareAddToSession" to listOf(Node.Text("Add to session")),
+    "common.shareWorkspace" to listOf(Node.Text("Workspace")),
+    "common.shareRecent" to listOf(Node.Text("Recent")),
+    "common.shareAllWorkspaces" to listOf(Node.Text("All workspaces")),
+    "common.shareYouSentRecently" to listOf(Node.Text("You sent recently")),
+    "common.shareOtherOpenSessions" to listOf(Node.Text("Other open sessions")),
+    "common.shareOffline" to listOf(Node.Text("Offline")),
+    "common.shareNoMatches" to listOf(Node.Text("No sessions match")),
+    "common.shareNoMatchingSessions" to listOf(Node.Text("No matching sessions")),
+    "common.shareNoOpenSessions" to listOf(Node.Text("No open sessions")),
+    "common.shareNoWorkspacesMatch" to listOf(Node.Text("No workspaces match")),
+    "common.shareNoWorkspaces" to listOf(Node.Text("Add a workspace in Orbit first.")),
+    "common.shareNoWorkspaceAndroid" to listOf(Node.Text("No workspace to start a session in")),
+    "common.shareChooseWorkspace" to listOf(Node.Text("Choose workspace")),
+    "common.shareSignInFirst" to listOf(Node.Text("Sign in to Orbit first")),
+    "common.shareSignInDetail" to listOf(Node.Text("Open Orbit and sign in, then share again.")),
+    "common.shareUnsupported" to listOf(Node.Text("Not supported")),
+    "common.shareNothingToAdd" to listOf(Node.Text("Nothing here can be added to Orbit.")),
+    "common.shareNothingShared" to listOf(Node.Text("Nothing to add: the app shared no files or text.")),
+    "common.shareAddFailed" to listOf(Node.Text("Couldn't add these items. Try again.")),
+    "common.shareOpenToSend" to listOf(Node.Text("Open Orbit to write your message and send.")),
+    "common.shareOpenToFinish" to listOf(Node.Text("Open Orbit to finish")),
+    "common.shareTooLarge" to listOf(Node.Text("Too large (max "), Node.Arg("mb"), Node.Text(" MB)")),
+    "common.shareFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files"))))),
+    "common.shareAddedTo" to listOf(Node.Text("Added to “"), Node.Arg("title"), Node.Text("”")),
+    "common.shareInWorkspace" to listOf(Node.Text("In "), Node.Arg("name")),
+    "common.shareAllSessionsIn" to listOf(Node.Text("All sessions in "), Node.Arg("name")),
+    "common.shareSearchSessionsIn" to listOf(Node.Text("Search sessions in "), Node.Arg("name")),
+    "common.shareSearchSessions" to listOf(Node.Text("Search sessions")),
+    "common.shareYouSentAgo" to listOf(Node.Text("you sent "), Node.Arg("ago")),
+    "common.shareActiveAgo" to listOf(Node.Text("active "), Node.Arg("ago")),
+    "common.shareSearchWorkspaces" to listOf(Node.Text("Search "), Node.Arg("count"), Node.Text(" workspaces")),
+    "common.shareNewSessionIn" to listOf(Node.Text("New session in "), Node.Arg("workspace")),
+    "common.shareFilesAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" shared file added")), "other" to listOf(Node.Arg("count"), Node.Text(" shared files added"))))),
+    "common.shareTextAdded" to listOf(Node.Text("Shared text added")),
+    "common.shareTargetGone" to listOf(Node.Text("That session is gone, so the shared items are in a new session")),
+    "common.shareSessionGone" to listOf(Node.Text("That session has ended")),
+    "common.shareSessionGoneDetail" to listOf(Node.Text("Your shared items are in a new session draft instead.")),
+    "common.shareTextItem" to listOf(Node.Text("Text")),
+    "common.shareLinkItem" to listOf(Node.Text("Link")),
+    "common.shareFileItem" to listOf(Node.Text("File")),
 )
 
 internal val commonZhHans: Map<String, List<Node>> = mapOf(
@@ -103,4 +185,45 @@ internal val commonZhHans: Map<String, List<Node>> = mapOf(
     "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年前")), "other" to listOf(Node.Arg("count"), Node.Text(" 年前"))))),
     "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年后")), "other" to listOf(Node.Arg("count"), Node.Text(" 年后"))))),
     "common.addToOrbit" to listOf(Node.Text("添加到 Orbit")),
+    "common.shareAddToSession" to listOf(Node.Text("添加到会话")),
+    "common.shareWorkspace" to listOf(Node.Text("工作区")),
+    "common.shareRecent" to listOf(Node.Text("最近")),
+    "common.shareAllWorkspaces" to listOf(Node.Text("所有工作区")),
+    "common.shareYouSentRecently" to listOf(Node.Text("你最近发送的")),
+    "common.shareOtherOpenSessions" to listOf(Node.Text("其他打开的会话")),
+    "common.shareOffline" to listOf(Node.Text("离线")),
+    "common.shareNoMatches" to listOf(Node.Text("没有匹配的会话")),
+    "common.shareNoMatchingSessions" to listOf(Node.Text("没有匹配的会话")),
+    "common.shareNoOpenSessions" to listOf(Node.Text("没有打开的会话")),
+    "common.shareNoWorkspacesMatch" to listOf(Node.Text("没有匹配的工作区")),
+    "common.shareNoWorkspaces" to listOf(Node.Text("请先在 Orbit 中添加一个工作区。")),
+    "common.shareNoWorkspaceAndroid" to listOf(Node.Text("没有可用于新建会话的工作区")),
+    "common.shareChooseWorkspace" to listOf(Node.Text("选择工作区")),
+    "common.shareSignInFirst" to listOf(Node.Text("请先登录 Orbit")),
+    "common.shareSignInDetail" to listOf(Node.Text("打开 Orbit 并登录，然后再重新分享。")),
+    "common.shareUnsupported" to listOf(Node.Text("不支持")),
+    "common.shareNothingToAdd" to listOf(Node.Text("这里没有可添加到 Orbit 的内容。")),
+    "common.shareNothingShared" to listOf(Node.Text("没有可添加的内容：该应用未分享文件或文本。")),
+    "common.shareAddFailed" to listOf(Node.Text("无法添加这些项目，请重试。")),
+    "common.shareOpenToSend" to listOf(Node.Text("打开 Orbit 编写消息并发送。")),
+    "common.shareOpenToFinish" to listOf(Node.Text("打开 Orbit 完成操作")),
+    "common.shareTooLarge" to listOf(Node.Text("文件过大（最大 "), Node.Arg("mb"), Node.Text(" MB）")),
+    "common.shareFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件"))))),
+    "common.shareAddedTo" to listOf(Node.Text("已添加到“"), Node.Arg("title"), Node.Text("”")),
+    "common.shareInWorkspace" to listOf(Node.Text("在 "), Node.Arg("name"), Node.Text(" 中")),
+    "common.shareAllSessionsIn" to listOf(Node.Arg("name"), Node.Text(" 中的全部会话")),
+    "common.shareSearchSessionsIn" to listOf(Node.Text("搜索 "), Node.Arg("name"), Node.Text(" 中的会话")),
+    "common.shareSearchSessions" to listOf(Node.Text("搜索会话")),
+    "common.shareYouSentAgo" to listOf(Node.Text("你发送于 "), Node.Arg("ago")),
+    "common.shareActiveAgo" to listOf(Node.Text("活跃于 "), Node.Arg("ago")),
+    "common.shareSearchWorkspaces" to listOf(Node.Text("搜索 "), Node.Arg("count"), Node.Text(" 个工作区")),
+    "common.shareNewSessionIn" to listOf(Node.Text("在 "), Node.Arg("workspace"), Node.Text(" 中新建会话")),
+    "common.shareFilesAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件")), "other" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件"))))),
+    "common.shareTextAdded" to listOf(Node.Text("已添加分享的文本")),
+    "common.shareTargetGone" to listOf(Node.Text("该会话已不存在，已将分享内容放入新会话")),
+    "common.shareSessionGone" to listOf(Node.Text("该会话已结束")),
+    "common.shareSessionGoneDetail" to listOf(Node.Text("你分享的内容已放入新的会话草稿中。")),
+    "common.shareTextItem" to listOf(Node.Text("文本")),
+    "common.shareLinkItem" to listOf(Node.Text("链接")),
+    "common.shareFileItem" to listOf(Node.Text("文件")),
 )

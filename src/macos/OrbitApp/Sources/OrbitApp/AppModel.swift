@@ -1183,7 +1183,7 @@ final class AppModel {
     func login() async {
         errorText = nil
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         configure(url)
@@ -1202,7 +1202,7 @@ final class AppModel {
             password = ""
             signedIn = true
         } catch {
-            errorText = LoginFailure.message(for: error)
+            errorText = LoginFailure.message(for: error, l10n: l10n)
         }
     }
 
@@ -1247,11 +1247,11 @@ final class AppModel {
         guard !busy, !googleBusy else { return }
         errorText = nil
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         guard let anchor = googleSignInAnchor else {
-            errorText = LoginFailure.googleUnavailable
+            errorText = l10n.t(OrbitL10n.Auth.errorGoogleUnavailable)
             return
         }
         configure(url)
@@ -1269,7 +1269,7 @@ final class AppModel {
         } catch GoogleSignInError.cancelled {
             // The sheet was closed: the page stays as it was.
         } catch {
-            errorText = LoginFailure.googleMessage(for: error)
+            errorText = LoginFailure.googleMessage(for: error, l10n: l10n)
         }
     }
 
@@ -1285,17 +1285,17 @@ final class AppModel {
             authorization = value
         case .failure(let error):
             if (error as? ASAuthorizationError)?.code == .canceled { return }
-            errorText = LoginFailure.appleFailed
+            errorText = l10n.t(OrbitL10n.Auth.errorAppleFailed)
             return
         }
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
               let tokenData = credential.identityToken,
               let identityToken = String(data: tokenData, encoding: .utf8) else {
-            errorText = LoginFailure.appleFailed
+            errorText = l10n.t(OrbitL10n.Auth.errorAppleFailed)
             return
         }
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         configure(url)
@@ -1315,7 +1315,7 @@ final class AppModel {
             password = ""
             signedIn = true
         } catch {
-            errorText = LoginFailure.appleMessage(for: error)
+            errorText = LoginFailure.appleMessage(for: error, l10n: l10n)
         }
     }
 

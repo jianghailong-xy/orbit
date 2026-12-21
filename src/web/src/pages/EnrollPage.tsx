@@ -10,15 +10,16 @@ import {
   logoutSession,
   type DeviceEnrollment,
 } from '../api';
+import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { copyText } from '../lib/clipboard';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { machineDraftPath } from '../lib/machineSetup';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
-import { ENROLL_NEXT_BODY, ENROLL_NEXT_TITLE, ENROLL_OPEN_MACHINE, START_A_SESSION } from '../lib/machineSetupCopy';
 import { meQuery } from '../lib/queries';
 import { ago } from '../lib/runnerEngines';
 import { useToast } from '../lib/toast';
@@ -56,7 +57,10 @@ function EnrollMark({ mark }: { mark: Mark }) {
 /** The login's page — its background, its column — around one state of the request. */
 function EnrollShell({ mark, children }: { mark: Mark; children: ReactNode }) {
   return (
-    <div className="login-page enroll-page">
+    <div className="login-page enroll-page" style={{ position: 'relative' }}>
+      <div style={{ position: 'absolute', top: 16, right: 20 }}>
+        <SignedOutLanguageSwitcher />
+      </div>
       <main className="enroll-form">
         <EnrollMark mark={mark} />
         {children}
@@ -81,21 +85,22 @@ export function EnrollmentDetails({
   expiresIn?: number | null;
   onSwitchAccount?: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <dl className="enroll-facts">
       <div>
-        <dt>Machine</dt>
+        <dt>{t('auth.enrollMachine')}</dt>
         <dd className="enroll-fact-strong">{info.name}</dd>
       </div>
       {info.hostname && info.hostname !== info.name && (
         <div>
-          <dt>Hostname</dt>
+          <dt>{t('auth.enrollHostname')}</dt>
           <dd>{info.hostname}</dd>
         </div>
       )}
       {info.labels.length > 0 && (
         <div>
-          <dt>Labels</dt>
+          <dt>{t('auth.enrollLabels')}</dt>
           <dd>
             {info.labels.map((l) => (
               <Badge key={l}>{l}</Badge>
@@ -105,21 +110,21 @@ export function EnrollmentDetails({
       )}
       {info.requesterIp && (
         <div>
-          <dt>From</dt>
+          <dt>{t('auth.enrollFrom')}</dt>
           <dd>
             {info.requesterIp}
-            {info.sameNetwork && <span className="enroll-fact-ok"> · same network as this browser</span>}
+            {info.sameNetwork && <span className="enroll-fact-ok">{t('auth.enrollSameNetwork')}</span>}
           </dd>
         </div>
       )}
       {account && (
         <div>
-          <dt>Account</dt>
+          <dt>{t('auth.enrollAccount')}</dt>
           <dd className="enroll-fact-row">
             <span>{account}</span>
             {onSwitchAccount && (
               <button type="button" className="enroll-text-button" onClick={onSwitchAccount}>
-                Switch
+                {t('auth.enrollSwitch')}
               </button>
             )}
           </dd>
@@ -127,8 +132,10 @@ export function EnrollmentDetails({
       )}
       {expiresIn != null && (
         <div>
-          <dt>Expires</dt>
-          <dd className={expiresIn < 60_000 ? 'enroll-fact-warning' : undefined}>in {countdown(expiresIn)}</dd>
+          <dt>{t('auth.enrollExpires')}</dt>
+          <dd className={expiresIn < 60_000 ? 'enroll-fact-warning' : undefined}>
+            {t('auth.enrollExpiresIn', { time: countdown(expiresIn) })}
+          </dd>
         </div>
       )}
     </dl>
@@ -141,6 +148,7 @@ export function EnrollmentDetails({
  * to approve comes straight from it.
  */
 export function EnrollPage() {
+  const { t, segments } = useLocale();
   const message = useToast();
   const code = new URLSearchParams(window.location.search).get('code') ?? '';
   const { data: me } = useQuery(meQuery());
@@ -184,7 +192,7 @@ export function EnrollPage() {
     } catch (e) {
       // Expired, or used up, while the page sat open: say so in place of the request.
       if (e instanceof ApiError && e.status === 404) setGone(true);
-      else message.error(wanted === 'APPROVED' ? "Couldn't register this machine" : "Couldn't deny this request", (e as Error).message);
+      else message.error(wanted === 'APPROVED' ? t('auth.enrollCouldNotRegister') : t('auth.enrollCouldNotDeny'), (e as Error).message);
     } finally {
       setSubmitting(null);
     }
@@ -211,26 +219,19 @@ export function EnrollPage() {
   if (!code || expired || !info) {
     return (
       <EnrollShell mark="expired">
-        <h1 className="login-title">{code ? 'This link has expired' : 'This link is missing its code'}</h1>
+        <h1 className="login-title">{code ? t('auth.enrollLinkExpired') : t('auth.enrollLinkMissingCode')}</h1>
         <p className="login-subtitle">
-          {code ? (
-            <>
-              A register link works once, for 10 minutes. Run <code>orbit register</code> on the machine again — it
-              prints a new one.
-            </>
-          ) : (
-            <>
-              Open the link that <code>orbit register</code> printed in your terminal.
-            </>
-          )}
+          {renderSegments(segments(code ? 'auth.enrollExpiredDetail' : 'auth.enrollMissingCodeDetail'), {
+            0: (c) => <code>{c}</code>,
+          })}
         </p>
         <button
           type="button"
           className="enroll-command"
-          aria-label="Copy orbit register"
+          aria-label={t('auth.enrollCopyCommand')}
           onClick={() =>
             void copyText('orbit register').then((ok) =>
-              ok ? message.success('Command copied') : message.error("Couldn't copy the command"),
+              ok ? message.success(t('auth.enrollCommandCopied')) : message.error(t('auth.enrollCopyCommandFailed')),
             )
           }
         >
@@ -238,7 +239,7 @@ export function EnrollPage() {
           <CopyOutlined className="enroll-command-copy" />
         </button>
         <a className="enroll-quiet-link" href="/">
-          Go to Orbit
+          {t('auth.enrollGoToOrbit')}
         </a>
       </EnrollShell>
     );
@@ -247,22 +248,23 @@ export function EnrollPage() {
   if (decision === 'APPROVED') {
     return (
       <EnrollShell mark="approved">
-        <h1 className="login-title">Machine registered</h1>
+        <h1 className="login-title">{t('auth.enrollRegisteredTitle')}</h1>
         <p className="login-subtitle">
-          <b className="enroll-name">{info.name}</b> is on your account. Go back to the terminal — it finishes setting
-          up by itself.
+          {renderSegments(segments('auth.enrollRegisteredDetail', { name: info.name }), {
+            0: (c) => <b className="enroll-name">{c}</b>,
+          })}
         </p>
         <div className="enroll-next">
-          <div className="enroll-next-title">{ENROLL_NEXT_TITLE}</div>
-          <div className="enroll-next-body">{ENROLL_NEXT_BODY}</div>
+          <div className="enroll-next-title">{t('auth.enrollNextTitle')}</div>
+          <div className="enroll-next-body">{t('auth.enrollNextBody')}</div>
         </div>
         <div className="enroll-actions">
           <a className="login-submit enroll-submit-link" href={runnerId ? machineDraftPath(runnerId) : '/'}>
-            {START_A_SESSION}
+            {t('auth.enrollStartSession')}
           </a>
         </div>
         <a className="enroll-quiet-link" href={runnerId ? `/settings/machines/${encodeId(runnerId)}` : '/settings/general'}>
-          {ENROLL_OPEN_MACHINE}
+          {t('auth.enrollOpenMachine')}
         </a>
       </EnrollShell>
     );
@@ -271,13 +273,14 @@ export function EnrollPage() {
   if (decision === 'DENIED') {
     return (
       <EnrollShell mark="denied">
-        <h1 className="login-title">Request denied</h1>
+        <h1 className="login-title">{t('auth.enrollDeniedTitle')}</h1>
         <p className="login-subtitle">
-          Nothing was added to your account. <code>orbit register</code> in that terminal stops and says the request was
-          denied.
+          {renderSegments(segments('auth.enrollDeniedDetail'), {
+            0: (c) => <code>{c}</code>,
+          })}
         </p>
         <a className="enroll-quiet-link" href="/">
-          Go to Orbit
+          {t('auth.enrollGoToOrbit')}
         </a>
       </EnrollShell>
     );
@@ -286,15 +289,17 @@ export function EnrollPage() {
   const conflict = info.nameConflict;
   return (
     <EnrollShell mark="pending">
-      <h1 className="login-title">{conflict ? 'Re-register this machine?' : 'Approve this machine?'}</h1>
+      <h1 className="login-title">{conflict ? t('auth.enrollReregisterTitle') : t('auth.enrollApproveTitle')}</h1>
       <p className="login-subtitle">
-        A terminal ran <code>orbit register</code> and is waiting. Approve only if that was you, just now.
+        {renderSegments(segments('auth.enrollPendingSubtitle'), {
+          0: (c) => <code>{c}</code>,
+        })}
       </p>
 
-      <div className="enroll-code" aria-label="Verification code">
+      <div className="enroll-code" aria-label={t('auth.enrollVerificationCode')}>
         {info.userCode}
       </div>
-      <p className="enroll-code-hint">It should match the code in your terminal.</p>
+      <p className="enroll-code-hint">{t('auth.enrollVerificationCodeHint')}</p>
 
       <EnrollmentDetails info={info} account={me?.email} expiresIn={expiresIn} onSwitchAccount={() => void switchAccount()} />
 
@@ -302,13 +307,13 @@ export function EnrollPage() {
         <Alert
           type="warning"
           className="enroll-alert"
-          title={`"${info.name}" is already on your account`}
+          title={t('auth.enrollConflictTitle', { name: info.name })}
           description={
             <>
-              {info.existingLastSeenAt && <>Last online {ago(info.existingLastSeenAt, now)}. </>}
-              Approving gives it a new credential and the old one stops working; its workspaces and history stay. A
-              different computer with the same name? Deny, then run <code>orbit register --name &lt;new-name&gt;</code>{' '}
-              on it.
+              {info.existingLastSeenAt && t('auth.enrollConflictLastSeen', { ago: ago(info.existingLastSeenAt, now) })}
+              {renderSegments(segments('auth.enrollConflictDetail', { command: 'orbit register --name <new-name>' }), {
+                0: (c) => <code>{c}</code>,
+              })}
             </>
           }
         />
@@ -321,7 +326,7 @@ export function EnrollPage() {
           disabled={submitting !== null}
           onClick={() => void decide('APPROVED')}
         >
-          {submitting === 'APPROVED' ? 'Approving…' : conflict ? 'Re-register' : 'Approve'}
+          {submitting === 'APPROVED' ? t('auth.enrollApproving') : conflict ? t('auth.enrollReregister') : t('auth.enrollApprove')}
         </button>
         <Button
           className="enroll-deny"
@@ -330,14 +335,11 @@ export function EnrollPage() {
           loading={submitting === 'DENIED'}
           onClick={() => void decide('DENIED')}
         >
-          Deny
+          {t('auth.enrollDeny')}
         </Button>
       </div>
 
-      <p className="enroll-note">
-        Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in
-        Settings → Machines &amp; models.
-      </p>
+      <p className="enroll-note">{t('auth.enrollNote')}</p>
     </EnrollShell>
   );
 }

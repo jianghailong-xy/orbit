@@ -118,7 +118,7 @@ struct ShareView: View {
 
     private func title(_ p: SharePage) -> String {
         switch p {
-        case .workspaces: return ShareCopy.workspace
+        case .workspaces: return l10n.t(OrbitL10n.Common.shareWorkspace)
         case .sessions: return model.workspace?.name ?? l10n.t(OrbitL10n.Common.addToOrbit)
         }
     }
@@ -159,7 +159,7 @@ struct ShareView: View {
                 if case .failed(let message) = model.phase {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 } else if model.going.isEmpty {
-                    Text(ShareCopy.nothingToAdd).font(.footnote).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Common.shareNothingToAdd)).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if let workspace = model.workspace {
@@ -167,7 +167,7 @@ struct ShareView: View {
                     WorkspaceRow(workspace: workspace, opens: model.workspaces.count > 1) { push(.workspaces) }
                         .disabled(model.adding != nil)
                 }
-                Section(ShareCopy.inWorkspace(workspace.name)) {
+                Section(ShareCopy.inWorkspace(workspace.name, l10n: l10n)) {
                     let newSession = ShareModel.Destination.newSession(workspace)
                     DestinationRow(title: l10n.t(OrbitL10n.Sessions.newSession), subtitle: nil, isNew: true,
                                    busy: model.adding == newSession) { go(newSession) }
@@ -179,7 +179,7 @@ struct ShareView: View {
                     if sessions.count > SharePicker.inlineSessions {
                         Button { push(.sessions) } label: {
                             HStack {
-                                Label(ShareCopy.allSessions(in: workspace.name), systemImage: "magnifyingglass")
+                                Label(ShareCopy.allSessions(in: workspace.name, l10n: l10n), systemImage: "magnifyingglass")
                                     .foregroundStyle(Color.accentColor)
                                 Spacer(minLength: 8)
                                 PushChevron()
@@ -192,7 +192,7 @@ struct ShareView: View {
                 }
             } else {
                 Section {
-                    Text(ShareCopy.noWorkspaces).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Common.shareNoWorkspaces)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -200,7 +200,7 @@ struct ShareView: View {
 
     private func sessionRow(_ row: RecentSessionsSnapshot.Row) -> some View {
         let destination = ShareModel.Destination.session(row)
-        return DestinationRow(title: row.title, subtitle: ShareCopy.sessionSubtitle(row), isNew: false,
+        return DestinationRow(title: row.title, subtitle: ShareCopy.sessionSubtitle(row, l10n: l10n), isNew: false,
                               busy: model.adding == destination) { go(destination) }
             .disabled(!model.canGo)
     }
@@ -212,22 +212,22 @@ struct ShareView: View {
         return List {
             if model.workspaces.count >= SharePicker.workspaceSearchFrom {
                 Section {
-                    SearchField(prompt: ShareCopy.searchWorkspaces(model.workspaces.count), text: $model.workspaceQuery)
+                    SearchField(prompt: ShareCopy.searchWorkspaces(model.workspaces.count, l10n: l10n), text: $model.workspaceQuery)
                 }
             }
             if !groups.recent.isEmpty {
-                Section(ShareCopy.recent) {
+                Section(l10n.t(OrbitL10n.Common.shareRecent)) {
                     ForEach(groups.recent, id: \.id) { workspaceChoice($0) }
                 }
             }
             Section {
                 if groups.recent.isEmpty && groups.all.isEmpty {
-                    Text(ShareCopy.noWorkspacesMatch).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Common.shareNoWorkspacesMatch)).foregroundStyle(.secondary)
                 }
                 ForEach(groups.all, id: \.id) { workspaceChoice($0) }
             } header: {
                 // A search lists its matches alone, without the Recent / All split.
-                if !groups.all.isEmpty && model.workspaceQuery.isEmpty { Text(ShareCopy.allWorkspaces) }
+                if !groups.all.isEmpty && model.workspaceQuery.isEmpty { Text(l10n.t(OrbitL10n.Common.shareAllWorkspaces)) }
             }
         }
     }
@@ -242,7 +242,7 @@ struct ShareView: View {
                 Text(w.name).foregroundStyle(w.offline ? .secondary : .primary).lineLimit(1)
                 Spacer(minLength: 8)
                 if w.offline {
-                    Text(ShareCopy.offline).font(.footnote).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Common.shareOffline)).font(.footnote).foregroundStyle(.secondary)
                 }
                 if w.id == model.workspace?.id {
                     Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
@@ -260,20 +260,20 @@ struct ShareView: View {
         let groups = model.sessionGroups(query: model.sessionQuery)
         return List {
             Section {
-                SearchField(prompt: ShareCopy.searchSessions(in: model.workspace?.name ?? ""), text: $model.sessionQuery)
+                SearchField(prompt: ShareCopy.searchSessions(in: model.workspace?.name ?? "", l10n: l10n), text: $model.sessionQuery)
             }
             if groups.sent.isEmpty && groups.others.isEmpty {
                 Section {
-                    Text(ShareCopy.noMatches).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Common.shareNoMatches)).foregroundStyle(.secondary)
                 }
             }
             if !groups.sent.isEmpty {
-                Section(ShareCopy.youSentRecently) {
+                Section(l10n.t(OrbitL10n.Common.shareYouSentRecently)) {
                     ForEach(groups.sent, id: \.id) { sessionRow($0) }
                 }
             }
             if !groups.others.isEmpty {
-                Section(ShareCopy.otherOpenSessions) {
+                Section(l10n.t(OrbitL10n.Common.shareOtherOpenSessions)) {
                     ForEach(groups.others, id: \.id) { sessionRow($0) }
                 }
             }
@@ -318,6 +318,7 @@ private struct SearchField: View {
 /// Workspace · its name and a push chevron: it opens the workspace page, not a menu in place. With
 /// one workspace there is nothing to choose, so the row has no chevron and does nothing.
 private struct WorkspaceRow: View {
+    @Environment(\.l10n) private var l10n
     let workspace: RecentSessionsSnapshot.Workspace
     let opens: Bool
     let onTap: () -> Void
@@ -325,7 +326,7 @@ private struct WorkspaceRow: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 8) {
-                Text(ShareCopy.workspace).foregroundStyle(.primary)
+                Text(l10n.t(OrbitL10n.Common.shareWorkspace)).foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 OnlineDot(offline: workspace.offline)
                 Text(workspace.name).foregroundStyle(.secondary).lineLimit(1)
@@ -435,10 +436,11 @@ private struct FlowLayout: Layout {
 }
 
 private struct Chip: View {
+    @Environment(\.l10n) private var l10n
     let item: SharePickerItem
 
     var body: some View {
-        let reason = item.rejectReason
+        let reason = item.rejectReason(l10n: l10n)
         HStack(spacing: 6) {
             Text(item.badge)
                 .font(.caption2.weight(.bold))
@@ -469,12 +471,14 @@ private struct Chip: View {
 }
 
 private struct SignedOutView: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "person.crop.circle.badge.exclamationmark")
                 .font(.system(size: 44)).foregroundStyle(.secondary)
-            Text(ShareCopy.signInFirst).font(.headline)
-            Text(ShareCopy.signInDetail).font(.subheadline).foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Common.shareSignInFirst)).font(.headline)
+            Text(l10n.t(OrbitL10n.Common.shareSignInDetail)).font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding(32)
@@ -492,9 +496,9 @@ private struct DoneView: View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 60)).foregroundStyle(.green)
-            Text(ShareCopy.added(to: title)).font(.title3.weight(.semibold))
+            Text(ShareCopy.added(to: title, l10n: l10n)).font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
-            Text(notified ? ShareCopy.openToSend : ShareCopy.openToFinish)
+            Text(notified ? l10n.t(OrbitL10n.Common.shareOpenToSend) : l10n.t(OrbitL10n.Common.shareOpenToFinish))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button(l10n.t(OrbitL10n.Common.done), action: onDone)

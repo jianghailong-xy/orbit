@@ -7,80 +7,97 @@ import Foundation
 
 /// Every word the share picker, its notification and the app's claim say.
 public enum ShareCopy {
-    public static let title = "Add to Orbit"
-    public static let cancel = "Cancel"
-    public static let back = "Back"
-    public static let newSession = "New session"
-    public static let workspace = "Workspace"
-    public static let recent = "Recent"
-    public static let allWorkspaces = "All workspaces"
+    private static let en = OrbitL10n(.en)
+
+    public static var title: String { en.t(OrbitL10n.Common.addToOrbit) }
+    public static var cancel: String { en.t(OrbitL10n.Common.cancel) }
+    public static var back: String { en.t(OrbitL10n.Common.back) }
+    public static var newSession: String { en.t(OrbitL10n.Sessions.newSession) }
+    public static var workspace: String { en.t(OrbitL10n.Common.shareWorkspace) }
+    public static var recent: String { en.t(OrbitL10n.Common.shareRecent) }
+    public static var allWorkspaces: String { en.t(OrbitL10n.Common.shareAllWorkspaces) }
     /// The all-sessions page's (panel D) two groups: the sessions the person sent in, then the rest.
-    public static let youSentRecently = "You sent recently"
-    public static let otherOpenSessions = "Other open sessions"
-    public static let offline = "Offline"
-    public static let noMatches = "No sessions match"
-    public static let noWorkspacesMatch = "No workspaces match"
-    public static let noWorkspaces = "Add a workspace in Orbit first."
-    public static let signInFirst = "Sign in to Orbit first"
-    public static let signInDetail = "Open Orbit and sign in, then share again."
-    public static let unsupported = "Not supported"
-    public static let nothingToAdd = "Nothing here can be added to Orbit."
-    public static let addFailed = "Couldn't add these items. Try again."
-    public static let openToSend = "Open Orbit to write your message and send."
-    public static let openToFinish = "Open Orbit to finish"
-    public static let done = "Done"
+    public static var youSentRecently: String { en.t(OrbitL10n.Common.shareYouSentRecently) }
+    public static var otherOpenSessions: String { en.t(OrbitL10n.Common.shareOtherOpenSessions) }
+    public static var offline: String { en.t(OrbitL10n.Common.shareOffline) }
+    public static var noMatches: String { en.t(OrbitL10n.Common.shareNoMatches) }
+    public static var noWorkspacesMatch: String { en.t(OrbitL10n.Common.shareNoWorkspacesMatch) }
+    public static var noWorkspaces: String { en.t(OrbitL10n.Common.shareNoWorkspaces) }
+    public static var signInFirst: String { en.t(OrbitL10n.Common.shareSignInFirst) }
+    public static var signInDetail: String { en.t(OrbitL10n.Common.shareSignInDetail) }
+    public static var unsupported: String { en.t(OrbitL10n.Common.shareUnsupported) }
+    public static var nothingToAdd: String { en.t(OrbitL10n.Common.shareNothingToAdd) }
+    public static var addFailed: String { en.t(OrbitL10n.Common.shareAddFailed) }
+    public static var openToSend: String { en.t(OrbitL10n.Common.shareOpenToSend) }
+    public static var openToFinish: String { en.t(OrbitL10n.Common.shareOpenToFinish) }
+    public static var done: String { en.t(OrbitL10n.Common.done) }
 
     /// The struck-out row's reason: over the cap the app's own attach path applies to that kind.
-    public static func tooLarge(maxBytes: Int) -> String {
-        "Too large (max \(maxBytes / (1024 * 1024)) MB)"
+    public static func tooLarge(maxBytes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareTooLarge, ["mb": .number(maxBytes / (1024 * 1024))])
     }
 
     /// "1 file", "3 files".
-    public static func files(_ count: Int) -> String { count == 1 ? "1 file" : "\(count) files" }
+    public static func files(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareFilesCount, ["count": .number(count)])
+    }
 
     /// The done state's heading.
-    public static func added(to title: String) -> String { "Added to “\(title)”" }
+    public static func added(to title: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareAddedTo, ["title": .text(title)])
+    }
 
     /// The local notification's body; a share of text alone says so instead of "0 files".
-    public static func notificationBody(files count: Int, title: String) -> String {
-        let lead = count == 0 ? "Your text is ready" : "\(files(count)) ready"
-        return "\(lead) in “\(title)” — tap to finish"
+    public static func notificationBody(files count: Int, title: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        count == 0
+            ? l10n.t(OrbitL10n.Notifications.shareTextReady, ["title": .text(title)])
+            : l10n.t(OrbitL10n.Notifications.shareFilesReady, ["title": .text(title), "count": .number(count)])
     }
 
     /// The heading over what can be done in the chosen workspace.
-    public static func inWorkspace(_ name: String) -> String { "In \(name)" }
+    public static func inWorkspace(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareInWorkspace, ["name": .text(name)])
+    }
 
     /// The row that opens every session of the chosen workspace.
-    public static func allSessions(in name: String) -> String { "All sessions in \(name)" }
+    public static func allSessions(in name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareAllSessionsIn, ["name": .text(name)])
+    }
 
     /// The search field over one workspace's sessions.
-    public static func searchSessions(in name: String) -> String { "Search sessions in \(name)" }
+    public static func searchSessions(in name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareSearchSessionsIn, ["name": .text(name)])
+    }
 
     /// A session row's subtitle: "you sent 40m ago" for one ordered by the person's own last message,
     /// "active 41m ago" for one ordered by its activity.
-    public static func sessionSubtitle(_ row: RecentSessionsSnapshot.Row, now: Date = Date()) -> String? {
+    public static func sessionSubtitle(_ row: RecentSessionsSnapshot.Row, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let iso = { ISO8601DateFormatter().string(from: $0) }
         if let sent = row.ownerLastSentAt {
-            return RelativeTime.format(iso(sent), now: now).map { "you sent \($0)" }
+            return RelativeTime.format(iso(sent), now: now).map { l10n.t(OrbitL10n.Common.shareYouSentAgo, ["ago": .text($0)]) }
         }
-        return RelativeTime.format(iso(row.updatedAt), now: now).map { "active \($0)" }
+        return RelativeTime.format(iso(row.updatedAt), now: now).map { l10n.t(OrbitL10n.Common.shareActiveAgo, ["ago": .text($0)]) }
     }
 
     /// The search field over the workspace list.
-    public static func searchWorkspaces(_ count: Int) -> String { "Search \(count) workspaces" }
-
-    /// What a new-session target is called where a session's title would be.
-    public static func newSession(in workspace: String) -> String { "New session in \(workspace)" }
-
-    /// The app's toast once the items are staged.
-    public static func filesAdded(_ count: Int) -> String {
-        count == 1 ? "1 shared file added" : "\(count) shared files added"
+    public static func searchWorkspaces(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareSearchWorkspaces, ["count": .number(count)])
     }
 
-    public static let textAdded = "Shared text added"
+    /// What a new-session target is called where a session's title would be.
+    public static func newSession(in workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareNewSessionIn, ["workspace": .text(workspace)])
+    }
+
+    /// The app's toast once the items are staged.
+    public static func filesAdded(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.shareFilesAdded, ["count": .number(count)])
+    }
+
+    public static var textAdded: String { en.t(OrbitL10n.Common.shareTextAdded) }
 
     /// The app's toast when the chosen session is gone: the items went to a new draft instead.
-    public static let targetGone = "That session is gone, so the shared items are in a new session"
+    public static var targetGone: String { en.t(OrbitL10n.Common.shareTargetGone) }
 }
 
 /// One thing that was shared, as the picker judges it before anything is copied.
@@ -103,16 +120,18 @@ public struct SharePickerItem: Equatable, Sendable, Identifiable {
 
     /// Why this item is left out (drawn struck out), or nil when it goes. A file is held to the cap
     /// the composer's `attachFile` will apply, so nothing the picker lets through is refused later.
-    public var rejectReason: String? {
+    public func rejectReason(l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch kind {
-        case .unsupported: return ShareCopy.unsupported
-        case .text(let text, _): return text.isEmpty ? ShareCopy.unsupported : nil
+        case .unsupported: return l10n.t(OrbitL10n.Common.shareUnsupported)
+        case .text(let text, _): return text.isEmpty ? l10n.t(OrbitL10n.Common.shareUnsupported) : nil
         case .file(let mime, let bytes):
-            if bytes <= 0 { return ShareCopy.unsupported }
+            if bytes <= 0 { return l10n.t(OrbitL10n.Common.shareUnsupported) }
             let cap = Attachments.cap(mimeType: mime)
-            return bytes > Int64(cap) ? ShareCopy.tooLarge(maxBytes: cap) : nil
+            return bytes > Int64(cap) ? ShareCopy.tooLarge(maxBytes: cap, l10n: l10n) : nil
         }
     }
+
+    public var rejectReason: String? { rejectReason() }
 
     public var goes: Bool { rejectReason == nil }
 

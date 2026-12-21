@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +45,9 @@ import io.orbitd.android.auth.loginBackground
 import io.orbitd.android.auth.openInSignInBrowser
 import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings as SettingsKeys
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.LastPageMarks
 import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
@@ -392,7 +394,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             shareTaken()
             val landing = if (!data.ready) handoff.target
                 else handoff.landing { id -> data.sessions["open"].orEmpty().any { ObjectId.same(it.id, id) } }
-            if (landing != handoff.target) OrbitToasts.show(ShareCopy.SESSION_GONE, detail = ShareCopy.SESSION_GONE_DETAIL, tone = ToastTone.WARNING)
+            if (landing != handoff.target) {
+                val l10n = app.l10nStore.l10n
+                OrbitToasts.show(l10n.t(Common.shareSessionGone), detail = l10n.t(Common.shareSessionGoneDetail), tone = ToastTone.WARNING)
+            }
             val model = when (landing) {
                 is ShareTarget.Session -> app.composer(signedIn.handle, landing.id)
                 is ShareTarget.NewSession -> DraftTarget(landing.workspaceId).let { app.composer(signedIn.handle, it.key, it) }
@@ -871,6 +876,7 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
 
 @Composable
 internal fun BuildInformation(standalone: Boolean = true, onBack: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val identity = BuildIdentity(
         versionName = BuildConfig.VERSION_NAME,
         sourceRevision = BuildConfig.SOURCE_SHA,
@@ -886,34 +892,34 @@ internal fun BuildInformation(standalone: Boolean = true, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(R.string.build_information),
+                    l10n.t(SettingsKeys.buildInformation),
                     Modifier.weight(1f).padding(start = 4.dp),
                     style = MaterialTheme.typography.titleLarge,
                 )
-                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+                TextButton(onClick = onBack) { Text(l10n.t(Common.back)) }
             }
         }
-        SettingsGroup(stringResource(R.string.build_app_section)) {
-            IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID, monospace = true)
+        SettingsGroup(l10n.t(SettingsKeys.buildAppSection)) {
+            IdentityField(l10n.t(SettingsKeys.packageLabel), BuildConfig.APPLICATION_ID, monospace = true)
             HorizontalDivider()
-            IdentityField(stringResource(R.string.build_label), identity.displayId, monospace = true)
+            IdentityField(l10n.t(SettingsKeys.buildLabel), identity.displayId, monospace = true)
             HorizontalDivider()
-            IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision, monospace = true)
+            IdentityField(l10n.t(SettingsKeys.sourceShaLabel), identity.sourceRevision, monospace = true)
             HorizontalDivider()
             IdentityField(
-                stringResource(R.string.source_tree_label),
-                stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
+                l10n.t(SettingsKeys.sourceTreeLabel),
+                l10n.t(if (identity.isSourceDirty) SettingsKeys.sourceModified else SettingsKeys.sourceClean),
             )
         }
-        SettingsGroup(stringResource(R.string.build_device_section)) {
-            IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
+        SettingsGroup(l10n.t(SettingsKeys.buildDeviceSection)) {
+            IdentityField(l10n.t(SettingsKeys.deviceLabel), "${Build.MANUFACTURER} ${Build.MODEL}")
             HorizontalDivider()
             IdentityField(
-                stringResource(R.string.android_label),
-                stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+                l10n.t(SettingsKeys.androidLabel),
+                l10n.t(SettingsKeys.androidVersion, mapOf("release" to Build.VERSION.RELEASE, "sdk" to Build.VERSION.SDK_INT)),
             )
             HorizontalDivider()
-            IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY, monospace = true)
+            IdentityField(l10n.t(SettingsKeys.osBuildLabel), Build.DISPLAY, monospace = true)
         }
         Spacer(Modifier.height(24.dp))
     }

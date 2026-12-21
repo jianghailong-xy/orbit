@@ -159,8 +159,9 @@ extension AppModel {
             }
             inbox.delete(claimed)
             let count = claimed.entry.items.count
-            let message = gone ? ShareCopy.targetGone
-                : (count == 0 ? ShareCopy.textAdded : ShareCopy.filesAdded(count))
+            let l10n = self?.l10n ?? OrbitL10n(.en)
+            let message = gone ? l10n.t(OrbitL10n.Common.shareTargetGone)
+                : (count == 0 ? l10n.t(OrbitL10n.Common.shareTextAdded) : ShareCopy.filesAdded(count, l10n: l10n))
             self?.showToast(message)
         }
     }

@@ -13,6 +13,49 @@ object Settings {
     const val system = "settings.system"
     const val light = "settings.light"
     const val dark = "settings.dark"
+    const val buildInformation = "settings.buildInformation"
+    const val buildAppSection = "settings.buildAppSection"
+    const val buildDeviceSection = "settings.buildDeviceSection"
+    const val packageLabel = "settings.packageLabel"
+    const val buildLabel = "settings.buildLabel"
+    const val sourceShaLabel = "settings.sourceShaLabel"
+    const val sourceTreeLabel = "settings.sourceTreeLabel"
+    const val sourceClean = "settings.sourceClean"
+    const val sourceModified = "settings.sourceModified"
+    const val deviceLabel = "settings.deviceLabel"
+    const val androidLabel = "settings.androidLabel"
+    const val osBuildLabel = "settings.osBuildLabel"
+    const val androidVersion = "settings.androidVersion"
+    const val aboutVersion = "settings.aboutVersion"
+    const val aboutUpdates = "settings.aboutUpdates"
+    const val checkForUpdates = "settings.checkForUpdates"
+    const val receiveBetaUpdates = "settings.receiveBetaUpdates"
+    const val receiveBetaUpdatesHint = "settings.receiveBetaUpdatesHint"
+    const val updateTitle = "settings.updateTitle"
+    const val updateDisabled = "settings.updateDisabled"
+    const val updateChecking = "settings.updateChecking"
+    const val updateCurrent = "settings.updateCurrent"
+    const val updateAvailable = "settings.updateAvailable"
+    const val updateInstall = "settings.updateInstall"
+    const val updateNotesShowMore = "settings.updateNotesShowMore"
+    const val updateNotesShowLess = "settings.updateNotesShowLess"
+    const val updateNow = "settings.updateNow"
+    const val updateLater = "settings.updateLater"
+    const val updateHide = "settings.updateHide"
+    const val updateTryAgain = "settings.updateTryAgain"
+    const val updateOpenSettings = "settings.updateOpenSettings"
+    const val updateDownloading = "settings.updateDownloading"
+    const val updateVerifying = "settings.updateVerifying"
+    const val updatePermission = "settings.updatePermission"
+    const val updateInstalling = "settings.updateInstalling"
+    const val updateOffline = "settings.updateOffline"
+    const val updateRateLimited = "settings.updateRateLimited"
+    const val updateCheckFailed = "settings.updateCheckFailed"
+    const val updateDownloadFailed = "settings.updateDownloadFailed"
+    const val updateChecksum = "settings.updateChecksum"
+    const val updateSignature = "settings.updateSignature"
+    const val updateCancelled = "settings.updateCancelled"
+    const val updateInstallFailed = "settings.updateInstallFailed"
 }
 
 internal val settingsEn: Map<String, List<Node>> = mapOf(
@@ -25,6 +68,49 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.system" to listOf(Node.Text("System")),
     "settings.light" to listOf(Node.Text("Light")),
     "settings.dark" to listOf(Node.Text("Dark")),
+    "settings.buildInformation" to listOf(Node.Text("Build information")),
+    "settings.buildAppSection" to listOf(Node.Text("App")),
+    "settings.buildDeviceSection" to listOf(Node.Text("System")),
+    "settings.packageLabel" to listOf(Node.Text("Package")),
+    "settings.buildLabel" to listOf(Node.Text("Build")),
+    "settings.sourceShaLabel" to listOf(Node.Text("Source SHA")),
+    "settings.sourceTreeLabel" to listOf(Node.Text("Source tree")),
+    "settings.sourceClean" to listOf(Node.Text("clean")),
+    "settings.sourceModified" to listOf(Node.Text("modified")),
+    "settings.deviceLabel" to listOf(Node.Text("Device")),
+    "settings.androidLabel" to listOf(Node.Text("Android")),
+    "settings.osBuildLabel" to listOf(Node.Text("OS build")),
+    "settings.androidVersion" to listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")")),
+    "settings.aboutVersion" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")")),
+    "settings.aboutUpdates" to listOf(Node.Text("Updates")),
+    "settings.checkForUpdates" to listOf(Node.Text("Check for updates")),
+    "settings.receiveBetaUpdates" to listOf(Node.Text("Receive beta updates")),
+    "settings.receiveBetaUpdatesHint" to listOf(Node.Text("Beta releases ship earlier and may be less stable.")),
+    "settings.updateTitle" to listOf(Node.Text("Update available")),
+    "settings.updateDisabled" to listOf(Node.Text("Debug builds don’t receive release updates.")),
+    "settings.updateChecking" to listOf(Node.Text("Checking for updates…")),
+    "settings.updateCurrent" to listOf(Node.Text("Orbit is up to date.")),
+    "settings.updateAvailable" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") is available.")),
+    "settings.updateInstall" to listOf(Node.Text("Download and install")),
+    "settings.updateNotesShowMore" to listOf(Node.Text("Show more")),
+    "settings.updateNotesShowLess" to listOf(Node.Text("Show less")),
+    "settings.updateNow" to listOf(Node.Text("Update")),
+    "settings.updateLater" to listOf(Node.Text("Later")),
+    "settings.updateHide" to listOf(Node.Text("Hide")),
+    "settings.updateTryAgain" to listOf(Node.Text("Try again")),
+    "settings.updateOpenSettings" to listOf(Node.Text("Open settings")),
+    "settings.updateDownloading" to listOf(Node.Text("Downloading… "), Node.Arg("received"), Node.Text(" of "), Node.Arg("total")),
+    "settings.updateVerifying" to listOf(Node.Text("Checking the download…")),
+    "settings.updatePermission" to listOf(Node.Text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back.")),
+    "settings.updateInstalling" to listOf(Node.Text("Waiting for Android to install the update…")),
+    "settings.updateOffline" to listOf(Node.Text("Couldn’t reach GitHub. Check your connection and try again.")),
+    "settings.updateRateLimited" to listOf(Node.Text("GitHub’s limit for update checks was reached. Try again after "), Node.Arg("time"), Node.Text(".")),
+    "settings.updateCheckFailed" to listOf(Node.Text("Couldn’t check for updates. Try again later.")),
+    "settings.updateDownloadFailed" to listOf(Node.Text("The download didn’t finish. Try again.")),
+    "settings.updateChecksum" to listOf(Node.Text("The download didn’t match its published SHA-256 and was deleted.")),
+    "settings.updateSignature" to listOf(Node.Text("The download isn’t signed with this app’s certificate and was deleted.")),
+    "settings.updateCancelled" to listOf(Node.Text("The update was cancelled.")),
+    "settings.updateInstallFailed" to listOf(Node.Text("Android couldn’t install the update.")),
 )
 
 internal val settingsZhHans: Map<String, List<Node>> = mapOf(
@@ -37,4 +123,47 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.system" to listOf(Node.Text("跟随系统")),
     "settings.light" to listOf(Node.Text("浅色")),
     "settings.dark" to listOf(Node.Text("深色")),
+    "settings.buildInformation" to listOf(Node.Text("构建信息")),
+    "settings.buildAppSection" to listOf(Node.Text("应用")),
+    "settings.buildDeviceSection" to listOf(Node.Text("系统")),
+    "settings.packageLabel" to listOf(Node.Text("包名")),
+    "settings.buildLabel" to listOf(Node.Text("构建版本")),
+    "settings.sourceShaLabel" to listOf(Node.Text("源码 SHA")),
+    "settings.sourceTreeLabel" to listOf(Node.Text("源码树")),
+    "settings.sourceClean" to listOf(Node.Text("干净")),
+    "settings.sourceModified" to listOf(Node.Text("已修改")),
+    "settings.deviceLabel" to listOf(Node.Text("设备")),
+    "settings.androidLabel" to listOf(Node.Text("Android")),
+    "settings.osBuildLabel" to listOf(Node.Text("系统版本")),
+    "settings.androidVersion" to listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")")),
+    "settings.aboutVersion" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")")),
+    "settings.aboutUpdates" to listOf(Node.Text("更新")),
+    "settings.checkForUpdates" to listOf(Node.Text("检查更新")),
+    "settings.receiveBetaUpdates" to listOf(Node.Text("接收测试版更新")),
+    "settings.receiveBetaUpdatesHint" to listOf(Node.Text("测试版发布更早，稳定性可能略低。")),
+    "settings.updateTitle" to listOf(Node.Text("发现新版本")),
+    "settings.updateDisabled" to listOf(Node.Text("调试版不接收正式发布更新。")),
+    "settings.updateChecking" to listOf(Node.Text("正在检查更新…")),
+    "settings.updateCurrent" to listOf(Node.Text("Orbit 已是最新版本。")),
+    "settings.updateAvailable" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") 已发布。")),
+    "settings.updateInstall" to listOf(Node.Text("下载并安装")),
+    "settings.updateNotesShowMore" to listOf(Node.Text("展开更多")),
+    "settings.updateNotesShowLess" to listOf(Node.Text("收起")),
+    "settings.updateNow" to listOf(Node.Text("更新")),
+    "settings.updateLater" to listOf(Node.Text("稍后")),
+    "settings.updateHide" to listOf(Node.Text("隐藏")),
+    "settings.updateTryAgain" to listOf(Node.Text("重试")),
+    "settings.updateOpenSettings" to listOf(Node.Text("打开设置")),
+    "settings.updateDownloading" to listOf(Node.Text("正在下载… "), Node.Arg("received"), Node.Text(" / "), Node.Arg("total")),
+    "settings.updateVerifying" to listOf(Node.Text("正在校验下载文件…")),
+    "settings.updatePermission" to listOf(Node.Text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。")),
+    "settings.updateInstalling" to listOf(Node.Text("正在等待 Android 安装更新…")),
+    "settings.updateOffline" to listOf(Node.Text("无法连接到 GitHub，请检查网络连接后重试。")),
+    "settings.updateRateLimited" to listOf(Node.Text("已达到 GitHub 更新检查频率限制，请在 "), Node.Arg("time"), Node.Text(" 后重试。")),
+    "settings.updateCheckFailed" to listOf(Node.Text("无法检查更新，请稍后再试。")),
+    "settings.updateDownloadFailed" to listOf(Node.Text("下载未完成，请重试。")),
+    "settings.updateChecksum" to listOf(Node.Text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。")),
+    "settings.updateSignature" to listOf(Node.Text("下载文件未使用本应用证书签名，已被删除。")),
+    "settings.updateCancelled" to listOf(Node.Text("已取消更新。")),
+    "settings.updateInstallFailed" to listOf(Node.Text("Android 无法安装该更新。")),
 )
