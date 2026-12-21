@@ -1067,7 +1067,7 @@ private struct SecretDeleteSheet: View {
                         Text(one.map {
                             l10n.t(OrbitL10n.Settings.secretsDeleteOneCopyDetail, [
                                 "kind": .text($0.taskId != nil ? l10n.t(OrbitL10n.Settings.secretsKindTask) : l10n.t(OrbitL10n.Settings.secretsKindSession)),
-                                "title": .text($0.taskTitle ?? $0.sessionTitle ?? l10n.t(OrbitL10n.Common.untitled)),
+                                "title": .text($0.taskTitle ?? $0.sessionTitle ?? l10n.t($0.taskId != nil ? OrbitL10n.Settings.secretsUntitledTask : OrbitL10n.Settings.secretsUntitledSession)),
                                 "exposed": .text(SecretsWords.exposedName($0)),
                             ])
                         } ?? l10n.t(OrbitL10n.Settings.secretsDeleteManyCopiesDetail))

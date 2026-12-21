@@ -275,9 +275,9 @@ final class SettingsStackWiringTests: XCTestCase {
         for piece in ["ManagedRunnerBanner(display: onboarding",
                       "ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID))",
                       "SettingsLink(NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
-                      "Label(MachinesAndModels.addMachine, systemImage: \"plus\")",
+                      "Label(MachinesAndModels.addMachine(l10n), systemImage: \"plus\")",
                       ".sheet(isPresented: $addingRunner) { AddRunnerSheet() }",
-                      "SettingsHeader(MachinesAndModels.machines)"] {
+                      "SettingsHeader(MachinesAndModels.machines(l10n))"] {
             XCTAssertTrue(machines.contains(piece), "the Machines group draws \(piece)")
         }
         XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(page))"))

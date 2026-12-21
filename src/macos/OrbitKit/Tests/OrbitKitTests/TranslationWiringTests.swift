@@ -156,28 +156,28 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
 
     func testSettingsHasTheRowsOnBothPlatforms() throws {
         let ios = try appSource("Views/SettingsSheet.swift")
-        XCTAssertTrue(ios.contains("Toggle(TranslationCopy.translateConversations, isOn: $translation)"))
+        XCTAssertTrue(ios.contains("Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)"))
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .owner)"), "Your language is a pushed list")
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .agent)"), "so is Agents work in")
-        XCTAssertTrue(ios.contains("LabeledContent(TranslationCopy.agentsWorkIn, value: SessionTranslation.agentLanguage(prefs).name)"))
+        XCTAssertTrue(ios.contains("LabeledContent(l10n.t(OrbitL10n.Settings.agentsWorkIn), value: SessionTranslation.agentLanguage(prefs).name)"))
         XCTAssertTrue(ios.contains("ForEach(TranslationLanguage.allCases, id: \\.self) { lang in"), "both over the full list")
         XCTAssertTrue(ios.contains("UpdatePreferencesRequest(translationAgentLanguage: lang.rawValue)"))
-        XCTAssertTrue(ios.contains("Text(TranslationCopy.translateConversationsHint(SessionTranslation.agentLanguage(prefs))"),
+        XCTAssertTrue(ios.contains("l10n.t(OrbitL10n.Settings.translateConversationsDescription, [\"language\": .text(SessionTranslation.agentLanguage(prefs).name)])"),
                       "the footer names the agent language")
-        XCTAssertTrue(ios.contains("Text(TranslationCopy.unavailable)"))
+        XCTAssertTrue(ios.contains("Text(l10n.t(OrbitL10n.Settings.translationUnavailable))"))
         XCTAssertTrue(ios.contains(".disabled(unavailable)"))
         let mac = try appSource("Views/SettingsMacCorePages.swift")
-        XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
-        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
-        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.yourLanguage,"),
+        XCTAssertTrue(mac.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionTranslation)) {"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)"))
+        XCTAssertTrue(mac.contains("MacWebSelect(label: l10n.t(OrbitL10n.Settings.yourLanguage),"),
                       "Your language is the web's select (MacWebSelect), not a system Picker")
-        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.agentsWorkIn,"),
+        XCTAssertTrue(mac.contains("MacWebSelect(label: l10n.t(OrbitL10n.Settings.agentsWorkIn),"),
                       "Agents work in is the web's select (MacWebSelect) too")
         XCTAssertTrue(mac.contains("private static var translationLanguageOptions: [MacWebSelect<TranslationLanguage>.Option]"))
         XCTAssertTrue(mac.contains("TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }"),
                       "both selects are over the full list")
         XCTAssertTrue(mac.contains("UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)"))
-        XCTAssertTrue(mac.contains("TranslationCopy.translateConversationsHint(translationAgentLanguage)"))
+        XCTAssertTrue(mac.contains("l10n.t(OrbitL10n.Settings.translateConversationsDescription, [\"language\": .text(translationAgentLanguage.name)])"))
         XCTAssertTrue(mac.contains("translationAgentLanguage = SessionTranslation.agentLanguage(p)"))
         XCTAssertFalse(mac.contains("TranslationCopy.english") || ios.contains("TranslationCopy.english"),
                        "no fixed English")
@@ -189,13 +189,13 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(ios.contains(".accessibilityIdentifier(TranslationCopy.toggleIdentifier)"))
         // Show both languages: only while translation is on, written the moment it flips, and the
         // footer's sentence on both.
-        XCTAssertTrue(ios.contains("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)"))
-        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.showBothLanguages, isOn: $bilingual)"))
+        XCTAssertTrue(ios.contains("Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)"))
         for src in [ios, mac] {
             XCTAssertTrue(src.contains("if translation {"))
             XCTAssertTrue(src.contains(".accessibilityIdentifier(TranslationCopy.bilingualIdentifier)"))
             XCTAssertTrue(src.contains("UpdatePreferencesRequest(translationBilingual:"))
-            XCTAssertTrue(src.contains("TranslationCopy.bilingualFootnote"))
+            XCTAssertTrue(src.contains("l10n.t(OrbitL10n.Settings.translationBilingualFootnote)"))
             XCTAssertTrue(src.contains("bilingual = p?.translationBilingual == true"))
         }
     }

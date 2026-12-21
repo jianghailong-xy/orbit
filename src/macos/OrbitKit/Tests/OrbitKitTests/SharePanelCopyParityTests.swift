@@ -387,8 +387,9 @@ final class SharePanelCopyParityTests: XCTestCase {
             assertSays(web, "\(key): { label: '\(ShareMarkdown.runLabel(state))'", in: Self.taskPanel)
         }
         assertSays(web, "QUEUED: { label: QUEUED_LABEL", in: Self.taskPanel)
-        assertSays(try source(Self.runnerSlots), "export const QUEUED_LABEL = '\(ShareMarkdown.runLabel(.queued))';",
+        assertSays(try source(Self.runnerSlots), "export const QUEUED_LABEL = enT('settings.runnerUpdatingQueued');",
                    in: Self.runnerSlots)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.runnerUpdatingQueued), ShareMarkdown.runLabel(.queued))
         assertSays(try source(Self.taskPage), "export const ACCEPTANCE_EMPTY = '\(ShareMarkdown.acceptanceEmpty)';",
                    in: Self.taskPage)
 

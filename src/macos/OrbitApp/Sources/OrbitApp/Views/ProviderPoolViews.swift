@@ -417,7 +417,7 @@ struct CodexPoolPageView: View {
                 Text(page.outNote(l10n))
             }
         } header: {
-            Text(SettingsCopy.dangerZone(l10n)).foregroundStyle(.red)
+            Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
         } footer: {
             Text(page.outNote(l10n))
         }

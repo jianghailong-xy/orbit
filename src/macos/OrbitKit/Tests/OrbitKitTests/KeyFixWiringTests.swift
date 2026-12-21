@@ -115,7 +115,7 @@ final class KeyFixWiringTests: XCTestCase {
     func testTheKeysEditFormWarnsAboutAKeyWithNoModels() throws {
         let form = try source("Views/ProviderKeyEditSheet.swift")
         XCTAssertTrue(form.contains("if KeyNoModels.applies(to: key) {"))
-        XCTAssertTrue(form.contains("Text(\"⚠ \" + KeyNoModels.editWarning)"))
+        XCTAssertTrue(form.contains("Text(\"⚠ \" + l10n.t(OrbitL10n.Settings.providersNoModelsWarning))"))
         XCTAssertTrue(try source("Views/SettingsSheet.swift")
             .contains("edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),"))
         let mac = try source("Views/SettingsMacPages.swift")
@@ -136,8 +136,10 @@ final class KeyFixWiringTests: XCTestCase {
                        "await actions.test(request)", "if answer.ok {", "persist(edit)",
                        "testFailure = TestFailure(message: answer.message, model: model)"])
         assertInOrder(try section(form, from: "private func failurePanel(_ failed: TestFailure) -> some View {", to: "private func header("),
-                      ["Text(KeyFix.testFailed)", "Text(failed.message)", "fixWithAgent(failed)", "Text(KeyFix.fixWithAgent)",
-                       ".buttonStyle(.borderedProminent)", "Button(KeyFix.saveAnyway) { saveAnyway() }", "Text(KeyFix.help)"])
+                      ["Text(l10n.t(OrbitL10n.Settings.providersTestFailed))", "Text(failed.message)", "fixWithAgent(failed)",
+                       "Text(l10n.t(OrbitL10n.Settings.providersFixWithAgent))",
+                       ".buttonStyle(.borderedProminent)", "Button(l10n.t(OrbitL10n.Settings.providersSaveAnyway)) { saveAnyway() }",
+                       "Text(l10n.t(OrbitL10n.Settings.providersFixWithAgentHelp))"])
     }
 
     /// Fix with an agent saves the key turned off, then hands the message over — which names the key and never
@@ -164,15 +166,15 @@ final class KeyFixWiringTests: XCTestCase {
                               "draft.composerText = fix.text", "app.keyFixHandoff = nil"])
         XCTAssertFalse(adopt.contains("send("), "the message is the owner's to send")
         assertInOrder(try section(newSession, from: "private func keyFixStrip(_ fix: KeyFixHandoff) -> some View {", to: "\n    }\n"),
-                      ["KeyFix.ready(fix.label)", "Button(KeyFix.useIt) {", "draft.composerText = fix.text",
-                       "app.keyFixHandoff = nil", "Button(KeyFix.dismiss) { app.keyFixHandoff = nil }"])
+                      ["KeyFix.ready(fix.label, l10n: l10n)", "Button(KeyFix.useIt(l10n)) {", "draft.composerText = fix.text",
+                       "app.keyFixHandoff = nil", "Button(KeyFix.dismiss(l10n)) { app.keyFixHandoff = nil }"])
     }
 
     /// Test and enable turns a key that is off back on only once the key the server holds passes; a failure is the
     /// same panel (board ⑤).
     func testTestAndEnableTurnsTheKeyOnOnlyWhenTheStoredKeyPasses() throws {
         let form = try source("Views/ProviderKeyEditSheet.swift")
-        XCTAssertTrue(form.contains("if key.enabled == false && !enabled {\n                        Button(KeyFix.testAndEnable) { testAndEnable() }"))
+        XCTAssertTrue(form.contains("if key.enabled == false && !enabled {\n                        Button(l10n.t(OrbitL10n.Settings.providersTestAndEnable)) { testAndEnable() }"))
         assertInOrder(try section(form, from: "private func testAndEnable() {", to: "private extension View {"),
                       ["await actions.testStored()", "guard answer.ok else {",
                        "testFailure = TestFailure(message: answer.message, model: answer.model)", "return",

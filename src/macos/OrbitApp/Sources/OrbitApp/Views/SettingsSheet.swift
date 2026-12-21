@@ -437,9 +437,9 @@ struct SettingsHomeView: View {
         case .notifications:
             return SettingsHome.notificationsValue(allowed: alertsAllowed, l10n: l10n)
         case .sharedLinks:
-            return model.sharedLinks?.activeCount.map { SettingsHome.sharedLinksValue($0, l10n: l10n) }
+            return model.sharedLinks?.activeCount.map { SettingsHome.sharedLinksValue(active: $0, l10n: l10n) }
         case .accessTokens:
-            return model.accessTokens?.activeCount.map { SettingsHome.accessTokensValue($0, l10n: l10n) }
+            return model.accessTokens?.activeCount.map { SettingsHome.accessTokensValue(active: $0, l10n: l10n) }
         case .github:
             return SettingsHome.githubValue(model.github)
         case .storage:

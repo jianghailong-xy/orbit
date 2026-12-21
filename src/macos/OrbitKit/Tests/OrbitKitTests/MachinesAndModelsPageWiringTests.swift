@@ -127,7 +127,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         for piece in ["var balances: [String: ProviderBalanceReading] = [:]",
                       "if let id = key.providerID {",
                       "Button { open(.providerDetail(providerID: id)) } label: {",
-                      "} else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {"] {
+                      "} else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance, l10n: l10n), l10n: l10n) {"] {
             XCTAssertTrue(keys.contains(piece), "the API keys section lost `\(piece)`")
         }
         for stack in ["Views/SettingsSheet.swift", "Views/CompactShell.swift"] {
@@ -146,7 +146,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }",
                       "workspaces = model.runners?.agents ?? []",
                       "MachinesAndModels.attention(runners: runners, workspaces: workspaces,",
-                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools)"] {
+                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)"] {
             XCTAssertTrue(read.contains(piece), "the page's lists lost \(piece)")
         }
         let agents = code(try appSource("AgentsModel.swift"))
