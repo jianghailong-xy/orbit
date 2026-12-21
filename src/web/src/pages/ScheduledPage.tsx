@@ -28,6 +28,7 @@ import {
   scheduleMissedText,
   scheduleRunCircle,
   scheduleRunLine,
+  scheduleRunRowLine,
   scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
@@ -94,7 +95,8 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
 import { Menu } from '../components/ui/Menu';
 import { Tooltip } from '../components/ui/Tooltip';
-import { ScheduledChatButton, useScheduledChatPanel } from '../components/ScheduledChatPanel';
+import { PageChatButton } from '../components/PageChatButton';
+import { useScheduledChatPanel } from '../components/ScheduledChatPanel';
 import { SessionChat, SessionChatNew, type ChatOpening } from '../components/WikiChatPanel';
 import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
@@ -380,13 +382,13 @@ export function ScheduledPage(): JSX.Element {
       return {
         key: `run:${run.id}`,
         schedule,
-        circle: scheduleRunCircle(run, { newFinding: facts.newFinding }),
+        circle: scheduleRunCircle(run, { newFinding: facts.newFinding, behind: !!item.ahead }),
         title: schedule.title,
-        line: underWay
-          ? scheduleRowLine(schedule, { agentName: schedule.agentName, runningMinutes: minutes })
-          : scheduleRunLine(run, { notified: facts.notified }),
+        line: scheduleRunRowLine(schedule, run, {
+          timezone, agentName: schedule.agentName, runningMinutes: minutes, ahead: item.ahead, notified: facts.notified,
+        }),
         end: underWay ? endOf(schedule, now, timezone) : null,
-        repeats: underWay && scheduleRuleRepeats(schedule.rule),
+        repeats: underWay && run.trigger !== 'MANUAL' && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
         selected: selection?.kind === 'schedule' && selection.run === run.id,
@@ -602,7 +604,16 @@ export function ScheduledPage(): JSX.Element {
   });
   closeChatRef.current = chat.close;
   chatOpenRef.current = chat.open;
-  const chatButton = <ScheduledChatButton open={chat.open} onPress={chat.toggle} state={chat.button.state} count={chat.button.count} />;
+  const chatButton = (
+    <PageChatButton
+      open={chat.open}
+      onToggle={chat.toggle}
+      working={chat.working}
+      needsYouCount={chat.needsYouCount}
+      countLabel={`${chat.needsYouCount} waiting`}
+      data-schedule-chat=""
+    />
+  );
   const quickAdd = (
     <QuickAdd
       text={quickText}
@@ -633,28 +644,15 @@ export function ScheduledPage(): JSX.Element {
       style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
       <div className="sched-list panel">
-        <header className="sched-head">
-          <h1>{C.page.title}</h1>
-          <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
-        </header>
-        {empty && !workspaceFilter ? (
-          <>
-            {/* No list to filter yet: the tools row holds the Chat button alone. */}
-            <div className="sched-tools">{chatButton}</div>
-            <p className="sched-lead">{C.empty.lead}</p>
-            {quickAdd}
-            <ul className="sched-examples" data-schedule-examples="">
-              {C.empty.examples.map((example) => (
-                <li key={example}>
-                  <button type="button" onClick={() => setQuickText(example)}>
-                    {example}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <>
+        <div className="sched-list-top">
+          <header className="sched-head">
+            <div className="sched-head-title">
+              <h1>{C.page.title}</h1>
+              <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
+            </div>
+            {chatButton}
+          </header>
+          {(!empty || workspaceFilter) && (
             <div className="sched-tools">
               <Menu
                 trigger={<button type="button" className="sched-chip" data-schedule-filter="">{`${filterLabel} ▾`}</button>}
@@ -668,29 +666,48 @@ export function ScheduledPage(): JSX.Element {
                   })),
                 ]}
               />
-              {chatButton}
             </div>
-            {scheduleItems.length > 0 ? (
-              <div className="sched-waiting-list" data-schedule-waiting="">
-                {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
-              </div>
-            ) : null}
-            {sections.map((section) => (
-              <section key={`${section.key}:${section.title}`} className="sched-group" data-group={section.key}>
-                <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
-                {section.rows.map((row) => (
-                  <Row
-                    key={row.key}
-                    row={flash && row.schedule && sameResourceId(row.schedule.id, flash.id) ? { ...row, flash: true } : row}
-                    onMenu={openRowMenu}
-                  />
+          )}
+        </div>
+        <div className="sched-list-body">
+          {empty && !workspaceFilter ? (
+            <>
+              <p className="sched-lead">{C.empty.lead}</p>
+              {quickAdd}
+              <ul className="sched-examples" data-schedule-examples="">
+                {C.empty.examples.map((example) => (
+                  <li key={example}>
+                    <button type="button" onClick={() => setQuickText(example)}>
+                      {example}
+                    </button>
+                  </li>
                 ))}
-              </section>
-            ))}
-            {pendingRowViews.map((row) => <Row key={row.key} row={row} />)}
-            {quickAdd}
-          </>
-        )}
+              </ul>
+            </>
+          ) : (
+            <>
+              {scheduleItems.length > 0 ? (
+                <div className="sched-waiting-list" data-schedule-waiting="">
+                  {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
+                </div>
+              ) : null}
+              {sections.map((section) => (
+                <section key={`${section.key}:${section.title}`} className="sched-group" data-group={section.key}>
+                  <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
+                  {section.rows.map((row) => (
+                    <Row
+                      key={row.key}
+                      row={flash && row.schedule && sameResourceId(row.schedule.id, flash.id) ? { ...row, flash: true } : row}
+                      onMenu={openRowMenu}
+                    />
+                  ))}
+                </section>
+              ))}
+              {pendingRowViews.map((row) => <Row key={row.key} row={row} />)}
+              {quickAdd}
+            </>
+          )}
+        </div>
       </div>
       {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}
       {inspectorKind && !chat.open && <SidePanel
@@ -1512,7 +1529,9 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
             const what = failed
               ? scheduleRunLine(run)
-              : [view.tag?.text ?? C.runStates[run.state], run.key].filter(Boolean).join(' ');
+              : run.state === 'SKIPPED' && run.reasonText
+                ? [C.runStates.SKIPPED, run.reasonText].join(C.separator)
+                : [view.tag?.text ?? C.runStates[run.state], run.key].filter(Boolean).join(' ');
             const path = scheduleRunSessionPath(run);
             return (
               <div key={`run:${run.id}`} className="sched-history-row" data-history="run">

@@ -609,7 +609,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push)"),
                       "a phone pushes the project's page over the sessions page, so back returns to it")
 
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         for part in ["SessionRow(session: session, navigation: rowNavigation,",
                      "let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil",
                      "let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open",
@@ -1122,7 +1122,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }"),
                       "a member whose project has no row here moves on its own")
 
-        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertFalse(memberRow.contains("projectMark") || memberRow.contains("onSessions"),
                        "the project's own page draws its members unmarked")
     }
@@ -1156,7 +1156,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         // The conversation reads the project's page as it appears, at the address the sheet will
         // open, so the count is the sheet's before the sheet is ever presented.
         let read = try slice(console, from: ".task(id: projectButtonReadAddress) {", to: ".sheet(item: $projectSheet")
-        XCTAssertTrue(read.contains("if let address = projectButtonReadAddress { await appModel.loadProjectSessions(address) }"))
+        XCTAssertTrue(read.contains("await pollProjectButton(projectButtonReadAddress)"))
+        XCTAssertTrue(console.contains(".task(id: macProjectButtonReadAddress) {\n            await pollProjectButton(macProjectButtonReadAddress)"),
+                      "the Mac's header button is kept current by the same reads")
+        let polled = try slice(console, from: "private func pollProjectButton(_ address: SessionProjectAddress?) async {",
+                               to: "\n    }")
+        XCTAssertTrue(polled.contains("guard let address else { return }\n        await appModel.loadProjectSessions(address)"))
         // While the sheet is open its page reads these itself: the conversation's reads stop.
         let readAddress = try slice(console, from: "private var projectButtonReadAddress: SessionProjectAddress? {", to: "\n    }")
         XCTAssertTrue(readAddress.contains("projectSheet == nil ? projectSheetAddress : nil"))
@@ -1166,7 +1171,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(draw.contains("if active {\n                    SpinnerGlyph(color: .accentColor)"))
         for poll in ["await appModel.pollProjectSessions(address)", "await appModel.loadProjectIntegration(address)",
                      "await appModel.loadProjectMerge(address)"] {
-            XCTAssertTrue(read.contains(poll), "the conversation keeps `\(poll)` current for the button")
+            XCTAssertTrue(polled.contains(poll), "the conversation keeps `\(poll)` current for the button")
         }
         let running = try slice(code(try appSource("AppModel.swift")),
                                 from: "func projectActive(_ projectID: String) -> Bool {", to: "\n    }")
@@ -1218,7 +1223,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the pushed page keeps its own way; a column's selection switches only the conversation")
         let go = try slice(page, from: "private func go(_ action: @escaping () -> Void) {", to: "\n    }")
         XCTAssertTrue(go.contains("if let leaveSheet { leaveSheet(action) } else { action() }"))
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertTrue(row.contains("let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil"),
                       "the coordinator's and members' rows press through the shared shell")
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))

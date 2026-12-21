@@ -40,8 +40,8 @@ import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-jo
  *                         worktree branch and no job or receipt names it: it may have changed code,
  *                         but no landing was ever queued and Orbit has no evidence either way. Still
  *                         delivery in the fold — real work whose landing Orbit cannot see.
- *   * CODELESS          — its work has nothing to land: declared codeless, or done in another
- *                         repository than the line's (O-L7, read the same way). Only ever LANDED.
+ *   * CODELESS          — its work has been measured as having nothing to land and was done in
+ *                         another repository than the line's. Only ever LANDED.
  *
  * Null exactly when the criterion is LANDED with work of its own on the upstream — "on main".
  */
@@ -168,8 +168,8 @@ export function criterionLandingReason(
   const delivery = criterion.servingTasks.filter((task) => !taskHasNothingToLand(task));
   if (criterion.landing === 'LANDED') {
     if (delivery.length > 0) return null;
-    // Work in another repository is out of the conjunction (O-L7) and reads CODELESS: nothing of it
-    // lands here. The task's `codeless` flag is not read (§12.15 P-M3).
+    // Only tasks independently measured to have nothing to land reach this branch. A repository
+    // mismatch alone cannot exempt work from the landing conjunction.
     return criterion.servingTasks.every((task) => workInAnotherRepository(task))
       ? 'CODELESS'
       : 'NOTHING_TO_LAND';

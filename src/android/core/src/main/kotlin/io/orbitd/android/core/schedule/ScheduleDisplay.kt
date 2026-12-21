@@ -279,12 +279,12 @@ object ScheduleDisplay {
 
     /**
      * A run's circle. A run that passed or changed is a green tick (docs/mocks/schedule-last-run D7); a CHANGED one is tagged New
-     * when its finding was new, else Known.
+     * when its finding was new, else Known. A queued run waiting [behind] one under way is tagged Waiting.
      */
-    fun runCircle(state: String, newFinding: Boolean = false): CircleView {
+    fun runCircle(state: String, newFinding: Boolean = false, behind: Boolean = false): CircleView {
         val label = C.runStates[state] ?: state
         return when (state) {
-            "QUEUED" -> CircleView(Circle.open, Mark.clock)
+            "QUEUED" -> CircleView(Circle.open, Mark.clock, if (behind) Tag(TagTone.mute, C.Tags.waiting) else null)
             "RUNNING" -> CircleView(Circle.running)
             "AWAITING_APPROVAL" -> CircleView(Circle.held, Mark.alert, Tag(TagTone.held, label))
             "NO_CHANGE" -> CircleView(Circle.new, Mark.check, Tag(TagTone.new, label))
@@ -420,6 +420,44 @@ object ScheduleDisplay {
         return parts.joinToString(C.separator)
     }
 
+    /**
+     * A run's row on the timeline, second line (the shared `scheduleRunRowLine`, docs/mocks/schedule-run-now-covers-slot): a run
+     * under way reads as its schedule's row ([rowLine], [phoneRowLine] on a [phone]) with how long it has run, except a Run now,
+     * which says what it is: "Run now, in place of 10:00 · orbit-ws02 · running for 3 min" when it covers a slot, "Extra run · …"
+     * otherwise. A scheduled run waiting behind another ([ahead]) says so: "… · waiting for the 08:30 run to end". An ended run
+     * reads [runLine], and a covering run that ended well names the slot it ran in place of first.
+     */
+    fun runRowLine(schedule: ScheduleView, run: ScheduleRunView, timezone: String, agentName: String? = null,
+                   runningMinutes: Int? = null, ahead: ScheduleRunView? = null, notified: Boolean = false,
+                   phone: Boolean = false): String {
+        val slot = run.coversSlotAt?.let(::parse)?.let { localParts(it, timezone).time }
+        if (run.state !in inProgress) {
+            val line = runLine(run.state, run.summary, run.failureReason, run.reasonText, notified)
+            val ranEarly = run.state == "NO_CHANGE" || run.state == "CHANGED"
+            return if (slot != null && ranEarly) listOf(fill(C.Row.ranEarly, mapOf("time" to slot)), line).joinToString(C.separator) else line
+        }
+        if (run.trigger == "MANUAL") {
+            val parts = mutableListOf(if (slot != null) fill(if (phone) C.Row.inPlaceOfShort else C.Row.inPlaceOf, mapOf("time" to slot))
+                else C.Row.extraRun)
+            val workspace = schedule.workspaceName
+            if (!phone && !workspace.isNullOrEmpty()) parts += workspace
+            if (runningMinutes != null) {
+                parts += fill(if (phone) C.Row.runningShort else C.Row.runningFor, mapOf("minutes" to runningMinutes.toString()))
+            }
+            return parts.joinToString(C.separator)
+        }
+        val line = if (phone) {
+            phoneRowLine(schedule.rule, schedule.workspaceName, schedule.accessLevel, schedule.state, schedule.heldReason,
+                runningMinutes = runningMinutes)
+        } else {
+            rowLine(schedule.rule, schedule.workspaceName, schedule.accessLevel, schedule.state, schedule.heldReason,
+                agentName = agentName, runningMinutes = runningMinutes)
+        }
+        if (run.state != "QUEUED" || ahead == null) return line
+        val time = parse(ahead.plannedAt)?.let { localParts(it, timezone).time } ?: return line
+        return listOf(line, fill(C.Row.waitingBehind, mapOf("time" to time))).joinToString(C.separator)
+    }
+
     /** A schedule row's last-run line (docs/mocks/schedule-last-run ②), the shared `ScheduleLastRunLine`. */
     data class LastRunLine(
         val tone: TagTone,
@@ -479,7 +517,9 @@ object ScheduleDisplay {
         data class Schedule(val schedule: ScheduleView, override val at: String?) : TimelineItem() {
             override val id: String get() = "schedule-${schedule.id}"
         }
-        data class Run(val schedule: ScheduleView, val run: ScheduleRunView, override val at: String) : TimelineItem() {
+        /** [ahead]: the run under way this queued one waits behind (docs/mocks/schedule-run-now-covers-slot ④). */
+        data class Run(val schedule: ScheduleView, val run: ScheduleRunView, override val at: String,
+                       val ahead: ScheduleRunView? = null) : TimelineItem() {
             override val id: String get() = "run-${run.id}"
         }
         /** Two or more consecutive MISSED runs of one schedule, as one line ([missedText]); [at] is the last one's slot. */
@@ -512,19 +552,30 @@ object ScheduleDisplay {
     /** A run that gave its place to another one or was called off: it did no work, so it has no row of its own. */
     internal val noRow = setOf("SKIPPED", "CANCELLED")
 
+    /** A run the timeline shows, with [ahead], the started run it waits behind when it is a queued one ([timelineRuns]). */
+    internal data class ShownRun(val run: ScheduleRunView, val ahead: ScheduleRunView? = null)
+
     /**
      * The runs the timeline shows (schedule.ts timelineRuns): one per schedule (owner 2026-12-04), its most recent. That is the one
-     * under way when there is one (a started run before a queued one behind it), else the latest of today's ended runs; when that one
-     * is MISSED, the streak of MISSED runs it ends, which [timeline] draws as one row. Skipped and cancelled runs are never shown.
+     * under way when there is one, else the latest of today's ended runs; when that one is MISSED, the streak of MISSED runs it
+     * ends, which [timeline] draws as one row. Skipped and cancelled runs are never shown. A queued run waiting behind a started
+     * one is shown too, with that run as [ShownRun.ahead] (docs/mocks/schedule-run-now-covers-slot ④), unless the started one is a
+     * Run now covering its slot (§8.4): that slot runs only if the Run now fails.
      */
-    internal fun timelineRuns(runs: List<ScheduleRunView>, isToday: (ScheduleRunView) -> Boolean): List<ScheduleRunView> =
+    internal fun timelineRuns(runs: List<ScheduleRunView>, isToday: (ScheduleRunView) -> Boolean): List<ShownRun> =
         runs.filter { it.state !in noRow && (it.state in inProgress || isToday(it)) }.groupBy { it.scheduleId }.values.flatMap { group ->
             val list = group.sortedByDescending { parse(it.plannedAt) ?: Instant.EPOCH }
-            val live = list.firstOrNull { it.state != "QUEUED" && it.state in inProgress } ?: list.firstOrNull { it.state == "QUEUED" }
+            val started = list.firstOrNull { it.state != "QUEUED" && it.state in inProgress }
+            val queued = list.firstOrNull { it.state == "QUEUED" }
             when {
-                live != null -> listOf(live)
-                list.first().state != "MISSED" -> listOf(list.first())
-                else -> list.takeWhile { it.state == "MISSED" }
+                started != null -> {
+                    val covers = started.coversSlotAt?.let(::parse)
+                    val covered = queued != null && covers != null && parse(queued.plannedAt) == covers
+                    if (queued != null && !covered) listOf(ShownRun(started), ShownRun(queued, started)) else listOf(ShownRun(started))
+                }
+                queued != null -> listOf(ShownRun(queued))
+                list.first().state != "MISSED" -> listOf(ShownRun(list.first()))
+                else -> list.takeWhile { it.state == "MISSED" }.map { ShownRun(it) }
             }
         }
 
@@ -568,7 +619,8 @@ object ScheduleDisplay {
         for (s in schedules) if (s.state == "ACTIVE") s.nextDueAt?.let { place(TimelineItem.Schedule(s, it), it) }
         for (card in drafts) card.`when`?.firstRunAt?.let { place(TimelineItem.Draft(card, it), it) }
         val isToday = { run: ScheduleRunView -> parse(run.plannedAt)?.let { localParts(it, timezone).dayNumber == today } == true }
-        val shown = timelineRuns(runs, isToday)
+        val shownRuns = timelineRuns(runs, isToday)
+        val shown = shownRuns.map { it.run }
         // A streak of MISSED runs of one schedule (two or more, with no other run of it between) shows as one item at its last slot.
         val streakOf = mutableMapOf<String, List<ScheduleRunView>>()
         for (list in shown.groupBy { it.scheduleId }.values) {
@@ -578,10 +630,10 @@ object ScheduleDisplay {
             close()
         }
         val collapsed = mutableSetOf<List<ScheduleRunView>>()
-        for (run in shown) {
+        for ((run, ahead) in shownRuns) {
             val schedule = byId[run.scheduleId] ?: continue
             val streak = streakOf[run.id]
-            if (streak == null) place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
+            if (streak == null) place(TimelineItem.Run(schedule, run, run.plannedAt, ahead), run.plannedAt)
             else if (collapsed.add(streak)) place(TimelineItem.Missed(schedule, streak, streak.last().plannedAt), streak.last().plannedAt)
         }
 

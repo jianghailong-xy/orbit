@@ -220,7 +220,7 @@ test('P4a a Cursor CLI sign-in link’s expiry, and that it expired, reach the p
   await h.beat();
   await h.report({ status: 'awaiting_approval', url: LINK, attempt: attemptOf(h.row), expiresAt: expiresAt.toISOString() });
   await h.report({ status: 'done', attempt: attemptOf(h.row) });
-  assert.deepEqual(await h.state(), { status: 'done', engine: 'cursor', url: null, userCode: null, message: null, account: null });
+  assert.deepEqual(await h.state(), { status: 'done', engine: 'cursor', url: null, userCode: null, message: null, account: null, at: attemptOf(h.row) });
 });
 
 test('P4a a Cursor CLI sign-in waits out its link, not the relay’s usual eleven minutes', async () => {

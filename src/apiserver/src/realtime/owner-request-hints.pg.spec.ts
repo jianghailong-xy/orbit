@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import { Prisma, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
+import type { PrismaService } from '../prisma/prisma.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
-import { ownerRequestVersionSql } from './owner-request-hints';
+import { OwnerRequestHints, ownerRequestVersionSql } from './owner-request-hints';
 
 /**
  * The per-second statement behind `owner_requests.changed` (owner-request-hints.ts), on an account with a long
@@ -95,4 +97,27 @@ test('the version statement reads only the pending rows through the owner/state 
   const before = buffersOf(unfiltered);
   console.log(`buffers: pending-only ${used}, unfiltered ${before}`);
   assert.ok(used * 5 < before, `the pending-only read touches far fewer buffers (${used} vs ${before})`);
+});
+
+test('a tick is timed once, its items the hints it sent', { skip, timeout: 60_000 }, async (t) => {
+  assertCoordinatorPgUrlIsIsolated(URL);
+  const db = prismaClientFor(URL!);
+  t.after(() => db.$disconnect().catch(() => undefined));
+  // Ticked here: no timer of its own fires during the test.
+  const hints = new OwnerRequestHints(db as unknown as PrismaService, 3_600_000);
+  t.after(() => hints.stop());
+  let told = 0;
+  for (const ownerId of [randomUUID(), randomUUID()]) {
+    const subscription = hints.watch(ownerId).subscribe(() => { told += 1; });
+    t.after(() => subscription.unsubscribe());
+  }
+  const tick = () => (hints as unknown as { tick(): Promise<void> }).tick();
+  resetBackgroundLoopMetrics();
+  await tick();
+  assert.equal(told, 2);
+  const first = loopTicks('owner_request_hints');
+  assert.deepEqual([first.count, first.items, first.failed], [1, 2, 0]);
+  await tick();
+  const second = loopTicks('owner_request_hints');
+  assert.deepEqual([second.count, second.items, second.failed], [2, 2, 0], 'nothing moved, so nobody was told');
 });

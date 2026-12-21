@@ -254,7 +254,7 @@ function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element 
   if (href.startsWith('orbit-attachment:')) {
     const id = href.slice('orbit-attachment:'.length);
     const name = (typeof props.title === 'string' && props.title.trim()) || plainText(props.children).trim();
-    return <AttachmentFile id={id} name={name || ATTACHED_FILE} />;
+    return <AttachmentFile id={id} name={name || ATTACHED_FILE} inline />;
   }
   return <ReferenceLink {...props} />;
 }

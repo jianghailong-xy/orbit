@@ -191,8 +191,31 @@ test('a Default removed from Orbit signing out is no news, and the account Orbit
   await beatAs(gone.controller, [codex('no')]);
   assert.deepEqual(gone.notified, [{ runnerId: RUNNER_ID, engine: 'codex' }]);
 
-  // A Default in use signing out is news, as it always was.
+  // A Default in use signing out while another account is still signed in is no news either (engineSignIn).
   const used = harness([codex('yes', 'yes')]);
   await beat(used.controller, [codex('no', 'yes')]);
-  assert.deepEqual(used.notified, [{ runnerId: RUNNER_ID, engine: 'codex' }]);
+  assert.deepEqual(used.notified, []);
+});
+
+test('only Default signing out is no news; the last signed-in account signing out is, exactly once', async () => {
+  // Derien's Mac, 2026-12-17: Claude's Default signed out while "Account 4" kept running every session.
+  const claude = (own: string, added: string) => ({
+    engine: 'claude', installed: true, auth: own,
+    accounts: [
+      { id: 'default', home: '/Users/d/.claude', auth: own },
+      { id: 'aaa6d87a', home: '/Users/d/.orbit/claude/aaa6d87a', auth: added },
+    ],
+  });
+  const h = harness([claude('yes', 'yes')]);
+  await beat(h.controller, [claude('no', 'yes')]);
+  await beat(h.controller, [claude('no', 'yes')]);
+  assert.deepEqual(h.notified, [], 'Account 4 is still signed in: the engine is');
+  await beat(h.controller, [claude('no', 'no')]);
+  await beat(h.controller, [claude('no', 'no')]);
+  await beat(h.controller, [claude('no', 'no')]);
+  assert.deepEqual(h.notified, [{ runnerId: RUNNER_ID, engine: 'claude' }], 'the last account signing out is news once');
+  // An account that may be signed in (`unknown`) is not a sign-out of the engine either.
+  const maybe = harness([claude('no', 'yes')]);
+  await beat(maybe.controller, [claude('no', 'unknown')]);
+  assert.deepEqual(maybe.notified, []);
 });

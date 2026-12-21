@@ -135,26 +135,52 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: UNUserNotificationCenterDelegate
 
+    /// Runs `work` on the main actor without hopping off the main thread when already on it.
+    ///
+    /// `UNUserNotificationCenterDelegate` is an Objective-C protocol with no `@MainActor`
+    /// annotation. Implementing its `async` Swift witnesses as `nonisolated` lets Swift's
+    /// concurrency bridge resume on the global cooperative pool and invoke UIKit's completion block
+    /// off the main thread — tripping `-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]`'s
+    /// main-thread assertion during a notification-driven scene transition. Using the completion-handler
+    /// methods and routing through this helper guarantees both the work and UIKit's completion handler
+    /// always run on the main thread.
+    nonisolated static func runOnMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(work)
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated(work)
+            }
+        }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
         let strings = Dictionary(uniqueKeysWithValues: userInfo.compactMap { key, value -> (String, String)? in
             guard let k = key as? String, let v = value as? String else { return nil }
             return (k, v)
         })
         let text = (response as? UNTextInputNotificationResponse)?.userText
-        // Later: the same alert comes back in an hour, on this device, where its actions still work.
-        if response.actionIdentifier == Notifications.actionOwnerRequestLater,
-           let request = strings[Notifications.keyOwnerRequest], let session = strings[Notifications.keySession],
-           let kind = strings["ownerRequestKind"].flatMap(OwnerRequestKind.init(rawValue:)) {
-            let reminder = Notifications.ownerRequestReminder(
-                requestID: request, kind: kind, title: response.notification.request.content.body,
-                sessionID: session)
-            await MainActor.run { self.schedule(reminder, after: OwnerRequests.laterSeconds) }
+        let actionID = response.actionIdentifier
+        let body = response.notification.request.content.body
+        Self.runOnMain {
+            // Later: the same alert comes back in an hour, on this device, where its actions still work.
+            if actionID == Notifications.actionOwnerRequestLater,
+               let request = strings[Notifications.keyOwnerRequest], let session = strings[Notifications.keySession],
+               let kind = strings["ownerRequestKind"].flatMap(OwnerRequestKind.init(rawValue:)) {
+                let reminder = Notifications.ownerRequestReminder(
+                    requestID: request, kind: kind, title: body,
+                    sessionID: session)
+                self.schedule(reminder, after: OwnerRequests.laterSeconds)
+            }
+            if let intent = Notifications.intent(actionId: actionID,
+                                                 userInfo: strings, responseText: text) {
+                self.onIntent?(intent)
+            }
+            completionHandler()
         }
-        guard let intent = Notifications.intent(actionId: response.actionIdentifier,
-                                                userInfo: strings, responseText: text) else { return }
-        await MainActor.run { self.onIntent?(intent) }
     }
 
     /// What an alert does while Orbit is the app you're looking at.
@@ -175,27 +201,36 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     ///
     /// Either way the session already filling the screen is left alone: its console shows the
     /// approval card itself, so restating it is noise on top of the thing it announces.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         let content = notification.request.content
         let session = content.userInfo[Notifications.keySession] as? String
-        let focused = await MainActor.run { self.focusedSessionID }
-        // The push spells its session as the stored UUID, the console on screen as the lists' public
-        // id (`AppModel.route(to:)`), so the two are compared as ids rather than as strings.
-        #if os(iOS)
-        if let session, PublicID.storageKey(session) != focused.map(PublicID.storageKey),
-           content.categoryIdentifier == Notifications.approvalCategory {
-            // The sound stays, alone of the banner's parts: it's the one that still reaches you
-            // with the app open on a desk you aren't looking at, and being audio it can't collide
-            // with anything on screen. Nothing else is loud enough to warrant it — a settled run
-            // is not blocking anybody.
-            return [.list, .sound]
+        let categoryIdentifier = content.categoryIdentifier
+        Self.runOnMain {
+            let focused = self.focusedSessionID
+            // The push spells its session as the stored UUID, the console on screen as the lists' public
+            // id (`AppModel.route(to:)`), so the two are compared as ids rather than as strings.
+            #if os(iOS)
+            if let session, PublicID.storageKey(session) != focused.map(PublicID.storageKey),
+               categoryIdentifier == Notifications.approvalCategory {
+                // The sound stays, alone of the banner's parts: it's the one that still reaches you
+                // with the app open on a desk you aren't looking at, and being audio it can't collide
+                // with anything on screen. Nothing else is loud enough to warrant it — a settled run
+                // is not blocking anybody.
+                completionHandler([.list, .sound])
+                return
+            }
+            completionHandler([.list])
+            #else
+            if let session, PublicID.storageKey(session) == focused.map(PublicID.storageKey) {
+                completionHandler([.list])
+                return
+            }
+            completionHandler([.banner, .sound, .list])
+            #endif
         }
-        return [.list]
-        #else
-        if let session, PublicID.storageKey(session) == focused.map(PublicID.storageKey) { return [.list] }
-        return [.banner, .sound, .list]
-        #endif
     }
 }

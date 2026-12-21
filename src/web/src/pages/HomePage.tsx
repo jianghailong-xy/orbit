@@ -37,11 +37,11 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
-import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
-import { AppleMark, OrbitAppIcon } from './LoginPage';
+import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
 const INTERACTIVE_FOR_SPACE =
@@ -50,7 +50,7 @@ const EDITABLE_FOR_PAGE =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
 const TARGET_TTL_MS = 1000;
 
-type PinSpan = { start: number; travel: number; stageHeight: number };
+type PinSpan = { start: number; travel: number; stageHeight: number; stageFits: boolean };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -147,6 +147,32 @@ const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
 const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
+/** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
+function OrbitHomeMark() {
+  return (
+    <svg className="home-logo" viewBox="0 0 64 64" fill="none" role="img" aria-label="Orbit">
+      <g transform="rotate(-28 32 32)">
+        <g stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" fill="none">
+          <path d="M 39.207 16.911 A 28.400 15.600 0 0 1 51.022 20.416" />
+          <path d="M 60.372 31.306 A 28.400 15.600 0 0 1 45.289 45.787" />
+          <path d="M 24.793 47.089 A 28.400 15.600 0 0 1 18.711 18.213" />
+        </g>
+        <circle cx="57.076" cy="24.676" r="4.6" fill="currentColor" />
+      </g>
+      <rect x="18" y="19.5" width="28" height="25" rx="7" stroke="currentColor" strokeWidth="3.6" fill="none" />
+      <path
+        d="M 24.8 27.4 L 30.0 32.0 L 24.8 36.6"
+        stroke="currentColor"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <line x1="33.2" y1="36.0" x2="39.4" y2="36.0" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function Sidebar({ on }: { on: string }) {
   const item = (label: string, icon: ReactNode) => (
     <div className={`home-item${on === label ? ' home-item--on' : ''}`}>
@@ -157,7 +183,7 @@ function Sidebar({ on }: { on: string }) {
   return (
     <aside className="home-side">
       <div className="home-side-app">
-        <OrbitAppIcon />
+        <OrbitHomeMark />
         Orbit
       </div>
       {item('Sessions', <MessageOutlined />)}
@@ -178,14 +204,14 @@ function Sidebar({ on }: { on: string }) {
   );
 }
 
-/** The project's tasks: where each one sits in the graph, in pixels down and percent across, and what it shows. */
-const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; top: number; detail: ReactNode }> = [
-  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', top: 209, detail: 'Done · evidence confirmed' },
-  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', top: 79, detail: <Chip>build-server · Codex</Chip> },
-  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', top: 209, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
-  { title: 'Build and test the iOS client', state: 'run', left: '35%', top: 339, detail: <Chip>mac-studio · Claude Code</Chip> },
-  { title: 'Update the API docs', state: 'idle', left: '67.8%', top: 144, detail: 'Waits for 1 task' },
-  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', top: 294, detail: 'Waits for 3 tasks' },
+/** The project's tasks: where each one sits in the graph (percent across, and vertical midpoint in the 494-unit viewBox). */
+const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> = [
+  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', midY: 247, detail: 'Done · evidence confirmed' },
+  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
+  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
+  { title: 'Build and test the iOS client', state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
+  { title: 'Update the API docs', state: 'idle', left: '67.8%', midY: 182, detail: 'Waits for 1 task' },
+  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', midY: 332, detail: 'Waits for 3 tasks' },
 ];
 
 function ProjectScene() {
@@ -209,7 +235,7 @@ function ProjectScene() {
           </div>
         </div>
         <div className="home-graph">
-          {/* Each edge leaves a task's right side at its middle (38px down) and enters the next column the same way. */}
+          {/* Each edge leaves a task's right side at its vertical midpoint and enters the next column the same way. */}
           <svg viewBox="0 0 100 494" preserveAspectRatio="none" aria-hidden="true">
             <path className="home-edge--done" d="M32.2 247 H33.6 V117 H35" />
             <path className="home-edge--done" d="M32.2 247 H35" />
@@ -220,7 +246,14 @@ function ProjectScene() {
             <path d="M65 377 H66.4 V332 H67.8" />
           </svg>
           {TASKS.map((t) => (
-            <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
+            <div
+              key={t.title}
+              className={`home-node home-node--${t.state}`}
+              style={{
+                left: t.left,
+                top: `calc(${((t.midY / 494) * 100).toFixed(4)}% - var(--home-node-h, 76px) / 2)`,
+              }}
+            >
               <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
@@ -291,30 +324,68 @@ function MachinesScene() {
             <span>4 sessions</span>
           </div>
         </div>
+        <div className="home-specs">
+          <div className="home-spec">
+            <span>Host</span>
+            <strong>Ubuntu 24.04 · 16 cores</strong>
+          </div>
+          <div className="home-spec">
+            <span>Connection</span>
+            <strong>Outbound · runner v0.4.2</strong>
+          </div>
+          <div className="home-spec">
+            <span>Workspaces</span>
+            <strong>3 git checkouts ready</strong>
+          </div>
+          <div className="home-spec">
+            <span>Toolchains</span>
+            <strong>Docker · Postgres 16 · Go</strong>
+          </div>
+        </div>
         <div className="home-rows">
+          <div className="home-list-group">Active &amp; scheduled sessions</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>Codex</Chip>
+            <span className="home-row-sub">billing-api · orbit/webhooks-queue</span>
             <span className="home-row-right">Running · 12 min</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Fix the flaky checkout test</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">billing-api · orbit/fix-checkout</span>
             <span className="home-row-right">Running · 3 min</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">infra · awaiting secret</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row">
             <Dot />
             <b>Nightly dependency check</b>
             <Chip>OpenCode</Chip>
+            <span className="home-row-sub">docs-site · main</span>
             <span className="home-row-right">Scheduled · finished 02:10</span>
+          </div>
+          <div className="home-list-group">Attached workspaces</div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/billing-api</b>
+            <Chip>3 worktrees</Chip>
+            <span className="home-row-sub">git@github.com:acme/billing-api</span>
+            <span className="home-row-right">2 running · clean</span>
+          </div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/infra</b>
+            <Chip>1 worktree</Chip>
+            <span className="home-row-sub">staging environment &amp; runners</span>
+            <span className="home-row-right">1 waiting on you</span>
           </div>
         </div>
         <div className="home-foot">
@@ -375,6 +446,12 @@ function CloudScene() {
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
             fix I would make. The sandbox is stopped and its compute returned.
           </p>
+          <div className="home-talk-artifact">
+            <FolderOutlined />
+            <b>Reports/pg16-run.md</b>
+            <Chip>~/Drive</Chip>
+            <span className="home-row-right">212 passed · 2 failed</span>
+          </div>
         </div>
         <Composer placeholder="Reply" />
       </section>
@@ -445,37 +522,48 @@ function YouScene() {
           </div>
         </div>
         <div className="home-rows">
+          <div className="home-list-group">Waiting on you</div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Billing API v2 · coordinator</b>
+            <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">v1 webhook deprecation choice</span>
             <span className="home-row-right home-row-right--wait">Decision for you</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
+            <Chip>build-server · Claude Code</Chip>
+            <span className="home-row-sub">staging SSH deploy key</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
             <Dot kind="wait" />
             <b>Per-key rate limits on the API</b>
+            <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">3 acceptance checks ready</span>
             <span className="home-row-right home-row-right--wait">Confirm for you</span>
           </div>
+          <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">worker retry &amp; dead-letter tests</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Integration tests on Postgres 16</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">4-core Linux sandbox · 214 specs</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Build and test the iOS client</b>
             <Chip>mac-studio · Claude Code</Chip>
+            <span className="home-row-sub">Xcode Simulator · 148 passed</span>
             <span className="home-row-right">Running</span>
           </div>
         </div>
@@ -936,7 +1024,8 @@ export function HomePage() {
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
-  const current = SCENES.find((s) => s.id === scene)!;
+  const sceneIndex = SCENES.findIndex((s) => s.id === scene);
+  const current = SCENES[sceneIndex >= 0 ? sceneIndex : 0]!;
 
   const visitor = useMemo(
     () =>
@@ -1011,6 +1100,7 @@ export function HomePage() {
     canShrink: boolean;
     maxScale: number;
     lift0: number;
+    baseRadius: number;
   }) | null>(null);
 
   /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
@@ -1036,23 +1126,38 @@ export function HomePage() {
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
     const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const matEl = stage.querySelector('.home-stage-mat') as HTMLElement | null;
+    const matPadTop = matEl ? parseFloat(getComputedStyle(matEl).paddingTop) || 0 : 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
-    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
-    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const rawWinMarginTop = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).marginTop) : NaN;
+    const winMarginTop = Number.isFinite(rawWinMarginTop) ? rawWinMarginTop : 16;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + winMarginTop : 0;
+    const baseRadius = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).borderTopLeftRadius) || 12 : 12;
+    const lift0 = canShrink ? -Math.max(0, stagePadTop + matPadTop + scenesSlot - 12) : 0;
+    const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
+    const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;
     const layout = {
       start,
       travel,
       stageHeight: stage.offsetHeight,
+      stageFits,
       canShrink: canShrink && maxScale > 1.005,
       maxScale,
       lift0,
+      baseRadius,
     };
     pinLayoutRef.current = layout;
     return layout;
   };
 
-  const sceneTop = (span: PinSpan, index: number): number =>
-    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  const sceneTop = (span: PinSpan, index: number): number => {
+    // On the last scene, land at the end of the sticky travel whenever the stage fits with room below it so
+    // the engines strip sits right under the caption instead of a full scene-stretch away on tall viewports.
+    if (index === SCENES.length - 1 && span.stageFits) {
+      return Math.ceil(span.start + span.travel);
+    }
+    return Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  };
 
   const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
     const along = (scrollTop - span.start) / span.travel;
@@ -1091,7 +1196,7 @@ export function HomePage() {
       const eased = 1 - Math.pow(1 - rawSettle, 3);
       const scale = 1 + (1 - eased) * (span.maxScale - 1);
       const lift = (1 - eased) * span.lift0;
-      const radius = 12 + (1 - eased) * 4;
+      const radius = span.baseRadius + (1 - eased) * 4;
       const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
       pin.dataset.heroShrink = 'true';
       pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
@@ -1266,7 +1371,7 @@ export function HomePage() {
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitHomeMark />
               Orbit
             </Link>
             <div className="home-nav-links">
@@ -1306,25 +1411,39 @@ export function HomePage() {
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
-              <div className="home-scenes">
-                <div className="home-seg" role="tablist" aria-label="What the picture shows">
-                  {SCENES.map((s, i) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={s.id === scene}
-                      onClick={() => showScene(i)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
+              <div className="home-stage-mat">
+                <div className="home-scenes">
+                  <div className="home-stage-meta" aria-hidden="true">
+                    <span className="home-wdots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>Orbit Control Plane</span>
+                  </div>
+                  <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                    {SCENES.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={s.id === scene}
+                        onClick={() => showScene(i)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="home-stage-step" aria-hidden="true">
+                    <span className="home-mono">{`0${sceneIndex + 1} / 0${SCENES.length}`}</span>
+                    <span>Scroll or Space</span>
+                  </div>
                 </div>
+                <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                  <SceneView />
+                </div>
+                <p className="home-caption">{current.caption}</p>
               </div>
-              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
-                <SceneView />
-              </div>
-              <p className="home-caption">{current.caption}</p>
             </div>
           </div>
 
@@ -2367,21 +2486,6 @@ export function HomePage() {
           </p>
         </section>
 
-        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">
-            Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and works with Orbit Cloud.</span>
-          </h2>
-          <div className="home-faq">
-            {HOME_FAQ.map((item) => (
-              <article key={item.question} className="home-faq-item">
-                <h3>{item.question}</h3>
-                <p>{item.answer}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
         <section className="home-close">
           <h2>Start in Orbit Cloud.</h2>
           <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
@@ -2396,7 +2500,7 @@ export function HomePage() {
 
         <footer className="home-footer">
           <span className="home-footer-brand">
-            <OrbitAppIcon />
+            <OrbitHomeMark />
             Orbit
           </span>
           <nav aria-label="More">

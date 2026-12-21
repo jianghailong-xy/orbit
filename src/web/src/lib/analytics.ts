@@ -78,7 +78,7 @@ export function trackPageView(pathname: string): void {
  */
 export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'access-tokens', 'account', 'activity', 'admin', 'agents', 'appearance', 'az', 'browse', 'browser', 'c',
-  'change', 'cli-login', 'connect-group', 'd', 'documents', 'download', 'drive', 'e', 'email', 'enroll',
+  'change', 'cli-login', 'connect-group', 'd', 'delete-account', 'delete-data', 'documents', 'download', 'drive', 'e', 'email', 'enroll',
   'feishu', 'files', 'following', 'g', 'general', 'github', 'help', 'help-feedback', 'infrastructure',
   'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'model-tiers', 'new', 'notifications',
   'plan', 'pools', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',

@@ -235,6 +235,12 @@ export function runnerEngineCouldntCheckNote(): string {
   return `The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.`;
 }
 
+/** Under an account whose check came back unknown because the Mac's login Keychain would not open
+ *  (RunnerEngineAccount.keychainUnreadable): what happened, the fix, and that it retries. No Sign in
+ *  beside it: a new sign-in would go into the same Keychain. */
+export const RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE =
+  'The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.';
+
 /** Above an engine's quota while it has several accounts: the one a new session starts on. */
 export function runnerEngineNext(account: string): string {
   return `Next: ${account}`;

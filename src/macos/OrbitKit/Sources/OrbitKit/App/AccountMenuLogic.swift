@@ -66,6 +66,39 @@ public enum AccountMenuLogic {
         public let os: String?
         public let ready: Bool
         public let offlineLabel: String?
+        /// True for the unified local-Mac entry pinned right below Orbit Cloud on macOS.
+        public let isLocalMac: Bool
+        /// Server runner ID when this row backs a real runner on the current account, or `nil` for
+        /// an unconnected / wrong-server / 404 local-Mac entry.
+        public let runnerID: String?
+        /// Trailing quiet tag beside the status dot (e.g. `"This Mac"`, `"Off"`, `"Other server"`).
+        public let tag: String?
+        /// Combined local + server indicator for the unified local-Mac row.
+        public let localIndicator: LocalMacSidebarIndicator?
+
+        public init(
+            id: String,
+            name: String,
+            isManaged: Bool,
+            os: String?,
+            ready: Bool,
+            offlineLabel: String?,
+            isLocalMac: Bool = false,
+            runnerID: String? = nil,
+            tag: String? = nil,
+            localIndicator: LocalMacSidebarIndicator? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.isManaged = isManaged
+            self.os = os
+            self.ready = ready
+            self.offlineLabel = offlineLabel
+            self.isLocalMac = isLocalMac
+            self.runnerID = runnerID ?? (isLocalMac ? nil : id)
+            self.tag = tag
+            self.localIndicator = localIndicator
+        }
     }
 
     public struct MachinesMenu: Equatable, Sendable {
@@ -93,18 +126,20 @@ public enum AccountMenuLogic {
     public static let appearanceTitle = "Appearance"
     public static let helpCenterTitle = "Help center"
 
-    /// Build the Machines row summary and submenu rows from the live runner snapshot and optional
-    /// managed-runner status. Orbit Cloud is pinned first and uses its managed row state (`Asleep`,
-    /// `Waking up…`, etc.) in place of heartbeat online/offline; every other machine uses heartbeat
-    /// presence (`RunnerPageFormat.isOffline`) and its `os:<goos>` capability.
+    /// Build the Machines row summary and submenu rows from the live runner snapshot, optional
+    /// managed-runner status, and optional macOS local-Mac state. Orbit Cloud is pinned first,
+    /// followed by the unified local Mac row (deduplicated from the server runner list) when
+    /// provided; every other machine follows in account order with its `os:<goos>` capability.
     public static func machines(
         runners: [Runner],
         managedRunnerID: String?,
         managedStatus: ManagedRunnerStatus?,
+        localMac: LocalMacSidebarState? = nil,
         now: Date = Date()
     ) -> MachinesMenu {
         let ordered = RunnerPageFormat.managedFirst(runners, managedRunnerID: managedRunnerID)
-        let rows: [MachineRow] = ordered.map { runner in
+        let localKey = localMac?.runnerID.map(PublicID.storageKey)
+        let serverRows: [MachineRow] = ordered.map { runner in
             let isManaged = RunnerPageFormat.isManaged(runner, managedRunnerID: managedRunnerID)
             let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: managedStatus)
             let ready = managedRow.map { $0.tone == .ready } ?? !RunnerPageFormat.isOffline(runner, now: now)
@@ -118,16 +153,43 @@ public enum AccountMenuLogic {
                 offlineLabel: offlineLabel
             )
         }
-        let onlineCount = rows.filter(\.ready).count
+
+        let onlineCount = serverRows.filter(\.ready).count
         let summary: String
-        if rows.isEmpty {
+        if serverRows.isEmpty {
             summary = machinesNone
-        } else if onlineCount == rows.count {
+        } else if onlineCount == serverRows.count {
             summary = machinesAllOnline
         } else {
-            summary = "\(onlineCount) of \(rows.count) online"
+            summary = "\(onlineCount) of \(serverRows.count) online"
         }
-        return MachinesMenu(rows: rows, onlineCount: onlineCount, summary: summary)
+
+        guard let localMac else {
+            return MachinesMenu(rows: serverRows, onlineCount: onlineCount, summary: summary)
+        }
+
+        let managed = serverRows.first?.isManaged == true ? serverRows.first : nil
+        let remainingOwn = (managed == nil ? serverRows : Array(serverRows.dropFirst())).filter { row in
+            guard let localKey else { return true }
+            return PublicID.storageKey(row.id) != localKey
+        }
+        let localRow = MachineRow(
+            id: localMac.runnerID ?? "this-mac",
+            name: localMac.title,
+            isManaged: false,
+            os: "darwin",
+            ready: localMac.indicator == .online,
+            offlineLabel: localMac.indicator == .offline ? RunnerPageCopy.RUNNER_OFFLINE : nil,
+            isLocalMac: true,
+            runnerID: localMac.runnerID,
+            tag: localMac.trailingTag,
+            localIndicator: localMac.indicator
+        )
+        var combined: [MachineRow] = []
+        if let managed { combined.append(managed) }
+        combined.append(localRow)
+        combined.append(contentsOf: remainingOwn)
+        return MachinesMenu(rows: combined, onlineCount: onlineCount, summary: summary)
     }
 
     // MARK: - Model routing
