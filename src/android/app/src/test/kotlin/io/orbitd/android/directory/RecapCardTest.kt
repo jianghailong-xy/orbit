@@ -72,14 +72,12 @@ class RecapCardTest {
         assertEquals("recap.hidden.s", RecapCard.hiddenPreferenceKey("s"))
     }
 
-    /** Every word of [RecapCardCopy] is declared, under the same name, in OrbitKit's RecapCard.swift — and nothing more is. */
+    /** Every word of [RecapCardCopy] is declared, under the same name, in OrbitKit's RecapCard.swift. */
     @Test fun everyWordIsTheSwiftCardsWord() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RecapCard.swift").readText()
-        val words = RecapCardCopy::class.java.declaredFields.filter { it.type == String::class.java }
-            .associate { it.isAccessible = true; it.name to it.get(null) as String }
-        assertEquals(2, words.size)
+        val words = mapOf("word" to RecapCardCopy.word, "hide" to RecapCardCopy.hide)
         words.forEach { (name, value) ->
             assertTrue("RecapCard.swift no longer declares $name as \"$value\"", swift.contains("public static let $name = \"$value\""))
         }

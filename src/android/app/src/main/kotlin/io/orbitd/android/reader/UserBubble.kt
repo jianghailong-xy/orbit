@@ -26,7 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
-import io.orbitd.android.core.drive.DriveChatCopy
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.TranscriptImage
@@ -77,9 +78,10 @@ internal data class SentFile(val source: String, val name: String?, val mime: St
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit, hasFollowingText: Boolean = false) {
+    val l10n = LocalOrbitL10n.current
     val (pictures, others) = sent.partition { it.mime?.startsWith("image/") == true }
     val (videos, files) = others.partition { it.isVideo }
-    val images = pictures.map { it.source to (it.name ?: "Attachment") }
+    val images = pictures.map { it.source to (it.name ?: l10n.t(Sessions.composerAttachmentName)) }
     val gapBelowImages = if (hasFollowingText || files.isNotEmpty() || videos.isNotEmpty()) (SentImageGrid.BUBBLE_GAP_DP - 3).dp else 0.dp
     if (images.size == 1) {
         Box(Modifier.padding(bottom = gapBelowImages)) {
@@ -126,7 +128,7 @@ internal fun SentFileCard(file: SentFile, open: (String) -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         FileKindIcon(kind)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(file.name ?: FileKind.UNTITLED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            Text(file.name ?: LocalOrbitL10n.current.t(Sessions.transcriptUntitledFile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(kind.kind, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -160,11 +162,12 @@ internal fun userMetaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant
 @Composable
 internal fun UserTurnCopy(copy: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
+    val label = LocalOrbitL10n.current.t(Sessions.messageCopy)
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     Box(
         Modifier.testTag("user-turn-copy").width(28.dp).heightIn(min = 16.dp)
-            .semantics { contentDescription = "Copy message" }
-            .clickable(role = Role.Button, onClickLabel = "Copy message") { copy(); copied = true },
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClickLabel = label) { copy(); copied = true },
         contentAlignment = Alignment.CenterEnd,
     ) {
         Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), null,
@@ -223,5 +226,5 @@ internal fun UserTurnMetaText(text: String) =
 internal fun OrbitAttachedLine(label: String) = Row(Modifier.testTag("orbit-attached"), horizontalArrangement = Arrangement.spacedBy(5.dp),
     verticalAlignment = Alignment.CenterVertically) {
     Icon(painterResource(R.drawable.ic_add_circle), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("${DriveChatCopy.ORBIT_ATTACHED}: $label", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(LocalOrbitL10n.current.t(Sessions.transcriptOrbitAttached, mapOf("label" to label)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

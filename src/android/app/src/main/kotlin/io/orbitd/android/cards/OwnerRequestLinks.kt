@@ -1,6 +1,9 @@
 package io.orbitd.android.cards
 
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
@@ -21,5 +24,6 @@ object OwnerRequestLinks {
         return OrbitRoute(Destination.SESSION, session, origin = Origin.EXTERNAL)
     }
 
-    const val unreadable = "Couldn't open that request. Check your connection and try again."
+    val unreadable: String get() = unreadable(OrbitL10n(UiLanguage.EN))
+    fun unreadable(l10n: OrbitL10n): String = l10n.t(Sessions.ownerRequestLinkUnreadable)
 }

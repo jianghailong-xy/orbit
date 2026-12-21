@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import java.time.Instant
 import java.time.ZoneOffset
@@ -107,26 +109,37 @@ class OwnerRequestsTest {
         assertEquals("Applied: mini Max Concurrent 4 → 6", OwnerRequests.outcomeLine(done.copy(answer = null), "mini"))
     }
 
-    /** The card's strings are the web card's: lib/ownerRequests.ts CHANGE_COPY, read from the source. */
-    @Test fun theChangeCardsWordsEqualTheWebCards() {
-        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "src/web/src/lib/ownerRequests.ts") }
-            .first { it.exists() }.readText()
-        val block = source.substringAfter("export const CHANGE_COPY = {").substringBefore("} as const;")
-        fun literal(key: String) = Regex("""\b$key: '([^']*)'""").find(block)!!.groupValues[1]
-        fun template(key: String) = Regex("""\b$key: \([^)]*\) => `([^`]*)`""").find(block)!!.groupValues[1]
-        fun fill(text: String, vararg values: Pair<String, Any>) = values.fold(text) { acc, (name, v) -> acc.replace("\${$name}", v.toString()) }
-        assertEquals(literal("tag"), ChangeCopy.tag)
-        assertEquals(literal("primary"), ChangeCopy.primary)
-        assertEquals(literal("numberLabel"), ChangeCopy.numberLabel)
-        assertEquals(fill(template("setting"), "runner" to "mini"), ChangeCopy.setting("mini"))
-        assertEquals(fill(template("runningNow"), "n" to 3), ChangeCopy.runningNow(3))
-        assertEquals(fill(template("wasWhenAsked"), "before" to 4), ChangeCopy.wasWhenAsked(4))
-        assertEquals(fill(template("lowering"), "n" to 2), ChangeCopy.lowering(2))
-        assertEquals(fill(template("raising"), "n" to 8), ChangeCopy.raising(8))
-        val applied = Regex("""applied: \([^)]*\) =>\s*`(.*)`,""").find(block)!!.groupValues[1]
-        assertEquals("Applied: \${runner} Max Concurrent \${from} → \${to}\${to !== requested ? ` (asked for \${requested})` : ''}", applied)
+    /** The card draws the web card's catalog keys (lib/ownerRequests.ts `changeCopy`), in the same English as before the catalog. */
+    @Test fun theChangeCardDrawsTheWebCardsKeys() {
+        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "src/web/src/lib/ownerRequests.ts").exists() }
+        val web = java.io.File(root, "src/web/src/lib/ownerRequests.ts").readText()
+        val native = java.io.File(root, "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/OwnerRequests.kt").readText()
+        val sharedKeys = listOf("ownerRequestTagSetting", "ownerRequestApply", "ownerRequestChangeSetting", "ownerRequestChangeRunning",
+            "ownerRequestChangeWas", "ownerRequestChangeLowering", "ownerRequestChangeRaising", "ownerRequestChangeApplied", "ownerRequestChangeAppliedOther")
+        sharedKeys.forEach { key ->
+            assertTrue("the web card no longer draws $key", web.contains("'sessions.$key'"))
+            assertTrue("this card no longer draws $key", native.contains("Sessions.$key"))
+        }
+        assertEquals("mini · Max Concurrent", ChangeCopy.setting("mini"))
+        assertEquals("3 running now", ChangeCopy.runningNow(3))
+        assertEquals("Was 4 when asked.", ChangeCopy.wasWhenAsked(4))
+        assertEquals("Nothing running stops. New sessions wait until fewer than 2 run.", ChangeCopy.lowering(2))
+        assertEquals("Up to 8 sessions can run at once on this machine.", ChangeCopy.raising(8))
         assertEquals("Applied: mini Max Concurrent 4 → 6", ChangeCopy.applied("mini", 4, 6, 6))
         assertEquals("Applied: mini Max Concurrent 4 → 5 (asked for 6)", ChangeCopy.applied("mini", 4, 5, 6))
+    }
+
+    /** The card's own words in the owner's language; what goes to the agent stays English. */
+    @Test fun theCardSpeaksChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals("发送回答", OwnerRequests.primary("DECISION", zh))
+        assertEquals("2 分钟前提出 · 3 天后过期", OwnerRequests.askedLine(secret, now, zh))
+        assertEquals("运行器 mini，环境变量 STRIPE_API_KEY", OwnerRequests.destination(secret.secretSpec!!, "mini", zh))
+        val declined = secret.copy(state = "DECLINED", resolutionNote = "No", resolvedByUserId = "u", resolvedClient = "web")
+        assertEquals("已拒绝：“No”", OwnerRequests.outcomeLine(declined, "mini", zh))
+        assertEquals("由你处理 · 来自 " + zh.t(io.orbitd.android.core.i18n.generated.Sessions.ownerRequestDeviceWeb), OwnerRequests.byLine(declined, now, ZoneOffset.UTC, zh))
+        assertTrue(OwnerRequests.chatContext(secret).startsWith("The owner pressed Chat about this"))
+        assertEquals("Not now", OwnerRequests.notNow)
     }
 
     /** The web's `ownerRequestChatContext`, word for word. */

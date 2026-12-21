@@ -82,8 +82,8 @@ class RowSwipeActionsTest {
             SessionSwipeCopy.DELETE_PERMANENTLY to swift,
         )
         expected.forEach { (word, source) -> assertTrue("Swift does not contain \"$word\"", source.contains("\"$word\"")) }
-        val declared = SessionSwipeCopy::class.java.declaredFields.filter { it.type == String::class.java }
-            .map { it.isAccessible = true; it.get(null) as String }.toSet()
+        val declared = SessionSwipeCopy::class.java.declaredMethods.filter { it.returnType == String::class.java && it.parameterCount == 0 }
+            .map { it.isAccessible = true; it.invoke(SessionSwipeCopy) as String }.toSet()
         assertEquals(declared, expected.keys)
     }
 

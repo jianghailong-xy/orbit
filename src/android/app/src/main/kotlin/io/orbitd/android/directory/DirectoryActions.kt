@@ -23,7 +23,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.SessionAction
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalSessionRecaps
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.failureReason
@@ -61,6 +66,7 @@ sealed interface DirectoryDialog {
 fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: DirectoryData,
     setDialog: (DirectoryDialog?) -> Unit, openSessions: (String) -> Unit = {},
     openNewSessionInFolder: (Folder) -> Unit = {}, onChanged: () -> Unit) = key(dialog) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -76,7 +82,7 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
         is DirectoryDialog.EditFolder -> dialog.folder.name
         else -> ""
     }) }
-    fun perform(next: DirectoryDialog? = null, describe: (Exception) -> String = ::directoryError, block: suspend () -> Unit) {
+    fun perform(next: DirectoryDialog? = null, describe: (Exception) -> String = { directoryError(it, l10n) }, block: suspend () -> Unit) {
         if (busy) return
         busy = true; error = null
         scope.launch {
@@ -89,21 +95,21 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
     // A press that deletes, or moves a session's conversation elsewhere, asks as every confirmation on a phone does (iOS 6969f7840):
     // the question, what it does, and the press beside Cancel.
     val question: DirectoryQuestion? = when (dialog) {
-        is DirectoryDialog.Purge -> DirectoryQuestion("Delete permanently?",
-            "This session and its full transcript will be permanently deleted. This can't be undone.", "Delete Permanently", destructive = true) {
+        is DirectoryDialog.Purge -> DirectoryQuestion(l10n.t(Sessions.listDeletePermanentlyTitle),
+            l10n.t(Sessions.listDeletePermanentlyDetail), l10n.t(Sessions.listDeletePermanently), destructive = true) {
             perform { api.delete(dialog.session.id, true) }
         }
-        is DirectoryDialog.DeleteFolder -> DirectoryQuestion(MoveCopy.deleteFolderTitle(dialog.folder.name), MoveCopy.DELETE_FOLDER_MESSAGE,
-            MoveCopy.DELETE_FOLDER_CONFIRM, destructive = true) { perform { api.deleteFolder(dialog.folder.id) } }
+        is DirectoryDialog.DeleteFolder -> DirectoryQuestion(MoveCopy.deleteFolderTitle(dialog.folder.name, l10n), MoveCopy.DELETE_FOLDER_MESSAGE(l10n),
+            MoveCopy.DELETE_FOLDER_CONFIRM(l10n), destructive = true) { perform { api.deleteFolder(dialog.folder.id) } }
         is DirectoryDialog.ConfirmMove -> {
-            val from = data.workspaces.firstOrNull { ObjectId.same(it.id, dialog.session.workspace) }?.name ?: "this workspace"
-            DirectoryQuestion(MoveCopy.confirmTitle(dialog.target), MoveCopy.confirmMessage(dialog.targets, dialog.target, from),
-                MoveCopy.CONFIRM_ACTION, destructive = false) {
-                perform(describe = { "Couldn't move the session\n${failureReason(it)}" }) {
+            val from = data.workspaces.firstOrNull { ObjectId.same(it.id, dialog.session.workspace) }?.name ?: l10n.t(Sessions.folderThisWorkspace)
+            DirectoryQuestion(MoveCopy.confirmTitle(dialog.target, l10n), MoveCopy.confirmMessage(dialog.targets, dialog.target, from, l10n),
+                MoveCopy.CONFIRM_ACTION(l10n), destructive = false) {
+                perform(describe = { "${l10n.t(Sessions.folderMoveFailed)}\n${failureReason(it)}" }) {
                     // One request: the server lets a session still held go first and waits for it (SessionsService.releaseForMove).
-                    phase = MoveCopy.MOVING
+                    phase = MoveCopy.MOVING(l10n)
                     api.move(dialog.session.id, dialog.target.workspaceId, dialog.folder?.id)
-                    OrbitToasts.show("Moved to ${dialog.target.name}", toastTitle(dialog.session.title), dialog.session.id,
+                    OrbitToasts.show(l10n.t(Sessions.folderMovedToWorkspace, mapOf("workspace" to dialog.target.name)), toastTitle(dialog.session.title), dialog.session.id,
                         tone = ToastTone.INFO, glyph = ToastGlyph.FOLDER)
                 }
             }
@@ -117,46 +123,46 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
             menuModifier = Modifier.testTag("session-row-menu"),
             preview = { SessionMenuPreview(s, dialog.view, data.machineName(s.workspace), dialog.project) },
         ) {
-            if (!data.fresh) Text("Refresh the directory before making changes.",
+            if (!data.fresh) Text(l10n.t(Sessions.listRefreshFirst),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             // The project's sessions, in a group of their own above this session's actions (iOS's long press).
             dialog.project?.let { project ->
-                RowContextMenuItem(SessionProjectCopy.sessions, R.drawable.ic_sessions, enabled = !busy) {
+                RowContextMenuItem(SessionProjectCopy.sessions(l10n), R.drawable.ic_sessions, enabled = !busy) {
                     setDialog(null); openSessions(project.projectId)
                 }
                 RowContextMenuDivider()
             }
             if (dialog.view != SessionView.TRASH) {
-                RowContextMenuItem("Rename…", R.drawable.ic_edit, enabled = canWrite) { setDialog(DirectoryDialog.Rename(s)) }
-                RowContextMenuItem(if (s.pinnedAt == null) "Pin" else "Unpin",
+                RowContextMenuItem(l10n.t(Sessions.listRename), R.drawable.ic_edit, enabled = canWrite) { setDialog(DirectoryDialog.Rename(s)) }
+                RowContextMenuItem(l10n.t(if (s.pinnedAt == null) Sessions.listPin else Sessions.listUnpin),
                     if (s.pinnedAt == null) R.drawable.ic_pin else R.drawable.ic_pin_filled, enabled = canWrite) {
                     setDialog(null); actions.pin(s.id, s.pinnedAt == null)
                 }
-                RowContextMenuItem("Tags…", R.drawable.ic_tag, enabled = canWrite) { setDialog(DirectoryDialog.Tags(s)) }
+                RowContextMenuItem(l10n.t(Sessions.tagTagsEllipsis), R.drawable.ic_tag, enabled = canWrite) { setDialog(DirectoryDialog.Tags(s)) }
             }
             val positive = if (dialog.view == SessionView.OPEN) SessionAction.COMPLETE else SessionAction.RESTORE
             val allowed = data.fresh && s.capabilities?.allows(positive) == true
             RowContextMenuItem(
-                label = if (positive == SessionAction.COMPLETE) "Complete" else "Move to Open",
+                label = l10n.t(if (positive == SessionAction.COMPLETE) Sessions.listComplete else Sessions.listMoveToOpen),
                 icon = if (positive == SessionAction.COMPLETE) R.drawable.ic_check_circle else R.drawable.ic_restore,
                 enabled = !busy && allowed,
-                note = if (!allowed) "This action isn't available in the current session state." else null,
+                note = if (!allowed) l10n.t(Sessions.listActionUnavailable) else null,
             ) {
                 setDialog(null)
                 if (positive == SessionAction.COMPLETE) actions.complete(s.id, s.title) else actions.restore(s.id, s.title)
             }
             if (dialog.view != SessionView.TRASH) {
-                RowContextMenuItem("Share…", R.drawable.ic_share, enabled = canWrite) { setDialog(DirectoryDialog.Share(s)) }
+                RowContextMenuItem(l10n.t(Sessions.listShareEllipsis), R.drawable.ic_share, enabled = canWrite) { setDialog(DirectoryDialog.Share(s)) }
                 // A project's members are listed where its coordinator is, so of its sessions only the coordinator offers Move… (A05-6),
                 // unless the list has no row for the project, where the member is a row of its own (option A).
                 if (s.projectMembership?.isCoordinator != false || dialog.project != null) {
-                    RowContextMenuItem("Move…", R.drawable.ic_folder, enabled = canWrite) { setDialog(DirectoryDialog.Move(s)) }
+                    RowContextMenuItem(l10n.t(Sessions.folderMoveEllipsis), R.drawable.ic_folder, enabled = canWrite) { setDialog(DirectoryDialog.Move(s)) }
                 }
             }
             RowContextMenuDivider()
             RowContextMenuItem(
-                label = if (dialog.view == SessionView.TRASH) "Delete Permanently…" else "Move to Trash",
+                label = l10n.t(if (dialog.view == SessionView.TRASH) Sessions.listDeletePermanentlyEllipsis else Sessions.listMoveToTrash),
                 icon = R.drawable.ic_trash,
                 enabled = canWrite,
                 danger = true,
@@ -177,23 +183,23 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                 }
             },
         ) {
-            RowContextMenuItem("New Session", R.drawable.ic_compose, enabled = canWrite) {
+            RowContextMenuItem(l10n.t(Sessions.folderNewSession), R.drawable.ic_compose, enabled = canWrite) {
                 setDialog(null)
                 openNewSessionInFolder(dialog.folder)
             }
             RowContextMenuItem(
-                if (dialog.folder.isPinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+                if (dialog.folder.isPinned) SessionSwipeCopy.UNPIN(l10n) else SessionSwipeCopy.PIN(l10n),
                 if (dialog.folder.isPinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
                 enabled = canWrite,
             ) {
                 setDialog(null)
                 actions.pinFolder(dialog.folder.id, !dialog.folder.isPinned)
             }
-            RowContextMenuItem(SessionListCopy.FOLDER_RENAME, R.drawable.ic_edit, enabled = canWrite) {
+            RowContextMenuItem(SessionListCopy.FOLDER_RENAME(l10n), R.drawable.ic_edit, enabled = canWrite) {
                 setDialog(DirectoryDialog.EditFolder(dialog.folder))
             }
             RowContextMenuDivider()
-            RowContextMenuItem(SessionListCopy.FOLDER_DELETE, R.drawable.ic_trash, enabled = canWrite, danger = true) {
+            RowContextMenuItem(SessionListCopy.FOLDER_DELETE(l10n), R.drawable.ic_trash, enabled = canWrite, danger = true) {
                 setDialog(DirectoryDialog.DeleteFolder(dialog.folder))
             }
         }
@@ -203,36 +209,36 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(question.message)
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (!data.fresh) Text("Refresh the directory before making changes.")
-                    if (busy) LoadingMessage(phase ?: "Saving…")
+                    if (!data.fresh) Text(l10n.t(Sessions.listRefreshFirst))
+                    if (busy) LoadingMessage(phase ?: l10n.t(Sessions.listSaving))
                 }
             },
             confirmButton = { TextButton(onClick = question.press, enabled = canWrite) {
                 Text(question.action, color = if (question.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             } },
-            dismissButton = { TextButton(onClick = { setDialog(null) }, enabled = !busy) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = { setDialog(null) }, enabled = !busy) { Text(l10n.t(Common.cancel)) } })
     } else {
         val title = when (dialog) {
-            is DirectoryDialog.Rename -> "Rename session"
-            is DirectoryDialog.Tags -> "Tags"
-            is DirectoryDialog.Move -> "Move session"
-            is DirectoryDialog.Share -> "Share session"
-            is DirectoryDialog.NewFolder -> "New folder"
-            is DirectoryDialog.EditFolder -> "Folder options"
+            is DirectoryDialog.Rename -> l10n.t(Sessions.listRenameSession)
+            is DirectoryDialog.Tags -> l10n.t(Sessions.tagTags)
+            is DirectoryDialog.Move -> l10n.t(Sessions.folderMoveSession)
+            is DirectoryDialog.Share -> l10n.t(Sessions.listShareSession)
+            is DirectoryDialog.NewFolder -> l10n.t(Sessions.folderDialogNew)
+            is DirectoryDialog.EditFolder -> l10n.t(Sessions.folderDialogOptions)
             is DirectoryDialog.SessionMenu, is DirectoryDialog.FolderMenu,
             is DirectoryDialog.Purge, is DirectoryDialog.DeleteFolder, is DirectoryDialog.ConfirmMove -> ""
         }
         AlertDialog(onDismissRequest = { if (!busy) setDialog(null) }, title = { Text(title) },
-            confirmButton = { TextButton(onClick = { setDialog(null) }, enabled = !busy) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { setDialog(null) }, enabled = !busy) { Text(l10n.t(Common.close)) } },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (!data.fresh) Text("Refresh the directory before making changes.")
-                    if (busy) LoadingMessage("Saving…")
+                    if (!data.fresh) Text(l10n.t(Sessions.listRefreshFirst))
+                    if (busy) LoadingMessage(l10n.t(Sessions.listSaving))
                     when (dialog) {
                         is DirectoryDialog.Rename -> {
-                            OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Session name") })
-                            ActionButton("Save", canWrite && draft.isNotBlank()) { setDialog(null); actions.rename(dialog.session.id, dialog.session.title, draft) }
+                            OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Sessions.listSessionName)) })
+                            ActionButton(l10n.t(Common.save), canWrite && draft.isNotBlank()) { setDialog(null); actions.rename(dialog.session.id, dialog.session.title, draft) }
                         }
                         is DirectoryDialog.Tags -> {
                             var selected by remember { mutableStateOf(dialog.session.tags.map { it.id }.toSet()) }
@@ -243,24 +249,24 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                                     Text(tag.name, Modifier.padding(top = 12.dp))
                                 }
                             }
-                            ActionButton("Save tags", canWrite) { perform { api.setTags(dialog.session.id, selected) } }
-                            OutlinedTextField(draft, { draft = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("New tag") })
-                            ActionButton("Create tag", canWrite && draft.isNotBlank()) { perform { api.createTag(draft) } }
+                            ActionButton(l10n.t(Sessions.tagSave), canWrite) { perform { api.setTags(dialog.session.id, selected) } }
+                            OutlinedTextField(draft, { draft = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Sessions.tagNew)) })
+                            ActionButton(l10n.t(Sessions.tagCreate), canWrite && draft.isNotBlank()) { perform { api.createTag(draft) } }
                         }
                         is DirectoryDialog.NewFolder, is DirectoryDialog.EditFolder -> {
-                            OutlinedTextField(draft, { draft = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Folder name") })
-                            ActionButton("Save", canWrite && draft.isNotBlank()) { perform {
+                            OutlinedTextField(draft, { draft = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Sessions.folderDialogName)) })
+                            ActionButton(l10n.t(Common.save), canWrite && draft.isNotBlank()) { perform {
                                 if (dialog is DirectoryDialog.NewFolder) api.createFolder(dialog.workspace, draft)
                                 if (dialog is DirectoryDialog.EditFolder) api.renameFolder(dialog.folder.id, draft)
                             } }
-                            if (dialog is DirectoryDialog.EditFolder) ActionButton("Delete folder…", canWrite) { setDialog(DirectoryDialog.DeleteFolder(dialog.folder)) }
+                            if (dialog is DirectoryDialog.EditFolder) ActionButton(l10n.t(Sessions.folderDialogDelete), canWrite) { setDialog(DirectoryDialog.DeleteFolder(dialog.folder)) }
                         }
                         is DirectoryDialog.Move -> MoveChoices(dialog.session, api, canWrite, setDialog) { folder, from ->
                             setDialog(null); actions.file(dialog.session.id, dialog.session.title, folder, from)
                         }
                         // People who can reply say where a guest's message runs: the workspace's machine, as web `guestContextOf` falls back to.
                         is DirectoryDialog.Share -> io.orbitd.android.management.SessionSharePanel(dialog.session.id,
-                            io.orbitd.android.management.SessionGuestContext(data.machineName(dialog.session.workspace) ?: "Shared",
+                            io.orbitd.android.management.SessionGuestContext(data.machineName(dialog.session.workspace) ?: l10n.t(Sessions.listShared),
                                 dialog.session.permissionMode ?: io.orbitd.android.composer.CursorRuntime.unsetMode(null)))
                         is DirectoryDialog.SessionMenu, is DirectoryDialog.FolderMenu,
                         is DirectoryDialog.Purge, is DirectoryDialog.DeleteFolder, is DirectoryDialog.ConfirmMove -> Unit
@@ -275,6 +281,7 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
 @Composable
 private fun MoveChoices(session: DirectorySession, api: DirectoryApi, enabled: Boolean,
     setDialog: (DirectoryDialog?) -> Unit, file: (MoveFolder?, MoveFolder?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var targets by remember { mutableStateOf<MoveTargets?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -282,16 +289,16 @@ private fun MoveChoices(session: DirectorySession, api: DirectoryApi, enabled: B
         error = null
         try { targets = api.moveTargets(session.id) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { error = directoryError(failure) }
+        catch (failure: Exception) { error = directoryError(failure, l10n) }
     }
-    error?.let { StatusMessage("Move unavailable", it, { retry++ }) }
-    if (targets == null && error == null) LoadingMessage("Loading destinations…")
+    error?.let { StatusMessage(l10n.t(Sessions.folderMoveUnavailable), it, { retry++ }) }
+    if (targets == null && error == null) LoadingMessage(l10n.t(Sessions.folderLoadingDestinations))
     targets?.let { result ->
-        Text("In this workspace", style = MaterialTheme.typography.titleMedium)
+        Text(l10n.t(Sessions.folderInThisWorkspace), style = MaterialTheme.typography.titleMedium)
         val current = result.folders.firstOrNull { ObjectId.same(it.id, result.folderId) }
-        ActionButton("No folder", enabled && result.folderId != null) { file(null, current) }
+        ActionButton(l10n.t(Sessions.folderNoFolderSentence), enabled && result.folderId != null) { file(null, current) }
         result.folders.forEach { folder -> ActionButton("${folder.name} (${folder.sessionCount})", enabled && !ObjectId.same(folder.id, result.folderId)) { file(folder, current) } }
-        Text("Move to another workspace", style = MaterialTheme.typography.titleMedium)
+        Text(l10n.t(Sessions.folderAnotherWorkspaceSentence), style = MaterialTheme.typography.titleMedium)
         result.reason?.let { Text(it) }
         result.targets.forEach { target ->
             val available = enabled && result.reason == null && target.reason == null
@@ -391,14 +398,15 @@ internal fun RowContextMenuDivider() {
 /** Lifted session row preview shown above the floating menu card, matching iOS `.contextMenu`. */
 @Composable
 private fun SessionMenuPreview(session: DirectorySession, view: SessionView, machine: String?, project: SessionProjectMark?) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val recaps = LocalSessionRecaps.current
-    val line = remember(session, view, recaps, machine) {
-        SessionLine.make(session, live = view != SessionView.TRASH, recaps = recaps, machine = machine)
+    val line = remember(session, view, recaps, machine, l10n) {
+        SessionLine.make(session, live = view != SessionView.TRASH, recaps = recaps, machine = machine, l10n = l10n)
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(session.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(session.localizedName(l10n), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             SessionListTime.format(session)?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false)
@@ -425,32 +433,37 @@ private class DirectoryQuestion(val title: String, val message: String, val acti
 /** A move that didn't happen, in the sentence the confirmation shows. */
 internal class DirectoryMoveFailure(message: String) : Exception(message)
 
-/** SessionFolderCopy's Delete Folder… and SessionMoveCopy's confirmation, in iOS's words. */
+/** SessionFolderCopy's Delete Folder… and SessionMoveCopy's confirmation, off iOS's catalog keys. */
 internal object MoveCopy {
-    fun deleteFolderTitle(name: String) = "Delete “$name”?"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun deleteFolderTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Sessions.folderDeleteTitle, mapOf("name" to name))
     /** It names no number: every session filed in the folder goes back to the list. */
-    const val DELETE_FOLDER_MESSAGE = "Its sessions move back to the list. No session is deleted."
-    const val DELETE_FOLDER_CONFIRM = "Delete"
-    const val MOVING = "Moving…"
-    fun confirmTitle(target: MoveTarget) = "Move to ${target.name}?"
+    val DELETE_FOLDER_MESSAGE: String get() = DELETE_FOLDER_MESSAGE(en)
+    fun DELETE_FOLDER_MESSAGE(l10n: OrbitL10n) = l10n.t(Sessions.folderDeleteMessage)
+    val DELETE_FOLDER_CONFIRM: String get() = DELETE_FOLDER_CONFIRM(en)
+    fun DELETE_FOLDER_CONFIRM(l10n: OrbitL10n) = l10n.t(Sessions.listDelete)
+    val MOVING: String get() = MOVING(en)
+    fun MOVING(l10n: OrbitL10n) = l10n.t(Sessions.folderMoving)
+    fun confirmTitle(target: MoveTarget, l10n: OrbitL10n = en) = l10n.t(Sessions.folderConfirmTitle, mapOf("workspace" to target.name))
     /** Move, also for a session still held: the server lets it go first, which is nothing for the person to decide. */
-    const val CONFIRM_ACTION = "Move"
+    val CONFIRM_ACTION: String get() = CONFIRM_ACTION(en)
+    fun CONFIRM_ACTION(l10n: OrbitL10n) = l10n.t(Sessions.folderMove)
 
     /** The conversation goes, the agent's memory of it is summarized when another runner rebuilds it, the changes stay on their
      * branch in the old workspace — with how many aren't merged yet when some aren't. An away
      * runner, which iOS says on the workspace's page, is said here, where Android chooses the workspace. */
-    fun confirmMessage(targets: MoveTargets, target: MoveTarget, from: String): String {
-        val paragraphs = mutableListOf("The conversation moves with it. Your next message continues it in ${target.name}.")
-        if (target.conversation == "rebuilt") paragraphs += "Earlier parts of the conversation are summarized for the agent."
+    fun confirmMessage(targets: MoveTargets, target: MoveTarget, from: String, l10n: OrbitL10n = en): String {
+        val paragraphs = mutableListOf(l10n.t(Sessions.folderConfirmConversation, mapOf("workspace" to target.name)))
+        if (target.conversation == "rebuilt") paragraphs += l10n.t(Sessions.folderConfirmSummarized)
         val branch = targets.branch
         if (branch != null && targets.changedFiles > 0) {
             val unmerged = targets.unmergedFiles
             paragraphs += if (unmerged > 0) {
-                val files = if (unmerged == 1) "1 changed file isn’t" else "$unmerged changed files aren’t"
-                "$files merged into ${targets.mergeTarget ?: "main"} yet. ${if (unmerged == 1) "It stays" else "They stay"} on branch $branch in $from."
-            } else "Changes made so far stay on branch $branch in $from."
+                l10n.t(Sessions.folderFilesUnmerged, mapOf("count" to unmerged, "target" to (targets.mergeTarget ?: "main"), "branch" to branch, "workspace" to from))
+            } else l10n.t(Sessions.folderFilesStay, mapOf("branch" to branch, "workspace" to from))
         }
-        if (!target.runnerOnline) paragraphs += "The runner is offline: your next message waits for it."
+        if (!target.runnerOnline) paragraphs += l10n.t(Sessions.folderTheRunnerOffline)
         return paragraphs.joinToString("\n\n")
     }
 }

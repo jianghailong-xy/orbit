@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -8,12 +10,12 @@ import kotlinx.serialization.json.*
 
 /** Every business door has its own body. These are also used by Tasks/Projects/Wiki surfaces. */
 object CardRequests {
-    fun build(card: InteractionCard, verb: CardVerb, input: CardInput = CardInput()): ApiRequest {
-        require(verb in card.actions) { "This action is no longer available." }
+    fun build(card: InteractionCard, verb: CardVerb, input: CardInput = CardInput(), l10n: OrbitL10n = englishWords): ApiRequest {
+        require(verb in card.actions) { l10n.t(Sessions.approvalRequireAction) }
         val row = card.source
         val project = card.projectId
-        fun required(key: String) = requireNotNull(row.text(key)) { "The card is incomplete. Refresh it." }
-        fun note(max: Int = 4000) = input.text.trim().also { require(it.isNotEmpty() && it.length <= max) { "Enter a reason (up to $max characters)." } }
+        fun required(key: String) = requireNotNull(row.text(key)) { l10n.t(Sessions.approvalRequireComplete) }
+        fun note(max: Int = 4000) = input.text.trim().also { require(it.isNotEmpty() && it.length <= max) { l10n.t(Sessions.approvalRequireReason, mapOf("count" to max)) } }
         fun request(path: List<String>, body: JsonObject = emptyObject, method: HttpMethod = HttpMethod.POST) =
             ApiRequest(path, method, body = body.toString().encodeToByteArray())
         fun projectPath(vararg parts: String) = listOf("projects", requireNotNull(project)) + parts
@@ -25,14 +27,14 @@ object CardRequests {
             val answers = if (verb == CardVerb.ANSWER) {
                 val questions = approvalQuestions(original)
                 require(questions.isNotEmpty() && questions.size == (original["questions"] as? JsonArray)?.size &&
-                    questions.map { it.question }.distinct().size == questions.size) { "The questions could not be read." }
+                    questions.map { it.question }.distinct().size == questions.size) { l10n.t(Sessions.approvalRequireQuestions) }
                 questions.associate { q ->
                     val selected = input.selections[q.question].orEmpty()
                     require(selected.all { chosen -> q.options.any { it.label == chosen } })
                     val custom = input.custom[q.question]?.trim().orEmpty()
                     require(q.multiSelect || selected.size <= 1 && (selected.isEmpty() || custom.isEmpty()))
                     val values = selected.distinct() + listOfNotNull(custom.takeIf { it.isNotEmpty() })
-                    require(values.isNotEmpty()) { "Answer every question." }
+                    require(values.isNotEmpty()) { l10n.t(Sessions.approvalRequireAnswers) }
                     q.question to values
                 }
             } else null
@@ -49,8 +51,8 @@ object CardRequests {
                     if (verb == CardVerb.SEND_BACK) "SEND_BACK" else "CONFIRM", if (verb == CardVerb.SEND_BACK) note() else null,
                     sendAsWritten = if (input.sendAsWritten && verb == CardVerb.SEND_BACK) true else null)
                 request(listOf("tasks", card.objectId, "evidence", "decision"), encoded(Wire.json.encodeToString(body)))
-            } else owner(card, verb, input)
-            CardVerb.CONFIRM_OWNER -> owner(card, verb, input)
+            } else owner(card, verb, input, l10n)
+            CardVerb.CONFIRM_OWNER -> owner(card, verb, input, l10n)
             CardVerb.APPROVE_CRITERIA, CardVerb.REJECT_CRITERIA -> request(projectPath("acceptance", "criteria-decisions", card.objectId),
                 encoded(Wire.json.encodeToString(CriteriaDecision(required("commitToken"), if (verb == CardVerb.APPROVE_CRITERIA) "APPROVE" else "REJECT", required("currentSeal")))))
             CardVerb.CONFIRM_CRITERIA -> request(projectPath("acceptance", "confirmation"), buildJsonObject { put("criteriaDigest", card.binding) })
@@ -84,7 +86,7 @@ object CardRequests {
             CardVerb.OWNER_ANSWER -> {
                 val q = requireNotNull(row.obj("question"))
                 require(input.option == null || input.option in q.objects("options").indices)
-                require(input.option != null || input.text.isNotBlank()) { "Choose an option or enter an answer." }
+                require(input.option != null || input.text.isNotBlank()) { l10n.t(Sessions.approvalRequireAnswer) }
                 request(projectPath("open-items", card.objectId, "answer"), buildJsonObject {
                     input.option?.let { put("option", it) }
                     input.text.trim().takeIf { it.isNotEmpty() }?.let { put("text", it) }
@@ -124,14 +126,14 @@ object CardRequests {
             CardVerb.CONFIRM_MERGE -> request(projectPath("promotions", card.objectId, "confirm"), buildJsonObject { put("sourceSha", required("sourceSha")) })
             CardVerb.DECLINE_MERGE -> request(projectPath("promotions", card.objectId, "decline"))
             CardVerb.CANCEL_MERGE -> {
-                require(PromotionCards.cancellable(row)) { "This merge is already being pushed and cannot be called back." }
+                require(PromotionCards.cancellable(row)) { l10n.t(Sessions.approvalRequirePushing) }
                 request(projectPath("promotions", card.objectId, "cancel"))
             }
             CardVerb.WIKI_ACCEPT, CardVerb.WIKI_EDIT, CardVerb.WIKI_REJECT, CardVerb.WIKI_RECONFIRM, CardVerb.WIKI_AMEND, CardVerb.WIKI_RETIRE -> request(listOf("wiki", "changesets", required("changesetId"), "decide"), buildJsonObject {
                 putJsonArray("decisions") { add(buildJsonObject {
                     put("opId", card.objectId)
                     put("action", when (verb) { CardVerb.WIKI_ACCEPT -> "accept"; CardVerb.WIKI_EDIT -> "edit"; CardVerb.WIKI_RECONFIRM -> "reconfirm"; CardVerb.WIKI_AMEND -> "amend"; CardVerb.WIKI_RETIRE -> "retire"; else -> "reject" })
-                    if (verb in setOf(CardVerb.WIKI_EDIT, CardVerb.WIKI_AMEND)) put("edited", requireNotNull(input.edited).also { require(it.isNotEmpty()) { "Enter an edit before saving." } })
+                    if (verb in setOf(CardVerb.WIKI_EDIT, CardVerb.WIKI_AMEND)) put("edited", requireNotNull(input.edited).also { require(it.isNotEmpty()) { l10n.t(Sessions.approvalRequireEdit) } })
                     if (verb == CardVerb.WIKI_REJECT) put("reason", requireNotNull(input.reason).also { require(it in wikiRejectReasons) })
                     if (input.text.isNotBlank()) put("note", input.text.trim())
                 }) }
@@ -152,7 +154,7 @@ object CardRequests {
         }
     }
 
-    private fun owner(card: InteractionCard, verb: CardVerb, input: CardInput): ApiRequest {
+    private fun owner(card: InteractionCard, verb: CardVerb, input: CardInput, l10n: OrbitL10n): ApiRequest {
         require(card.family == CardFamily.OWNER_CONFIRMATION)
         val waiting = requireNotNull(card.source.obj("waiting"))
         // The review the card drew: one this build cannot read is no review at all, as on the card (`OwnerReview.readable`).
@@ -166,12 +168,12 @@ object CardRequests {
                     val chosen = OwnerReview.choice(q, input.ownerAnswers)
                     require(chosen.option == null || chosen.option in q.objects("options").indices)
                 }
-                require(OwnerReview.complete(review, input.ownerAnswers)) { "Answer every review question." }
+                require(OwnerReview.complete(review, input.ownerAnswers)) { l10n.t(Sessions.approvalRequireReviewAnswers) }
                 // The record the card showed — the old one under an outdated review — and an answer to each of its questions.
                 val (record, answers) = OwnerReview.answered(review, input.ownerAnswers)
                 put("reviewRecordId", record)
                 if (answers.isNotEmpty()) put("answers", JsonArray(answers))
-            } else put("note", input.text.trim().also { require(it.isNotEmpty() && it.length <= 4000) { "Enter a reason (up to 4000 characters)." } })
+            } else put("note", input.text.trim().also { require(it.isNotEmpty() && it.length <= 4000) { l10n.t(Sessions.approvalRequireReason, mapOf("count" to 4000)) } })
             // Settings › Translation (2A): the owner's words again, untranslated, after a 422 TRANSLATION_FAILED.
             if (input.sendAsWritten) put("sendAsWritten", true)
         }

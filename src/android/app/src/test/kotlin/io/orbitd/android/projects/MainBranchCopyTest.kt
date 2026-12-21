@@ -156,17 +156,20 @@ class MainBranchCopyTest {
 
         assertTrue(web("lib/projectAttention.ts").contains("PROMOTION_APPROVAL: (_item, main) => `Needs you · Approve merge to \${main}`,"))
         assertEquals("Needs you · Approve merge to $b", ProjectAttention.ownerItemSays(buildJsonObject { put("kind", "PROMOTION_APPROVAL") }, b))
-        val workspace = web("components/WorkspaceView.tsx")
-        assertTrue(workspace.contains("const OWNER_ITEM_APPROVE_MERGE = '${NeedsYouLogic.kindWord("PROMOTION_APPROVAL")}';"))
-        assertTrue(workspace.contains("PROMOTION_APPROVAL: `${NeedsYouLogic.kindWord("PROMOTION_APPROVAL", b)!!.replace(b, main)}`"))
+        assertTrue(web("components/WorkspaceView.tsx").contains("PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),"))
+        assertEquals("Approve merge to $b", NeedsYouLogic.kindWord("PROMOTION_APPROVAL", b))
+        assertEquals("Approve merge to main", NeedsYouLogic.kindWord("PROMOTION_APPROVAL"))
     }
 
     /** The session list's start suggestion: directly into the branch the start opens with, as sessionProjects.ts builds it. */
     @Test fun theSessionListsSuggestionIsTheWebs() {
         val sessions = web("lib/sessionProjects.ts")
-        val suggestion = SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 23) })
-        assertTemplate(sessions, suggestion, "Project branch" to "\${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'}",
-            "23 at" to "\${settings.maxConcurrentTasks} at")
+        fun suggestion(line: String) = SessionProjectCopy.startSuggestion(
+            buildJsonObject { put("line", line); put("automatic", true); put("maxConcurrentTasks", 23) }, b)
+        assertEquals("Project branch · 23 at a time", suggestion("PROJECT_BRANCH"))
+        assertEquals("Directly into $b · 23 at a time", suggestion("MAIN"))
+        assertTrue(sessions.contains("t('sessions.projectSuggestMain', { branch: main, count: String(settings.maxConcurrentTasks) })"))
+        assertTrue(sessions.contains("t('sessions.projectSuggestBranch', { count: String(settings.maxConcurrentTasks) })"))
         assertTrue(sessions.contains("main: string = mainBranchName(settings.upstreamRef),"))
     }
 }

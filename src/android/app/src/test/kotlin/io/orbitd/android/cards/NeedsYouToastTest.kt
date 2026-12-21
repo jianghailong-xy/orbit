@@ -6,6 +6,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.buildJsonObject
@@ -58,7 +61,7 @@ class NeedsYouToastTest {
         compose.onNodeWithTag("needs-you-toast-title", useUnmergedTree = true).assertTextEquals("Integration line")
         compose.onNodeWithTag("needs-you-toast-line", useUnmergedTree = true).assertTextEquals("Question from coordinator · orbit-develop")
         compose.onNodeWithTag("needs-you-toast-glyph:QUESTION", useUnmergedTree = true).assertExists()
-        assertEquals(NeedsYouLogic.itemHint, compose.onNodeWithTag("needs-you-toast").fetchSemanticsNode().config
+        assertEquals("Opens the card waiting on you", compose.onNodeWithTag("needs-you-toast").fetchSemanticsNode().config
             .getOrNull(SemanticsActions.OnClick)?.label)
         compose.onNodeWithTag("needs-you-toast").performClick()
         compose.runOnIdle { assertEquals(1, pressed) }
@@ -76,12 +79,12 @@ class NeedsYouToastTest {
         compose.waitUntil(5_000) { dismissed >= 1 }
         compose.runOnIdle { assertEquals(1, pressed) }
         val actions = compose.onNodeWithTag("needs-you-toast").fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)
-        assertEquals(listOf(NeedsYouLogic.dismissLabel), actions?.map { it.label })
+        assertEquals(listOf("Dismiss"), actions?.map { it.label })
     }
 
     @Test fun theThreeHintsAreIosOwn() {
         assertEquals("Shows what is waiting in this conversation", NeedsYouLogic.belowHint)
-        assertEquals("Opens the session waiting on you", NeedsYouLogic.sessionHint)
-        assertEquals("Opens the card waiting on you", NeedsYouLogic.itemHint)
+        assertEquals("Opens the session waiting on you", OrbitL10n(UiLanguage.EN).t(Sessions.ownerRequestOpensWaitingSession))
+        assertEquals("Opens the card waiting on you", OrbitL10n(UiLanguage.EN).t(Sessions.ownerRequestOpensWaitingCard))
     }
 }

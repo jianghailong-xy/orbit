@@ -13,10 +13,11 @@ import io.orbitd.android.composer.threeTries
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.DshRuntime
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.ManagementApi
-import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.accountSnapshotReported
 import io.orbitd.android.management.cursorUsageLimit
@@ -45,6 +46,8 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     /** An install this console asked for is on its way to the server. */
     var installing by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null)
+    /** The reader's language, for what a press that failed says. */
+    private val l10n get() = app.l10nStore.l10n
 
     val provider get() = detail?.string("provider").orEmpty()
     val runnerId get() = detail?.string("assignedRunnerId") ?: detail?.string("runnerId")
@@ -108,7 +111,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
                 val state = management.post("runners/$id/install", buildJsonObject { put("engine", engine) }) as? JsonObject
                 runner = runner?.let { JsonObject(it + ("install" to (state ?: JsonObject(emptyMap())))) }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { error = "Couldn't install $name — ${directoryError(e)}." }
+            catch (e: Exception) { error = l10n.t(Sessions.transcriptInstallFailed, mapOf("name" to name, "error" to directoryError(e, l10n))) }
             finally { installing = false }
         }
     }
@@ -168,7 +171,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
             try {
                 management.post(RunnerPage.agentFixPath(id, "sandboxMissing"), RunnerPage.agentFixBody("sandboxMissing", "codex", null))
             } catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { sandboxFixError = "${RunnerCopy.FIX_FAILED} — ${directoryError(e)}" }
+            catch (e: Exception) { sandboxFixError = "${l10n.t(Settings.agentFixFailed)} — ${directoryError(e, l10n)}" }
             finally { sandboxFixStarting = false }
             asked = true
             read { it() }
@@ -418,7 +421,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
                 if (atMs != null) management.post("sessions/$sessionId/auto-retry", buildJsonObject { put("retryAt", java.time.Instant.ofEpochMilli(atMs).toString()) })
                 else management.delete("sessions/$sessionId/auto-retry")
             } catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { retryError = "Couldn't change auto-retry — ${directoryError(e)}." }
+            catch (e: Exception) { retryError = l10n.t(Sessions.transcriptAutoRetryChangeFailed, mapOf("error" to directoryError(e, l10n))) }
             reloadRetryState()
         }
     }
@@ -442,7 +445,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
             } catch (cancel: CancellationException) { throw cancel }
             catch (e: Exception) {
                 takenOver = io.orbitd.android.tasks.TaskRunHandoff.readConflict(e)
-                if (takenOver == null) retryError = directoryError(e)
+                if (takenOver == null) retryError = directoryError(e, l10n)
             } finally { retryInFlight = false }
             reloadRetryState()
         }

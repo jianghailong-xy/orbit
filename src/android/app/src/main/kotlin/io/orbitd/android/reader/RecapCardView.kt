@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.directory.RecapCard
 import io.orbitd.android.directory.RecapCardCopy
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlin.math.roundToInt
 
 /** How far ×'s 48dp button hangs past the end of the line, so the glyph sits near the edge the lines above end at. */
@@ -51,6 +52,7 @@ private val ROOM = 24.dp
 internal fun RecapCardView(card: RecapCard, onHide: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.bodyMedium
+    val l10n = LocalOrbitL10n.current
     // The Settings row's own mark (the switch that governs this line), on the first line's middle; sized in sp, so it grows with
     // the words it heads.
     val (mark, markTop) = with(LocalDensity.current) { 15.sp.toDp().let { it to (style.lineHeight.toDp() - it) / 2 } }
@@ -62,7 +64,7 @@ internal fun RecapCardView(card: RecapCard, onHide: () -> Unit) {
         Layout({
             SelectionContainer {
                 Text(buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(RecapCardCopy.word) }
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(RecapCardCopy.word(l10n)) }
                     card.whenWritten?.let { append(" · $it") }
                     append("  ")
                     append(card.text)
@@ -70,7 +72,7 @@ internal fun RecapCardView(card: RecapCard, onHide: () -> Unit) {
                     onTextLayout = { lines[0] = it })
             }
             IconButton(onClick = onHide, modifier = Modifier.testTag("recap-hide")) {
-                Icon(painterResource(R.drawable.ic_close), RecapCardCopy.hide, Modifier.size(18.dp), tint = muted)
+                Icon(painterResource(R.drawable.ic_close), RecapCardCopy.hide(l10n), Modifier.size(18.dp), tint = muted)
             }
         }, Modifier.weight(1f)) { (paragraph, hide), constraints ->
             val text = paragraph.measure(constraints.copy(minHeight = 0))

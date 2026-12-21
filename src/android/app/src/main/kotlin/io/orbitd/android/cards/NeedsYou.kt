@@ -1,6 +1,10 @@
 package io.orbitd.android.cards
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.directory.SessionHeader
 import io.orbitd.android.core.realtime.SessionSnapshot
@@ -71,24 +75,23 @@ data class WaitingBelow(val count: Int, val rowId: String, val text: String, val
 /** The needs-you bar's rules (OrbitKit `NeedsYouLogic`, `SessionGrouping`), read off the Open snapshot the directory
  * already holds and the cards this conversation draws — so the bar costs no request. */
 object NeedsYouLogic {
-    const val belowHint = "Shows what is waiting in this conversation"
-    const val sessionHint = "Opens the session waiting on you"
-    const val itemHint = "Opens the card waiting on you"
+    val belowHint: String get() = OrbitL10n(UiLanguage.EN).t(Sessions.ownerRequestShowsWaitingHere)
 
     /** The bar for what is waiting in this conversation, or null when nothing is. The press goes to the first row. */
-    fun below(rows: List<BelowRow>, side: ReaderSide?): WaitingBelow? {
+    fun below(rows: List<BelowRow>, side: ReaderSide?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): WaitingBelow? {
         val first = rows.firstOrNull() ?: return null
-        return WaitingBelow(rows.size, first.rowId, belowText(rows.size, rows.all { it.isQuestion }, side), side,
+        return WaitingBelow(rows.size, first.rowId, belowText(rows.size, rows.all { it.isQuestion }, side, l10n), side,
             first.glyph ?: if (first.isQuestion) NeedsYouGlyph.QUESTION else NeedsYouGlyph.WARNING)
     }
 
     /** "1 open question below" while every card counted is a question; "2 waiting below" otherwise. The direction word
      * is dropped rather than guessed when nothing has reported where the reader is. */
-    fun belowText(count: Int, allQuestions: Boolean, side: ReaderSide?): String {
-        val way = when (side) { ReaderSide.ABOVE -> " above"; ReaderSide.BELOW -> " below"; null -> "" }
-        if (!allQuestions) return "$count waiting$way"
-        return "$count open question${if (count == 1) "" else "s"}$way"
-    }
+    fun belowText(count: Int, allQuestions: Boolean, side: ReaderSide?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(when (side) {
+            ReaderSide.ABOVE -> if (allQuestions) Sessions.lineOpenQuestionsAbove else Sessions.lineWaitingAbove
+            ReaderSide.BELOW -> if (allQuestions) Sessions.lineOpenQuestionsBelow else Sessions.lineWaitingBelow
+            null -> if (allQuestions) Sessions.lineOpenQuestions else Sessions.lineWaitingCount
+        }, mapOf("count" to count))
 
     /** The cards this conversation's rail draws that are still waiting on the reader (iOS `ConsoleModel.openBelowRows`), in
      * the rail's order. Approvals are not among them: an approval stops the turn, so it is the conversation's tail. A
@@ -176,15 +179,15 @@ object NeedsYouLogic {
     /** The cross-session bar for a screen showing [focused], or null when nothing elsewhere is waiting. An owner item wins
      * whatever else is waiting, the oldest by when the server says it has waited since; otherwise the session that has
      * waited longest, by the recency key Recents orders by. */
-    fun banner(open: List<JsonObject>, focused: String? = null): NeedsYouBanner? {
+    fun banner(open: List<JsonObject>, focused: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): NeedsYouBanner? {
         val elsewhere = open.filter { needsYou(it) && !(focused != null && ObjectId.same(it.text("id"), focused)) }
         oldestOwnerItem(elsewhere)?.let { (session, item) ->
-            return NeedsYouBanner(elsewhere.size, session, ownerItemWord(item), detail = named(session.text("projectTitle")),
+            return NeedsYouBanner(elsewhere.size, session, ownerItemWord(item, l10n), detail = named(session.text("projectTitle")),
                 since = item.since.takeIf { it.isNotEmpty() }, ownerItem = item)
         }
         val target = elsewhere.minByOrNull(::recency) ?: return null
         // Aged from the conversation's last state move — when it stopped to ask — on the recency key's own fallbacks.
-        return NeedsYouBanner(elsewhere.size, target, text(elsewhere.size, target), detail = detail(elsewhere.size, target),
+        return NeedsYouBanner(elsewhere.size, target, text(elsewhere.size, target, l10n), detail = detail(elsewhere.size, target),
             since = target.text("lastTurnAt") ?: target.text("updatedAt") ?: target.text("createdAt"))
     }
 
@@ -204,24 +207,25 @@ object NeedsYouLogic {
      * owner item's word, or a reply to a tool call, then the workspace. [announced] holds the conversations already noticed once:
      * each is announced the first time it waits on the reader and never again (the owner, 2026-12-03: "it should only pop up the
      * first time"); its row and the ☰ count still say it waits. */
-    fun newlyWaiting(open: List<JsonObject>, seen: Set<String>, focused: String? = null, announced: Set<String> = emptySet()): List<NeedsYouToast> =
-        entries(open, focused).mapNotNull { entry ->
+    fun newlyWaiting(open: List<JsonObject>, seen: Set<String>, focused: String? = null, announced: Set<String> = emptySet(),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<NeedsYouToast> =
+        entries(open, focused, l10n).mapNotNull { entry ->
             val key = waitKey(entry.target)
             if (key in seen || entry.target.text("id") in announced) return@mapNotNull null
             val session = entry.target
             val workspace = named(session.obj("agent")?.text("name"))
-            NeedsYouToast(key, session, named(session.text("title")) ?: workspace ?: "A session",
-                listOfNotNull(entry.ownerItem?.let(::ownerItemWord) ?: noticeWord(session), workspace).joinToString(" · "), entry.ownerItem)
+            NeedsYouToast(key, session, named(session.text("title")) ?: workspace ?: l10n.t(Sessions.listASession),
+                listOfNotNull(entry.ownerItem?.let { ownerItemWord(it, l10n) } ?: noticeWord(session, l10n), workspace).joinToString(" · "), entry.ownerItem)
         }
 
     /** What a blocked tool call waits on, in the push's own words. */
-    const val replyWord = "Needs your reply"
+    val replyWord: String get() = OrbitL10n(UiLanguage.EN).t(Sessions.lineNeedsReply)
 
     /** What a conversation with no owner item waits on (OrbitKit `noticeWord`): the row's own words for a wait the server names a
      * kind for, and the push's for a blocked tool call. */
-    fun noticeWord(row: JsonObject): String {
-        val kind = row.text("waitingKind")?.takeIf { it.isNotEmpty() && it != "UNKNOWN" } ?: return replyWord
-        return SessionHeader.waitingWord(kind, ownerItems(row), row["ownerRequests"] as? JsonArray, row["taskMoves"] as? JsonArray)
+    fun noticeWord(row: JsonObject, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val kind = row.text("waitingKind")?.takeIf { it.isNotEmpty() && it != "UNKNOWN" } ?: return l10n.t(Sessions.lineNeedsReply)
+        return SessionHeader.waitingWord(kind, ownerItems(row), row["ownerRequests"] as? JsonArray, row["taskMoves"] as? JsonArray, l10n = l10n)
     }
 
     /** At most this many notices at once; the rest are said as "and N more" (12-once). */
@@ -235,14 +239,11 @@ object NeedsYouLogic {
     /** How long a notice stays, unpressed (12-once). */
     const val toastMillis = 6_000L
 
-    /** TalkBack's action that sends a notice away (iOS `accessibilityAction(named: "Dismiss")`). */
-    const val dismissLabel = "Dismiss"
-
     /** The bar unfolded (OrbitKit `entries`; the owner, 2026-11-13, option B of `docs/mocks/needs-you-capsule/03-expand.html`):
      * one line per waiting conversation, in the order the folded bar picks its target by, so the first is the one it names. The
      * conversations on an owner item first, oldest item first, each named by its own oldest item; then the blocked tool calls,
      * longest-waiting first. Each line is a bar for one conversation (count 1, no "+N"). */
-    fun entries(open: List<JsonObject>, focused: String? = null): List<NeedsYouBanner> {
+    fun entries(open: List<JsonObject>, focused: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<NeedsYouBanner> {
         val elsewhere = open.filter { needsYou(it) && !(focused != null && ObjectId.same(it.text("id"), focused)) }
         val owned = mutableListOf<Pair<JsonObject, OwnerItem>>()
         val plain = mutableListOf<JsonObject>()
@@ -251,11 +252,11 @@ object NeedsYouLogic {
             if (found != null) owned += found else plain += row
         }
         val items = owned.sortedBy { parse(it.second.since) ?: Instant.MAX }.map { (session, item) ->
-            NeedsYouBanner(1, session, ownerItemWord(item), detail = named(session.text("projectTitle")),
+            NeedsYouBanner(1, session, ownerItemWord(item, l10n), detail = named(session.text("projectTitle")),
                 since = item.since.takeIf { it.isNotEmpty() }, ownerItem = item)
         }
         val sessions = plain.sortedBy(::recency).map {
-            NeedsYouBanner(1, it, text(1, it), detail = detail(1, it),
+            NeedsYouBanner(1, it, text(1, it, l10n), detail = detail(1, it),
                 since = it.text("lastTurnAt") ?: it.text("updatedAt") ?: it.text("createdAt"))
         }
         return items + sessions
@@ -264,19 +265,19 @@ object NeedsYouLogic {
     /** The words the bar and a session row share for one of the five; null for a kind this build does not know. A merge approval
      * names the branch it merges into, [main]. The fifth (§10.7, owner 2026-10-28) is the kind word every client copies verbatim: the
      * bar says it over the project, `Landed without your confirmation · <project>` (§7.6 V13). */
-    fun kindWord(kind: String, main: String = RunSettings.defaultMainBranch): String? = when (kind) {
-        "PROMOTION_APPROVAL" -> "Approve merge to $main"
-        "COORDINATOR_QUESTION" -> "Question from coordinator"
-        "ESCALATED" -> "Escalated to you"
-        "FUSE_PAUSED" -> "Paused"
-        "LANDED_WITHOUT_CONFIRMATION" -> "Landed without your confirmation"
+    fun kindWord(kind: String, main: String = RunSettings.defaultMainBranch, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when (kind) {
+        "PROMOTION_APPROVAL" -> l10n.t(Sessions.lineApproveMerge, mapOf("branch" to main))
+        "COORDINATOR_QUESTION" -> l10n.t(Sessions.lineCoordinatorQuestion)
+        "ESCALATED" -> l10n.t(Sessions.lineEscalated)
+        "FUSE_PAUSED" -> l10n.t(Sessions.linePaused)
+        "LANDED_WITHOUT_CONFIRMATION" -> l10n.t(Sessions.lineLandedUnconfirmed)
         else -> null
     }
 
     /** The word of the item that has waited longest, for a row the server says waits on one of the five (OrbitKit
      * `oldestItemWord`); null when none is a kind this build knows. An unparseable instant sorts last, as for the bar. An escalated
      * item says its need as well — "Escalated to you · the check on the combined tree failed" — where the bar says the word alone. */
-    fun oldestItemWord(items: List<OwnerItem>): String? = items.mapNotNull { item -> word(item)?.let { itemWord(item, it) to (parse(item.since) ?: Instant.MAX) } }
+    fun oldestItemWord(items: List<OwnerItem>, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = items.mapNotNull { item -> word(item, l10n)?.let { itemWord(item, it) to (parse(item.since) ?: Instant.MAX) } }
         .fold(null as Pair<String, Instant>?) { oldest, next -> if (oldest == null || next.second < oldest.second) next else oldest }?.first
 
     /** What separates the word for a kind from the need an escalated item carries (the browser's `OWNER_ITEM_NEED_SEPARATOR`). */
@@ -290,10 +291,10 @@ object NeedsYouLogic {
 
     /** The bar's first line for one owner item: which of the five, its merge named by the item's main branch (OrbitKit
      * `ownerItemWord`). The project is the second line. */
-    fun ownerItemWord(item: OwnerItem): String = word(item) ?: "Needs you"
+    fun ownerItemWord(item: OwnerItem, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = word(item, l10n) ?: l10n.t(Common.needsYou)
 
     /** An item's word, its merge named by the main branch the item carries. */
-    private fun word(item: OwnerItem) = kindWord(item.kind, RunSettings.mainBranchName(item.mainBranch))
+    private fun word(item: OwnerItem, l10n: OrbitL10n) = kindWord(item.kind, RunSettings.mainBranchName(item.mainBranch), l10n)
 
     /** The card an owner item is drawn as in its coordinator conversation (`CardFocus` addresses). */
     fun cardKey(item: OwnerItem): String = if (item.kind == "PROMOTION_APPROVAL") {
@@ -319,9 +320,10 @@ object NeedsYouLogic {
     private fun parse(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     /** One session names its workspace; several collapse to a count. */
-    private fun text(count: Int, target: JsonObject): String {
-        if (count != 1) return "$count sessions need you"
-        return "${target.obj("agent")?.text("name") ?: target.text("title") ?: "A session"} needs you"
+    private fun text(count: Int, target: JsonObject, l10n: OrbitL10n): String {
+        if (count != 1) return l10n.t(Sessions.lineSessionsNeedYou, mapOf("count" to count))
+        return l10n.t(Sessions.lineSessionNeedsYou,
+            mapOf("name" to (target.obj("agent")?.text("name") ?: target.text("title") ?: l10n.t(Sessions.listASession))))
     }
 
     /** The conversation a press opens, by its title — unless the first line already named it by that title, for a session

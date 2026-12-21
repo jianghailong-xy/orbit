@@ -24,7 +24,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.SessionState
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.CursorCopy
 import io.orbitd.android.management.Gauge
 import io.orbitd.android.management.Ink
@@ -47,6 +50,8 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: JsonObject, session: SessionState?, planRow: UsageRow? = null) {
+    val l10n = LocalOrbitL10n.current
+    val words = composerWords()
     var expanded by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     val running = detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING"
@@ -69,11 +74,11 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
     val percent = if (tokens > 0) Math.round(fraction * 100) else 0
     // Aloud: the share used, or why there is none; then the plan's window, which the ring's capsule draws beside it.
     val spoken = when {
-        noContext -> "Context: ${CursorRuntime.UNAVAILABLE}"
-        tokens <= 0 -> "Context: no reading yet"
-        window == null -> "Context: $tokens tokens"
-        else -> "Context $percent% used"
-    } + (planRow?.let { ", ${it.label} ${it.reading}" } ?: "")
+        noContext -> l10n.t(Sessions.composerContextSpokenUnavailable)
+        tokens <= 0 -> l10n.t(Sessions.composerContextSpokenNone)
+        window == null -> l10n.t(Sessions.composerContextSpokenTokens, mapOf("tokens" to tokens))
+        else -> l10n.t(Sessions.composerContextSpokenUsed, mapOf("percent" to percent))
+    } + (planRow?.let { ", ${words.window(it.label)} ${words.reading(it)}" } ?: "")
     Box(Modifier.height(48.dp).widthIn(min = TOOLBAR_RING.dp).clip(RoundedCornerShape(12.dp))
         .clickable(role = Role.Button) { expanded = true; model.loadCatalog() }
         .semantics { contentDescription = spoken }.testTag("composer-context"), contentAlignment = Alignment.Center) {
@@ -102,7 +107,7 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
             scope.launch {
                 try { api.post(projectId, successor = successor); confirming = false }
                 catch (cancel: CancellationException) { throw cancel }
-                catch (e: Exception) { error = CoordinatorHandoff.refusal(e) }
+                catch (e: Exception) { error = CoordinatorHandoff.refusal(e, l10n) }
                 finally { busy = false }
             }
         }, onCancel = { confirming = false })
@@ -130,17 +135,20 @@ internal fun ComposerUsageSheetContent(
     onStartNewCoordinator: () -> Unit,
     nowMs: Long = System.currentTimeMillis(),
 ) {
+    val l10n = LocalOrbitL10n.current
+    val words = composerWords()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-        Text("Context and plan usage", Modifier.fillMaxWidth().semantics { heading() }, textAlign = TextAlign.Center,
+        Text(l10n.t(Sessions.composerContextAndPlan), Modifier.fillMaxWidth().semantics { heading() }, textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
         // The reading group (iOS ContextReadingSection): the share used, its bar while the window is known, the tokens, and — for
         // Cursor CLI only, whose chip's words the toolbar may shorten (iOS 5 ④) — the model.
-        val reading = when { noContext -> CursorRuntime.UNAVAILABLE; !known -> "—"; window != null -> "$percent%"; else -> SessionSettings.tokens(tokens) }
+        val reading = when { noContext -> l10n.t(Common.unavailable); !known -> "—"; window != null -> "$percent%"; else -> SessionSettings.tokens(tokens) }
         val caption = when {
-            noContext -> CursorRuntime.CONTEXT_UNAVAILABLE
-            !known -> "Not reported yet" + (window?.let { " · ${SessionSettings.tokens(it)} window" } ?: "")
-            window == null -> "${SessionSettings.tokens(tokens)} tokens · window not reported"
-            else -> "${SessionSettings.tokens(tokens)} / ${SessionSettings.tokens(window)} tokens"
+            noContext -> CursorRuntime.contextUnavailable(l10n)
+            !known -> window?.let { l10n.t(Sessions.composerNotReportedWindow, mapOf("window" to SessionSettings.tokens(it))) }
+                ?: l10n.t(Sessions.composerNotReported)
+            window == null -> l10n.t(Sessions.composerTokensNoWindow, mapOf("tokens" to SessionSettings.tokens(tokens)))
+            else -> l10n.t(Sessions.composerTokensOf, mapOf("tokens" to SessionSettings.tokens(tokens), "window" to SessionSettings.tokens(window)))
         }
         UsageGroup {
             Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,7 +159,7 @@ internal fun ComposerUsageSheetContent(
                     else -> Ink.muted
                 }
                 val readingWeight = if (!noContext && known && window != null && percent >= 75) FontWeight.SemiBold else FontWeight.Normal
-                UsageLine(CursorRuntime.CONTEXT_WINDOW, reading,
+                UsageLine(l10n.t(Sessions.composerContextWindow), reading,
                     if (noContext) Modifier.testTag("composer-context-unavailable") else Modifier,
                     valueColor = readingColor, valueWeight = readingWeight)
                 if (window != null && !noContext) {
@@ -161,8 +169,8 @@ internal fun ComposerUsageSheetContent(
             }
             if (noContext) {
                 SheetDivider()
-                UsageLine("Model", CursorRuntime.modelName(state.catalog, detail.text("provider") ?: CursorRuntime.ENGINE,
-                    detail.text("model").orEmpty(), detail.text("effort")), Modifier.heightIn(min = ROW_HEIGHT))
+                UsageLine(l10n.t(Sessions.pickerModel), CursorRuntime.modelName(state.catalog, detail.text("provider") ?: CursorRuntime.ENGINE,
+                    detail.text("model").orEmpty(), detail.text("effort"), l10n), Modifier.heightIn(min = ROW_HEIGHT))
             }
         }
         // The plan usage group (iOS PlanUsageSection): whose quota it is, then each current window with its bar and when it resets.
@@ -178,34 +186,34 @@ internal fun ComposerUsageSheetContent(
         val draft = model.target != null
         val on = if (engine != null && engineAccounts.size >= 2) catalog.accountOn(engine, detail, state.draft.resumeConfig, draft) else null
         val accountNote = on?.takeIf { it.automatic }?.let {
-            if (draft) "Automatic — the account whose quota resets soonest"
-            else if (engine != null && catalog.movesAccounts(engine)) "Automatic — moves to another account when this one hits its limit" else null
+            if (draft) l10n.t(Sessions.composerAccountAutomaticStart)
+            else if (engine != null && catalog.movesAccounts(engine)) l10n.t(Sessions.composerAccountAutomaticMove) else null
         }
-        UsageGroup("Plan usage") {
+        UsageGroup(l10n.t(Sessions.composerPlanUsage)) {
             Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (on != null) Column(Modifier.testTag("composer-runner-account").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    UsageLine("Account", RunnerPage.accountLabel(on.account, engineAccounts), style = MaterialTheme.typography.bodyMedium)
+                    UsageLine(l10n.t(Common.account), words.word(RunnerPage.accountLabel(on.account, engineAccounts)), style = MaterialTheme.typography.bodyMedium)
                     accountNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = UsageSheetColors.tertiary) }
                     SheetDivider(Modifier.padding(top = 8.dp))
                 } else account?.let {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Account", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(it.label, Modifier.widthIn(max = 220.dp).testTag("composer-pool-account").semantics { contentDescription = it.help },
+                            Text(l10n.t(Common.account), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(it.label, Modifier.widthIn(max = 220.dp).testTag("composer-pool-account").semantics { contentDescription = it.help(l10n) },
                                 style = MaterialTheme.typography.bodyMedium, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         SheetDivider()
                     }
                 }
                 if (state.catalogLoading && catalog == null) CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
-                state.catalogError?.let { Text(it, color = Ink.muted); TextButton(onClick = model::loadCatalog) { Text("Retry usage") } }
-                if (usage == null && !state.catalogLoading) Text("No quota reported for this account.", color = Ink.muted)
+                state.catalogError?.let { Text(it, color = Ink.muted); TextButton(onClick = model::loadCatalog) { Text(l10n.t(Sessions.composerRetryUsage)) } }
+                if (usage == null && !state.catalogLoading) Text(l10n.t(Sessions.composerNoQuota), color = Ink.muted)
                 if (provider == ProviderEngines.CURSOR) usage?.text("planName")?.let { Text(CursorCopy.plan(it), style = MaterialTheme.typography.bodyMedium) }
                 groups.forEachIndexed { groupIndex, group ->
                     if (groupIndex > 0) SheetDivider()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         group.header?.let { header ->
-                            Text(header.uppercase(Locale.US),
+                            Text(words.windowGroup(header).uppercase(Locale.US),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                                 color = Ink.muted)
                         }
@@ -217,21 +225,22 @@ internal fun ComposerUsageSheetContent(
                             }
                             val valueWeight = if (row.spent || row.nearLimit) FontWeight.SemiBold else FontWeight.Normal
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                UsageLine(row.label, row.reading, style = MaterialTheme.typography.bodyMedium,
+                                UsageLine(words.window(row.label), words.reading(row), style = MaterialTheme.typography.bodyMedium,
                                     labelWeight = FontWeight.Medium, valueColor = valueColor, valueWeight = valueWeight)
                                 // A spent window's bar is full and red: at 0% remaining it would otherwise be an empty track.
                                 Gauge(row.gaugeFraction, when { row.spent -> Ink.red; row.nearLimit -> UsageSheetColors.orange; else -> MaterialTheme.colorScheme.primary },
                                     Modifier.testTag("composer-usage-bar-${row.key}"), height = 8.dp)
                                 // The Engines page's clock (RunnerPage.resetsLine), matching iOS RunnerPageFormat.resetsLine.
-                                RunnerPage.resetsLine(row, nowMs)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = UsageSheetColors.tertiary) }
+                                words.resetsLine(row, nowMs)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = UsageSheetColors.tertiary) }
                             }
                         }
                     }
                 }
                 if (provider == ProviderEngines.CURSOR && rows.isEmpty())
-                    Text(CursorCopy.USAGE_UNAVAILABLE + " — " + CursorCopy.usageUnavailable(usage?.text("planName")), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    Text(CursorRuntime.usageUnavailable(usage?.text("planName"), l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 (usage?.objects("rateLimits")?.firstNotNullOfOrNull { it["credits"] as? JsonObject } ?: usage?.get("credits") as? JsonObject)?.let { credit ->
-                    UsageLine("Credits", if (credit.flag("unlimited") == true) "Unlimited" else credit.text("balance") ?: "Unreported",
+                    UsageLine(l10n.t(Sessions.composerCredits), if (credit.flag("unlimited") == true) l10n.t(Sessions.composerCreditsUnlimited)
+                        else credit.text("balance") ?: l10n.t(Sessions.composerCreditsUnreported),
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 // The runner's own Codex sign-in carries earned reset credits: the card under its windows (iOS CodexResetCreditCard),
@@ -254,12 +263,12 @@ internal fun ComposerUsageSheetContent(
         if (compact || handOver) UsageGroup {
             if (compact) {
                 val enabled = CoordinatorHandoff.compactEnabled(running, CoordinatorHandoff.outgoing(detail))
-                ContextActionRow(R.drawable.ic_compact, CoordinatorHandoffCopy.COMPACT,
-                    if (enabled) CoordinatorHandoffCopy.COMPACT_DETAIL else CoordinatorHandoffCopy.COMPACT_WHILE_RUNNING, enabled, "context-action-compact", onCompact)
+                ContextActionRow(R.drawable.ic_compact, l10n.t(Sessions.composerCompact),
+                    l10n.t(if (enabled) Sessions.composerCompactDetail else Sessions.composerCompactWhileRunning), enabled, "context-action-compact", onCompact)
             }
             if (compact && handOver) SheetDivider()
-            if (handOver) ContextActionRow(R.drawable.ic_handoff, CoordinatorHandoffCopy.START_NEW_COORDINATOR,
-                if (running) CoordinatorHandoffCopy.START_NEW_COORDINATOR_WHILE_RUNNING else CoordinatorHandoffCopy.START_NEW_COORDINATOR_DETAIL,
+            if (handOver) ContextActionRow(R.drawable.ic_handoff, l10n.t(Sessions.composerNewCoordinator),
+                l10n.t(if (running) Sessions.composerNewCoordinatorWhileRunning else Sessions.composerNewCoordinatorDetail),
                 true, "context-action-new-coordinator", onStartNewCoordinator)
         }
     }
@@ -336,7 +345,7 @@ internal fun usageDisplayGroups(rows: List<UsageRow>, provider: String?): List<U
         return byFamily.map { (family, grouped) ->
             val header = when (family) {
                 "gemini" -> "Gemini"
-                "3p" -> "Third-party (3P)"
+                "3p" -> ENGLISH.t(Sessions.composerThirdPartyModels)
                 else -> family
             }
             UsageDisplayGroup(header, grouped)

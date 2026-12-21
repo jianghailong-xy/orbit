@@ -5,7 +5,6 @@ import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 import java.time.Instant
 
 /**
@@ -142,11 +141,18 @@ class CreateAndStartCardTest {
         assertEquals(CardPreviews.Phase.SENDING, CardPreviews.phase(card, CardActionState(busy = true), CardVerb.CREATE_AND_START))
     }
 
-    /** The same words on every client: the web holds them as `CREATE_AND_START`. */
+    /** The same words on every client: one catalog key. */
     @Test fun theWordsAreTheWebs() {
-        val root = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
-            .first { File(it, "src/web/src/components/ApprovalPanel.tsx").isFile }
-        val web = File(root, "src/web/src/components/ApprovalPanel.tsx").readText()
-        assertTrue(web.contains("export const CREATE_AND_START = '${CardVerb.CREATE_AND_START.label}';"))
+        ApprovalCopyParity.assertShared("ApprovalWords.kt", listOf("approvalCreateAndStart"))
+        ApprovalCopyParity.assertTranslated("Create and start") { ApprovalWords.verb(CardVerb.CREATE_AND_START, it) }
+        ApprovalCopyParity.assertTranslated("Create this task?") { ApprovalWords.title(card(), it) }
+    }
+
+    /** Every approval's yes and no says what `CardVerb` says in English, and has Chinese of its own. */
+    @Test fun everyApprovalPressIsTranslated() {
+        val verbs = cardList().filter { it.key.startsWith("approval:") }.flatMap { it.actions }.toSet() +
+            setOf(CardVerb.CREATE_AND_START, CardVerb.DELETE_IT, CardVerb.SAVE_CHANGES, CardVerb.CREATE_WORKSPACE, CardVerb.ADD_PROVIDER)
+        verbs.forEach { verb -> ApprovalCopyParity.assertTranslated(verb.label) { ApprovalWords.verb(verb, it) } }
+        cardList().filter { it.key.startsWith("approval:") }.forEach { assertEquals(it.title, ApprovalWords.title(it)) }
     }
 }

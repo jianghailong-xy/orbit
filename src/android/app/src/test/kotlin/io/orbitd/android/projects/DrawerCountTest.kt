@@ -82,7 +82,7 @@ class DrawerCountTest {
         val shell = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/CompactShell.swift").readText()
         assertTrue(shell.contains("case .needsYou(let count):\n                        NeedsYouCountCapsule(count: count)"))
         val capsule = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift").readText()
-        assertTrue(capsule.contains(".accessibilityLabel(\"\\(count) waiting for you\")"))
+        assertTrue(capsule.contains(".accessibilityLabel(l10n.t(OrbitL10n.Common.waitingForYou, [\"count\": .number(count)]))"))
         assertEquals("3 waiting for you", DrawerCopy.waitingForYou(3))
     }
 

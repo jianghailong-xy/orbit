@@ -1,13 +1,21 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.composer.ProviderEngines
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatTime
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * What the session page's Settings (docs/mocks/session-settings, Android frames ⑤-⑦) reads off `GET /sessions/:id` — its
@@ -15,6 +23,7 @@ import java.util.Locale
  * `POST /sessions/:id/restart`. Every change goes as it is made; there is no Save.
  */
 internal object SessionSettings {
+    private val en = OrbitL10n(UiLanguage.EN)
     /** Claude Code's own variable for the size it compacts near (web `AutoCompactSelect`): Compact at writes it into the session's
      * variables, so it reaches the engine the way the rest of them do, and the Variables page leaves it to that row. */
     const val COMPACT_VARIABLE = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
@@ -22,8 +31,9 @@ internal object SessionSettings {
     private val KEY = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
 
     /** `SessionNotifyOverride`: the account's own choice in Settings, or this session's. */
-    enum class Notify(val wire: String, val label: String) {
-        INHERIT("inherit", "As in Settings"), ON("on", "Notify"), OFF("off", "Don't notify");
+    enum class Notify(val wire: String, private val key: String) {
+        INHERIT("inherit", Sessions.transcriptSettingsInherit), ON("on", Sessions.consoleSettingsNotify), OFF("off", Sessions.consoleSettingsDontNotify);
+        fun label(l10n: OrbitL10n): String = l10n.t(key)
         companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: INHERIT }
     }
 
@@ -75,10 +85,10 @@ internal object SessionSettings {
         (if (replacing != null) env - replacing else env) + (key.trim() to value)
 
     /** Why [key] cannot be a session variable, or null when it can: the server's own rules. */
-    fun keyProblem(key: String): String? = when {
-        key.isBlank() -> "Enter a name."
-        !KEY.matches(key.trim()) -> "Use letters, digits and _, not starting with a digit."
-        key.trim().uppercase().startsWith("ORBIT_") -> "ORBIT_ variables are Orbit's own."
+    fun keyProblem(key: String, l10n: OrbitL10n = en): String? = when {
+        key.isBlank() -> l10n.t(Sessions.transcriptSettingsNameRequired)
+        !KEY.matches(key.trim()) -> l10n.t(Sessions.transcriptSettingsNameChars)
+        key.trim().uppercase().startsWith("ORBIT_") -> l10n.t(Sessions.transcriptSettingsNameReserved)
         else -> null
     }
 
@@ -90,34 +100,36 @@ internal object SessionSettings {
     // ---- What the rows say ----
 
     /** Compact at's value: the session's own size, else the workspace's, else Default. */
-    fun compactLabel(state: State): String = compactSizeLabel(state.env[COMPACT_VARIABLE] ?: state.workspaceEnv[COMPACT_VARIABLE])
-    fun compactSizeLabel(size: String?): String {
-        val n = size?.trim()?.toLongOrNull() ?: return if (size.isNullOrBlank()) "Default" else "$size tokens"
-        return if (n % 1000 == 0L) "${n / 1000}K tokens" else "$n tokens"
+    fun compactLabel(state: State, l10n: OrbitL10n = en): String =
+        compactSizeLabel(state.env[COMPACT_VARIABLE] ?: state.workspaceEnv[COMPACT_VARIABLE], l10n)
+    fun compactSizeLabel(size: String?, l10n: OrbitL10n = en): String {
+        if (size.isNullOrBlank()) return l10n.t(Sessions.pickerEffortDefault)
+        val n = size.trim().toLongOrNull()
+        return l10n.t(Sessions.consoleSettingsTokenCount, mapOf("count" to if (n == null) size else if (n % 1000 == 0L) "${n / 1000}K" else "$n"))
     }
     /** The single-choice dialog: Default (the workspace's size when it sets one), each offered size, and a typed one as it stands. */
-    fun compactChoices(state: State): List<Pair<String?, String>> {
+    fun compactChoices(state: State, l10n: OrbitL10n = en): List<Pair<String?, String>> {
         val own = state.env[COMPACT_VARIABLE]
         val inherited = state.workspaceEnv[COMPACT_VARIABLE]
-        val default = if (inherited == null) "Default" else "As the workspace (${compactSizeLabel(inherited)})"
-        val sizes = (COMPACT_SIZES + listOfNotNull(own?.takeIf { it !in COMPACT_SIZES })).map { it to compactSizeLabel(it) }
+        val default = if (inherited == null) l10n.t(Sessions.pickerEffortDefault)
+            else l10n.t(Sessions.transcriptSettingsAsWorkspace, mapOf("size" to compactSizeLabel(inherited, l10n)))
+        val sizes = (COMPACT_SIZES + listOfNotNull(own?.takeIf { it !in COMPACT_SIZES })).map { it to compactSizeLabel(it, l10n) }
         return listOf<Pair<String?, String>>(null to default) + sizes
     }
 
-    fun variablesSummary(state: State): String {
+    fun variablesSummary(state: State, l10n: OrbitL10n = en): String {
         val own = sessionVariables(state).keys.toList()
         val inherited = workspaceVariables(state).keys.count { it !in own }
-        val names = if (own.isEmpty()) "None for this session" else own.joinToString(", ")
-        return if (inherited == 0) names else "$names · $inherited from the workspace"
+        val names = if (own.isEmpty()) l10n.t(Sessions.transcriptSettingsNoneForSession) else own.joinToString(l10n.t(Sessions.transcriptListSeparator))
+        return if (inherited == 0) names else l10n.t(Sessions.transcriptSettingsFromWorkspaceCount, mapOf("names" to names, "count" to inherited))
     }
 
-    const val RESTART_TITLE = "The new variables are waiting for the engine to restart."
-    fun restartDetail(running: Boolean) = if (running) "A turn is running. Orbit restarts the engine with the new variables when it ends. The conversation is kept."
-        else "Restart the engine to start using them. The conversation is kept."
-    fun restartAction(running: Boolean) = if (running) "Restart after this turn" else "Restart"
-    /** The 202's `afterTurn`, or the 409 that says the engine has already ended. */
-    fun restartToast(afterTurn: Boolean) = if (afterTurn) "The engine restarts after this turn" else "Restarting the engine"
-    const val ENGINE_ENDED = "The engine has ended. It uses the new variables when it next starts."
+    fun restartDetail(running: Boolean, l10n: OrbitL10n = en) =
+        l10n.t(if (running) Sessions.consoleSettingsRestartRunning else Sessions.transcriptSettingsRestartNow)
+    fun restartAction(running: Boolean, l10n: OrbitL10n = en) = l10n.t(if (running) Sessions.consoleSettingsRestartAfter else Common.menuBarRestart)
+    /** The 202's `afterTurn`; the 409 that says the engine has already ended has a line of its own. */
+    fun restartToast(afterTurn: Boolean, l10n: OrbitL10n = en) =
+        l10n.t(if (afterTurn) Sessions.transcriptSettingsRestartsAfter else Sessions.consoleSettingsRestarting)
 
     /** 1.82M, 108K, 950. */
     fun tokens(n: Long): String = when {
@@ -128,9 +140,10 @@ internal object SessionSettings {
     /** What the conversation read (fresh input and cache), wrote, and how much of what it read came from the cache. */
     fun tokensIn(u: Usage) = u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens
     fun tokensTotal(u: Usage) = tokensIn(u) + u.outputTokens
-    fun tokensLine(u: Usage) = "in ${tokens(tokensIn(u))} · out ${tokens(u.outputTokens)} · cache ${tokens(u.cacheReadTokens)}"
+    fun tokensLine(u: Usage, l10n: OrbitL10n = en) = l10n.t(Sessions.consoleSettingsTokensDetail,
+        mapOf("input" to tokens(tokensIn(u)), "output" to tokens(u.outputTokens), "cache" to tokens(u.cacheReadTokens)))
     fun cost(u: Usage) = String.format(Locale.US, "$%.2f", u.costUsd)
-    fun turns(u: Usage) = if (u.numTurns == 1) "1 turn" else "${u.numTurns} turns"
+    fun turns(u: Usage, l10n: OrbitL10n = en) = l10n.t(Sessions.consoleSettingsTurns, mapOf("count" to u.numTurns))
 
     /** Claude Code 2.4.1 — the engine by its CLI's name, with the version the runner last reported. */
     fun engineLine(detail: JsonObject): String? {
@@ -159,8 +172,12 @@ internal object SessionSettings {
     }
     fun branch(detail: JsonObject) = detail.string("worktreeBranch") ?: detail.string("branch")
     fun workingDirectory(detail: JsonObject) = (detail["workspace"] as? JsonObject)?.string("workDir")
-    fun created(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? = iso?.let {
-        runCatching { DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US).format(Instant.parse(it).atZone(zone)) }.getOrNull()
+    fun created(iso: String?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
+        val at = iso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US).format(at.atZone(zone))
+        val date = Date.from(at)
+        val timeZone = TimeZone.getTimeZone(zone)
+        return "${l10n.formatDate(date, timeZone)} ${l10n.formatTime(date, timeZone)}"
     }
     /** …ac2e648c946c: the end of the id, which tells sessions apart (the last 12 hex digits). */
     fun shortId(id: String): String = (ObjectId.canonical(id) ?: id).replace("-", "").takeLast(12).let { "…$it" }

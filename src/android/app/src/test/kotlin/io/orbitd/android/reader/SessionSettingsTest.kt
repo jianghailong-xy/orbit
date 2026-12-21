@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.reader.SessionSettings.Notify
 import kotlinx.serialization.json.JsonObject
@@ -98,5 +100,24 @@ class SessionSettingsTest {
         assertEquals("…ac2e648c946c", SessionSettings.shortId(detail.string("id")!!))
         assertEquals(listOf("web", "needs review"), SessionSettings.labels(detail).map { it.name })
         assertNull(SessionSettings.usage(JsonObject(emptyMap())))
+    }
+
+    /** Every line the page builds is said in the reader's language too; names, sizes and paths are themselves. */
+    @Test fun theRowsAreSaidInSimplifiedChineseToo() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val usage = SessionSettings.usage(detail)!!
+        val bare = state.copy(env = emptyMap(), workspaceEnv = emptyMap())
+        listOf<(OrbitL10n) -> String?>({ SessionSettings.compactLabel(state, it) }, { SessionSettings.compactLabel(bare, it) },
+            { SessionSettings.compactChoices(state.copy(workspaceEnv = state.env), it).first().second }, { SessionSettings.variablesSummary(state, it) },
+            { SessionSettings.variablesSummary(bare, it) }, { SessionSettings.keyProblem(" ", it) }, { SessionSettings.keyProblem("9LIVES", it) },
+            { SessionSettings.keyProblem("orbit_token", it) }, { SessionSettings.restartDetail(true, it) }, { SessionSettings.restartDetail(false, it) },
+            { SessionSettings.restartAction(true, it) }, { SessionSettings.restartAction(false, it) }, { SessionSettings.restartToast(true, it) },
+            { SessionSettings.restartToast(false, it) }, { SessionSettings.tokensLine(usage, it) }, { SessionSettings.turns(usage, it) },
+            { SessionSettings.created(detail.string("createdAt"), ZoneId.of("Asia/Shanghai"), it) }, { Notify.INHERIT.label(it) }, { Notify.ON.label(it) },
+            { Notify.OFF.label(it) }).forEach { line -> assertNotEquals(line(en), line(zh)) }
+        assertEquals(listOf("As in Settings", "Notify", "Don't notify"), Notify.entries.map { it.label(en) })
+        assertTrue(SessionSettings.variablesSummary(state, zh).contains("DEBUG"))
+        assertNull(SessionSettings.keyProblem("LOG_LEVEL", zh))
     }
 }

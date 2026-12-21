@@ -269,6 +269,8 @@ class RunnerUpdateNowTest {
         assertTrue(reader.contains("api.mutate(RunnerUpdateNow.path(runnerId), body = RunnerUpdateNow.request())"))
         assertTrue(reader.contains("}) { app.realtime.rereadDirectory() }"))
         assertTrue(rows.contains("RunnerUpdateNow.isResume(shown.fields.string(\"text\"))"))
-        assertTrue(rows.contains("RunnerUpdateNow.INTERRUPT_REASON -> RunnerUpdateNow.interruptedTitle(event.fields.string(\"targetVersion\"))"))
+        assertTrue(Regex("""RunnerUpdateNow\.INTERRUPT_REASON -> event\.fields\.string\("targetVersion"\)\?\.takeIf \{ it\.isNotEmpty\(\) }\s*""" +
+            """\?\.let \{ l10n\.t\(Sessions\.transcriptInterruptedByUpdateTo, mapOf\("version" to it\)\) } \?: l10n\.t\(Sessions\.transcriptInterruptedByUpdate\)""")
+            .containsMatchIn(rows))
     }
 }

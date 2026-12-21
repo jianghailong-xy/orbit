@@ -1,5 +1,8 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.projects.ProjectTime
 import java.time.Instant
 import java.time.ZoneId
@@ -55,11 +58,15 @@ data class RecapCard(val text: String, val whenWritten: String?) {
 private val recapClock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val recapDay = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
-/** The card's words, held to RecapCard.swift word for word by RecapCardTest. */
+/** The card's words (RecapCardTest). */
 internal object RecapCardCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** The card's name, over the recap. */
-    const val word = "Recap"
+    val word: String get() = word(en)
+    fun word(l10n: OrbitL10n) = l10n.t(Sessions.listRecap)
     /** The × at the end of the recap that hides this recap in this conversation on this device, as TalkBack reads it. It was a ⋮
      * menu with Refresh too; the owner, 2026-11-16: just the ×. */
-    const val hide = "Hide recap"
+    val hide: String get() = hide(en)
+    fun hide(l10n: OrbitL10n) = l10n.t(Sessions.listHideRecap)
 }

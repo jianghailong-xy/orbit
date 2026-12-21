@@ -90,8 +90,8 @@ class QuestionRecordViewsTest {
         val web = java.io.File(root, "src/web/src/components/CoordinatorQuestionCard.tsx").readText()
         assertTrue(swift.contains("public static let viewDetails = \"${CoordinatorQuestions.viewDetails}\""))
         assertTrue(swift.contains("public static let hideDetails = \"${CoordinatorQuestions.hideDetails}\""))
-        assertTrue(web.contains("export const VIEW_DETAILS = '${CoordinatorQuestions.viewDetails}';"))
-        assertTrue(web.contains("export const HIDE_DETAILS = '${CoordinatorQuestions.hideDetails}';"))
+        assertTrue(web.contains("t('sessions.approvalCoordinatorViewDetails')"))
+        assertTrue(web.contains("t('sessions.approvalCoordinatorHideDetails')"))
     }
 
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top

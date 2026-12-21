@@ -1,17 +1,21 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.reader.WorktreeBarLogic.SharedFolder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * The notice of a session without a worktree says the web's words (docs/mocks/nogit-folder-notice): every fixed word of
- * [SharedFolderCopy] is a literal in web's `SessionOutputs.tsx` (the notice, `InitializeGitSteps`) or `WorkspaceView.tsx` (the
- * confirmation, the toasts), and each sentence built around a folder or a workspace — rendered with a sentinel, put back as the web's
- * own interpolation, whose fallback is what Kotlin says when there is none — is one there too. Held to the web rather than the Swift,
- * which is changing alongside. A missing source fails, never skips.
+ * The notice of a session without a worktree says the web's words (docs/mocks/nogit-folder-notice): the web draws each from a catalog key
+ * (`sessions.consoleSharedFolder*`) in `SessionOutputs.tsx` (the notice, `InitializeGitSteps`) or `WorkspaceView.tsx` (the confirmation,
+ * the toasts), and [SharedFolderCopy] says that key's English — each sentence built around a folder or a workspace with one and without.
+ * Held to the web rather than the Swift, which is changing alongside. A missing source fails, never skips.
  */
 class SharedFolderCopyParityTest {
     private val root: File by lazy {
@@ -19,44 +23,75 @@ class SharedFolderCopyParityTest {
         assertNotNull("the repository root was not found above the test's working directory", found)
         found!!
     }
-    /** A web component's source with its `<code>` marks taken out, so the words read as they are said. */
+    /** A web component's source with every run of whitespace read as one space: its keys are the contract, not its wrapping. */
     private fun web(name: String) = File(root, "src/web/src/components/$name").also { assertTrue("$name is missing", it.isFile) }.readText()
-        .replace("<code>", "").replace("</code>", "")
+        .replace(Regex("\\s+"), " ")
     private val outputs by lazy { web("SessionOutputs.tsx") }
     private val view by lazy { web("WorkspaceView.tsx") }
     private val c = SharedFolderCopy
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
 
-    private fun assertSays(source: String, name: String, words: String) = assertTrue("$name no longer says `$words`", source.contains(words))
+    private fun assertDraws(source: String, name: String, code: String) = assertTrue("$name no longer draws $code", source.contains(code))
 
-    /** [named], rendered around “§”, with “§” put back as the web's [interpolation] of the words [unnamed] says in its place. */
-    private fun template(named: String, unnamed: String, interpolation: (String) -> String): String {
-        val (before, after) = named.substringBefore("“§”") to named.substringAfter("“§”")
-        return before + interpolation(unnamed.removePrefix(before).removeSuffix(after)) + after
+    /** [key]'s English is [words], and its Chinese is not. */
+    private fun assertSays(key: String, words: String, params: Map<String, Any> = emptyMap()) {
+        assertEquals(key, en.t(key, params), words)
+        assertNotEquals("$key has no Chinese", words, zh.t(key, params))
     }
 
     @Test fun theNoticeIsTheWebs() {
+        assertDraws(outputs, "SessionOutputs.tsx",
+            "segments(notGit ? '${Sessions.consoleSharedFolderNotGit}' : '${Sessions.consoleSharedFolderNoBranch}', { folder: path })")
+        assertDraws(outputs, "SessionOutputs.tsx",
+            "t(notGit ? '${Sessions.consoleSharedFolderNotGitHere}' : '${Sessions.consoleSharedFolderNoBranchHere}')")
         fun headline(notice: SharedFolder, path: String?) = c.headline(notice, path).toList().joinToString("")
-        // `const folder = path ? <code …>{path}</code> : 'This folder'`, then `⚠ {folder} isn’t a git repository`.
-        assertSays(outputs, "SessionOutputs.tsx", ": '${c.headline(SharedFolder.NOT_GIT, null).second}'")
-        assertSays(outputs, "SessionOutputs.tsx", headline(SharedFolder.NOT_GIT, "§").replace("§", "{folder}"))
-        assertSays(outputs, "SessionOutputs.tsx", headline(SharedFolder.NO_BRANCH, "§")
-            .replace("§", "{path ? folder : '${c.headline(SharedFolder.NO_BRANCH, null).second}'}"))
-        listOf(c.NOT_GIT_DETAIL, c.NO_BRANCH_DETAIL, c.KEEP_PLAIN, c.HIDE_HERE).forEach { assertSays(outputs, "SessionOutputs.tsx", "'$it'") }
-        assertSays(outputs, "SessionOutputs.tsx", c.INITIALIZE)
+        val folder = mapOf("folder" to "/home/alex/notes")
+        assertSays(Sessions.consoleSharedFolderNotGit, headline(SharedFolder.NOT_GIT, "/home/alex/notes"), folder)
+        assertSays(Sessions.consoleSharedFolderNoBranch, headline(SharedFolder.NO_BRANCH, "/home/alex/notes"), folder)
+        assertSays(Sessions.consoleSharedFolderNotGitHere, headline(SharedFolder.NOT_GIT, null))
+        assertSays(Sessions.consoleSharedFolderNoBranchHere, headline(SharedFolder.NO_BRANCH, null))
+        assertDraws(outputs, "SessionOutputs.tsx",
+            "t(notGit ? '${Sessions.consoleSharedFolderNotGitDetail}' : '${Sessions.consoleSharedFolderNoBranchDetail}')")
+        assertDraws(outputs, "SessionOutputs.tsx", "aria-label={t(notGit ? '${Sessions.consoleSharedFolderKeep}' : '${Sessions.consoleSharedFolderHide}')}")
+        assertDraws(outputs, "SessionOutputs.tsx", "{t('${Sessions.consoleSharedFolderInitialize}')}")
+        assertSays(Sessions.consoleSharedFolderNotGitDetail, c.NOT_GIT_DETAIL)
+        assertSays(Sessions.consoleSharedFolderNoBranchDetail, c.NO_BRANCH_DETAIL)
+        assertSays(Sessions.consoleSharedFolderKeep, c.KEEP_PLAIN)
+        assertSays(Sessions.consoleSharedFolderHide, c.HIDE_HERE)
+        assertSays(Sessions.consoleSharedFolderInitialize, c.INITIALIZE)
     }
 
     @Test fun theConfirmationIsTheWebs() {
-        assertSays(view, "WorkspaceView.tsx", "title: '${c.CONFIRM_TITLE}'")
-        assertSays(view, "WorkspaceView.tsx", "confirmText: '${c.CONFIRM}'")
-        assertSays(outputs, "SessionOutputs.tsx", template(c.confirmLead("§"), c.confirmLead(null)) { "{workspace ? `“\${workspace}”` : '$it'}" })
-        (c.confirmSteps + c.CONFIRM_AFTER).forEach { assertSays(outputs, "SessionOutputs.tsx", it) }
+        assertDraws(view, "WorkspaceView.tsx", "title: t('${Sessions.consoleSharedFolderConfirmTitle}')")
+        assertDraws(view, "WorkspaceView.tsx", "confirmText: t('${Sessions.consoleSharedFolderConfirm}')")
+        assertSays(Sessions.consoleSharedFolderConfirmTitle, c.CONFIRM_TITLE)
+        assertSays(Sessions.consoleSharedFolderConfirm, c.CONFIRM)
+        assertDraws(outputs, "SessionOutputs.tsx",
+            "workspace ? t('${Sessions.consoleSharedFolderWillIn}', { workspace }) : t('${Sessions.consoleSharedFolderWillHere}')")
+        assertSays(Sessions.consoleSharedFolderWillIn, c.confirmLead("notes"), mapOf("workspace" to "notes"))
+        assertSays(Sessions.consoleSharedFolderWillHere, c.confirmLead(null))
+        val steps = listOf(Sessions.consoleSharedFolderStepInit, Sessions.consoleSharedFolderStepIgnore, Sessions.consoleSharedFolderStepCommit)
+        assertEquals(steps.map { en.t(it) }, c.confirmSteps)
+        assertSays(Sessions.consoleSharedFolderAfter, c.CONFIRM_AFTER)
+        (steps + Sessions.consoleSharedFolderAfter).forEach { assertDraws(outputs, "SessionOutputs.tsx", "'$it'") }
     }
 
     @Test fun theToastsAreTheWebs() {
-        assertSays(view, "WorkspaceView.tsx", "'${c.GIT_QUEUED}'")
-        listOf(c.GIT_FAILED, c.OFF_FAILED, c.ON_FAILED).forEach { assertSays(view, "WorkspaceView.tsx", "\"$it\"") }
-        assertSays(view, "WorkspaceView.tsx", template(c.isolationOff("§"), c.isolationOff(null)) { "\${ws?.name ? `“\${ws.name}”` : '$it'}" })
-        assertSays(view, "WorkspaceView.tsx", "detail: '${c.ISOLATION_OFF_DETAIL}'")
-        assertSays(view, "WorkspaceView.tsx", "ariaLabel: '${c.UNDO}'")
+        assertDraws(view, "WorkspaceView.tsx", "t('${Sessions.consoleSharedFolderGitQueued}')")
+        assertDraws(view, "WorkspaceView.tsx", "t('${Sessions.consoleSharedFolderGitFailed}')")
+        assertDraws(view, "WorkspaceView.tsx", "t(on ? '${Sessions.consoleSharedFolderOnFailed}' : '${Sessions.consoleSharedFolderOffFailed}')")
+        assertSays(Sessions.consoleSharedFolderGitQueued, c.GIT_QUEUED)
+        assertSays(Sessions.consoleSharedFolderGitFailed, c.GIT_FAILED)
+        assertSays(Sessions.consoleSharedFolderOffFailed, c.OFF_FAILED)
+        assertSays(Sessions.consoleSharedFolderOnFailed, c.ON_FAILED)
+        assertDraws(view, "WorkspaceView.tsx",
+            "? t('${Sessions.consoleSharedFolderIsolationOff}', { workspace: ws.name }) : t('${Sessions.consoleSharedFolderIsolationOffHere}')")
+        assertSays(Sessions.consoleSharedFolderIsolationOff, c.isolationOff("notes"), mapOf("workspace" to "notes"))
+        assertSays(Sessions.consoleSharedFolderIsolationOffHere, c.isolationOff(null))
+        assertDraws(view, "WorkspaceView.tsx", "detail: t('${Sessions.consoleSharedFolderIsolationOffDetail}')")
+        assertDraws(view, "WorkspaceView.tsx", "ariaLabel: t('${Sessions.consoleSharedFolderUndoLabel}')")
+        assertSays(Sessions.consoleSharedFolderIsolationOffDetail, c.ISOLATION_OFF_DETAIL)
+        assertSays(Sessions.consoleSharedFolderUndoLabel, c.UNDO)
     }
 }

@@ -22,8 +22,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.SessionMessageBubble
+import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.reader.WorkflowFinishedStripView
 import io.orbitd.android.reader.personWords
 import io.orbitd.android.ui.LocalOrbitColors
@@ -34,6 +38,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @Composable
 internal fun TranscriptCardView(card: InteractionCard, open: (String) -> Unit, event: RunEvent? = null) {
     val ts = event?.ts
+    val l10n = LocalOrbitL10n.current
     // A review's two turns are drawn as their own cards (A08-1), not as a list of their fields.
     if (card.family == CardFamily.REVIEW && (card.key.endsWith(":confirmationReviewRequest") || card.key.endsWith(":confirmationReturn"))) {
         ReviewTurnCard(card, ts, open); return
@@ -64,8 +69,7 @@ internal fun TranscriptCardView(card: InteractionCard, open: (String) -> Unit, e
         val fields = event?.fields
         val delivery = event?.turnId?.let { LocalSteerDeliveries.current[it] } ?: fields?.text("delivery")
         val undelivered = delivery == "failed"
-        BackgroundWakeLine(wakeups, ts, BackgroundWakeCard.steerReceipt(
-            BackgroundWakeCard.steerState(fields?.get("steer") == JsonPrimitive(true), delivery, undelivered)), undelivered)
+        BackgroundWakeLine(wakeups, ts, SteerDelivery.receipt(fields?.get("steer") == JsonPrimitive(true), delivery, undelivered, l10n), undelivered)
         return
     }
     // So is a turn a watch queued (A08-14): the same grammar, the watch's own words.
@@ -99,15 +103,16 @@ internal fun TranscriptCardView(card: InteractionCard, open: (String) -> Unit, e
     Surface(Modifier.conversationCard(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleSmall)
-            Text("Recorded by Orbit", style = MaterialTheme.typography.labelSmall)
+            Text(l10n.t(Sessions.transcriptRecordedByOrbit), style = MaterialTheme.typography.labelSmall)
             CardFields(card.source, listOf("title", "projectTitle", "fromTitle", "preview", "requestPreview", "description", "acceptanceCriteria",
                 "completionCriterion", "reason", "problems", "report", "dueAt", "branch", "sha", "task", "files", "check", "failure", "settings",
                 "differsFromRequest", "startedAt", "outcome", "replyOptionLabel", "replyText", "excerpt", "closeReason", "closedAt", "status", "command", "outputTail", "progress", "state", "generation", "changedTargets", "jobs", "wakeups"), open)
-            listOf("fromSessionId" to "Open sender session", "runSessionId" to "Open task session", "reviewerSessionId" to "Open reviewer session").forEach { (field, label) ->
-                card.source.text(field)?.let { LinkButton(label, "orbit-session:$it", open) }
+            listOf("fromSessionId" to Sessions.transcriptOpenSenderSession, "runSessionId" to Sessions.approvalOpenTaskSession,
+                "reviewerSessionId" to Sessions.transcriptOpenReviewerSession).forEach { (field, label) ->
+                card.source.text(field)?.let { LinkButton(l10n.t(label), "orbit-session:$it", open) }
             }
             if (card.source.text("taskId") != null || card.source.text("projectId") != null) {
-                Text("Task and project details are not connected yet.", style = MaterialTheme.typography.bodySmall)
+                Text(l10n.t(Sessions.transcriptNotConnected), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -182,12 +187,13 @@ internal val LocalStartConfirmations = compositionLocalOf<StartConfirmations?> {
 @Composable
 internal fun OwnerAnswerLineView(card: InteractionCard, event: RunEvent?, queued: Boolean = false, openLink: (String) -> Unit = {}) {
     var open by rememberSaveable(card.key) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val undelivered = event?.fields?.text("delivery") in setOf("failed", "unconfirmed")
     val answered = LocalAnsweredQuestions.current
     val record = answered?.record(card.source)
     if (answered != null && record != null) {
         Box(Modifier.conversationCard().testTag(card.key)) {
-            QuestionRecordCard(record, queued = queued && !undelivered, notice = OwnerAnswerLine.undelivered.takeIf { undelivered },
+            QuestionRecordCard(record, queued = queued && !undelivered, notice = l10n.t(Sessions.ownerAnswerUndelivered).takeIf { undelivered },
                 told = event, open = openLink)
         }
         return
@@ -196,13 +202,13 @@ internal fun OwnerAnswerLineView(card: InteractionCard, event: RunEvent?, queued
     Column(Modifier.fillMaxWidth().testTag(card.key), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClickLabel = OwnerAnswerLine.told) { open = true }.padding(horizontal = 12.dp, vertical = 6.dp),
+            .clickable(onClickLabel = l10n.t(Sessions.ownerAnswerTold)) { open = true }.padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("→", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = tone)
-            Text(OwnerAnswerLine.line(card.source), style = MaterialTheme.typography.labelMedium, color = tone)
+            Text(OwnerAnswerLine.line(card.source, l10n = l10n), style = MaterialTheme.typography.labelMedium, color = tone)
             Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = tone)
         }
-        if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+        if (undelivered) Text(l10n.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
     }
     if (open) OwnerAnswerTold(card, event) { open = false }
 }
@@ -210,16 +216,17 @@ internal fun OwnerAnswerLineView(card: InteractionCard, event: RunEvent?, queued
 /** What the coordinator was told: the line it was sent as, then its words verbatim. */
 @Composable
 private fun OwnerAnswerTold(card: InteractionCard, event: RunEvent?, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val words = event?.personWords().orEmpty()
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()).testTag("${card.key}:told"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(OwnerAnswerLine.told, style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = close) { Text("Close") }
+                    Text(l10n.t(Sessions.ownerAnswerTold), style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = close) { Text(l10n.t(Common.close)) }
                 }
-                Text(OwnerAnswerLine.line(card.source), style = MaterialTheme.typography.labelMedium,
+                Text(OwnerAnswerLine.line(card.source, l10n = l10n), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SelectionContainer { Text(words, style = MaterialTheme.typography.bodyMedium) }
             }
@@ -240,6 +247,7 @@ private fun OwnerAnswerTold(card: InteractionCard, event: RunEvent?, close: () -
 internal fun CoordinatorDeliveryLineView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit) {
     val delivery = remember(card.source) { CoordinatorDeliveryLine.parse(card.source) } ?: return
     var shown by rememberSaveable(card.key) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val state = event?.turnId?.let { LocalSteerDeliveries.current[it] } ?: event?.fields?.text("delivery")
     val undelivered = state in setOf("failed", "unconfirmed")
     val orbit = LocalOrbitColors.current
@@ -277,7 +285,7 @@ internal fun CoordinatorDeliveryLineView(card: InteractionCard, event: RunEvent?
             }
             Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = tone)
         }
-        if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+        if (undelivered) Text(l10n.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
     }
     if (shown) CoordinatorDeliveryTold(card, delivery, event, open) { shown = false }
 }
@@ -286,6 +294,7 @@ internal fun CoordinatorDeliveryLineView(card: InteractionCard, event: RunEvent?
 @Composable
 private fun CoordinatorDeliveryTold(card: InteractionCard, delivery: CoordinatorDelivery, event: RunEvent?, open: (String) -> Unit,
     close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val words = event?.personWords().orEmpty()
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -293,7 +302,7 @@ private fun CoordinatorDeliveryTold(card: InteractionCard, delivery: Coordinator
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(CoordinatorDeliveryLine.told(delivery), style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = close) { Text("Close") }
+                    TextButton(onClick = close) { Text(l10n.t(Common.close)) }
                 }
                 Text(CoordinatorDeliveryLine.sentence(delivery), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -301,7 +310,7 @@ private fun CoordinatorDeliveryTold(card: InteractionCard, delivery: Coordinator
                 SelectionContainer { Text(words, style = MaterialTheme.typography.bodyMedium) }
                 delivery.task?.let { task ->
                     TextButton(onClick = { close(); open("orbit-task:${task.id}") }, Modifier.testTag("${card.key}:task")) {
-                        Text(CoordinatorDeliveryLine.itsTask)
+                        Text(l10n.t(Sessions.messageItsTask))
                     }
                 }
             }

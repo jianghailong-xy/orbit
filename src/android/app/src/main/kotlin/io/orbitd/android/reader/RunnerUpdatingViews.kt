@@ -27,6 +27,8 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.QueuedClone
 import androidx.compose.ui.semantics.contentDescription
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.directory.QueuedAccountPaused
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.R
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import androidx.compose.ui.res.painterResource
 import io.orbitd.android.directory.QueuedGate
@@ -47,9 +50,6 @@ import io.orbitd.android.directory.RunnerUpdating
 import io.orbitd.android.directory.RunnerUpdatingPart
 import java.time.Instant
 import kotlinx.coroutines.delay
-
-private const val CANCEL = "Cancel"
-private const val RUNNING = "Running"
 
 /** A clock that moves every 30 seconds, for the waits counted in minutes (web `useMinuteNow`). */
 @Composable
@@ -66,13 +66,14 @@ internal fun rememberMinuteNow(): Instant {
 @Composable
 internal fun RunnerUpdatingQueued(gate: QueuedGate, machine: String?, openSession: (String) -> Unit, modifier: Modifier = Modifier,
     now: Instant = rememberMinuteNow(), later: (@Composable () -> Unit)? = null) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val link = MaterialTheme.colorScheme.primary
-    val parts = remember(gate, machine) { RunnerUpdating.runnerUpdatingDescription(gate, machine) }
-    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now)
+    val parts = remember(gate, machine, l10n) { RunnerUpdating.runnerUpdatingDescription(gate, machine, l10n) }
+    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now, l10n)
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp).testTag("runner-updating"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(RunnerUpdating.runnerUpdatingTitle(gate), Modifier.testTag("runner-updating:title"), style = MaterialTheme.typography.titleMedium,
+        Text(RunnerUpdating.runnerUpdatingTitle(gate, l10n), Modifier.testTag("runner-updating:title"), style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         val open by rememberUpdatedState(openSession)
         val text = remember(parts, link) { buildAnnotatedString {
@@ -100,14 +101,15 @@ internal fun RunnerUpdatingQueued(gate: QueuedGate, machine: String?, openSessio
 @Composable
 internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Modifier = Modifier, now: Instant = rememberMinuteNow(),
     later: (@Composable () -> Unit)? = null, cancel: (() -> Unit)? = null, runNow: (@Composable () -> Unit)? = null) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.labelSmall
     var open by remember { mutableStateOf(false) }
     val full = QueuedCapacity.isCapacityHeld(gate)
     Row(modifier.testTag("runner-updating-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(RunnerUpdating.QUEUED, style = style, color = secondary)
+        Text(RunnerUpdating.queued(l10n), style = style, color = secondary)
         Text("·", style = style, color = secondary)
-        Text(if (full) QueuedCapacity.tag(gate) else RunnerUpdating.runnerUpdatingTag(gate), Modifier.clickable(role = Role.Button) { open = true }
+        Text(if (full) QueuedCapacity.tag(gate, l10n) else RunnerUpdating.runnerUpdatingTag(gate, l10n), Modifier.clickable(role = Role.Button) { open = true }
             .drawBehind {
                 val y = size.height - 1.dp.toPx()
                 drawLine(secondary, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
@@ -115,19 +117,20 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
             }.testTag("runner-updating-foot:reason"), style = style, color = secondary)
         if (cancel != null) {
             Text("·", style = style, color = secondary)
-            Text(CANCEL, Modifier.clickable(role = Role.Button, onClick = cancel).testTag("runner-updating-foot:cancel"), style = style,
+            Text(l10n.t(Common.cancel), Modifier.clickable(role = Role.Button, onClick = cancel).testTag("runner-updating-foot:cancel"), style = style,
                 color = MaterialTheme.colorScheme.primary)
         }
     }
     if (open) Dialog({ open = false }) {
         Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 6.dp, modifier = Modifier.widthIn(max = 320.dp).testTag("runner-updating-pop")) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (full) QueuedCapacity.title(gate) else RunnerUpdating.runnerUpdatingTitle(gate),
+                Text(if (full) QueuedCapacity.title(gate, l10n) else RunnerUpdating.runnerUpdatingTitle(gate, l10n),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (full) CapacityHeldPopBody(QueuedCapacity.pop(gate, machine), QueuedCapacity.waited(gate, now))
+                if (full) CapacityHeldPopBody(QueuedCapacity.pop(gate, machine, l10n), QueuedCapacity.waited(gate, now, l10n))
                 else {
-                    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now)
-                    Text(RunnerUpdating.runnerUpdatingMessageText(gate, machine) + (waited?.let { "\n$it." } ?: ""),
+                    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now, l10n)
+                    Text(RunnerUpdating.runnerUpdatingMessageText(gate, machine, l10n) +
+                        (waited?.let { "\n" + l10n.t(Sessions.transcriptCapacityWaitedSentence, mapOf("waited" to it)) } ?: ""),
                         Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (full) runNow?.invoke() else later?.invoke()
@@ -143,6 +146,7 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
  */
 @Composable
 private fun CapacityHeldPopBody(pop: QueuedCapacity.Pop, waited: String?) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val turn = MaterialTheme.colorScheme.primary
     val job = turn.copy(alpha = 0.35f)
@@ -184,7 +188,7 @@ private fun CapacityHeldPopBody(pop: QueuedCapacity.Pop, waited: String?) {
                 }
             }
         }
-        Text(pop.whenSent + (waited?.let { " $it." } ?: ""), Modifier.testTag("runner-updating-pop:text"),
+        Text(pop.whenSent + (waited?.let { " " + l10n.t(Sessions.transcriptCapacityWaitedSentence, mapOf("waited" to it)) } ?: ""), Modifier.testTag("runner-updating-pop:text"),
             style = MaterialTheme.typography.bodyMedium, color = secondary)
     }
 }
@@ -243,7 +247,8 @@ internal fun AccountPausedCard(openSettings: (() -> Unit)?, modifier: Modifier =
  */
 @Composable
 internal fun RunNowAction(gate: QueuedGate, machine: String?, runnerActive: Int?, runnerLimit: Int?, pending: Boolean, press: () -> Unit) {
-    val note = QueuedCapacity.runNowNote(gate, machine, runnerActive, runnerLimit) ?: return
+    val l10n = LocalOrbitL10n.current
+    val note = QueuedCapacity.runNowNote(gate, machine, runnerActive, runnerLimit, l10n) ?: return
     // Under a hairline, what pressing does beside the button it explains (docs/mocks/runner-full-popover ④).
     HorizontalDivider(Modifier.padding(top = 4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -251,7 +256,7 @@ internal fun RunNowAction(gate: QueuedGate, machine: String?, runnerActive: Int?
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(press, Modifier.testTag("run-now"), enabled = !pending && gate.runNowAvailable && gate.runNowRefusal.isNullOrEmpty()) {
             if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
-            Text(QueuedCapacity.RUN_NOW)
+            Text(l10n.t(Sessions.transcriptCapacityRunNow))
         }
     }
 }
@@ -273,6 +278,7 @@ internal fun openTurnUserSeq(events: List<RunEvent>): Long? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val style = MaterialTheme.typography.labelSmall
     // A step smaller than `Running` and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2) and the web.
     val tag = style.copy(fontSize = 10.sp, lineHeight = 13.sp)
@@ -284,10 +290,10 @@ internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier
     val hint = rememberTooltipState(isPersistent = true)
     val scope = rememberCoroutineScope()
     Row(modifier.testTag("over-limit-foot"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(RUNNING, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(l10n.t(Sessions.displayRunning), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text(QueuedCapacity.overLimitHint(overflow), Modifier.testTag("over-limit:hint")) } }, state = hint) {
-            Text(QueuedCapacity.overLimitTag(overflow), Modifier.clickable(role = Role.Button) { scope.launch { hint.show() } }
+            tooltip = { PlainTooltip { Text(QueuedCapacity.overLimitHint(overflow, l10n), Modifier.testTag("over-limit:hint")) } }, state = hint) {
+            Text(QueuedCapacity.overLimitTag(overflow, l10n), Modifier.clickable(role = Role.Button) { scope.launch { hint.show() } }
                 .background(fill, RoundedCornerShape(5.dp)).border(1.dp, edge, RoundedCornerShape(5.dp))
                 .padding(horizontal = 6.dp, vertical = 1.dp).testTag("over-limit"), style = tag, color = ink)
         }

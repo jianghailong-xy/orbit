@@ -87,7 +87,8 @@ class LandingObservationCopyTest {
     /** What a card from birth is headed by, and the handling line (§4.7 H1, §10.8): the observation's own words and the rerun's, in
      * the browser's code, beside this end's output for the same handling. */
     @Test fun theCardsHeadAndHandlingLineAreTheWebs() {
-        assertDeclares(web("components/WorkspaceView.tsx"), "OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION", ExceptionCards.landedTitle)
+        assertTrue(web("components/WorkspaceView.tsx").contains("LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),"))
+        assertEquals(ExceptionCards.landedTitle, NeedsYouLogic.kindWord("LANDED_WITHOUT_CONFIRMATION"))
         assertDeclares(status, "HANDLING_TAG", ExceptionCards.handlingLabel)
         assertTrue(status.contains("<FactRow label=\"${ExceptionCards.reasonLabel}\">"))
         assertTemplate(status, ExceptionCards.observing(b), b to "\${branch}")
@@ -133,7 +134,8 @@ class LandingObservationCopyTest {
         val lead = chip.removePrefix("Coordinator · ").removeSuffix(" · 18m")
         assertEquals("Coordinator · $lead · 18m", chip)
         assertTrue(attention.contains("LANDING_UNOBSERVED: '$lead',"))
-        assertTrue(web("lib/sessionProjects.ts").contains("LANDING_UNOBSERVED: '${SessionProjectCopy.coordinatorLead("LANDING_UNOBSERVED")}',"))
+        assertTrue(web("lib/sessionProjects.ts").contains("LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',"))
+        assertEquals("Handling work not on the line yet", SessionProjectCopy.coordinatorLead("LANDING_UNOBSERVED"))
         // Every owner item's push slug the server sends (`OWNER_ITEM_PUSH_KINDS`) is one this build opens, and no other.
         val shared = File(root, "src/shared/src/project-progress.ts").readText()
             .substringAfter("export const OWNER_ITEM_PUSH_KINDS").substringBefore("};")
