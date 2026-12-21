@@ -70,6 +70,11 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
         XCTAssertEqual(SettingsFromConversation.valueLabel("cardFreeTaskCreates", .int(3)), "3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(300)), "5 min")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(7_200)), "2 hours")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(86_400)), "1 day")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(604_800)), "7 days")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(90)), "90s")
     }
 
     func testRowsShareAPathLineAndTheCardNamesWhereTheyAre() throws {
@@ -79,7 +84,12 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.place("agentLanguage")?.key, "translationAgentLanguage")
         XCTAssertNil(SettingsFromConversation.place("nonsense"))
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "notifyAgentMessage"), "Settings › Notifications")
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "subagentBlockedProviders"), "Settings › Model routing")
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "relaxBlockedPins"), "Settings › Model routing")
+        XCTAssertEqual(SettingsFromConversation.place("subagentBlockedProviders")?.page, .modelRouting)
+        XCTAssertEqual(SettingsFromConversation.place("relaxBlockedPins")?.page, .modelRouting)
         XCTAssertNil(SettingsFromConversation.pathLabel(forKey: "defaultModel"))
+        XCTAssertNil(SettingsFromConversation.pathLabel(forKey: "coordinatorLivenessWindowSeconds"))
     }
 
     func testCopyCountsSettings() {

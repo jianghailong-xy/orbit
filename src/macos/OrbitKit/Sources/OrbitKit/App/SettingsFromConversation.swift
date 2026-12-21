@@ -101,6 +101,8 @@ public enum SettingsFromConversation {
             // Providers → Model routing on the web, a page with no sections: `Settings › Model routing`.
             row("modelRouting", "Route by tier", .modelRouting, "Model routing", nil),
             row("optimizeFor", "Optimize For", .modelRouting, "Model routing", nil),
+            row("relaxBlockedPins", "Run pinned tasks elsewhere", .modelRouting, "Model routing", nil),
+            row("subagentBlockedProviders", "SubAgent providers", .modelRouting, "Model routing", nil),
             row("defaultPermissionMode", "Default permission mode", .general, "General", "New sessions"),
             row("enableOrchestration", "Let sessions orchestrate", .general, "General", "Orchestration"),
             row("cardFreeTaskCreates", "Tasks a session files without asking", .general, "General", "Orchestration"),
@@ -109,13 +111,12 @@ public enum SettingsFromConversation {
         ])
     }()
 
-    /// The keys with no row of their own in Settings (the composer's defaults, the SubAgent providers list), by title.
+    /// The keys with no row of their own in Settings (the composer's defaults, the coordinator liveness window), by title.
     private static let rowless: [String: String] = [
         "defaultModel": "Default model",
         "defaultModels": "Default model per provider",
         "defaultEffort": "Default effort",
-        "subagentBlockedProviders": "SubAgent providers",
-        "relaxBlockedPins": "Run pinned tasks elsewhere when their account can't run",
+        "coordinatorLivenessWindowSeconds": "Coordinator liveness window",
     ]
 
     /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
@@ -201,6 +202,22 @@ public enum SettingsFromConversation {
                 return providers.compactMap(\.asString).joined(separator: ", ")
             }
             return "None"
+        case "coordinatorLivenessWindowSeconds":
+            if let seconds = value.intValue {
+                if seconds > 0, seconds % 86_400 == 0 {
+                    let days = seconds / 86_400
+                    return days == 1 ? "1 day" : "\(days) days"
+                }
+                if seconds > 0, seconds % 3_600 == 0 {
+                    let hours = seconds / 3_600
+                    return hours == 1 ? "1 hour" : "\(hours) hours"
+                }
+                if seconds > 0, seconds % 60 == 0 {
+                    let minutes = seconds / 60
+                    return minutes == 1 ? "1 min" : "\(minutes) min"
+                }
+                return "\(seconds)s"
+            }
         default: break
         }
         if case .null = value { return "Default" }
