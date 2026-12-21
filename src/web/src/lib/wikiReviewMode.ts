@@ -63,6 +63,7 @@ export const WIKI_ADD_WORKSPACE_GROUP = 'Workspaces with no repository';
  * The wiki's Trash (docs/mocks/wiki-trash, contract `space.trash`): the foot of Wiki settings, the question Move to Trash
  * asks, the ways to Trash, and Trash itself. Every client says these words; `wiki-review-mode.fixture.json` holds them.
  */
+export const WIKI_DANGER_ZONE = 'Danger Zone';
 export const WIKI_TRASH_TITLE = 'Move to Trash';
 export const WIKI_TRASH_OPEN = 'Move to Trash…';
 export const WIKI_TRASH_CONFIRM = 'Move to Trash';
@@ -134,7 +135,7 @@ export const WIKI_MODE_NOTES: Record<WikiReviewMode, string> = {
     'The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason.',
 };
 /** The mode a space is made with, which the list tags `default`. */
-export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'tiered';
+export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';
 export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];
 
 export const WIKI_SPOT_CHECK = 'Spot-check Automatic';
@@ -253,7 +254,7 @@ export function wikiWorkspaceLabel(
  * The sections of the settings page, top to bottom — the order both clients draw them in, which
  * `WikiReviewModeCopyParityTests` reads out of the page and holds `WikiLogic.SettingsSection` to.
  */
-export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_TRASH_TITLE] as const;
+export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_DANGER_ZONE] as const;
 
 // ── The marks an entry wears, and the owner's two answers (mocks 17–18) ─────────────────────────
 

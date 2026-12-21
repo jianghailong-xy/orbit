@@ -38,6 +38,9 @@ internal object Ink {
     @Composable fun tone(tone: String?) = when (tone) { "ok" -> green; "warn" -> amber; "bad" -> red; else -> muted }
 }
 
+/** Shared section heading for destructive operations across Settings screens. */
+internal const val DANGER_ZONE = "Danger Zone"
+
 /** A grouped form section: header (and its trailing note), the card, and the footer under it — words, or [footerContent]. */
 @Composable
 internal fun FormSection(header: String? = null, trailing: String? = null, footer: String? = null,

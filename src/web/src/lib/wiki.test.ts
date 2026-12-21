@@ -24,7 +24,6 @@ import {
   readWikiSeen,
   readWikiSeenBefore,
   wikiActivityPath,
-  wikiInSpace,
   wikiNewSinceLastLooked,
   wikiSeenKey,
   wikiSpaceWaiting,
@@ -310,7 +309,6 @@ describe('the words of Activity and of what waits', () => {
     expect(WIKI_ACTIVITY).toBe('Activity');
     expect(wikiWaitingOnYou(3)).toBe('3 waiting on you');
     expect(wikiNewSinceLastLooked(4)).toBe('4 new since you last looked');
-    expect(wikiInSpace('wikova')).toBe('· in wikova');
     expect(wikiSpaceWaiting(2)).toBe('· 2 waiting');
     expect(wikiProposalsToReview(1)).toBe('1 proposal to review');
     expect(wikiProposalsToReview(3)).toBe('3 proposals to review');

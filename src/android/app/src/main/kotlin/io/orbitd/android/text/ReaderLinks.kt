@@ -257,7 +257,12 @@ internal fun resourceRequest(source: String, sessionId: String?, guestSessionId:
         val path = if (guestSessionId != null) listOf("guest-sessions", guestSessionId, "attachments", id) else listOf("attachments", id)
         return ApiRequest(path, maxResponseBytes = 25L * 1024 * 1024)
     }
-    val path = source.replace(Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$"), "")
+    val rawPath = if (source.startsWith("file://", ignoreCase = true)) {
+        runCatching { URI(source).path }.getOrNull() ?: return null
+    } else {
+        source
+    }
+    val path = rawPath.replace(Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$"), "")
     val match = Regex("^/(?:root|home/[^/]+|Users/[^/]+)/\\.orbit/(?:uploads|worktrees)/([^/]+)/(.+)$").matchEntire(path) ?: return null
     if (!ObjectId.same(match.groupValues[1], sessionId) || match.groupValues[2].split('/').any { it == ".." }) return null
     return ApiRequest(listOf("sessions", sessionId!!, "artifacts"), query = listOf("path" to path), maxResponseBytes = 25L * 1024 * 1024)

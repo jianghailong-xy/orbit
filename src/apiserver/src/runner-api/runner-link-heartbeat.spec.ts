@@ -62,7 +62,12 @@ test('a heartbeat over HTTPS is answered as it always was: no linkHints, and no 
   const w = heartbeatWorld();
   const answer = await w.controller.heartbeat({ id: RUNNER_ID, version: null, lastHeartbeatAt: new Date() }, beat);
   assert.equal('linkHints' in answer, false);
-  assert.deepEqual(w.hintQueries.filter((sql) => sql.includes('conversation_turn')), []);
+  // The one reading of conversation_turn is the answer's personWaiting (readRunnerPersonWaiting), which every answer
+  // carries; what waits for the link is not read.
+  assert.deepEqual(
+    w.hintQueries.filter((sql) => sql.includes('conversation_turn') && !sql.includes('AS "personWaiting"')),
+    [],
+  );
   assert.equal(w.presenceWrites[0].update.gatewayId, null);
   assert.equal(w.presenceWrites[0].update.linkState, 'HTTP');
 });

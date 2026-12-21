@@ -216,6 +216,8 @@ describe('a path in the session’s own directories', () => {
     expect(resolve).not.toHaveBeenCalled();
     expect(container.querySelector('a')).toBeNull();
     const chip = container.querySelector('.md-image-unavailable');
+    expect(chip?.classList.contains('is-inline')).toBe(true);
+    expect(chip?.querySelector('code')).toBeNull();
     expect(chip?.textContent).toContain('contact-sheet.png');
     expect(await hoverTooltip(chip!)).toBe(path);
   });
@@ -297,6 +299,7 @@ describe('a file named relative to the checkout', () => {
     expect(container.querySelector('a')).toBeNull();
     const chip = container.querySelector<HTMLButtonElement>('button.chat-file');
     expect(chip?.getAttribute('aria-label')).toBe('Preview README.md');
+    expect(chip?.classList.contains('is-inline')).toBe(true);
     expect(chip?.textContent).toBe('the README');
     await act(async () => {
       chip?.click();

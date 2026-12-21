@@ -7,6 +7,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.orbitd.android.R
 import io.orbitd.android.ui.LocalOrbitColors
 import org.commonmark.node.*
 import org.commonmark.node.Text as MarkdownLiteral
@@ -389,20 +393,70 @@ private fun inline(node: Node, open: (String) -> Unit): AnnotatedString {
 }
 
 private const val CODE_CHIP_TAG = "orbit_code_chip"
-private const val FILE_CHIP_TAG = "orbit_file_chip"
+private const val ORBIT_REF_INLINE_PREFIX = "orbit_ref_"
+private const val ORBIT_REF_ALT = "\u2060"
+private const val FILE_ICON_ACTIVE_ID = "orbit_file_icon_active"
+private const val FILE_ICON_MUTED_ID = "orbit_file_icon_muted"
+private val SOURCE_LINE_SUFFIX = Regex(":\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$")
 
-private fun isSourceFileLink(dest: String): Boolean {
-    if (dest.startsWith("orbit-attachment:") || dest.startsWith("file://")) return true
+private val ORBIT_REFERENCE_KINDS = mapOf(
+    "session" to R.drawable.ic_chat,
+    "task" to R.drawable.ic_square_check,
+    "project" to R.drawable.ic_project,
+    "list" to R.drawable.ic_contents,
+    "workspace" to R.drawable.ic_folder,
+    "machine" to R.drawable.ic_runner,
+)
+
+/** Reference kind for an inline `orbit-<kind>:<id>` link (web `ORBIT_REFERENCE_RE` parity), or null for any other URL. */
+internal fun orbitReferenceKind(dest: String): String? {
+    val trimmed = dest.trim()
+    if (!trimmed.startsWith("orbit-")) return null
+    val colon = trimmed.indexOf(':')
+    if (colon <= "orbit-".length) return null
+    val kind = trimmed.substring("orbit-".length, colon).lowercase()
+    return kind.takeIf { it in ORBIT_REFERENCE_KINDS }
+}
+
+/** Drawable resource for an Orbit reference kind (web `REFERENCE_KIND_ICONS` parity). */
+internal fun orbitReferenceIconRes(kind: String): Int? = ORBIT_REFERENCE_KINDS[kind.lowercase()]
+
+/** Inline icon placeholders for Orbit references in [Text] (blue text after its kind's icon, no pill). */
+@Composable
+internal fun orbitReferenceInlineContent(tint: Color = MaterialTheme.colorScheme.primary): Map<String, InlineTextContent> =
+    remember(tint) {
+        ORBIT_REFERENCE_KINDS.map { (kind, iconRes) ->
+            "$ORBIT_REF_INLINE_PREFIX$kind" to InlineTextContent(
+                Placeholder(
+                    width = 1.12.em,
+                    height = 0.87.em,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                )
+            ) {
+                Box(Modifier.fillMaxSize().padding(end = 3.dp), contentAlignment = Alignment.CenterStart) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.fillMaxHeight(),
+                    )
+                }
+            }
+        }.toMap()
+    }
+
+internal fun isSourceFileLink(dest: String): Boolean {
+    if (dest.startsWith("orbit-attachment:") || dest.startsWith("file://", ignoreCase = true)) return true
     if (dest.contains("://") || dest.startsWith("orbit-") || dest.startsWith("mailto:")) return false
-    val leaf = dest.substringBefore('#').substringBefore('?').substringAfterLast('/')
+    val leaf = SOURCE_LINE_SUFFIX.replace(dest.substringBefore('#').substringBefore('?'), "").substringAfterLast('/')
     val ext = leaf.substringAfterLast('.', "").lowercase()
     return ext.isNotEmpty() && ext.length <= 8 && ext.all { it.isLetterOrDigit() }
 }
 
 /**
- * Text wrapper that draws baseline-anchored rounded bordered chips behind inline `code` and
- * source-file spans (`ChipLayoutManager` parity on iOS / `ProseChips` on macOS) without altering
- * the underlying characters, so selection, copy, and test semantics remain untouched.
+ * Text wrapper that draws baseline-anchored rounded bordered chips behind inline `code` spans
+ * (`ChipLayoutManager` parity on iOS / `ProseChips` on macOS) and inline paperclip icons for
+ * pill-free file references without altering selection, copy, or test semantics.
  */
 @Composable
 internal fun ChippedText(
@@ -413,10 +467,44 @@ internal fun ChippedText(
     maxLines: Int = Int.MAX_VALUE,
 ) {
     val orbitColors = LocalOrbitColors.current
+    val linkColor = MaterialTheme.colorScheme.primary
+    val mutedIconColor = MaterialTheme.colorScheme.onSurfaceVariant
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     val hasChips = remember(text) {
-        text.getStringAnnotations(CODE_CHIP_TAG, 0, text.length).isNotEmpty() ||
-            text.getStringAnnotations(FILE_CHIP_TAG, 0, text.length).isNotEmpty()
+        text.getStringAnnotations(CODE_CHIP_TAG, 0, text.length).isNotEmpty()
+    }
+    val refInlineContent = orbitReferenceInlineContent(linkColor)
+    val inlineContent = remember(refInlineContent, linkColor, mutedIconColor) {
+        refInlineContent + mapOf(
+            FILE_ICON_ACTIVE_ID to InlineTextContent(
+                Placeholder(
+                    width = 0.92.em,
+                    height = 0.92.em,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_paperclip),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    tint = linkColor,
+                )
+            },
+            FILE_ICON_MUTED_ID to InlineTextContent(
+                Placeholder(
+                    width = 0.92.em,
+                    height = 0.92.em,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_paperclip),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    tint = mutedIconColor,
+                )
+            },
+        )
     }
     val chipModifier = if (!hasChips) modifier else modifier.drawBehind {
         val l = layout ?: return@drawBehind
@@ -480,15 +568,6 @@ internal fun ChippedText(
             mutedFill = orbitColors.bilingualCodeBg,
             mutedBorder = orbitColors.bilingualCodeBorder,
         )
-        drawSpans(
-            tag = FILE_CHIP_TAG,
-            radiusPx = 6.dp.toPx(),
-            hPadPx = 3.dp.toPx(),
-            primaryFill = orbitColors.fileChipBg,
-            primaryBorder = orbitColors.fileChipBorder,
-            mutedFill = orbitColors.fileChipBg,
-            mutedBorder = orbitColors.fileChipBorder,
-        )
     }
     Text(
         text = text,
@@ -496,6 +575,7 @@ internal fun ChippedText(
         color = color,
         style = style,
         maxLines = maxLines,
+        inlineContent = inlineContent,
         onTextLayout = { layout = it },
     )
 }
@@ -503,11 +583,12 @@ internal fun ChippedText(
 @Composable
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val orbitColors = LocalOrbitColors.current
     val strongWeight = if (bilingual) FontWeight.Medium else FontWeight.SemiBold
     val resources = LocalReaderResources.current
     val findHighlight = LocalFindHighlight.current
-    val base = remember(nodes, color, orbitColors, strongWeight, bilingual, open, resources) { buildAnnotatedString {
+    val base = remember(nodes, color, mutedColor, orbitColors, strongWeight, bilingual, open, resources) { buildAnnotatedString {
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -528,14 +609,34 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                         if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
                         open(dest)
                     }
+                    val refKind = orbitReferenceKind(dest)
                     when {
                         bilingual && isSourceFileLink(dest) ->
                             withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
                         !bilingual && isSourceFileLink(dest) -> {
-                            pushStringAnnotation(FILE_CHIP_TAG, "primary")
-                            withLink(LinkAnnotation.Clickable(dest,
-                                TextLinkStyles(SpanStyle(color = orbitColors.transcriptInk, fontSize = 0.88.em, fontWeight = FontWeight.Medium))) { click() }) { children() }
-                            pop()
+                            val reachable = resourceRequest(dest, resources?.sessionId, resources?.guestSessionId) != null
+                            if (reachable) {
+                                withLink(LinkAnnotation.Clickable(dest,
+                                    TextLinkStyles(SpanStyle(color = color))) { click() }) {
+                                    appendInlineContent(FILE_ICON_ACTIVE_ID, "\u2060")
+                                    append("\u202F")
+                                    children()
+                                }
+                            } else {
+                                withStyle(SpanStyle(color = mutedColor)) {
+                                    appendInlineContent(FILE_ICON_MUTED_ID, "\u2060")
+                                    append("\u202F")
+                                    children()
+                                }
+                            }
+                        }
+                        refKind != null -> {
+                            // An inline Orbit reference reads as the composer's chip does: its kind's icon,
+                            // then the title in the link colour, with no pill or underline (web `.md-reference` parity).
+                            withLink(LinkAnnotation.Clickable(dest, TextLinkStyles(SpanStyle(color = color))) { click() }) {
+                                appendInlineContent("$ORBIT_REF_INLINE_PREFIX$refKind", ORBIT_REF_ALT)
+                                children()
+                            }
                         }
                         else -> withLink(LinkAnnotation.Clickable(dest,
                             TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { click() }) { children() }

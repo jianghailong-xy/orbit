@@ -302,6 +302,7 @@ private struct MacComposerModeMenuView: View {
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
 
     private func modeRunnable(_ mode: PermissionMode) -> Bool {
         AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot)
@@ -351,11 +352,12 @@ private struct MacComposerModeMenuView: View {
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isOpen ? OrbitTokens.Palette.fillMuted
-                          : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
+                          : ((hovering || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear))
             )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .onHover { hovering = $0 }
         }
+        .focused($isFocused)
         .accessibilityLabel("Mode: \(capsule.label)")
         .accessibilityHint(reason ?? "")
         .help(reason ?? "Permission mode")
@@ -400,7 +402,9 @@ struct ComposerView: View {
     /// The + menu's Drive: Add from Drive (web `DriveFilePicker`, iOS `DrivePickerSheet`).
     @State private var showDrivePicker = false
     #if os(macOS)
+    private enum ToolbarFocus: Hashable { case add, model, stop, interruptAndSend, send }
     @FocusState private var inputFocused: Bool
+    @FocusState private var toolbarFocus: ToolbarFocus?
     @State private var pasteMonitor: Any?
     @State private var pasteState = ComposerPasteState()
     #endif
@@ -1091,10 +1095,14 @@ struct ComposerView: View {
             .onKeyPress(keys: [.tab]) { press in
                 guard press.modifiers.isEmpty else { return .ignored }
                 if pickHighlightedMention() { return .handled }
-                // Tab is the optimizer's key in the box, as on the web: Use on its card, and on a draft
-                // it can take, Optimize. While a press is out, and on a spent draft, Tab moves focus.
+                // Tab is the optimizer's key in the box: Use on its card, Optimize on a draft it
+                // can take, and a no-op while a press is out so a second Tab keeps focus in the
+                // box for Use once the card arrives. On a spent draft, Tab moves focus.
                 if console.promptOptimizer.suggestion != nil, !showSlash {
                     console.useOptimization(edit: false)
+                    return .handled
+                }
+                if console.promptOptimizer.isOptimizing, !showSlash {
                     return .handled
                 }
                 if !showSlash,
@@ -1149,6 +1157,9 @@ struct ComposerView: View {
             sendControls
         }
         #if os(macOS)
+        // Composer toolbar controls show keyboard focus as a subtle hover tint instead of the
+        // system accent-blue ring, keeping rounded controls like `+` free of a blue edge.
+        .focusEffectDisabled()
         // Web parity (`.composer-toolbar` `padding: 4px 13.43px 7px` + 1px border): places `+`'s
         // left ink edge on the 24pt corner stop aligned with the text, and mirrors Send on the right.
         .padding(.horizontal, 14.5)
@@ -1322,13 +1333,21 @@ struct ComposerView: View {
             Button { Task { await console.interrupt() } } label: {
                 stopGlyph
                     .frame(width: 32, height: 32)
-                    #if !os(macOS)
+                    #if os(macOS)
+                    .overlay {
+                        if toolbarFocus == .stop {
+                            Circle().stroke(OrbitTokens.Palette.bgHover, lineWidth: 3)
+                        }
+                    }
+                    #else
                     .frame(width: 44, height: 44)
                     #endif
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            #if !os(macOS)
+            #if os(macOS)
+            .focused($toolbarFocus, equals: .stop)
+            #else
             .padding(-6)   // a 44pt target that lays out at the disc's 32pt, so the row does not move
             #endif
             .help("Stop the current turn")
@@ -1358,10 +1377,14 @@ struct ComposerView: View {
                         .fill(OrbitTokens.Palette.text2)
                         .frame(width: 10, height: 10)
                         .frame(width: 32, height: 32)
+                        .background(
+                            Circle().fill(toolbarFocus == .interruptAndSend ? OrbitTokens.Palette.bgHover : Color.clear)
+                        )
                         .overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focused($toolbarFocus, equals: .interruptAndSend)
                 .help("Stop the current turn and send this instead")
                 .accessibilityLabel("Stop and send")
             }
@@ -1387,6 +1410,11 @@ struct ComposerView: View {
                 } else {
                     sendGlyph
                         .frame(width: 32, height: 32)
+                        .overlay {
+                            if toolbarFocus == .send {
+                                Circle().stroke(OrbitTokens.Palette.bgHover, lineWidth: 3)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 #else
@@ -1400,7 +1428,9 @@ struct ComposerView: View {
                 #endif
             }
             .buttonStyle(.plain)
-            #if !os(macOS)
+            #if os(macOS)
+            .focused($toolbarFocus, equals: .send)
+            #else
             // A 44pt target (HIG minimum) that lays out at the disc's 32pt, so nothing in the row moves; Send is
             // the toolbar's last view, so it is hit-tested above ✦ Optimize where the two meet.
             .padding(-6)
@@ -1733,9 +1763,19 @@ struct ComposerView: View {
         } label: { _ in
             modelChipLabel
         }
+        .focused($toolbarFocus, equals: .model)
         .padding(.horizontal, smartRoute != nil ? 6 : 0)
         .padding(.vertical, smartRoute != nil ? 2 : 0)
-        .background(smartRoute != nil ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
+        .background {
+            if smartRoute != nil {
+                Capsule().fill(Color.accentColor.opacity(toolbarFocus == .model ? 0.18 : 0.12))
+            } else if toolbarFocus == .model {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(OrbitTokens.Palette.bgHover)
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -4)
+            }
+        }
         .accessibilityLabel(chipAccessibilityLabel)
         #else
         Menu {
@@ -2299,8 +2339,10 @@ struct ComposerView: View {
             }
         } label: { isOpen in
             MacMenuIconTrigger(systemImage: "plus", isOpen: isOpen, size: 32, cornerRadius: 16,
-                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
+                               font: addGlyphFont, foreground: OrbitTokens.Palette.text1,
+                               focused: toolbarFocus == .add)
         }
+        .focused($toolbarFocus, equals: .add)
         .help("Add a command, skill, shell command, or attachment")
         .accessibilityLabel("Add attachment")
         .popover(isPresented: $showDrivePicker, arrowEdge: .top) {
@@ -3326,48 +3368,63 @@ private extension NSAttributedString.Key {
     static let orbitComposerRef = NSAttributedString.Key("io.orbitd.composerRef")
 }
 
-/// TextKit 1 layout manager that draws soft rounded brand-tinted pills behind picked `@` / `#`
-/// references inside `GrowingTextEditor` without altering glyph widths or caret alignment.
+/// TextKit 1 layout manager that draws each picked `@` / `#` reference's kind icon over its
+/// unpainted sigil inside `GrowingTextEditor` — blue text after its kind's icon, with no pill
+/// (web `.composer-chip` parity) — without altering caret alignment or IME composition.
 private final class ComposerChipLayoutManager: NSLayoutManager {
     var chipColor: UIColor = .systemBlue
+    /// Gap between the kind's icon and the first letter of the reference's title (web: 2–3px).
+    static let iconGap: CGFloat = 3
+
+    static func symbolImage(for kind: ComposerReferenceKind, font: UIFont, color: UIColor) -> UIImage? {
+        let symbolFont = UIFont.systemFont(ofSize: max(11, round(font.pointSize * 0.85)), weight: .regular)
+        let config = UIImage.SymbolConfiguration(font: symbolFont)
+        return UIImage(systemName: kind.symbolName, withConfiguration: config)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+
+    static func iconWidth(for kind: ComposerReferenceKind, font: UIFont) -> CGFloat {
+        let symbolFont = UIFont.systemFont(ofSize: max(11, round(font.pointSize * 0.85)), weight: .regular)
+        let config = UIImage.SymbolConfiguration(font: symbolFont)
+        return UIImage(systemName: kind.symbolName, withConfiguration: config)?.size.width ?? symbolFont.pointSize
+    }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        guard let storage = textStorage, let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard let storage = textStorage, UIGraphicsGetCurrentContext() != nil else { return }
         let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
         guard charRange.length > 0 else { return }
 
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-
-        let fillColor = chipColor.withAlphaComponent(0.10)
-        let strokeColor = chipColor.withAlphaComponent(0.35)
-
         storage.enumerateAttribute(.orbitComposerRef, in: charRange, options: []) { value, attrRange, _ in
-            guard value != nil else { return }
-            let chipGlyphs = glyphRange(forCharacterRange: attrRange, actualCharacterRange: nil)
-            guard chipGlyphs.length > 0 else { return }
-            for container in textContainers {
-                enumerateEnclosingRects(
-                    forGlyphRange: chipGlyphs,
-                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                    in: container
-                ) { rect, _ in
-                    var pill = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: 0.5)
-                    if pill.origin.x < origin.x {
-                        let shift = origin.x - pill.origin.x
-                        pill.origin.x = origin.x
-                        pill.size.width = max(0, pill.size.width - shift)
-                    }
-                    guard pill.width > 1, pill.height > 1 else { return }
-                    let path = UIBezierPath(roundedRect: pill, cornerRadius: 6)
-                    fillColor.setFill()
-                    path.fill()
-                    strokeColor.setStroke()
-                    path.lineWidth = 1
-                    path.stroke()
+            guard let raw = value as? String,
+                  let kind = ComposerReferenceKind(rawValue: raw),
+                  attrRange.length > 0 else { return }
+            let sigilGlyph = glyphIndexForCharacter(at: attrRange.location)
+            guard sigilGlyph < numberOfGlyphs,
+                  let container = textContainer(forGlyphAt: sigilGlyph, effectiveRange: nil) else { return }
+            let font = (storage.attribute(.font, at: attrRange.location, effectiveRange: nil) as? UIFont)
+                ?? UIFont.preferredFont(forTextStyle: .body)
+            guard let icon = Self.symbolImage(for: kind, font: font, color: chipColor) else { return }
+
+            let lineFrag = lineFragmentRect(forGlyphAt: sigilGlyph, effectiveRange: nil)
+            let sigilLoc = location(forGlyphAt: sigilGlyph)
+            let sigilStartX = lineFrag.origin.x + sigilLoc.x
+            let slotRightX: CGFloat
+            if sigilGlyph + 1 < numberOfGlyphs {
+                let nextLine = lineFragmentRect(forGlyphAt: sigilGlyph + 1, effectiveRange: nil)
+                if abs(nextLine.origin.y - lineFrag.origin.y) < 1 {
+                    slotRightX = nextLine.origin.x + location(forGlyphAt: sigilGlyph + 1).x
+                } else {
+                    slotRightX = boundingRect(forGlyphRange: NSRange(location: sigilGlyph, length: 1), in: container).maxX
                 }
+            } else {
+                slotRightX = boundingRect(forGlyphRange: NSRange(location: sigilGlyph, length: 1), in: container).maxX
             }
+
+            let iconX = max(origin.x + sigilStartX, origin.x + slotRightX - Self.iconGap - icon.size.width)
+            let baselineY = origin.y + lineFrag.origin.y + sigilLoc.y
+            let iconY = baselineY - (font.capHeight + icon.size.height) / 2
+            icon.draw(in: CGRect(origin: CGPoint(x: iconX, y: iconY), size: icon.size))
         }
     }
 }
@@ -3581,11 +3638,26 @@ private struct GrowingTextEditor: UIViewRepresentable {
             storage.setAttributes([.font: font, .foregroundColor: UIColor.label], range: fullRange)
             if !refs.isEmpty {
                 for seg in ComposerReferences.segments(in: text, refs: refs) {
-                    guard case .ref(_, _, let r) = seg, NSMaxRange(r) <= storage.length else { continue }
-                    storage.addAttributes(
-                        [.foregroundColor: chipColor, .orbitComposerRef: true],
-                        range: r
-                    )
+                    guard case .ref(_, let kind, let r) = seg,
+                          r.length >= 2,
+                          NSMaxRange(r) <= storage.length else { continue }
+                    // Hide the `@`/`#` sigil and reserve room for the kind's icon via kerning on
+                    // that single character; the title renders in the link colour with no pill.
+                    let sigilRange = NSRange(location: r.location, length: 1)
+                    let titleRange = NSRange(location: r.location + 1, length: r.length - 1)
+                    let sigilWidth = (String(kind.sigil) as NSString).size(withAttributes: [.font: font]).width
+                    let desiredSlot = ComposerChipLayoutManager.iconWidth(for: kind, font: font)
+                        + ComposerChipLayoutManager.iconGap
+                    let extraKern = max(0, ceil(desiredSlot - sigilWidth))
+                    var sigilAttrs: [NSAttributedString.Key: Any] = [
+                        .foregroundColor: UIColor.clear,
+                        .orbitComposerRef: kind.rawValue,
+                    ]
+                    if extraKern > 0 {
+                        sigilAttrs[.kern] = extraKern
+                    }
+                    storage.addAttributes(sigilAttrs, range: sigilRange)
+                    storage.addAttributes([.foregroundColor: chipColor], range: titleRange)
                 }
             }
             storage.endEditing()
@@ -3811,6 +3883,7 @@ struct PlanUsageIndicator: View {
     @State private var showDetail = false
     #if os(macOS)
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
     @State private var popoverID = UUID()
     #endif
     #if os(iOS)
@@ -3874,7 +3947,7 @@ struct PlanUsageIndicator: View {
                 .padding(.horizontal, 6)
                 .frame(minHeight: 24)
                 .background(
-                    (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                    (hovering || showDetail || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
                 // A plain button on macOS hit-tests only drawn pixels unless given a contentShape;
@@ -3886,6 +3959,7 @@ struct PlanUsageIndicator: View {
             }
             .buttonStyle(.plain)
             #if os(macOS)
+            .focused($isFocused)
             .onHover { hovering = $0 }
             .modifier(MacPointingHandCursor())
             #else
@@ -3955,6 +4029,7 @@ struct ContextWindowIndicator: View {
     @State private var showDetail = false
     #if os(macOS)
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
     @State private var popoverID = UUID()
     #endif
 
@@ -4002,7 +4077,7 @@ struct ContextWindowIndicator: View {
             .padding(.horizontal, 6)
             .frame(minHeight: 24)
             .background(
-                (hovering || showDetail) ? OrbitTokens.Palette.bgHover : Color.clear,
+                (hovering || showDetail || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear,
                 in: RoundedRectangle(cornerRadius: 6, style: .continuous)
             )
             .fixedSize()
@@ -4044,6 +4119,7 @@ struct ContextWindowIndicator: View {
         }
         .buttonStyle(.plain)
         #if os(macOS)
+        .focused($isFocused)
         .onHover { hovering = $0 }
         .modifier(MacPointingHandCursor())
         #else

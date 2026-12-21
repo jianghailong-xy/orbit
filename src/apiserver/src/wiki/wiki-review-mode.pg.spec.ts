@@ -433,13 +433,13 @@ async function pushed(h: Harness, ownerId: string, workspaceId: string, sessionI
 test('review modes · who switches a mode, and what a space starts in', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await boot();
 
-  await t.test('a new space is Tiered, and one made before review modes reads as Manual', async () => {
+  await t.test('a new space is Automatic, and one made before review modes reads as Manual', async () => {
     const owner = await account(h, 'defaults');
     const made = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', { title: 'Made today' });
     expectStatus(made, 201, 'the owner creates a space');
-    assert.equal(made.body.settings.reviewMode, 'tiered', 'a space made now is Tiered (criterion 7\'s default)');
+    assert.equal(made.body.settings.reviewMode, 'automatic', 'a space made now is Automatic (the default)');
     const stored = await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: toUuid(made.body.id) } });
-    assert.equal((stored.settings as { reviewMode?: string }).reviewMode, 'tiered', 'and it is written so, not inferred');
+    assert.equal((stored.settings as { reviewMode?: string }).reviewMode, 'automatic', 'and it is written so, not inferred');
 
     // A space as phase 1 left it: settings without the key. It stays Manual until its owner chooses.
     const old = randomUUID();
@@ -453,7 +453,7 @@ test('review modes · who switches a mode, and what a space starts in', { skip, 
     const listed = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
     const modes = new Map((listed.body as Array<{ id: string; settings: { reviewMode: string } }>).map((s) => [toUuid(s.id), s.settings.reviewMode]));
     assert.equal(modes.get(old), 'manual');
-    assert.equal(modes.get(toUuid(made.body.id)), 'tiered');
+    assert.equal(modes.get(toUuid(made.body.id)), 'automatic');
   });
 
   await t.test('only the owner channel switches it: a session header is refused, whatever the session', async () => {
@@ -1863,7 +1863,7 @@ test('phase 4 · tripIfUnsupported is scoped to maintenance add/amend, enters ti
 
     const settings = (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
     assert.equal(settings.reviewMode, 'automatic');
-    assert.equal(settings.reviewModeChangedBy, 'owner', 'reviewModeChangedBy is NOT set to verification');
+    assert.notEqual(settings.reviewModeChangedBy, 'verification', 'reviewModeChangedBy is NOT set to verification');
     assert.equal(typeof settings.extractionCooldownUntil, 'string', 'extractionCooldownUntil recorded');
     const cooldownMs = new Date(settings.extractionCooldownUntil as string).getTime() - Date.now();
     assert.ok(cooldownMs > 23 * 3_600_000 && cooldownMs <= 24 * 3_600_000 + 60_000, 'timed ~24h cooldown');

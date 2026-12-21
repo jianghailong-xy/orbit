@@ -62,7 +62,6 @@ import {
   wikiDefaultSpace,
   wikiSpaceNames,
   wikiSpaceOption,
-  wikiWaiting,
   wikiWaitingIn,
   writeWikiLastSpace,
 } from '../lib/wikiSpace';
@@ -371,18 +370,12 @@ function WikiFrame({
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}
-          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaiting(rows)} on={activity} />}
+          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaitingIn(space)} on={activity} />}
           {space && <WikiSettingsButton spaceSlug={space.slug} />}
           {space && <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />}
           {space && !titleRowHidden && <WikiChatTrigger />}
         </div>
       </div>
-
-      {space && titleRowHidden && (
-        <div className="wk-chat-corner">
-          <WikiChatTrigger />
-        </div>
-      )}
 
       {/* The home has no status row, so Run now stands at the end of its content line; Activity's is in its status row. */}
       {space && (home || activity) && (
@@ -405,7 +398,7 @@ function WikiFrame({
               spaceId={space.id}
               spaceSlug={space.slug}
               at={at}
-              activity={<WikiActivityRow space={space} waiting={wikiWaiting(rows)} on={activity} />}
+              activity={<WikiActivityRow space={space} waiting={wikiWaitingIn(space)} on={activity} />}
             />
             <div className="wk-rail-foot">
               <WikiSettingsButton spaceSlug={space.slug} />
@@ -417,6 +410,12 @@ function WikiFrame({
         </div>
       ) : (
         <div className="wk-body">{children}</div>
+      )}
+
+      {space && titleRowHidden && (
+        <div className="wk-chat-corner">
+          <WikiChatTrigger />
+        </div>
       )}
     </div>
   );
