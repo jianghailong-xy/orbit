@@ -34,7 +34,7 @@ export class AdminEmailController {
   /** Saves the whole setting. A body without `apiKey` keeps the saved one. */
   @Put('email')
   update(@CurrentUser() admin: AuthUser, @Body() dto: UpdateEmailSettingsDto) {
-    return this.settings.update(admin.userId, dto);
+    return this.settings.update(admin.actorId, dto);
   }
 
   /** Sends a test email to the administrator asking, and answers what Resend said. */
