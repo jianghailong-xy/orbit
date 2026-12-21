@@ -221,15 +221,21 @@ func (s *supervisor) watch(ctx context.Context, d virtualDevice, once bool, budg
 // adbd answers as soon as the clean snapshot resumes, but the guest clock still
 // reads the bake time until Android syncs it, some seconds later and later
 // still on a loaded node; until then the guest's public HTTPS check fails
-// certificate validity. Each attempt is the full proof, both sides.
+// certificate validity. proveIsolation asks for network time before each
+// attempt; the window covers a lost or slow NTP answer on a loaded node.
+// Each attempt is the full proof, both sides.
 var proofWindow = 30 * time.Second
 
-// proveIsolation repeats the full isolation proof while it reports only
-// PROBE_FAILED, within proofWindow. A breach is terminal on first observation.
+// proveIsolation asks the guest to sync its clock, then runs the full isolation
+// proof, and repeats both while the proof reports only PROBE_FAILED, within
+// proofWindow. A breach is terminal on first observation.
 func proveIsolation(ctx context.Context, d virtualDevice) error {
 	start := time.Now()
 	wait := 300 * time.Millisecond
 	for attempt := 1; ; attempt++ {
+		if e := d.syncClock(ctx); e != nil && ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "Android network time refresh before proof attempt %d: %s\n", attempt, printable(e.Error(), 300))
+		}
 		err := d.isolation(ctx)
 		if err == nil || failureOf(err).Reason != "PROBE_FAILED" {
 			return err

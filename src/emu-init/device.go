@@ -21,6 +21,7 @@ type virtualDevice interface {
 	initialize(context.Context) error
 	ready(context.Context) (string, error)
 	identity(context.Context) (string, error)
+	syncClock(context.Context) error
 	isolation(context.Context) error
 	restore(context.Context) error
 }
@@ -70,6 +71,20 @@ func (d *device) ready(ctx context.Context) (string, error) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// syncClock asks Android to take network time now. The clean snapshot resumes
+// with its bake-time clock until Android's own NTP poll, seconds later or after
+// a backoff, and until then the guest's public HTTPS check fails certificate
+// validity. The proof itself decides; this only removes the wait.
+func (d *device) syncClock(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := adbShell(ctx, d.key, "/system/bin/cmd network_time_update_service force_refresh")
+	if err == nil && out != "true\n" {
+		err = fmt.Errorf("network time refresh printed %q", printable(strings.TrimSpace(out), 40))
+	}
+	return err
 }
 func (d *device) isolation(ctx context.Context) error {
 	var targets, resolvers []string

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -42,8 +43,10 @@ func (d *scriptedProof) isolation(context.Context) error {
 	return d.results[min(i, len(d.results)-1)]
 }
 
-func probeFailed() error { return failed("PROBE_FAILED", "The proof could not be completed: guest probe: x.") }
-func breach() error      { return failed("NETWORK_UNCONFINED", "A private endpoint answered: y.") }
+func probeFailed() error {
+	return failed("PROBE_FAILED", "The proof could not be completed: guest probe: x.")
+}
+func breach() error { return failed("NETWORK_UNCONFINED", "A private endpoint answered: y.") }
 
 func TestProofRetryIsBoundedAndABreachIsTerminal(t *testing.T) {
 	old := proofWindow
@@ -104,4 +107,53 @@ func (d *lateProof) isolation(context.Context) error {
 		return probeFailed()
 	}
 	return nil
+}
+
+// The restored guest's clock is right only once a network time refresh has
+// answered; the first refresh is lost, as an NTP reply can be under load.
+type staleClock struct {
+	testDevice
+	refreshes, proofs atomic.Int32
+	synced            atomic.Bool
+}
+
+func (d *staleClock) syncClock(context.Context) error {
+	if d.refreshes.Add(1) == 1 {
+		return errors.New("network time refresh printed \"false\"")
+	}
+	d.synced.Store(true)
+	return nil
+}
+func (d *staleClock) isolation(context.Context) error {
+	d.proofs.Add(1)
+	if !d.synced.Load() {
+		return failed("PROBE_FAILED", "guest probe: public HTTPS failed: x509: certificate has expired or is not yet valid.")
+	}
+	return nil
+}
+
+func TestClockRefreshPrecedesEveryProofAttempt(t *testing.T) {
+	d := &staleClock{}
+	if e := proveIsolation(context.Background(), d); e != nil {
+		t.Fatal(e)
+	}
+	if d.refreshes.Load() != 2 || d.proofs.Load() != 2 {
+		t.Fatalf("%d refreshes, %d proofs", d.refreshes.Load(), d.proofs.Load())
+	}
+}
+
+func TestDeviceClockRefresh(t *testing.T) {
+	var cmd string
+	old := adbShell
+	defer func() { adbShell = old }()
+	out := "true\n"
+	adbShell = func(_ context.Context, _ *rsa.PrivateKey, c string) (string, error) { cmd = c; return out, nil }
+	d := &device{}
+	if e := d.syncClock(context.Background()); e != nil || cmd != "/system/bin/cmd network_time_update_service force_refresh" {
+		t.Fatal(cmd, e)
+	}
+	out = "false\n"
+	if e := d.syncClock(context.Background()); e == nil || !strings.Contains(e.Error(), `"false"`) {
+		t.Fatal(e)
+	}
 }
