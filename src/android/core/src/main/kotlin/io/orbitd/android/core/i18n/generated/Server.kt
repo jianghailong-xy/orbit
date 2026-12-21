@@ -443,882 +443,922 @@ object Server {
     const val feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
 }
 
-internal val serverEn: Map<String, List<Node>> = mapOf(
-    "server.notFound" to listOf(Node.Text("Not found")),
-    "server.pushRunnerDefaultName" to listOf(Node.Text("Your runner")),
-    "server.pushRunnerOffline" to listOf(Node.Arg("machine"), Node.Text(" is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back.")),
-    "server.pushRunnerOnline" to listOf(Node.Arg("machine"), Node.Text(" is back online.")),
-    "server.pushHeldMessage" to listOf(Node.Text("Your message wasn't sent: it couldn't be translated.")),
-    "server.pushApprovalBody" to listOf(Node.Text("Needs your reply · "), Node.Arg("toolName")),
-    "server.pushApprovalBodyFallback" to listOf(Node.Text("Not reviewed by the coordinator · Needs your reply · "), Node.Arg("toolName")),
-    "server.pushAgentMessageFallback" to listOf(Node.Text("Not reviewed by the coordinator · "), Node.Arg("body")),
-    "server.pushEngineSignedOut" to listOf(Node.Arg("engine"), Node.Text(" signed out — sessions on this runner won't start until you sign in again.")),
-    "server.pushProjectDoneTitle" to listOf(Node.Arg("title"), Node.Text(" is done")),
-    "server.pushProjectDoneBody" to listOf(Node.Text("Orbit recorded it: all "), Node.Arg("count"), Node.Text(" criteria met and on main.")),
-    "server.pushLandingGateFlagged" to listOf(Node.Text("Policy Gate flagged a landing into "), Node.Arg("branch"), Node.Text(" for your review")),
-    "server.pushLandingReadyToApprove" to listOf(Node.Text("Ready to approve landing into "), Node.Arg("branch"), Node.Text(" ("), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(")")),
-    "server.pushConfirmationRaisedWithCount" to listOf(Node.Text("Coordinator raised this for your decision · "), Node.Arg("count"), Node.Text(" to decide")),
-    "server.pushConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your confirmation")),
-    "server.pushConfirmationProblems" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" problem found after you confirmed")), "other" to listOf(Node.Arg("count"), Node.Text(" problems found after you confirmed"))))),
-    "server.pushWatchMatchedTitle" to listOf(Node.Text("Watch matched")),
-    "server.pushWakeupReasonRunnerOffline" to listOf(Node.Text("the runner is offline")),
-    "server.pushWakeupReasonSessionFailed" to listOf(Node.Text("the session failed")),
-    "server.pushWakeupReasonTurnQueued" to listOf(Node.Text("its turn is queued and has not started")),
-    "server.pushLoopMissedBody" to listOf(Node.Text("Wakeup loop missed "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" tick")), "other" to listOf(Node.Arg("ticks"), Node.Text(" ticks")))), Node.Text(": "), Node.Arg("reason"), Node.Text(".")),
-    "server.pushWakeupDroppedBody" to listOf(Node.Text("Scheduled wakeup dropped: "), Node.Arg("reason"), Node.Text(".")),
-    "server.pushWikiReviewModeManualTitle" to listOf(Node.Text("Wiki switched to Manual")),
-    "server.pushWikiReviewModeManualBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("rejected"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" spot checks were rejected, so nothing applies without your review until you switch the mode back.")),
-    "server.pushWikiVerificationTrippedTitle" to listOf(Node.Text("Wiki extraction paused for cooldown")),
-    "server.pushWikiVerificationTrippedBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("unsupported"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" verified maintenance proposals had no support in their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.")),
-    "server.pushWikiMemoryWritesQuietTitle" to listOf(Node.Text("Wiki maintenance saw no memory writes in "), Node.Arg("runs"), Node.Text(" runs")),
-    "server.pushWikiMemoryWritesQuietBody" to listOf(Node.Arg("title"), Node.Text(": Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them.")),
-    "server.pushWikiRepositoryAttentionTitle" to listOf(Node.Text("Wiki code checks paused for "), Node.Arg("runs"), Node.Text(" runs")),
-    "server.pushWikiRepositoryAttentionBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("detail"), Node.Text(". Fix it in the wiki's Settings.")),
-    "server.pushWikiMaintenanceFailingTitle" to listOf(Node.Text("Wiki maintenance failed "), Node.Arg("failures"), Node.Text(" times")),
-    "server.pushWikiMaintenanceFailingBody" to listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds.")),
-    "server.pushWikiMaintenanceFailingBodyWithError" to listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds. Last error: "), Node.Arg("error")),
-    "server.pushFeishuEventEngineSignedOut" to listOf(Node.Text("Engine signed out")),
-    "server.pushFeishuEventAccountNeedsAction" to listOf(Node.Text("Account needs action")),
-    "server.pushFeishuEventClaudeRegionBlocked" to listOf(Node.Text("Claude is not available on this runner")),
-    "server.pushFeishuEventRunnerUpdating" to listOf(Node.Text("Runner updating")),
-    "server.pushFeishuEventRunnerOffline" to listOf(Node.Text("Runner offline")),
-    "server.pushFeishuEventRunnerOnline" to listOf(Node.Text("Runner back online")),
-    "server.pushFeishuEventConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your decision")),
-    "server.pushFeishuEventConfirmationProblems" to listOf(Node.Text("Problems found after you confirmed")),
-    "server.pushFeishuEventOwnerRequest" to listOf(Node.Text("Request for you")),
-    "server.pushFeishuEventCrossingRequest" to listOf(Node.Text("Cross-project request")),
-    "server.pushFeishuEventDecisionCard" to listOf(Node.Text("Decision for you")),
-    "server.pushFeishuEventWatchMatched" to listOf(Node.Text("Watch matched")),
-    "server.pushFeishuEventLoopMissed" to listOf(Node.Text("Wakeup loop missed")),
-    "server.pushFeishuEventWakeupDropped" to listOf(Node.Text("Scheduled wakeup dropped")),
-    "server.pushFeishuEventWikiReviewModeManual" to listOf(Node.Text("Wiki switched to Manual")),
-    "server.pushFeishuEventWikiReviewModeTiered" to listOf(Node.Text("Wiki extraction paused for cooldown")),
-    "server.pushFeishuEventWikiMaintenanceFailing" to listOf(Node.Text("Wiki maintenance needs attention")),
-    "server.pushFeishuEventProjectOrphan" to listOf(Node.Text("Nobody has this")),
-    "server.pushFeishuEventHeldMessage" to listOf(Node.Text("Message not sent")),
-    "server.pushFeishuEventLandingAwaitingOwner" to listOf(Node.Text("Merge approval needed")),
-    "server.pushFeishuEventSchedule" to listOf(Node.Text("Scheduled task")),
-    "server.pushFeishuEventCondition" to listOf(Node.Text("Condition")),
-    "server.pushFeishuEventDefault" to listOf(Node.Text("Orbit alert")),
-    "server.pushSettleFinished" to listOf(Node.Text("Finished")),
-    "server.pushSettleFailed" to listOf(Node.Text("Failed")),
-    "server.pushSettleFailedWithError" to listOf(Node.Text("Failed · "), Node.Arg("excerpt")),
-    "server.pushOwnerItemMergeTitle" to listOf(Node.Text("Merge "), Node.Arg("source"), Node.Text(" into "), Node.Arg("upstream"), Node.Text("?")),
-    "server.pushOwnerItemMergeBody" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(" passed checks on the combined tree")),
-    "server.pushOwnerItemCoordinatorQuestionTitle" to listOf(Node.Text("The coordinator has a question")),
-    "server.pushOwnerItemFusePausedTitle" to listOf(Node.Text("The coordinator paused itself")),
-    "server.pushOwnerItemLandedWithoutConfirmationTitle" to listOf(Node.Text("Landed without your confirmation")),
-    "server.pushOwnerItemEscalatedLeaseExpired" to listOf(Node.Text("Now yours — no report from the runner for "), Node.Arg("minutes"), Node.Text("m")),
-    "server.pushOwnerItemEscalatedCoordinatorEnded" to listOf(Node.Text("Now yours — the coordinator conversation ended")),
-    "server.pushOwnerItemEscalatedChainLimit" to listOf(Node.Text("Now yours — the 3rd failure in this chain")),
-    "server.pushOwnerItemEscalatedHandedOver" to listOf(Node.Text("Now yours — the coordinator handed it over")),
-    "server.pushOwnerItemEscalatedNoCoordinator" to listOf(Node.Text("Now yours — this project has no coordinator")),
-    "server.pushOwnerItemEscalatedUnreachable" to listOf(Node.Text("Now yours — the coordinator can’t take messages")),
-    "server.pushOwnerItemEscalatedNoOneActed" to listOf(Node.Text("Now yours — no one acted on this for "), Node.Arg("span")),
-    "server.pushOwnerItemWaitedAWhile" to listOf(Node.Text("a while")),
-    "server.pushSpanSeconds" to listOf(Node.Arg("count"), Node.Text("s")),
-    "server.pushSpanMinutes" to listOf(Node.Arg("count"), Node.Text("m")),
-    "server.pushSpanHours" to listOf(Node.Arg("count"), Node.Text("h")),
-    "server.pushSpanHoursMinutes" to listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m")),
-    "server.pushSpanDays" to listOf(Node.Arg("count"), Node.Text("d")),
-    "server.pushSpanDaysHours" to listOf(Node.Arg("days"), Node.Text("d "), Node.Arg("hours"), Node.Text("h")),
-    "server.pushCoordinatorHealthNoCoordinator" to listOf(Node.Text("Now yours — this project has no coordinator")),
-    "server.pushCoordinatorHealthSessionDeleted" to listOf(Node.Text("Now yours — coordinator session was deleted")),
-    "server.pushCoordinatorHealthSessionFailed" to listOf(Node.Text("Now yours — coordinator session failed")),
-    "server.pushCoordinatorHealthSessionEnded" to listOf(Node.Text("Now yours — the coordinator conversation ended")),
-    "server.pushCoordinatorHealthRunnerOffline" to listOf(Node.Text("Now yours — coordinator runner offline "), Node.Arg("op"), Node.Text("15m")),
-    "server.pushCoordinatorHealthIdleNoActivity" to listOf(Node.Text("Now yours — coordinator idle with no activity for "), Node.Arg("window")),
-    "server.pushFuseSelfStartedTurns" to listOf(Node.Text("It started "), Node.Arg("observed"), Node.Text(" turns on its own today — the limit is "), Node.Arg("limit")),
-    "server.pushFuseSessionsOpened" to listOf(Node.Text("It opened "), Node.Arg("observed"), Node.Text(" sessions today — the limit is "), Node.Arg("limit")),
-    "server.pushFuseSuccessorRetries" to listOf(Node.Text("It retried one piece of work "), Node.Arg("observed"), Node.Text(" times — the limit is "), Node.Arg("limit")),
-    "server.pushFuseDefault" to listOf(Node.Text("It spent "), Node.Arg("observed"), Node.Text(" of the "), Node.Arg("limit"), Node.Text(" it may spend on its own today")),
-    "server.pushCrossingTakeOut" to listOf(Node.Text("Take a task out of “"), Node.Arg("from"), Node.Text("”?")),
-    "server.pushCrossingMoveBetween" to listOf(Node.Text("Move a task from “"), Node.Arg("from"), Node.Text("” to “"), Node.Arg("to"), Node.Text("”?")),
-    "server.pushCrossingAskWork" to listOf(Node.Text("“"), Node.Arg("from"), Node.Text("” asks for work in “"), Node.Arg("to"), Node.Text("”")),
-    "server.pushOwnerCardEvidence" to listOf(Node.Text("Does this evidence settle the task? · Revision "), Node.Arg("revision")),
-    "server.pushOwnerCardOwnerConfirmation" to listOf(Node.Text("Waiting for your confirmation")),
-    "server.pushOwnerCardCriteriaDecision" to listOf(Node.Text("A criteria change is waiting for your decision")),
-    "server.pushOwnerCardStandardSet" to listOf(Node.Text("Confirm the new criteria?")),
-    "server.pushOwnerCardDoneRequest" to listOf(Node.Text("Is this project done?")),
-    "server.pushOwnerCardRecordAsDone" to listOf(Node.Text("This project looks finished · Record it as done?")),
-    "server.pushOwnerCardScheduleDefaultTitle" to listOf(Node.Text("Scheduled task")),
-    "server.pushOwnerCardScheduleCreate" to listOf(Node.Text("Create scheduled task?")),
-    "server.pushOwnerCardScheduleUpdate" to listOf(Node.Text("A change to this scheduled task is waiting for you")),
-    "server.pushOwnerRequestDecision" to listOf(Node.Text("Decision needed")),
-    "server.pushOwnerRequestSecret" to listOf(Node.Text("Secret needed")),
-    "server.pushOwnerRequestManualStep" to listOf(Node.Text("Action needed")),
-    "server.pushOwnerRequestConfirm" to listOf(Node.Text("Please confirm")),
-    "server.pushOwnerRequestWikiCreate" to listOf(Node.Text("Create a wiki?")),
-    "server.pushOwnerRequestSettingsChange" to listOf(Node.Text("Confirm settings")),
-    "server.pushOwnerRequestBrowserSignIn" to listOf(Node.Text("Sign in needed")),
-    "server.pushOwnerRequestChange" to listOf(Node.Text("Setting change")),
-    "server.pushOwnerRequestProjectReopen" to listOf(Node.Text("Reopen project?")),
-    "server.pushOwnerRequestGitIdentity" to listOf(Node.Text("Git name and email needed")),
-    "server.pushOwnerRequestLandingPolicyChange" to listOf(Node.Text("Landing policy change")),
-    "server.pushAccountHealthUnclassified" to listOf(Node.Arg("product"), Node.Text(" failed to start "), Node.Arg("count"), Node.Text(" runs on this account. Orbit is using your other accounts.")),
-    "server.pushAccountHealthClassified" to listOf(Node.Arg("product"), Node.Text(" can't run on this account. Orbit is using your other accounts and tries this one again from time to time.")),
-    "server.pushAccountHealthClassifiedWithSaid" to listOf(Node.Arg("product"), Node.Text(" can't run on this account: \""), Node.Arg("said"), Node.Text("\". Orbit is using your other accounts and tries this one again from time to time.")),
-    "server.pushClaudeRegionBlocked" to listOf(Node.Text("Claude Code can’t use Anthropic on "), Node.Arg("machine"), Node.Text(" — its connection is now in "), Node.Arg("region"), Node.Text(". Sessions on Anthropic accounts or keys there wait until you switch provider or move them.")),
-    "server.pushOrphanCoordinatorEndedTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": paused")),
-    "server.pushOrphanCoordinatorEndedException" to listOf(Node.Text("Its coordinator has ended and an exception is waiting for it.")),
-    "server.pushOrphanCoordinatorEndedEvidence" to listOf(Node.Text("Its coordinator has ended and evidence is waiting for it.")),
-    "server.pushOrphanNobodyHasThisTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": nobody has this")),
-    "server.pushOrphanLineBlockedTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": a landing line is still blocked")),
-    "server.pushOrphanLineBlockedBody" to listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("” has held the landings of "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" other task")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" other tasks")))), Node.Text(" for "), Node.Arg("heldSpan"), Node.Text(", and the run that must act on it went idle. The coordinator was told "), Node.Arg("toldSpan"), Node.Text(" ago.")),
-    "server.pushScheduleOverBudgetTitle" to listOf(Node.Arg("title"), Node.Text(" skipped a run")),
-    "server.pushScheduleOverBudgetBody" to listOf(Node.Text("A run was not started: it had already started "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs")))), Node.Text(" in the past 7 days, as many as you allowed. Its slots run again as older runs leave the 7 days; Run now still starts one.")),
-    "server.pushScheduleFailedTitle" to listOf(Node.Arg("title"), Node.Text(" failed")),
-    "server.pushScheduleFailedTitleInARow" to listOf(Node.Arg("title"), Node.Text(" failed "), Node.Arg("count"), Node.Text(" runs in a row")),
-    "server.pushScheduleFailedBody" to listOf(Node.Text("The last run "), Node.Arg("reason"), Node.Text(". It keeps running until you pause it.")),
-    "server.pushScheduleFailureRunnerUnavailable" to listOf(Node.Text("found no runner online")),
-    "server.pushScheduleFailureRunnerFull" to listOf(Node.Text("waited for a full runner until its window closed")),
-    "server.pushScheduleFailureQuota" to listOf(Node.Text("hit the engine's usage limit")),
-    "server.pushScheduleFailureEngineCrashedBeforeStart" to listOf(Node.Text("stopped before its engine started")),
-    "server.pushScheduleFailureReportedFailed" to listOf(Node.Text("reported a failure")),
-    "server.pushScheduleFailureNoReport" to listOf(Node.Text("ended without a report")),
-    "server.pushScheduleFailureEngineCrashed" to listOf(Node.Text("ended when its engine stopped")),
-    "server.pushScheduleFailureApprovalTimeout" to listOf(Node.Text("waited 2 hours for an approval with no answer")),
-    "server.pushScheduleFailureRunLimit" to listOf(Node.Text("ran past its run limit")),
-    "server.pushScheduleFailureCancelledByOwner" to listOf(Node.Text("was stopped by you")),
-    "server.pushScheduleFailureOverBudget" to listOf(Node.Text("was over what you allowed this week")),
-    "server.pushScheduleFailureLandingFailed" to listOf(Node.Text("could not land on main")),
-    "server.pushScheduleFailureRanEarly" to listOf(Node.Text("ran early by Run now")),
-    "server.pushScheduleFailureReportedFailedWithSummary" to listOf(Node.Text("reported a failure: "), Node.Arg("summary")),
-    "server.pushScheduleFailureLandingFailedWithSummary" to listOf(Node.Text("could not land on main: "), Node.Arg("summary")),
-    "server.pushScheduleHeldTitle" to listOf(Node.Arg("title"), Node.Text(" is held")),
-    "server.pushScheduleHeldBody" to listOf(Node.Text("It could not start on "), Node.Arg("when"), Node.Text(": "), Node.Arg("reason"), Node.Text(". Nothing runs until "), Node.Arg("until"), Node.Text(" and you resume.")),
-    "server.pushScheduleHeldWorkspaceNotOwnedClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is no longer yours")),
-    "server.pushScheduleHeldWorkspaceNotOwnedUntil" to listOf(Node.Text("it is yours again")),
-    "server.pushScheduleHeldWorkspaceDeletedClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" was deleted")),
-    "server.pushScheduleHeldWorkspaceDeletedUntil" to listOf(Node.Text("it runs in another workspace")),
-    "server.pushScheduleHeldWorkspaceDisabledClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is disabled")),
-    "server.pushScheduleHeldWorkspaceDisabledUntil" to listOf(Node.Text("it is enabled")),
-    "server.pushScheduleHeldAgentMissingClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" no longer exists")),
-    "server.pushScheduleHeldAgentMissingInWorkspaceClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" no longer exists")),
-    "server.pushScheduleHeldAgentMissingUntil" to listOf(Node.Text("it has an agent")),
-    "server.pushScheduleHeldAgentDisabledClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" is disabled")),
-    "server.pushScheduleHeldAgentDisabledInWorkspaceClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" is disabled")),
-    "server.pushScheduleHeldAgentDisabledUntil" to listOf(Node.Text("it is enabled")),
-    "server.pushScheduleHeldOutsideEnvelopeClause" to listOf(Node.Text("it no longer fits what you allowed")),
-    "server.pushScheduleHeldOutsideEnvelopeUntil" to listOf(Node.Text("you allow it")),
-    "server.pushScheduleHeldAccessNotEnforceableClause" to listOf(Node.Text("the engine it would run on cannot enforce its access level")),
-    "server.pushScheduleHeldAccessNotEnforceableUntil" to listOf(Node.Text("it runs on an engine that can")),
-    "server.pushScheduleHeldModeWiderClause" to listOf(Node.Text("your account's default permission mode is narrower than its runs use (set it to Default in Settings "), Node.Arg("sep"), Node.Text(" General)")),
-    "server.pushScheduleHeldModeWiderUntil" to listOf(Node.Text("your default mode allows it")),
-    "server.pushScheduleHeldNoRepositoryClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has no repository")),
-    "server.pushScheduleHeldNoRepositoryUntil" to listOf(Node.Text("it has one")),
-    "server.pushScheduleHeldSessionRefusedClause" to listOf(Node.Text("its run's session could not be opened")),
-    "server.pushScheduleHeldSessionRefusedUntil" to listOf(Node.Text("that is fixed")),
-    "server.pushScheduleHeldWorktreeDisabledClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has worktrees disabled")),
-    "server.pushScheduleHeldWorktreeDisabledUntil" to listOf(Node.Text("worktrees are enabled")),
-    "server.pushScheduleHeldDefaultAgent" to listOf(Node.Text("its agent")),
-    "server.pushScheduleHeldDefaultWorkspace" to listOf(Node.Text("its workspace")),
-    "server.pushScheduleApprovalTitle" to listOf(Node.Arg("title"), Node.Text(" wants to run a command")),
-    "server.pushScheduleApprovalBody" to listOf(Node.Text("If nobody answers by "), Node.Arg("deadline"), Node.Text(" this run fails; the next one starts "), Node.Arg("next"), Node.Text(".")),
-    "server.pushScheduleWidenTitleLand" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" land on main?")),
-    "server.pushScheduleWidenTitleAccessLevel" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" open PRs?")),
-    "server.pushScheduleWidenTitleRunsPerWeek" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run more often?")),
-    "server.pushScheduleWidenTitleWorkspace" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run in "), Node.Arg("workspace"), Node.Text("?")),
-    "server.pushScheduleWidenTitleProbeCommand" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" check with a new command?")),
-    "server.pushScheduleWidenTitleDiagnosticCommands" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run new diagnostic commands?")),
-    "server.pushScheduleWidenBody" to listOf(Node.Arg("reason"), Node.Text(" Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked")),
-    "server.pushScheduleWidenBodyNoReason" to listOf(Node.Text("Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked")),
-    "server.pushScheduleFiringTitle" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("condition"), Node.Text(", read "), Node.Arg("reading")),
-    "server.pushScheduleFiringTitleFallback" to listOf(Node.Arg("title"), Node.Text(": its condition fired")),
-    "server.pushScheduleFiringBodyChangedFallback" to listOf(Node.Text("The condition fired and the run reported a change.")),
-    "server.pushScheduleFiringBodyNoChange" to listOf(Node.Text("The condition fired and the run found nothing to report.")),
-    "server.pushScheduleFiringBodyNoChangeWithSummary" to listOf(Node.Text("The condition fired and the run found nothing to report. "), Node.Arg("summary")),
-    "server.pushScheduleGoalReachedTitle" to listOf(Node.Arg("title"), Node.Text(" ended itself")),
-    "server.pushScheduleGoalReachedBody" to listOf(Node.Text("A run found nothing left to watch and ended this scheduled task. Undo resumes it.")),
-    "server.pushScheduleReportedLateTitle" to listOf(Node.Arg("title"), Node.Text(" reported after all")),
-    "server.pushSchedulePlannedEndBody" to listOf(Node.Text("Stopped as planned after "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs"))))),
-    "server.pushScheduleOnceMissedTitle" to listOf(Node.Arg("title"), Node.Text(" did not run")),
-    "server.pushScheduleOnceMissedBody" to listOf(Node.Text("Its one run was missed, and nothing else will run.")),
-    "server.pushScheduleDateToday" to listOf(Node.Text("today")),
-    "server.pushScheduleDateTomorrow" to listOf(Node.Text("tomorrow")),
-    "server.pushScheduleDateYesterday" to listOf(Node.Text("yesterday")),
-    "server.pushScheduleDateAt" to listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time")),
-    "server.pushConditionAgeMinutes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes"))))),
-    "server.pushConditionAgeHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours"))))),
-    "server.pushConditionAgeDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days"))))),
-    "server.pushConditionReasonTimeout" to listOf(Node.Text("The check timed out "), Node.Arg("count"), Node.Text(" times in a row.")),
-    "server.pushConditionReasonError" to listOf(Node.Text("The check failed "), Node.Arg("count"), Node.Text(" times in a row.")),
-    "server.pushConditionReasonRunnerOffline" to listOf(Node.Text("No reading has arrived for "), Node.Arg("age"), Node.Text(": its runner may be offline.")),
-    "server.pushConditionReasonRunnerAsleep" to listOf(Node.Text("Its runner is asleep, so nothing is checking it.")),
-    "server.pushConditionLastReading" to listOf(Node.Text("The last reading was "), Node.Arg("reading"), Node.Text(", "), Node.Arg("age"), Node.Text(" ago.")),
-    "server.pushConditionNeverRead" to listOf(Node.Text("It has not been read yet.")),
-    "server.pushConditionUnknownTitle" to listOf(Node.Text("Can't read: "), Node.Arg("text")),
-    "server.pushConditionUnknownBody" to listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last")),
-    "server.pushConditionStillWaitingTitle" to listOf(Node.Text("Still waiting for "), Node.Arg("text"), Node.Text(". Keep waiting?")),
-    "server.pushConditionStillWaitingBody" to listOf(Node.Text("It has not held in "), Node.Arg("days"), Node.Text(" days.")),
-    "server.emailAdminDefaultName" to listOf(Node.Text("An administrator")),
-    "server.emailWelcomeSubject" to listOf(Node.Text("Welcome to Orbit, "), Node.Arg("firstName")),
-    "server.emailWelcomeHeading" to listOf(Node.Text("Your Orbit account is ready")),
-    "server.emailWelcomeIntro" to listOf(Node.Text("Hi "), Node.Arg("firstName"), Node.Text(", an account for "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" is open on "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(". "), Node.Arg("signInLine")),
-    "server.emailWelcomeSignInGoogle" to listOf(Node.Text("Sign in with Google, using that same address.")),
-    "server.emailWelcomeSignInAdminPassword" to listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with this email address and the password "), Node.Arg("admin"), Node.Text(" gave you.")),
-    "server.emailWelcomeSignInAdminPasswordless" to listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with Google, using this address.")),
-    "server.emailWelcomeCta" to listOf(Node.Text("Open Orbit")),
-    "server.emailWelcomeCtaText" to listOf(Node.Text("Open Orbit: "), Node.Arg("origin")),
-    "server.emailWelcomeStep1ManagedTitle" to listOf(Node.Text("Your runner is being prepared")),
-    "server.emailWelcomeStep1ManagedBody" to listOf(Node.Text("Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install.")),
-    "server.emailWelcomeStep1SelfTitle" to listOf(Node.Text("Connect a computer")),
-    "server.emailWelcomeStep1SelfBody" to listOf(Node.Text("Install the runner from Settings → Runners. Your agents run there, with that machine's access.")),
-    "server.emailWelcomeStep2Title" to listOf(Node.Text("Start your first session")),
-    "server.emailWelcomeStep2Body" to listOf(Node.Text("Pick a workspace, describe what you want done, and an agent starts working on it.")),
-    "server.emailWelcomeStep3Title" to listOf(Node.Text("Keep an eye on it from anywhere")),
-    "server.emailWelcomeStep3Body" to listOf(Node.Text("Turn tasks into tracked work and get notified when an agent needs you.")),
-    "server.emailWelcomeFooter" to listOf(Node.Text("You are receiving this one-time email because an account was created for "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text(". If that wasn't you, reply to this email to reach the administrator.")),
-    "server.emailSessionInviteUntitledSession" to listOf(Node.Text("Untitled session")),
-    "server.emailSessionInviteSubject" to listOf(Node.Arg("owner"), Node.Text(" invited you to reply in “"), Node.Arg("title"), Node.Text("”")),
-    "server.emailSessionInviteBody" to listOf(Node.Arg("owner"), Node.Text(" invited you to a conversation on Orbit. You can read it and send messages; they go to "), Node.Arg("owner"), Node.Text("’s agent and run on "), Node.Arg("owner"), Node.Text("’s machine.")),
-    "server.emailSessionInviteCta" to listOf(Node.Text("Open conversation")),
-    "server.emailSessionInviteCtaText" to listOf(Node.Text("Open conversation: "), Node.Arg("link")),
-    "server.emailSessionInviteOrOpen" to listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
-    "server.emailSessionInviteSignIn" to listOf(Node.Text("Sign in as "), Node.Arg("email"), Node.Text(" to open it.")),
-    "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" setting?")), "other" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" settings?"))))),
-    "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("Sign in to "), Node.Arg("site")),
-    "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("Create a wiki for "), Node.Arg("repository"), Node.Text("?")),
-    "server.ownerRequestTitleGitIdentity" to listOf(Node.Text("Git on "), Node.Arg("runner"), Node.Text(" needs a name and email for "), Node.Arg("repository")),
-    "server.ownerRequestTitleProjectReopen" to listOf(Node.Text("Reopen project “"), Node.Arg("project"), Node.Text("”?")),
-    "server.ownerRequestTitleLandingPolicyChange" to listOf(Node.Text("Update landing policy for “"), Node.Arg("project"), Node.Text("”?")),
-    "server.helpCategoryGetStarted" to listOf(Node.Text("Get started")),
-    "server.helpCategoryWorkspacesAndSessions" to listOf(Node.Text("Workspaces & sessions")),
-    "server.helpCategoryProjectsAndTasks" to listOf(Node.Text("Projects & tasks")),
-    "server.helpCategoryWiki" to listOf(Node.Text("Wiki")),
-    "server.helpCategoryMachinesAndEngines" to listOf(Node.Text("Machines & engines")),
-    "server.helpCategoryModelsKeysAndAccounts" to listOf(Node.Text("Models, keys & accounts")),
-    "server.helpCategoryPhoneAndDesktopApps" to listOf(Node.Text("Phone & desktop apps")),
-    "server.helpCategoryIntegrationsAndApi" to listOf(Node.Text("Integrations & API")),
-    "server.helpCategoryAdminAndSelfHosting" to listOf(Node.Text("Admin & self-hosting")),
-    "server.helpAskSourcesHeader" to listOf(Node.Text("Sources:")),
-    "server.helpAskNoKey" to listOf(Node.Text("This Orbit server has no DeepSeek key, so Ask cannot answer.")),
-    "server.helpAskUnreachable" to listOf(Node.Text("DeepSeek could not be reached, or took too long. Ask again.")),
-    "server.helpAskBadStatus" to listOf(Node.Text("DeepSeek answered "), Node.Arg("status"), Node.Text(". Ask again in a moment.")),
-    "server.helpAskEmptyAnswer" to listOf(Node.Text("DeepSeek returned no answer. Ask again.")),
-    "server.helpAskGenericFailed" to listOf(Node.Text("Orbit could not answer this one. Ask again.")),
-    "server.helpAskStaleError" to listOf(Node.Text("The answer did not arrive. Ask again.")),
-    "server.errHelpUnknownLanguage" to listOf(Node.Text("unknown help language: "), Node.Arg("language")),
-    "server.errHelpArticleNotFound" to listOf(Node.Text("no such help article")),
-    "server.errHelpAskContentEmpty" to listOf(Node.Text("content is the question, and it has to say something")),
-    "server.errHelpAskContentTooLong" to listOf(Node.Text("content must be at most "), Node.Arg("max"), Node.Text(" characters")),
-    "server.errHelpAskNoKey" to listOf(Node.Text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.")),
-    "server.errHelpAskFull" to listOf(Node.Text("This Ask is as long as one can be. Start a new question.")),
-    "server.errHelpAskWorking" to listOf(Node.Text("The last question is still being answered.")),
-    "server.errHelpAskNotFound" to listOf(Node.Text("no such question")),
-    "server.errHelpAskNoAdmin" to listOf(Node.Text("There is no other admin on this Orbit to send the question to.")),
-    "server.errFeishuOpenWorkspaceRequired" to listOf(Node.Text("Choose the workspace that sessions other people start open in before opening the bot to them.")),
-    "server.errFeishuAppTaken" to listOf(Node.Text("This Feishu app is already connected to another Orbit account.")),
-    "server.errFeishuNotAllowed" to listOf(Node.Text("An administrator has turned off Feishu bots on this Orbit server.")),
-    "server.errFeishuNoApp" to listOf(Node.Text("No Feishu app is connected to this account.")),
-    "server.errFeishuNoOwner" to listOf(Node.Text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")),
-    "server.errFeishuAppOff" to listOf(Node.Text("This Feishu app is switched off. Switch it on to send a test message.")),
-    "server.errFeishuSecretUnreadable" to listOf(Node.Text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")),
-    "server.errFeishuSendFailed" to listOf(Node.Text("Feishu did not deliver the test message ("), Node.Arg("reason"), Node.Text(").")),
-    "server.errFeishuCredentialsEmpty" to listOf(Node.Text("Enter both the App ID and the App Secret.")),
-    "server.errFeishuCredentialsRejected" to listOf(Node.Text("Feishu did not accept this App ID and App Secret: "), Node.Arg("reason"), Node.Text(" (code "), Node.Arg("code"), Node.Text("). Nothing was saved.")),
-    "server.errFeishuUnreachable" to listOf(Node.Text("Orbit could not check these credentials with "), Node.Arg("host"), Node.Text(" ("), Node.Arg("reason"), Node.Text("). Nothing was saved; try again.")),
-    "server.errFeishuChatTicketInvalid" to listOf(Node.Text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")),
-    "server.errFeishuChatBotRemoved" to listOf(Node.Text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")),
-    "server.errFeishuChatUsesAppSettings" to listOf(Node.Text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")),
-    "server.errFeishuChatNotFound" to listOf(Node.Text("No such connected group.")),
-    "server.errWorkspaceNotFound" to listOf(Node.Text("No such workspace.")),
-    "server.errSessionEnded" to listOf(Node.Text("the session has ended")),
-    "server.errSessionInTrash" to listOf(Node.Text("the session is in Trash")),
-    "server.errSessionNoRunner" to listOf(Node.Text("This workspace has no runner attached yet.")),
-    "server.errWorkspaceDisabled" to listOf(Node.Text("This workspace is disabled.")),
-    "server.errTranslationFailed" to listOf(Node.Text("Your message couldn't be translated.")),
-    "server.feishuOpenInOrbit" to listOf(Node.Text("Open in Orbit")),
-    "server.feishuDetailsHidden" to listOf(Node.Text("Details hidden by your settings")),
-    "server.feishuCutNote" to listOf(Node.Text("(Cut to fit a Feishu card. The rest is in Orbit.)")),
-    "server.feishuTooLongNote" to listOf(Node.Text("This alert is too long for a Feishu card. Open it in Orbit to see it.")),
-    "server.feishuReplyHint" to listOf(Node.Text("Reply to this message to reply to the session.")),
-    "server.feishuAnswerInOrbit" to listOf(Node.Text("Answer this in Orbit.")),
-    "server.feishuUntitledSession" to listOf(Node.Text("Untitled session")),
-    "server.feishuStartedBySomeone" to listOf(Node.Text("a Feishu user")),
-    "server.feishuStartedBySomeGroup" to listOf(Node.Text("a group")),
-    "server.feishuStartedByDirect" to listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in a direct message")),
-    "server.feishuStartedByGroup" to listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in "), Node.Arg("group")),
-    "server.feishuApprovalsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals need your reply"))))),
-    "server.feishuApprovalsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals"))))),
-    "server.feishuStatusFinished" to listOf(Node.Text("Finished")),
-    "server.feishuStatusFailed" to listOf(Node.Text("Failed")),
-    "server.feishuAgentSentMessage" to listOf(Node.Text("The agent sent you a message")),
-    "server.feishuNeedsYourReplyTool" to listOf(Node.Text("Needs your reply · "), Node.Arg("tool")),
-    "server.feishuAgentAskedQuestion" to listOf(Node.Text("The agent asked you a question")),
-    "server.feishuConfirmPrefix" to listOf(Node.Text("Confirm: "), Node.Arg("kind")),
-    "server.feishuAllowOnce" to listOf(Node.Text("Allow once")),
-    "server.feishuDeny" to listOf(Node.Text("Deny")),
-    "server.feishuSubmit" to listOf(Node.Text("Submit")),
-    "server.feishuChooseOne" to listOf(Node.Text("Choose one")),
-    "server.feishuChooseOneOrMore" to listOf(Node.Text("Choose one or more")),
-    "server.feishuOrTypeOwnAnswer" to listOf(Node.Text("Or type your own answer")),
-    "server.feishuProjectCreateBind" to listOf(Node.Text("This session becomes this project's coordinator.")),
-    "server.feishuProjectCreateNew" to listOf(Node.Text("A new coordinator session opens.")),
-    "server.feishuProjectCreateNewInWorkspace" to listOf(Node.Text("A new coordinator session opens in "), Node.Arg("workspace"), Node.Text(".")),
-    "server.feishuProjectCreateNewWithCurrent" to listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens.")),
-    "server.feishuProjectCreateNewWithCurrentInWorkspace" to listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens in "), Node.Arg("workspace"), Node.Text(".")),
-    "server.feishuOwnerItemApproveMerge" to listOf(Node.Text("Merge to main needs your approval")),
-    "server.feishuOwnerItemCoordinatorQuestion" to listOf(Node.Text("The coordinator has a question")),
-    "server.feishuOwnerItemEscalated" to listOf(Node.Text("Escalated to you")),
-    "server.feishuOwnerItemFusePaused" to listOf(Node.Text("The coordinator paused itself")),
-    "server.feishuOwnerItemLandedWithoutConfirmation" to listOf(Node.Text("Landed without your confirmation")),
-    "server.feishuOrbitCardTaskCreate" to listOf(Node.Text("Create a task")),
-    "server.feishuOrbitCardTaskBatch" to listOf(Node.Text("Create tasks")),
-    "server.feishuOrbitCardProjectCreate" to listOf(Node.Text("Create a project")),
-    "server.feishuOrbitCardAgentCreate" to listOf(Node.Text("Create a workspace")),
-    "server.feishuOrbitCardAgentUpdate" to listOf(Node.Text("Change a workspace")),
-    "server.feishuOrbitCardAgentDelete" to listOf(Node.Text("Delete a workspace")),
-    "server.feishuOrbitCardRunnerDelete" to listOf(Node.Text("Delete a runner")),
-    "server.feishuOrbitCardBrowserClearLogins" to listOf(Node.Text("Clear saved logins")),
-    "server.feishuOrbitCardDagChange" to listOf(Node.Text("Restructure dependencies")),
-    "server.feishuOrbitCardBlockerResolve" to listOf(Node.Text("Resolve a blocker")),
-    "server.feishuOrbitCardSkipMergeCheck" to listOf(Node.Text("Land without the merge check")),
-    "server.feishuOrbitCardUpdateIntegration" to listOf(Node.Text("Change the merge check")),
-    "server.feishuOrbitCardProviderCreate" to listOf(Node.Text("Add a provider")),
-    "server.feishuOrbitCardProviderUpdate" to listOf(Node.Text("Change a provider")),
-    "server.feishuOrbitCardProviderDelete" to listOf(Node.Text("Remove a provider")),
-    "server.feishuOrbitCardFallback" to listOf(Node.Text("Orbit confirmation")),
-    "server.feishuConnectGroupTitle" to listOf(Node.Text("Connect this group")),
-    "server.feishuConnectGroupNamedTitle" to listOf(Node.Text("Connect "), Node.Arg("chatName")),
-    "server.feishuConnectGroupButton" to listOf(Node.Text("Choose settings")),
-    "server.feishuConnectGroupBody" to listOf(Node.Text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")),
-    "server.feishuConnectGroupExpiry" to listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minute.")), "other" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minutes."))))),
-    "server.feishuPickerTitle" to listOf(Node.Text("Choose a default workspace")),
-    "server.feishuPickerBody" to listOf(Node.Text("New messages here start a session in your default workspace. Choose one, then send your message again.")),
-    "server.feishuPickerChosenTitle" to listOf(Node.Text("Default workspace set")),
-    "server.feishuPickerChosenBody" to listOf(Node.Text("New messages here start a session in "), Node.Arg("name"), Node.Text(". Send your message again to start one.")),
-    "server.feishuStatusEmptyTitle" to listOf(Node.Text("Nothing is waiting on you")),
-    "server.feishuStatusEmptyBody" to listOf(Node.Text("Nothing in Orbit is waiting on you right now.")),
-    "server.feishuStatusWaitingTitle" to listOf(Node.Text("Waiting on you · "), Node.Arg("count")),
-    "server.feishuStatusMore" to listOf(Node.Text("And "), Node.Arg("count"), Node.Text(" more in Orbit.")),
-    "server.feishuReplyCutNote" to listOf(Node.Text("(Cut to fit a Feishu message. The rest is in Orbit.)")),
-    "server.feishuReplyCutNoteGroup" to listOf(Node.Text("(Cut to fit a Feishu message.)")),
-    "server.feishuOutcomeNoLongerWaiting" to listOf(Node.Text("No longer waiting in Orbit · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowedInFeishu" to listOf(Node.Text("Allowed in Feishu · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowedInOrbit" to listOf(Node.Text("Allowed in Orbit · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowed" to listOf(Node.Text("Allowed · "), Node.Arg("time")),
-    "server.feishuOutcomeDeniedInFeishu" to listOf(Node.Text("Denied in Feishu · "), Node.Arg("time")),
-    "server.feishuOutcomeDeniedInOrbit" to listOf(Node.Text("Denied in Orbit · "), Node.Arg("time")),
-    "server.feishuOutcomeDenied" to listOf(Node.Text("Denied · "), Node.Arg("time")),
-    "server.feishuOutcomeAnsweredInFeishu" to listOf(Node.Text("Answered in Feishu · "), Node.Arg("time")),
-    "server.feishuOutcomeAnsweredInOrbit" to listOf(Node.Text("Answered in Orbit · "), Node.Arg("time")),
-    "server.feishuOutcomeAnswered" to listOf(Node.Text("Answered · "), Node.Arg("time")),
-    "server.feishuOutcomeResolvedInOrbit" to listOf(Node.Text("Resolved in Orbit · "), Node.Arg("time")),
-    "server.feishuCoordinatorFallbackPrefix" to listOf(Node.Text("Not reviewed by the coordinator · ")),
-    "server.feishuCardWorking" to listOf(Node.Text("Working…")),
-    "server.feishuCardAllowed" to listOf(Node.Text("Allowed.")),
-    "server.feishuCardDenied" to listOf(Node.Text("Denied.")),
-    "server.feishuCardAnswered" to listOf(Node.Text("Answer sent.")),
-    "server.feishuCardIncomplete" to listOf(Node.Text("Answer every question, then submit.")),
-    "server.feishuCardQuestionHidden" to listOf(Node.Text("This question is answered in Orbit. Open it in Orbit to answer.")),
-    "server.feishuCardStale" to listOf(Node.Text("Already answered in Orbit.")),
-    "server.feishuCardOff" to listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")),
-    "server.feishuCardRemember" to listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")),
-    "server.feishuCardOpenInOrbit" to listOf(Node.Text("Answer this in Orbit.")),
-    "server.feishuOwnerConnected" to listOf(Node.Text("You're connected as the owner of this Orbit bot.")),
-    "server.feishuOwnerExpired" to listOf(Node.Text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.")),
-    "server.feishuOwnerInvalid" to listOf(Node.Text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).")),
-    "server.feishuOwnerGroup" to listOf(Node.Text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.")),
-    "server.feishuOwnerDisconnected" to listOf(Node.Text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.")),
-    "server.feishuOwnerTest" to listOf(Node.Text("This is a test message from Orbit. Your alerts will arrive here.")),
-    "server.feishuOwnerStranger" to listOf(Node.Text("This bot only takes direct messages from its owner.")),
-    "server.feishuOwnerNoOwner" to listOf(Node.Text("This bot isn't set up yet.")),
-    "server.feishuOwnerStrangerCard" to listOf(Node.Text("Only the owner of this bot can answer this card.")),
-    "server.feishuDirectNonText" to listOf(Node.Text("Only text messages are supported for now.")),
-    "server.feishuDirectHelp" to listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")),
-    "server.feishuDirectNotLinked" to listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")),
-    "server.feishuDirectNoWorkspace" to listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")),
-    "server.feishuDirectStarted" to listOf(Node.Text("Started · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace")),
-    "server.feishuDirectNotStarted" to listOf(Node.Text("Orbit didn't start a session: "), Node.Arg("reason"), Node.Text(".")),
-    "server.feishuDirectNotSent" to listOf(Node.Text("Orbit didn't send this to the session: "), Node.Arg("reason"), Node.Text(".")),
-    "server.feishuDirectWorkspaceGone" to listOf(Node.Text("That workspace is no longer in Orbit. Send a new message to choose another.")),
-    "server.feishuDirectWorkspaceChosen" to listOf(Node.Text("Default workspace: "), Node.Arg("name")),
-    "server.feishuOpenDirectStarted" to listOf(Node.Text("Started · "), Node.Arg("title")),
-    "server.feishuOpenDirectNotLinked" to listOf(Node.Text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")),
-    "server.feishuOpenDirectNotStarted" to listOf(Node.Text("Nothing was started: "), Node.Arg("reason"), Node.Text(".")),
-    "server.feishuOpenDirectNotSent" to listOf(Node.Text("This wasn't sent to the session: "), Node.Arg("reason"), Node.Text(".")),
-    "server.feishuOpenNotAvailable" to listOf(Node.Text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")),
-    "server.feishuOpenPersonRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You already have a session running. Wait for it to finish, then send this again.")), "other" to listOf(Node.Text("You already have "), Node.Arg("count"), Node.Text(" sessions running. Wait for one to finish, then send this again."))))),
-    "server.feishuOpenPersonDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" session today, the most this bot allows one person. Try again after midnight UTC.")), "other" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" sessions today, the most this bot allows one person. Try again after midnight UTC."))))),
-    "server.feishuOpenTotalRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes."))))),
-    "server.feishuOpenTotalDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC."))))),
-    "server.feishuOpenSwitchedOff" to listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started.")),
-    "server.feishuGroupConnectSent" to listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group.")),
-    "server.feishuGroupStrangerConnect" to listOf(Node.Text("Only the owner of this bot can connect this group.")),
-    "server.feishuGroupExternal" to listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations.")),
-    "server.feishuGroupUnreadable" to listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")),
-    "server.feishuGroupNotConnected" to listOf(Node.Text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), Node.Arg("bot"), Node.Text(" connect\" here.")),
-    "server.feishuGroupSwitchedOff" to listOf(Node.Text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")),
-    "server.feishuGroupNotAllowed" to listOf(Node.Text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")),
-    "server.feishuGroupEmpty" to listOf(Node.Text("Say what you want done after @"), Node.Arg("bot"), Node.Text(", for example: @"), Node.Arg("bot"), Node.Text(" fix the failing test.")),
-    "server.feishuGroupNotLinked" to listOf(Node.Text("This topic isn't linked to a session. To start one, send \"@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("\" in the group, not in a topic.")),
-    "server.feishuGroupRequestWord" to listOf(Node.Text("request")),
-    "server.feishuGroupBusy" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" session running, the most its connection allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" sessions running, the most its connection allows at a time. Try again when one finishes."))))),
-    "server.feishuGroupDailyLimit" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" session today, the most its connection allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" sessions today, the most its connection allows in a day. Try again after midnight UTC."))))),
-    "server.feishuGroupGone" to listOf(Node.Text("Nothing was started: this group is no longer connected.")),
-    "server.feishuGroupNeutralReason" to listOf(Node.Text("the bot's owner needs to look into it")),
-    "server.feishuEventEngineSignedOut" to listOf(Node.Text("Engine signed out")),
-    "server.feishuEventAccountNeedsAction" to listOf(Node.Text("Account needs action")),
-    "server.feishuEventClaudeRegionBlocked" to listOf(Node.Text("Claude is not available on this runner")),
-    "server.feishuEventRunnerUpdating" to listOf(Node.Text("Runner updating")),
-    "server.feishuEventRunnerOffline" to listOf(Node.Text("Runner offline")),
-    "server.feishuEventRunnerOnline" to listOf(Node.Text("Runner back online")),
-    "server.feishuEventConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your decision")),
-    "server.feishuEventConfirmationProblems" to listOf(Node.Text("Problems found after you confirmed")),
-    "server.feishuEventOwnerRequest" to listOf(Node.Text("Request for you")),
-    "server.feishuEventCrossingRequest" to listOf(Node.Text("Cross-project request")),
-    "server.feishuEventDecisionCard" to listOf(Node.Text("Decision for you")),
-    "server.feishuEventWatchMatched" to listOf(Node.Text("Watch matched")),
-    "server.feishuEventLoopMissed" to listOf(Node.Text("Wakeup loop missed")),
-    "server.feishuEventWakeupDropped" to listOf(Node.Text("Scheduled wakeup dropped")),
-    "server.feishuEventWikiManual" to listOf(Node.Text("Wiki switched to Manual")),
-    "server.feishuEventWikiTiered" to listOf(Node.Text("Wiki extraction paused for cooldown")),
-    "server.feishuEventWikiMaintenance" to listOf(Node.Text("Wiki maintenance needs attention")),
-    "server.feishuEventProjectOrphan" to listOf(Node.Text("Nobody has this")),
-    "server.feishuEventHeldMessage" to listOf(Node.Text("Message not sent")),
-    "server.feishuEventLandingAwaitingOwner" to listOf(Node.Text("Merge approval needed")),
-    "server.feishuEventSchedule" to listOf(Node.Text("Scheduled task")),
-    "server.feishuEventCondition" to listOf(Node.Text("Condition")),
-    "server.feishuEventOrbitAlert" to listOf(Node.Text("Orbit alert")),
-)
+private fun putServerEn0(m: MutableMap<String, List<Node>>) {
+    m["server.notFound"] = listOf(Node.Text("Not found"))
+    m["server.pushRunnerDefaultName"] = listOf(Node.Text("Your runner"))
+    m["server.pushRunnerOffline"] = listOf(Node.Arg("machine"), Node.Text(" is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back."))
+    m["server.pushRunnerOnline"] = listOf(Node.Arg("machine"), Node.Text(" is back online."))
+    m["server.pushHeldMessage"] = listOf(Node.Text("Your message wasn't sent: it couldn't be translated."))
+    m["server.pushApprovalBody"] = listOf(Node.Text("Needs your reply · "), Node.Arg("toolName"))
+    m["server.pushApprovalBodyFallback"] = listOf(Node.Text("Not reviewed by the coordinator · Needs your reply · "), Node.Arg("toolName"))
+    m["server.pushAgentMessageFallback"] = listOf(Node.Text("Not reviewed by the coordinator · "), Node.Arg("body"))
+    m["server.pushEngineSignedOut"] = listOf(Node.Arg("engine"), Node.Text(" signed out — sessions on this runner won't start until you sign in again."))
+    m["server.pushProjectDoneTitle"] = listOf(Node.Arg("title"), Node.Text(" is done"))
+    m["server.pushProjectDoneBody"] = listOf(Node.Text("Orbit recorded it: all "), Node.Arg("count"), Node.Text(" criteria met and on main."))
+    m["server.pushLandingGateFlagged"] = listOf(Node.Text("Policy Gate flagged a landing into "), Node.Arg("branch"), Node.Text(" for your review"))
+    m["server.pushLandingReadyToApprove"] = listOf(Node.Text("Ready to approve landing into "), Node.Arg("branch"), Node.Text(" ("), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(")"))
+    m["server.pushConfirmationRaisedWithCount"] = listOf(Node.Text("Coordinator raised this for your decision · "), Node.Arg("count"), Node.Text(" to decide"))
+    m["server.pushConfirmationRaised"] = listOf(Node.Text("Coordinator raised this for your confirmation"))
+    m["server.pushConfirmationProblems"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" problem found after you confirmed")), "other" to listOf(Node.Arg("count"), Node.Text(" problems found after you confirmed")))))
+    m["server.pushWatchMatchedTitle"] = listOf(Node.Text("Watch matched"))
+    m["server.pushWakeupReasonRunnerOffline"] = listOf(Node.Text("the runner is offline"))
+    m["server.pushWakeupReasonSessionFailed"] = listOf(Node.Text("the session failed"))
+    m["server.pushWakeupReasonTurnQueued"] = listOf(Node.Text("its turn is queued and has not started"))
+    m["server.pushLoopMissedBody"] = listOf(Node.Text("Wakeup loop missed "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" tick")), "other" to listOf(Node.Arg("ticks"), Node.Text(" ticks")))), Node.Text(": "), Node.Arg("reason"), Node.Text("."))
+    m["server.pushWakeupDroppedBody"] = listOf(Node.Text("Scheduled wakeup dropped: "), Node.Arg("reason"), Node.Text("."))
+    m["server.pushWikiReviewModeManualTitle"] = listOf(Node.Text("Wiki switched to Manual"))
+    m["server.pushWikiReviewModeManualBody"] = listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("rejected"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" spot checks were rejected, so nothing applies without your review until you switch the mode back."))
+    m["server.pushWikiVerificationTrippedTitle"] = listOf(Node.Text("Wiki extraction paused for cooldown"))
+    m["server.pushWikiVerificationTrippedBody"] = listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("unsupported"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" verified maintenance proposals had no support in their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active."))
+    m["server.pushWikiMemoryWritesQuietTitle"] = listOf(Node.Text("Wiki maintenance saw no memory writes in "), Node.Arg("runs"), Node.Text(" runs"))
+    m["server.pushWikiMemoryWritesQuietBody"] = listOf(Node.Arg("title"), Node.Text(": Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them."))
+    m["server.pushWikiRepositoryAttentionTitle"] = listOf(Node.Text("Wiki code checks paused for "), Node.Arg("runs"), Node.Text(" runs"))
+    m["server.pushWikiRepositoryAttentionBody"] = listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("detail"), Node.Text(". Fix it in the wiki's Settings."))
+    m["server.pushWikiMaintenanceFailingTitle"] = listOf(Node.Text("Wiki maintenance failed "), Node.Arg("failures"), Node.Text(" times"))
+    m["server.pushWikiMaintenanceFailingBody"] = listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds."))
+    m["server.pushWikiMaintenanceFailingBodyWithError"] = listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds. Last error: "), Node.Arg("error"))
+    m["server.pushFeishuEventEngineSignedOut"] = listOf(Node.Text("Engine signed out"))
+    m["server.pushFeishuEventAccountNeedsAction"] = listOf(Node.Text("Account needs action"))
+    m["server.pushFeishuEventClaudeRegionBlocked"] = listOf(Node.Text("Claude is not available on this runner"))
+    m["server.pushFeishuEventRunnerUpdating"] = listOf(Node.Text("Runner updating"))
+    m["server.pushFeishuEventRunnerOffline"] = listOf(Node.Text("Runner offline"))
+    m["server.pushFeishuEventRunnerOnline"] = listOf(Node.Text("Runner back online"))
+    m["server.pushFeishuEventConfirmationRaised"] = listOf(Node.Text("Coordinator raised this for your decision"))
+    m["server.pushFeishuEventConfirmationProblems"] = listOf(Node.Text("Problems found after you confirmed"))
+    m["server.pushFeishuEventOwnerRequest"] = listOf(Node.Text("Request for you"))
+    m["server.pushFeishuEventCrossingRequest"] = listOf(Node.Text("Cross-project request"))
+    m["server.pushFeishuEventDecisionCard"] = listOf(Node.Text("Decision for you"))
+    m["server.pushFeishuEventWatchMatched"] = listOf(Node.Text("Watch matched"))
+    m["server.pushFeishuEventLoopMissed"] = listOf(Node.Text("Wakeup loop missed"))
+    m["server.pushFeishuEventWakeupDropped"] = listOf(Node.Text("Scheduled wakeup dropped"))
+    m["server.pushFeishuEventWikiReviewModeManual"] = listOf(Node.Text("Wiki switched to Manual"))
+    m["server.pushFeishuEventWikiReviewModeTiered"] = listOf(Node.Text("Wiki extraction paused for cooldown"))
+    m["server.pushFeishuEventWikiMaintenanceFailing"] = listOf(Node.Text("Wiki maintenance needs attention"))
+    m["server.pushFeishuEventProjectOrphan"] = listOf(Node.Text("Nobody has this"))
+    m["server.pushFeishuEventHeldMessage"] = listOf(Node.Text("Message not sent"))
+    m["server.pushFeishuEventLandingAwaitingOwner"] = listOf(Node.Text("Merge approval needed"))
+    m["server.pushFeishuEventSchedule"] = listOf(Node.Text("Scheduled task"))
+    m["server.pushFeishuEventCondition"] = listOf(Node.Text("Condition"))
+    m["server.pushFeishuEventDefault"] = listOf(Node.Text("Orbit alert"))
+    m["server.pushSettleFinished"] = listOf(Node.Text("Finished"))
+    m["server.pushSettleFailed"] = listOf(Node.Text("Failed"))
+    m["server.pushSettleFailedWithError"] = listOf(Node.Text("Failed · "), Node.Arg("excerpt"))
+    m["server.pushOwnerItemMergeTitle"] = listOf(Node.Text("Merge "), Node.Arg("source"), Node.Text(" into "), Node.Arg("upstream"), Node.Text("?"))
+    m["server.pushOwnerItemMergeBody"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(" passed checks on the combined tree"))
+    m["server.pushOwnerItemCoordinatorQuestionTitle"] = listOf(Node.Text("The coordinator has a question"))
+    m["server.pushOwnerItemFusePausedTitle"] = listOf(Node.Text("The coordinator paused itself"))
+    m["server.pushOwnerItemLandedWithoutConfirmationTitle"] = listOf(Node.Text("Landed without your confirmation"))
+    m["server.pushOwnerItemEscalatedLeaseExpired"] = listOf(Node.Text("Now yours — no report from the runner for "), Node.Arg("minutes"), Node.Text("m"))
+    m["server.pushOwnerItemEscalatedCoordinatorEnded"] = listOf(Node.Text("Now yours — the coordinator conversation ended"))
+    m["server.pushOwnerItemEscalatedChainLimit"] = listOf(Node.Text("Now yours — the 3rd failure in this chain"))
+    m["server.pushOwnerItemEscalatedHandedOver"] = listOf(Node.Text("Now yours — the coordinator handed it over"))
+    m["server.pushOwnerItemEscalatedNoCoordinator"] = listOf(Node.Text("Now yours — this project has no coordinator"))
+    m["server.pushOwnerItemEscalatedUnreachable"] = listOf(Node.Text("Now yours — the coordinator can’t take messages"))
+    m["server.pushOwnerItemEscalatedNoOneActed"] = listOf(Node.Text("Now yours — no one acted on this for "), Node.Arg("span"))
+    m["server.pushOwnerItemWaitedAWhile"] = listOf(Node.Text("a while"))
+    m["server.pushSpanSeconds"] = listOf(Node.Arg("count"), Node.Text("s"))
+    m["server.pushSpanMinutes"] = listOf(Node.Arg("count"), Node.Text("m"))
+    m["server.pushSpanHours"] = listOf(Node.Arg("count"), Node.Text("h"))
+    m["server.pushSpanHoursMinutes"] = listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m"))
+    m["server.pushSpanDays"] = listOf(Node.Arg("count"), Node.Text("d"))
+    m["server.pushSpanDaysHours"] = listOf(Node.Arg("days"), Node.Text("d "), Node.Arg("hours"), Node.Text("h"))
+    m["server.pushCoordinatorHealthNoCoordinator"] = listOf(Node.Text("Now yours — this project has no coordinator"))
+    m["server.pushCoordinatorHealthSessionDeleted"] = listOf(Node.Text("Now yours — coordinator session was deleted"))
+    m["server.pushCoordinatorHealthSessionFailed"] = listOf(Node.Text("Now yours — coordinator session failed"))
+    m["server.pushCoordinatorHealthSessionEnded"] = listOf(Node.Text("Now yours — the coordinator conversation ended"))
+    m["server.pushCoordinatorHealthRunnerOffline"] = listOf(Node.Text("Now yours — coordinator runner offline "), Node.Arg("op"), Node.Text("15m"))
+    m["server.pushCoordinatorHealthIdleNoActivity"] = listOf(Node.Text("Now yours — coordinator idle with no activity for "), Node.Arg("window"))
+    m["server.pushFuseSelfStartedTurns"] = listOf(Node.Text("It started "), Node.Arg("observed"), Node.Text(" turns on its own today — the limit is "), Node.Arg("limit"))
+    m["server.pushFuseSessionsOpened"] = listOf(Node.Text("It opened "), Node.Arg("observed"), Node.Text(" sessions today — the limit is "), Node.Arg("limit"))
+    m["server.pushFuseSuccessorRetries"] = listOf(Node.Text("It retried one piece of work "), Node.Arg("observed"), Node.Text(" times — the limit is "), Node.Arg("limit"))
+    m["server.pushFuseDefault"] = listOf(Node.Text("It spent "), Node.Arg("observed"), Node.Text(" of the "), Node.Arg("limit"), Node.Text(" it may spend on its own today"))
+    m["server.pushCrossingTakeOut"] = listOf(Node.Text("Take a task out of “"), Node.Arg("from"), Node.Text("”?"))
+    m["server.pushCrossingMoveBetween"] = listOf(Node.Text("Move a task from “"), Node.Arg("from"), Node.Text("” to “"), Node.Arg("to"), Node.Text("”?"))
+    m["server.pushCrossingAskWork"] = listOf(Node.Text("“"), Node.Arg("from"), Node.Text("” asks for work in “"), Node.Arg("to"), Node.Text("”"))
+    m["server.pushOwnerCardEvidence"] = listOf(Node.Text("Does this evidence settle the task? · Revision "), Node.Arg("revision"))
+    m["server.pushOwnerCardOwnerConfirmation"] = listOf(Node.Text("Waiting for your confirmation"))
+    m["server.pushOwnerCardCriteriaDecision"] = listOf(Node.Text("A criteria change is waiting for your decision"))
+    m["server.pushOwnerCardStandardSet"] = listOf(Node.Text("Confirm the new criteria?"))
+    m["server.pushOwnerCardDoneRequest"] = listOf(Node.Text("Is this project done?"))
+    m["server.pushOwnerCardRecordAsDone"] = listOf(Node.Text("This project looks finished · Record it as done?"))
+    m["server.pushOwnerCardScheduleDefaultTitle"] = listOf(Node.Text("Scheduled task"))
+    m["server.pushOwnerCardScheduleCreate"] = listOf(Node.Text("Create scheduled task?"))
+    m["server.pushOwnerCardScheduleUpdate"] = listOf(Node.Text("A change to this scheduled task is waiting for you"))
+}
 
-internal val serverZhHans: Map<String, List<Node>> = mapOf(
-    "server.notFound" to listOf(Node.Text("未找到")),
-    "server.pushRunnerDefaultName" to listOf(Node.Text("你的运行器")),
-    "server.pushRunnerOffline" to listOf(Node.Arg("machine"), Node.Text(" 已离线：Orbit 已 5 分钟未收到其心跳。在其恢复前，该机器上的会话无法运行。")),
-    "server.pushRunnerOnline" to listOf(Node.Arg("machine"), Node.Text(" 已恢复在线。")),
-    "server.pushHeldMessage" to listOf(Node.Text("你的消息未发送：无法完成翻译。")),
-    "server.pushApprovalBody" to listOf(Node.Text("需要你回复 · "), Node.Arg("toolName")),
-    "server.pushApprovalBodyFallback" to listOf(Node.Text("未经协调者审核 · 需要你回复 · "), Node.Arg("toolName")),
-    "server.pushAgentMessageFallback" to listOf(Node.Text("未经协调者审核 · "), Node.Arg("body")),
-    "server.pushEngineSignedOut" to listOf(Node.Arg("engine"), Node.Text(" 已退出登录——在你重新登录前，此运行器上的会话无法启动。")),
-    "server.pushProjectDoneTitle" to listOf(Node.Arg("title"), Node.Text(" 已完成")),
-    "server.pushProjectDoneBody" to listOf(Node.Text("Orbit 已记录完成：全部 "), Node.Arg("count"), Node.Text(" 项验收标准已满足并合入主分支。")),
-    "server.pushLandingGateFlagged" to listOf(Node.Text("策略门控已标记合入 "), Node.Arg("branch"), Node.Text(" 的变更为待你审核")),
-    "server.pushLandingReadyToApprove" to listOf(Node.Text("待审批合入 "), Node.Arg("branch"), Node.Text("（"), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("）")),
-    "server.pushConfirmationRaisedWithCount" to listOf(Node.Text("协调者已提交此项待你决定 · "), Node.Arg("count"), Node.Text(" 项待决")),
-    "server.pushConfirmationRaised" to listOf(Node.Text("协调者已提交此项待你确认")),
-    "server.pushConfirmationProblems" to listOf(Node.Text("你确认后发现了 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个问题")), "other" to listOf(Node.Arg("count"), Node.Text(" 个问题"))))),
-    "server.pushWatchMatchedTitle" to listOf(Node.Text("监听已触发")),
-    "server.pushWakeupReasonRunnerOffline" to listOf(Node.Text("运行器已离线")),
-    "server.pushWakeupReasonSessionFailed" to listOf(Node.Text("会话已失败")),
-    "server.pushWakeupReasonTurnQueued" to listOf(Node.Text("该轮次正在排队，尚未开始")),
-    "server.pushLoopMissedBody" to listOf(Node.Text("唤醒循环漏过了 "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")), "other" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")))), Node.Text("："), Node.Arg("reason"), Node.Text("。")),
-    "server.pushWakeupDroppedBody" to listOf(Node.Text("定时唤醒已丢弃："), Node.Arg("reason"), Node.Text("。")),
-    "server.pushWikiReviewModeManualTitle" to listOf(Node.Text("知识库已切换为手动审核")),
-    "server.pushWikiReviewModeManualBody" to listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 次抽检中有 "), Node.Arg("rejected"), Node.Text(" 次被驳回，因此在你切换回自动模式前，所有变更均需由你审核后才会生效。")),
-    "server.pushWikiVerificationTrippedTitle" to listOf(Node.Text("知识库提取已暂停冷却")),
-    "server.pushWikiVerificationTrippedBody" to listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 条已验证的维护提案中有 "), Node.Arg("unsupported"), Node.Text(" 条在来源中无依据，因此维护提取已暂停进入冷却期，自动验证与质疑分诊仍保持开启。")),
-    "server.pushWikiMemoryWritesQuietTitle" to listOf(Node.Text("知识库维护连续 "), Node.Arg("runs"), Node.Text(" 次运行未检测到记忆写入")),
-    "server.pushWikiMemoryWritesQuietBody" to listOf(Node.Arg("title"), Node.Text("：已读取 Claude 会话，但没有任何会话写入记忆文件。Claude 保存记忆文件的方式可能已发生变化。")),
-    "server.pushWikiRepositoryAttentionTitle" to listOf(Node.Text("知识库代码检查已暂停 "), Node.Arg("runs"), Node.Text(" 次运行")),
-    "server.pushWikiRepositoryAttentionBody" to listOf(Node.Arg("title"), Node.Text("："), Node.Arg("detail"), Node.Text("。请在知识库设置中修复。")),
-    "server.pushWikiMaintenanceFailingTitle" to listOf(Node.Text("知识库维护已连续失败 "), Node.Arg("failures"), Node.Text(" 次")),
-    "server.pushWikiMaintenanceFailingBody" to listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。")),
-    "server.pushWikiMaintenanceFailingBodyWithError" to listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。最近一次错误："), Node.Arg("error")),
-    "server.pushFeishuEventEngineSignedOut" to listOf(Node.Text("引擎已退出登录")),
-    "server.pushFeishuEventAccountNeedsAction" to listOf(Node.Text("账号需要处理")),
-    "server.pushFeishuEventClaudeRegionBlocked" to listOf(Node.Text("此运行器无法使用 Claude")),
-    "server.pushFeishuEventRunnerUpdating" to listOf(Node.Text("运行器正在更新")),
-    "server.pushFeishuEventRunnerOffline" to listOf(Node.Text("运行器已离线")),
-    "server.pushFeishuEventRunnerOnline" to listOf(Node.Text("运行器已恢复在线")),
-    "server.pushFeishuEventConfirmationRaised" to listOf(Node.Text("协调者已提交此项待你决定")),
-    "server.pushFeishuEventConfirmationProblems" to listOf(Node.Text("你确认后发现了问题")),
-    "server.pushFeishuEventOwnerRequest" to listOf(Node.Text("待你处理的请求")),
-    "server.pushFeishuEventCrossingRequest" to listOf(Node.Text("跨项目请求")),
-    "server.pushFeishuEventDecisionCard" to listOf(Node.Text("待你决定的事项")),
-    "server.pushFeishuEventWatchMatched" to listOf(Node.Text("监听已触发")),
-    "server.pushFeishuEventLoopMissed" to listOf(Node.Text("唤醒循环漏触发")),
-    "server.pushFeishuEventWakeupDropped" to listOf(Node.Text("定时唤醒已丢弃")),
-    "server.pushFeishuEventWikiReviewModeManual" to listOf(Node.Text("知识库已切换为手动审核")),
-    "server.pushFeishuEventWikiReviewModeTiered" to listOf(Node.Text("知识库提取已暂停冷却")),
-    "server.pushFeishuEventWikiMaintenanceFailing" to listOf(Node.Text("知识库维护需要关注")),
-    "server.pushFeishuEventProjectOrphan" to listOf(Node.Text("无人接手此项")),
-    "server.pushFeishuEventHeldMessage" to listOf(Node.Text("消息未发送")),
-    "server.pushFeishuEventLandingAwaitingOwner" to listOf(Node.Text("需要合并审批")),
-    "server.pushFeishuEventSchedule" to listOf(Node.Text("定时任务")),
-    "server.pushFeishuEventCondition" to listOf(Node.Text("条件触发")),
-    "server.pushFeishuEventDefault" to listOf(Node.Text("Orbit 提醒")),
-    "server.pushSettleFinished" to listOf(Node.Text("已完成")),
-    "server.pushSettleFailed" to listOf(Node.Text("失败")),
-    "server.pushSettleFailedWithError" to listOf(Node.Text("失败 · "), Node.Arg("excerpt")),
-    "server.pushOwnerItemMergeTitle" to listOf(Node.Text("将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("upstream"), Node.Text("？")),
-    "server.pushOwnerItemMergeBody" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("已通过合并代码树检查")),
-    "server.pushOwnerItemCoordinatorQuestionTitle" to listOf(Node.Text("协调者有一个问题")),
-    "server.pushOwnerItemFusePausedTitle" to listOf(Node.Text("协调者已自行暂停")),
-    "server.pushOwnerItemLandedWithoutConfirmationTitle" to listOf(Node.Text("未经你确认已合入")),
-    "server.pushOwnerItemEscalatedLeaseExpired" to listOf(Node.Text("已转交给你——运行器已 "), Node.Arg("minutes"), Node.Text(" 分钟未上报")),
-    "server.pushOwnerItemEscalatedCoordinatorEnded" to listOf(Node.Text("已转交给你——协调者会话已结束")),
-    "server.pushOwnerItemEscalatedChainLimit" to listOf(Node.Text("已转交给你——此链路第 3 次失败")),
-    "server.pushOwnerItemEscalatedHandedOver" to listOf(Node.Text("已转交给你——协调者已移交给你")),
-    "server.pushOwnerItemEscalatedNoCoordinator" to listOf(Node.Text("已转交给你——此项目没有协调者")),
-    "server.pushOwnerItemEscalatedUnreachable" to listOf(Node.Text("已转交给你——协调者无法接收消息")),
-    "server.pushOwnerItemEscalatedNoOneActed" to listOf(Node.Text("已转交给你——已等待 "), Node.Arg("span"), Node.Text(" 无人处理")),
-    "server.pushOwnerItemWaitedAWhile" to listOf(Node.Text("一段时间")),
-    "server.pushSpanSeconds" to listOf(Node.Arg("count"), Node.Text(" 秒")),
-    "server.pushSpanMinutes" to listOf(Node.Arg("count"), Node.Text(" 分钟")),
-    "server.pushSpanHours" to listOf(Node.Arg("count"), Node.Text(" 小时")),
-    "server.pushSpanHoursMinutes" to listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
-    "server.pushSpanDays" to listOf(Node.Arg("count"), Node.Text(" 天")),
-    "server.pushSpanDaysHours" to listOf(Node.Arg("days"), Node.Text(" 天 "), Node.Arg("hours"), Node.Text(" 小时")),
-    "server.pushCoordinatorHealthNoCoordinator" to listOf(Node.Text("已转交给你——此项目没有协调者")),
-    "server.pushCoordinatorHealthSessionDeleted" to listOf(Node.Text("已转交给你——协调者会话已被删除")),
-    "server.pushCoordinatorHealthSessionFailed" to listOf(Node.Text("已转交给你——协调者会话失败")),
-    "server.pushCoordinatorHealthSessionEnded" to listOf(Node.Text("已转交给你——协调者会话已结束")),
-    "server.pushCoordinatorHealthRunnerOffline" to listOf(Node.Text("已转交给你——协调者运行器离线 "), Node.Arg("op"), Node.Text("15 分钟")),
-    "server.pushCoordinatorHealthIdleNoActivity" to listOf(Node.Text("已转交给你——协调者已空闲 "), Node.Arg("window"), Node.Text(" 无活动")),
-    "server.pushFuseSelfStartedTurns" to listOf(Node.Text("今天已自主发起 "), Node.Arg("observed"), Node.Text(" 轮对话——上限为 "), Node.Arg("limit")),
-    "server.pushFuseSessionsOpened" to listOf(Node.Text("今天已开启 "), Node.Arg("observed"), Node.Text(" 个会话——上限为 "), Node.Arg("limit")),
-    "server.pushFuseSuccessorRetries" to listOf(Node.Text("同一项工作已重试 "), Node.Arg("observed"), Node.Text(" 次——上限为 "), Node.Arg("limit")),
-    "server.pushFuseDefault" to listOf(Node.Text("今天已使用自主额度 "), Node.Arg("observed"), Node.Text(" / "), Node.Arg("limit")),
-    "server.pushCrossingTakeOut" to listOf(Node.Text("将任务移出“"), Node.Arg("from"), Node.Text("”？")),
-    "server.pushCrossingMoveBetween" to listOf(Node.Text("将任务从“"), Node.Arg("from"), Node.Text("”移至“"), Node.Arg("to"), Node.Text("”？")),
-    "server.pushCrossingAskWork" to listOf(Node.Text("“"), Node.Arg("from"), Node.Text("”请求在“"), Node.Arg("to"), Node.Text("”中执行工作")),
-    "server.pushOwnerCardEvidence" to listOf(Node.Text("这些证据能证明任务已完成吗？· 第 "), Node.Arg("revision"), Node.Text(" 版")),
-    "server.pushOwnerCardOwnerConfirmation" to listOf(Node.Text("等待你的确认")),
-    "server.pushOwnerCardCriteriaDecision" to listOf(Node.Text("有一项验收标准变更等待你决定")),
-    "server.pushOwnerCardStandardSet" to listOf(Node.Text("确认新的验收标准？")),
-    "server.pushOwnerCardDoneRequest" to listOf(Node.Text("这个项目完成了吗？")),
-    "server.pushOwnerCardRecordAsDone" to listOf(Node.Text("此项目看起来已完成 · 标记为已完成？")),
-    "server.pushOwnerCardScheduleDefaultTitle" to listOf(Node.Text("定时任务")),
-    "server.pushOwnerCardScheduleCreate" to listOf(Node.Text("创建定时任务？")),
-    "server.pushOwnerCardScheduleUpdate" to listOf(Node.Text("此定时任务有一项变更等待你确认")),
-    "server.pushOwnerRequestDecision" to listOf(Node.Text("需要决定")),
-    "server.pushOwnerRequestSecret" to listOf(Node.Text("需要密钥")),
-    "server.pushOwnerRequestManualStep" to listOf(Node.Text("需要操作")),
-    "server.pushOwnerRequestConfirm" to listOf(Node.Text("请确认")),
-    "server.pushOwnerRequestWikiCreate" to listOf(Node.Text("创建知识库？")),
-    "server.pushOwnerRequestSettingsChange" to listOf(Node.Text("确认设置")),
-    "server.pushOwnerRequestBrowserSignIn" to listOf(Node.Text("需要登录")),
-    "server.pushOwnerRequestChange" to listOf(Node.Text("设置变更")),
-    "server.pushOwnerRequestProjectReopen" to listOf(Node.Text("重新打开项目？")),
-    "server.pushOwnerRequestGitIdentity" to listOf(Node.Text("需要 Git 名称和邮箱")),
-    "server.pushOwnerRequestLandingPolicyChange" to listOf(Node.Text("合入策略变更")),
-    "server.pushAccountHealthUnclassified" to listOf(Node.Arg("product"), Node.Text(" 在此账号上连续 "), Node.Arg("count"), Node.Text(" 次启动运行失败。Orbit 正在使用你的其他账号。")),
-    "server.pushAccountHealthClassified" to listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。")),
-    "server.pushAccountHealthClassifiedWithSaid" to listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行：“"), Node.Arg("said"), Node.Text("”。Orbit 正在使用你的其他账号，并会不定期重试此账号。")),
-    "server.pushClaudeRegionBlocked" to listOf(Node.Text("Claude Code 无法在 "), Node.Arg("machine"), Node.Text(" 上使用 Anthropic——该机器当前连接位于 "), Node.Arg("region"), Node.Text("。使用 Anthropic 账号或密钥的会话将暂停等待，直到你切换提供商或迁移会话。")),
-    "server.pushOrphanCoordinatorEndedTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：已暂停")),
-    "server.pushOrphanCoordinatorEndedException" to listOf(Node.Text("其协调者已结束，且有一项异常正等待处理。")),
-    "server.pushOrphanCoordinatorEndedEvidence" to listOf(Node.Text("其协调者已结束，且有完成证据正等待审核。")),
-    "server.pushOrphanNobodyHasThisTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：无人接手此项")),
-    "server.pushOrphanLineBlockedTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：合入线仍处于阻塞状态")),
-    "server.pushOrphanLineBlockedBody" to listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("”已阻塞其他 "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")))), Node.Text("的合入达 "), Node.Arg("heldSpan"), Node.Text("，且负责处理的运行已空闲。协调者已于 "), Node.Arg("toldSpan"), Node.Text(" 前收到通知。")),
-    "server.pushScheduleOverBudgetTitle" to listOf(Node.Arg("title"), Node.Text(" 跳过了一次运行")),
-    "server.pushScheduleOverBudgetBody" to listOf(Node.Text("未启动运行：过去 7 天内已启动 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次运行")))), Node.Text("，已达到你的上限。随着较早的运行滑出 7 天窗口，后续计划将恢复执行；手动“立即运行”仍可启动一次。")),
-    "server.pushScheduleFailedTitle" to listOf(Node.Arg("title"), Node.Text(" 失败")),
-    "server.pushScheduleFailedTitleInARow" to listOf(Node.Arg("title"), Node.Text(" 已连续失败 "), Node.Arg("count"), Node.Text(" 次")),
-    "server.pushScheduleFailedBody" to listOf(Node.Text("上次运行"), Node.Arg("reason"), Node.Text("。在你暂停前，它仍会按计划继续运行。")),
-    "server.pushScheduleFailureRunnerUnavailable" to listOf(Node.Text("未找到在线的运行器")),
-    "server.pushScheduleFailureRunnerFull" to listOf(Node.Text("在窗口关闭前一直在等待满载的运行器")),
-    "server.pushScheduleFailureQuota" to listOf(Node.Text("触及引擎使用配额上限")),
-    "server.pushScheduleFailureEngineCrashedBeforeStart" to listOf(Node.Text("在引擎启动前就已停止")),
-    "server.pushScheduleFailureReportedFailed" to listOf(Node.Text("报告了失败")),
-    "server.pushScheduleFailureNoReport" to listOf(Node.Text("结束时未提交报告")),
-    "server.pushScheduleFailureEngineCrashed" to listOf(Node.Text("因引擎停止而结束")),
-    "server.pushScheduleFailureApprovalTimeout" to listOf(Node.Text("等待审批超过 2 小时无回复")),
-    "server.pushScheduleFailureRunLimit" to listOf(Node.Text("超出了运行上限")),
-    "server.pushScheduleFailureCancelledByOwner" to listOf(Node.Text("已被你停止")),
-    "server.pushScheduleFailureOverBudget" to listOf(Node.Text("超出了本周允许的运行次数")),
-    "server.pushScheduleFailureLandingFailed" to listOf(Node.Text("无法合入主分支")),
-    "server.pushScheduleFailureRanEarly" to listOf(Node.Text("已通过“立即运行”提前执行")),
-    "server.pushScheduleFailureReportedFailedWithSummary" to listOf(Node.Text("报告了失败："), Node.Arg("summary")),
-    "server.pushScheduleFailureLandingFailedWithSummary" to listOf(Node.Text("无法合入主分支："), Node.Arg("summary")),
-    "server.pushScheduleHeldTitle" to listOf(Node.Arg("title"), Node.Text(" 已搁置")),
-    "server.pushScheduleHeldBody" to listOf(Node.Text("无法在 "), Node.Arg("when"), Node.Text(" 启动："), Node.Arg("reason"), Node.Text("。在"), Node.Arg("until"), Node.Text("并由你恢复前，不会再运行。")),
-    "server.pushScheduleHeldWorkspaceNotOwnedClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已不再属于你")),
-    "server.pushScheduleHeldWorkspaceNotOwnedUntil" to listOf(Node.Text("该工作区重新归属于你")),
-    "server.pushScheduleHeldWorkspaceDeletedClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已被删除")),
-    "server.pushScheduleHeldWorkspaceDeletedUntil" to listOf(Node.Text("改在其他工作区运行")),
-    "server.pushScheduleHeldWorkspaceDisabledClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已停用")),
-    "server.pushScheduleHeldWorkspaceDisabledUntil" to listOf(Node.Text("该工作区重新启用")),
-    "server.pushScheduleHeldAgentMissingClause" to listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已不存在")),
-    "server.pushScheduleHeldAgentMissingInWorkspaceClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已不存在")),
-    "server.pushScheduleHeldAgentMissingUntil" to listOf(Node.Text("重新配置智能体")),
-    "server.pushScheduleHeldAgentDisabledClause" to listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已停用")),
-    "server.pushScheduleHeldAgentDisabledInWorkspaceClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已停用")),
-    "server.pushScheduleHeldAgentDisabledUntil" to listOf(Node.Text("该智能体重新启用")),
-    "server.pushScheduleHeldOutsideEnvelopeClause" to listOf(Node.Text("已超出你允许的范围")),
-    "server.pushScheduleHeldOutsideEnvelopeUntil" to listOf(Node.Text("你重新授权")),
-    "server.pushScheduleHeldAccessNotEnforceableClause" to listOf(Node.Text("目标引擎无法强制执行其访问级别")),
-    "server.pushScheduleHeldAccessNotEnforceableUntil" to listOf(Node.Text("改在支持该级别的引擎上运行")),
-    "server.pushScheduleHeldModeWiderClause" to listOf(Node.Text("你账号的默认权限模式比该任务所需更严格（请在“设置 "), Node.Arg("sep"), Node.Text(" 常规”中设为默认）")),
-    "server.pushScheduleHeldModeWiderUntil" to listOf(Node.Text("你的默认模式允许该权限")),
-    "server.pushScheduleHeldNoRepositoryClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 未绑定代码仓库")),
-    "server.pushScheduleHeldNoRepositoryUntil" to listOf(Node.Text("绑定代码仓库")),
-    "server.pushScheduleHeldSessionRefusedClause" to listOf(Node.Text("无法为本次运行打开会话")),
-    "server.pushScheduleHeldSessionRefusedUntil" to listOf(Node.Text("该问题修复")),
-    "server.pushScheduleHeldWorktreeDisabledClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已禁用 worktree")),
-    "server.pushScheduleHeldWorktreeDisabledUntil" to listOf(Node.Text("启用 worktree")),
-    "server.pushScheduleHeldDefaultAgent" to listOf(Node.Text("该智能体")),
-    "server.pushScheduleHeldDefaultWorkspace" to listOf(Node.Text("该工作区")),
-    "server.pushScheduleApprovalTitle" to listOf(Node.Arg("title"), Node.Text(" 请求运行命令")),
-    "server.pushScheduleApprovalBody" to listOf(Node.Text("如果在 "), Node.Arg("deadline"), Node.Text(" 前无人回复，本次运行将失败；下次运行将于 "), Node.Arg("next"), Node.Text(" 开始。")),
-    "server.pushScheduleWidenTitleLand" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 合入主分支？")),
-    "server.pushScheduleWidenTitleAccessLevel" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 创建 PR？")),
-    "server.pushScheduleWidenTitleRunsPerWeek" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 更频繁地运行？")),
-    "server.pushScheduleWidenTitleWorkspace" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 在 "), Node.Arg("workspace"), Node.Text(" 中运行？")),
-    "server.pushScheduleWidenTitleProbeCommand" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 使用新命令进行检查？")),
-    "server.pushScheduleWidenTitleDiagnosticCommands" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 运行新的诊断命令？")),
-    "server.pushScheduleWidenBody" to listOf(Node.Arg("reason"), Node.Text(" 当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked")),
-    "server.pushScheduleWidenBodyNoReason" to listOf(Node.Text("当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked")),
-    "server.pushScheduleFiringTitle" to listOf(Node.Arg("title"), Node.Text("："), Node.Arg("condition"), Node.Text("，读数 "), Node.Arg("reading")),
-    "server.pushScheduleFiringTitleFallback" to listOf(Node.Arg("title"), Node.Text("：触发条件已满足")),
-    "server.pushScheduleFiringBodyChangedFallback" to listOf(Node.Text("条件已触发，且运行报告了变更。")),
-    "server.pushScheduleFiringBodyNoChange" to listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。")),
-    "server.pushScheduleFiringBodyNoChangeWithSummary" to listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。"), Node.Arg("summary")),
-    "server.pushScheduleGoalReachedTitle" to listOf(Node.Arg("title"), Node.Text(" 已自动结束")),
-    "server.pushScheduleGoalReachedBody" to listOf(Node.Text("一次运行发现已无内容需要继续监控，已结束此定时任务。撤销可恢复运行。")),
-    "server.pushScheduleReportedLateTitle" to listOf(Node.Arg("title"), Node.Text(" 补交了报告")),
-    "server.pushSchedulePlannedEndBody" to listOf(Node.Text("按计划在运行 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次")))), Node.Text("后停止")),
-    "server.pushScheduleOnceMissedTitle" to listOf(Node.Arg("title"), Node.Text(" 未运行")),
-    "server.pushScheduleOnceMissedBody" to listOf(Node.Text("其一次性运行已错过，之后不会再执行。")),
-    "server.pushScheduleDateToday" to listOf(Node.Text("今天")),
-    "server.pushScheduleDateTomorrow" to listOf(Node.Text("明天")),
-    "server.pushScheduleDateYesterday" to listOf(Node.Text("昨天")),
-    "server.pushScheduleDateAt" to listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time")),
-    "server.pushConditionAgeMinutes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟"))))),
-    "server.pushConditionAgeHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时"))))),
-    "server.pushConditionAgeDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天"))))),
-    "server.pushConditionReasonTimeout" to listOf(Node.Text("检查已连续超时 "), Node.Arg("count"), Node.Text(" 次。")),
-    "server.pushConditionReasonError" to listOf(Node.Text("检查已连续失败 "), Node.Arg("count"), Node.Text(" 次。")),
-    "server.pushConditionReasonRunnerOffline" to listOf(Node.Text("已 "), Node.Arg("age"), Node.Text(" 未收到读数：其运行器可能已离线。")),
-    "server.pushConditionReasonRunnerAsleep" to listOf(Node.Text("其运行器正在休眠，当前未执行检查。")),
-    "server.pushConditionLastReading" to listOf(Node.Text("上次读数为 "), Node.Arg("reading"), Node.Text("（"), Node.Arg("age"), Node.Text("前）。")),
-    "server.pushConditionNeverRead" to listOf(Node.Text("尚未读取到任何数值。")),
-    "server.pushConditionUnknownTitle" to listOf(Node.Text("无法读取："), Node.Arg("text")),
-    "server.pushConditionUnknownBody" to listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last")),
-    "server.pushConditionStillWaitingTitle" to listOf(Node.Text("仍在等待“"), Node.Arg("text"), Node.Text("”。继续等待吗？")),
-    "server.pushConditionStillWaitingBody" to listOf(Node.Text("已连续 "), Node.Arg("days"), Node.Text(" 天未满足条件。")),
-    "server.emailAdminDefaultName" to listOf(Node.Text("管理员")),
-    "server.emailWelcomeSubject" to listOf(Node.Text("欢迎使用 Orbit，"), Node.Arg("firstName")),
-    "server.emailWelcomeHeading" to listOf(Node.Text("你的 Orbit 账号已就绪")),
-    "server.emailWelcomeIntro" to listOf(Node.Text("你好 "), Node.Arg("firstName"), Node.Text("，你在 "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(" 上使用 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 的账号已开通。"), Node.Arg("signInLine")),
-    "server.emailWelcomeSignInGoogle" to listOf(Node.Text("请使用该邮箱地址通过 Google 登录。")),
-    "server.emailWelcomeSignInAdminPassword" to listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), Node.Arg("admin"), Node.Text(" 提供给你的密码登录。")),
-    "server.emailWelcomeSignInAdminPasswordless" to listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。")),
-    "server.emailWelcomeCta" to listOf(Node.Text("打开 Orbit")),
-    "server.emailWelcomeCtaText" to listOf(Node.Text("打开 Orbit："), Node.Arg("origin")),
-    "server.emailWelcomeStep1ManagedTitle" to listOf(Node.Text("正在为你准备运行器")),
-    "server.emailWelcomeStep1ManagedBody" to listOf(Node.Text("智能体运行在专属机器上。当前部署会为你自动配置，无需手动安装。")),
-    "server.emailWelcomeStep1SelfTitle" to listOf(Node.Text("连接一台电脑")),
-    "server.emailWelcomeStep1SelfBody" to listOf(Node.Text("请在“设置 → 运行器”中安装运行器。你的智能体将在该机器上运行，并使用该机器的权限。")),
-    "server.emailWelcomeStep2Title" to listOf(Node.Text("开启你的第一个会话")),
-    "server.emailWelcomeStep2Body" to listOf(Node.Text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。")),
-    "server.emailWelcomeStep3Title" to listOf(Node.Text("随时随地掌握进度")),
-    "server.emailWelcomeStep3Body" to listOf(Node.Text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。")),
-    "server.emailWelcomeFooter" to listOf(Node.Text("你收到这封一次性邮件，是因为有人在 "), Node.Arg("host"), Node.Text(" 上为 "), Node.Arg("email"), Node.Text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。")),
-    "server.emailSessionInviteUntitledSession" to listOf(Node.Text("未命名会话")),
-    "server.emailSessionInviteSubject" to listOf(Node.Arg("owner"), Node.Text(" 邀请你在“"), Node.Arg("title"), Node.Text("”中回复")),
-    "server.emailSessionInviteBody" to listOf(Node.Arg("owner"), Node.Text(" 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 "), Node.Arg("owner"), Node.Text(" 的智能体并在 "), Node.Arg("owner"), Node.Text(" 的机器上运行。")),
-    "server.emailSessionInviteCta" to listOf(Node.Text("打开对话")),
-    "server.emailSessionInviteCtaText" to listOf(Node.Text("打开对话："), Node.Arg("link")),
-    "server.emailSessionInviteOrOpen" to listOf(Node.Text("或者打开 "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
-    "server.emailSessionInviteSignIn" to listOf(Node.Text("使用 "), Node.Arg("email"), Node.Text(" 登录即可打开。")),
-    "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")), "other" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？"))))),
-    "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("登录 "), Node.Arg("site")),
-    "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("要为 "), Node.Arg("repository"), Node.Text(" 创建 Wiki 吗？")),
-    "server.ownerRequestTitleGitIdentity" to listOf(Node.Arg("runner"), Node.Text(" 上的 Git 需要为 "), Node.Arg("repository"), Node.Text(" 设置姓名和邮箱")),
-    "server.ownerRequestTitleProjectReopen" to listOf(Node.Text("要重新打开项目“"), Node.Arg("project"), Node.Text("”吗？")),
-    "server.ownerRequestTitleLandingPolicyChange" to listOf(Node.Text("要更新“"), Node.Arg("project"), Node.Text("”的合入策略吗？")),
-    "server.helpCategoryGetStarted" to listOf(Node.Text("快速开始")),
-    "server.helpCategoryWorkspacesAndSessions" to listOf(Node.Text("工作区与会话")),
-    "server.helpCategoryProjectsAndTasks" to listOf(Node.Text("项目与任务")),
-    "server.helpCategoryWiki" to listOf(Node.Text("Wiki")),
-    "server.helpCategoryMachinesAndEngines" to listOf(Node.Text("机器与引擎")),
-    "server.helpCategoryModelsKeysAndAccounts" to listOf(Node.Text("模型、密钥与账号")),
-    "server.helpCategoryPhoneAndDesktopApps" to listOf(Node.Text("手机与桌面应用")),
-    "server.helpCategoryIntegrationsAndApi" to listOf(Node.Text("集成与 API")),
-    "server.helpCategoryAdminAndSelfHosting" to listOf(Node.Text("管理与自托管")),
-    "server.helpAskSourcesHeader" to listOf(Node.Text("参考来源：")),
-    "server.helpAskNoKey" to listOf(Node.Text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。")),
-    "server.helpAskUnreachable" to listOf(Node.Text("无法连接 DeepSeek 或请求超时，请重试。")),
-    "server.helpAskBadStatus" to listOf(Node.Text("DeepSeek 返回状态码 "), Node.Arg("status"), Node.Text("，请稍后重试。")),
-    "server.helpAskEmptyAnswer" to listOf(Node.Text("DeepSeek 未返回回答，请重试。")),
-    "server.helpAskGenericFailed" to listOf(Node.Text("Orbit 暂时无法回答此问题，请重试。")),
-    "server.helpAskStaleError" to listOf(Node.Text("未收到回答，请重试。")),
-    "server.errHelpUnknownLanguage" to listOf(Node.Text("未知的帮助语言："), Node.Arg("language")),
-    "server.errHelpArticleNotFound" to listOf(Node.Text("未找到该帮助文章")),
-    "server.errHelpAskContentEmpty" to listOf(Node.Text("请输入问题内容。")),
-    "server.errHelpAskContentTooLong" to listOf(Node.Text("问题内容不能超过 "), Node.Arg("max"), Node.Text(" 个字符。")),
-    "server.errHelpAskNoKey" to listOf(Node.Text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。")),
-    "server.errHelpAskFull" to listOf(Node.Text("此提问已达到消息上限，请发起新问题。")),
-    "server.errHelpAskWorking" to listOf(Node.Text("上一个问题仍在回答中，请稍候。")),
-    "server.errHelpAskNotFound" to listOf(Node.Text("未找到该提问")),
-    "server.errHelpAskNoAdmin" to listOf(Node.Text("此 Orbit 实例上没有其他管理员可接收该问题。")),
-    "server.errFeishuOpenWorkspaceRequired" to listOf(Node.Text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。")),
-    "server.errFeishuAppTaken" to listOf(Node.Text("此飞书应用已连接到另一个 Orbit 账号。")),
-    "server.errFeishuNotAllowed" to listOf(Node.Text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")),
-    "server.errFeishuNoApp" to listOf(Node.Text("此账号尚未连接飞书应用。")),
-    "server.errFeishuNoOwner" to listOf(Node.Text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")),
-    "server.errFeishuAppOff" to listOf(Node.Text("此飞书应用已关闭，请先开启后再发送测试消息。")),
-    "server.errFeishuSecretUnreadable" to listOf(Node.Text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")),
-    "server.errFeishuSendFailed" to listOf(Node.Text("飞书未能送达测试消息（"), Node.Arg("reason"), Node.Text("）。")),
-    "server.errFeishuCredentialsEmpty" to listOf(Node.Text("请同时填写 App ID 和 App Secret。")),
-    "server.errFeishuCredentialsRejected" to listOf(Node.Text("飞书拒绝了此 App ID 和 App Secret："), Node.Arg("reason"), Node.Text("（错误码 "), Node.Arg("code"), Node.Text("）。未保存任何更改。")),
-    "server.errFeishuUnreachable" to listOf(Node.Text("Orbit 无法向 "), Node.Arg("host"), Node.Text(" 验证这些凭据（"), Node.Arg("reason"), Node.Text("）。未保存任何更改，请重试。")),
-    "server.errFeishuChatTicketInvalid" to listOf(Node.Text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")),
-    "server.errFeishuChatBotRemoved" to listOf(Node.Text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")),
-    "server.errFeishuChatUsesAppSettings" to listOf(Node.Text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")),
-    "server.errFeishuChatNotFound" to listOf(Node.Text("未找到该已连接的群聊。")),
-    "server.errWorkspaceNotFound" to listOf(Node.Text("未找到该工作区。")),
-    "server.errSessionEnded" to listOf(Node.Text("会话已结束")),
-    "server.errSessionInTrash" to listOf(Node.Text("会话已在回收站中")),
-    "server.errSessionNoRunner" to listOf(Node.Text("此工作区尚未绑定运行节点。")),
-    "server.errWorkspaceDisabled" to listOf(Node.Text("此工作区已禁用。")),
-    "server.errTranslationFailed" to listOf(Node.Text("消息翻译失败。")),
-    "server.feishuOpenInOrbit" to listOf(Node.Text("在 Orbit 中打开")),
-    "server.feishuDetailsHidden" to listOf(Node.Text("已根据你的设置隐藏详情")),
-    "server.feishuCutNote" to listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）")),
-    "server.feishuTooLongNote" to listOf(Node.Text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。")),
-    "server.feishuReplyHint" to listOf(Node.Text("直接回复此消息即可向会话发送回复。")),
-    "server.feishuAnswerInOrbit" to listOf(Node.Text("请在 Orbit 中处理。")),
-    "server.feishuUntitledSession" to listOf(Node.Text("未命名会话")),
-    "server.feishuStartedBySomeone" to listOf(Node.Text("一位飞书用户")),
-    "server.feishuStartedBySomeGroup" to listOf(Node.Text("某个群聊")),
-    "server.feishuStartedByDirect" to listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在私聊中发起")),
-    "server.feishuStartedByGroup" to listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在群聊 "), Node.Arg("group"), Node.Text(" 中发起")),
-    "server.feishuApprovalsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复"))))),
-    "server.feishuApprovalsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批"))))),
-    "server.feishuStatusFinished" to listOf(Node.Text("已完成")),
-    "server.feishuStatusFailed" to listOf(Node.Text("已失败")),
-    "server.feishuAgentSentMessage" to listOf(Node.Text("智能体给你发来一条消息")),
-    "server.feishuNeedsYourReplyTool" to listOf(Node.Text("等待你的回复 · "), Node.Arg("tool")),
-    "server.feishuAgentAskedQuestion" to listOf(Node.Text("智能体向你提出了一个问题")),
-    "server.feishuConfirmPrefix" to listOf(Node.Text("待确认："), Node.Arg("kind")),
-    "server.feishuAllowOnce" to listOf(Node.Text("允许一次")),
-    "server.feishuDeny" to listOf(Node.Text("拒绝")),
-    "server.feishuSubmit" to listOf(Node.Text("提交")),
-    "server.feishuChooseOne" to listOf(Node.Text("选择一项")),
-    "server.feishuChooseOneOrMore" to listOf(Node.Text("选择一项或多项")),
-    "server.feishuOrTypeOwnAnswer" to listOf(Node.Text("或输入你的回答")),
-    "server.feishuProjectCreateBind" to listOf(Node.Text("此会话将成为该项目的协调者。")),
-    "server.feishuProjectCreateNew" to listOf(Node.Text("将开启新的协调者会话。")),
-    "server.feishuProjectCreateNewInWorkspace" to listOf(Node.Text("将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。")),
-    "server.feishuProjectCreateNewWithCurrent" to listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将开启新的协调者会话。")),
-    "server.feishuProjectCreateNewWithCurrentInWorkspace" to listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。")),
-    "server.feishuOwnerItemApproveMerge" to listOf(Node.Text("合并到主分支需要你的批准")),
-    "server.feishuOwnerItemCoordinatorQuestion" to listOf(Node.Text("协调者有一个问题")),
-    "server.feishuOwnerItemEscalated" to listOf(Node.Text("已升级交由你处理")),
-    "server.feishuOwnerItemFusePaused" to listOf(Node.Text("协调者已自动暂停")),
-    "server.feishuOwnerItemLandedWithoutConfirmation" to listOf(Node.Text("未经你确认已合入")),
-    "server.feishuOrbitCardTaskCreate" to listOf(Node.Text("创建任务")),
-    "server.feishuOrbitCardTaskBatch" to listOf(Node.Text("批量创建任务")),
-    "server.feishuOrbitCardProjectCreate" to listOf(Node.Text("创建项目")),
-    "server.feishuOrbitCardAgentCreate" to listOf(Node.Text("创建工作区")),
-    "server.feishuOrbitCardAgentUpdate" to listOf(Node.Text("修改工作区")),
-    "server.feishuOrbitCardAgentDelete" to listOf(Node.Text("删除工作区")),
-    "server.feishuOrbitCardRunnerDelete" to listOf(Node.Text("删除运行节点")),
-    "server.feishuOrbitCardBrowserClearLogins" to listOf(Node.Text("清除已保存的登录状态")),
-    "server.feishuOrbitCardDagChange" to listOf(Node.Text("调整依赖关系")),
-    "server.feishuOrbitCardBlockerResolve" to listOf(Node.Text("解决阻塞项")),
-    "server.feishuOrbitCardSkipMergeCheck" to listOf(Node.Text("跳过合并检查直接合入")),
-    "server.feishuOrbitCardUpdateIntegration" to listOf(Node.Text("修改合并检查")),
-    "server.feishuOrbitCardProviderCreate" to listOf(Node.Text("添加提供商")),
-    "server.feishuOrbitCardProviderUpdate" to listOf(Node.Text("修改提供商")),
-    "server.feishuOrbitCardProviderDelete" to listOf(Node.Text("移除提供商")),
-    "server.feishuOrbitCardFallback" to listOf(Node.Text("Orbit 确认")),
-    "server.feishuConnectGroupTitle" to listOf(Node.Text("连接此群聊")),
-    "server.feishuConnectGroupNamedTitle" to listOf(Node.Text("连接群聊 "), Node.Arg("chatName")),
-    "server.feishuConnectGroupButton" to listOf(Node.Text("选择设置")),
-    "server.feishuConnectGroupBody" to listOf(Node.Text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")),
-    "server.feishuConnectGroupExpiry" to listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。")), "other" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。"))))),
-    "server.feishuPickerTitle" to listOf(Node.Text("选择默认工作区")),
-    "server.feishuPickerBody" to listOf(Node.Text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")),
-    "server.feishuPickerChosenTitle" to listOf(Node.Text("已设置默认工作区")),
-    "server.feishuPickerChosenBody" to listOf(Node.Text("在此发送新消息将在 "), Node.Arg("name"), Node.Text(" 中开启会话。重新发送消息即可开始。")),
-    "server.feishuStatusEmptyTitle" to listOf(Node.Text("暂无待办事项")),
-    "server.feishuStatusEmptyBody" to listOf(Node.Text("Orbit 中目前没有等待你处理的事项。")),
-    "server.feishuStatusWaitingTitle" to listOf(Node.Text("等待你处理 · "), Node.Arg("count")),
-    "server.feishuStatusMore" to listOf(Node.Text("Orbit 中还有 "), Node.Arg("count"), Node.Text(" 项。")),
-    "server.feishuReplyCutNote" to listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）")),
-    "server.feishuReplyCutNoteGroup" to listOf(Node.Text("（内容过长已截断。）")),
-    "server.feishuOutcomeNoLongerWaiting" to listOf(Node.Text("Orbit 中已无需等待 · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowedInFeishu" to listOf(Node.Text("已在飞书中允许 · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowedInOrbit" to listOf(Node.Text("已在 Orbit 中允许 · "), Node.Arg("time")),
-    "server.feishuOutcomeAllowed" to listOf(Node.Text("已允许 · "), Node.Arg("time")),
-    "server.feishuOutcomeDeniedInFeishu" to listOf(Node.Text("已在飞书中拒绝 · "), Node.Arg("time")),
-    "server.feishuOutcomeDeniedInOrbit" to listOf(Node.Text("已在 Orbit 中拒绝 · "), Node.Arg("time")),
-    "server.feishuOutcomeDenied" to listOf(Node.Text("已拒绝 · "), Node.Arg("time")),
-    "server.feishuOutcomeAnsweredInFeishu" to listOf(Node.Text("已在飞书中回复 · "), Node.Arg("time")),
-    "server.feishuOutcomeAnsweredInOrbit" to listOf(Node.Text("已在 Orbit 中回复 · "), Node.Arg("time")),
-    "server.feishuOutcomeAnswered" to listOf(Node.Text("已回复 · "), Node.Arg("time")),
-    "server.feishuOutcomeResolvedInOrbit" to listOf(Node.Text("已在 Orbit 中解决 · "), Node.Arg("time")),
-    "server.feishuCoordinatorFallbackPrefix" to listOf(Node.Text("未经协调者审核 · ")),
-    "server.feishuCardWorking" to listOf(Node.Text("处理中…")),
-    "server.feishuCardAllowed" to listOf(Node.Text("已允许。")),
-    "server.feishuCardDenied" to listOf(Node.Text("已拒绝。")),
-    "server.feishuCardAnswered" to listOf(Node.Text("回答已发送。")),
-    "server.feishuCardIncomplete" to listOf(Node.Text("请回答所有问题后再提交。")),
-    "server.feishuCardQuestionHidden" to listOf(Node.Text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")),
-    "server.feishuCardStale" to listOf(Node.Text("已在 Orbit 中处理。")),
-    "server.feishuCardOff" to listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")),
-    "server.feishuCardRemember" to listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")),
-    "server.feishuCardOpenInOrbit" to listOf(Node.Text("请在 Orbit 中处理。")),
-    "server.feishuOwnerConnected" to listOf(Node.Text("你已绑定为此 Orbit 机器人的所有者。")),
-    "server.feishuOwnerExpired" to listOf(Node.Text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。")),
-    "server.feishuOwnerInvalid" to listOf(Node.Text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。")),
-    "server.feishuOwnerGroup" to listOf(Node.Text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。")),
-    "server.feishuOwnerDisconnected" to listOf(Node.Text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。")),
-    "server.feishuOwnerTest" to listOf(Node.Text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。")),
-    "server.feishuOwnerStranger" to listOf(Node.Text("此机器人仅接收所有者的私聊消息。")),
-    "server.feishuOwnerNoOwner" to listOf(Node.Text("此机器人尚未完成设置。")),
-    "server.feishuOwnerStrangerCard" to listOf(Node.Text("只有此机器人的所有者才能操作此卡片。")),
-    "server.feishuDirectNonText" to listOf(Node.Text("目前仅支持文本消息。")),
-    "server.feishuDirectHelp" to listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")),
-    "server.feishuDirectNotLinked" to listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")),
-    "server.feishuDirectNoWorkspace" to listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")),
-    "server.feishuDirectStarted" to listOf(Node.Text("已启动 · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace")),
-    "server.feishuDirectNotStarted" to listOf(Node.Text("Orbit 未能启动会话："), Node.Arg("reason"), Node.Text("。")),
-    "server.feishuDirectNotSent" to listOf(Node.Text("Orbit 未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。")),
-    "server.feishuDirectWorkspaceGone" to listOf(Node.Text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")),
-    "server.feishuDirectWorkspaceChosen" to listOf(Node.Text("默认工作区："), Node.Arg("name")),
-    "server.feishuOpenDirectStarted" to listOf(Node.Text("已启动 · "), Node.Arg("title")),
-    "server.feishuOpenDirectNotLinked" to listOf(Node.Text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")),
-    "server.feishuOpenDirectNotStarted" to listOf(Node.Text("未能启动会话："), Node.Arg("reason"), Node.Text("。")),
-    "server.feishuOpenDirectNotSent" to listOf(Node.Text("未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。")),
-    "server.feishuOpenNotAvailable" to listOf(Node.Text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")),
-    "server.feishuOpenPersonRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你已有 1 个会话正在运行，请等待其完成后再试。")), "other" to listOf(Node.Text("你已有 "), Node.Arg("count"), Node.Text(" 个会话正在运行，请等待其中一个完成后再试。"))))),
-    "server.feishuOpenPersonDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。"))))),
-    "server.feishuOpenTotalRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。"))))),
-    "server.feishuOpenTotalDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。"))))),
-    "server.feishuOpenSwitchedOff" to listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。")),
-    "server.feishuGroupConnectSent" to listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。")),
-    "server.feishuGroupStrangerConnect" to listOf(Node.Text("只有此机器人的所有者才能连接此群聊。")),
-    "server.feishuGroupExternal" to listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")),
-    "server.feishuGroupUnreadable" to listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")),
-    "server.feishuGroupNotConnected" to listOf(Node.Text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), Node.Arg("bot"), Node.Text(" connect”进行连接。")),
-    "server.feishuGroupSwitchedOff" to listOf(Node.Text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")),
-    "server.feishuGroupNotAllowed" to listOf(Node.Text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")),
-    "server.feishuGroupEmpty" to listOf(Node.Text("请在 @"), Node.Arg("bot"), Node.Text(" 后说明你的需求，例如：@"), Node.Arg("bot"), Node.Text(" 修复失败的测试。")),
-    "server.feishuGroupNotLinked" to listOf(Node.Text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("”，而非在话题内发送。")),
-    "server.feishuGroupRequestWord" to listOf(Node.Text("需求")),
-    "server.feishuGroupBusy" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。"))))),
-    "server.feishuGroupDailyLimit" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。"))))),
-    "server.feishuGroupGone" to listOf(Node.Text("未能启动会话：此群聊已断开连接。")),
-    "server.feishuGroupNeutralReason" to listOf(Node.Text("需要由机器人所有者处理")),
-    "server.feishuEventEngineSignedOut" to listOf(Node.Text("引擎已退出登录")),
-    "server.feishuEventAccountNeedsAction" to listOf(Node.Text("账号需要处理")),
-    "server.feishuEventClaudeRegionBlocked" to listOf(Node.Text("此运行节点不可用 Claude")),
-    "server.feishuEventRunnerUpdating" to listOf(Node.Text("运行节点正在更新")),
-    "server.feishuEventRunnerOffline" to listOf(Node.Text("运行节点已离线")),
-    "server.feishuEventRunnerOnline" to listOf(Node.Text("运行节点已恢复在线")),
-    "server.feishuEventConfirmationRaised" to listOf(Node.Text("协调者提交此项待你决策")),
-    "server.feishuEventConfirmationProblems" to listOf(Node.Text("确认后发现问题")),
-    "server.feishuEventOwnerRequest" to listOf(Node.Text("待你处理的请求")),
-    "server.feishuEventCrossingRequest" to listOf(Node.Text("跨项目请求")),
-    "server.feishuEventDecisionCard" to listOf(Node.Text("待你决策")),
-    "server.feishuEventWatchMatched" to listOf(Node.Text("监控条件已触发")),
-    "server.feishuEventLoopMissed" to listOf(Node.Text("定时唤醒已错过")),
-    "server.feishuEventWakeupDropped" to listOf(Node.Text("计划唤醒已丢弃")),
-    "server.feishuEventWikiManual" to listOf(Node.Text("Wiki 已切换为手动模式")),
-    "server.feishuEventWikiTiered" to listOf(Node.Text("Wiki 提取已暂停冷却")),
-    "server.feishuEventWikiMaintenance" to listOf(Node.Text("Wiki 维护需要关注")),
-    "server.feishuEventProjectOrphan" to listOf(Node.Text("当前无人负责")),
-    "server.feishuEventHeldMessage" to listOf(Node.Text("消息未发送")),
-    "server.feishuEventLandingAwaitingOwner" to listOf(Node.Text("需要批准合入")),
-    "server.feishuEventSchedule" to listOf(Node.Text("定时任务")),
-    "server.feishuEventCondition" to listOf(Node.Text("条件触发")),
-    "server.feishuEventOrbitAlert" to listOf(Node.Text("Orbit 提醒")),
-)
+private fun putServerEn1(m: MutableMap<String, List<Node>>) {
+    m["server.pushOwnerRequestDecision"] = listOf(Node.Text("Decision needed"))
+    m["server.pushOwnerRequestSecret"] = listOf(Node.Text("Secret needed"))
+    m["server.pushOwnerRequestManualStep"] = listOf(Node.Text("Action needed"))
+    m["server.pushOwnerRequestConfirm"] = listOf(Node.Text("Please confirm"))
+    m["server.pushOwnerRequestWikiCreate"] = listOf(Node.Text("Create a wiki?"))
+    m["server.pushOwnerRequestSettingsChange"] = listOf(Node.Text("Confirm settings"))
+    m["server.pushOwnerRequestBrowserSignIn"] = listOf(Node.Text("Sign in needed"))
+    m["server.pushOwnerRequestChange"] = listOf(Node.Text("Setting change"))
+    m["server.pushOwnerRequestProjectReopen"] = listOf(Node.Text("Reopen project?"))
+    m["server.pushOwnerRequestGitIdentity"] = listOf(Node.Text("Git name and email needed"))
+    m["server.pushOwnerRequestLandingPolicyChange"] = listOf(Node.Text("Landing policy change"))
+    m["server.pushAccountHealthUnclassified"] = listOf(Node.Arg("product"), Node.Text(" failed to start "), Node.Arg("count"), Node.Text(" runs on this account. Orbit is using your other accounts."))
+    m["server.pushAccountHealthClassified"] = listOf(Node.Arg("product"), Node.Text(" can't run on this account. Orbit is using your other accounts and tries this one again from time to time."))
+    m["server.pushAccountHealthClassifiedWithSaid"] = listOf(Node.Arg("product"), Node.Text(" can't run on this account: \""), Node.Arg("said"), Node.Text("\". Orbit is using your other accounts and tries this one again from time to time."))
+    m["server.pushClaudeRegionBlocked"] = listOf(Node.Text("Claude Code can’t use Anthropic on "), Node.Arg("machine"), Node.Text(" — its connection is now in "), Node.Arg("region"), Node.Text(". Sessions on Anthropic accounts or keys there wait until you switch provider or move them."))
+    m["server.pushOrphanCoordinatorEndedTitle"] = listOf(Node.Arg("projectTitle"), Node.Text(": paused"))
+    m["server.pushOrphanCoordinatorEndedException"] = listOf(Node.Text("Its coordinator has ended and an exception is waiting for it."))
+    m["server.pushOrphanCoordinatorEndedEvidence"] = listOf(Node.Text("Its coordinator has ended and evidence is waiting for it."))
+    m["server.pushOrphanNobodyHasThisTitle"] = listOf(Node.Arg("projectTitle"), Node.Text(": nobody has this"))
+    m["server.pushOrphanLineBlockedTitle"] = listOf(Node.Arg("projectTitle"), Node.Text(": a landing line is still blocked"))
+    m["server.pushOrphanLineBlockedBody"] = listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("” has held the landings of "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" other task")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" other tasks")))), Node.Text(" for "), Node.Arg("heldSpan"), Node.Text(", and the run that must act on it went idle. The coordinator was told "), Node.Arg("toldSpan"), Node.Text(" ago."))
+    m["server.pushScheduleOverBudgetTitle"] = listOf(Node.Arg("title"), Node.Text(" skipped a run"))
+    m["server.pushScheduleOverBudgetBody"] = listOf(Node.Text("A run was not started: it had already started "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs")))), Node.Text(" in the past 7 days, as many as you allowed. Its slots run again as older runs leave the 7 days; Run now still starts one."))
+    m["server.pushScheduleFailedTitle"] = listOf(Node.Arg("title"), Node.Text(" failed"))
+    m["server.pushScheduleFailedTitleInARow"] = listOf(Node.Arg("title"), Node.Text(" failed "), Node.Arg("count"), Node.Text(" runs in a row"))
+    m["server.pushScheduleFailedBody"] = listOf(Node.Text("The last run "), Node.Arg("reason"), Node.Text(". It keeps running until you pause it."))
+    m["server.pushScheduleFailureRunnerUnavailable"] = listOf(Node.Text("found no runner online"))
+    m["server.pushScheduleFailureRunnerFull"] = listOf(Node.Text("waited for a full runner until its window closed"))
+    m["server.pushScheduleFailureQuota"] = listOf(Node.Text("hit the engine's usage limit"))
+    m["server.pushScheduleFailureEngineCrashedBeforeStart"] = listOf(Node.Text("stopped before its engine started"))
+    m["server.pushScheduleFailureReportedFailed"] = listOf(Node.Text("reported a failure"))
+    m["server.pushScheduleFailureNoReport"] = listOf(Node.Text("ended without a report"))
+    m["server.pushScheduleFailureEngineCrashed"] = listOf(Node.Text("ended when its engine stopped"))
+    m["server.pushScheduleFailureApprovalTimeout"] = listOf(Node.Text("waited 2 hours for an approval with no answer"))
+    m["server.pushScheduleFailureRunLimit"] = listOf(Node.Text("ran past its run limit"))
+    m["server.pushScheduleFailureCancelledByOwner"] = listOf(Node.Text("was stopped by you"))
+    m["server.pushScheduleFailureOverBudget"] = listOf(Node.Text("was over what you allowed this week"))
+    m["server.pushScheduleFailureLandingFailed"] = listOf(Node.Text("could not land on main"))
+    m["server.pushScheduleFailureRanEarly"] = listOf(Node.Text("ran early by Run now"))
+    m["server.pushScheduleFailureReportedFailedWithSummary"] = listOf(Node.Text("reported a failure: "), Node.Arg("summary"))
+    m["server.pushScheduleFailureLandingFailedWithSummary"] = listOf(Node.Text("could not land on main: "), Node.Arg("summary"))
+    m["server.pushScheduleHeldTitle"] = listOf(Node.Arg("title"), Node.Text(" is held"))
+    m["server.pushScheduleHeldBody"] = listOf(Node.Text("It could not start on "), Node.Arg("when"), Node.Text(": "), Node.Arg("reason"), Node.Text(". Nothing runs until "), Node.Arg("until"), Node.Text(" and you resume."))
+    m["server.pushScheduleHeldWorkspaceNotOwnedClause"] = listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is no longer yours"))
+    m["server.pushScheduleHeldWorkspaceNotOwnedUntil"] = listOf(Node.Text("it is yours again"))
+    m["server.pushScheduleHeldWorkspaceDeletedClause"] = listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" was deleted"))
+    m["server.pushScheduleHeldWorkspaceDeletedUntil"] = listOf(Node.Text("it runs in another workspace"))
+    m["server.pushScheduleHeldWorkspaceDisabledClause"] = listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is disabled"))
+    m["server.pushScheduleHeldWorkspaceDisabledUntil"] = listOf(Node.Text("it is enabled"))
+    m["server.pushScheduleHeldAgentMissingClause"] = listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" no longer exists"))
+    m["server.pushScheduleHeldAgentMissingInWorkspaceClause"] = listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" no longer exists"))
+    m["server.pushScheduleHeldAgentMissingUntil"] = listOf(Node.Text("it has an agent"))
+    m["server.pushScheduleHeldAgentDisabledClause"] = listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" is disabled"))
+    m["server.pushScheduleHeldAgentDisabledInWorkspaceClause"] = listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" is disabled"))
+    m["server.pushScheduleHeldAgentDisabledUntil"] = listOf(Node.Text("it is enabled"))
+    m["server.pushScheduleHeldOutsideEnvelopeClause"] = listOf(Node.Text("it no longer fits what you allowed"))
+    m["server.pushScheduleHeldOutsideEnvelopeUntil"] = listOf(Node.Text("you allow it"))
+    m["server.pushScheduleHeldAccessNotEnforceableClause"] = listOf(Node.Text("the engine it would run on cannot enforce its access level"))
+    m["server.pushScheduleHeldAccessNotEnforceableUntil"] = listOf(Node.Text("it runs on an engine that can"))
+    m["server.pushScheduleHeldModeWiderClause"] = listOf(Node.Text("your account's default permission mode is narrower than its runs use (set it to Default in Settings "), Node.Arg("sep"), Node.Text(" General)"))
+    m["server.pushScheduleHeldModeWiderUntil"] = listOf(Node.Text("your default mode allows it"))
+    m["server.pushScheduleHeldNoRepositoryClause"] = listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has no repository"))
+    m["server.pushScheduleHeldNoRepositoryUntil"] = listOf(Node.Text("it has one"))
+    m["server.pushScheduleHeldSessionRefusedClause"] = listOf(Node.Text("its run's session could not be opened"))
+    m["server.pushScheduleHeldSessionRefusedUntil"] = listOf(Node.Text("that is fixed"))
+    m["server.pushScheduleHeldWorktreeDisabledClause"] = listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has worktrees disabled"))
+    m["server.pushScheduleHeldWorktreeDisabledUntil"] = listOf(Node.Text("worktrees are enabled"))
+    m["server.pushScheduleHeldDefaultAgent"] = listOf(Node.Text("its agent"))
+    m["server.pushScheduleHeldDefaultWorkspace"] = listOf(Node.Text("its workspace"))
+    m["server.pushScheduleApprovalTitle"] = listOf(Node.Arg("title"), Node.Text(" wants to run a command"))
+    m["server.pushScheduleApprovalBody"] = listOf(Node.Text("If nobody answers by "), Node.Arg("deadline"), Node.Text(" this run fails; the next one starts "), Node.Arg("next"), Node.Text("."))
+    m["server.pushScheduleWidenTitleLand"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" land on main?"))
+    m["server.pushScheduleWidenTitleAccessLevel"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" open PRs?"))
+    m["server.pushScheduleWidenTitleRunsPerWeek"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run more often?"))
+    m["server.pushScheduleWidenTitleWorkspace"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run in "), Node.Arg("workspace"), Node.Text("?"))
+    m["server.pushScheduleWidenTitleProbeCommand"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" check with a new command?"))
+    m["server.pushScheduleWidenTitleDiagnosticCommands"] = listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run new diagnostic commands?"))
+    m["server.pushScheduleWidenBody"] = listOf(Node.Arg("reason"), Node.Text(" Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked"))
+    m["server.pushScheduleWidenBodyNoReason"] = listOf(Node.Text("Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked"))
+    m["server.pushScheduleFiringTitle"] = listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("condition"), Node.Text(", read "), Node.Arg("reading"))
+    m["server.pushScheduleFiringTitleFallback"] = listOf(Node.Arg("title"), Node.Text(": its condition fired"))
+    m["server.pushScheduleFiringBodyChangedFallback"] = listOf(Node.Text("The condition fired and the run reported a change."))
+    m["server.pushScheduleFiringBodyNoChange"] = listOf(Node.Text("The condition fired and the run found nothing to report."))
+    m["server.pushScheduleFiringBodyNoChangeWithSummary"] = listOf(Node.Text("The condition fired and the run found nothing to report. "), Node.Arg("summary"))
+    m["server.pushScheduleGoalReachedTitle"] = listOf(Node.Arg("title"), Node.Text(" ended itself"))
+    m["server.pushScheduleGoalReachedBody"] = listOf(Node.Text("A run found nothing left to watch and ended this scheduled task. Undo resumes it."))
+    m["server.pushScheduleReportedLateTitle"] = listOf(Node.Arg("title"), Node.Text(" reported after all"))
+    m["server.pushSchedulePlannedEndBody"] = listOf(Node.Text("Stopped as planned after "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs")))))
+    m["server.pushScheduleOnceMissedTitle"] = listOf(Node.Arg("title"), Node.Text(" did not run"))
+    m["server.pushScheduleOnceMissedBody"] = listOf(Node.Text("Its one run was missed, and nothing else will run."))
+    m["server.pushScheduleDateToday"] = listOf(Node.Text("today"))
+    m["server.pushScheduleDateTomorrow"] = listOf(Node.Text("tomorrow"))
+    m["server.pushScheduleDateYesterday"] = listOf(Node.Text("yesterday"))
+    m["server.pushScheduleDateAt"] = listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time"))
+    m["server.pushConditionAgeMinutes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes")))))
+    m["server.pushConditionAgeHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours")))))
+    m["server.pushConditionAgeDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days")))))
+    m["server.pushConditionReasonTimeout"] = listOf(Node.Text("The check timed out "), Node.Arg("count"), Node.Text(" times in a row."))
+    m["server.pushConditionReasonError"] = listOf(Node.Text("The check failed "), Node.Arg("count"), Node.Text(" times in a row."))
+    m["server.pushConditionReasonRunnerOffline"] = listOf(Node.Text("No reading has arrived for "), Node.Arg("age"), Node.Text(": its runner may be offline."))
+}
+
+private fun putServerEn2(m: MutableMap<String, List<Node>>) {
+    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("Its runner is asleep, so nothing is checking it."))
+    m["server.pushConditionLastReading"] = listOf(Node.Text("The last reading was "), Node.Arg("reading"), Node.Text(", "), Node.Arg("age"), Node.Text(" ago."))
+    m["server.pushConditionNeverRead"] = listOf(Node.Text("It has not been read yet."))
+    m["server.pushConditionUnknownTitle"] = listOf(Node.Text("Can't read: "), Node.Arg("text"))
+    m["server.pushConditionUnknownBody"] = listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last"))
+    m["server.pushConditionStillWaitingTitle"] = listOf(Node.Text("Still waiting for "), Node.Arg("text"), Node.Text(". Keep waiting?"))
+    m["server.pushConditionStillWaitingBody"] = listOf(Node.Text("It has not held in "), Node.Arg("days"), Node.Text(" days."))
+    m["server.emailAdminDefaultName"] = listOf(Node.Text("An administrator"))
+    m["server.emailWelcomeSubject"] = listOf(Node.Text("Welcome to Orbit, "), Node.Arg("firstName"))
+    m["server.emailWelcomeHeading"] = listOf(Node.Text("Your Orbit account is ready"))
+    m["server.emailWelcomeIntro"] = listOf(Node.Text("Hi "), Node.Arg("firstName"), Node.Text(", an account for "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" is open on "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(". "), Node.Arg("signInLine"))
+    m["server.emailWelcomeSignInGoogle"] = listOf(Node.Text("Sign in with Google, using that same address."))
+    m["server.emailWelcomeSignInAdminPassword"] = listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with this email address and the password "), Node.Arg("admin"), Node.Text(" gave you."))
+    m["server.emailWelcomeSignInAdminPasswordless"] = listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with Google, using this address."))
+    m["server.emailWelcomeCta"] = listOf(Node.Text("Open Orbit"))
+    m["server.emailWelcomeCtaText"] = listOf(Node.Text("Open Orbit: "), Node.Arg("origin"))
+    m["server.emailWelcomeStep1ManagedTitle"] = listOf(Node.Text("Your runner is being prepared"))
+    m["server.emailWelcomeStep1ManagedBody"] = listOf(Node.Text("Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install."))
+    m["server.emailWelcomeStep1SelfTitle"] = listOf(Node.Text("Connect a computer"))
+    m["server.emailWelcomeStep1SelfBody"] = listOf(Node.Text("Install the runner from Settings → Runners. Your agents run there, with that machine's access."))
+    m["server.emailWelcomeStep2Title"] = listOf(Node.Text("Start your first session"))
+    m["server.emailWelcomeStep2Body"] = listOf(Node.Text("Pick a workspace, describe what you want done, and an agent starts working on it."))
+    m["server.emailWelcomeStep3Title"] = listOf(Node.Text("Keep an eye on it from anywhere"))
+    m["server.emailWelcomeStep3Body"] = listOf(Node.Text("Turn tasks into tracked work and get notified when an agent needs you."))
+    m["server.emailWelcomeFooter"] = listOf(Node.Text("You are receiving this one-time email because an account was created for "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text(". If that wasn't you, reply to this email to reach the administrator."))
+    m["server.emailSessionInviteUntitledSession"] = listOf(Node.Text("Untitled session"))
+    m["server.emailSessionInviteSubject"] = listOf(Node.Arg("owner"), Node.Text(" invited you to reply in “"), Node.Arg("title"), Node.Text("”"))
+    m["server.emailSessionInviteBody"] = listOf(Node.Arg("owner"), Node.Text(" invited you to a conversation on Orbit. You can read it and send messages; they go to "), Node.Arg("owner"), Node.Text("’s agent and run on "), Node.Arg("owner"), Node.Text("’s machine."))
+    m["server.emailSessionInviteCta"] = listOf(Node.Text("Open conversation"))
+    m["server.emailSessionInviteCtaText"] = listOf(Node.Text("Open conversation: "), Node.Arg("link"))
+    m["server.emailSessionInviteOrOpen"] = listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
+    m["server.emailSessionInviteSignIn"] = listOf(Node.Text("Sign in as "), Node.Arg("email"), Node.Text(" to open it."))
+    m["server.ownerRequestTitleSettingsChange"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" setting?")), "other" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" settings?")))))
+    m["server.ownerRequestTitleBrowserSignIn"] = listOf(Node.Text("Sign in to "), Node.Arg("site"))
+    m["server.ownerRequestTitleWikiCreate"] = listOf(Node.Text("Create a wiki for "), Node.Arg("repository"), Node.Text("?"))
+    m["server.ownerRequestTitleGitIdentity"] = listOf(Node.Text("Git on "), Node.Arg("runner"), Node.Text(" needs a name and email for "), Node.Arg("repository"))
+    m["server.ownerRequestTitleProjectReopen"] = listOf(Node.Text("Reopen project “"), Node.Arg("project"), Node.Text("”?"))
+    m["server.ownerRequestTitleLandingPolicyChange"] = listOf(Node.Text("Update landing policy for “"), Node.Arg("project"), Node.Text("”?"))
+    m["server.helpCategoryGetStarted"] = listOf(Node.Text("Get started"))
+    m["server.helpCategoryWorkspacesAndSessions"] = listOf(Node.Text("Workspaces & sessions"))
+    m["server.helpCategoryProjectsAndTasks"] = listOf(Node.Text("Projects & tasks"))
+    m["server.helpCategoryWiki"] = listOf(Node.Text("Wiki"))
+    m["server.helpCategoryMachinesAndEngines"] = listOf(Node.Text("Machines & engines"))
+    m["server.helpCategoryModelsKeysAndAccounts"] = listOf(Node.Text("Models, keys & accounts"))
+    m["server.helpCategoryPhoneAndDesktopApps"] = listOf(Node.Text("Phone & desktop apps"))
+    m["server.helpCategoryIntegrationsAndApi"] = listOf(Node.Text("Integrations & API"))
+    m["server.helpCategoryAdminAndSelfHosting"] = listOf(Node.Text("Admin & self-hosting"))
+    m["server.helpAskSourcesHeader"] = listOf(Node.Text("Sources:"))
+    m["server.helpAskNoKey"] = listOf(Node.Text("This Orbit server has no DeepSeek key, so Ask cannot answer."))
+    m["server.helpAskUnreachable"] = listOf(Node.Text("DeepSeek could not be reached, or took too long. Ask again."))
+    m["server.helpAskBadStatus"] = listOf(Node.Text("DeepSeek answered "), Node.Arg("status"), Node.Text(". Ask again in a moment."))
+    m["server.helpAskEmptyAnswer"] = listOf(Node.Text("DeepSeek returned no answer. Ask again."))
+    m["server.helpAskGenericFailed"] = listOf(Node.Text("Orbit could not answer this one. Ask again."))
+    m["server.helpAskStaleError"] = listOf(Node.Text("The answer did not arrive. Ask again."))
+    m["server.errHelpUnknownLanguage"] = listOf(Node.Text("unknown help language: "), Node.Arg("language"))
+    m["server.errHelpArticleNotFound"] = listOf(Node.Text("no such help article"))
+    m["server.errHelpAskContentEmpty"] = listOf(Node.Text("content is the question, and it has to say something"))
+    m["server.errHelpAskContentTooLong"] = listOf(Node.Text("content must be at most "), Node.Arg("max"), Node.Text(" characters"))
+    m["server.errHelpAskNoKey"] = listOf(Node.Text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server."))
+    m["server.errHelpAskFull"] = listOf(Node.Text("This Ask is as long as one can be. Start a new question."))
+    m["server.errHelpAskWorking"] = listOf(Node.Text("The last question is still being answered."))
+    m["server.errHelpAskNotFound"] = listOf(Node.Text("no such question"))
+    m["server.errHelpAskNoAdmin"] = listOf(Node.Text("There is no other admin on this Orbit to send the question to."))
+    m["server.errFeishuOpenWorkspaceRequired"] = listOf(Node.Text("Choose the workspace that sessions other people start open in before opening the bot to them."))
+    m["server.errFeishuAppTaken"] = listOf(Node.Text("This Feishu app is already connected to another Orbit account."))
+    m["server.errFeishuNotAllowed"] = listOf(Node.Text("An administrator has turned off Feishu bots on this Orbit server."))
+    m["server.errFeishuNoApp"] = listOf(Node.Text("No Feishu app is connected to this account."))
+    m["server.errFeishuNoOwner"] = listOf(Node.Text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first."))
+    m["server.errFeishuAppOff"] = listOf(Node.Text("This Feishu app is switched off. Switch it on to send a test message."))
+    m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message."))
+    m["server.errFeishuSendFailed"] = listOf(Node.Text("Feishu did not deliver the test message ("), Node.Arg("reason"), Node.Text(")."))
+    m["server.errFeishuCredentialsEmpty"] = listOf(Node.Text("Enter both the App ID and the App Secret."))
+    m["server.errFeishuCredentialsRejected"] = listOf(Node.Text("Feishu did not accept this App ID and App Secret: "), Node.Arg("reason"), Node.Text(" (code "), Node.Arg("code"), Node.Text("). Nothing was saved."))
+    m["server.errFeishuUnreachable"] = listOf(Node.Text("Orbit could not check these credentials with "), Node.Arg("host"), Node.Text(" ("), Node.Arg("reason"), Node.Text("). Nothing was saved; try again."))
+    m["server.errFeishuChatTicketInvalid"] = listOf(Node.Text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one."))
+    m["server.errFeishuChatBotRemoved"] = listOf(Node.Text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again."))
+    m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group."))
+    m["server.errFeishuChatNotFound"] = listOf(Node.Text("No such connected group."))
+    m["server.errWorkspaceNotFound"] = listOf(Node.Text("No such workspace."))
+    m["server.errSessionEnded"] = listOf(Node.Text("the session has ended"))
+    m["server.errSessionInTrash"] = listOf(Node.Text("the session is in Trash"))
+    m["server.errSessionNoRunner"] = listOf(Node.Text("This workspace has no runner attached yet."))
+    m["server.errWorkspaceDisabled"] = listOf(Node.Text("This workspace is disabled."))
+    m["server.errTranslationFailed"] = listOf(Node.Text("Your message couldn't be translated."))
+    m["server.feishuOpenInOrbit"] = listOf(Node.Text("Open in Orbit"))
+    m["server.feishuDetailsHidden"] = listOf(Node.Text("Details hidden by your settings"))
+    m["server.feishuCutNote"] = listOf(Node.Text("(Cut to fit a Feishu card. The rest is in Orbit.)"))
+    m["server.feishuTooLongNote"] = listOf(Node.Text("This alert is too long for a Feishu card. Open it in Orbit to see it."))
+    m["server.feishuReplyHint"] = listOf(Node.Text("Reply to this message to reply to the session."))
+    m["server.feishuAnswerInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
+    m["server.feishuUntitledSession"] = listOf(Node.Text("Untitled session"))
+    m["server.feishuStartedBySomeone"] = listOf(Node.Text("a Feishu user"))
+    m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("a group"))
+    m["server.feishuStartedByDirect"] = listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in a direct message"))
+    m["server.feishuStartedByGroup"] = listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in "), Node.Arg("group"))
+    m["server.feishuApprovalsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals need your reply")))))
+    m["server.feishuApprovalsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals")))))
+    m["server.feishuStatusFinished"] = listOf(Node.Text("Finished"))
+    m["server.feishuStatusFailed"] = listOf(Node.Text("Failed"))
+    m["server.feishuAgentSentMessage"] = listOf(Node.Text("The agent sent you a message"))
+}
+
+private fun putServerEn3(m: MutableMap<String, List<Node>>) {
+    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("Needs your reply · "), Node.Arg("tool"))
+    m["server.feishuAgentAskedQuestion"] = listOf(Node.Text("The agent asked you a question"))
+    m["server.feishuConfirmPrefix"] = listOf(Node.Text("Confirm: "), Node.Arg("kind"))
+    m["server.feishuAllowOnce"] = listOf(Node.Text("Allow once"))
+    m["server.feishuDeny"] = listOf(Node.Text("Deny"))
+    m["server.feishuSubmit"] = listOf(Node.Text("Submit"))
+    m["server.feishuChooseOne"] = listOf(Node.Text("Choose one"))
+    m["server.feishuChooseOneOrMore"] = listOf(Node.Text("Choose one or more"))
+    m["server.feishuOrTypeOwnAnswer"] = listOf(Node.Text("Or type your own answer"))
+    m["server.feishuProjectCreateBind"] = listOf(Node.Text("This session becomes this project's coordinator."))
+    m["server.feishuProjectCreateNew"] = listOf(Node.Text("A new coordinator session opens."))
+    m["server.feishuProjectCreateNewInWorkspace"] = listOf(Node.Text("A new coordinator session opens in "), Node.Arg("workspace"), Node.Text("."))
+    m["server.feishuProjectCreateNewWithCurrent"] = listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens."))
+    m["server.feishuProjectCreateNewWithCurrentInWorkspace"] = listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens in "), Node.Arg("workspace"), Node.Text("."))
+    m["server.feishuOwnerItemApproveMerge"] = listOf(Node.Text("Merge to main needs your approval"))
+    m["server.feishuOwnerItemCoordinatorQuestion"] = listOf(Node.Text("The coordinator has a question"))
+    m["server.feishuOwnerItemEscalated"] = listOf(Node.Text("Escalated to you"))
+    m["server.feishuOwnerItemFusePaused"] = listOf(Node.Text("The coordinator paused itself"))
+    m["server.feishuOwnerItemLandedWithoutConfirmation"] = listOf(Node.Text("Landed without your confirmation"))
+    m["server.feishuOrbitCardTaskCreate"] = listOf(Node.Text("Create a task"))
+    m["server.feishuOrbitCardTaskBatch"] = listOf(Node.Text("Create tasks"))
+    m["server.feishuOrbitCardProjectCreate"] = listOf(Node.Text("Create a project"))
+    m["server.feishuOrbitCardAgentCreate"] = listOf(Node.Text("Create a workspace"))
+    m["server.feishuOrbitCardAgentUpdate"] = listOf(Node.Text("Change a workspace"))
+    m["server.feishuOrbitCardAgentDelete"] = listOf(Node.Text("Delete a workspace"))
+    m["server.feishuOrbitCardRunnerDelete"] = listOf(Node.Text("Delete a runner"))
+    m["server.feishuOrbitCardBrowserClearLogins"] = listOf(Node.Text("Clear saved logins"))
+    m["server.feishuOrbitCardDagChange"] = listOf(Node.Text("Restructure dependencies"))
+    m["server.feishuOrbitCardBlockerResolve"] = listOf(Node.Text("Resolve a blocker"))
+    m["server.feishuOrbitCardSkipMergeCheck"] = listOf(Node.Text("Land without the merge check"))
+    m["server.feishuOrbitCardUpdateIntegration"] = listOf(Node.Text("Change the merge check"))
+    m["server.feishuOrbitCardProviderCreate"] = listOf(Node.Text("Add a provider"))
+    m["server.feishuOrbitCardProviderUpdate"] = listOf(Node.Text("Change a provider"))
+    m["server.feishuOrbitCardProviderDelete"] = listOf(Node.Text("Remove a provider"))
+    m["server.feishuOrbitCardFallback"] = listOf(Node.Text("Orbit confirmation"))
+    m["server.feishuConnectGroupTitle"] = listOf(Node.Text("Connect this group"))
+    m["server.feishuConnectGroupNamedTitle"] = listOf(Node.Text("Connect "), Node.Arg("chatName"))
+    m["server.feishuConnectGroupButton"] = listOf(Node.Text("Choose settings"))
+    m["server.feishuConnectGroupBody"] = listOf(Node.Text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm."))
+    m["server.feishuConnectGroupExpiry"] = listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minute.")), "other" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minutes.")))))
+    m["server.feishuPickerTitle"] = listOf(Node.Text("Choose a default workspace"))
+    m["server.feishuPickerBody"] = listOf(Node.Text("New messages here start a session in your default workspace. Choose one, then send your message again."))
+    m["server.feishuPickerChosenTitle"] = listOf(Node.Text("Default workspace set"))
+    m["server.feishuPickerChosenBody"] = listOf(Node.Text("New messages here start a session in "), Node.Arg("name"), Node.Text(". Send your message again to start one."))
+    m["server.feishuStatusEmptyTitle"] = listOf(Node.Text("Nothing is waiting on you"))
+    m["server.feishuStatusEmptyBody"] = listOf(Node.Text("Nothing in Orbit is waiting on you right now."))
+    m["server.feishuStatusWaitingTitle"] = listOf(Node.Text("Waiting on you · "), Node.Arg("count"))
+    m["server.feishuStatusMore"] = listOf(Node.Text("And "), Node.Arg("count"), Node.Text(" more in Orbit."))
+    m["server.feishuReplyCutNote"] = listOf(Node.Text("(Cut to fit a Feishu message. The rest is in Orbit.)"))
+    m["server.feishuReplyCutNoteGroup"] = listOf(Node.Text("(Cut to fit a Feishu message.)"))
+    m["server.feishuOutcomeNoLongerWaiting"] = listOf(Node.Text("No longer waiting in Orbit · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowedInFeishu"] = listOf(Node.Text("Allowed in Feishu · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowedInOrbit"] = listOf(Node.Text("Allowed in Orbit · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowed"] = listOf(Node.Text("Allowed · "), Node.Arg("time"))
+    m["server.feishuOutcomeDeniedInFeishu"] = listOf(Node.Text("Denied in Feishu · "), Node.Arg("time"))
+    m["server.feishuOutcomeDeniedInOrbit"] = listOf(Node.Text("Denied in Orbit · "), Node.Arg("time"))
+    m["server.feishuOutcomeDenied"] = listOf(Node.Text("Denied · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("Answered in Feishu · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("Answered in Orbit · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnswered"] = listOf(Node.Text("Answered · "), Node.Arg("time"))
+    m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("Resolved in Orbit · "), Node.Arg("time"))
+    m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("Not reviewed by the coordinator · "))
+    m["server.feishuCardWorking"] = listOf(Node.Text("Working…"))
+    m["server.feishuCardAllowed"] = listOf(Node.Text("Allowed."))
+    m["server.feishuCardDenied"] = listOf(Node.Text("Denied."))
+    m["server.feishuCardAnswered"] = listOf(Node.Text("Answer sent."))
+    m["server.feishuCardIncomplete"] = listOf(Node.Text("Answer every question, then submit."))
+    m["server.feishuCardQuestionHidden"] = listOf(Node.Text("This question is answered in Orbit. Open it in Orbit to answer."))
+    m["server.feishuCardStale"] = listOf(Node.Text("Already answered in Orbit."))
+    m["server.feishuCardOff"] = listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer."))
+    m["server.feishuCardRemember"] = listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it."))
+    m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
+    m["server.feishuOwnerConnected"] = listOf(Node.Text("You're connected as the owner of this Orbit bot."))
+    m["server.feishuOwnerExpired"] = listOf(Node.Text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes."))
+    m["server.feishuOwnerInvalid"] = listOf(Node.Text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account)."))
+    m["server.feishuOwnerGroup"] = listOf(Node.Text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly."))
+    m["server.feishuOwnerDisconnected"] = listOf(Node.Text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit."))
+    m["server.feishuOwnerTest"] = listOf(Node.Text("This is a test message from Orbit. Your alerts will arrive here."))
+    m["server.feishuOwnerStranger"] = listOf(Node.Text("This bot only takes direct messages from its owner."))
+    m["server.feishuOwnerNoOwner"] = listOf(Node.Text("This bot isn't set up yet."))
+    m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("Only the owner of this bot can answer this card."))
+    m["server.feishuDirectNonText"] = listOf(Node.Text("Only text messages are supported for now."))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message."))
+    m["server.feishuDirectNotLinked"] = listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply."))
+    m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again."))
+    m["server.feishuDirectStarted"] = listOf(Node.Text("Started · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace"))
+    m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit didn't start a session: "), Node.Arg("reason"), Node.Text("."))
+    m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit didn't send this to the session: "), Node.Arg("reason"), Node.Text("."))
+    m["server.feishuDirectWorkspaceGone"] = listOf(Node.Text("That workspace is no longer in Orbit. Send a new message to choose another."))
+    m["server.feishuDirectWorkspaceChosen"] = listOf(Node.Text("Default workspace: "), Node.Arg("name"))
+    m["server.feishuOpenDirectStarted"] = listOf(Node.Text("Started · "), Node.Arg("title"))
+    m["server.feishuOpenDirectNotLinked"] = listOf(Node.Text("This message isn't linked to a session. To start a new session, send a new message rather than a reply."))
+    m["server.feishuOpenDirectNotStarted"] = listOf(Node.Text("Nothing was started: "), Node.Arg("reason"), Node.Text("."))
+    m["server.feishuOpenDirectNotSent"] = listOf(Node.Text("This wasn't sent to the session: "), Node.Arg("reason"), Node.Text("."))
+    m["server.feishuOpenNotAvailable"] = listOf(Node.Text("You can't use this bot. Ask its owner to make the app available to you in Feishu."))
+    m["server.feishuOpenPersonRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You already have a session running. Wait for it to finish, then send this again.")), "other" to listOf(Node.Text("You already have "), Node.Arg("count"), Node.Text(" sessions running. Wait for one to finish, then send this again.")))))
+    m["server.feishuOpenPersonDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" session today, the most this bot allows one person. Try again after midnight UTC.")), "other" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")))))
+    m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes.")))))
+    m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC.")))))
+    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
+}
+
+private fun putServerEn4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
+    m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("Only the owner of this bot can connect this group."))
+    m["server.feishuGroupExternal"] = listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations."))
+    m["server.feishuGroupUnreadable"] = listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission."))
+    m["server.feishuGroupNotConnected"] = listOf(Node.Text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), Node.Arg("bot"), Node.Text(" connect\" here."))
+    m["server.feishuGroupSwitchedOff"] = listOf(Node.Text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on."))
+    m["server.feishuGroupNotAllowed"] = listOf(Node.Text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you."))
+    m["server.feishuGroupEmpty"] = listOf(Node.Text("Say what you want done after @"), Node.Arg("bot"), Node.Text(", for example: @"), Node.Arg("bot"), Node.Text(" fix the failing test."))
+    m["server.feishuGroupNotLinked"] = listOf(Node.Text("This topic isn't linked to a session. To start one, send \"@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("\" in the group, not in a topic."))
+    m["server.feishuGroupRequestWord"] = listOf(Node.Text("request"))
+    m["server.feishuGroupBusy"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" session running, the most its connection allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" sessions running, the most its connection allows at a time. Try again when one finishes.")))))
+    m["server.feishuGroupDailyLimit"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" session today, the most its connection allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")))))
+    m["server.feishuGroupGone"] = listOf(Node.Text("Nothing was started: this group is no longer connected."))
+    m["server.feishuGroupNeutralReason"] = listOf(Node.Text("the bot's owner needs to look into it"))
+    m["server.feishuEventEngineSignedOut"] = listOf(Node.Text("Engine signed out"))
+    m["server.feishuEventAccountNeedsAction"] = listOf(Node.Text("Account needs action"))
+    m["server.feishuEventClaudeRegionBlocked"] = listOf(Node.Text("Claude is not available on this runner"))
+    m["server.feishuEventRunnerUpdating"] = listOf(Node.Text("Runner updating"))
+    m["server.feishuEventRunnerOffline"] = listOf(Node.Text("Runner offline"))
+    m["server.feishuEventRunnerOnline"] = listOf(Node.Text("Runner back online"))
+    m["server.feishuEventConfirmationRaised"] = listOf(Node.Text("Coordinator raised this for your decision"))
+    m["server.feishuEventConfirmationProblems"] = listOf(Node.Text("Problems found after you confirmed"))
+    m["server.feishuEventOwnerRequest"] = listOf(Node.Text("Request for you"))
+    m["server.feishuEventCrossingRequest"] = listOf(Node.Text("Cross-project request"))
+    m["server.feishuEventDecisionCard"] = listOf(Node.Text("Decision for you"))
+    m["server.feishuEventWatchMatched"] = listOf(Node.Text("Watch matched"))
+    m["server.feishuEventLoopMissed"] = listOf(Node.Text("Wakeup loop missed"))
+    m["server.feishuEventWakeupDropped"] = listOf(Node.Text("Scheduled wakeup dropped"))
+    m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki switched to Manual"))
+    m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki extraction paused for cooldown"))
+    m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki maintenance needs attention"))
+    m["server.feishuEventProjectOrphan"] = listOf(Node.Text("Nobody has this"))
+    m["server.feishuEventHeldMessage"] = listOf(Node.Text("Message not sent"))
+    m["server.feishuEventLandingAwaitingOwner"] = listOf(Node.Text("Merge approval needed"))
+    m["server.feishuEventSchedule"] = listOf(Node.Text("Scheduled task"))
+    m["server.feishuEventCondition"] = listOf(Node.Text("Condition"))
+    m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit alert"))
+}
+
+internal val serverEn: Map<String, List<Node>> = buildMap(437) {
+    putServerEn0(this)
+    putServerEn1(this)
+    putServerEn2(this)
+    putServerEn3(this)
+    putServerEn4(this)
+}
+
+private fun putServerZhHans0(m: MutableMap<String, List<Node>>) {
+    m["server.notFound"] = listOf(Node.Text("未找到"))
+    m["server.pushRunnerDefaultName"] = listOf(Node.Text("你的运行器"))
+    m["server.pushRunnerOffline"] = listOf(Node.Arg("machine"), Node.Text(" 已离线：Orbit 已 5 分钟未收到其心跳。在其恢复前，该机器上的会话无法运行。"))
+    m["server.pushRunnerOnline"] = listOf(Node.Arg("machine"), Node.Text(" 已恢复在线。"))
+    m["server.pushHeldMessage"] = listOf(Node.Text("你的消息未发送：无法完成翻译。"))
+    m["server.pushApprovalBody"] = listOf(Node.Text("需要你回复 · "), Node.Arg("toolName"))
+    m["server.pushApprovalBodyFallback"] = listOf(Node.Text("未经协调者审核 · 需要你回复 · "), Node.Arg("toolName"))
+    m["server.pushAgentMessageFallback"] = listOf(Node.Text("未经协调者审核 · "), Node.Arg("body"))
+    m["server.pushEngineSignedOut"] = listOf(Node.Arg("engine"), Node.Text(" 已退出登录——在你重新登录前，此运行器上的会话无法启动。"))
+    m["server.pushProjectDoneTitle"] = listOf(Node.Arg("title"), Node.Text(" 已完成"))
+    m["server.pushProjectDoneBody"] = listOf(Node.Text("Orbit 已记录完成：全部 "), Node.Arg("count"), Node.Text(" 项验收标准已满足并合入主分支。"))
+    m["server.pushLandingGateFlagged"] = listOf(Node.Text("策略门控已标记合入 "), Node.Arg("branch"), Node.Text(" 的变更为待你审核"))
+    m["server.pushLandingReadyToApprove"] = listOf(Node.Text("待审批合入 "), Node.Arg("branch"), Node.Text("（"), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("）"))
+    m["server.pushConfirmationRaisedWithCount"] = listOf(Node.Text("协调者已提交此项待你决定 · "), Node.Arg("count"), Node.Text(" 项待决"))
+    m["server.pushConfirmationRaised"] = listOf(Node.Text("协调者已提交此项待你确认"))
+    m["server.pushConfirmationProblems"] = listOf(Node.Text("你确认后发现了 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个问题")), "other" to listOf(Node.Arg("count"), Node.Text(" 个问题")))))
+    m["server.pushWatchMatchedTitle"] = listOf(Node.Text("监听已触发"))
+    m["server.pushWakeupReasonRunnerOffline"] = listOf(Node.Text("运行器已离线"))
+    m["server.pushWakeupReasonSessionFailed"] = listOf(Node.Text("会话已失败"))
+    m["server.pushWakeupReasonTurnQueued"] = listOf(Node.Text("该轮次正在排队，尚未开始"))
+    m["server.pushLoopMissedBody"] = listOf(Node.Text("唤醒循环漏过了 "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")), "other" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")))), Node.Text("："), Node.Arg("reason"), Node.Text("。"))
+    m["server.pushWakeupDroppedBody"] = listOf(Node.Text("定时唤醒已丢弃："), Node.Arg("reason"), Node.Text("。"))
+    m["server.pushWikiReviewModeManualTitle"] = listOf(Node.Text("知识库已切换为手动审核"))
+    m["server.pushWikiReviewModeManualBody"] = listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 次抽检中有 "), Node.Arg("rejected"), Node.Text(" 次被驳回，因此在你切换回自动模式前，所有变更均需由你审核后才会生效。"))
+    m["server.pushWikiVerificationTrippedTitle"] = listOf(Node.Text("知识库提取已暂停冷却"))
+    m["server.pushWikiVerificationTrippedBody"] = listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 条已验证的维护提案中有 "), Node.Arg("unsupported"), Node.Text(" 条在来源中无依据，因此维护提取已暂停进入冷却期，自动验证与质疑分诊仍保持开启。"))
+    m["server.pushWikiMemoryWritesQuietTitle"] = listOf(Node.Text("知识库维护连续 "), Node.Arg("runs"), Node.Text(" 次运行未检测到记忆写入"))
+    m["server.pushWikiMemoryWritesQuietBody"] = listOf(Node.Arg("title"), Node.Text("：已读取 Claude 会话，但没有任何会话写入记忆文件。Claude 保存记忆文件的方式可能已发生变化。"))
+    m["server.pushWikiRepositoryAttentionTitle"] = listOf(Node.Text("知识库代码检查已暂停 "), Node.Arg("runs"), Node.Text(" 次运行"))
+    m["server.pushWikiRepositoryAttentionBody"] = listOf(Node.Arg("title"), Node.Text("："), Node.Arg("detail"), Node.Text("。请在知识库设置中修复。"))
+    m["server.pushWikiMaintenanceFailingTitle"] = listOf(Node.Text("知识库维护已连续失败 "), Node.Arg("failures"), Node.Text(" 次"))
+    m["server.pushWikiMaintenanceFailingBody"] = listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。"))
+    m["server.pushWikiMaintenanceFailingBodyWithError"] = listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。最近一次错误："), Node.Arg("error"))
+    m["server.pushFeishuEventEngineSignedOut"] = listOf(Node.Text("引擎已退出登录"))
+    m["server.pushFeishuEventAccountNeedsAction"] = listOf(Node.Text("账号需要处理"))
+    m["server.pushFeishuEventClaudeRegionBlocked"] = listOf(Node.Text("此运行器无法使用 Claude"))
+    m["server.pushFeishuEventRunnerUpdating"] = listOf(Node.Text("运行器正在更新"))
+    m["server.pushFeishuEventRunnerOffline"] = listOf(Node.Text("运行器已离线"))
+    m["server.pushFeishuEventRunnerOnline"] = listOf(Node.Text("运行器已恢复在线"))
+    m["server.pushFeishuEventConfirmationRaised"] = listOf(Node.Text("协调者已提交此项待你决定"))
+    m["server.pushFeishuEventConfirmationProblems"] = listOf(Node.Text("你确认后发现了问题"))
+    m["server.pushFeishuEventOwnerRequest"] = listOf(Node.Text("待你处理的请求"))
+    m["server.pushFeishuEventCrossingRequest"] = listOf(Node.Text("跨项目请求"))
+    m["server.pushFeishuEventDecisionCard"] = listOf(Node.Text("待你决定的事项"))
+    m["server.pushFeishuEventWatchMatched"] = listOf(Node.Text("监听已触发"))
+    m["server.pushFeishuEventLoopMissed"] = listOf(Node.Text("唤醒循环漏触发"))
+    m["server.pushFeishuEventWakeupDropped"] = listOf(Node.Text("定时唤醒已丢弃"))
+    m["server.pushFeishuEventWikiReviewModeManual"] = listOf(Node.Text("知识库已切换为手动审核"))
+    m["server.pushFeishuEventWikiReviewModeTiered"] = listOf(Node.Text("知识库提取已暂停冷却"))
+    m["server.pushFeishuEventWikiMaintenanceFailing"] = listOf(Node.Text("知识库维护需要关注"))
+    m["server.pushFeishuEventProjectOrphan"] = listOf(Node.Text("无人接手此项"))
+    m["server.pushFeishuEventHeldMessage"] = listOf(Node.Text("消息未发送"))
+    m["server.pushFeishuEventLandingAwaitingOwner"] = listOf(Node.Text("需要合并审批"))
+    m["server.pushFeishuEventSchedule"] = listOf(Node.Text("定时任务"))
+    m["server.pushFeishuEventCondition"] = listOf(Node.Text("条件触发"))
+    m["server.pushFeishuEventDefault"] = listOf(Node.Text("Orbit 提醒"))
+    m["server.pushSettleFinished"] = listOf(Node.Text("已完成"))
+    m["server.pushSettleFailed"] = listOf(Node.Text("失败"))
+    m["server.pushSettleFailedWithError"] = listOf(Node.Text("失败 · "), Node.Arg("excerpt"))
+    m["server.pushOwnerItemMergeTitle"] = listOf(Node.Text("将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("upstream"), Node.Text("？"))
+    m["server.pushOwnerItemMergeBody"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("已通过合并代码树检查"))
+    m["server.pushOwnerItemCoordinatorQuestionTitle"] = listOf(Node.Text("协调者有一个问题"))
+    m["server.pushOwnerItemFusePausedTitle"] = listOf(Node.Text("协调者已自行暂停"))
+    m["server.pushOwnerItemLandedWithoutConfirmationTitle"] = listOf(Node.Text("未经你确认已合入"))
+    m["server.pushOwnerItemEscalatedLeaseExpired"] = listOf(Node.Text("已转交给你——运行器已 "), Node.Arg("minutes"), Node.Text(" 分钟未上报"))
+    m["server.pushOwnerItemEscalatedCoordinatorEnded"] = listOf(Node.Text("已转交给你——协调者会话已结束"))
+    m["server.pushOwnerItemEscalatedChainLimit"] = listOf(Node.Text("已转交给你——此链路第 3 次失败"))
+    m["server.pushOwnerItemEscalatedHandedOver"] = listOf(Node.Text("已转交给你——协调者已移交给你"))
+    m["server.pushOwnerItemEscalatedNoCoordinator"] = listOf(Node.Text("已转交给你——此项目没有协调者"))
+    m["server.pushOwnerItemEscalatedUnreachable"] = listOf(Node.Text("已转交给你——协调者无法接收消息"))
+    m["server.pushOwnerItemEscalatedNoOneActed"] = listOf(Node.Text("已转交给你——已等待 "), Node.Arg("span"), Node.Text(" 无人处理"))
+    m["server.pushOwnerItemWaitedAWhile"] = listOf(Node.Text("一段时间"))
+    m["server.pushSpanSeconds"] = listOf(Node.Arg("count"), Node.Text(" 秒"))
+    m["server.pushSpanMinutes"] = listOf(Node.Arg("count"), Node.Text(" 分钟"))
+    m["server.pushSpanHours"] = listOf(Node.Arg("count"), Node.Text(" 小时"))
+    m["server.pushSpanHoursMinutes"] = listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["server.pushSpanDays"] = listOf(Node.Arg("count"), Node.Text(" 天"))
+    m["server.pushSpanDaysHours"] = listOf(Node.Arg("days"), Node.Text(" 天 "), Node.Arg("hours"), Node.Text(" 小时"))
+    m["server.pushCoordinatorHealthNoCoordinator"] = listOf(Node.Text("已转交给你——此项目没有协调者"))
+    m["server.pushCoordinatorHealthSessionDeleted"] = listOf(Node.Text("已转交给你——协调者会话已被删除"))
+    m["server.pushCoordinatorHealthSessionFailed"] = listOf(Node.Text("已转交给你——协调者会话失败"))
+    m["server.pushCoordinatorHealthSessionEnded"] = listOf(Node.Text("已转交给你——协调者会话已结束"))
+    m["server.pushCoordinatorHealthRunnerOffline"] = listOf(Node.Text("已转交给你——协调者运行器离线 "), Node.Arg("op"), Node.Text("15 分钟"))
+    m["server.pushCoordinatorHealthIdleNoActivity"] = listOf(Node.Text("已转交给你——协调者已空闲 "), Node.Arg("window"), Node.Text(" 无活动"))
+    m["server.pushFuseSelfStartedTurns"] = listOf(Node.Text("今天已自主发起 "), Node.Arg("observed"), Node.Text(" 轮对话——上限为 "), Node.Arg("limit"))
+    m["server.pushFuseSessionsOpened"] = listOf(Node.Text("今天已开启 "), Node.Arg("observed"), Node.Text(" 个会话——上限为 "), Node.Arg("limit"))
+    m["server.pushFuseSuccessorRetries"] = listOf(Node.Text("同一项工作已重试 "), Node.Arg("observed"), Node.Text(" 次——上限为 "), Node.Arg("limit"))
+    m["server.pushFuseDefault"] = listOf(Node.Text("今天已使用自主额度 "), Node.Arg("observed"), Node.Text(" / "), Node.Arg("limit"))
+    m["server.pushCrossingTakeOut"] = listOf(Node.Text("将任务移出“"), Node.Arg("from"), Node.Text("”？"))
+    m["server.pushCrossingMoveBetween"] = listOf(Node.Text("将任务从“"), Node.Arg("from"), Node.Text("”移至“"), Node.Arg("to"), Node.Text("”？"))
+    m["server.pushCrossingAskWork"] = listOf(Node.Text("“"), Node.Arg("from"), Node.Text("”请求在“"), Node.Arg("to"), Node.Text("”中执行工作"))
+    m["server.pushOwnerCardEvidence"] = listOf(Node.Text("这些证据能证明任务已完成吗？· 第 "), Node.Arg("revision"), Node.Text(" 版"))
+    m["server.pushOwnerCardOwnerConfirmation"] = listOf(Node.Text("等待你的确认"))
+    m["server.pushOwnerCardCriteriaDecision"] = listOf(Node.Text("有一项验收标准变更等待你决定"))
+    m["server.pushOwnerCardStandardSet"] = listOf(Node.Text("确认新的验收标准？"))
+    m["server.pushOwnerCardDoneRequest"] = listOf(Node.Text("这个项目完成了吗？"))
+    m["server.pushOwnerCardRecordAsDone"] = listOf(Node.Text("此项目看起来已完成 · 标记为已完成？"))
+    m["server.pushOwnerCardScheduleDefaultTitle"] = listOf(Node.Text("定时任务"))
+    m["server.pushOwnerCardScheduleCreate"] = listOf(Node.Text("创建定时任务？"))
+    m["server.pushOwnerCardScheduleUpdate"] = listOf(Node.Text("此定时任务有一项变更等待你确认"))
+}
+
+private fun putServerZhHans1(m: MutableMap<String, List<Node>>) {
+    m["server.pushOwnerRequestDecision"] = listOf(Node.Text("需要决定"))
+    m["server.pushOwnerRequestSecret"] = listOf(Node.Text("需要密钥"))
+    m["server.pushOwnerRequestManualStep"] = listOf(Node.Text("需要操作"))
+    m["server.pushOwnerRequestConfirm"] = listOf(Node.Text("请确认"))
+    m["server.pushOwnerRequestWikiCreate"] = listOf(Node.Text("创建知识库？"))
+    m["server.pushOwnerRequestSettingsChange"] = listOf(Node.Text("确认设置"))
+    m["server.pushOwnerRequestBrowserSignIn"] = listOf(Node.Text("需要登录"))
+    m["server.pushOwnerRequestChange"] = listOf(Node.Text("设置变更"))
+    m["server.pushOwnerRequestProjectReopen"] = listOf(Node.Text("重新打开项目？"))
+    m["server.pushOwnerRequestGitIdentity"] = listOf(Node.Text("需要 Git 名称和邮箱"))
+    m["server.pushOwnerRequestLandingPolicyChange"] = listOf(Node.Text("合入策略变更"))
+    m["server.pushAccountHealthUnclassified"] = listOf(Node.Arg("product"), Node.Text(" 在此账号上连续 "), Node.Arg("count"), Node.Text(" 次启动运行失败。Orbit 正在使用你的其他账号。"))
+    m["server.pushAccountHealthClassified"] = listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。"))
+    m["server.pushAccountHealthClassifiedWithSaid"] = listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行：“"), Node.Arg("said"), Node.Text("”。Orbit 正在使用你的其他账号，并会不定期重试此账号。"))
+    m["server.pushClaudeRegionBlocked"] = listOf(Node.Text("Claude Code 无法在 "), Node.Arg("machine"), Node.Text(" 上使用 Anthropic——该机器当前连接位于 "), Node.Arg("region"), Node.Text("。使用 Anthropic 账号或密钥的会话将暂停等待，直到你切换提供商或迁移会话。"))
+    m["server.pushOrphanCoordinatorEndedTitle"] = listOf(Node.Arg("projectTitle"), Node.Text("：已暂停"))
+    m["server.pushOrphanCoordinatorEndedException"] = listOf(Node.Text("其协调者已结束，且有一项异常正等待处理。"))
+    m["server.pushOrphanCoordinatorEndedEvidence"] = listOf(Node.Text("其协调者已结束，且有完成证据正等待审核。"))
+    m["server.pushOrphanNobodyHasThisTitle"] = listOf(Node.Arg("projectTitle"), Node.Text("：无人接手此项"))
+    m["server.pushOrphanLineBlockedTitle"] = listOf(Node.Arg("projectTitle"), Node.Text("：合入线仍处于阻塞状态"))
+    m["server.pushOrphanLineBlockedBody"] = listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("”已阻塞其他 "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")))), Node.Text("的合入达 "), Node.Arg("heldSpan"), Node.Text("，且负责处理的运行已空闲。协调者已于 "), Node.Arg("toldSpan"), Node.Text(" 前收到通知。"))
+    m["server.pushScheduleOverBudgetTitle"] = listOf(Node.Arg("title"), Node.Text(" 跳过了一次运行"))
+    m["server.pushScheduleOverBudgetBody"] = listOf(Node.Text("未启动运行：过去 7 天内已启动 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次运行")))), Node.Text("，已达到你的上限。随着较早的运行滑出 7 天窗口，后续计划将恢复执行；手动“立即运行”仍可启动一次。"))
+    m["server.pushScheduleFailedTitle"] = listOf(Node.Arg("title"), Node.Text(" 失败"))
+    m["server.pushScheduleFailedTitleInARow"] = listOf(Node.Arg("title"), Node.Text(" 已连续失败 "), Node.Arg("count"), Node.Text(" 次"))
+    m["server.pushScheduleFailedBody"] = listOf(Node.Text("上次运行"), Node.Arg("reason"), Node.Text("。在你暂停前，它仍会按计划继续运行。"))
+    m["server.pushScheduleFailureRunnerUnavailable"] = listOf(Node.Text("未找到在线的运行器"))
+    m["server.pushScheduleFailureRunnerFull"] = listOf(Node.Text("在窗口关闭前一直在等待满载的运行器"))
+    m["server.pushScheduleFailureQuota"] = listOf(Node.Text("触及引擎使用配额上限"))
+    m["server.pushScheduleFailureEngineCrashedBeforeStart"] = listOf(Node.Text("在引擎启动前就已停止"))
+    m["server.pushScheduleFailureReportedFailed"] = listOf(Node.Text("报告了失败"))
+    m["server.pushScheduleFailureNoReport"] = listOf(Node.Text("结束时未提交报告"))
+    m["server.pushScheduleFailureEngineCrashed"] = listOf(Node.Text("因引擎停止而结束"))
+    m["server.pushScheduleFailureApprovalTimeout"] = listOf(Node.Text("等待审批超过 2 小时无回复"))
+    m["server.pushScheduleFailureRunLimit"] = listOf(Node.Text("超出了运行上限"))
+    m["server.pushScheduleFailureCancelledByOwner"] = listOf(Node.Text("已被你停止"))
+    m["server.pushScheduleFailureOverBudget"] = listOf(Node.Text("超出了本周允许的运行次数"))
+    m["server.pushScheduleFailureLandingFailed"] = listOf(Node.Text("无法合入主分支"))
+    m["server.pushScheduleFailureRanEarly"] = listOf(Node.Text("已通过“立即运行”提前执行"))
+    m["server.pushScheduleFailureReportedFailedWithSummary"] = listOf(Node.Text("报告了失败："), Node.Arg("summary"))
+    m["server.pushScheduleFailureLandingFailedWithSummary"] = listOf(Node.Text("无法合入主分支："), Node.Arg("summary"))
+    m["server.pushScheduleHeldTitle"] = listOf(Node.Arg("title"), Node.Text(" 已搁置"))
+    m["server.pushScheduleHeldBody"] = listOf(Node.Text("无法在 "), Node.Arg("when"), Node.Text(" 启动："), Node.Arg("reason"), Node.Text("。在"), Node.Arg("until"), Node.Text("并由你恢复前，不会再运行。"))
+    m["server.pushScheduleHeldWorkspaceNotOwnedClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已不再属于你"))
+    m["server.pushScheduleHeldWorkspaceNotOwnedUntil"] = listOf(Node.Text("该工作区重新归属于你"))
+    m["server.pushScheduleHeldWorkspaceDeletedClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已被删除"))
+    m["server.pushScheduleHeldWorkspaceDeletedUntil"] = listOf(Node.Text("改在其他工作区运行"))
+    m["server.pushScheduleHeldWorkspaceDisabledClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已停用"))
+    m["server.pushScheduleHeldWorkspaceDisabledUntil"] = listOf(Node.Text("该工作区重新启用"))
+    m["server.pushScheduleHeldAgentMissingClause"] = listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已不存在"))
+    m["server.pushScheduleHeldAgentMissingInWorkspaceClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已不存在"))
+    m["server.pushScheduleHeldAgentMissingUntil"] = listOf(Node.Text("重新配置智能体"))
+    m["server.pushScheduleHeldAgentDisabledClause"] = listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已停用"))
+    m["server.pushScheduleHeldAgentDisabledInWorkspaceClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已停用"))
+    m["server.pushScheduleHeldAgentDisabledUntil"] = listOf(Node.Text("该智能体重新启用"))
+    m["server.pushScheduleHeldOutsideEnvelopeClause"] = listOf(Node.Text("已超出你允许的范围"))
+    m["server.pushScheduleHeldOutsideEnvelopeUntil"] = listOf(Node.Text("你重新授权"))
+    m["server.pushScheduleHeldAccessNotEnforceableClause"] = listOf(Node.Text("目标引擎无法强制执行其访问级别"))
+    m["server.pushScheduleHeldAccessNotEnforceableUntil"] = listOf(Node.Text("改在支持该级别的引擎上运行"))
+    m["server.pushScheduleHeldModeWiderClause"] = listOf(Node.Text("你账号的默认权限模式比该任务所需更严格（请在“设置 "), Node.Arg("sep"), Node.Text(" 常规”中设为默认）"))
+    m["server.pushScheduleHeldModeWiderUntil"] = listOf(Node.Text("你的默认模式允许该权限"))
+    m["server.pushScheduleHeldNoRepositoryClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 未绑定代码仓库"))
+    m["server.pushScheduleHeldNoRepositoryUntil"] = listOf(Node.Text("绑定代码仓库"))
+    m["server.pushScheduleHeldSessionRefusedClause"] = listOf(Node.Text("无法为本次运行打开会话"))
+    m["server.pushScheduleHeldSessionRefusedUntil"] = listOf(Node.Text("该问题修复"))
+    m["server.pushScheduleHeldWorktreeDisabledClause"] = listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已禁用 worktree"))
+    m["server.pushScheduleHeldWorktreeDisabledUntil"] = listOf(Node.Text("启用 worktree"))
+    m["server.pushScheduleHeldDefaultAgent"] = listOf(Node.Text("该智能体"))
+    m["server.pushScheduleHeldDefaultWorkspace"] = listOf(Node.Text("该工作区"))
+    m["server.pushScheduleApprovalTitle"] = listOf(Node.Arg("title"), Node.Text(" 请求运行命令"))
+    m["server.pushScheduleApprovalBody"] = listOf(Node.Text("如果在 "), Node.Arg("deadline"), Node.Text(" 前无人回复，本次运行将失败；下次运行将于 "), Node.Arg("next"), Node.Text(" 开始。"))
+    m["server.pushScheduleWidenTitleLand"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 合入主分支？"))
+    m["server.pushScheduleWidenTitleAccessLevel"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 创建 PR？"))
+    m["server.pushScheduleWidenTitleRunsPerWeek"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 更频繁地运行？"))
+    m["server.pushScheduleWidenTitleWorkspace"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 在 "), Node.Arg("workspace"), Node.Text(" 中运行？"))
+    m["server.pushScheduleWidenTitleProbeCommand"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 使用新命令进行检查？"))
+    m["server.pushScheduleWidenTitleDiagnosticCommands"] = listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 运行新的诊断命令？"))
+    m["server.pushScheduleWidenBody"] = listOf(Node.Arg("reason"), Node.Text(" 当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked"))
+    m["server.pushScheduleWidenBodyNoReason"] = listOf(Node.Text("当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked"))
+    m["server.pushScheduleFiringTitle"] = listOf(Node.Arg("title"), Node.Text("："), Node.Arg("condition"), Node.Text("，读数 "), Node.Arg("reading"))
+    m["server.pushScheduleFiringTitleFallback"] = listOf(Node.Arg("title"), Node.Text("：触发条件已满足"))
+    m["server.pushScheduleFiringBodyChangedFallback"] = listOf(Node.Text("条件已触发，且运行报告了变更。"))
+    m["server.pushScheduleFiringBodyNoChange"] = listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。"))
+    m["server.pushScheduleFiringBodyNoChangeWithSummary"] = listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。"), Node.Arg("summary"))
+    m["server.pushScheduleGoalReachedTitle"] = listOf(Node.Arg("title"), Node.Text(" 已自动结束"))
+    m["server.pushScheduleGoalReachedBody"] = listOf(Node.Text("一次运行发现已无内容需要继续监控，已结束此定时任务。撤销可恢复运行。"))
+    m["server.pushScheduleReportedLateTitle"] = listOf(Node.Arg("title"), Node.Text(" 补交了报告"))
+    m["server.pushSchedulePlannedEndBody"] = listOf(Node.Text("按计划在运行 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次")))), Node.Text("后停止"))
+    m["server.pushScheduleOnceMissedTitle"] = listOf(Node.Arg("title"), Node.Text(" 未运行"))
+    m["server.pushScheduleOnceMissedBody"] = listOf(Node.Text("其一次性运行已错过，之后不会再执行。"))
+    m["server.pushScheduleDateToday"] = listOf(Node.Text("今天"))
+    m["server.pushScheduleDateTomorrow"] = listOf(Node.Text("明天"))
+    m["server.pushScheduleDateYesterday"] = listOf(Node.Text("昨天"))
+    m["server.pushScheduleDateAt"] = listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time"))
+    m["server.pushConditionAgeMinutes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟")))))
+    m["server.pushConditionAgeHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时")))))
+    m["server.pushConditionAgeDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天")))))
+    m["server.pushConditionReasonTimeout"] = listOf(Node.Text("检查已连续超时 "), Node.Arg("count"), Node.Text(" 次。"))
+    m["server.pushConditionReasonError"] = listOf(Node.Text("检查已连续失败 "), Node.Arg("count"), Node.Text(" 次。"))
+    m["server.pushConditionReasonRunnerOffline"] = listOf(Node.Text("已 "), Node.Arg("age"), Node.Text(" 未收到读数：其运行器可能已离线。"))
+}
+
+private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
+    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("其运行器正在休眠，当前未执行检查。"))
+    m["server.pushConditionLastReading"] = listOf(Node.Text("上次读数为 "), Node.Arg("reading"), Node.Text("（"), Node.Arg("age"), Node.Text("前）。"))
+    m["server.pushConditionNeverRead"] = listOf(Node.Text("尚未读取到任何数值。"))
+    m["server.pushConditionUnknownTitle"] = listOf(Node.Text("无法读取："), Node.Arg("text"))
+    m["server.pushConditionUnknownBody"] = listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last"))
+    m["server.pushConditionStillWaitingTitle"] = listOf(Node.Text("仍在等待“"), Node.Arg("text"), Node.Text("”。继续等待吗？"))
+    m["server.pushConditionStillWaitingBody"] = listOf(Node.Text("已连续 "), Node.Arg("days"), Node.Text(" 天未满足条件。"))
+    m["server.emailAdminDefaultName"] = listOf(Node.Text("管理员"))
+    m["server.emailWelcomeSubject"] = listOf(Node.Text("欢迎使用 Orbit，"), Node.Arg("firstName"))
+    m["server.emailWelcomeHeading"] = listOf(Node.Text("你的 Orbit 账号已就绪"))
+    m["server.emailWelcomeIntro"] = listOf(Node.Text("你好 "), Node.Arg("firstName"), Node.Text("，你在 "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(" 上使用 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 的账号已开通。"), Node.Arg("signInLine"))
+    m["server.emailWelcomeSignInGoogle"] = listOf(Node.Text("请使用该邮箱地址通过 Google 登录。"))
+    m["server.emailWelcomeSignInAdminPassword"] = listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), Node.Arg("admin"), Node.Text(" 提供给你的密码登录。"))
+    m["server.emailWelcomeSignInAdminPasswordless"] = listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。"))
+    m["server.emailWelcomeCta"] = listOf(Node.Text("打开 Orbit"))
+    m["server.emailWelcomeCtaText"] = listOf(Node.Text("打开 Orbit："), Node.Arg("origin"))
+    m["server.emailWelcomeStep1ManagedTitle"] = listOf(Node.Text("正在为你准备运行器"))
+    m["server.emailWelcomeStep1ManagedBody"] = listOf(Node.Text("智能体运行在专属机器上。当前部署会为你自动配置，无需手动安装。"))
+    m["server.emailWelcomeStep1SelfTitle"] = listOf(Node.Text("连接一台电脑"))
+    m["server.emailWelcomeStep1SelfBody"] = listOf(Node.Text("请在“设置 → 运行器”中安装运行器。你的智能体将在该机器上运行，并使用该机器的权限。"))
+    m["server.emailWelcomeStep2Title"] = listOf(Node.Text("开启你的第一个会话"))
+    m["server.emailWelcomeStep2Body"] = listOf(Node.Text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。"))
+    m["server.emailWelcomeStep3Title"] = listOf(Node.Text("随时随地掌握进度"))
+    m["server.emailWelcomeStep3Body"] = listOf(Node.Text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。"))
+    m["server.emailWelcomeFooter"] = listOf(Node.Text("你收到这封一次性邮件，是因为有人在 "), Node.Arg("host"), Node.Text(" 上为 "), Node.Arg("email"), Node.Text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。"))
+    m["server.emailSessionInviteUntitledSession"] = listOf(Node.Text("未命名会话"))
+    m["server.emailSessionInviteSubject"] = listOf(Node.Arg("owner"), Node.Text(" 邀请你在“"), Node.Arg("title"), Node.Text("”中回复"))
+    m["server.emailSessionInviteBody"] = listOf(Node.Arg("owner"), Node.Text(" 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 "), Node.Arg("owner"), Node.Text(" 的智能体并在 "), Node.Arg("owner"), Node.Text(" 的机器上运行。"))
+    m["server.emailSessionInviteCta"] = listOf(Node.Text("打开对话"))
+    m["server.emailSessionInviteCtaText"] = listOf(Node.Text("打开对话："), Node.Arg("link"))
+    m["server.emailSessionInviteOrOpen"] = listOf(Node.Text("或者打开 "), Node.Tag(0, listOf(Node.Arg("displayLink"))))
+    m["server.emailSessionInviteSignIn"] = listOf(Node.Text("使用 "), Node.Arg("email"), Node.Text(" 登录即可打开。"))
+    m["server.ownerRequestTitleSettingsChange"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")), "other" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")))))
+    m["server.ownerRequestTitleBrowserSignIn"] = listOf(Node.Text("登录 "), Node.Arg("site"))
+    m["server.ownerRequestTitleWikiCreate"] = listOf(Node.Text("要为 "), Node.Arg("repository"), Node.Text(" 创建 Wiki 吗？"))
+    m["server.ownerRequestTitleGitIdentity"] = listOf(Node.Arg("runner"), Node.Text(" 上的 Git 需要为 "), Node.Arg("repository"), Node.Text(" 设置姓名和邮箱"))
+    m["server.ownerRequestTitleProjectReopen"] = listOf(Node.Text("要重新打开项目“"), Node.Arg("project"), Node.Text("”吗？"))
+    m["server.ownerRequestTitleLandingPolicyChange"] = listOf(Node.Text("要更新“"), Node.Arg("project"), Node.Text("”的合入策略吗？"))
+    m["server.helpCategoryGetStarted"] = listOf(Node.Text("快速开始"))
+    m["server.helpCategoryWorkspacesAndSessions"] = listOf(Node.Text("工作区与会话"))
+    m["server.helpCategoryProjectsAndTasks"] = listOf(Node.Text("项目与任务"))
+    m["server.helpCategoryWiki"] = listOf(Node.Text("Wiki"))
+    m["server.helpCategoryMachinesAndEngines"] = listOf(Node.Text("机器与引擎"))
+    m["server.helpCategoryModelsKeysAndAccounts"] = listOf(Node.Text("模型、密钥与账号"))
+    m["server.helpCategoryPhoneAndDesktopApps"] = listOf(Node.Text("手机与桌面应用"))
+    m["server.helpCategoryIntegrationsAndApi"] = listOf(Node.Text("集成与 API"))
+    m["server.helpCategoryAdminAndSelfHosting"] = listOf(Node.Text("管理与自托管"))
+    m["server.helpAskSourcesHeader"] = listOf(Node.Text("参考来源："))
+    m["server.helpAskNoKey"] = listOf(Node.Text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。"))
+    m["server.helpAskUnreachable"] = listOf(Node.Text("无法连接 DeepSeek 或请求超时，请重试。"))
+    m["server.helpAskBadStatus"] = listOf(Node.Text("DeepSeek 返回状态码 "), Node.Arg("status"), Node.Text("，请稍后重试。"))
+    m["server.helpAskEmptyAnswer"] = listOf(Node.Text("DeepSeek 未返回回答，请重试。"))
+    m["server.helpAskGenericFailed"] = listOf(Node.Text("Orbit 暂时无法回答此问题，请重试。"))
+    m["server.helpAskStaleError"] = listOf(Node.Text("未收到回答，请重试。"))
+    m["server.errHelpUnknownLanguage"] = listOf(Node.Text("未知的帮助语言："), Node.Arg("language"))
+    m["server.errHelpArticleNotFound"] = listOf(Node.Text("未找到该帮助文章"))
+    m["server.errHelpAskContentEmpty"] = listOf(Node.Text("请输入问题内容。"))
+    m["server.errHelpAskContentTooLong"] = listOf(Node.Text("问题内容不能超过 "), Node.Arg("max"), Node.Text(" 个字符。"))
+    m["server.errHelpAskNoKey"] = listOf(Node.Text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。"))
+    m["server.errHelpAskFull"] = listOf(Node.Text("此提问已达到消息上限，请发起新问题。"))
+    m["server.errHelpAskWorking"] = listOf(Node.Text("上一个问题仍在回答中，请稍候。"))
+    m["server.errHelpAskNotFound"] = listOf(Node.Text("未找到该提问"))
+    m["server.errHelpAskNoAdmin"] = listOf(Node.Text("此 Orbit 实例上没有其他管理员可接收该问题。"))
+    m["server.errFeishuOpenWorkspaceRequired"] = listOf(Node.Text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。"))
+    m["server.errFeishuAppTaken"] = listOf(Node.Text("此飞书应用已连接到另一个 Orbit 账号。"))
+    m["server.errFeishuNotAllowed"] = listOf(Node.Text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。"))
+    m["server.errFeishuNoApp"] = listOf(Node.Text("此账号尚未连接飞书应用。"))
+    m["server.errFeishuNoOwner"] = listOf(Node.Text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。"))
+    m["server.errFeishuAppOff"] = listOf(Node.Text("此飞书应用已关闭，请先开启后再发送测试消息。"))
+    m["server.errFeishuSecretUnreadable"] = listOf(Node.Text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。"))
+    m["server.errFeishuSendFailed"] = listOf(Node.Text("飞书未能送达测试消息（"), Node.Arg("reason"), Node.Text("）。"))
+    m["server.errFeishuCredentialsEmpty"] = listOf(Node.Text("请同时填写 App ID 和 App Secret。"))
+    m["server.errFeishuCredentialsRejected"] = listOf(Node.Text("飞书拒绝了此 App ID 和 App Secret："), Node.Arg("reason"), Node.Text("（错误码 "), Node.Arg("code"), Node.Text("）。未保存任何更改。"))
+    m["server.errFeishuUnreachable"] = listOf(Node.Text("Orbit 无法向 "), Node.Arg("host"), Node.Text(" 验证这些凭据（"), Node.Arg("reason"), Node.Text("）。未保存任何更改，请重试。"))
+    m["server.errFeishuChatTicketInvalid"] = listOf(Node.Text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。"))
+    m["server.errFeishuChatBotRemoved"] = listOf(Node.Text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。"))
+    m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。"))
+    m["server.errFeishuChatNotFound"] = listOf(Node.Text("未找到该已连接的群聊。"))
+    m["server.errWorkspaceNotFound"] = listOf(Node.Text("未找到该工作区。"))
+    m["server.errSessionEnded"] = listOf(Node.Text("会话已结束"))
+    m["server.errSessionInTrash"] = listOf(Node.Text("会话已在回收站中"))
+    m["server.errSessionNoRunner"] = listOf(Node.Text("此工作区尚未绑定运行节点。"))
+    m["server.errWorkspaceDisabled"] = listOf(Node.Text("此工作区已禁用。"))
+    m["server.errTranslationFailed"] = listOf(Node.Text("消息翻译失败。"))
+    m["server.feishuOpenInOrbit"] = listOf(Node.Text("在 Orbit 中打开"))
+    m["server.feishuDetailsHidden"] = listOf(Node.Text("已根据你的设置隐藏详情"))
+    m["server.feishuCutNote"] = listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）"))
+    m["server.feishuTooLongNote"] = listOf(Node.Text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。"))
+    m["server.feishuReplyHint"] = listOf(Node.Text("直接回复此消息即可向会话发送回复。"))
+    m["server.feishuAnswerInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
+    m["server.feishuUntitledSession"] = listOf(Node.Text("未命名会话"))
+    m["server.feishuStartedBySomeone"] = listOf(Node.Text("一位飞书用户"))
+    m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("某个群聊"))
+    m["server.feishuStartedByDirect"] = listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在私聊中发起"))
+    m["server.feishuStartedByGroup"] = listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在群聊 "), Node.Arg("group"), Node.Text(" 中发起"))
+    m["server.feishuApprovalsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")))))
+    m["server.feishuApprovalsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批")))))
+    m["server.feishuStatusFinished"] = listOf(Node.Text("已完成"))
+    m["server.feishuStatusFailed"] = listOf(Node.Text("已失败"))
+    m["server.feishuAgentSentMessage"] = listOf(Node.Text("智能体给你发来一条消息"))
+}
+
+private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
+    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("等待你的回复 · "), Node.Arg("tool"))
+    m["server.feishuAgentAskedQuestion"] = listOf(Node.Text("智能体向你提出了一个问题"))
+    m["server.feishuConfirmPrefix"] = listOf(Node.Text("待确认："), Node.Arg("kind"))
+    m["server.feishuAllowOnce"] = listOf(Node.Text("允许一次"))
+    m["server.feishuDeny"] = listOf(Node.Text("拒绝"))
+    m["server.feishuSubmit"] = listOf(Node.Text("提交"))
+    m["server.feishuChooseOne"] = listOf(Node.Text("选择一项"))
+    m["server.feishuChooseOneOrMore"] = listOf(Node.Text("选择一项或多项"))
+    m["server.feishuOrTypeOwnAnswer"] = listOf(Node.Text("或输入你的回答"))
+    m["server.feishuProjectCreateBind"] = listOf(Node.Text("此会话将成为该项目的协调者。"))
+    m["server.feishuProjectCreateNew"] = listOf(Node.Text("将开启新的协调者会话。"))
+    m["server.feishuProjectCreateNewInWorkspace"] = listOf(Node.Text("将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。"))
+    m["server.feishuProjectCreateNewWithCurrent"] = listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将开启新的协调者会话。"))
+    m["server.feishuProjectCreateNewWithCurrentInWorkspace"] = listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。"))
+    m["server.feishuOwnerItemApproveMerge"] = listOf(Node.Text("合并到主分支需要你的批准"))
+    m["server.feishuOwnerItemCoordinatorQuestion"] = listOf(Node.Text("协调者有一个问题"))
+    m["server.feishuOwnerItemEscalated"] = listOf(Node.Text("已升级交由你处理"))
+    m["server.feishuOwnerItemFusePaused"] = listOf(Node.Text("协调者已自动暂停"))
+    m["server.feishuOwnerItemLandedWithoutConfirmation"] = listOf(Node.Text("未经你确认已合入"))
+    m["server.feishuOrbitCardTaskCreate"] = listOf(Node.Text("创建任务"))
+    m["server.feishuOrbitCardTaskBatch"] = listOf(Node.Text("批量创建任务"))
+    m["server.feishuOrbitCardProjectCreate"] = listOf(Node.Text("创建项目"))
+    m["server.feishuOrbitCardAgentCreate"] = listOf(Node.Text("创建工作区"))
+    m["server.feishuOrbitCardAgentUpdate"] = listOf(Node.Text("修改工作区"))
+    m["server.feishuOrbitCardAgentDelete"] = listOf(Node.Text("删除工作区"))
+    m["server.feishuOrbitCardRunnerDelete"] = listOf(Node.Text("删除运行节点"))
+    m["server.feishuOrbitCardBrowserClearLogins"] = listOf(Node.Text("清除已保存的登录状态"))
+    m["server.feishuOrbitCardDagChange"] = listOf(Node.Text("调整依赖关系"))
+    m["server.feishuOrbitCardBlockerResolve"] = listOf(Node.Text("解决阻塞项"))
+    m["server.feishuOrbitCardSkipMergeCheck"] = listOf(Node.Text("跳过合并检查直接合入"))
+    m["server.feishuOrbitCardUpdateIntegration"] = listOf(Node.Text("修改合并检查"))
+    m["server.feishuOrbitCardProviderCreate"] = listOf(Node.Text("添加提供商"))
+    m["server.feishuOrbitCardProviderUpdate"] = listOf(Node.Text("修改提供商"))
+    m["server.feishuOrbitCardProviderDelete"] = listOf(Node.Text("移除提供商"))
+    m["server.feishuOrbitCardFallback"] = listOf(Node.Text("Orbit 确认"))
+    m["server.feishuConnectGroupTitle"] = listOf(Node.Text("连接此群聊"))
+    m["server.feishuConnectGroupNamedTitle"] = listOf(Node.Text("连接群聊 "), Node.Arg("chatName"))
+    m["server.feishuConnectGroupButton"] = listOf(Node.Text("选择设置"))
+    m["server.feishuConnectGroupBody"] = listOf(Node.Text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。"))
+    m["server.feishuConnectGroupExpiry"] = listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。")), "other" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。")))))
+    m["server.feishuPickerTitle"] = listOf(Node.Text("选择默认工作区"))
+    m["server.feishuPickerBody"] = listOf(Node.Text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。"))
+    m["server.feishuPickerChosenTitle"] = listOf(Node.Text("已设置默认工作区"))
+    m["server.feishuPickerChosenBody"] = listOf(Node.Text("在此发送新消息将在 "), Node.Arg("name"), Node.Text(" 中开启会话。重新发送消息即可开始。"))
+    m["server.feishuStatusEmptyTitle"] = listOf(Node.Text("暂无待办事项"))
+    m["server.feishuStatusEmptyBody"] = listOf(Node.Text("Orbit 中目前没有等待你处理的事项。"))
+    m["server.feishuStatusWaitingTitle"] = listOf(Node.Text("等待你处理 · "), Node.Arg("count"))
+    m["server.feishuStatusMore"] = listOf(Node.Text("Orbit 中还有 "), Node.Arg("count"), Node.Text(" 项。"))
+    m["server.feishuReplyCutNote"] = listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）"))
+    m["server.feishuReplyCutNoteGroup"] = listOf(Node.Text("（内容过长已截断。）"))
+    m["server.feishuOutcomeNoLongerWaiting"] = listOf(Node.Text("Orbit 中已无需等待 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowedInFeishu"] = listOf(Node.Text("已在飞书中允许 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowedInOrbit"] = listOf(Node.Text("已在 Orbit 中允许 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAllowed"] = listOf(Node.Text("已允许 · "), Node.Arg("time"))
+    m["server.feishuOutcomeDeniedInFeishu"] = listOf(Node.Text("已在飞书中拒绝 · "), Node.Arg("time"))
+    m["server.feishuOutcomeDeniedInOrbit"] = listOf(Node.Text("已在 Orbit 中拒绝 · "), Node.Arg("time"))
+    m["server.feishuOutcomeDenied"] = listOf(Node.Text("已拒绝 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnsweredInFeishu"] = listOf(Node.Text("已在飞书中回复 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnsweredInOrbit"] = listOf(Node.Text("已在 Orbit 中回复 · "), Node.Arg("time"))
+    m["server.feishuOutcomeAnswered"] = listOf(Node.Text("已回复 · "), Node.Arg("time"))
+    m["server.feishuOutcomeResolvedInOrbit"] = listOf(Node.Text("已在 Orbit 中解决 · "), Node.Arg("time"))
+    m["server.feishuCoordinatorFallbackPrefix"] = listOf(Node.Text("未经协调者审核 · "))
+    m["server.feishuCardWorking"] = listOf(Node.Text("处理中…"))
+    m["server.feishuCardAllowed"] = listOf(Node.Text("已允许。"))
+    m["server.feishuCardDenied"] = listOf(Node.Text("已拒绝。"))
+    m["server.feishuCardAnswered"] = listOf(Node.Text("回答已发送。"))
+    m["server.feishuCardIncomplete"] = listOf(Node.Text("请回答所有问题后再提交。"))
+    m["server.feishuCardQuestionHidden"] = listOf(Node.Text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。"))
+    m["server.feishuCardStale"] = listOf(Node.Text("已在 Orbit 中处理。"))
+    m["server.feishuCardOff"] = listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。"))
+    m["server.feishuCardRemember"] = listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。"))
+    m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
+    m["server.feishuOwnerConnected"] = listOf(Node.Text("你已绑定为此 Orbit 机器人的所有者。"))
+    m["server.feishuOwnerExpired"] = listOf(Node.Text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。"))
+    m["server.feishuOwnerInvalid"] = listOf(Node.Text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。"))
+    m["server.feishuOwnerGroup"] = listOf(Node.Text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。"))
+    m["server.feishuOwnerDisconnected"] = listOf(Node.Text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。"))
+    m["server.feishuOwnerTest"] = listOf(Node.Text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。"))
+    m["server.feishuOwnerStranger"] = listOf(Node.Text("此机器人仅接收所有者的私聊消息。"))
+    m["server.feishuOwnerNoOwner"] = listOf(Node.Text("此机器人尚未完成设置。"))
+    m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("只有此机器人的所有者才能操作此卡片。"))
+    m["server.feishuDirectNonText"] = listOf(Node.Text("目前仅支持文本消息。"))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。"))
+    m["server.feishuDirectNotLinked"] = listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。"))
+    m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。"))
+    m["server.feishuDirectStarted"] = listOf(Node.Text("已启动 · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace"))
+    m["server.feishuDirectNotStarted"] = listOf(Node.Text("Orbit 未能启动会话："), Node.Arg("reason"), Node.Text("。"))
+    m["server.feishuDirectNotSent"] = listOf(Node.Text("Orbit 未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。"))
+    m["server.feishuDirectWorkspaceGone"] = listOf(Node.Text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。"))
+    m["server.feishuDirectWorkspaceChosen"] = listOf(Node.Text("默认工作区："), Node.Arg("name"))
+    m["server.feishuOpenDirectStarted"] = listOf(Node.Text("已启动 · "), Node.Arg("title"))
+    m["server.feishuOpenDirectNotLinked"] = listOf(Node.Text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。"))
+    m["server.feishuOpenDirectNotStarted"] = listOf(Node.Text("未能启动会话："), Node.Arg("reason"), Node.Text("。"))
+    m["server.feishuOpenDirectNotSent"] = listOf(Node.Text("未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。"))
+    m["server.feishuOpenNotAvailable"] = listOf(Node.Text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。"))
+    m["server.feishuOpenPersonRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你已有 1 个会话正在运行，请等待其完成后再试。")), "other" to listOf(Node.Text("你已有 "), Node.Arg("count"), Node.Text(" 个会话正在运行，请等待其中一个完成后再试。")))))
+    m["server.feishuOpenPersonDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")))))
+    m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。")))))
+    m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")))))
+    m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
+}
+
+private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
+    m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("只有此机器人的所有者才能连接此群聊。"))
+    m["server.feishuGroupExternal"] = listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"))
+    m["server.feishuGroupUnreadable"] = listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。"))
+    m["server.feishuGroupNotConnected"] = listOf(Node.Text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), Node.Arg("bot"), Node.Text(" connect”进行连接。"))
+    m["server.feishuGroupSwitchedOff"] = listOf(Node.Text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。"))
+    m["server.feishuGroupNotAllowed"] = listOf(Node.Text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。"))
+    m["server.feishuGroupEmpty"] = listOf(Node.Text("请在 @"), Node.Arg("bot"), Node.Text(" 后说明你的需求，例如：@"), Node.Arg("bot"), Node.Text(" 修复失败的测试。"))
+    m["server.feishuGroupNotLinked"] = listOf(Node.Text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("”，而非在话题内发送。"))
+    m["server.feishuGroupRequestWord"] = listOf(Node.Text("需求"))
+    m["server.feishuGroupBusy"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。")))))
+    m["server.feishuGroupDailyLimit"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")))))
+    m["server.feishuGroupGone"] = listOf(Node.Text("未能启动会话：此群聊已断开连接。"))
+    m["server.feishuGroupNeutralReason"] = listOf(Node.Text("需要由机器人所有者处理"))
+    m["server.feishuEventEngineSignedOut"] = listOf(Node.Text("引擎已退出登录"))
+    m["server.feishuEventAccountNeedsAction"] = listOf(Node.Text("账号需要处理"))
+    m["server.feishuEventClaudeRegionBlocked"] = listOf(Node.Text("此运行节点不可用 Claude"))
+    m["server.feishuEventRunnerUpdating"] = listOf(Node.Text("运行节点正在更新"))
+    m["server.feishuEventRunnerOffline"] = listOf(Node.Text("运行节点已离线"))
+    m["server.feishuEventRunnerOnline"] = listOf(Node.Text("运行节点已恢复在线"))
+    m["server.feishuEventConfirmationRaised"] = listOf(Node.Text("协调者提交此项待你决策"))
+    m["server.feishuEventConfirmationProblems"] = listOf(Node.Text("确认后发现问题"))
+    m["server.feishuEventOwnerRequest"] = listOf(Node.Text("待你处理的请求"))
+    m["server.feishuEventCrossingRequest"] = listOf(Node.Text("跨项目请求"))
+    m["server.feishuEventDecisionCard"] = listOf(Node.Text("待你决策"))
+    m["server.feishuEventWatchMatched"] = listOf(Node.Text("监控条件已触发"))
+    m["server.feishuEventLoopMissed"] = listOf(Node.Text("定时唤醒已错过"))
+    m["server.feishuEventWakeupDropped"] = listOf(Node.Text("计划唤醒已丢弃"))
+    m["server.feishuEventWikiManual"] = listOf(Node.Text("Wiki 已切换为手动模式"))
+    m["server.feishuEventWikiTiered"] = listOf(Node.Text("Wiki 提取已暂停冷却"))
+    m["server.feishuEventWikiMaintenance"] = listOf(Node.Text("Wiki 维护需要关注"))
+    m["server.feishuEventProjectOrphan"] = listOf(Node.Text("当前无人负责"))
+    m["server.feishuEventHeldMessage"] = listOf(Node.Text("消息未发送"))
+    m["server.feishuEventLandingAwaitingOwner"] = listOf(Node.Text("需要批准合入"))
+    m["server.feishuEventSchedule"] = listOf(Node.Text("定时任务"))
+    m["server.feishuEventCondition"] = listOf(Node.Text("条件触发"))
+    m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit 提醒"))
+}
+
+internal val serverZhHans: Map<String, List<Node>> = buildMap(437) {
+    putServerZhHans0(this)
+    putServerZhHans1(this)
+    putServerZhHans2(this)
+    putServerZhHans3(this)
+    putServerZhHans4(this)
+}

@@ -809,1620 +809,2422 @@ object Settings {
     const val subagentsQualityDetailSubagents = "settings.subagentsQualityDetailSubagents"
     const val subagentsQualityDetailTasks = "settings.subagentsQualityDetailTasks"
     const val subagentsQualityFoot = "settings.subagentsQualityFoot"
+    const val providersApiKeys = "settings.providersApiKeys"
+    const val providersAddKey = "settings.providersAddKey"
+    const val providersApiKeysWebSubtitle = "settings.providersApiKeysWebSubtitle"
+    const val providersApiKeysDetail = "settings.providersApiKeysDetail"
+    const val providersAccountPools = "settings.providersAccountPools"
+    const val providersAccountPoolsDetail = "settings.providersAccountPoolsDetail"
+    const val providersNoKeysYet = "settings.providersNoKeysYet"
+    const val providersEditOnWeb = "settings.providersEditOnWeb"
+    const val providersPoolGone = "settings.providersPoolGone"
+    const val providersKeyGone = "settings.providersKeyGone"
+    const val providersSubscriptionToken = "settings.providersSubscriptionToken"
+    const val providersSubscriptionTokenOnly = "settings.providersSubscriptionTokenOnly"
+    const val providersVendorsAria = "settings.providersVendorsAria"
+    const val providersAllChip = "settings.providersAllChip"
+    const val providersKeysCount = "settings.providersKeysCount"
+    const val providersAddVendorKeyAria = "settings.providersAddVendorKeyAria"
+    const val providersAdd = "settings.providersAdd"
+    const val providersNoVendorKeys = "settings.providersNoVendorKeys"
+    const val providersNoVendorKeysDesc = "settings.providersNoVendorKeysDesc"
+    const val providersPoolsUsingKeys = "settings.providersPoolsUsingKeys"
+    const val providersPoolAccountsDispatch = "settings.providersPoolAccountsDispatch"
+    const val providersNewPool = "settings.providersNewPool"
+    const val providersDeleted = "settings.providersDeleted"
+    const val providersCreated = "settings.providersCreated"
+    const val providersUpdated = "settings.providersUpdated"
+    const val providersDeleteTitle = "settings.providersDeleteTitle"
+    const val providersDeleteKey = "settings.providersDeleteKey"
+    const val providersRunsOn = "settings.providersRunsOn"
+    const val providersStartsOn = "settings.providersStartsOn"
+    const val providersInPool = "settings.providersInPool"
+    const val providersLastUsed = "settings.providersLastUsed"
+    const val providersNeverUsed = "settings.providersNeverUsed"
+    const val providersDisabled = "settings.providersDisabled"
+    const val providersRefreshBalance = "settings.providersRefreshBalance"
+    const val providersAddProviderTitle = "settings.providersAddProviderTitle"
+    const val providersAddProviderSubtitle = "settings.providersAddProviderSubtitle"
+    const val providersCantFindProvider = "settings.providersCantFindProvider"
+    const val providersAlreadySignedInOn = "settings.providersAlreadySignedInOn"
+    const val providersConnected = "settings.providersConnected"
+    const val providersConnectedCount = "settings.providersConnectedCount"
+    const val providersCustom = "settings.providersCustom"
+    const val providersManualEndpoint = "settings.providersManualEndpoint"
+    const val providersEditKey = "settings.providersEditKey"
+    const val providersEditProviderTitle = "settings.providersEditProviderTitle"
+    const val providersConnectVendorTitle = "settings.providersConnectVendorTitle"
+    const val providersAddCustomTitle = "settings.providersAddCustomTitle"
+    const val providersBackAll = "settings.providersBackAll"
+    const val providersBackProviders = "settings.providersBackProviders"
+    const val providersNameThis = "settings.providersNameThis"
+    const val providersNamePlaceholder = "settings.providersNamePlaceholder"
+    const val providersAlreadyHaveKeys = "settings.providersAlreadyHaveKeys"
+    const val providersEndpoint = "settings.providersEndpoint"
+    const val providersApiDialect = "settings.providersApiDialect"
+    const val providersDialectClaude = "settings.providersDialectClaude"
+    const val providersDialectCodex = "settings.providersDialectCodex"
+    const val providersDialectHintCodex = "settings.providersDialectHintCodex"
+    const val providersDialectHintClaude = "settings.providersDialectHintClaude"
+    const val providersUsePlanTitle = "settings.providersUsePlanTitle"
+    const val providersPasteKeyTitle = "settings.providersPasteKeyTitle"
+    const val providersApiKey = "settings.providersApiKey"
+    const val providersGetApiKey = "settings.providersGetApiKey"
+    const val providersKeyType = "settings.providersKeyType"
+    const val providersPayAsYouGo = "settings.providersPayAsYouGo"
+    const val providersSignInPlanLead = "settings.providersSignInPlanLead"
+    const val providersOpenMachines = "settings.providersOpenMachines"
+    const val providersYourAccountIsOn = "settings.providersYourAccountIsOn"
+    const val providersPlatformAria = "settings.providersPlatformAria"
+    const val providersKeepCurrentKeyPlaceholder = "settings.providersKeepCurrentKeyPlaceholder"
+    const val providersProviderApiKeyPlaceholder = "settings.providersProviderApiKeyPlaceholder"
+    const val providersStoredEncrypted = "settings.providersStoredEncrypted"
+    const val providersShowCurrentKey = "settings.providersShowCurrentKey"
+    const val providersCouldNotLoadKey = "settings.providersCouldNotLoadKey"
+    const val providersCheckWithCursorFirst = "settings.providersCheckWithCursorFirst"
+    const val providersTestRequestFirst = "settings.providersTestRequestFirst"
+    const val providersActionSaving = "settings.providersActionSaving"
+    const val providersActionConnecting = "settings.providersActionConnecting"
+    const val providersAgyPrivacyHint = "settings.providersAgyPrivacyHint"
+    const val providersWhoGetsKey = "settings.providersWhoGetsKey"
+    const val providersWhoCliEnv = "settings.providersWhoCliEnv"
+    const val providersWhoClaudeGateway = "settings.providersWhoClaudeGateway"
+    const val providersWhoOrbitTest = "settings.providersWhoOrbitTest"
+    const val providersWhoCursorCli = "settings.providersWhoCursorCli"
+    const val providersWhoCursorCheck = "settings.providersWhoCursorCheck"
+    const val providersWhoCursorExclusive = "settings.providersWhoCursorExclusive"
+    const val providersWhoDsh = "settings.providersWhoDsh"
+    const val providersWhoOrbitTestBalance = "settings.providersWhoOrbitTestBalance"
+    const val providersWorksWith = "settings.providersWorksWith"
+    const val providersWorksWithConnectingNote = "settings.providersWorksWithConnectingNote"
+    const val providersWorksWithSavedNote = "settings.providersWorksWithSavedNote"
+    const val providersWorksWithFooter = "settings.providersWorksWithFooter"
+    const val providersWorksWithCursorNote = "settings.providersWorksWithCursorNote"
+    const val providersWorksWithCursorHow = "settings.providersWorksWithCursorHow"
+    const val providersWorksWithDshHow = "settings.providersWorksWithDshHow"
+    const val providersWorksWithOpenCodeHow = "settings.providersWorksWithOpenCodeHow"
+    const val providersWorksWithPiHow = "settings.providersWorksWithPiHow"
+    const val providersWorksWithAnthropicHow = "settings.providersWorksWithAnthropicHow"
+    const val providersWorksWithDshModels = "settings.providersWorksWithDshModels"
+    const val providersAdvanced = "settings.providersAdvanced"
+    const val providersFromPreset = "settings.providersFromPreset"
+    const val providersAutoFilled = "settings.providersAutoFilled"
+    const val providersModels = "settings.providersModels"
+    const val providersModelsFromRuntime = "settings.providersModelsFromRuntime"
+    const val providersDefaultTag = "settings.providersDefaultTag"
+    const val providersModelsMaintainedDsh = "settings.providersModelsMaintainedDsh"
+    const val providersModelsMaintained = "settings.providersModelsMaintained"
+    const val providersModelId = "settings.providersModelId"
+    const val providersDisplayName = "settings.providersDisplayName"
+    const val providersContext = "settings.providersContext"
+    const val providersContextWindowAria = "settings.providersContextWindowAria"
+    const val providersAddModel = "settings.providersAddModel"
+    const val providersNoModelsConfigured = "settings.providersNoModelsConfigured"
+    const val providersNoModelsWarning = "settings.providersNoModelsWarning"
+    const val providersNoModelsUseSuffix = "settings.providersNoModelsUseSuffix"
+    const val providersListYoursToMaintain = "settings.providersListYoursToMaintain"
+    const val providersFollowCatalogueAgain = "settings.providersFollowCatalogueAgain"
+    const val providersEnabled = "settings.providersEnabled"
+    const val providersEnabledOffStops = "settings.providersEnabledOffStops"
+    const val providersDisabledHidden = "settings.providersDisabledHidden"
+    const val providersSaveFailed = "settings.providersSaveFailed"
+    const val providersConnectFailed = "settings.providersConnectFailed"
+    const val providersTestFailed = "settings.providersTestFailed"
+    const val providersPlanKeyTypeHint = "settings.providersPlanKeyTypeHint"
+    const val providersFixWithAgent = "settings.providersFixWithAgent"
+    const val providersSaveAnyway = "settings.providersSaveAnyway"
+    const val providersFixWithAgentHelp = "settings.providersFixWithAgentHelp"
+    const val providersTestingConnection = "settings.providersTestingConnection"
+    const val providersKeyAccepted = "settings.providersKeyAccepted"
+    const val providersSwitchToRegion = "settings.providersSwitchToRegion"
+    const val providersTestAndEnable = "settings.providersTestAndEnable"
+    const val providersSaveKey = "settings.providersSaveKey"
+    const val providersConnect = "settings.providersConnect"
+    const val providersIsOn = "settings.providersIsOn"
+    const val providersTurnOffTitle = "settings.providersTurnOffTitle"
+    const val providersTurnOff = "settings.providersTurnOff"
+    const val providersCouldNotCheckKey = "settings.providersCouldNotCheckKey"
+    const val providersCouldNotReachEndpoint = "settings.providersCouldNotReachEndpoint"
+    const val providersCouldNotTestKey = "settings.providersCouldNotTestKey"
+    const val providersDeleteSimpleTitle = "settings.providersDeleteSimpleTitle"
+    const val providersDeleteSimpleDetail = "settings.providersDeleteSimpleDetail"
+    const val providersKeyHeader = "settings.providersKeyHeader"
+    const val providersProtocol = "settings.providersProtocol"
+    const val providersDefaultModel = "settings.providersDefaultModel"
+    const val providersTurnOffNote = "settings.providersTurnOffNote"
+    const val providersEndpointNoteCodex = "settings.providersEndpointNoteCodex"
+    const val providersEndpointNoteKimi = "settings.providersEndpointNoteKimi"
+    const val providersEndpointNoteAntigravity = "settings.providersEndpointNoteAntigravity"
+    const val providersEndpointNoteCursor = "settings.providersEndpointNoteCursor"
+    const val providersEndpointNoteGrok = "settings.providersEndpointNoteGrok"
+    const val providersEndpointNoteHarness = "settings.providersEndpointNoteHarness"
+    const val providersEndpointNoteClaude = "settings.providersEndpointNoteClaude"
+    const val providersImpactOpenSessions = "settings.providersImpactOpenSessions"
+    const val providersImpactTasksPinned = "settings.providersImpactTasksPinned"
+    const val providersImpactNotInUse = "settings.providersImpactNotInUse"
+    const val providersImpactNotInUseTitle = "settings.providersImpactNotInUseTitle"
+    const val providersImpactNoEngine = "settings.providersImpactNoEngine"
+    const val providersImpactDeleteEngines = "settings.providersImpactDeleteEngines"
+    const val providersImpactStopEngines = "settings.providersImpactStopEngines"
+    const val providersImpactOneEngine = "settings.providersImpactOneEngine"
+    const val providersImpactBothEngines = "settings.providersImpactBothEngines"
+    const val providersImpactAllEngines = "settings.providersImpactAllEngines"
+    const val providersImpactCheckFailed = "settings.providersImpactCheckFailed"
+    const val providersImpactNothingUses = "settings.providersImpactNothingUses"
+    const val providersImpactTurnOffSingle = "settings.providersImpactTurnOffSingle"
+    const val providersImpactTurnOffMany = "settings.providersImpactTurnOffMany"
+    const val providersImpactDeleteSingle = "settings.providersImpactDeleteSingle"
+    const val providersImpactDeleteMany = "settings.providersImpactDeleteMany"
+    const val providersImpactThatSession = "settings.providersImpactThatSession"
+    const val providersImpactThoseSessions = "settings.providersImpactThoseSessions"
+    const val providersImpactThePinnedTask = "settings.providersImpactThePinnedTask"
+    const val providersImpactThePinnedTasks = "settings.providersImpactThePinnedTasks"
+    const val providersImpactSessionsAndTasks = "settings.providersImpactSessionsAndTasks"
+    const val deepseekBalanceTitle = "settings.deepseekBalanceTitle"
+    const val deepseekTopUp = "settings.deepseekTopUp"
+    const val deepseekTopUpArrow = "settings.deepseekTopUpArrow"
+    const val deepseekTotal = "settings.deepseekTotal"
+    const val deepseekGranted = "settings.deepseekGranted"
+    const val deepseekToppedUp = "settings.deepseekToppedUp"
+    const val deepseekRefresh = "settings.deepseekRefresh"
+    const val deepseekUpdated = "settings.deepseekUpdated"
+    const val deepseekUpdatedAgo = "settings.deepseekUpdatedAgo"
+    const val deepseekUpdatedLowerAgo = "settings.deepseekUpdatedLowerAgo"
+    const val deepseekTriedAgo = "settings.deepseekTriedAgo"
+    const val deepseekLastTried = "settings.deepseekLastTried"
+    const val deepseekBalance = "settings.deepseekBalance"
+    const val deepseekAccountBalance = "settings.deepseekAccountBalance"
+    const val deepseekUnknown = "settings.deepseekUnknown"
+    const val deepseekBalanceUnknown = "settings.deepseekBalanceUnknown"
+    const val deepseekChecking = "settings.deepseekChecking"
+    const val deepseekCheckingAccount = "settings.deepseekCheckingAccount"
+    const val deepseekUnavailable = "settings.deepseekUnavailable"
+    const val deepseekUnavailableReason = "settings.deepseekUnavailableReason"
+    const val deepseekRefreshFailed = "settings.deepseekRefreshFailed"
+    const val deepseekRefreshAria = "settings.deepseekRefreshAria"
+    const val deepseekFailedTitle = "settings.deepseekFailedTitle"
+    const val deepseekKeyRejectedNext = "settings.deepseekKeyRejectedNext"
+    const val deepseekEditKeyThenRetry = "settings.deepseekEditKeyThenRetry"
+    const val deepseekLowLine = "settings.deepseekLowLine"
+    const val deepseekLowTitle = "settings.deepseekLowTitle"
+    const val deepseekLowDetailWeb = "settings.deepseekLowDetailWeb"
+    const val deepseekLowDetail = "settings.deepseekLowDetail"
+    const val deepseekTopUpHint = "settings.deepseekTopUpHint"
+    const val deepseekMultiCurrency = "settings.deepseekMultiCurrency"
+    const val deepseekNoteWeb = "settings.deepseekNoteWeb"
+    const val deepseekNote = "settings.deepseekNote"
+    const val deepseekOpensInSafari = "settings.deepseekOpensInSafari"
+    const val deepseekOpensInBrowser = "settings.deepseekOpensInBrowser"
+    const val deepseekNoAmountYet = "settings.deepseekNoAmountYet"
+    const val deepseekSameAccountOne = "settings.deepseekSameAccountOne"
+    const val deepseekSameAccountMany = "settings.deepseekSameAccountMany"
+    const val deepseekSameAccountLead = "settings.deepseekSameAccountLead"
+    const val deepseekSameAccountTailOne = "settings.deepseekSameAccountTailOne"
+    const val deepseekSameAccountTailMany = "settings.deepseekSameAccountTailMany"
+    const val deepseekFailKeyRejected = "settings.deepseekFailKeyRejected"
+    const val deepseekFailNetwork = "settings.deepseekFailNetwork"
+    const val deepseekFailUpstream = "settings.deepseekFailUpstream"
+    const val deepseekFailCouldNotLoad = "settings.deepseekFailCouldNotLoad"
+    const val deepseekAgoJustNow = "settings.deepseekAgoJustNow"
+    const val deepseekAgoJustNowCap = "settings.deepseekAgoJustNowCap"
+    const val deepseekAgoMin = "settings.deepseekAgoMin"
+    const val deepseekAgoHour = "settings.deepseekAgoHour"
+    const val deepseekAgoDay = "settings.deepseekAgoDay"
+    const val claudeRegionSupportedRegions = "settings.claudeRegionSupportedRegions"
+    const val claudeRegionCantUseOn = "settings.claudeRegionCantUseOn"
+    const val claudeRegionConnectionIsIn = "settings.claudeRegionConnectionIsIn"
+    const val claudeRegionCheckedProxy = "settings.claudeRegionCheckedProxy"
+    const val claudeRegionCheckedNoProxy = "settings.claudeRegionCheckedNoProxy"
+    const val claudeRegionUseAnotherProvider = "settings.claudeRegionUseAnotherProvider"
+    const val claudeRegionMoveToAnotherMachine = "settings.claudeRegionMoveToAnotherMachine"
+    const val claudeRegionCheckAgain = "settings.claudeRegionCheckAgain"
+    const val claudeRegionCheckAgainTitle = "settings.claudeRegionCheckAgainTitle"
+    const val claudeRegionAnthropicUnavailableOn = "settings.claudeRegionAnthropicUnavailableOn"
+    const val claudeRegionAttention = "settings.claudeRegionAttention"
+    const val claudeRegionNotSupported = "settings.claudeRegionNotSupported"
+    const val claudeRegionMachineNote = "settings.claudeRegionMachineNote"
+    const val claudeRegionAttentionDetail = "settings.claudeRegionAttentionDetail"
+    const val claudeRegionAccountsCount = "settings.claudeRegionAccountsCount"
+    const val claudeRegionDetails = "settings.claudeRegionDetails"
+    const val claudeRegionCheckFailed = "settings.claudeRegionCheckFailed"
 }
 
-internal val settingsEn: Map<String, List<Node>> = mapOf(
-    "settings.title" to listOf(Node.Text("Settings")),
-    "settings.backToOrbit" to listOf(Node.Text("Back to Orbit")),
-    "settings.searchSettings" to listOf(Node.Text("Search settings")),
-    "settings.nothingMatches" to listOf(Node.Text("Nothing in Settings matches.")),
-    "settings.searchResultsGroup" to listOf(Node.Arg("group"), Node.Text(" results")),
-    "settings.groupProfile" to listOf(Node.Text("Profile")),
-    "settings.groupPersonal" to listOf(Node.Text("Personal")),
-    "settings.groupResources" to listOf(Node.Text("Resources")),
-    "settings.groupIntegrations" to listOf(Node.Text("Integrations")),
-    "settings.groupMachines" to listOf(Node.Text("Machines")),
-    "settings.groupProviders" to listOf(Node.Text("Providers")),
-    "settings.groupWorkspaces" to listOf(Node.Text("Workspaces")),
-    "settings.groupWikis" to listOf(Node.Text("Wikis")),
-    "settings.pageGeneral" to listOf(Node.Text("General")),
-    "settings.pageNotifications" to listOf(Node.Text("Notifications")),
-    "settings.appearance" to listOf(Node.Text("Appearance")),
-    "settings.pageSharedLinks" to listOf(Node.Text("Shared links")),
-    "settings.pageAccessTokens" to listOf(Node.Text("Access tokens")),
-    "settings.pageSecrets" to listOf(Node.Text("Secrets")),
-    "settings.pageStorage" to listOf(Node.Text("Storage")),
-    "settings.pageSandboxes" to listOf(Node.Text("Sandboxes")),
-    "settings.pageFeishu" to listOf(Node.Text("Feishu")),
-    "settings.pageGithub" to listOf(Node.Text("GitHub")),
-    "settings.pageApiKeys" to listOf(Node.Text("API keys")),
-    "settings.pageAccountPools" to listOf(Node.Text("Account pools")),
-    "settings.pageModelRouting" to listOf(Node.Text("Model routing")),
-    "settings.pageMachinesAndModels" to listOf(Node.Text("Machines & models")),
-    "settings.pageThisMac" to listOf(Node.Text("This Mac")),
-    "settings.pageAbout" to listOf(Node.Text("About")),
-    "settings.pageWorkspaceSettings" to listOf(Node.Text("Workspace settings")),
-    "settings.workspaceNamedSettings" to listOf(Node.Arg("name"), Node.Text(" settings")),
-    "settings.pageEditProfile" to listOf(Node.Text("Edit profile")),
-    "settings.notificationsOffTitle" to listOf(Node.Text("Notifications are off")),
-    "settings.notificationsOffDetail" to listOf(Node.Text("Hear when a session finishes or an agent asks for you.")),
-    "settings.turnOn" to listOf(Node.Text("Turn on")),
-    "settings.sectionNewSessions" to listOf(Node.Text("New sessions")),
-    "settings.sectionTranslation" to listOf(Node.Text("Translation")),
-    "settings.sectionOrchestration" to listOf(Node.Text("Orchestration")),
-    "settings.promptOptimizerUnavailable" to listOf(Node.Text("This server has no DeepSeek key ("), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("), so it cannot optimize prompts.")),
-    "settings.translationUnavailable" to listOf(Node.Text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" and restarts it.")),
-    "settings.translationBilingualFootnote" to listOf(Node.Text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in.")),
-    "settings.translationFootnote" to listOf(Node.Text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was.")),
-    "settings.notificationsThisBrowser" to listOf(Node.Text("This browser")),
-    "settings.notificationsAllDevices" to listOf(Node.Text("All your devices")),
-    "settings.notificationsSentAllDevices" to listOf(Node.Text("Sent to all your devices")),
-    "settings.notificationsThisDevice" to listOf(Node.Text("This "), Node.Arg("device")),
-    "settings.notificationsAllow" to listOf(Node.Text("Allow notifications")),
-    "settings.notificationsIosFooter" to listOf(Node.Text("Set in iOS Settings — tap to open.")),
-    "settings.notificationsAlwaysHeader" to listOf(Node.Text("Always sent")),
-    "settings.notificationsAlways" to listOf(Node.Text("Always")),
-    "settings.notificationsAlwaysFooter" to listOf(Node.Text("Each one waits on you, or is a watch you set up.")),
-    "settings.notificationsAlwaysToolApprovals" to listOf(Node.Text("Tool approvals")),
-    "settings.notificationsAlwaysProjectsWaiting" to listOf(Node.Text("Projects waiting on you")),
-    "settings.notificationsAlwaysEngineSignOuts" to listOf(Node.Text("Engine sign-outs")),
-    "settings.notificationsAlwaysWatchMatches" to listOf(Node.Text("Watch matches")),
-    "settings.browserPushPrompt" to listOf(Node.Text("Allow notifications in the browser's prompt…")),
-    "settings.browserPushBlocked" to listOf(Node.Text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on.")),
-    "settings.browserPushUnsupported" to listOf(Node.Text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.")),
-    "settings.browserPushEnableFailed" to listOf(Node.Text("Couldn't turn on notifications here. Try again.")),
-    "settings.browserPushDisableFailed" to listOf(Node.Text("Couldn't turn off notifications here. Try again.")),
-    "settings.sectionBasicInfo" to listOf(Node.Text("Basic information")),
-    "settings.namePlaceholder" to listOf(Node.Text("Your name")),
-    "settings.nameCaption" to listOf(Node.Text("People in your shared pools see you by this name.")),
-    "settings.nameSaved" to listOf(Node.Text("Name saved")),
-    "settings.nameNotSaved" to listOf(Node.Text("Couldn't save your name")),
-    "settings.nameNotSavedReason" to listOf(Node.Text("Couldn't save your name — "), Node.Arg("reason"), Node.Text(".")),
-    "settings.choosePhoto" to listOf(Node.Text("Choose photo")),
-    "settings.removePhoto" to listOf(Node.Text("Remove photo")),
-    "settings.photoLibrary" to listOf(Node.Text("Photo library")),
-    "settings.takePhoto" to listOf(Node.Text("Take photo")),
-    "settings.chooseFile" to listOf(Node.Text("Choose file")),
-    "settings.saveProfile" to listOf(Node.Text("Save profile")),
-    "settings.photoNotSaved" to listOf(Node.Text("Couldn't save your photo")),
-    "settings.photoNotSavedReason" to listOf(Node.Text("Couldn't save your photo — "), Node.Arg("reason"), Node.Text(".")),
-    "settings.photoNotRemoved" to listOf(Node.Text("Couldn't remove your photo")),
-    "settings.photoUnreadable" to listOf(Node.Text("that file isn't an image Orbit can read")),
-    "settings.photoUnreadableMac" to listOf(Node.Text("that file isn't an image this Mac can read")),
-    "settings.photoCameraUnreadable" to listOf(Node.Text("the camera photo couldn't be read")),
-    "settings.photoCameraUnavailable" to listOf(Node.Text("the camera couldn't be opened")),
-    "settings.photoCropPreview" to listOf(Node.Text("Photo crop preview")),
-    "settings.zoomIn" to listOf(Node.Text("Zoom in")),
-    "settings.zoomOut" to listOf(Node.Text("Zoom out")),
-    "settings.refreshRequired" to listOf(Node.Text("Refresh required before making changes.")),
-    "settings.refresh" to listOf(Node.Text("Refresh")),
-    "settings.changePassword" to listOf(Node.Text("Change password")),
-    "settings.currentPassword" to listOf(Node.Text("Current password")),
-    "settings.newPassword" to listOf(Node.Text("New password")),
-    "settings.confirmNewPassword" to listOf(Node.Text("Confirm new password")),
-    "settings.passwordRule" to listOf(Node.Text("At least 6 characters")),
-    "settings.passwordsDoNotMatch" to listOf(Node.Text("Passwords do not match")),
-    "settings.enterCurrentPassword" to listOf(Node.Text("Enter your current password")),
-    "settings.enterNewPassword" to listOf(Node.Text("Enter a new password")),
-    "settings.confirmNewPasswordRequired" to listOf(Node.Text("Confirm your new password")),
-    "settings.passwordChanged" to listOf(Node.Text("Password changed")),
-    "settings.passwordChangeFailed" to listOf(Node.Text("Couldn't change the password")),
-    "settings.tokensRevokedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" access token revoked")), "other" to listOf(Node.Arg("count"), Node.Text(" access tokens revoked"))))),
-    "settings.revokeAllTokens" to listOf(Node.Text("Also revoke all my access tokens")),
-    "settings.revokeAllTokensHint" to listOf(Node.Text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working.")),
-    "settings.signInMethods" to listOf(Node.Text("Sign-in methods")),
-    "settings.passwordLabel" to listOf(Node.Text("Password")),
-    "settings.passwordSetDetail" to listOf(Node.Text("You can sign in with your email and password.")),
-    "settings.passwordNotSetDetail" to listOf(Node.Text("No password is set: you sign in with Google. An administrator can set one for you.")),
-    "settings.statusSet" to listOf(Node.Text("Set")),
-    "settings.statusNotSet" to listOf(Node.Text("Not set")),
-    "settings.changeAction" to listOf(Node.Text("Change")),
-    "settings.googleConnectedAs" to listOf(Node.Text("Connected as "), Node.Tag(0, listOf(Node.Arg("email")))),
-    "settings.notConnected" to listOf(Node.Text("Not connected")),
-    "settings.connectGoogle" to listOf(Node.Text("Connect Google")),
-    "settings.disconnect" to listOf(Node.Text("Disconnect")),
-    "settings.googleConnected" to listOf(Node.Text("Google connected")),
-    "settings.googleDisconnected" to listOf(Node.Text("Google disconnected")),
-    "settings.googleConnectFailed" to listOf(Node.Text("Couldn't connect Google")),
-    "settings.disconnectGoogleTitle" to listOf(Node.Text("Disconnect Google?")),
-    "settings.disconnectGoogleDetail" to listOf(Node.Text("You won't be able to sign in with "), Node.Arg("email"), Node.Text(" any more. You can connect it again later.")),
-    "settings.googleOnlyWayIn" to listOf(Node.Text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")),
-    "settings.googleOff" to listOf(Node.Text("Google sign-in is turned off on this server.")),
-    "settings.moreForItem" to listOf(Node.Text("More for "), Node.Arg("title")),
-    "settings.accessTokensNewButton" to listOf(Node.Text("New token")),
-    "settings.accessTokensTabActive" to listOf(Node.Text("Active")),
-    "settings.accessTokensTabEnded" to listOf(Node.Text("Revoked & expired")),
-    "settings.accessTokensEmptyActive" to listOf(Node.Text("No active tokens. Create one to use the API or the orbit CLI as yourself.")),
-    "settings.accessTokensEmptyEnded" to listOf(Node.Text("No token has been revoked or has expired.")),
-    "settings.accessTokensIssuedOnWeb" to listOf(Node.Text("New tokens are created in Settings → Access tokens on the web.")),
-    "settings.accessTokensCouldNotLoad" to listOf(Node.Text("Couldn’t load your tokens:")),
-    "settings.accessTokensCreateFailed" to listOf(Node.Text("Couldn't create the token")),
-    "settings.accessTokensRevoked" to listOf(Node.Text("Token revoked")),
-    "settings.accessTokensRevokedDetail" to listOf(Node.Text("“"), Node.Arg("name"), Node.Text("” stopped working.")),
-    "settings.accessTokensRevokeFailed" to listOf(Node.Text("Couldn't revoke the token")),
-    "settings.accessTokensRevokeFailedReason" to listOf(Node.Text("Couldn't revoke the token: "), Node.Arg("reason")),
-    "settings.accessTokensShownOnce" to listOf(Node.Text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.")),
-    "settings.accessTokensTokenCopied" to listOf(Node.Text("Token copied")),
-    "settings.accessTokensCopyFailed" to listOf(Node.Text("Couldn't copy the token")),
-    "settings.accessTokensNewRegion" to listOf(Node.Text("New access token")),
-    "settings.accessTokensNameReady" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" is ready")),
-    "settings.accessTokensCopy" to listOf(Node.Text("Copy")),
-    "settings.accessTokensColName" to listOf(Node.Text("Name")),
-    "settings.accessTokensColAccess" to listOf(Node.Text("Access")),
-    "settings.accessTokensColWorkspaces" to listOf(Node.Text("Workspaces")),
-    "settings.accessTokensColExpires" to listOf(Node.Text("Expires")),
-    "settings.accessTokensColLastUsed" to listOf(Node.Text("Last used")),
-    "settings.accessTokensColCreated" to listOf(Node.Text("Created")),
-    "settings.accessTokensAllWorkspaces" to listOf(Node.Text("All workspaces")),
-    "settings.accessTokensDeletedWorkspaces" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("a deleted workspace")), "other" to listOf(Node.Arg("count"), Node.Text(" deleted workspaces"))))),
-    "settings.accessTokensNeverExpires" to listOf(Node.Text("Never expires")),
-    "settings.accessTokensAddressUnknown" to listOf(Node.Text("Address unknown")),
-    "settings.accessTokensNeverUsed" to listOf(Node.Text("Never used")),
-    "settings.accessTokensLastUsedLine" to listOf(Node.Text("Last used "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip")),
-    "settings.accessTokensRevoke" to listOf(Node.Text("Revoke")),
-    "settings.accessTokensRevokeTitle" to listOf(Node.Text("Revoke “"), Node.Arg("name"), Node.Text("”?")),
-    "settings.accessTokensRevokeDetail" to listOf(Node.Text("Anything using it stops working at once. This can’t be undone.")),
-    "settings.accessTokensPresetRead" to listOf(Node.Text("Read-only")),
-    "settings.accessTokensPresetReadWrite" to listOf(Node.Text("Read & write")),
-    "settings.accessTokensPresetCustom" to listOf(Node.Text("Custom")),
-    "settings.accessTokensScopeAll" to listOf(Node.Text("Read & write · everything")),
-    "settings.accessTokensScopeReadAll" to listOf(Node.Text("Read-only · everything")),
-    "settings.accessTokensScopeReadWrite" to listOf(Node.Arg("resource"), Node.Text(": read & write")),
-    "settings.accessTokensScopeRead" to listOf(Node.Arg("resource"), Node.Text(": read")),
-    "settings.accessTokensScopeWrite" to listOf(Node.Arg("resource"), Node.Text(": write")),
-    "settings.accessTokensScopeNotify" to listOf(Node.Text("Notifications: send")),
-    "settings.accessTokensScopeIn" to listOf(Node.Arg("summary"), Node.Text(" · in "), Node.Arg("workspaces")),
-    "settings.accessTokensResourceTasks" to listOf(Node.Text("Tasks")),
-    "settings.accessTokensResourceProjects" to listOf(Node.Text("Projects")),
-    "settings.accessTokensResourceSessions" to listOf(Node.Text("Sessions")),
-    "settings.accessTokensResourceWorkspaces" to listOf(Node.Text("Workspaces")),
-    "settings.accessTokensResourceRunners" to listOf(Node.Text("Runners")),
-    "settings.accessTokensResourceWiki" to listOf(Node.Text("Wiki")),
-    "settings.accessTokensResourceEvents" to listOf(Node.Text("Events")),
-    "settings.accessTokensResourceDrive" to listOf(Node.Text("Drive")),
-    "settings.accessTokensResourceNotifications" to listOf(Node.Text("Notifications")),
-    "settings.accessTokensExpiry30" to listOf(Node.Text("30 days")),
-    "settings.accessTokensExpiry90" to listOf(Node.Text("90 days")),
-    "settings.accessTokensExpiry365" to listOf(Node.Text("1 year")),
-    "settings.accessTokensExpiryNever" to listOf(Node.Text("Never")),
-    "settings.accessTokensNeverWarning" to listOf(Node.Text("This token never expires. If it leaks, it keeps working until you revoke it.")),
-    "settings.accessTokensInLessThanHour" to listOf(Node.Text("in less than an hour")),
-    "settings.accessTokensInHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 hour")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hours"))))),
-    "settings.accessTokensInDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 day")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" days"))))),
-    "settings.accessTokensExpiresDate" to listOf(Node.Text("Expires "), Node.Arg("date")),
-    "settings.accessTokensExpiresDateUntil" to listOf(Node.Text("Expires "), Node.Arg("date"), Node.Text(" · "), Node.Arg("until")),
-    "settings.accessTokensCreatedWeb" to listOf(Node.Text("in Settings")),
-    "settings.accessTokensCreatedCli" to listOf(Node.Text("by orbit login")),
-    "settings.accessTokensExpired" to listOf(Node.Text("Expired")),
-    "settings.accessTokensExpiredAt" to listOf(Node.Text("Expired "), Node.Arg("date")),
-    "settings.accessTokensRevokedAdmin" to listOf(Node.Text("Revoked by an administrator")),
-    "settings.accessTokensRevokedAdminAt" to listOf(Node.Text("Revoked by an administrator "), Node.Arg("date")),
-    "settings.accessTokensRevokedPwd" to listOf(Node.Text("Revoked with a password change")),
-    "settings.accessTokensRevokedPwdAt" to listOf(Node.Text("Revoked with a password change "), Node.Arg("date")),
-    "settings.accessTokensRevokedLabel" to listOf(Node.Text("Revoked")),
-    "settings.accessTokensRevokedAt" to listOf(Node.Text("Revoked "), Node.Arg("date")),
-    "settings.accessTokensDialogTitle" to listOf(Node.Text("New access token")),
-    "settings.accessTokensNamePlaceholder" to listOf(Node.Text("What it’s for, e.g. Nightly report script")),
-    "settings.accessTokensScopesLabel" to listOf(Node.Text("Scopes")),
-    "settings.accessTokensPermRead" to listOf(Node.Text("Read")),
-    "settings.accessTokensPermWrite" to listOf(Node.Text("Write")),
-    "settings.accessTokensPermSend" to listOf(Node.Text("Send")),
-    "settings.accessTokensReadHelp" to listOf(Node.Text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.")),
-    "settings.accessTokensReadWriteHelp" to listOf(Node.Text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.")),
-    "settings.accessTokensNoApprovalHelp" to listOf(Node.Text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.")),
-    "settings.accessTokensWorkspacesHelp" to listOf(Node.Text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves.")),
-    "settings.accessTokensStopsWorkingOn" to listOf(Node.Text("Stops working on "), Node.Arg("date"), Node.Text(".")),
-    "settings.accessTokensCreateButton" to listOf(Node.Text("Create token")),
-    "settings.sharedLinksSubtitle" to listOf(Node.Text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in.")),
-    "settings.sharedLinksTabActive" to listOf(Node.Text("Active")),
-    "settings.sharedLinksTabPaused" to listOf(Node.Text("Paused")),
-    "settings.sharedLinksTabEnded" to listOf(Node.Text("Ended")),
-    "settings.sharedLinksEmptyActive" to listOf(Node.Text("Nothing is shared right now. Share a session from its ⋯ menu.")),
-    "settings.sharedLinksEmptyPaused" to listOf(Node.Text("No link is paused. A session’s link pauses while the session is in Trash.")),
-    "settings.sharedLinksEmptyEnded" to listOf(Node.Text("No link has ended yet.")),
-    "settings.sharedLinksCouldNotLoad" to listOf(Node.Text("Couldn’t load your links:")),
-    "settings.sharedLinksColItem" to listOf(Node.Text("Shared item")),
-    "settings.sharedLinksColIncludes" to listOf(Node.Text("Includes")),
-    "settings.sharedLinksColUpdates" to listOf(Node.Text("Updates")),
-    "settings.sharedLinksColViews" to listOf(Node.Text("Views")),
-    "settings.sharedLinksKindSession" to listOf(Node.Text("Session")),
-    "settings.sharedLinksKindTask" to listOf(Node.Text("Task")),
-    "settings.sharedLinksKindProject" to listOf(Node.Text("Project")),
-    "settings.sharedLinksKindWiki" to listOf(Node.Text("Wiki")),
-    "settings.sharedLinksPausedDetail" to listOf(Node.Tag(0, listOf(Node.Text("Paused · in Trash"))), Node.Text(" — restoring the session turns this link back on")),
-    "settings.sharedLinksTurnedOffCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Link turned off")), "other" to listOf(Node.Arg("count"), Node.Text(" links turned off"))))),
-    "settings.sharedLinksTurnOffFailed" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Couldn't turn off the link")), "other" to listOf(Node.Text("Couldn't turn off the links"))))),
-    "settings.sharedLinksCouldNotTurnOff" to listOf(Node.Text("Couldn’t turn that off: "), Node.Arg("reason")),
-    "settings.sharedLinksSharedAgain" to listOf(Node.Text("Shared again — with a new link")),
-    "settings.sharedLinksShareAgainFailed" to listOf(Node.Text("Couldn't share the "), Node.Arg("kind"), Node.Text(" again")),
-    "settings.sharedLinksLinkCopied" to listOf(Node.Text("Link copied")),
-    "settings.sharedLinksCopyFailed" to listOf(Node.Text("Couldn't copy the link")),
-    "settings.sharedLinksLive" to listOf(Node.Text("Live")),
-    "settings.sharedLinksLiveUntil" to listOf(Node.Text("Live · until "), Node.Arg("date")),
-    "settings.sharedLinksSince" to listOf(Node.Text("since "), Node.Arg("date")),
-    "settings.sharedLinksCopyLink" to listOf(Node.Text("Copy link")),
-    "settings.sharedLinksCopyLinkTitle" to listOf(Node.Text("Copy Link")),
-    "settings.sharedLinksShareLinkTitle" to listOf(Node.Text("Share Link…")),
-    "settings.sharedLinksShareAgain" to listOf(Node.Text("Share again")),
-    "settings.sharedLinksSettingsMenu" to listOf(Node.Text("Settings…")),
-    "settings.sharedLinksTurnOffMenu" to listOf(Node.Text("Turn off…")),
-    "settings.sharedLinksTurnOffTitle" to listOf(Node.Text("Turn off this link?")),
-    "settings.sharedLinksTurnOffDetail" to listOf(Node.Text("Anyone who has it loses access right away.")),
-    "settings.sharedLinksTurnOff" to listOf(Node.Text("Turn off")),
-    "settings.sharedLinksTurnedOffWord" to listOf(Node.Text("Turned off")),
-    "settings.sharedLinksExpiredWord" to listOf(Node.Text("Expired")),
-    "settings.shareTitleSession" to listOf(Node.Text("Share session")),
-    "settings.shareTitleTask" to listOf(Node.Text("Share task")),
-    "settings.shareTitleProject" to listOf(Node.Text("Share project")),
-    "settings.shareTitleWiki" to listOf(Node.Text("Share wiki")),
-    "settings.sharePublicDetailSession" to listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t reply or change anything.")),
-    "settings.sharePublicDetailOther" to listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t change anything.")),
-    "settings.shareAccess" to listOf(Node.Text("Access")),
-    "settings.shareOnlyYou" to listOf(Node.Text("Only you")),
-    "settings.shareOnlyYouDetail" to listOf(Node.Text("Turns the link off. Turning it on again makes a new link.")),
-    "settings.shareAnyoneWithLink" to listOf(Node.Text("Anyone with the link")),
-    "settings.shareAnyoneWithLinkDetail" to listOf(Node.Text("No sign-in needed to view.")),
-    "settings.sharePrivateDetail" to listOf(Node.Text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link.")),
-    "settings.sharePrivateWithGuestsDetail" to listOf(Node.Text("No public link. People you invite below can still open and reply.")),
-    "settings.shareCopied" to listOf(Node.Text("Copied")),
-    "settings.sharePublicLinkInput" to listOf(Node.Text("Public link")),
-    "settings.shareIncludes" to listOf(Node.Text("Includes")),
-    "settings.shareConversationsRisk" to listOf(Node.Text("Can include command output and file contents.")),
-    "settings.shareFootnotesDetail" to listOf(Node.Text("The quotes and code each sentence cites, with file paths and lines.")),
-    "settings.shareAlways" to listOf(Node.Text("Always")),
-    "settings.shareUpdates" to listOf(Node.Text("Updates")),
-    "settings.shareLiveLine" to listOf(Node.Text("Live — viewers see changes as they happen")),
-    "settings.shareExpires" to listOf(Node.Text("Expires")),
-    "settings.shareExpiry1Day" to listOf(Node.Text("1 day")),
-    "settings.shareExpiry7Days" to listOf(Node.Text("7 days")),
-    "settings.shareExpiry30Days" to listOf(Node.Text("30 days")),
-    "settings.shareUntilDate" to listOf(Node.Text("Until "), Node.Arg("date")),
-    "settings.shareStopsWorkingDate" to listOf(Node.Text("Stops working "), Node.Arg("date")),
-    "settings.shareNotOpenedYet" to listOf(Node.Text("Not opened yet")),
-    "settings.shareViewedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times"))))),
-    "settings.shareViewedCountLast" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once · last "), Node.Arg("ago")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times · last "), Node.Arg("ago"))))),
-    "settings.shareCouldNotLoad" to listOf(Node.Text("Couldn’t load this link:")),
-    "settings.shareNotCurrent" to listOf(Node.Text("Not up to date — sharing can’t be changed until Orbit reconnects.")),
-    "settings.shareUpdateIncludeFailed" to listOf(Node.Text("Couldn't change what the link includes")),
-    "settings.shareUpdateExpiryFailed" to listOf(Node.Text("Couldn't change when the link expires")),
-    "settings.shareTurnOnFailed" to listOf(Node.Text("Couldn't turn on the link")),
-    "settings.shareFootSelfLink" to listOf(Node.Text("— the signed-in link, for yourself")),
-    "settings.shareFootGuestsLink" to listOf(Node.Text("— works for you and the people you invite")),
-    "settings.shareLayerMessages" to listOf(Node.Text("Messages")),
-    "settings.shareLayerMessagesDetail" to listOf(Node.Text("What you and the agent wrote")),
-    "settings.shareLayerToolOutput" to listOf(Node.Text("Tool calls and output")),
-    "settings.shareLayerToolOutputChip" to listOf(Node.Text("Tool output")),
-    "settings.shareLayerToolOutputDetail" to listOf(Node.Text("Commands, file reads and what they returned. Off shows only which tools ran.")),
-    "settings.shareLayerOverview" to listOf(Node.Text("Overview")),
-    "settings.shareLayerOverviewTaskDetail" to listOf(Node.Text("Description, acceptance, dependencies and runs")),
-    "settings.shareLayerOverviewProjectDetail" to listOf(Node.Text("Goal, work overview, acceptance criteria and task graph")),
-    "settings.shareLayerTaskPages" to listOf(Node.Text("Task pages")),
-    "settings.shareLayerTaskPagesDetail" to listOf(Node.Text("Description, acceptance and runs for each task")),
-    "settings.shareLayerCommentsFiles" to listOf(Node.Text("Comments & files")),
-    "settings.shareLayerCommentsChip" to listOf(Node.Text("Comments")),
-    "settings.shareLayerCommentsFilesDetail" to listOf(Node.Text("Written by agents and people")),
-    "settings.shareLayerConversations" to listOf(Node.Text("Conversations")),
-    "settings.shareLayerDocuments" to listOf(Node.Text("Documents")),
-    "settings.shareLayerDocumentsDetail" to listOf(Node.Text("The wiki’s home and every document written so far")),
-    "settings.shareLayerFootnotes" to listOf(Node.Text("Footnotes")),
-    "settings.shareCountMessages" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" message")), "other" to listOf(Node.Arg("count"), Node.Text(" messages"))))),
-    "settings.shareCountCalls" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls"))))),
-    "settings.shareCountComments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" comment")), "other" to listOf(Node.Arg("count"), Node.Text(" comments"))))),
-    "settings.shareCountFiles" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files"))))),
-    "settings.shareCountTranscripts" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" transcript")), "other" to listOf(Node.Arg("count"), Node.Text(" transcripts"))))),
-    "settings.shareCountTasks" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks"))))),
-    "settings.shareCountRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs"))))),
-    "settings.shareCountRunsCoordinator" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run and the coordinator")), "other" to listOf(Node.Arg("count"), Node.Text(" runs and the coordinator"))))),
-    "settings.shareCountDocuments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" document")), "other" to listOf(Node.Arg("count"), Node.Text(" documents"))))),
-    "settings.shareCountFootnotes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" footnote")), "other" to listOf(Node.Arg("count"), Node.Text(" footnotes"))))),
-    "settings.shareMenuAction" to listOf(Node.Text("Share…")),
-    "settings.shareLiveLink" to listOf(Node.Text("Live link")),
-    "settings.shareCopyAsMarkdown" to listOf(Node.Text("Copy as Markdown")),
-    "settings.shareMarkdownCopied" to listOf(Node.Text("Markdown copied")),
-    "settings.addMachine" to listOf(Node.Text("Add a machine")),
-    "settings.connectProvider" to listOf(Node.Text("Connect a provider")),
-    "settings.newWorkspace" to listOf(Node.Text("New workspace")),
-    "settings.openWorkspace" to listOf(Node.Text("Open workspace")),
-    "settings.dangerZone" to listOf(Node.Text("Danger Zone")),
-    "settings.couldNotReorderMachines" to listOf(Node.Text("Couldn't reorder the machines")),
-    "settings.keysCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" key")), "other" to listOf(Node.Arg("count"), Node.Text(" keys"))))),
-    "settings.vendorKey" to listOf(Node.Arg("vendor"), Node.Text(" key")),
-    "settings.noWikiByName" to listOf(Node.Text("No wiki space by that name.")),
-    "settings.theme" to listOf(Node.Text("Theme")),
-    "settings.themeDescription" to listOf(Node.Text("Synced to your account across devices.")),
-    "settings.language" to listOf(Node.Text("Language")),
-    "settings.languageDescription" to listOf(Node.Text("Language used by Orbit.")),
-    "settings.system" to listOf(Node.Text("System")),
-    "settings.light" to listOf(Node.Text("Light")),
-    "settings.dark" to listOf(Node.Text("Dark")),
-    "settings.defaultPermissionMode" to listOf(Node.Text("Default permission mode")),
-    "settings.defaultPermission" to listOf(Node.Text("Default permission")),
-    "settings.defaultPermissionModeShort" to listOf(Node.Text("The mode a new session starts in, unless the composer picks another.")),
-    "settings.defaultPermissionModeFull" to listOf(Node.Text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.")),
-    "settings.routeByTier" to listOf(Node.Text("Route by tier")),
-    "settings.routeByTierShort" to listOf(Node.Text("Task runs and SubAgents run on a model of the tier their work needs.")),
-    "settings.routeByTierFull" to listOf(Node.Text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.")),
-    "settings.optimizeFor" to listOf(Node.Text("Optimize For")),
-    "settings.optimizeForDescription" to listOf(Node.Text("What to favour when a model is picked at a tier.")),
-    "settings.optimizeCost" to listOf(Node.Text("Cost")),
-    "settings.optimizeBalance" to listOf(Node.Text("Balance")),
-    "settings.optimizeIntelligence" to listOf(Node.Text("Intelligence")),
-    "settings.runPinnedElsewhere" to listOf(Node.Text("Run pinned tasks elsewhere")),
-    "settings.runPinnedElsewhereDescription" to listOf(Node.Text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.")),
-    "settings.suggestedReplies" to listOf(Node.Text("Suggested replies")),
-    "settings.suggestedRepliesShort" to listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next.")),
-    "settings.suggestedRepliesFull" to listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account.")),
-    "settings.promptOptimizer" to listOf(Node.Text("Prompt optimizer")),
-    "settings.promptOptimizerDescription" to listOf(Node.Text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.")),
-    "settings.updates" to listOf(Node.Text("Updates")),
-    "settings.betaUpdates" to listOf(Node.Text("Beta updates")),
-    "settings.betaUpdatesDescription" to listOf(Node.Text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.")),
-    "settings.sessionRecaps" to listOf(Node.Text("Session recaps")),
-    "settings.sessionRecapsShort" to listOf(Node.Text("Session lists show a one-line summary of each conversation instead of its raw last reply.")),
-    "settings.sessionRecapsFull" to listOf(Node.Text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation.")),
-    "settings.letSessionsOrchestrate" to listOf(Node.Text("Let sessions orchestrate")),
-    "settings.sessionOrchestration" to listOf(Node.Text("Session orchestration")),
-    "settings.letSessionsOrchestrateShort" to listOf(Node.Text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools.")),
-    "settings.letSessionsOrchestrateFull" to listOf(Node.Text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused.")),
-    "settings.cardFreeTaskCreates" to listOf(Node.Text("Tasks a session files without asking")),
-    "settings.cardFreeTaskCreatesShort" to listOf(Node.Text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one.")),
-    "settings.cardFreeTaskCreatesFull" to listOf(Node.Text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50.")),
-    "settings.translateConversations" to listOf(Node.Text("Translate conversations")),
-    "settings.translateConversationsDescription" to listOf(Node.Text("Agents read and write in "), Node.Arg("language"), Node.Text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.")),
-    "settings.yourLanguage" to listOf(Node.Text("Your language")),
-    "settings.yourLanguageDescription" to listOf(Node.Text("What you write in, and what replies are shown in.")),
-    "settings.showBothLanguages" to listOf(Node.Text("Show both languages")),
-    "settings.agentsWorkIn" to listOf(Node.Text("Agents work in")),
-    "settings.agentsWorkInDescription" to listOf(Node.Text("What the agent receives and answers in.")),
-    "settings.notifySessionFinished" to listOf(Node.Text("When a session finishes")),
-    "settings.notifySessionFinishedDescription" to listOf(Node.Text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings.")),
-    "settings.browserNotifications" to listOf(Node.Text("Notifications in this browser")),
-    "settings.browserNotificationsDescription" to listOf(Node.Text("Show Orbit alerts on this computer, even with no Orbit tab open.")),
-    "settings.notifyAgentMessage" to listOf(Node.Text("When an agent asks for you")),
-    "settings.notifyAgentMessageDescription" to listOf(Node.Text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")),
-    "settings.photo" to listOf(Node.Text("Photo")),
-    "settings.name" to listOf(Node.Text("Name")),
-    "settings.email" to listOf(Node.Text("Email")),
-    "settings.sandboxes" to listOf(Node.Text("Sandboxes")),
-    "settings.sandboxesDescription" to listOf(Node.Text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")),
-    "settings.storedFiles" to listOf(Node.Text("Storage used")),
-    "settings.storedFilesDescription" to listOf(Node.Text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.")),
-    "settings.subtitleGeneral" to listOf(Node.Text("How new sessions start, account-wide.")),
-    "settings.subtitleSecrets" to listOf(Node.Text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on.")),
-    "settings.subtitleApiKeys" to listOf(Node.Text("Keys on your account, usable from every machine and billed per token.")),
-    "settings.subtitleAccessTokens" to listOf(Node.Text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password.")),
-    "settings.subtitleGithub" to listOf(Node.Text("Clone your repositories into workspaces, and land work back to them.")),
-    "settings.subtitleMachines" to listOf(Node.Text("Where your agents run, and whose model quota they spend.")),
-    "settings.subtitleThisMac" to listOf(Node.Text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs.")),
-    "settings.signOutTitle" to listOf(Node.Text("Sign out?")),
-    "settings.deleteAccount" to listOf(Node.Text("Delete Account")),
-    "settings.deleteAccountTitle" to listOf(Node.Text("Delete your account?")),
-    "settings.deleteAccountMessage" to listOf(Node.Text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone.")),
-    "settings.deletingAccount" to listOf(Node.Text("Deleting account…")),
-    "settings.deleteAccountFailed" to listOf(Node.Text("Couldn't delete your account")),
-    "settings.couldNotReachServer" to listOf(Node.Text("Could not reach the server")),
-    "settings.buildInformation" to listOf(Node.Text("Build information")),
-    "settings.buildAppSection" to listOf(Node.Text("App")),
-    "settings.buildDeviceSection" to listOf(Node.Text("System")),
-    "settings.packageLabel" to listOf(Node.Text("Package")),
-    "settings.buildLabel" to listOf(Node.Text("Build")),
-    "settings.sourceShaLabel" to listOf(Node.Text("Source SHA")),
-    "settings.sourceTreeLabel" to listOf(Node.Text("Source tree")),
-    "settings.sourceClean" to listOf(Node.Text("clean")),
-    "settings.sourceModified" to listOf(Node.Text("modified")),
-    "settings.deviceLabel" to listOf(Node.Text("Device")),
-    "settings.androidLabel" to listOf(Node.Text("Android")),
-    "settings.osBuildLabel" to listOf(Node.Text("OS build")),
-    "settings.androidVersion" to listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")")),
-    "settings.aboutVersion" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")")),
-    "settings.aboutUpdates" to listOf(Node.Text("Updates")),
-    "settings.checkForUpdates" to listOf(Node.Text("Check for updates")),
-    "settings.receiveBetaUpdates" to listOf(Node.Text("Receive beta updates")),
-    "settings.receiveBetaUpdatesHint" to listOf(Node.Text("Beta releases ship earlier and may be less stable.")),
-    "settings.updateTitle" to listOf(Node.Text("Update available")),
-    "settings.updateDisabled" to listOf(Node.Text("Debug builds don’t receive release updates.")),
-    "settings.updateChecking" to listOf(Node.Text("Checking for updates…")),
-    "settings.updateCurrent" to listOf(Node.Text("Orbit is up to date.")),
-    "settings.updateAvailable" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") is available.")),
-    "settings.updateInstall" to listOf(Node.Text("Download and install")),
-    "settings.updateNotesShowMore" to listOf(Node.Text("Show more")),
-    "settings.updateNotesShowLess" to listOf(Node.Text("Show less")),
-    "settings.updateNow" to listOf(Node.Text("Update")),
-    "settings.updateLater" to listOf(Node.Text("Later")),
-    "settings.updateHide" to listOf(Node.Text("Hide")),
-    "settings.updateTryAgain" to listOf(Node.Text("Try again")),
-    "settings.updateOpenSettings" to listOf(Node.Text("Open settings")),
-    "settings.updateDownloading" to listOf(Node.Text("Downloading… "), Node.Arg("received"), Node.Text(" of "), Node.Arg("total")),
-    "settings.updateVerifying" to listOf(Node.Text("Checking the download…")),
-    "settings.updatePermission" to listOf(Node.Text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back.")),
-    "settings.updateInstalling" to listOf(Node.Text("Waiting for Android to install the update…")),
-    "settings.updateOffline" to listOf(Node.Text("Couldn’t reach GitHub. Check your connection and try again.")),
-    "settings.updateRateLimited" to listOf(Node.Text("GitHub’s limit for update checks was reached. Try again after "), Node.Arg("time"), Node.Text(".")),
-    "settings.updateCheckFailed" to listOf(Node.Text("Couldn’t check for updates. Try again later.")),
-    "settings.updateDownloadFailed" to listOf(Node.Text("The download didn’t finish. Try again.")),
-    "settings.updateChecksum" to listOf(Node.Text("The download didn’t match its published SHA-256 and was deleted.")),
-    "settings.updateSignature" to listOf(Node.Text("The download isn’t signed with this app’s certificate and was deleted.")),
-    "settings.updateCancelled" to listOf(Node.Text("The update was cancelled.")),
-    "settings.updateInstallFailed" to listOf(Node.Text("Android couldn’t install the update.")),
-    "settings.sandboxesPageDescription" to listOf(Node.Text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.")),
-    "settings.sandboxesEnableTitle" to listOf(Node.Text("Enable sandboxes")),
-    "settings.sandboxesThisMonth" to listOf(Node.Text("This month")),
-    "settings.sandboxesMonthSoFar" to listOf(Node.Arg("month"), Node.Text(" so far")),
-    "settings.sandboxesPrevMonth" to listOf(Node.Text("Previous month")),
-    "settings.sandboxesNextMonth" to listOf(Node.Text("Next month")),
-    "settings.sandboxesCoreHoursUnit" to listOf(Node.Text("core-hours")),
-    "settings.sandboxesCoreHoursSingle" to listOf(Node.Arg("num"), Node.Text(" core-hour")),
-    "settings.sandboxesCoreHoursPlural" to listOf(Node.Arg("num"), Node.Text(" core-hours")),
-    "settings.sandboxesHeroNote" to listOf(Node.Text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.")),
-    "settings.sandboxesByDay" to listOf(Node.Text("By day")),
-    "settings.sandboxesByDayAria" to listOf(Node.Text("Core-hours by day, "), Node.Arg("month")),
-    "settings.sandboxesToday" to listOf(Node.Text("Today")),
-    "settings.sandboxesDaySoFar" to listOf(Node.Arg("day"), Node.Text(", so far")),
-    "settings.sandboxesDaySandboxes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes"))))),
-    "settings.sandboxesRunningAndPending" to listOf(Node.Text("Running and pending")),
-    "settings.sandboxesEmptyRunning" to listOf(Node.Text("No sandbox is running or starting.")),
-    "settings.sandboxesLoading" to listOf(Node.Text("Loading…")),
-    "settings.sandboxesHistory" to listOf(Node.Text("History")),
-    "settings.sandboxesAllSandboxes" to listOf(Node.Text("All sandboxes")),
-    "settings.sandboxesEmptyHistory" to listOf(Node.Text("No sandbox yet. An agent creates one when a check needs it.")),
-    "settings.sandboxesCouldNotLoad" to listOf(Node.Text("Couldn't load sandboxes.")),
-    "settings.sandboxesShowMore" to listOf(Node.Text("Show more")),
-    "settings.sandboxesShowingOf" to listOf(Node.Text("Showing "), Node.Arg("shown"), Node.Text(" of "), Node.Arg("total")),
-    "settings.sandboxesStop" to listOf(Node.Text("Stop")),
-    "settings.sandboxesStopTitle" to listOf(Node.Text("Stop this sandbox?")),
-    "settings.sandboxesStopLinuxDesc" to listOf(Node.Text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.")),
-    "settings.sandboxesStopEphemeralDesc" to listOf(Node.Text("It stops adding core-hours. "), Node.Arg("copy")),
-    "settings.sandboxesAndroidStopCopy" to listOf(Node.Text("The Android device and its data are discarded. It cannot be woken.")),
-    "settings.sandboxesWindowsStopCopy" to listOf(Node.Text("Stopping this Windows sandbox deletes its files and installed programs.")),
-    "settings.sandboxesTurnOffTitle" to listOf(Node.Text("Turn sandboxes off?")),
-    "settings.sandboxesTurnOffConfirm" to listOf(Node.Text("Turn off")),
-    "settings.sandboxesTurnOffNoRunning" to listOf(Node.Text("No sandbox is running.")),
-    "settings.sandboxesTurnOffOneRunning" to listOf(Node.Text("1 running sandbox will stop. It keeps its disk for 30 days.")),
-    "settings.sandboxesTurnOffManyRunning" to listOf(Node.Arg("count"), Node.Text(" running sandboxes will stop. Each keeps its disk for 30 days.")),
-    "settings.sandboxesTurnOffWillStop" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 sandbox will stop.")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes will stop."))))),
-    "settings.sandboxesTurnOffAndroidDiscarded" to listOf(Node.Text("Android devices are discarded.")),
-    "settings.sandboxesTurnOffWindowsDiscarded" to listOf(Node.Text("Windows sandboxes are discarded with their files and installed programs.")),
-    "settings.sandboxesTurnOffLinuxKept" to listOf(Node.Text("Linux disks are kept for 30 days.")),
-    "settings.sandboxesTurnOffAgentsCannot" to listOf(Node.Arg("stops"), Node.Text(" Agents cannot create or wake a sandbox until you turn this on again.")),
-    "settings.sandboxesTurnOffAgentsCannotWakeLinux" to listOf(Node.Arg("stops"), Node.Text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")),
-    "settings.sandboxesDeleteTitle" to listOf(Node.Text("Delete this sandbox ("), Node.Arg("image"), Node.Text(")?")),
-    "settings.sandboxesDeleteDesc" to listOf(Node.Text("This deletes "), Node.Arg("used"), Node.Text(" and everything on it now, not after 30 days. It cannot be undone.")),
-    "settings.sandboxesDeleteDiskSize" to listOf(Node.Text("its "), Node.Arg("gb"), Node.Text(" GB disk")),
-    "settings.sandboxesDeleteDiskUsed" to listOf(Node.Text("its disk ("), Node.Arg("disk"), Node.Text(" used)")),
-    "settings.sandboxesDeleteMenu" to listOf(Node.Text("Delete…")),
-    "settings.sandboxesDeleteConfirm" to listOf(Node.Text("Delete")),
-    "settings.sandboxesHistoryButton" to listOf(Node.Text("History")),
-    "settings.sandboxesHideHistoryButton" to listOf(Node.Text("Hide history")),
-    "settings.sandboxesHistoryLoadFailed" to listOf(Node.Text("Couldn't load the history. Close and open it to try again.")),
-    "settings.sandboxesStopWaiting" to listOf(Node.Text("Stop waiting")),
-    "settings.sandboxesForOwnTerminal" to listOf(Node.Text("for your own terminal")),
-    "settings.sandboxesForSession" to listOf(Node.Text("for "), Node.Arg("title")),
-    "settings.sandboxesForPrefix" to listOf(Node.Text("for ")),
-    "settings.sandboxesUntitledConversation" to listOf(Node.Text("Untitled conversation")),
-    "settings.sandboxesStateStarting" to listOf(Node.Text("Starting")),
-    "settings.sandboxesStateSeeding" to listOf(Node.Text("Copying checkout")),
-    "settings.sandboxesStateRunning" to listOf(Node.Text("Running")),
-    "settings.sandboxesStateStopping" to listOf(Node.Text("Stopping")),
-    "settings.sandboxesStateStopped" to listOf(Node.Text("Stopped")),
-    "settings.sandboxesStateCancelled" to listOf(Node.Text("Cancelled")),
-    "settings.sandboxesStateWaking" to listOf(Node.Text("Waking")),
-    "settings.sandboxesStateFailed" to listOf(Node.Text("Failed")),
-    "settings.sandboxesStateDeleted" to listOf(Node.Text("Deleted")),
-    "settings.sandboxesStateQueued" to listOf(Node.Text("Queued")),
-    "settings.sandboxesStateResetting" to listOf(Node.Text("Resetting")),
-    "settings.sandboxesStateDeviceDiscarded" to listOf(Node.Text("Device discarded")),
-    "settings.sandboxesStateStoppedDeviceDiscarded" to listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Device discarded")),
-    "settings.sandboxesStateFilesDeleted" to listOf(Node.Text("Stopped · Files deleted")),
-    "settings.sandboxesStateStoppedFilesDeleted" to listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Files deleted")),
-    "settings.sandboxesStopReasonAgent" to listOf(Node.Text("stopped by an agent")),
-    "settings.sandboxesStopReasonOwner" to listOf(Node.Text("stopped by you")),
-    "settings.sandboxesStopReasonAdmin" to listOf(Node.Text("stopped by an administrator")),
-    "settings.sandboxesStopReasonSessionEnded" to listOf(Node.Text("its session ended")),
-    "settings.sandboxesStopReasonTtl" to listOf(Node.Text("its time ran out")),
-    "settings.sandboxesStopReasonIdle" to listOf(Node.Text("idle for 15 minutes")),
-    "settings.sandboxesStopReasonAccountDisabled" to listOf(Node.Text("the account is disabled")),
-    "settings.sandboxesStopReasonSwitchedOff" to listOf(Node.Text("sandboxes were switched off")),
-    "settings.sandboxesStopReasonLost" to listOf(Node.Text("its Pod was lost")),
-    "settings.sandboxesStopReasonOom" to listOf(Node.Text("it ran out of memory")),
-    "settings.sandboxesStopReasonNetwork" to listOf(Node.Text("its network was not confined")),
-    "settings.sandboxesStopReasonNoCapacity" to listOf(Node.Text("no room to wake it right now")),
-    "settings.sandboxesStopReasonSettings" to listOf(Node.Text("turned off in Settings")),
-    "settings.sandboxesPurgeReasonExpired" to listOf(Node.Text("30 days after its last stop")),
-    "settings.sandboxesPurgeReasonAgent" to listOf(Node.Text("by an agent")),
-    "settings.sandboxesPurgeReasonOwner" to listOf(Node.Text("by you")),
-    "settings.sandboxesPurgeReasonAdmin" to listOf(Node.Text("by an administrator")),
-    "settings.sandboxesPurgeReasonAccountDeleted" to listOf(Node.Text("the account was deleted")),
-    "settings.sandboxesPurgeReasonRecycled" to listOf(Node.Text("recycled to make room for a new sandbox")),
-    "settings.sandboxesPurgeReasonFailedStale" to listOf(Node.Text("removed after failing")),
-    "settings.sandboxesPurgeReasonDiskLost" to listOf(Node.Text("its disk was lost")),
-    "settings.sandboxesWaitingForRoom" to listOf(Node.Text("Waiting for room")),
-    "settings.sandboxesPosition" to listOf(Node.Text("position "), Node.Arg("pos")),
-    "settings.sandboxesSinceClock" to listOf(Node.Text("since "), Node.Arg("time")),
-    "settings.sandboxesStartedClock" to listOf(Node.Text("started "), Node.Arg("time")),
-    "settings.sandboxesStopsNow" to listOf(Node.Text("Stops now")),
-    "settings.sandboxesStopsNowLower" to listOf(Node.Text("stops now")),
-    "settings.sandboxesTimeLeftHours" to listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m left")),
-    "settings.sandboxesTimeLeftMinutes" to listOf(Node.Arg("minutes"), Node.Text("m left")),
-    "settings.sandboxesDiskKeptUntil" to listOf(Node.Text("Disk kept until "), Node.Arg("date")),
-    "settings.sandboxesWhenStarted" to listOf(Node.Text("Started")),
-    "settings.sandboxesWhenSince" to listOf(Node.Text("Since")),
-    "settings.sandboxesWhenMade" to listOf(Node.Text("Made")),
-    "settings.sandboxesQueuedWaiting" to listOf(Node.Text("Queued: waiting for room")),
-    "settings.sandboxesQueuedWaitingSince" to listOf(Node.Text("Queued: waiting for room since "), Node.Arg("time")),
-    "settings.sandboxesQueuedPosition" to listOf(Node.Text("Queued · position "), Node.Arg("pos")),
-    "settings.sandboxesHistoryCreated" to listOf(Node.Text("Created")),
-    "settings.sandboxesHistoryWoken" to listOf(Node.Text("Woken")),
-    "settings.sandboxesHistoryQueuedForRoom" to listOf(Node.Text("Queued for room")),
-    "settings.sandboxesHistoryQueueStarted" to listOf(Node.Text("Started in the queue")),
-    "settings.sandboxesHistoryQueueStartedAfter" to listOf(Node.Text("Started after "), Node.Arg("wait"), Node.Text(" in the queue")),
-    "settings.sandboxesHistoryQueueTimedOut" to listOf(Node.Text("Left the queue: no room")),
-    "settings.sandboxesHistoryQueueTimedOutAfter" to listOf(Node.Text("Left the queue after "), Node.Arg("wait"), Node.Text(": no room")),
-    "settings.sandboxesHistoryQueueCancelled" to listOf(Node.Text("Left the queue: stopped")),
-    "settings.sandboxesHistoryQueueCannotFit" to listOf(Node.Text("Left the queue: too large to fit")),
-    "settings.sandboxesHistoryQueueLeft" to listOf(Node.Text("Left the queue")),
-    "settings.sandboxesHistoryCreatedBy" to listOf(Node.Text(" by ")),
-    "settings.sandboxesHistoryWokenFor" to listOf(Node.Text(" for ")),
-    "settings.sandboxesDeletedOn" to listOf(Node.Arg("label"), Node.Text(" on "), Node.Arg("date")),
-    "settings.sandboxesDeletedReason" to listOf(Node.Text("Deleted: "), Node.Arg("reason")),
-    "settings.sandboxesDeletedOnReason" to listOf(Node.Text("Deleted on "), Node.Arg("date"), Node.Text(": "), Node.Arg("reason")),
-    "settings.sandboxesFailedReason" to listOf(Node.Text("Failed: "), Node.Arg("reason")),
-    "settings.sandboxesBillMade" to listOf(Node.Arg("name"), Node.Text(", made "), Node.Arg("date")),
-    "settings.sandboxesNothingRunning" to listOf(Node.Text("Nothing running now")),
-    "settings.sandboxesRunningNowSingleCore" to listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" core · adds "), Node.Arg("cores"), Node.Text(" core-hour an hour")),
-    "settings.sandboxesRunningNowMultiCore" to listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" cores · adds "), Node.Arg("cores"), Node.Text(" core-hours an hour")),
-    "settings.sandboxesRunningNowQueued" to listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" waiting for room")),
-    "settings.sandboxesHomeOff" to listOf(Node.Text("Off")),
-    "settings.sandboxesHomeRunning" to listOf(Node.Arg("count"), Node.Text(" running")),
-    "settings.sandboxesHomeQueued" to listOf(Node.Arg("count"), Node.Text(" queued")),
-    "settings.sandboxesHomeRunningQueued" to listOf(Node.Arg("running"), Node.Text(" running · "), Node.Arg("queued"), Node.Text(" queued")),
-    "settings.sandboxesCpuLabel" to listOf(Node.Text("CPU")),
-    "settings.sandboxesMemoryLabel" to listOf(Node.Text("Memory")),
-    "settings.sandboxesDiskLabel" to listOf(Node.Text("Disk")),
-    "settings.sandboxesResourcesAria" to listOf(Node.Text("Resources for "), Node.Arg("name")),
-    "settings.sandboxesWhenAndResourcesAria" to listOf(Node.Text("When and resources for "), Node.Arg("name")),
-    "settings.sandboxesCoreSingle" to listOf(Node.Arg("num"), Node.Text(" core")),
-    "settings.sandboxesCorePlural" to listOf(Node.Arg("num"), Node.Text(" cores")),
-    "settings.sandboxesDiskSize" to listOf(Node.Arg("gb"), Node.Text(" GB disk")),
-    "settings.sandboxesDiskOf" to listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total")),
-    "settings.sandboxesWaitSec" to listOf(Node.Arg("seconds"), Node.Text(" s")),
-    "settings.sandboxesWaitMin" to listOf(Node.Arg("minutes"), Node.Text(" min")),
-    "settings.sandboxesWaitMinSec" to listOf(Node.Arg("minutes"), Node.Text(" min "), Node.Arg("seconds"), Node.Text(" s")),
-    "settings.sandboxesWaitHours" to listOf(Node.Arg("hours"), Node.Text(" h")),
-    "settings.sandboxesWaitHoursMin" to listOf(Node.Arg("hours"), Node.Text(" h "), Node.Arg("minutes"), Node.Text(" min")),
-    "settings.storageDrive" to listOf(Node.Text("Drive")),
-    "settings.storageFull" to listOf(Node.Text("Full")),
-    "settings.storageOfLimit" to listOf(Node.Text(" of "), Node.Arg("limit")),
-    "settings.storageDriveSplit" to listOf(Node.Text("Files "), Node.Arg("files"), Node.Text(" · Trash "), Node.Arg("trash"), Node.Text(", older versions included. Stays until you delete it.")),
-    "settings.storageNoteNear" to listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text(".")),
-    "settings.storageNoteNearWithTrash" to listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text(". Emptying Trash makes "), Node.Arg("trash"), Node.Text(" of room.")),
-    "settings.storageNoteFull" to listOf(Node.Text("New uploads are refused until the Drive is under "), Node.Arg("limit"), Node.Text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota.")),
-    "settings.storageOpenTrash" to listOf(Node.Text("Open Trash")),
-    "settings.storageReadFailed" to listOf(Node.Text("Couldn't read storage")),
-    "settings.storageReading" to listOf(Node.Text("Reading storage…")),
-    "settings.storageKeptCaption" to listOf(Node.Text("kept in this account, each file once")),
-    "settings.storageLegendDriveFiles" to listOf(Node.Text("Drive files "), Node.Arg("size")),
-    "settings.storageLegendTrash" to listOf(Node.Text("Trash "), Node.Arg("size")),
-    "settings.storageLegendOther" to listOf(Node.Text("Everything else "), Node.Arg("size")),
-    "settings.storageLegendFilesShort" to listOf(Node.Text("Files "), Node.Arg("size")),
-    "settings.storageLegendOtherShort" to listOf(Node.Text("Other "), Node.Arg("size")),
-    "settings.storageDriveStorage" to listOf(Node.Text("Drive storage")),
-    "settings.storageStoreFull" to listOf(Node.Text("The drive's storage is full. Ask the operator to raise the limit.")),
-    "settings.storageStoreNear" to listOf(Node.Text("Drive storage is "), Node.Arg("percent"), Node.Text("% full. Uploads stop at 100%. Ask the operator to raise the limit.")),
-    "settings.storageEverythingElse" to listOf(Node.Text("Everything else")),
-    "settings.storageEverythingElseDesc" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
-    "settings.storageEverythingElseDescQuota" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
-    "settings.storageEverythingElseShort" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads")),
-    "settings.storageEverythingElseNotLimited" to listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")),
-    "settings.storageFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("formatted"), Node.Text(" files"))))),
-    "settings.storageInThisAccount" to listOf(Node.Text("in this account")),
-    "settings.storageOtherStorage" to listOf(Node.Text("Other storage")),
-    "settings.storageStoredFiles" to listOf(Node.Text("Stored files")),
-    "settings.storageAddedEachWeek" to listOf(Node.Text("Added each week")),
-    "settings.storageFoot" to listOf(Node.Text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")),
-    "settings.storageUpdating" to listOf(Node.Text("Updating…")),
-    "settings.storageAsOf" to listOf(Node.Text("as of "), Node.Arg("when")),
-    "settings.storageCouldNotRead" to listOf(Node.Text("Couldn't read this: "), Node.Arg("reason")),
-    "settings.secretsOnMachinesNow" to listOf(Node.Text("On machines now")),
-    "settings.secretsLiveCount" to listOf(Node.Arg("count"), Node.Text(" live")),
-    "settings.secretsLiveCountAttention" to listOf(Node.Arg("count"), Node.Text(" live · "), Node.Arg("attention"), Node.Text(" needs attention")),
-    "settings.secretsOnMachinesNote" to listOf(Node.Text("Each copy lives on one machine and is removed automatically when its task or session ends.")),
-    "settings.secretsUnconfirmedWarning" to listOf(Node.Text("⚠ One copy on "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text(" if that machine is not yours anymore.")),
-    "settings.secretsMachineFilter" to listOf(Node.Text("Machine")),
-    "settings.secretsAllMachines" to listOf(Node.Text("All machines")),
-    "settings.secretsShowRemoved" to listOf(Node.Text("Show removed (30 days)")),
-    "settings.secretsCouldNotLoadGrants" to listOf(Node.Text("Couldn’t load the copies:")),
-    "settings.secretsEmptyGrants" to listOf(Node.Text("No copy of a secret is on a machine.")),
-    "settings.secretsSavedHeader" to listOf(Node.Text("Saved")),
-    "settings.secretsAddSecret" to listOf(Node.Text("Add secret")),
-    "settings.secretsSavedNote" to listOf(Node.Text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.")),
-    "settings.secretsCouldNotLoadSaved" to listOf(Node.Text("Couldn’t load your saved secrets:")),
-    "settings.secretsEmptySaved" to listOf(Node.Text("No saved secrets. Add one, or save a key from a request.")),
-    "settings.secretsSavedFootnote" to listOf(Node.Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")),
-    "settings.secretsDeliveryCancelled" to listOf(Node.Text("Delivery cancelled")),
-    "settings.secretsCopyRevoked" to listOf(Node.Text("Copy revoked")),
-    "settings.secretsCopyOnMachine" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” on "), Node.Arg("machine"), Node.Text(".")),
-    "settings.secretsEndCopyFailed" to listOf(Node.Text("Couldn't end the copy")),
-    "settings.secretsColSecret" to listOf(Node.Text("Secret")),
-    "settings.secretsColExposedAs" to listOf(Node.Text("Exposed as")),
-    "settings.secretsColMachine" to listOf(Node.Text("Machine")),
-    "settings.secretsColUsedBy" to listOf(Node.Text("Used by")),
-    "settings.secretsColState" to listOf(Node.Text("State")),
-    "settings.secretsColLabel" to listOf(Node.Text("Label")),
-    "settings.secretsColSaved" to listOf(Node.Text("Saved")),
-    "settings.secretsColLastUsed" to listOf(Node.Text("Last used")),
-    "settings.secretsColLiveCopies" to listOf(Node.Text("Live copies")),
-    "settings.secretsFromSaved" to listOf(Node.Text("from saved")),
-    "settings.secretsEnteredOnCard" to listOf(Node.Text("entered on card")),
-    "settings.secretsExposureFile" to listOf(Node.Text("file")),
-    "settings.secretsExposureEnv" to listOf(Node.Text("env")),
-    "settings.secretsRunnerDeletedTag" to listOf(Node.Text(" (deleted)")),
-    "settings.secretsUntitledTask" to listOf(Node.Text("Untitled task")),
-    "settings.secretsUntitledSession" to listOf(Node.Text("Untitled session")),
-    "settings.secretsKindTask" to listOf(Node.Text("task")),
-    "settings.secretsKindSession" to listOf(Node.Text("session")),
-    "settings.secretsEndsWithKind" to listOf(Node.Arg("kind"), Node.Text(" · ends with "), Node.Arg("kind")),
-    "settings.secretsExpiresAt" to listOf(Node.Text("expires "), Node.Arg("when")),
-    "settings.secretsWaitingDelete" to listOf(Node.Text("Waiting for "), Node.Arg("machine"), Node.Text(" to delete it")),
-    "settings.secretsRunnerDeletedAt" to listOf(Node.Text("Runner deleted "), Node.Arg("when")),
-    "settings.secretsRemovedAt" to listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when")),
-    "settings.secretsChipActive" to listOf(Node.Text("Active")),
-    "settings.secretsChipWaiting" to listOf(Node.Text("Waiting for delivery")),
-    "settings.secretsChipRemoving" to listOf(Node.Text("Removing")),
-    "settings.secretsChipUnconfirmed" to listOf(Node.Text("Removal unconfirmed")),
-    "settings.secretsChipRemoved" to listOf(Node.Text("Removed")),
-    "settings.secretsEndTaskEnded" to listOf(Node.Text("Task ended")),
-    "settings.secretsEndSessionEnded" to listOf(Node.Text("Session ended")),
-    "settings.secretsEndExpired" to listOf(Node.Text("Expired")),
-    "settings.secretsEndWithdrawn" to listOf(Node.Text("Withdrawn")),
-    "settings.secretsEndRevoked" to listOf(Node.Text("Revoked")),
-    "settings.secretsEndMoved" to listOf(Node.Text("Session moved to another machine")),
-    "settings.secretsEndRunnerDeleted" to listOf(Node.Text("Runner deleted")),
-    "settings.secretsEndKeyUnreadable" to listOf(Node.Text("Machine could not read its key")),
-    "settings.secretsEndDeliveryFailed" to listOf(Node.Text("Delivery failed")),
-    "settings.secretsUnknownMachine" to listOf(Node.Text("Unknown machine")),
-    "settings.secretsOffline" to listOf(Node.Arg("machine"), Node.Text(" is offline")),
-    "settings.secretsLastHeartbeat" to listOf(Node.Text("Last heartbeat "), Node.Arg("ago")),
-    "settings.secretsFetchedNotAcked" to listOf(Node.Arg("machine"), Node.Text(" fetched it "), Node.Arg("ago"), Node.Text(" but hasn't confirmed it")),
-    "settings.secretsNotFetchedFor" to listOf(Node.Arg("machine"), Node.Text(" hasn't fetched it for "), Node.Arg("span")),
-    "settings.secretsTodayTime" to listOf(Node.Text("Today, "), Node.Arg("time")),
-    "settings.secretsNone" to listOf(Node.Text("None")),
-    "settings.secretsWaitingTag" to listOf(Node.Text(" (waiting)")),
-    "settings.secretsReplace" to listOf(Node.Text("Replace")),
-    "settings.secretsSavedSuccess" to listOf(Node.Text("Secret saved")),
-    "settings.secretsSavedSuccessDetail" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” is offered under “Use saved”.")),
-    "settings.secretsSaveFailed" to listOf(Node.Text("Couldn't save the secret")),
-    "settings.secretsAddDescription" to listOf(Node.Text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve.")),
-    "settings.secretsLabelField" to listOf(Node.Text("Label")),
-    "settings.secretsLabelPlaceholder" to listOf(Node.Text("OpenRouter key")),
-    "settings.secretsValueField" to listOf(Node.Text("Value")),
-    "settings.secretsValuePlaceholder" to listOf(Node.Text("Paste the key")),
-    "settings.secretsReplacedSuccess" to listOf(Node.Text("Secret replaced")),
-    "settings.secretsReplacedSuccessDetail" to listOf(Node.Text("Future uses of “"), Node.Arg("label"), Node.Text("” get the new value.")),
-    "settings.secretsReplaceFailed" to listOf(Node.Text("Couldn't replace the secret")),
-    "settings.secretsReplaceTitle" to listOf(Node.Text("Replace “"), Node.Arg("label"), Node.Text("”")),
-    "settings.secretsReplaceDescription" to listOf(Node.Text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them.")),
-    "settings.secretsNewValueField" to listOf(Node.Text("New value")),
-    "settings.secretsNewValuePlaceholder" to listOf(Node.Text("Paste the new key")),
-    "settings.secretsDeletedSuccess" to listOf(Node.Text("Secret deleted")),
-    "settings.secretsDeletedSuccessRevoking" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Its 1 live copy is being revoked.")), "other" to listOf(Node.Text("Its "), Node.Arg("count"), Node.Text(" live copies are being revoked."))))),
-    "settings.secretsDeleteFailed" to listOf(Node.Text("Couldn't delete the secret")),
-    "settings.secretsDeleteTitle" to listOf(Node.Text("Delete “"), Node.Arg("label"), Node.Text("”?")),
-    "settings.secretsDeleteDescription" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”.")),
-    "settings.secretsDeleteDescriptionWithCopies" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), Node.Arg("where"), Node.Text(".")), "other" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. "), Node.Arg("count"), Node.Text(" copies made from it are still on "), Node.Arg("where"), Node.Text("."))))),
-    "settings.secretsAlsoRevokeCopies" to listOf(Node.Text("Also revoke the "), Node.Arg("copies")),
-    "settings.secretsDeleteOneCopyDetail" to listOf(Node.Text("The "), Node.Arg("kind"), Node.Text(" “"), Node.Arg("title"), Node.Text("” will lose "), Node.Arg("exposed"), Node.Text(" within about 30 s.")),
-    "settings.secretsDeleteManyCopiesDetail" to listOf(Node.Text("Each task or session using one loses it within about 30 s.")),
-    "settings.secretsLiveCopiesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 live copy")), "other" to listOf(Node.Arg("count"), Node.Text(" live copies"))))),
-    "settings.secretsSpanSec" to listOf(Node.Arg("count"), Node.Text(" s")),
-    "settings.secretsSpanMin" to listOf(Node.Arg("count"), Node.Text(" min")),
-    "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" h")),
-    "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" d")),
-    "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text(" ago")),
-    "settings.modelRoutingDescription" to listOf(Node.Text("Which tier each model takes SubAgent work at, and how that work went.")),
-    "settings.modelRoutingSectionRouting" to listOf(Node.Text("Routing")),
-    "settings.modelRoutingSectionModels" to listOf(Node.Text("Models")),
-    "settings.optimizeForFull" to listOf(Node.Text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")),
-    "settings.modelRoutingPeriod" to listOf(Node.Text("Period")),
-    "settings.modelRoutingPeriod7d" to listOf(Node.Text("Last 7 days")),
-    "settings.modelRoutingPeriod30d" to listOf(Node.Text("Last 30 days")),
-    "settings.modelRoutingPeriodAll" to listOf(Node.Text("All time")),
-    "settings.modelRoutingAgent" to listOf(Node.Text("Agent")),
-    "settings.modelRoutingAllAgents" to listOf(Node.Text("All agents")),
-    "settings.modelRoutingTabSubagents" to listOf(Node.Text("SubAgents")),
-    "settings.modelRoutingTabWorkflows" to listOf(Node.Text("Workflows")),
-    "settings.modelRoutingLoadFailed" to listOf(Node.Text("Couldn’t load the report: "), Node.Arg("reason")),
-    "settings.modelRoutingQuotaPace7d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused."))))),
-    "settings.modelRoutingQuotaPace30d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused."))))),
-    "settings.modelRoutingQuotaPaceAll" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused."))))),
-    "settings.modelRoutingNoSubagents7d" to listOf(Node.Text("No SubAgents ran in the last 7 days.")),
-    "settings.modelRoutingNoSubagents30d" to listOf(Node.Text("No SubAgents ran in the last 30 days.")),
-    "settings.modelRoutingNoSubagentsAll" to listOf(Node.Text("No SubAgents ran yet.")),
-    "settings.modelRoutingNoWorkflows7d" to listOf(Node.Text("No workflows ran in the last 7 days.")),
-    "settings.modelRoutingNoWorkflows30d" to listOf(Node.Text("No workflows ran in the last 30 days.")),
-    "settings.modelRoutingNoWorkflowsAll" to listOf(Node.Text("No workflows ran yet.")),
-    "settings.modelRoutingRunsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs"))))),
-    "settings.modelRoutingWorkflowCallsOfThem" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" of them workflow call")), "other" to listOf(Node.Arg("count"), Node.Text(" of them workflow calls"))))),
-    "settings.modelRoutingDonePercent" to listOf(Node.Arg("percent"), Node.Text("% done")),
-    "settings.modelRoutingDonePercentRich" to listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" done")),
-    "settings.modelRoutingMovedOnCount" to listOf(Node.Arg("count"), Node.Text(" moved on")),
-    "settings.modelRoutingWithoutSizePercent" to listOf(Node.Arg("percent"), Node.Text("% without a size")),
-    "settings.modelRoutingModelsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 model ran outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" models ran outside their tiers"))))),
-    "settings.modelRoutingColModel" to listOf(Node.Text("Model")),
-    "settings.modelRoutingColTier" to listOf(Node.Text("Tier")),
-    "settings.modelRoutingColQuality" to listOf(Node.Text("Quality")),
-    "settings.modelRoutingColPrice" to listOf(Node.Text("Price / M out")),
-    "settings.modelRoutingColRanAt" to listOf(Node.Text("Ran at")),
-    "settings.modelRoutingColRuns" to listOf(Node.Text("Runs")),
-    "settings.modelRoutingColDone" to listOf(Node.Text("Done")),
-    "settings.modelRoutingColCost" to listOf(Node.Text("Cost")),
-    "settings.modelRoutingColWorkflow" to listOf(Node.Text("Workflow")),
-    "settings.modelRoutingColCalls" to listOf(Node.Text("Calls")),
-    "settings.modelRoutingColFailed" to listOf(Node.Text("Failed")),
-    "settings.modelRoutingColDuration" to listOf(Node.Text("Duration")),
-    "settings.modelRoutingRoutedByTier" to listOf(Node.Text("Routed by tier")),
-    "settings.modelRoutingCalledByName" to listOf(Node.Text("Called by name")),
-    "settings.modelRoutingCalledByNameNote" to listOf(Node.Text("The SubAgent named its model, so no tier was picked.")),
-    "settings.modelRoutingNotRouted" to listOf(Node.Text("Not routed")),
-    "settings.modelRoutingNamed" to listOf(Node.Text("Named")),
-    "settings.modelRoutingNoRuns" to listOf(Node.Text("No runs")),
-    "settings.modelRoutingNoModel" to listOf(Node.Text("No model")),
-    "settings.modelRoutingNoTierNoRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" model")), "other" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" models"))))),
-    "settings.modelRoutingAccountsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" account")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts"))))),
-    "settings.modelRoutingOutsideItsTier" to listOf(Node.Text("outside its tier")),
-    "settings.modelRoutingRunsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" runs outside its tier"))))),
-    "settings.modelRoutingNoTierRoutedTimes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" time")), "other" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" times"))))),
-    "settings.modelRoutingRunsAtOutside" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" runs at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers"))))),
-    "settings.modelRoutingBarAriaLabel" to listOf(Node.Text("Ran at "), Node.Arg("label")),
-    "settings.modelRoutingBarSegmentOutside" to listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text(" (outside its tier)")),
-    "settings.modelRoutingBarTooltip" to listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs")),
-    "settings.modelRoutingBarTooltipDone" to listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs"), Node.Text(", "), Node.Arg("percent"), Node.Text("% done")),
-    "settings.modelRoutingFiguresDone" to listOf(Node.Arg("done"), Node.Text(" done")),
-    "settings.modelRoutingFiguresA11y" to listOf(Node.Arg("ranAt"), Node.Text(", Runs "), Node.Arg("runs"), Node.Text(", Done "), Node.Arg("done"), Node.Text(", Cost "), Node.Arg("cost")),
-    "settings.modelRoutingSubagentsFoot" to listOf(Node.Text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits.")),
-    "settings.modelRoutingWorkflowsTotals" to listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text(" of "), Node.Arg("workflows"), Node.Text(" · "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text(", "), Node.Arg("failed"), Node.Text(" failed · "), Node.Tag(2, listOf(Node.Arg("cost")))),
-    "settings.modelRoutingWorkflowsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" workflow")), "other" to listOf(Node.Arg("count"), Node.Text(" workflows"))))),
-    "settings.modelRoutingCallsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls"))))),
-    "settings.modelRoutingRunningCount" to listOf(Node.Arg("count"), Node.Text(" running")),
-    "settings.modelRoutingWorkflowsFoot" to listOf(Node.Text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")),
-    "settings.subagentsGroup" to listOf(Node.Text("SubAgents")),
-    "settings.subagentsEnabledDetail" to listOf(Node.Text("Let this agent hand work to other providers in the same folder.")),
-    "settings.subagentsWorkflows" to listOf(Node.Text("Workflows")),
-    "settings.subagentsWorkflowsDetail" to listOf(Node.Text("Let this agent run a script that starts many SubAgents and wakes it once.")),
-    "settings.subagentsWorkflowsNeedsSubagents" to listOf(Node.Text("Needs SubAgents.")),
-    "settings.subagentsProviders" to listOf(Node.Text("Providers")),
-    "settings.subagentsProvidersDetail" to listOf(Node.Text("All enabled providers. Block one to keep SubAgents off it.")),
-    "settings.subagentsProvidersAllowedCount" to listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total")),
-    "settings.subagentsProvidersLine" to listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total"), Node.Text(" enabled providers. Block one to keep SubAgents off it.")),
-    "settings.subagentsProvidersLoadFailed" to listOf(Node.Text("Couldn't load providers")),
-    "settings.subagentsSaveBlockedFailed" to listOf(Node.Text("Couldn't save blocked providers")),
-    "settings.subagentsTierSaveFailed" to listOf(Node.Text("Couldn't save the tier")),
-    "settings.subagentsNotSet" to listOf(Node.Text("Not set")),
-    "settings.subagentsAllLevels" to listOf(Node.Text("S–XL by effort")),
-    "settings.subagentsInheritsUnmeasured" to listOf(Node.Arg("tiers"), Node.Text(" · Inherits "), Node.Arg("row"), Node.Text(" · Unmeasured")),
-    "settings.subagentsLearnedAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" runs"))))),
-    "settings.subagentsLearnedRemoved" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" runs"))))),
-    "settings.subagentsSubscription" to listOf(Node.Text("Subscription")),
-    "settings.subagentsYours" to listOf(Node.Text("Yours")),
-    "settings.subagentsVaries" to listOf(Node.Text("Varies")),
-    "settings.subagentsTierOfAria" to listOf(Node.Text("Tier of "), Node.Arg("model"), Node.Text(": "), Node.Arg("text")),
-    "settings.subagentsTierOfHelp" to listOf(Node.Text("Tier of "), Node.Arg("model")),
-    "settings.subagentsNotEnoughRatings" to listOf(Node.Text("Not enough ratings")),
-    "settings.subagentsNotEnoughTasks" to listOf(Node.Text("Not enough tasks")),
-    "settings.subagentsNoRunsYet" to listOf(Node.Text("No runs yet")),
-    "settings.subagentsNotEnoughData" to listOf(Node.Text("Not enough data")),
-    "settings.subagentsQualitySubagentsLine" to listOf(Node.Arg("rating"), Node.Text(" · "), Node.Arg("rated"), Node.Text(" rated of "), Node.Arg("runs")),
-    "settings.subagentsQualityRatedBy" to listOf(Node.Text("Rated by "), Node.Arg("raters")),
-    "settings.subagentsQualityTasksLine" to listOf(Node.Arg("percent"), Node.Text("% first pass · "), Node.Arg("count"), Node.Text(" tasks")),
-    "settings.subagentsQualityRatedShort" to listOf(Node.Text("Rated "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")")),
-    "settings.subagentsQualityDetailSubagents" to listOf(Node.Text("SubAgents: "), Node.Arg("text")),
-    "settings.subagentsQualityDetailTasks" to listOf(Node.Text("Tasks: "), Node.Arg("text")),
-    "settings.subagentsQualityFoot" to listOf(Node.Text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")),
-)
+private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
+    m["settings.title"] = listOf(Node.Text("Settings"))
+    m["settings.backToOrbit"] = listOf(Node.Text("Back to Orbit"))
+    m["settings.searchSettings"] = listOf(Node.Text("Search settings"))
+    m["settings.nothingMatches"] = listOf(Node.Text("Nothing in Settings matches."))
+    m["settings.searchResultsGroup"] = listOf(Node.Arg("group"), Node.Text(" results"))
+    m["settings.groupProfile"] = listOf(Node.Text("Profile"))
+    m["settings.groupPersonal"] = listOf(Node.Text("Personal"))
+    m["settings.groupResources"] = listOf(Node.Text("Resources"))
+    m["settings.groupIntegrations"] = listOf(Node.Text("Integrations"))
+    m["settings.groupMachines"] = listOf(Node.Text("Machines"))
+    m["settings.groupProviders"] = listOf(Node.Text("Providers"))
+    m["settings.groupWorkspaces"] = listOf(Node.Text("Workspaces"))
+    m["settings.groupWikis"] = listOf(Node.Text("Wikis"))
+    m["settings.pageGeneral"] = listOf(Node.Text("General"))
+    m["settings.pageNotifications"] = listOf(Node.Text("Notifications"))
+    m["settings.appearance"] = listOf(Node.Text("Appearance"))
+    m["settings.pageSharedLinks"] = listOf(Node.Text("Shared links"))
+    m["settings.pageAccessTokens"] = listOf(Node.Text("Access tokens"))
+    m["settings.pageSecrets"] = listOf(Node.Text("Secrets"))
+    m["settings.pageStorage"] = listOf(Node.Text("Storage"))
+    m["settings.pageSandboxes"] = listOf(Node.Text("Sandboxes"))
+    m["settings.pageFeishu"] = listOf(Node.Text("Feishu"))
+    m["settings.pageGithub"] = listOf(Node.Text("GitHub"))
+    m["settings.pageApiKeys"] = listOf(Node.Text("API keys"))
+    m["settings.pageAccountPools"] = listOf(Node.Text("Account pools"))
+    m["settings.pageModelRouting"] = listOf(Node.Text("Model routing"))
+    m["settings.pageMachinesAndModels"] = listOf(Node.Text("Machines & models"))
+    m["settings.pageThisMac"] = listOf(Node.Text("This Mac"))
+    m["settings.pageAbout"] = listOf(Node.Text("About"))
+    m["settings.pageWorkspaceSettings"] = listOf(Node.Text("Workspace settings"))
+    m["settings.workspaceNamedSettings"] = listOf(Node.Arg("name"), Node.Text(" settings"))
+    m["settings.pageEditProfile"] = listOf(Node.Text("Edit profile"))
+    m["settings.notificationsOffTitle"] = listOf(Node.Text("Notifications are off"))
+    m["settings.notificationsOffDetail"] = listOf(Node.Text("Hear when a session finishes or an agent asks for you."))
+    m["settings.turnOn"] = listOf(Node.Text("Turn on"))
+    m["settings.sectionNewSessions"] = listOf(Node.Text("New sessions"))
+    m["settings.sectionTranslation"] = listOf(Node.Text("Translation"))
+    m["settings.sectionOrchestration"] = listOf(Node.Text("Orchestration"))
+    m["settings.promptOptimizerUnavailable"] = listOf(Node.Text("This server has no DeepSeek key ("), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("), so it cannot optimize prompts."))
+    m["settings.translationUnavailable"] = listOf(Node.Text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" and restarts it."))
+    m["settings.translationBilingualFootnote"] = listOf(Node.Text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in."))
+    m["settings.translationFootnote"] = listOf(Node.Text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was."))
+    m["settings.notificationsThisBrowser"] = listOf(Node.Text("This browser"))
+    m["settings.notificationsAllDevices"] = listOf(Node.Text("All your devices"))
+    m["settings.notificationsSentAllDevices"] = listOf(Node.Text("Sent to all your devices"))
+    m["settings.notificationsThisDevice"] = listOf(Node.Text("This "), Node.Arg("device"))
+    m["settings.notificationsAllow"] = listOf(Node.Text("Allow notifications"))
+    m["settings.notificationsIosFooter"] = listOf(Node.Text("Set in iOS Settings — tap to open."))
+    m["settings.notificationsAlwaysHeader"] = listOf(Node.Text("Always sent"))
+    m["settings.notificationsAlways"] = listOf(Node.Text("Always"))
+    m["settings.notificationsAlwaysFooter"] = listOf(Node.Text("Each one waits on you, or is a watch you set up."))
+    m["settings.notificationsAlwaysToolApprovals"] = listOf(Node.Text("Tool approvals"))
+    m["settings.notificationsAlwaysProjectsWaiting"] = listOf(Node.Text("Projects waiting on you"))
+    m["settings.notificationsAlwaysEngineSignOuts"] = listOf(Node.Text("Engine sign-outs"))
+    m["settings.notificationsAlwaysWatchMatches"] = listOf(Node.Text("Watch matches"))
+    m["settings.browserPushPrompt"] = listOf(Node.Text("Allow notifications in the browser's prompt…"))
+    m["settings.browserPushBlocked"] = listOf(Node.Text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on."))
+    m["settings.browserPushUnsupported"] = listOf(Node.Text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app."))
+    m["settings.browserPushEnableFailed"] = listOf(Node.Text("Couldn't turn on notifications here. Try again."))
+    m["settings.browserPushDisableFailed"] = listOf(Node.Text("Couldn't turn off notifications here. Try again."))
+    m["settings.sectionBasicInfo"] = listOf(Node.Text("Basic information"))
+    m["settings.namePlaceholder"] = listOf(Node.Text("Your name"))
+    m["settings.nameCaption"] = listOf(Node.Text("People in your shared pools see you by this name."))
+    m["settings.nameSaved"] = listOf(Node.Text("Name saved"))
+    m["settings.nameNotSaved"] = listOf(Node.Text("Couldn't save your name"))
+    m["settings.nameNotSavedReason"] = listOf(Node.Text("Couldn't save your name — "), Node.Arg("reason"), Node.Text("."))
+    m["settings.choosePhoto"] = listOf(Node.Text("Choose photo"))
+    m["settings.removePhoto"] = listOf(Node.Text("Remove photo"))
+    m["settings.photoLibrary"] = listOf(Node.Text("Photo library"))
+    m["settings.takePhoto"] = listOf(Node.Text("Take photo"))
+    m["settings.chooseFile"] = listOf(Node.Text("Choose file"))
+    m["settings.saveProfile"] = listOf(Node.Text("Save profile"))
+    m["settings.photoNotSaved"] = listOf(Node.Text("Couldn't save your photo"))
+    m["settings.photoNotSavedReason"] = listOf(Node.Text("Couldn't save your photo — "), Node.Arg("reason"), Node.Text("."))
+    m["settings.photoNotRemoved"] = listOf(Node.Text("Couldn't remove your photo"))
+    m["settings.photoUnreadable"] = listOf(Node.Text("that file isn't an image Orbit can read"))
+    m["settings.photoUnreadableMac"] = listOf(Node.Text("that file isn't an image this Mac can read"))
+    m["settings.photoCameraUnreadable"] = listOf(Node.Text("the camera photo couldn't be read"))
+    m["settings.photoCameraUnavailable"] = listOf(Node.Text("the camera couldn't be opened"))
+    m["settings.photoCropPreview"] = listOf(Node.Text("Photo crop preview"))
+    m["settings.zoomIn"] = listOf(Node.Text("Zoom in"))
+    m["settings.zoomOut"] = listOf(Node.Text("Zoom out"))
+    m["settings.refreshRequired"] = listOf(Node.Text("Refresh required before making changes."))
+    m["settings.refresh"] = listOf(Node.Text("Refresh"))
+    m["settings.changePassword"] = listOf(Node.Text("Change password"))
+    m["settings.currentPassword"] = listOf(Node.Text("Current password"))
+    m["settings.newPassword"] = listOf(Node.Text("New password"))
+    m["settings.confirmNewPassword"] = listOf(Node.Text("Confirm new password"))
+    m["settings.passwordRule"] = listOf(Node.Text("At least 6 characters"))
+    m["settings.passwordsDoNotMatch"] = listOf(Node.Text("Passwords do not match"))
+    m["settings.enterCurrentPassword"] = listOf(Node.Text("Enter your current password"))
+    m["settings.enterNewPassword"] = listOf(Node.Text("Enter a new password"))
+    m["settings.confirmNewPasswordRequired"] = listOf(Node.Text("Confirm your new password"))
+    m["settings.passwordChanged"] = listOf(Node.Text("Password changed"))
+    m["settings.passwordChangeFailed"] = listOf(Node.Text("Couldn't change the password"))
+    m["settings.tokensRevokedCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" access token revoked")), "other" to listOf(Node.Arg("count"), Node.Text(" access tokens revoked")))))
+    m["settings.revokeAllTokens"] = listOf(Node.Text("Also revoke all my access tokens"))
+    m["settings.revokeAllTokensHint"] = listOf(Node.Text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working."))
+    m["settings.signInMethods"] = listOf(Node.Text("Sign-in methods"))
+    m["settings.passwordLabel"] = listOf(Node.Text("Password"))
+}
 
-internal val settingsZhHans: Map<String, List<Node>> = mapOf(
-    "settings.title" to listOf(Node.Text("设置")),
-    "settings.backToOrbit" to listOf(Node.Text("返回 Orbit")),
-    "settings.searchSettings" to listOf(Node.Text("搜索设置")),
-    "settings.nothingMatches" to listOf(Node.Text("设置中没有匹配项。")),
-    "settings.searchResultsGroup" to listOf(Node.Arg("group"), Node.Text("搜索结果")),
-    "settings.groupProfile" to listOf(Node.Text("个人资料")),
-    "settings.groupPersonal" to listOf(Node.Text("个人")),
-    "settings.groupResources" to listOf(Node.Text("资源")),
-    "settings.groupIntegrations" to listOf(Node.Text("集成")),
-    "settings.groupMachines" to listOf(Node.Text("机器")),
-    "settings.groupProviders" to listOf(Node.Text("模型提供商")),
-    "settings.groupWorkspaces" to listOf(Node.Text("工作区")),
-    "settings.groupWikis" to listOf(Node.Text("知识库")),
-    "settings.pageGeneral" to listOf(Node.Text("通用")),
-    "settings.pageNotifications" to listOf(Node.Text("通知")),
-    "settings.appearance" to listOf(Node.Text("外观")),
-    "settings.pageSharedLinks" to listOf(Node.Text("分享链接")),
-    "settings.pageAccessTokens" to listOf(Node.Text("访问令牌")),
-    "settings.pageSecrets" to listOf(Node.Text("密钥")),
-    "settings.pageStorage" to listOf(Node.Text("存储空间")),
-    "settings.pageSandboxes" to listOf(Node.Text("沙箱")),
-    "settings.pageFeishu" to listOf(Node.Text("飞书")),
-    "settings.pageGithub" to listOf(Node.Text("GitHub")),
-    "settings.pageApiKeys" to listOf(Node.Text("API 密钥")),
-    "settings.pageAccountPools" to listOf(Node.Text("账号池")),
-    "settings.pageModelRouting" to listOf(Node.Text("模型路由")),
-    "settings.pageMachinesAndModels" to listOf(Node.Text("机器与模型")),
-    "settings.pageThisMac" to listOf(Node.Text("此 Mac")),
-    "settings.pageAbout" to listOf(Node.Text("关于")),
-    "settings.pageWorkspaceSettings" to listOf(Node.Text("工作区设置")),
-    "settings.workspaceNamedSettings" to listOf(Node.Arg("name"), Node.Text(" 设置")),
-    "settings.pageEditProfile" to listOf(Node.Text("编辑个人资料")),
-    "settings.notificationsOffTitle" to listOf(Node.Text("通知已关闭")),
-    "settings.notificationsOffDetail" to listOf(Node.Text("会话完成或代理需要您时接收提醒。")),
-    "settings.turnOn" to listOf(Node.Text("开启")),
-    "settings.sectionNewSessions" to listOf(Node.Text("新建会话")),
-    "settings.sectionTranslation" to listOf(Node.Text("翻译")),
-    "settings.sectionOrchestration" to listOf(Node.Text("编排")),
-    "settings.promptOptimizerUnavailable" to listOf(Node.Text("此服务器未配置 DeepSeek 密钥（"), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("），因此无法优化提示词。")),
-    "settings.translationUnavailable" to listOf(Node.Text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" 并重启服务。")),
-    "settings.translationBilingualFootnote" to listOf(Node.Text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。")),
-    "settings.translationFootnote" to listOf(Node.Text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。")),
-    "settings.notificationsThisBrowser" to listOf(Node.Text("此浏览器")),
-    "settings.notificationsAllDevices" to listOf(Node.Text("所有设备")),
-    "settings.notificationsSentAllDevices" to listOf(Node.Text("发送至你的所有设备")),
-    "settings.notificationsThisDevice" to listOf(Node.Text("此"), Node.Arg("device")),
-    "settings.notificationsAllow" to listOf(Node.Text("允许通知")),
-    "settings.notificationsIosFooter" to listOf(Node.Text("在 iOS 设置中配置 — 点击打开。")),
-    "settings.notificationsAlwaysHeader" to listOf(Node.Text("始终发送")),
-    "settings.notificationsAlways" to listOf(Node.Text("始终")),
-    "settings.notificationsAlwaysFooter" to listOf(Node.Text("每项都在等待你处理，或是你设置的监控项。")),
-    "settings.notificationsAlwaysToolApprovals" to listOf(Node.Text("工具审批")),
-    "settings.notificationsAlwaysProjectsWaiting" to listOf(Node.Text("待你处理的项目")),
-    "settings.notificationsAlwaysEngineSignOuts" to listOf(Node.Text("引擎登录失效")),
-    "settings.notificationsAlwaysWatchMatches" to listOf(Node.Text("监控命中")),
-    "settings.browserPushPrompt" to listOf(Node.Text("请在浏览器弹窗中允许通知…")),
-    "settings.browserPushBlocked" to listOf(Node.Text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。")),
-    "settings.browserPushUnsupported" to listOf(Node.Text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。")),
-    "settings.browserPushEnableFailed" to listOf(Node.Text("无法在此开启通知，请重试。")),
-    "settings.browserPushDisableFailed" to listOf(Node.Text("无法在此关闭通知，请重试。")),
-    "settings.sectionBasicInfo" to listOf(Node.Text("基本信息")),
-    "settings.namePlaceholder" to listOf(Node.Text("你的姓名")),
-    "settings.nameCaption" to listOf(Node.Text("共享池中的成员将看到你使用此名称。")),
-    "settings.nameSaved" to listOf(Node.Text("名称已保存")),
-    "settings.nameNotSaved" to listOf(Node.Text("无法保存名称")),
-    "settings.nameNotSavedReason" to listOf(Node.Text("无法保存名称 — "), Node.Arg("reason"), Node.Text("。")),
-    "settings.choosePhoto" to listOf(Node.Text("选择照片")),
-    "settings.removePhoto" to listOf(Node.Text("移除照片")),
-    "settings.photoLibrary" to listOf(Node.Text("照片图库")),
-    "settings.takePhoto" to listOf(Node.Text("拍照")),
-    "settings.chooseFile" to listOf(Node.Text("选择文件")),
-    "settings.saveProfile" to listOf(Node.Text("保存个人资料")),
-    "settings.photoNotSaved" to listOf(Node.Text("无法保存照片")),
-    "settings.photoNotSavedReason" to listOf(Node.Text("无法保存照片 — "), Node.Arg("reason"), Node.Text("。")),
-    "settings.photoNotRemoved" to listOf(Node.Text("无法移除照片")),
-    "settings.photoUnreadable" to listOf(Node.Text("该文件不是 Orbit 可读取的图片")),
-    "settings.photoUnreadableMac" to listOf(Node.Text("该文件不是此 Mac 可读取的图片")),
-    "settings.photoCameraUnreadable" to listOf(Node.Text("无法读取拍摄的照片")),
-    "settings.photoCameraUnavailable" to listOf(Node.Text("无法打开相机")),
-    "settings.photoCropPreview" to listOf(Node.Text("照片裁剪预览")),
-    "settings.zoomIn" to listOf(Node.Text("放大")),
-    "settings.zoomOut" to listOf(Node.Text("缩小")),
-    "settings.refreshRequired" to listOf(Node.Text("修改前需要先刷新。")),
-    "settings.refresh" to listOf(Node.Text("刷新")),
-    "settings.changePassword" to listOf(Node.Text("修改密码")),
-    "settings.currentPassword" to listOf(Node.Text("当前密码")),
-    "settings.newPassword" to listOf(Node.Text("新密码")),
-    "settings.confirmNewPassword" to listOf(Node.Text("确认新密码")),
-    "settings.passwordRule" to listOf(Node.Text("至少 6 个字符")),
-    "settings.passwordsDoNotMatch" to listOf(Node.Text("两次输入的密码不一致")),
-    "settings.enterCurrentPassword" to listOf(Node.Text("请输入当前密码")),
-    "settings.enterNewPassword" to listOf(Node.Text("请输入新密码")),
-    "settings.confirmNewPasswordRequired" to listOf(Node.Text("请确认新密码")),
-    "settings.passwordChanged" to listOf(Node.Text("密码已修改")),
-    "settings.passwordChangeFailed" to listOf(Node.Text("无法修改密码")),
-    "settings.tokensRevokedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌")), "other" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌"))))),
-    "settings.revokeAllTokens" to listOf(Node.Text("同时吊销我的所有访问令牌")),
-    "settings.revokeAllTokensHint" to listOf(Node.Text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。")),
-    "settings.signInMethods" to listOf(Node.Text("登录方式")),
-    "settings.passwordLabel" to listOf(Node.Text("密码")),
-    "settings.passwordSetDetail" to listOf(Node.Text("你可以使用邮箱和密码登录。")),
-    "settings.passwordNotSetDetail" to listOf(Node.Text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。")),
-    "settings.statusSet" to listOf(Node.Text("已设置")),
-    "settings.statusNotSet" to listOf(Node.Text("未设置")),
-    "settings.changeAction" to listOf(Node.Text("更改")),
-    "settings.googleConnectedAs" to listOf(Node.Text("已关联 "), Node.Tag(0, listOf(Node.Arg("email")))),
-    "settings.notConnected" to listOf(Node.Text("未关联")),
-    "settings.connectGoogle" to listOf(Node.Text("关联 Google")),
-    "settings.disconnect" to listOf(Node.Text("解除关联")),
-    "settings.googleConnected" to listOf(Node.Text("已关联 Google")),
-    "settings.googleDisconnected" to listOf(Node.Text("已解除 Google 关联")),
-    "settings.googleConnectFailed" to listOf(Node.Text("无法关联 Google")),
-    "settings.disconnectGoogleTitle" to listOf(Node.Text("解除 Google 关联？")),
-    "settings.disconnectGoogleDetail" to listOf(Node.Text("之后你将无法使用 "), Node.Arg("email"), Node.Text(" 登录，但随时可以重新关联。")),
-    "settings.googleOnlyWayIn" to listOf(Node.Text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")),
-    "settings.googleOff" to listOf(Node.Text("此服务器已关闭 Google 登录。")),
-    "settings.moreForItem" to listOf(Node.Arg("title"), Node.Text(" 的更多操作")),
-    "settings.accessTokensNewButton" to listOf(Node.Text("新建令牌")),
-    "settings.accessTokensTabActive" to listOf(Node.Text("有效")),
-    "settings.accessTokensTabEnded" to listOf(Node.Text("已吊销和过期")),
-    "settings.accessTokensEmptyActive" to listOf(Node.Text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。")),
-    "settings.accessTokensEmptyEnded" to listOf(Node.Text("暂无已吊销或已过期的令牌。")),
-    "settings.accessTokensIssuedOnWeb" to listOf(Node.Text("新令牌需在网页端的「设置 → 访问令牌」中创建。")),
-    "settings.accessTokensCouldNotLoad" to listOf(Node.Text("无法加载你的令牌：")),
-    "settings.accessTokensCreateFailed" to listOf(Node.Text("无法创建令牌")),
-    "settings.accessTokensRevoked" to listOf(Node.Text("令牌已吊销")),
-    "settings.accessTokensRevokedDetail" to listOf(Node.Text("“"), Node.Arg("name"), Node.Text("”已停止生效。")),
-    "settings.accessTokensRevokeFailed" to listOf(Node.Text("无法吊销令牌")),
-    "settings.accessTokensRevokeFailedReason" to listOf(Node.Text("无法吊销令牌："), Node.Arg("reason")),
-    "settings.accessTokensShownOnce" to listOf(Node.Text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。")),
-    "settings.accessTokensTokenCopied" to listOf(Node.Text("已复制令牌")),
-    "settings.accessTokensCopyFailed" to listOf(Node.Text("无法复制令牌")),
-    "settings.accessTokensNewRegion" to listOf(Node.Text("新建访问令牌")),
-    "settings.accessTokensNameReady" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" 已就绪")),
-    "settings.accessTokensCopy" to listOf(Node.Text("复制")),
-    "settings.accessTokensColName" to listOf(Node.Text("名称")),
-    "settings.accessTokensColAccess" to listOf(Node.Text("权限")),
-    "settings.accessTokensColWorkspaces" to listOf(Node.Text("工作区")),
-    "settings.accessTokensColExpires" to listOf(Node.Text("过期时间")),
-    "settings.accessTokensColLastUsed" to listOf(Node.Text("上次使用")),
-    "settings.accessTokensColCreated" to listOf(Node.Text("创建时间")),
-    "settings.accessTokensAllWorkspaces" to listOf(Node.Text("全部工作区")),
-    "settings.accessTokensDeletedWorkspaces" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个已删除的工作区")), "other" to listOf(Node.Arg("count"), Node.Text(" 个已删除的工作区"))))),
-    "settings.accessTokensNeverExpires" to listOf(Node.Text("永不过期")),
-    "settings.accessTokensAddressUnknown" to listOf(Node.Text("地址未知")),
-    "settings.accessTokensNeverUsed" to listOf(Node.Text("从未用过")),
-    "settings.accessTokensLastUsedLine" to listOf(Node.Text("上次使用于 "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip")),
-    "settings.accessTokensRevoke" to listOf(Node.Text("吊销")),
-    "settings.accessTokensRevokeTitle" to listOf(Node.Text("吊销“"), Node.Arg("name"), Node.Text("”？")),
-    "settings.accessTokensRevokeDetail" to listOf(Node.Text("所有使用它的脚本或工具将立即失效，此操作无法撤销。")),
-    "settings.accessTokensPresetRead" to listOf(Node.Text("只读")),
-    "settings.accessTokensPresetReadWrite" to listOf(Node.Text("读写")),
-    "settings.accessTokensPresetCustom" to listOf(Node.Text("自定义")),
-    "settings.accessTokensScopeAll" to listOf(Node.Text("读写 · 全部权限")),
-    "settings.accessTokensScopeReadAll" to listOf(Node.Text("只读 · 全部权限")),
-    "settings.accessTokensScopeReadWrite" to listOf(Node.Arg("resource"), Node.Text("：读写")),
-    "settings.accessTokensScopeRead" to listOf(Node.Arg("resource"), Node.Text("：只读")),
-    "settings.accessTokensScopeWrite" to listOf(Node.Arg("resource"), Node.Text("：写入")),
-    "settings.accessTokensScopeNotify" to listOf(Node.Text("通知：发送")),
-    "settings.accessTokensScopeIn" to listOf(Node.Arg("summary"), Node.Text(" · 限于 "), Node.Arg("workspaces")),
-    "settings.accessTokensResourceTasks" to listOf(Node.Text("任务")),
-    "settings.accessTokensResourceProjects" to listOf(Node.Text("项目")),
-    "settings.accessTokensResourceSessions" to listOf(Node.Text("会话")),
-    "settings.accessTokensResourceWorkspaces" to listOf(Node.Text("工作区")),
-    "settings.accessTokensResourceRunners" to listOf(Node.Text("运行器")),
-    "settings.accessTokensResourceWiki" to listOf(Node.Text("知识库")),
-    "settings.accessTokensResourceEvents" to listOf(Node.Text("事件")),
-    "settings.accessTokensResourceDrive" to listOf(Node.Text("网盘")),
-    "settings.accessTokensResourceNotifications" to listOf(Node.Text("通知")),
-    "settings.accessTokensExpiry30" to listOf(Node.Text("30 天")),
-    "settings.accessTokensExpiry90" to listOf(Node.Text("90 天")),
-    "settings.accessTokensExpiry365" to listOf(Node.Text("1 年")),
-    "settings.accessTokensExpiryNever" to listOf(Node.Text("永不")),
-    "settings.accessTokensNeverWarning" to listOf(Node.Text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。")),
-    "settings.accessTokensInLessThanHour" to listOf(Node.Text("不足 1 小时后")),
-    "settings.accessTokensInHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 小时后")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时后"))))),
-    "settings.accessTokensInDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 天后")), "other" to listOf(Node.Arg("count"), Node.Text(" 天后"))))),
-    "settings.accessTokensExpiresDate" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期")),
-    "settings.accessTokensExpiresDateUntil" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期 · "), Node.Arg("until")),
-    "settings.accessTokensCreatedWeb" to listOf(Node.Text("在设置中创建")),
-    "settings.accessTokensCreatedCli" to listOf(Node.Text("通过 orbit login 创建")),
-    "settings.accessTokensExpired" to listOf(Node.Text("已过期")),
-    "settings.accessTokensExpiredAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 过期")),
-    "settings.accessTokensRevokedAdmin" to listOf(Node.Text("已被管理员吊销")),
-    "settings.accessTokensRevokedAdminAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 被管理员吊销")),
-    "settings.accessTokensRevokedPwd" to listOf(Node.Text("因修改密码已吊销")),
-    "settings.accessTokensRevokedPwdAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 因修改密码吊销")),
-    "settings.accessTokensRevokedLabel" to listOf(Node.Text("已吊销")),
-    "settings.accessTokensRevokedAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 吊销")),
-    "settings.accessTokensDialogTitle" to listOf(Node.Text("新建访问令牌")),
-    "settings.accessTokensNamePlaceholder" to listOf(Node.Text("用途说明，例如：夜间报告脚本")),
-    "settings.accessTokensScopesLabel" to listOf(Node.Text("权限范围")),
-    "settings.accessTokensPermRead" to listOf(Node.Text("读取")),
-    "settings.accessTokensPermWrite" to listOf(Node.Text("写入")),
-    "settings.accessTokensPermSend" to listOf(Node.Text("发送")),
-    "settings.accessTokensReadHelp" to listOf(Node.Text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。")),
-    "settings.accessTokensReadWriteHelp" to listOf(Node.Text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。")),
-    "settings.accessTokensNoApprovalHelp" to listOf(Node.Text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。")),
-    "settings.accessTokensWorkspacesHelp" to listOf(Node.Text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。")),
-    "settings.accessTokensStopsWorkingOn" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 停止生效。")),
-    "settings.accessTokensCreateButton" to listOf(Node.Text("创建令牌")),
-    "settings.sharedLinksSubtitle" to listOf(Node.Text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。")),
-    "settings.sharedLinksTabActive" to listOf(Node.Text("有效")),
-    "settings.sharedLinksTabPaused" to listOf(Node.Text("已暂停")),
-    "settings.sharedLinksTabEnded" to listOf(Node.Text("已结束")),
-    "settings.sharedLinksEmptyActive" to listOf(Node.Text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。")),
-    "settings.sharedLinksEmptyPaused" to listOf(Node.Text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。")),
-    "settings.sharedLinksEmptyEnded" to listOf(Node.Text("还没有已结束的链接。")),
-    "settings.sharedLinksCouldNotLoad" to listOf(Node.Text("无法加载你的链接：")),
-    "settings.sharedLinksColItem" to listOf(Node.Text("分享内容")),
-    "settings.sharedLinksColIncludes" to listOf(Node.Text("包含内容")),
-    "settings.sharedLinksColUpdates" to listOf(Node.Text("更新方式")),
-    "settings.sharedLinksColViews" to listOf(Node.Text("查看次数")),
-    "settings.sharedLinksKindSession" to listOf(Node.Text("会话")),
-    "settings.sharedLinksKindTask" to listOf(Node.Text("任务")),
-    "settings.sharedLinksKindProject" to listOf(Node.Text("项目")),
-    "settings.sharedLinksKindWiki" to listOf(Node.Text("知识库")),
-    "settings.sharedLinksPausedDetail" to listOf(Node.Tag(0, listOf(Node.Text("已暂停 · 在回收站中"))), Node.Text(" — 恢复会话后此链接将重新生效")),
-    "settings.sharedLinksTurnedOffCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已关闭链接")), "other" to listOf(Node.Text("已关闭 "), Node.Arg("count"), Node.Text(" 个链接"))))),
-    "settings.sharedLinksTurnOffFailed" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("无法关闭链接")), "other" to listOf(Node.Text("无法关闭链接"))))),
-    "settings.sharedLinksCouldNotTurnOff" to listOf(Node.Text("无法关闭此链接："), Node.Arg("reason")),
-    "settings.sharedLinksSharedAgain" to listOf(Node.Text("已重新分享 — 生成了新链接")),
-    "settings.sharedLinksShareAgainFailed" to listOf(Node.Text("无法重新分享该"), Node.Arg("kind")),
-    "settings.sharedLinksLinkCopied" to listOf(Node.Text("链接已复制")),
-    "settings.sharedLinksCopyFailed" to listOf(Node.Text("无法复制链接")),
-    "settings.sharedLinksLive" to listOf(Node.Text("实时")),
-    "settings.sharedLinksLiveUntil" to listOf(Node.Text("实时 · 截至 "), Node.Arg("date")),
-    "settings.sharedLinksSince" to listOf(Node.Text("创建于 "), Node.Arg("date")),
-    "settings.sharedLinksCopyLink" to listOf(Node.Text("复制链接")),
-    "settings.sharedLinksCopyLinkTitle" to listOf(Node.Text("复制链接")),
-    "settings.sharedLinksShareLinkTitle" to listOf(Node.Text("分享链接…")),
-    "settings.sharedLinksShareAgain" to listOf(Node.Text("重新分享")),
-    "settings.sharedLinksSettingsMenu" to listOf(Node.Text("设置…")),
-    "settings.sharedLinksTurnOffMenu" to listOf(Node.Text("关闭…")),
-    "settings.sharedLinksTurnOffTitle" to listOf(Node.Text("关闭此链接？")),
-    "settings.sharedLinksTurnOffDetail" to listOf(Node.Text("拥有此链接的人将立即失去访问权限。")),
-    "settings.sharedLinksTurnOff" to listOf(Node.Text("关闭")),
-    "settings.sharedLinksTurnedOffWord" to listOf(Node.Text("已关闭")),
-    "settings.sharedLinksExpiredWord" to listOf(Node.Text("已过期")),
-    "settings.shareTitleSession" to listOf(Node.Text("分享会话")),
-    "settings.shareTitleTask" to listOf(Node.Text("分享任务")),
-    "settings.shareTitleProject" to listOf(Node.Text("分享项目")),
-    "settings.shareTitleWiki" to listOf(Node.Text("分享知识库")),
-    "settings.sharePublicDetailSession" to listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。")),
-    "settings.sharePublicDetailOther" to listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。")),
-    "settings.shareAccess" to listOf(Node.Text("访问权限")),
-    "settings.shareOnlyYou" to listOf(Node.Text("仅限你本人")),
-    "settings.shareOnlyYouDetail" to listOf(Node.Text("关闭当前链接。重新开启时将生成新链接。")),
-    "settings.shareAnyoneWithLink" to listOf(Node.Text("拥有链接的任何人")),
-    "settings.shareAnyoneWithLinkDetail" to listOf(Node.Text("无需登录即可查看。")),
-    "settings.sharePrivateDetail" to listOf(Node.Text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。")),
-    "settings.sharePrivateWithGuestsDetail" to listOf(Node.Text("没有公开链接。你在下方邀请的人仍可打开并回复。")),
-    "settings.shareCopied" to listOf(Node.Text("已复制")),
-    "settings.sharePublicLinkInput" to listOf(Node.Text("公开链接")),
-    "settings.shareIncludes" to listOf(Node.Text("包含内容")),
-    "settings.shareConversationsRisk" to listOf(Node.Text("可能包含命令输出和文件内容。")),
-    "settings.shareFootnotesDetail" to listOf(Node.Text("每句话引用的原文和代码，包含文件路径与行号。")),
-    "settings.shareAlways" to listOf(Node.Text("始终包含")),
-    "settings.shareUpdates" to listOf(Node.Text("更新")),
-    "settings.shareLiveLine" to listOf(Node.Text("实时 — 查看者会即时看到最新变化")),
-    "settings.shareExpires" to listOf(Node.Text("有效期")),
-    "settings.shareExpiry1Day" to listOf(Node.Text("1 天")),
-    "settings.shareExpiry7Days" to listOf(Node.Text("7 天")),
-    "settings.shareExpiry30Days" to listOf(Node.Text("30 天")),
-    "settings.shareUntilDate" to listOf(Node.Text("截至 "), Node.Arg("date")),
-    "settings.shareStopsWorkingDate" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 失效")),
-    "settings.shareNotOpenedYet" to listOf(Node.Text("尚未被打开")),
-    "settings.shareViewedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次"))))),
-    "settings.shareViewedCountLast" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次 · 最近一次 "), Node.Arg("ago")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次 · 最近一次 "), Node.Arg("ago"))))),
-    "settings.shareCouldNotLoad" to listOf(Node.Text("无法加载此链接：")),
-    "settings.shareNotCurrent" to listOf(Node.Text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。")),
-    "settings.shareUpdateIncludeFailed" to listOf(Node.Text("无法更改链接包含的内容")),
-    "settings.shareUpdateExpiryFailed" to listOf(Node.Text("无法更改链接有效期")),
-    "settings.shareTurnOnFailed" to listOf(Node.Text("无法开启链接")),
-    "settings.shareFootSelfLink" to listOf(Node.Text("— 登录后可用的链接，仅限本人")),
-    "settings.shareFootGuestsLink" to listOf(Node.Text("— 适用于你本人及你邀请的人")),
-    "settings.shareLayerMessages" to listOf(Node.Text("消息")),
-    "settings.shareLayerMessagesDetail" to listOf(Node.Text("你和代理之间的对话内容")),
-    "settings.shareLayerToolOutput" to listOf(Node.Text("工具调用与输出")),
-    "settings.shareLayerToolOutputChip" to listOf(Node.Text("工具输出")),
-    "settings.shareLayerToolOutputDetail" to listOf(Node.Text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。")),
-    "settings.shareLayerOverview" to listOf(Node.Text("概览")),
-    "settings.shareLayerOverviewTaskDetail" to listOf(Node.Text("任务描述、验收标准、依赖与运行记录")),
-    "settings.shareLayerOverviewProjectDetail" to listOf(Node.Text("目标、工作概览、验收标准与任务图")),
-    "settings.shareLayerTaskPages" to listOf(Node.Text("任务页面")),
-    "settings.shareLayerTaskPagesDetail" to listOf(Node.Text("每个任务的描述、验收标准与运行记录")),
-    "settings.shareLayerCommentsFiles" to listOf(Node.Text("评论与文件")),
-    "settings.shareLayerCommentsChip" to listOf(Node.Text("评论")),
-    "settings.shareLayerCommentsFilesDetail" to listOf(Node.Text("由代理和成员撰写的内容")),
-    "settings.shareLayerConversations" to listOf(Node.Text("对话记录")),
-    "settings.shareLayerDocuments" to listOf(Node.Text("文档")),
-    "settings.shareLayerDocumentsDetail" to listOf(Node.Text("知识库主页及目前已撰写的所有文档")),
-    "settings.shareLayerFootnotes" to listOf(Node.Text("脚注")),
-    "settings.shareCountMessages" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条消息")), "other" to listOf(Node.Arg("count"), Node.Text(" 条消息"))))),
-    "settings.shareCountCalls" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用"))))),
-    "settings.shareCountComments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条评论")), "other" to listOf(Node.Arg("count"), Node.Text(" 条评论"))))),
-    "settings.shareCountFiles" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件"))))),
-    "settings.shareCountTranscripts" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条对话记录")), "other" to listOf(Node.Arg("count"), Node.Text(" 条对话记录"))))),
-    "settings.shareCountTasks" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务"))))),
-    "settings.shareCountRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行"))))),
-    "settings.shareCountRunsCoordinator" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者"))))),
-    "settings.shareCountDocuments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 篇文档")), "other" to listOf(Node.Arg("count"), Node.Text(" 篇文档"))))),
-    "settings.shareCountFootnotes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条脚注")), "other" to listOf(Node.Arg("count"), Node.Text(" 条脚注"))))),
-    "settings.shareMenuAction" to listOf(Node.Text("分享…")),
-    "settings.shareLiveLink" to listOf(Node.Text("公开链接")),
-    "settings.shareCopyAsMarkdown" to listOf(Node.Text("复制为 Markdown")),
-    "settings.shareMarkdownCopied" to listOf(Node.Text("已复制 Markdown")),
-    "settings.addMachine" to listOf(Node.Text("添加机器")),
-    "settings.connectProvider" to listOf(Node.Text("连接提供商")),
-    "settings.newWorkspace" to listOf(Node.Text("新建工作区")),
-    "settings.openWorkspace" to listOf(Node.Text("打开工作区")),
-    "settings.dangerZone" to listOf(Node.Text("危险操作区")),
-    "settings.couldNotReorderMachines" to listOf(Node.Text("无法重新排序机器")),
-    "settings.keysCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个密钥")), "other" to listOf(Node.Arg("count"), Node.Text(" 个密钥"))))),
-    "settings.vendorKey" to listOf(Node.Arg("vendor"), Node.Text(" 密钥")),
-    "settings.noWikiByName" to listOf(Node.Text("未找到该名称的知识库空间。")),
-    "settings.theme" to listOf(Node.Text("主题")),
-    "settings.themeDescription" to listOf(Node.Text("同步至你账号下的所有设备。")),
-    "settings.language" to listOf(Node.Text("语言")),
-    "settings.languageDescription" to listOf(Node.Text("Orbit 使用的显示语言。")),
-    "settings.system" to listOf(Node.Text("跟随系统")),
-    "settings.light" to listOf(Node.Text("浅色")),
-    "settings.dark" to listOf(Node.Text("深色")),
-    "settings.defaultPermissionMode" to listOf(Node.Text("默认权限模式")),
-    "settings.defaultPermission" to listOf(Node.Text("默认权限")),
-    "settings.defaultPermissionModeShort" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。")),
-    "settings.defaultPermissionModeFull" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")),
-    "settings.routeByTier" to listOf(Node.Text("按层级路由")),
-    "settings.routeByTierShort" to listOf(Node.Text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")),
-    "settings.routeByTierFull" to listOf(Node.Text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")),
-    "settings.optimizeFor" to listOf(Node.Text("优化目标")),
-    "settings.optimizeForDescription" to listOf(Node.Text("在某级别选择模型时的优先倾向。")),
-    "settings.optimizeCost" to listOf(Node.Text("成本优先")),
-    "settings.optimizeBalance" to listOf(Node.Text("均衡")),
-    "settings.optimizeIntelligence" to listOf(Node.Text("智能优先")),
-    "settings.runPinnedElsewhere" to listOf(Node.Text("允许固定任务改在其他账号运行")),
-    "settings.runPinnedElsewhereDescription" to listOf(Node.Text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。")),
-    "settings.suggestedReplies" to listOf(Node.Text("建议回复")),
-    "settings.suggestedRepliesShort" to listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。")),
-    "settings.suggestedRepliesFull" to listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。")),
-    "settings.promptOptimizer" to listOf(Node.Text("提示词优化器")),
-    "settings.promptOptimizerDescription" to listOf(Node.Text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。")),
-    "settings.updates" to listOf(Node.Text("更新")),
-    "settings.betaUpdates" to listOf(Node.Text("测试版更新")),
-    "settings.betaUpdatesDescription" to listOf(Node.Text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。")),
-    "settings.sessionRecaps" to listOf(Node.Text("会话摘要")),
-    "settings.sessionRecapsShort" to listOf(Node.Text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。")),
-    "settings.sessionRecapsFull" to listOf(Node.Text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。")),
-    "settings.letSessionsOrchestrate" to listOf(Node.Text("允许会话编排")),
-    "settings.sessionOrchestration" to listOf(Node.Text("会话编排")),
-    "settings.letSessionsOrchestrateShort" to listOf(Node.Text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。")),
-    "settings.letSessionsOrchestrateFull" to listOf(Node.Text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。")),
-    "settings.cardFreeTaskCreates" to listOf(Node.Text("会话免确认创建任务数")),
-    "settings.cardFreeTaskCreatesShort" to listOf(Node.Text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。")),
-    "settings.cardFreeTaskCreatesFull" to listOf(Node.Text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。")),
-    "settings.translateConversations" to listOf(Node.Text("翻译对话")),
-    "settings.translateConversationsDescription" to listOf(Node.Text("Agent 使用"), Node.Arg("language"), Node.Text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。")),
-    "settings.yourLanguage" to listOf(Node.Text("你的语言")),
-    "settings.yourLanguageDescription" to listOf(Node.Text("你输入的语言，以及回复显示的语言。")),
-    "settings.showBothLanguages" to listOf(Node.Text("双语对照显示")),
-    "settings.agentsWorkIn" to listOf(Node.Text("Agent 工作语言")),
-    "settings.agentsWorkInDescription" to listOf(Node.Text("Agent 接收和回复所使用的语言。")),
-    "settings.notifySessionFinished" to listOf(Node.Text("会话结束时")),
-    "settings.notifySessionFinishedDescription" to listOf(Node.Text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。")),
-    "settings.browserNotifications" to listOf(Node.Text("此浏览器通知")),
-    "settings.browserNotificationsDescription" to listOf(Node.Text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。")),
-    "settings.notifyAgentMessage" to listOf(Node.Text("Agent 请求你协助时")),
-    "settings.notifyAgentMessageDescription" to listOf(Node.Text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。")),
-    "settings.photo" to listOf(Node.Text("头像")),
-    "settings.name" to listOf(Node.Text("名称")),
-    "settings.email" to listOf(Node.Text("邮箱")),
-    "settings.sandboxes" to listOf(Node.Text("沙箱")),
-    "settings.sandboxesDescription" to listOf(Node.Text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。")),
-    "settings.storedFiles" to listOf(Node.Text("已用存储空间")),
-    "settings.storedFilesDescription" to listOf(Node.Text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。")),
-    "settings.subtitleGeneral" to listOf(Node.Text("全局控制新会话的启动方式。")),
-    "settings.subtitleSecrets" to listOf(Node.Text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。")),
-    "settings.subtitleApiKeys" to listOf(Node.Text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。")),
-    "settings.subtitleAccessTokens" to listOf(Node.Text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。")),
-    "settings.subtitleGithub" to listOf(Node.Text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。")),
-    "settings.subtitleMachines" to listOf(Node.Text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。")),
-    "settings.subtitleThisMac" to listOf(Node.Text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。")),
-    "settings.signOutTitle" to listOf(Node.Text("退出登录？")),
-    "settings.deleteAccount" to listOf(Node.Text("删除账号")),
-    "settings.deleteAccountTitle" to listOf(Node.Text("删除你的账号？")),
-    "settings.deleteAccountMessage" to listOf(Node.Text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。")),
-    "settings.deletingAccount" to listOf(Node.Text("正在删除账号…")),
-    "settings.deleteAccountFailed" to listOf(Node.Text("无法删除你的账号")),
-    "settings.couldNotReachServer" to listOf(Node.Text("无法连接到服务器")),
-    "settings.buildInformation" to listOf(Node.Text("构建信息")),
-    "settings.buildAppSection" to listOf(Node.Text("应用")),
-    "settings.buildDeviceSection" to listOf(Node.Text("系统")),
-    "settings.packageLabel" to listOf(Node.Text("包名")),
-    "settings.buildLabel" to listOf(Node.Text("构建版本")),
-    "settings.sourceShaLabel" to listOf(Node.Text("源码 SHA")),
-    "settings.sourceTreeLabel" to listOf(Node.Text("源码树")),
-    "settings.sourceClean" to listOf(Node.Text("干净")),
-    "settings.sourceModified" to listOf(Node.Text("已修改")),
-    "settings.deviceLabel" to listOf(Node.Text("设备")),
-    "settings.androidLabel" to listOf(Node.Text("Android")),
-    "settings.osBuildLabel" to listOf(Node.Text("系统版本")),
-    "settings.androidVersion" to listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")")),
-    "settings.aboutVersion" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")")),
-    "settings.aboutUpdates" to listOf(Node.Text("更新")),
-    "settings.checkForUpdates" to listOf(Node.Text("检查更新")),
-    "settings.receiveBetaUpdates" to listOf(Node.Text("接收测试版更新")),
-    "settings.receiveBetaUpdatesHint" to listOf(Node.Text("测试版发布更早，稳定性可能略低。")),
-    "settings.updateTitle" to listOf(Node.Text("发现新版本")),
-    "settings.updateDisabled" to listOf(Node.Text("调试版不接收正式发布更新。")),
-    "settings.updateChecking" to listOf(Node.Text("正在检查更新…")),
-    "settings.updateCurrent" to listOf(Node.Text("Orbit 已是最新版本。")),
-    "settings.updateAvailable" to listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") 已发布。")),
-    "settings.updateInstall" to listOf(Node.Text("下载并安装")),
-    "settings.updateNotesShowMore" to listOf(Node.Text("展开更多")),
-    "settings.updateNotesShowLess" to listOf(Node.Text("收起")),
-    "settings.updateNow" to listOf(Node.Text("更新")),
-    "settings.updateLater" to listOf(Node.Text("稍后")),
-    "settings.updateHide" to listOf(Node.Text("隐藏")),
-    "settings.updateTryAgain" to listOf(Node.Text("重试")),
-    "settings.updateOpenSettings" to listOf(Node.Text("打开设置")),
-    "settings.updateDownloading" to listOf(Node.Text("正在下载… "), Node.Arg("received"), Node.Text(" / "), Node.Arg("total")),
-    "settings.updateVerifying" to listOf(Node.Text("正在校验下载文件…")),
-    "settings.updatePermission" to listOf(Node.Text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。")),
-    "settings.updateInstalling" to listOf(Node.Text("正在等待 Android 安装更新…")),
-    "settings.updateOffline" to listOf(Node.Text("无法连接到 GitHub，请检查网络连接后重试。")),
-    "settings.updateRateLimited" to listOf(Node.Text("已达到 GitHub 更新检查频率限制，请在 "), Node.Arg("time"), Node.Text(" 后重试。")),
-    "settings.updateCheckFailed" to listOf(Node.Text("无法检查更新，请稍后再试。")),
-    "settings.updateDownloadFailed" to listOf(Node.Text("下载未完成，请重试。")),
-    "settings.updateChecksum" to listOf(Node.Text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。")),
-    "settings.updateSignature" to listOf(Node.Text("下载文件未使用本应用证书签名，已被删除。")),
-    "settings.updateCancelled" to listOf(Node.Text("已取消更新。")),
-    "settings.updateInstallFailed" to listOf(Node.Text("Android 无法安装该更新。")),
-    "settings.sandboxesPageDescription" to listOf(Node.Text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。")),
-    "settings.sandboxesEnableTitle" to listOf(Node.Text("启用沙盒")),
-    "settings.sandboxesThisMonth" to listOf(Node.Text("本月")),
-    "settings.sandboxesMonthSoFar" to listOf(Node.Arg("month"), Node.Text("至今")),
-    "settings.sandboxesPrevMonth" to listOf(Node.Text("上个月")),
-    "settings.sandboxesNextMonth" to listOf(Node.Text("下个月")),
-    "settings.sandboxesCoreHoursUnit" to listOf(Node.Text("核时")),
-    "settings.sandboxesCoreHoursSingle" to listOf(Node.Arg("num"), Node.Text(" 核时")),
-    "settings.sandboxesCoreHoursPlural" to listOf(Node.Arg("num"), Node.Text(" 核时")),
-    "settings.sandboxesHeroNote" to listOf(Node.Text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。")),
-    "settings.sandboxesByDay" to listOf(Node.Text("按天")),
-    "settings.sandboxesByDayAria" to listOf(Node.Arg("month"), Node.Text("每日核时")),
-    "settings.sandboxesToday" to listOf(Node.Text("今天")),
-    "settings.sandboxesDaySoFar" to listOf(Node.Arg("day"), Node.Text("，至今")),
-    "settings.sandboxesDaySandboxes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个沙盒")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒"))))),
-    "settings.sandboxesRunningAndPending" to listOf(Node.Text("运行中与等待中")),
-    "settings.sandboxesEmptyRunning" to listOf(Node.Text("当前没有运行中或启动中的沙盒。")),
-    "settings.sandboxesLoading" to listOf(Node.Text("加载中…")),
-    "settings.sandboxesHistory" to listOf(Node.Text("历史记录")),
-    "settings.sandboxesAllSandboxes" to listOf(Node.Text("所有沙盒")),
-    "settings.sandboxesEmptyHistory" to listOf(Node.Text("暂无沙盒。当检查需要时，Agent 会自动创建。")),
-    "settings.sandboxesCouldNotLoad" to listOf(Node.Text("无法加载沙盒列表。")),
-    "settings.sandboxesShowMore" to listOf(Node.Text("显示更多")),
-    "settings.sandboxesShowingOf" to listOf(Node.Text("已显示 "), Node.Arg("shown"), Node.Text(" / "), Node.Arg("total")),
-    "settings.sandboxesStop" to listOf(Node.Text("停止")),
-    "settings.sandboxesStopTitle" to listOf(Node.Text("停止此沙盒？")),
-    "settings.sandboxesStopLinuxDesc" to listOf(Node.Text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。")),
-    "settings.sandboxesStopEphemeralDesc" to listOf(Node.Text("停止后将不再累计核时。"), Node.Arg("copy")),
-    "settings.sandboxesAndroidStopCopy" to listOf(Node.Text("Android 设备及其数据将被丢弃，无法再唤醒。")),
-    "settings.sandboxesWindowsStopCopy" to listOf(Node.Text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。")),
-    "settings.sandboxesTurnOffTitle" to listOf(Node.Text("关闭沙盒功能？")),
-    "settings.sandboxesTurnOffConfirm" to listOf(Node.Text("关闭")),
-    "settings.sandboxesTurnOffNoRunning" to listOf(Node.Text("当前没有运行中的沙盒。")),
-    "settings.sandboxesTurnOffOneRunning" to listOf(Node.Text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。")),
-    "settings.sandboxesTurnOffManyRunning" to listOf(Node.Arg("count"), Node.Text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。")),
-    "settings.sandboxesTurnOffWillStop" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个沙盒将被停止。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒将被停止。"))))),
-    "settings.sandboxesTurnOffAndroidDiscarded" to listOf(Node.Text("Android 设备将被丢弃。")),
-    "settings.sandboxesTurnOffWindowsDiscarded" to listOf(Node.Text("Windows 沙盒及其文件和已安装程序将被丢弃。")),
-    "settings.sandboxesTurnOffLinuxKept" to listOf(Node.Text("Linux 磁盘将保留 30 天。")),
-    "settings.sandboxesTurnOffAgentsCannot" to listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。")),
-    "settings.sandboxesTurnOffAgentsCannotWakeLinux" to listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。")),
-    "settings.sandboxesDeleteTitle" to listOf(Node.Text("删除此沙盒（"), Node.Arg("image"), Node.Text("）？")),
-    "settings.sandboxesDeleteDesc" to listOf(Node.Text("此操作将立即删除"), Node.Arg("used"), Node.Text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。")),
-    "settings.sandboxesDeleteDiskSize" to listOf(Node.Text("其 "), Node.Arg("gb"), Node.Text(" GB 磁盘")),
-    "settings.sandboxesDeleteDiskUsed" to listOf(Node.Text("其磁盘（已用 "), Node.Arg("disk"), Node.Text("）")),
-    "settings.sandboxesDeleteMenu" to listOf(Node.Text("删除…")),
-    "settings.sandboxesDeleteConfirm" to listOf(Node.Text("删除")),
-    "settings.sandboxesHistoryButton" to listOf(Node.Text("历史记录")),
-    "settings.sandboxesHideHistoryButton" to listOf(Node.Text("隐藏历史记录")),
-    "settings.sandboxesHistoryLoadFailed" to listOf(Node.Text("无法加载历史记录，请关闭后重新展开重试。")),
-    "settings.sandboxesStopWaiting" to listOf(Node.Text("停止等待")),
-    "settings.sandboxesForOwnTerminal" to listOf(Node.Text("用于你自己的终端")),
-    "settings.sandboxesForSession" to listOf(Node.Text("用于 "), Node.Arg("title")),
-    "settings.sandboxesForPrefix" to listOf(Node.Text("用于 ")),
-    "settings.sandboxesUntitledConversation" to listOf(Node.Text("未命名对话")),
-    "settings.sandboxesStateStarting" to listOf(Node.Text("启动中")),
-    "settings.sandboxesStateSeeding" to listOf(Node.Text("正在复制代码工作区")),
-    "settings.sandboxesStateRunning" to listOf(Node.Text("运行中")),
-    "settings.sandboxesStateStopping" to listOf(Node.Text("停止中")),
-    "settings.sandboxesStateStopped" to listOf(Node.Text("已停止")),
-    "settings.sandboxesStateCancelled" to listOf(Node.Text("已取消")),
-    "settings.sandboxesStateWaking" to listOf(Node.Text("唤醒中")),
-    "settings.sandboxesStateFailed" to listOf(Node.Text("失败")),
-    "settings.sandboxesStateDeleted" to listOf(Node.Text("已删除")),
-    "settings.sandboxesStateQueued" to listOf(Node.Text("排队中")),
-    "settings.sandboxesStateResetting" to listOf(Node.Text("重置中")),
-    "settings.sandboxesStateDeviceDiscarded" to listOf(Node.Text("设备已丢弃")),
-    "settings.sandboxesStateStoppedDeviceDiscarded" to listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 设备已丢弃")),
-    "settings.sandboxesStateFilesDeleted" to listOf(Node.Text("已停止 · 文件已删除")),
-    "settings.sandboxesStateStoppedFilesDeleted" to listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 文件已删除")),
-    "settings.sandboxesStopReasonAgent" to listOf(Node.Text("由 Agent 停止")),
-    "settings.sandboxesStopReasonOwner" to listOf(Node.Text("由你停止")),
-    "settings.sandboxesStopReasonAdmin" to listOf(Node.Text("由管理员停止")),
-    "settings.sandboxesStopReasonSessionEnded" to listOf(Node.Text("所属会话已结束")),
-    "settings.sandboxesStopReasonTtl" to listOf(Node.Text("运行时间已到期")),
-    "settings.sandboxesStopReasonIdle" to listOf(Node.Text("空闲超过 15 分钟")),
-    "settings.sandboxesStopReasonAccountDisabled" to listOf(Node.Text("账号已停用")),
-    "settings.sandboxesStopReasonSwitchedOff" to listOf(Node.Text("沙盒功能已关闭")),
-    "settings.sandboxesStopReasonLost" to listOf(Node.Text("对应 Pod 已丢失")),
-    "settings.sandboxesStopReasonOom" to listOf(Node.Text("内存不足")),
-    "settings.sandboxesStopReasonNetwork" to listOf(Node.Text("网络未隔离")),
-    "settings.sandboxesStopReasonNoCapacity" to listOf(Node.Text("当前无足够容量唤醒")),
-    "settings.sandboxesStopReasonSettings" to listOf(Node.Text("已在设置中关闭")),
-    "settings.sandboxesPurgeReasonExpired" to listOf(Node.Text("上次停止后已满 30 天")),
-    "settings.sandboxesPurgeReasonAgent" to listOf(Node.Text("由 Agent 删除")),
-    "settings.sandboxesPurgeReasonOwner" to listOf(Node.Text("由你删除")),
-    "settings.sandboxesPurgeReasonAdmin" to listOf(Node.Text("由管理员删除")),
-    "settings.sandboxesPurgeReasonAccountDeleted" to listOf(Node.Text("账号已删除")),
-    "settings.sandboxesPurgeReasonRecycled" to listOf(Node.Text("已回收以腾出空间给新沙盒")),
-    "settings.sandboxesPurgeReasonFailedStale" to listOf(Node.Text("失败后已被清理")),
-    "settings.sandboxesPurgeReasonDiskLost" to listOf(Node.Text("磁盘已丢失")),
-    "settings.sandboxesWaitingForRoom" to listOf(Node.Text("正在等待空闲资源")),
-    "settings.sandboxesPosition" to listOf(Node.Text("第 "), Node.Arg("pos"), Node.Text(" 位")),
-    "settings.sandboxesSinceClock" to listOf(Node.Text("始于 "), Node.Arg("time")),
-    "settings.sandboxesStartedClock" to listOf(Node.Text("开始于 "), Node.Arg("time")),
-    "settings.sandboxesStopsNow" to listOf(Node.Text("即将停止")),
-    "settings.sandboxesStopsNowLower" to listOf(Node.Text("即将停止")),
-    "settings.sandboxesTimeLeftHours" to listOf(Node.Text("剩余 "), Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
-    "settings.sandboxesTimeLeftMinutes" to listOf(Node.Text("剩余 "), Node.Arg("minutes"), Node.Text(" 分钟")),
-    "settings.sandboxesDiskKeptUntil" to listOf(Node.Text("磁盘保留至 "), Node.Arg("date")),
-    "settings.sandboxesWhenStarted" to listOf(Node.Text("启动于")),
-    "settings.sandboxesWhenSince" to listOf(Node.Text("始于")),
-    "settings.sandboxesWhenMade" to listOf(Node.Text("创建于")),
-    "settings.sandboxesQueuedWaiting" to listOf(Node.Text("排队中：正在等待空闲资源")),
-    "settings.sandboxesQueuedWaitingSince" to listOf(Node.Text("排队中：自 "), Node.Arg("time"), Node.Text(" 起等待空闲资源")),
-    "settings.sandboxesQueuedPosition" to listOf(Node.Text("排队中 · 第 "), Node.Arg("pos"), Node.Text(" 位")),
-    "settings.sandboxesHistoryCreated" to listOf(Node.Text("已创建")),
-    "settings.sandboxesHistoryWoken" to listOf(Node.Text("已唤醒")),
-    "settings.sandboxesHistoryQueuedForRoom" to listOf(Node.Text("已进入资源排队")),
-    "settings.sandboxesHistoryQueueStarted" to listOf(Node.Text("排队结束并已启动")),
-    "settings.sandboxesHistoryQueueStartedAfter" to listOf(Node.Text("排队 "), Node.Arg("wait"), Node.Text(" 后已启动")),
-    "settings.sandboxesHistoryQueueTimedOut" to listOf(Node.Text("已离开队列：无空闲资源")),
-    "settings.sandboxesHistoryQueueTimedOutAfter" to listOf(Node.Text("等待 "), Node.Arg("wait"), Node.Text(" 后离开队列：无空闲资源")),
-    "settings.sandboxesHistoryQueueCancelled" to listOf(Node.Text("已离开队列：已停止")),
-    "settings.sandboxesHistoryQueueCannotFit" to listOf(Node.Text("已离开队列：所需规格过大")),
-    "settings.sandboxesHistoryQueueLeft" to listOf(Node.Text("已离开队列")),
-    "settings.sandboxesHistoryCreatedBy" to listOf(Node.Text("，由 ")),
-    "settings.sandboxesHistoryWokenFor" to listOf(Node.Text("，用于 ")),
-    "settings.sandboxesDeletedOn" to listOf(Node.Arg("label"), Node.Text("（"), Node.Arg("date"), Node.Text("）")),
-    "settings.sandboxesDeletedReason" to listOf(Node.Text("已删除："), Node.Arg("reason")),
-    "settings.sandboxesDeletedOnReason" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 删除："), Node.Arg("reason")),
-    "settings.sandboxesFailedReason" to listOf(Node.Text("失败："), Node.Arg("reason")),
-    "settings.sandboxesBillMade" to listOf(Node.Arg("name"), Node.Text("，创建于 "), Node.Arg("date")),
-    "settings.sandboxesNothingRunning" to listOf(Node.Text("当前没有运行中的沙盒")),
-    "settings.sandboxesRunningNowSingleCore" to listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时")),
-    "settings.sandboxesRunningNowMultiCore" to listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时")),
-    "settings.sandboxesRunningNowQueued" to listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" 个等待资源")),
-    "settings.sandboxesHomeOff" to listOf(Node.Text("已关闭")),
-    "settings.sandboxesHomeRunning" to listOf(Node.Arg("count"), Node.Text(" 个运行中")),
-    "settings.sandboxesHomeQueued" to listOf(Node.Arg("count"), Node.Text(" 个排队中")),
-    "settings.sandboxesHomeRunningQueued" to listOf(Node.Arg("running"), Node.Text(" 个运行中 · "), Node.Arg("queued"), Node.Text(" 个排队中")),
-    "settings.sandboxesCpuLabel" to listOf(Node.Text("CPU")),
-    "settings.sandboxesMemoryLabel" to listOf(Node.Text("内存")),
-    "settings.sandboxesDiskLabel" to listOf(Node.Text("磁盘")),
-    "settings.sandboxesResourcesAria" to listOf(Node.Arg("name"), Node.Text(" 的资源占用")),
-    "settings.sandboxesWhenAndResourcesAria" to listOf(Node.Arg("name"), Node.Text(" 的运行时间与资源占用")),
-    "settings.sandboxesCoreSingle" to listOf(Node.Arg("num"), Node.Text(" 核")),
-    "settings.sandboxesCorePlural" to listOf(Node.Arg("num"), Node.Text(" 核")),
-    "settings.sandboxesDiskSize" to listOf(Node.Arg("gb"), Node.Text(" GB 磁盘")),
-    "settings.sandboxesDiskOf" to listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total")),
-    "settings.sandboxesWaitSec" to listOf(Node.Arg("seconds"), Node.Text(" 秒")),
-    "settings.sandboxesWaitMin" to listOf(Node.Arg("minutes"), Node.Text(" 分钟")),
-    "settings.sandboxesWaitMinSec" to listOf(Node.Arg("minutes"), Node.Text(" 分 "), Node.Arg("seconds"), Node.Text(" 秒")),
-    "settings.sandboxesWaitHours" to listOf(Node.Arg("hours"), Node.Text(" 小时")),
-    "settings.sandboxesWaitHoursMin" to listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
-    "settings.storageDrive" to listOf(Node.Text("网盘")),
-    "settings.storageFull" to listOf(Node.Text("已满")),
-    "settings.storageOfLimit" to listOf(Node.Text(" / "), Node.Arg("limit")),
-    "settings.storageDriveSplit" to listOf(Node.Text("文件 "), Node.Arg("files"), Node.Text(" · 废纸篓 "), Node.Arg("trash"), Node.Text("（含历史版本）。手动删除前一直保留。")),
-    "settings.storageNoteNear" to listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。")),
-    "settings.storageNoteNearWithTrash" to listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。清空废纸篓可腾出 "), Node.Arg("trash"), Node.Text(" 空间。")),
-    "settings.storageNoteFull" to listOf(Node.Text("在网盘用量降至 "), Node.Arg("limit"), Node.Text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。")),
-    "settings.storageOpenTrash" to listOf(Node.Text("打开废纸篓")),
-    "settings.storageReadFailed" to listOf(Node.Text("无法读取存储信息")),
-    "settings.storageReading" to listOf(Node.Text("正在读取存储信息…")),
-    "settings.storageKeptCaption" to listOf(Node.Text("保存在此账号中，同一文件只计一次")),
-    "settings.storageLegendDriveFiles" to listOf(Node.Text("网盘文件 "), Node.Arg("size")),
-    "settings.storageLegendTrash" to listOf(Node.Text("废纸篓 "), Node.Arg("size")),
-    "settings.storageLegendOther" to listOf(Node.Text("其他内容 "), Node.Arg("size")),
-    "settings.storageLegendFilesShort" to listOf(Node.Text("文件 "), Node.Arg("size")),
-    "settings.storageLegendOtherShort" to listOf(Node.Text("其他 "), Node.Arg("size")),
-    "settings.storageDriveStorage" to listOf(Node.Text("网盘存储空间")),
-    "settings.storageStoreFull" to listOf(Node.Text("网盘存储空间已满，请联系运维人员提高上限。")),
-    "settings.storageStoreNear" to listOf(Node.Text("网盘存储空间已使用 "), Node.Arg("percent"), Node.Text("%。达到 100% 后将停止上传，请联系运维人员提高上限。")),
-    "settings.storageEverythingElse" to listOf(Node.Text("其他内容")),
-    "settings.storageEverythingElseDesc" to listOf(Node.Text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
-    "settings.storageEverythingElseDescQuota" to listOf(Node.Text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
-    "settings.storageEverythingElseShort" to listOf(Node.Text("会话图片、附件、证据文件及早期上传文件")),
-    "settings.storageEverythingElseNotLimited" to listOf(Node.Text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")),
-    "settings.storageFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个文件"))))),
-    "settings.storageInThisAccount" to listOf(Node.Text("在此账号中")),
-    "settings.storageOtherStorage" to listOf(Node.Text("其他存储")),
-    "settings.storageStoredFiles" to listOf(Node.Text("已存文件")),
-    "settings.storageAddedEachWeek" to listOf(Node.Text("每周新增")),
-    "settings.storageFoot" to listOf(Node.Text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")),
-    "settings.storageUpdating" to listOf(Node.Text("更新中…")),
-    "settings.storageAsOf" to listOf(Node.Text("截至 "), Node.Arg("when")),
-    "settings.storageCouldNotRead" to listOf(Node.Text("无法读取："), Node.Arg("reason")),
-    "settings.secretsOnMachinesNow" to listOf(Node.Text("当前位于机器上")),
-    "settings.secretsLiveCount" to listOf(Node.Arg("count"), Node.Text(" 份生效中")),
-    "settings.secretsLiveCountAttention" to listOf(Node.Arg("count"), Node.Text(" 份生效中 · "), Node.Arg("attention"), Node.Text(" 项需注意")),
-    "settings.secretsOnMachinesNote" to listOf(Node.Text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。")),
-    "settings.secretsUnconfirmedWarning" to listOf(Node.Text("⚠ 位于 "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text("。")),
-    "settings.secretsMachineFilter" to listOf(Node.Text("机器")),
-    "settings.secretsAllMachines" to listOf(Node.Text("全部机器")),
-    "settings.secretsShowRemoved" to listOf(Node.Text("显示已删除（30 天内）")),
-    "settings.secretsCouldNotLoadGrants" to listOf(Node.Text("无法加载密钥副本：")),
-    "settings.secretsEmptyGrants" to listOf(Node.Text("当前没有任何机器上存有密钥副本。")),
-    "settings.secretsSavedHeader" to listOf(Node.Text("已保存")),
-    "settings.secretsAddSecret" to listOf(Node.Text("添加密钥")),
-    "settings.secretsSavedNote" to listOf(Node.Text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。")),
-    "settings.secretsCouldNotLoadSaved" to listOf(Node.Text("无法加载已保存的密钥：")),
-    "settings.secretsEmptySaved" to listOf(Node.Text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。")),
-    "settings.secretsSavedFootnote" to listOf(Node.Text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")),
-    "settings.secretsDeliveryCancelled" to listOf(Node.Text("已取消下发")),
-    "settings.secretsCopyRevoked" to listOf(Node.Text("已撤销副本")),
-    "settings.secretsCopyOnMachine" to listOf(Node.Text("位于 "), Node.Arg("machine"), Node.Text(" 的“"), Node.Arg("label"), Node.Text("”。")),
-    "settings.secretsEndCopyFailed" to listOf(Node.Text("无法终止该副本")),
-    "settings.secretsColSecret" to listOf(Node.Text("密钥")),
-    "settings.secretsColExposedAs" to listOf(Node.Text("注入方式")),
-    "settings.secretsColMachine" to listOf(Node.Text("机器")),
-    "settings.secretsColUsedBy" to listOf(Node.Text("使用者")),
-    "settings.secretsColState" to listOf(Node.Text("状态")),
-    "settings.secretsColLabel" to listOf(Node.Text("名称")),
-    "settings.secretsColSaved" to listOf(Node.Text("保存时间")),
-    "settings.secretsColLastUsed" to listOf(Node.Text("最近使用")),
-    "settings.secretsColLiveCopies" to listOf(Node.Text("生效副本")),
-    "settings.secretsFromSaved" to listOf(Node.Text("来自已保存")),
-    "settings.secretsEnteredOnCard" to listOf(Node.Text("在请求卡中输入")),
-    "settings.secretsExposureFile" to listOf(Node.Text("文件")),
-    "settings.secretsExposureEnv" to listOf(Node.Text("环境变量")),
-    "settings.secretsRunnerDeletedTag" to listOf(Node.Text("（已删除）")),
-    "settings.secretsUntitledTask" to listOf(Node.Text("未命名任务")),
-    "settings.secretsUntitledSession" to listOf(Node.Text("未命名会话")),
-    "settings.secretsKindTask" to listOf(Node.Text("任务")),
-    "settings.secretsKindSession" to listOf(Node.Text("会话")),
-    "settings.secretsEndsWithKind" to listOf(Node.Arg("kind"), Node.Text(" · 随"), Node.Arg("kind"), Node.Text("结束")),
-    "settings.secretsExpiresAt" to listOf(Node.Arg("when"), Node.Text(" 过期")),
-    "settings.secretsWaitingDelete" to listOf(Node.Text("等待 "), Node.Arg("machine"), Node.Text(" 删除")),
-    "settings.secretsRunnerDeletedAt" to listOf(Node.Text("Runner 已删除于 "), Node.Arg("when")),
-    "settings.secretsRemovedAt" to listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when")),
-    "settings.secretsChipActive" to listOf(Node.Text("生效中")),
-    "settings.secretsChipWaiting" to listOf(Node.Text("等待下发")),
-    "settings.secretsChipRemoving" to listOf(Node.Text("移除中")),
-    "settings.secretsChipUnconfirmed" to listOf(Node.Text("未确认移除")),
-    "settings.secretsChipRemoved" to listOf(Node.Text("已移除")),
-    "settings.secretsEndTaskEnded" to listOf(Node.Text("任务已结束")),
-    "settings.secretsEndSessionEnded" to listOf(Node.Text("会话已结束")),
-    "settings.secretsEndExpired" to listOf(Node.Text("已过期")),
-    "settings.secretsEndWithdrawn" to listOf(Node.Text("已撤回")),
-    "settings.secretsEndRevoked" to listOf(Node.Text("已撤销")),
-    "settings.secretsEndMoved" to listOf(Node.Text("会话已迁移到另一台机器")),
-    "settings.secretsEndRunnerDeleted" to listOf(Node.Text("Runner 已删除")),
-    "settings.secretsEndKeyUnreadable" to listOf(Node.Text("机器无法读取其密钥")),
-    "settings.secretsEndDeliveryFailed" to listOf(Node.Text("下发失败")),
-    "settings.secretsUnknownMachine" to listOf(Node.Text("未知机器")),
-    "settings.secretsOffline" to listOf(Node.Arg("machine"), Node.Text(" 已离线")),
-    "settings.secretsLastHeartbeat" to listOf(Node.Text("上次心跳："), Node.Arg("ago")),
-    "settings.secretsFetchedNotAcked" to listOf(Node.Arg("machine"), Node.Text(" 在 "), Node.Arg("ago"), Node.Text(" 已拉取，但尚未确认")),
-    "settings.secretsNotFetchedFor" to listOf(Node.Arg("machine"), Node.Text(" 已 "), Node.Arg("span"), Node.Text(" 未拉取")),
-    "settings.secretsTodayTime" to listOf(Node.Text("今天 "), Node.Arg("time")),
-    "settings.secretsNone" to listOf(Node.Text("无")),
-    "settings.secretsWaitingTag" to listOf(Node.Text("（等待中）")),
-    "settings.secretsReplace" to listOf(Node.Text("替换")),
-    "settings.secretsSavedSuccess" to listOf(Node.Text("密钥已保存")),
-    "settings.secretsSavedSuccessDetail" to listOf(Node.Text("“"), Node.Arg("label"), Node.Text("”将出现在“使用已保存”中。")),
-    "settings.secretsSaveFailed" to listOf(Node.Text("无法保存密钥")),
-    "settings.secretsAddDescription" to listOf(Node.Text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。")),
-    "settings.secretsLabelField" to listOf(Node.Text("名称")),
-    "settings.secretsLabelPlaceholder" to listOf(Node.Text("OpenRouter key")),
-    "settings.secretsValueField" to listOf(Node.Text("密钥值")),
-    "settings.secretsValuePlaceholder" to listOf(Node.Text("粘贴密钥")),
-    "settings.secretsReplacedSuccess" to listOf(Node.Text("密钥已替换")),
-    "settings.secretsReplacedSuccessDetail" to listOf(Node.Text("后续使用“"), Node.Arg("label"), Node.Text("”时将获取新值。")),
-    "settings.secretsReplaceFailed" to listOf(Node.Text("无法替换密钥")),
-    "settings.secretsReplaceTitle" to listOf(Node.Text("替换“"), Node.Arg("label"), Node.Text("”")),
-    "settings.secretsReplaceDescription" to listOf(Node.Text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")),
-    "settings.secretsNewValueField" to listOf(Node.Text("新密钥值")),
-    "settings.secretsNewValuePlaceholder" to listOf(Node.Text("粘贴新密钥")),
-    "settings.secretsDeletedSuccess" to listOf(Node.Text("密钥已删除")),
-    "settings.secretsDeletedSuccessRevoking" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其 1 份生效副本正在撤销中。")), "other" to listOf(Node.Text("其 "), Node.Arg("count"), Node.Text(" 份生效副本正在撤销中。"))))),
-    "settings.secretsDeleteFailed" to listOf(Node.Text("无法删除密钥")),
-    "settings.secretsDeleteTitle" to listOf(Node.Text("删除“"), Node.Arg("label"), Node.Text("”？")),
-    "settings.secretsDeleteDescription" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。")),
-    "settings.secretsDeleteDescriptionWithCopies" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。")), "other" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), Node.Arg("count"), Node.Text(" 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。"))))),
-    "settings.secretsAlsoRevokeCopies" to listOf(Node.Text("同时撤销这 "), Node.Arg("copies")),
-    "settings.secretsDeleteOneCopyDetail" to listOf(Node.Arg("kind"), Node.Text("“"), Node.Arg("title"), Node.Text("”将在约 30 秒内失去 "), Node.Arg("exposed"), Node.Text("。")),
-    "settings.secretsDeleteManyCopiesDetail" to listOf(Node.Text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。")),
-    "settings.secretsLiveCopiesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 份生效副本")), "other" to listOf(Node.Arg("count"), Node.Text(" 份生效副本"))))),
-    "settings.secretsSpanSec" to listOf(Node.Arg("count"), Node.Text(" 秒")),
-    "settings.secretsSpanMin" to listOf(Node.Arg("count"), Node.Text(" 分钟")),
-    "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" 小时")),
-    "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" 天")),
-    "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text("前")),
-    "settings.modelRoutingDescription" to listOf(Node.Text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")),
-    "settings.modelRoutingSectionRouting" to listOf(Node.Text("路由")),
-    "settings.modelRoutingSectionModels" to listOf(Node.Text("模型")),
-    "settings.optimizeForFull" to listOf(Node.Text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")),
-    "settings.modelRoutingPeriod" to listOf(Node.Text("时间范围")),
-    "settings.modelRoutingPeriod7d" to listOf(Node.Text("最近 7 天")),
-    "settings.modelRoutingPeriod30d" to listOf(Node.Text("最近 30 天")),
-    "settings.modelRoutingPeriodAll" to listOf(Node.Text("全部时间")),
-    "settings.modelRoutingAgent" to listOf(Node.Text("Agent")),
-    "settings.modelRoutingAllAgents" to listOf(Node.Text("所有 Agent")),
-    "settings.modelRoutingTabSubagents" to listOf(Node.Text("SubAgents")),
-    "settings.modelRoutingTabWorkflows" to listOf(Node.Text("工作流")),
-    "settings.modelRoutingLoadFailed" to listOf(Node.Text("无法加载报告："), Node.Arg("reason")),
-    "settings.modelRoutingQuotaPace7d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
-    "settings.modelRoutingQuotaPace30d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
-    "settings.modelRoutingQuotaPaceAll" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
-    "settings.modelRoutingNoSubagents7d" to listOf(Node.Text("最近 7 天没有 SubAgent 运行。")),
-    "settings.modelRoutingNoSubagents30d" to listOf(Node.Text("最近 30 天没有 SubAgent 运行。")),
-    "settings.modelRoutingNoSubagentsAll" to listOf(Node.Text("尚未有 SubAgent 运行。")),
-    "settings.modelRoutingNoWorkflows7d" to listOf(Node.Text("最近 7 天没有工作流运行。")),
-    "settings.modelRoutingNoWorkflows30d" to listOf(Node.Text("最近 30 天没有工作流运行。")),
-    "settings.modelRoutingNoWorkflowsAll" to listOf(Node.Text("尚未有工作流运行。")),
-    "settings.modelRoutingRunsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行"))))),
-    "settings.modelRoutingWorkflowCallsOfThem" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")), "other" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用"))))),
-    "settings.modelRoutingDonePercent" to listOf(Node.Arg("percent"), Node.Text("% 完成")),
-    "settings.modelRoutingDonePercentRich" to listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" 完成")),
-    "settings.modelRoutingMovedOnCount" to listOf(Node.Arg("count"), Node.Text(" 次切换")),
-    "settings.modelRoutingWithoutSizePercent" to listOf(Node.Arg("percent"), Node.Text("% 未指定规模")),
-    "settings.modelRoutingModelsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个模型超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 个模型超出其层级运行"))))),
-    "settings.modelRoutingColModel" to listOf(Node.Text("模型")),
-    "settings.modelRoutingColTier" to listOf(Node.Text("层级")),
-    "settings.modelRoutingColQuality" to listOf(Node.Text("质量")),
-    "settings.modelRoutingColPrice" to listOf(Node.Text("价格 / 百万输出")),
-    "settings.modelRoutingColRanAt" to listOf(Node.Text("运行层级")),
-    "settings.modelRoutingColRuns" to listOf(Node.Text("运行次数")),
-    "settings.modelRoutingColDone" to listOf(Node.Text("完成率")),
-    "settings.modelRoutingColCost" to listOf(Node.Text("费用")),
-    "settings.modelRoutingColWorkflow" to listOf(Node.Text("工作流")),
-    "settings.modelRoutingColCalls" to listOf(Node.Text("调用次数")),
-    "settings.modelRoutingColFailed" to listOf(Node.Text("失败")),
-    "settings.modelRoutingColDuration" to listOf(Node.Text("耗时")),
-    "settings.modelRoutingRoutedByTier" to listOf(Node.Text("按层级路由")),
-    "settings.modelRoutingCalledByName" to listOf(Node.Text("按名称调用")),
-    "settings.modelRoutingCalledByNameNote" to listOf(Node.Text("该 SubAgent 指定了模型名称，因此未按层级选择。")),
-    "settings.modelRoutingNotRouted" to listOf(Node.Text("未路由")),
-    "settings.modelRoutingNamed" to listOf(Node.Text("已指定")),
-    "settings.modelRoutingNoRuns" to listOf(Node.Text("无运行")),
-    "settings.modelRoutingNoModel" to listOf(Node.Text("无模型")),
-    "settings.modelRoutingNoTierNoRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型")), "other" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型"))))),
-    "settings.modelRoutingAccountsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号"))))),
-    "settings.modelRoutingOutsideItsTier" to listOf(Node.Text("超出其层级")),
-    "settings.modelRoutingRunsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行"))))),
-    "settings.modelRoutingNoTierRoutedTimes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次")), "other" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次"))))),
-    "settings.modelRoutingRunsAtOutside" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers"))))),
-    "settings.modelRoutingBarAriaLabel" to listOf(Node.Text("运行层级 "), Node.Arg("label")),
-    "settings.modelRoutingBarSegmentOutside" to listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text("（超出其层级）")),
-    "settings.modelRoutingBarTooltip" to listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs")),
-    "settings.modelRoutingBarTooltipDone" to listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs"), Node.Text("，"), Node.Arg("percent"), Node.Text("% 完成")),
-    "settings.modelRoutingFiguresDone" to listOf(Node.Arg("done"), Node.Text(" 完成")),
-    "settings.modelRoutingFiguresA11y" to listOf(Node.Arg("ranAt"), Node.Text("，运行 "), Node.Arg("runs"), Node.Text("，完成率 "), Node.Arg("done"), Node.Text("，费用 "), Node.Arg("cost")),
-    "settings.modelRoutingSubagentsFoot" to listOf(Node.Text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。")),
-    "settings.modelRoutingWorkflowsTotals" to listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text("（共 "), Node.Arg("workflows"), Node.Text("）· "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text("，"), Node.Arg("failed"), Node.Text(" 次失败 · "), Node.Tag(2, listOf(Node.Arg("cost")))),
-    "settings.modelRoutingWorkflowsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个工作流")), "other" to listOf(Node.Arg("count"), Node.Text(" 个工作流"))))),
-    "settings.modelRoutingCallsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用"))))),
-    "settings.modelRoutingRunningCount" to listOf(Node.Arg("count"), Node.Text(" 个运行中")),
-    "settings.modelRoutingWorkflowsFoot" to listOf(Node.Text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。")),
-    "settings.subagentsGroup" to listOf(Node.Text("SubAgents")),
-    "settings.subagentsEnabledDetail" to listOf(Node.Text("允许此 Agent 在同一目录下将工作委派给其他提供商。")),
-    "settings.subagentsWorkflows" to listOf(Node.Text("工作流")),
-    "settings.subagentsWorkflowsDetail" to listOf(Node.Text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。")),
-    "settings.subagentsWorkflowsNeedsSubagents" to listOf(Node.Text("需要先开启 SubAgents。")),
-    "settings.subagentsProviders" to listOf(Node.Text("提供商")),
-    "settings.subagentsProvidersDetail" to listOf(Node.Text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")),
-    "settings.subagentsProvidersAllowedCount" to listOf(Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total")),
-    "settings.subagentsProvidersLine" to listOf(Node.Text("已允许 "), Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")),
-    "settings.subagentsProvidersLoadFailed" to listOf(Node.Text("无法加载提供商")),
-    "settings.subagentsSaveBlockedFailed" to listOf(Node.Text("无法保存屏蔽的提供商")),
-    "settings.subagentsTierSaveFailed" to listOf(Node.Text("无法保存层级")),
-    "settings.subagentsNotSet" to listOf(Node.Text("未设置")),
-    "settings.subagentsAllLevels" to listOf(Node.Text("S–XL（按推理强度）")),
-    "settings.subagentsInheritsUnmeasured" to listOf(Node.Arg("tiers"), Node.Text(" · 继承自 "), Node.Arg("row"), Node.Text(" · 未实测")),
-    "settings.subagentsLearnedAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习"))))),
-    "settings.subagentsLearnedRemoved" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习"))))),
-    "settings.subagentsSubscription" to listOf(Node.Text("订阅")),
-    "settings.subagentsYours" to listOf(Node.Text("自定义")),
-    "settings.subagentsVaries" to listOf(Node.Text("各有不同")),
-    "settings.subagentsTierOfAria" to listOf(Node.Arg("model"), Node.Text(" 的层级："), Node.Arg("text")),
-    "settings.subagentsTierOfHelp" to listOf(Node.Arg("model"), Node.Text(" 的层级")),
-    "settings.subagentsNotEnoughRatings" to listOf(Node.Text("评分不足")),
-    "settings.subagentsNotEnoughTasks" to listOf(Node.Text("任务不足")),
-    "settings.subagentsNoRunsYet" to listOf(Node.Text("暂无运行")),
-    "settings.subagentsNotEnoughData" to listOf(Node.Text("数据不足")),
-    "settings.subagentsQualitySubagentsLine" to listOf(Node.Arg("rating"), Node.Text(" · 已评 "), Node.Arg("rated"), Node.Text(" / "), Node.Arg("runs"), Node.Text(" 次")),
-    "settings.subagentsQualityRatedBy" to listOf(Node.Text("评分来源："), Node.Arg("raters")),
-    "settings.subagentsQualityTasksLine" to listOf(Node.Text("首次通过率 "), Node.Arg("percent"), Node.Text("% · "), Node.Arg("count"), Node.Text(" 个任务")),
-    "settings.subagentsQualityRatedShort" to listOf(Node.Text("评分 "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")")),
-    "settings.subagentsQualityDetailSubagents" to listOf(Node.Text("SubAgents："), Node.Arg("text")),
-    "settings.subagentsQualityDetailTasks" to listOf(Node.Text("任务："), Node.Arg("text")),
-    "settings.subagentsQualityFoot" to listOf(Node.Text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")),
-)
+private fun putSettingsEn1(m: MutableMap<String, List<Node>>) {
+    m["settings.passwordSetDetail"] = listOf(Node.Text("You can sign in with your email and password."))
+    m["settings.passwordNotSetDetail"] = listOf(Node.Text("No password is set: you sign in with Google. An administrator can set one for you."))
+    m["settings.statusSet"] = listOf(Node.Text("Set"))
+    m["settings.statusNotSet"] = listOf(Node.Text("Not set"))
+    m["settings.changeAction"] = listOf(Node.Text("Change"))
+    m["settings.googleConnectedAs"] = listOf(Node.Text("Connected as "), Node.Tag(0, listOf(Node.Arg("email"))))
+    m["settings.notConnected"] = listOf(Node.Text("Not connected"))
+    m["settings.connectGoogle"] = listOf(Node.Text("Connect Google"))
+    m["settings.disconnect"] = listOf(Node.Text("Disconnect"))
+    m["settings.googleConnected"] = listOf(Node.Text("Google connected"))
+    m["settings.googleDisconnected"] = listOf(Node.Text("Google disconnected"))
+    m["settings.googleConnectFailed"] = listOf(Node.Text("Couldn't connect Google"))
+    m["settings.disconnectGoogleTitle"] = listOf(Node.Text("Disconnect Google?"))
+    m["settings.disconnectGoogleDetail"] = listOf(Node.Text("You won't be able to sign in with "), Node.Arg("email"), Node.Text(" any more. You can connect it again later."))
+    m["settings.googleOnlyWayIn"] = listOf(Node.Text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it."))
+    m["settings.googleOff"] = listOf(Node.Text("Google sign-in is turned off on this server."))
+    m["settings.moreForItem"] = listOf(Node.Text("More for "), Node.Arg("title"))
+    m["settings.accessTokensNewButton"] = listOf(Node.Text("New token"))
+    m["settings.accessTokensTabActive"] = listOf(Node.Text("Active"))
+    m["settings.accessTokensTabEnded"] = listOf(Node.Text("Revoked & expired"))
+    m["settings.accessTokensEmptyActive"] = listOf(Node.Text("No active tokens. Create one to use the API or the orbit CLI as yourself."))
+    m["settings.accessTokensEmptyEnded"] = listOf(Node.Text("No token has been revoked or has expired."))
+    m["settings.accessTokensIssuedOnWeb"] = listOf(Node.Text("New tokens are created in Settings → Access tokens on the web."))
+    m["settings.accessTokensCouldNotLoad"] = listOf(Node.Text("Couldn’t load your tokens:"))
+    m["settings.accessTokensCreateFailed"] = listOf(Node.Text("Couldn't create the token"))
+    m["settings.accessTokensRevoked"] = listOf(Node.Text("Token revoked"))
+    m["settings.accessTokensRevokedDetail"] = listOf(Node.Text("“"), Node.Arg("name"), Node.Text("” stopped working."))
+    m["settings.accessTokensRevokeFailed"] = listOf(Node.Text("Couldn't revoke the token"))
+    m["settings.accessTokensRevokeFailedReason"] = listOf(Node.Text("Couldn't revoke the token: "), Node.Arg("reason"))
+    m["settings.accessTokensShownOnce"] = listOf(Node.Text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again."))
+    m["settings.accessTokensTokenCopied"] = listOf(Node.Text("Token copied"))
+    m["settings.accessTokensCopyFailed"] = listOf(Node.Text("Couldn't copy the token"))
+    m["settings.accessTokensNewRegion"] = listOf(Node.Text("New access token"))
+    m["settings.accessTokensNameReady"] = listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" is ready"))
+    m["settings.accessTokensCopy"] = listOf(Node.Text("Copy"))
+    m["settings.accessTokensColName"] = listOf(Node.Text("Name"))
+    m["settings.accessTokensColAccess"] = listOf(Node.Text("Access"))
+    m["settings.accessTokensColWorkspaces"] = listOf(Node.Text("Workspaces"))
+    m["settings.accessTokensColExpires"] = listOf(Node.Text("Expires"))
+    m["settings.accessTokensColLastUsed"] = listOf(Node.Text("Last used"))
+    m["settings.accessTokensColCreated"] = listOf(Node.Text("Created"))
+    m["settings.accessTokensAllWorkspaces"] = listOf(Node.Text("All workspaces"))
+    m["settings.accessTokensDeletedWorkspaces"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("a deleted workspace")), "other" to listOf(Node.Arg("count"), Node.Text(" deleted workspaces")))))
+    m["settings.accessTokensNeverExpires"] = listOf(Node.Text("Never expires"))
+    m["settings.accessTokensAddressUnknown"] = listOf(Node.Text("Address unknown"))
+    m["settings.accessTokensNeverUsed"] = listOf(Node.Text("Never used"))
+    m["settings.accessTokensLastUsedLine"] = listOf(Node.Text("Last used "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip"))
+    m["settings.accessTokensRevoke"] = listOf(Node.Text("Revoke"))
+    m["settings.accessTokensRevokeTitle"] = listOf(Node.Text("Revoke “"), Node.Arg("name"), Node.Text("”?"))
+    m["settings.accessTokensRevokeDetail"] = listOf(Node.Text("Anything using it stops working at once. This can’t be undone."))
+    m["settings.accessTokensPresetRead"] = listOf(Node.Text("Read-only"))
+    m["settings.accessTokensPresetReadWrite"] = listOf(Node.Text("Read & write"))
+    m["settings.accessTokensPresetCustom"] = listOf(Node.Text("Custom"))
+    m["settings.accessTokensScopeAll"] = listOf(Node.Text("Read & write · everything"))
+    m["settings.accessTokensScopeReadAll"] = listOf(Node.Text("Read-only · everything"))
+    m["settings.accessTokensScopeReadWrite"] = listOf(Node.Arg("resource"), Node.Text(": read & write"))
+    m["settings.accessTokensScopeRead"] = listOf(Node.Arg("resource"), Node.Text(": read"))
+    m["settings.accessTokensScopeWrite"] = listOf(Node.Arg("resource"), Node.Text(": write"))
+    m["settings.accessTokensScopeNotify"] = listOf(Node.Text("Notifications: send"))
+    m["settings.accessTokensScopeIn"] = listOf(Node.Arg("summary"), Node.Text(" · in "), Node.Arg("workspaces"))
+    m["settings.accessTokensResourceTasks"] = listOf(Node.Text("Tasks"))
+    m["settings.accessTokensResourceProjects"] = listOf(Node.Text("Projects"))
+    m["settings.accessTokensResourceSessions"] = listOf(Node.Text("Sessions"))
+    m["settings.accessTokensResourceWorkspaces"] = listOf(Node.Text("Workspaces"))
+    m["settings.accessTokensResourceRunners"] = listOf(Node.Text("Runners"))
+    m["settings.accessTokensResourceWiki"] = listOf(Node.Text("Wiki"))
+    m["settings.accessTokensResourceEvents"] = listOf(Node.Text("Events"))
+    m["settings.accessTokensResourceDrive"] = listOf(Node.Text("Drive"))
+    m["settings.accessTokensResourceNotifications"] = listOf(Node.Text("Notifications"))
+    m["settings.accessTokensExpiry30"] = listOf(Node.Text("30 days"))
+    m["settings.accessTokensExpiry90"] = listOf(Node.Text("90 days"))
+    m["settings.accessTokensExpiry365"] = listOf(Node.Text("1 year"))
+    m["settings.accessTokensExpiryNever"] = listOf(Node.Text("Never"))
+    m["settings.accessTokensNeverWarning"] = listOf(Node.Text("This token never expires. If it leaks, it keeps working until you revoke it."))
+    m["settings.accessTokensInLessThanHour"] = listOf(Node.Text("in less than an hour"))
+    m["settings.accessTokensInHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 hour")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hours")))))
+    m["settings.accessTokensInDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 day")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" days")))))
+    m["settings.accessTokensExpiresDate"] = listOf(Node.Text("Expires "), Node.Arg("date"))
+    m["settings.accessTokensExpiresDateUntil"] = listOf(Node.Text("Expires "), Node.Arg("date"), Node.Text(" · "), Node.Arg("until"))
+    m["settings.accessTokensCreatedWeb"] = listOf(Node.Text("in Settings"))
+    m["settings.accessTokensCreatedCli"] = listOf(Node.Text("by orbit login"))
+    m["settings.accessTokensExpired"] = listOf(Node.Text("Expired"))
+    m["settings.accessTokensExpiredAt"] = listOf(Node.Text("Expired "), Node.Arg("date"))
+    m["settings.accessTokensRevokedAdmin"] = listOf(Node.Text("Revoked by an administrator"))
+    m["settings.accessTokensRevokedAdminAt"] = listOf(Node.Text("Revoked by an administrator "), Node.Arg("date"))
+    m["settings.accessTokensRevokedPwd"] = listOf(Node.Text("Revoked with a password change"))
+    m["settings.accessTokensRevokedPwdAt"] = listOf(Node.Text("Revoked with a password change "), Node.Arg("date"))
+    m["settings.accessTokensRevokedLabel"] = listOf(Node.Text("Revoked"))
+    m["settings.accessTokensRevokedAt"] = listOf(Node.Text("Revoked "), Node.Arg("date"))
+    m["settings.accessTokensDialogTitle"] = listOf(Node.Text("New access token"))
+    m["settings.accessTokensNamePlaceholder"] = listOf(Node.Text("What it’s for, e.g. Nightly report script"))
+    m["settings.accessTokensScopesLabel"] = listOf(Node.Text("Scopes"))
+    m["settings.accessTokensPermRead"] = listOf(Node.Text("Read"))
+    m["settings.accessTokensPermWrite"] = listOf(Node.Text("Write"))
+    m["settings.accessTokensPermSend"] = listOf(Node.Text("Send"))
+    m["settings.accessTokensReadHelp"] = listOf(Node.Text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing."))
+    m["settings.accessTokensReadWriteHelp"] = listOf(Node.Text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps."))
+    m["settings.accessTokensNoApprovalHelp"] = listOf(Node.Text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit."))
+    m["settings.accessTokensWorkspacesHelp"] = listOf(Node.Text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves."))
+    m["settings.accessTokensStopsWorkingOn"] = listOf(Node.Text("Stops working on "), Node.Arg("date"), Node.Text("."))
+}
+
+private fun putSettingsEn2(m: MutableMap<String, List<Node>>) {
+    m["settings.accessTokensCreateButton"] = listOf(Node.Text("Create token"))
+    m["settings.sharedLinksSubtitle"] = listOf(Node.Text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in."))
+    m["settings.sharedLinksTabActive"] = listOf(Node.Text("Active"))
+    m["settings.sharedLinksTabPaused"] = listOf(Node.Text("Paused"))
+    m["settings.sharedLinksTabEnded"] = listOf(Node.Text("Ended"))
+    m["settings.sharedLinksEmptyActive"] = listOf(Node.Text("Nothing is shared right now. Share a session from its ⋯ menu."))
+    m["settings.sharedLinksEmptyPaused"] = listOf(Node.Text("No link is paused. A session’s link pauses while the session is in Trash."))
+    m["settings.sharedLinksEmptyEnded"] = listOf(Node.Text("No link has ended yet."))
+    m["settings.sharedLinksCouldNotLoad"] = listOf(Node.Text("Couldn’t load your links:"))
+    m["settings.sharedLinksColItem"] = listOf(Node.Text("Shared item"))
+    m["settings.sharedLinksColIncludes"] = listOf(Node.Text("Includes"))
+    m["settings.sharedLinksColUpdates"] = listOf(Node.Text("Updates"))
+    m["settings.sharedLinksColViews"] = listOf(Node.Text("Views"))
+    m["settings.sharedLinksKindSession"] = listOf(Node.Text("Session"))
+    m["settings.sharedLinksKindTask"] = listOf(Node.Text("Task"))
+    m["settings.sharedLinksKindProject"] = listOf(Node.Text("Project"))
+    m["settings.sharedLinksKindWiki"] = listOf(Node.Text("Wiki"))
+    m["settings.sharedLinksPausedDetail"] = listOf(Node.Tag(0, listOf(Node.Text("Paused · in Trash"))), Node.Text(" — restoring the session turns this link back on"))
+    m["settings.sharedLinksTurnedOffCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Link turned off")), "other" to listOf(Node.Arg("count"), Node.Text(" links turned off")))))
+    m["settings.sharedLinksTurnOffFailed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Couldn't turn off the link")), "other" to listOf(Node.Text("Couldn't turn off the links")))))
+    m["settings.sharedLinksCouldNotTurnOff"] = listOf(Node.Text("Couldn’t turn that off: "), Node.Arg("reason"))
+    m["settings.sharedLinksSharedAgain"] = listOf(Node.Text("Shared again — with a new link"))
+    m["settings.sharedLinksShareAgainFailed"] = listOf(Node.Text("Couldn't share the "), Node.Arg("kind"), Node.Text(" again"))
+    m["settings.sharedLinksLinkCopied"] = listOf(Node.Text("Link copied"))
+    m["settings.sharedLinksCopyFailed"] = listOf(Node.Text("Couldn't copy the link"))
+    m["settings.sharedLinksLive"] = listOf(Node.Text("Live"))
+    m["settings.sharedLinksLiveUntil"] = listOf(Node.Text("Live · until "), Node.Arg("date"))
+    m["settings.sharedLinksSince"] = listOf(Node.Text("since "), Node.Arg("date"))
+    m["settings.sharedLinksCopyLink"] = listOf(Node.Text("Copy link"))
+    m["settings.sharedLinksCopyLinkTitle"] = listOf(Node.Text("Copy Link"))
+    m["settings.sharedLinksShareLinkTitle"] = listOf(Node.Text("Share Link…"))
+    m["settings.sharedLinksShareAgain"] = listOf(Node.Text("Share again"))
+    m["settings.sharedLinksSettingsMenu"] = listOf(Node.Text("Settings…"))
+    m["settings.sharedLinksTurnOffMenu"] = listOf(Node.Text("Turn off…"))
+    m["settings.sharedLinksTurnOffTitle"] = listOf(Node.Text("Turn off this link?"))
+    m["settings.sharedLinksTurnOffDetail"] = listOf(Node.Text("Anyone who has it loses access right away."))
+    m["settings.sharedLinksTurnOff"] = listOf(Node.Text("Turn off"))
+    m["settings.sharedLinksTurnedOffWord"] = listOf(Node.Text("Turned off"))
+    m["settings.sharedLinksExpiredWord"] = listOf(Node.Text("Expired"))
+    m["settings.shareTitleSession"] = listOf(Node.Text("Share session"))
+    m["settings.shareTitleTask"] = listOf(Node.Text("Share task"))
+    m["settings.shareTitleProject"] = listOf(Node.Text("Share project"))
+    m["settings.shareTitleWiki"] = listOf(Node.Text("Share wiki"))
+    m["settings.sharePublicDetailSession"] = listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t reply or change anything."))
+    m["settings.sharePublicDetailOther"] = listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t change anything."))
+    m["settings.shareAccess"] = listOf(Node.Text("Access"))
+    m["settings.shareOnlyYou"] = listOf(Node.Text("Only you"))
+    m["settings.shareOnlyYouDetail"] = listOf(Node.Text("Turns the link off. Turning it on again makes a new link."))
+    m["settings.shareAnyoneWithLink"] = listOf(Node.Text("Anyone with the link"))
+    m["settings.shareAnyoneWithLinkDetail"] = listOf(Node.Text("No sign-in needed to view."))
+    m["settings.sharePrivateDetail"] = listOf(Node.Text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link."))
+    m["settings.sharePrivateWithGuestsDetail"] = listOf(Node.Text("No public link. People you invite below can still open and reply."))
+    m["settings.shareCopied"] = listOf(Node.Text("Copied"))
+    m["settings.sharePublicLinkInput"] = listOf(Node.Text("Public link"))
+    m["settings.shareIncludes"] = listOf(Node.Text("Includes"))
+    m["settings.shareConversationsRisk"] = listOf(Node.Text("Can include command output and file contents."))
+    m["settings.shareFootnotesDetail"] = listOf(Node.Text("The quotes and code each sentence cites, with file paths and lines."))
+    m["settings.shareAlways"] = listOf(Node.Text("Always"))
+    m["settings.shareUpdates"] = listOf(Node.Text("Updates"))
+    m["settings.shareLiveLine"] = listOf(Node.Text("Live — viewers see changes as they happen"))
+    m["settings.shareExpires"] = listOf(Node.Text("Expires"))
+    m["settings.shareExpiry1Day"] = listOf(Node.Text("1 day"))
+    m["settings.shareExpiry7Days"] = listOf(Node.Text("7 days"))
+    m["settings.shareExpiry30Days"] = listOf(Node.Text("30 days"))
+    m["settings.shareUntilDate"] = listOf(Node.Text("Until "), Node.Arg("date"))
+    m["settings.shareStopsWorkingDate"] = listOf(Node.Text("Stops working "), Node.Arg("date"))
+    m["settings.shareNotOpenedYet"] = listOf(Node.Text("Not opened yet"))
+    m["settings.shareViewedCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times")))))
+    m["settings.shareViewedCountLast"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once · last "), Node.Arg("ago")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times · last "), Node.Arg("ago")))))
+    m["settings.shareCouldNotLoad"] = listOf(Node.Text("Couldn’t load this link:"))
+    m["settings.shareNotCurrent"] = listOf(Node.Text("Not up to date — sharing can’t be changed until Orbit reconnects."))
+    m["settings.shareUpdateIncludeFailed"] = listOf(Node.Text("Couldn't change what the link includes"))
+    m["settings.shareUpdateExpiryFailed"] = listOf(Node.Text("Couldn't change when the link expires"))
+    m["settings.shareTurnOnFailed"] = listOf(Node.Text("Couldn't turn on the link"))
+    m["settings.shareFootSelfLink"] = listOf(Node.Text("— the signed-in link, for yourself"))
+    m["settings.shareFootGuestsLink"] = listOf(Node.Text("— works for you and the people you invite"))
+    m["settings.shareLayerMessages"] = listOf(Node.Text("Messages"))
+    m["settings.shareLayerMessagesDetail"] = listOf(Node.Text("What you and the agent wrote"))
+    m["settings.shareLayerToolOutput"] = listOf(Node.Text("Tool calls and output"))
+    m["settings.shareLayerToolOutputChip"] = listOf(Node.Text("Tool output"))
+    m["settings.shareLayerToolOutputDetail"] = listOf(Node.Text("Commands, file reads and what they returned. Off shows only which tools ran."))
+    m["settings.shareLayerOverview"] = listOf(Node.Text("Overview"))
+    m["settings.shareLayerOverviewTaskDetail"] = listOf(Node.Text("Description, acceptance, dependencies and runs"))
+    m["settings.shareLayerOverviewProjectDetail"] = listOf(Node.Text("Goal, work overview, acceptance criteria and task graph"))
+    m["settings.shareLayerTaskPages"] = listOf(Node.Text("Task pages"))
+    m["settings.shareLayerTaskPagesDetail"] = listOf(Node.Text("Description, acceptance and runs for each task"))
+    m["settings.shareLayerCommentsFiles"] = listOf(Node.Text("Comments & files"))
+    m["settings.shareLayerCommentsChip"] = listOf(Node.Text("Comments"))
+    m["settings.shareLayerCommentsFilesDetail"] = listOf(Node.Text("Written by agents and people"))
+    m["settings.shareLayerConversations"] = listOf(Node.Text("Conversations"))
+    m["settings.shareLayerDocuments"] = listOf(Node.Text("Documents"))
+    m["settings.shareLayerDocumentsDetail"] = listOf(Node.Text("The wiki’s home and every document written so far"))
+    m["settings.shareLayerFootnotes"] = listOf(Node.Text("Footnotes"))
+    m["settings.shareCountMessages"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" message")), "other" to listOf(Node.Arg("count"), Node.Text(" messages")))))
+    m["settings.shareCountCalls"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls")))))
+    m["settings.shareCountComments"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" comment")), "other" to listOf(Node.Arg("count"), Node.Text(" comments")))))
+    m["settings.shareCountFiles"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files")))))
+    m["settings.shareCountTranscripts"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" transcript")), "other" to listOf(Node.Arg("count"), Node.Text(" transcripts")))))
+    m["settings.shareCountTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))))
+    m["settings.shareCountRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs")))))
+}
+
+private fun putSettingsEn3(m: MutableMap<String, List<Node>>) {
+    m["settings.shareCountRunsCoordinator"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run and the coordinator")), "other" to listOf(Node.Arg("count"), Node.Text(" runs and the coordinator")))))
+    m["settings.shareCountDocuments"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" document")), "other" to listOf(Node.Arg("count"), Node.Text(" documents")))))
+    m["settings.shareCountFootnotes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" footnote")), "other" to listOf(Node.Arg("count"), Node.Text(" footnotes")))))
+    m["settings.shareMenuAction"] = listOf(Node.Text("Share…"))
+    m["settings.shareLiveLink"] = listOf(Node.Text("Live link"))
+    m["settings.shareCopyAsMarkdown"] = listOf(Node.Text("Copy as Markdown"))
+    m["settings.shareMarkdownCopied"] = listOf(Node.Text("Markdown copied"))
+    m["settings.addMachine"] = listOf(Node.Text("Add a machine"))
+    m["settings.connectProvider"] = listOf(Node.Text("Connect a provider"))
+    m["settings.newWorkspace"] = listOf(Node.Text("New workspace"))
+    m["settings.openWorkspace"] = listOf(Node.Text("Open workspace"))
+    m["settings.dangerZone"] = listOf(Node.Text("Danger Zone"))
+    m["settings.couldNotReorderMachines"] = listOf(Node.Text("Couldn't reorder the machines"))
+    m["settings.keysCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" key")), "other" to listOf(Node.Arg("count"), Node.Text(" keys")))))
+    m["settings.vendorKey"] = listOf(Node.Arg("vendor"), Node.Text(" key"))
+    m["settings.noWikiByName"] = listOf(Node.Text("No wiki space by that name."))
+    m["settings.theme"] = listOf(Node.Text("Theme"))
+    m["settings.themeDescription"] = listOf(Node.Text("Synced to your account across devices."))
+    m["settings.language"] = listOf(Node.Text("Language"))
+    m["settings.languageDescription"] = listOf(Node.Text("Language used by Orbit."))
+    m["settings.system"] = listOf(Node.Text("System"))
+    m["settings.light"] = listOf(Node.Text("Light"))
+    m["settings.dark"] = listOf(Node.Text("Dark"))
+    m["settings.defaultPermissionMode"] = listOf(Node.Text("Default permission mode"))
+    m["settings.defaultPermission"] = listOf(Node.Text("Default permission"))
+    m["settings.defaultPermissionModeShort"] = listOf(Node.Text("The mode a new session starts in, unless the composer picks another."))
+    m["settings.defaultPermissionModeFull"] = listOf(Node.Text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."))
+    m["settings.routeByTier"] = listOf(Node.Text("Route by tier"))
+    m["settings.routeByTierShort"] = listOf(Node.Text("Task runs and SubAgents run on a model of the tier their work needs."))
+    m["settings.routeByTierFull"] = listOf(Node.Text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."))
+    m["settings.optimizeFor"] = listOf(Node.Text("Optimize For"))
+    m["settings.optimizeForDescription"] = listOf(Node.Text("What to favour when a model is picked at a tier."))
+    m["settings.optimizeCost"] = listOf(Node.Text("Cost"))
+    m["settings.optimizeBalance"] = listOf(Node.Text("Balance"))
+    m["settings.optimizeIntelligence"] = listOf(Node.Text("Intelligence"))
+    m["settings.runPinnedElsewhere"] = listOf(Node.Text("Run pinned tasks elsewhere"))
+    m["settings.runPinnedElsewhereDescription"] = listOf(Node.Text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."))
+    m["settings.suggestedReplies"] = listOf(Node.Text("Suggested replies"))
+    m["settings.suggestedRepliesShort"] = listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next."))
+    m["settings.suggestedRepliesFull"] = listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."))
+    m["settings.promptOptimizer"] = listOf(Node.Text("Prompt optimizer"))
+    m["settings.promptOptimizerDescription"] = listOf(Node.Text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft."))
+    m["settings.updates"] = listOf(Node.Text("Updates"))
+    m["settings.betaUpdates"] = listOf(Node.Text("Beta updates"))
+    m["settings.betaUpdatesDescription"] = listOf(Node.Text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out."))
+    m["settings.sessionRecaps"] = listOf(Node.Text("Session recaps"))
+    m["settings.sessionRecapsShort"] = listOf(Node.Text("Session lists show a one-line summary of each conversation instead of its raw last reply."))
+    m["settings.sessionRecapsFull"] = listOf(Node.Text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation."))
+    m["settings.letSessionsOrchestrate"] = listOf(Node.Text("Let sessions orchestrate"))
+    m["settings.sessionOrchestration"] = listOf(Node.Text("Session orchestration"))
+    m["settings.letSessionsOrchestrateShort"] = listOf(Node.Text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools."))
+    m["settings.letSessionsOrchestrateFull"] = listOf(Node.Text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused."))
+    m["settings.cardFreeTaskCreates"] = listOf(Node.Text("Tasks a session files without asking"))
+    m["settings.cardFreeTaskCreatesShort"] = listOf(Node.Text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one."))
+    m["settings.cardFreeTaskCreatesFull"] = listOf(Node.Text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50."))
+    m["settings.translateConversations"] = listOf(Node.Text("Translate conversations"))
+    m["settings.translateConversationsDescription"] = listOf(Node.Text("Agents read and write in "), Node.Arg("language"), Node.Text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are."))
+    m["settings.yourLanguage"] = listOf(Node.Text("Your language"))
+    m["settings.yourLanguageDescription"] = listOf(Node.Text("What you write in, and what replies are shown in."))
+    m["settings.showBothLanguages"] = listOf(Node.Text("Show both languages"))
+    m["settings.agentsWorkIn"] = listOf(Node.Text("Agents work in"))
+    m["settings.agentsWorkInDescription"] = listOf(Node.Text("What the agent receives and answers in."))
+    m["settings.notifySessionFinished"] = listOf(Node.Text("When a session finishes"))
+    m["settings.notifySessionFinishedDescription"] = listOf(Node.Text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings."))
+    m["settings.browserNotifications"] = listOf(Node.Text("Notifications in this browser"))
+    m["settings.browserNotificationsDescription"] = listOf(Node.Text("Show Orbit alerts on this computer, even with no Orbit tab open."))
+    m["settings.notifyAgentMessage"] = listOf(Node.Text("When an agent asks for you"))
+    m["settings.notifyAgentMessageDescription"] = listOf(Node.Text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute."))
+    m["settings.photo"] = listOf(Node.Text("Photo"))
+    m["settings.name"] = listOf(Node.Text("Name"))
+    m["settings.email"] = listOf(Node.Text("Email"))
+    m["settings.sandboxes"] = listOf(Node.Text("Sandboxes"))
+    m["settings.sandboxesDescription"] = listOf(Node.Text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs."))
+    m["settings.storedFiles"] = listOf(Node.Text("Storage used"))
+    m["settings.storedFilesDescription"] = listOf(Node.Text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it."))
+    m["settings.subtitleGeneral"] = listOf(Node.Text("How new sessions start, account-wide."))
+    m["settings.subtitleSecrets"] = listOf(Node.Text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."))
+    m["settings.subtitleApiKeys"] = listOf(Node.Text("Keys on your account, usable from every machine and billed per token."))
+    m["settings.subtitleAccessTokens"] = listOf(Node.Text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."))
+    m["settings.subtitleGithub"] = listOf(Node.Text("Clone your repositories into workspaces, and land work back to them."))
+    m["settings.subtitleMachines"] = listOf(Node.Text("Where your agents run, and whose model quota they spend."))
+    m["settings.subtitleThisMac"] = listOf(Node.Text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs."))
+    m["settings.signOutTitle"] = listOf(Node.Text("Sign out?"))
+    m["settings.deleteAccount"] = listOf(Node.Text("Delete Account"))
+    m["settings.deleteAccountTitle"] = listOf(Node.Text("Delete your account?"))
+    m["settings.deleteAccountMessage"] = listOf(Node.Text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."))
+    m["settings.deletingAccount"] = listOf(Node.Text("Deleting account…"))
+    m["settings.deleteAccountFailed"] = listOf(Node.Text("Couldn't delete your account"))
+    m["settings.couldNotReachServer"] = listOf(Node.Text("Could not reach the server"))
+    m["settings.buildInformation"] = listOf(Node.Text("Build information"))
+    m["settings.buildAppSection"] = listOf(Node.Text("App"))
+    m["settings.buildDeviceSection"] = listOf(Node.Text("System"))
+    m["settings.packageLabel"] = listOf(Node.Text("Package"))
+    m["settings.buildLabel"] = listOf(Node.Text("Build"))
+    m["settings.sourceShaLabel"] = listOf(Node.Text("Source SHA"))
+    m["settings.sourceTreeLabel"] = listOf(Node.Text("Source tree"))
+    m["settings.sourceClean"] = listOf(Node.Text("clean"))
+    m["settings.sourceModified"] = listOf(Node.Text("modified"))
+    m["settings.deviceLabel"] = listOf(Node.Text("Device"))
+    m["settings.androidLabel"] = listOf(Node.Text("Android"))
+}
+
+private fun putSettingsEn4(m: MutableMap<String, List<Node>>) {
+    m["settings.osBuildLabel"] = listOf(Node.Text("OS build"))
+    m["settings.androidVersion"] = listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")"))
+    m["settings.aboutVersion"] = listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")"))
+    m["settings.aboutUpdates"] = listOf(Node.Text("Updates"))
+    m["settings.checkForUpdates"] = listOf(Node.Text("Check for updates"))
+    m["settings.receiveBetaUpdates"] = listOf(Node.Text("Receive beta updates"))
+    m["settings.receiveBetaUpdatesHint"] = listOf(Node.Text("Beta releases ship earlier and may be less stable."))
+    m["settings.updateTitle"] = listOf(Node.Text("Update available"))
+    m["settings.updateDisabled"] = listOf(Node.Text("Debug builds don’t receive release updates."))
+    m["settings.updateChecking"] = listOf(Node.Text("Checking for updates…"))
+    m["settings.updateCurrent"] = listOf(Node.Text("Orbit is up to date."))
+    m["settings.updateAvailable"] = listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") is available."))
+    m["settings.updateInstall"] = listOf(Node.Text("Download and install"))
+    m["settings.updateNotesShowMore"] = listOf(Node.Text("Show more"))
+    m["settings.updateNotesShowLess"] = listOf(Node.Text("Show less"))
+    m["settings.updateNow"] = listOf(Node.Text("Update"))
+    m["settings.updateLater"] = listOf(Node.Text("Later"))
+    m["settings.updateHide"] = listOf(Node.Text("Hide"))
+    m["settings.updateTryAgain"] = listOf(Node.Text("Try again"))
+    m["settings.updateOpenSettings"] = listOf(Node.Text("Open settings"))
+    m["settings.updateDownloading"] = listOf(Node.Text("Downloading… "), Node.Arg("received"), Node.Text(" of "), Node.Arg("total"))
+    m["settings.updateVerifying"] = listOf(Node.Text("Checking the download…"))
+    m["settings.updatePermission"] = listOf(Node.Text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back."))
+    m["settings.updateInstalling"] = listOf(Node.Text("Waiting for Android to install the update…"))
+    m["settings.updateOffline"] = listOf(Node.Text("Couldn’t reach GitHub. Check your connection and try again."))
+    m["settings.updateRateLimited"] = listOf(Node.Text("GitHub’s limit for update checks was reached. Try again after "), Node.Arg("time"), Node.Text("."))
+    m["settings.updateCheckFailed"] = listOf(Node.Text("Couldn’t check for updates. Try again later."))
+    m["settings.updateDownloadFailed"] = listOf(Node.Text("The download didn’t finish. Try again."))
+    m["settings.updateChecksum"] = listOf(Node.Text("The download didn’t match its published SHA-256 and was deleted."))
+    m["settings.updateSignature"] = listOf(Node.Text("The download isn’t signed with this app’s certificate and was deleted."))
+    m["settings.updateCancelled"] = listOf(Node.Text("The update was cancelled."))
+    m["settings.updateInstallFailed"] = listOf(Node.Text("Android couldn’t install the update."))
+    m["settings.sandboxesPageDescription"] = listOf(Node.Text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."))
+    m["settings.sandboxesEnableTitle"] = listOf(Node.Text("Enable sandboxes"))
+    m["settings.sandboxesThisMonth"] = listOf(Node.Text("This month"))
+    m["settings.sandboxesMonthSoFar"] = listOf(Node.Arg("month"), Node.Text(" so far"))
+    m["settings.sandboxesPrevMonth"] = listOf(Node.Text("Previous month"))
+    m["settings.sandboxesNextMonth"] = listOf(Node.Text("Next month"))
+    m["settings.sandboxesCoreHoursUnit"] = listOf(Node.Text("core-hours"))
+    m["settings.sandboxesCoreHoursSingle"] = listOf(Node.Arg("num"), Node.Text(" core-hour"))
+    m["settings.sandboxesCoreHoursPlural"] = listOf(Node.Arg("num"), Node.Text(" core-hours"))
+    m["settings.sandboxesHeroNote"] = listOf(Node.Text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone."))
+    m["settings.sandboxesByDay"] = listOf(Node.Text("By day"))
+    m["settings.sandboxesByDayAria"] = listOf(Node.Text("Core-hours by day, "), Node.Arg("month"))
+    m["settings.sandboxesToday"] = listOf(Node.Text("Today"))
+    m["settings.sandboxesDaySoFar"] = listOf(Node.Arg("day"), Node.Text(", so far"))
+    m["settings.sandboxesDaySandboxes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" sandbox")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes")))))
+    m["settings.sandboxesRunningAndPending"] = listOf(Node.Text("Running and pending"))
+    m["settings.sandboxesEmptyRunning"] = listOf(Node.Text("No sandbox is running or starting."))
+    m["settings.sandboxesLoading"] = listOf(Node.Text("Loading…"))
+    m["settings.sandboxesHistory"] = listOf(Node.Text("History"))
+    m["settings.sandboxesAllSandboxes"] = listOf(Node.Text("All sandboxes"))
+    m["settings.sandboxesEmptyHistory"] = listOf(Node.Text("No sandbox yet. An agent creates one when a check needs it."))
+    m["settings.sandboxesCouldNotLoad"] = listOf(Node.Text("Couldn't load sandboxes."))
+    m["settings.sandboxesShowMore"] = listOf(Node.Text("Show more"))
+    m["settings.sandboxesShowingOf"] = listOf(Node.Text("Showing "), Node.Arg("shown"), Node.Text(" of "), Node.Arg("total"))
+    m["settings.sandboxesStop"] = listOf(Node.Text("Stop"))
+    m["settings.sandboxesStopTitle"] = listOf(Node.Text("Stop this sandbox?"))
+    m["settings.sandboxesStopLinuxDesc"] = listOf(Node.Text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."))
+    m["settings.sandboxesStopEphemeralDesc"] = listOf(Node.Text("It stops adding core-hours. "), Node.Arg("copy"))
+    m["settings.sandboxesAndroidStopCopy"] = listOf(Node.Text("The Android device and its data are discarded. It cannot be woken."))
+    m["settings.sandboxesWindowsStopCopy"] = listOf(Node.Text("Stopping this Windows sandbox deletes its files and installed programs."))
+    m["settings.sandboxesTurnOffTitle"] = listOf(Node.Text("Turn sandboxes off?"))
+    m["settings.sandboxesTurnOffConfirm"] = listOf(Node.Text("Turn off"))
+    m["settings.sandboxesTurnOffNoRunning"] = listOf(Node.Text("No sandbox is running."))
+    m["settings.sandboxesTurnOffOneRunning"] = listOf(Node.Text("1 running sandbox will stop. It keeps its disk for 30 days."))
+    m["settings.sandboxesTurnOffManyRunning"] = listOf(Node.Arg("count"), Node.Text(" running sandboxes will stop. Each keeps its disk for 30 days."))
+    m["settings.sandboxesTurnOffWillStop"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 sandbox will stop.")), "other" to listOf(Node.Arg("count"), Node.Text(" sandboxes will stop.")))))
+    m["settings.sandboxesTurnOffAndroidDiscarded"] = listOf(Node.Text("Android devices are discarded."))
+    m["settings.sandboxesTurnOffWindowsDiscarded"] = listOf(Node.Text("Windows sandboxes are discarded with their files and installed programs."))
+    m["settings.sandboxesTurnOffLinuxKept"] = listOf(Node.Text("Linux disks are kept for 30 days."))
+    m["settings.sandboxesTurnOffAgentsCannot"] = listOf(Node.Arg("stops"), Node.Text(" Agents cannot create or wake a sandbox until you turn this on again."))
+    m["settings.sandboxesTurnOffAgentsCannotWakeLinux"] = listOf(Node.Arg("stops"), Node.Text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again."))
+    m["settings.sandboxesDeleteTitle"] = listOf(Node.Text("Delete this sandbox ("), Node.Arg("image"), Node.Text(")?"))
+    m["settings.sandboxesDeleteDesc"] = listOf(Node.Text("This deletes "), Node.Arg("used"), Node.Text(" and everything on it now, not after 30 days. It cannot be undone."))
+    m["settings.sandboxesDeleteDiskSize"] = listOf(Node.Text("its "), Node.Arg("gb"), Node.Text(" GB disk"))
+    m["settings.sandboxesDeleteDiskUsed"] = listOf(Node.Text("its disk ("), Node.Arg("disk"), Node.Text(" used)"))
+    m["settings.sandboxesDeleteMenu"] = listOf(Node.Text("Delete…"))
+    m["settings.sandboxesDeleteConfirm"] = listOf(Node.Text("Delete"))
+    m["settings.sandboxesHistoryButton"] = listOf(Node.Text("History"))
+    m["settings.sandboxesHideHistoryButton"] = listOf(Node.Text("Hide history"))
+    m["settings.sandboxesHistoryLoadFailed"] = listOf(Node.Text("Couldn't load the history. Close and open it to try again."))
+    m["settings.sandboxesStopWaiting"] = listOf(Node.Text("Stop waiting"))
+    m["settings.sandboxesForOwnTerminal"] = listOf(Node.Text("for your own terminal"))
+    m["settings.sandboxesForSession"] = listOf(Node.Text("for "), Node.Arg("title"))
+    m["settings.sandboxesForPrefix"] = listOf(Node.Text("for "))
+    m["settings.sandboxesUntitledConversation"] = listOf(Node.Text("Untitled conversation"))
+    m["settings.sandboxesStateStarting"] = listOf(Node.Text("Starting"))
+    m["settings.sandboxesStateSeeding"] = listOf(Node.Text("Copying checkout"))
+    m["settings.sandboxesStateRunning"] = listOf(Node.Text("Running"))
+    m["settings.sandboxesStateStopping"] = listOf(Node.Text("Stopping"))
+    m["settings.sandboxesStateStopped"] = listOf(Node.Text("Stopped"))
+    m["settings.sandboxesStateCancelled"] = listOf(Node.Text("Cancelled"))
+    m["settings.sandboxesStateWaking"] = listOf(Node.Text("Waking"))
+    m["settings.sandboxesStateFailed"] = listOf(Node.Text("Failed"))
+    m["settings.sandboxesStateDeleted"] = listOf(Node.Text("Deleted"))
+    m["settings.sandboxesStateQueued"] = listOf(Node.Text("Queued"))
+    m["settings.sandboxesStateResetting"] = listOf(Node.Text("Resetting"))
+    m["settings.sandboxesStateDeviceDiscarded"] = listOf(Node.Text("Device discarded"))
+    m["settings.sandboxesStateStoppedDeviceDiscarded"] = listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Device discarded"))
+}
+
+private fun putSettingsEn5(m: MutableMap<String, List<Node>>) {
+    m["settings.sandboxesStateFilesDeleted"] = listOf(Node.Text("Stopped · Files deleted"))
+    m["settings.sandboxesStateStoppedFilesDeleted"] = listOf(Node.Text("Stopped: "), Node.Arg("reason"), Node.Text(" · Files deleted"))
+    m["settings.sandboxesStopReasonAgent"] = listOf(Node.Text("stopped by an agent"))
+    m["settings.sandboxesStopReasonOwner"] = listOf(Node.Text("stopped by you"))
+    m["settings.sandboxesStopReasonAdmin"] = listOf(Node.Text("stopped by an administrator"))
+    m["settings.sandboxesStopReasonSessionEnded"] = listOf(Node.Text("its session ended"))
+    m["settings.sandboxesStopReasonTtl"] = listOf(Node.Text("its time ran out"))
+    m["settings.sandboxesStopReasonIdle"] = listOf(Node.Text("idle for 15 minutes"))
+    m["settings.sandboxesStopReasonAccountDisabled"] = listOf(Node.Text("the account is disabled"))
+    m["settings.sandboxesStopReasonSwitchedOff"] = listOf(Node.Text("sandboxes were switched off"))
+    m["settings.sandboxesStopReasonLost"] = listOf(Node.Text("its Pod was lost"))
+    m["settings.sandboxesStopReasonOom"] = listOf(Node.Text("it ran out of memory"))
+    m["settings.sandboxesStopReasonNetwork"] = listOf(Node.Text("its network was not confined"))
+    m["settings.sandboxesStopReasonNoCapacity"] = listOf(Node.Text("no room to wake it right now"))
+    m["settings.sandboxesStopReasonSettings"] = listOf(Node.Text("turned off in Settings"))
+    m["settings.sandboxesPurgeReasonExpired"] = listOf(Node.Text("30 days after its last stop"))
+    m["settings.sandboxesPurgeReasonAgent"] = listOf(Node.Text("by an agent"))
+    m["settings.sandboxesPurgeReasonOwner"] = listOf(Node.Text("by you"))
+    m["settings.sandboxesPurgeReasonAdmin"] = listOf(Node.Text("by an administrator"))
+    m["settings.sandboxesPurgeReasonAccountDeleted"] = listOf(Node.Text("the account was deleted"))
+    m["settings.sandboxesPurgeReasonRecycled"] = listOf(Node.Text("recycled to make room for a new sandbox"))
+    m["settings.sandboxesPurgeReasonFailedStale"] = listOf(Node.Text("removed after failing"))
+    m["settings.sandboxesPurgeReasonDiskLost"] = listOf(Node.Text("its disk was lost"))
+    m["settings.sandboxesWaitingForRoom"] = listOf(Node.Text("Waiting for room"))
+    m["settings.sandboxesPosition"] = listOf(Node.Text("position "), Node.Arg("pos"))
+    m["settings.sandboxesSinceClock"] = listOf(Node.Text("since "), Node.Arg("time"))
+    m["settings.sandboxesStartedClock"] = listOf(Node.Text("started "), Node.Arg("time"))
+    m["settings.sandboxesStopsNow"] = listOf(Node.Text("Stops now"))
+    m["settings.sandboxesStopsNowLower"] = listOf(Node.Text("stops now"))
+    m["settings.sandboxesTimeLeftHours"] = listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m left"))
+    m["settings.sandboxesTimeLeftMinutes"] = listOf(Node.Arg("minutes"), Node.Text("m left"))
+    m["settings.sandboxesDiskKeptUntil"] = listOf(Node.Text("Disk kept until "), Node.Arg("date"))
+    m["settings.sandboxesWhenStarted"] = listOf(Node.Text("Started"))
+    m["settings.sandboxesWhenSince"] = listOf(Node.Text("Since"))
+    m["settings.sandboxesWhenMade"] = listOf(Node.Text("Made"))
+    m["settings.sandboxesQueuedWaiting"] = listOf(Node.Text("Queued: waiting for room"))
+    m["settings.sandboxesQueuedWaitingSince"] = listOf(Node.Text("Queued: waiting for room since "), Node.Arg("time"))
+    m["settings.sandboxesQueuedPosition"] = listOf(Node.Text("Queued · position "), Node.Arg("pos"))
+    m["settings.sandboxesHistoryCreated"] = listOf(Node.Text("Created"))
+    m["settings.sandboxesHistoryWoken"] = listOf(Node.Text("Woken"))
+    m["settings.sandboxesHistoryQueuedForRoom"] = listOf(Node.Text("Queued for room"))
+    m["settings.sandboxesHistoryQueueStarted"] = listOf(Node.Text("Started in the queue"))
+    m["settings.sandboxesHistoryQueueStartedAfter"] = listOf(Node.Text("Started after "), Node.Arg("wait"), Node.Text(" in the queue"))
+    m["settings.sandboxesHistoryQueueTimedOut"] = listOf(Node.Text("Left the queue: no room"))
+    m["settings.sandboxesHistoryQueueTimedOutAfter"] = listOf(Node.Text("Left the queue after "), Node.Arg("wait"), Node.Text(": no room"))
+    m["settings.sandboxesHistoryQueueCancelled"] = listOf(Node.Text("Left the queue: stopped"))
+    m["settings.sandboxesHistoryQueueCannotFit"] = listOf(Node.Text("Left the queue: too large to fit"))
+    m["settings.sandboxesHistoryQueueLeft"] = listOf(Node.Text("Left the queue"))
+    m["settings.sandboxesHistoryCreatedBy"] = listOf(Node.Text(" by "))
+    m["settings.sandboxesHistoryWokenFor"] = listOf(Node.Text(" for "))
+    m["settings.sandboxesDeletedOn"] = listOf(Node.Arg("label"), Node.Text(" on "), Node.Arg("date"))
+    m["settings.sandboxesDeletedReason"] = listOf(Node.Text("Deleted: "), Node.Arg("reason"))
+    m["settings.sandboxesDeletedOnReason"] = listOf(Node.Text("Deleted on "), Node.Arg("date"), Node.Text(": "), Node.Arg("reason"))
+    m["settings.sandboxesFailedReason"] = listOf(Node.Text("Failed: "), Node.Arg("reason"))
+    m["settings.sandboxesBillMade"] = listOf(Node.Arg("name"), Node.Text(", made "), Node.Arg("date"))
+    m["settings.sandboxesNothingRunning"] = listOf(Node.Text("Nothing running now"))
+    m["settings.sandboxesRunningNowSingleCore"] = listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" core · adds "), Node.Arg("cores"), Node.Text(" core-hour an hour"))
+    m["settings.sandboxesRunningNowMultiCore"] = listOf(Node.Arg("count"), Node.Text(" running now · "), Node.Arg("cores"), Node.Text(" cores · adds "), Node.Arg("cores"), Node.Text(" core-hours an hour"))
+    m["settings.sandboxesRunningNowQueued"] = listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" waiting for room"))
+    m["settings.sandboxesHomeOff"] = listOf(Node.Text("Off"))
+    m["settings.sandboxesHomeRunning"] = listOf(Node.Arg("count"), Node.Text(" running"))
+    m["settings.sandboxesHomeQueued"] = listOf(Node.Arg("count"), Node.Text(" queued"))
+    m["settings.sandboxesHomeRunningQueued"] = listOf(Node.Arg("running"), Node.Text(" running · "), Node.Arg("queued"), Node.Text(" queued"))
+    m["settings.sandboxesCpuLabel"] = listOf(Node.Text("CPU"))
+    m["settings.sandboxesMemoryLabel"] = listOf(Node.Text("Memory"))
+    m["settings.sandboxesDiskLabel"] = listOf(Node.Text("Disk"))
+    m["settings.sandboxesResourcesAria"] = listOf(Node.Text("Resources for "), Node.Arg("name"))
+    m["settings.sandboxesWhenAndResourcesAria"] = listOf(Node.Text("When and resources for "), Node.Arg("name"))
+    m["settings.sandboxesCoreSingle"] = listOf(Node.Arg("num"), Node.Text(" core"))
+    m["settings.sandboxesCorePlural"] = listOf(Node.Arg("num"), Node.Text(" cores"))
+    m["settings.sandboxesDiskSize"] = listOf(Node.Arg("gb"), Node.Text(" GB disk"))
+    m["settings.sandboxesDiskOf"] = listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total"))
+    m["settings.sandboxesWaitSec"] = listOf(Node.Arg("seconds"), Node.Text(" s"))
+    m["settings.sandboxesWaitMin"] = listOf(Node.Arg("minutes"), Node.Text(" min"))
+    m["settings.sandboxesWaitMinSec"] = listOf(Node.Arg("minutes"), Node.Text(" min "), Node.Arg("seconds"), Node.Text(" s"))
+    m["settings.sandboxesWaitHours"] = listOf(Node.Arg("hours"), Node.Text(" h"))
+    m["settings.sandboxesWaitHoursMin"] = listOf(Node.Arg("hours"), Node.Text(" h "), Node.Arg("minutes"), Node.Text(" min"))
+    m["settings.storageDrive"] = listOf(Node.Text("Drive"))
+    m["settings.storageFull"] = listOf(Node.Text("Full"))
+    m["settings.storageOfLimit"] = listOf(Node.Text(" of "), Node.Arg("limit"))
+    m["settings.storageDriveSplit"] = listOf(Node.Text("Files "), Node.Arg("files"), Node.Text(" · Trash "), Node.Arg("trash"), Node.Text(", older versions included. Stays until you delete it."))
+    m["settings.storageNoteNear"] = listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text("."))
+    m["settings.storageNoteNearWithTrash"] = listOf(Node.Text("Uploads stop at "), Node.Arg("limit"), Node.Text(". Emptying Trash makes "), Node.Arg("trash"), Node.Text(" of room."))
+    m["settings.storageNoteFull"] = listOf(Node.Text("New uploads are refused until the Drive is under "), Node.Arg("limit"), Node.Text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota."))
+    m["settings.storageOpenTrash"] = listOf(Node.Text("Open Trash"))
+    m["settings.storageReadFailed"] = listOf(Node.Text("Couldn't read storage"))
+    m["settings.storageReading"] = listOf(Node.Text("Reading storage…"))
+    m["settings.storageKeptCaption"] = listOf(Node.Text("kept in this account, each file once"))
+    m["settings.storageLegendDriveFiles"] = listOf(Node.Text("Drive files "), Node.Arg("size"))
+    m["settings.storageLegendTrash"] = listOf(Node.Text("Trash "), Node.Arg("size"))
+    m["settings.storageLegendOther"] = listOf(Node.Text("Everything else "), Node.Arg("size"))
+    m["settings.storageLegendFilesShort"] = listOf(Node.Text("Files "), Node.Arg("size"))
+    m["settings.storageLegendOtherShort"] = listOf(Node.Text("Other "), Node.Arg("size"))
+    m["settings.storageDriveStorage"] = listOf(Node.Text("Drive storage"))
+    m["settings.storageStoreFull"] = listOf(Node.Text("The drive's storage is full. Ask the operator to raise the limit."))
+    m["settings.storageStoreNear"] = listOf(Node.Text("Drive storage is "), Node.Arg("percent"), Node.Text("% full. Uploads stop at 100%. Ask the operator to raise the limit."))
+    m["settings.storageEverythingElse"] = listOf(Node.Text("Everything else"))
+    m["settings.storageEverythingElseDesc"] = listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned."))
+    m["settings.storageEverythingElseDescQuota"] = listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned."))
+    m["settings.storageEverythingElseShort"] = listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads"))
+}
+
+private fun putSettingsEn6(m: MutableMap<String, List<Node>>) {
+    m["settings.storageEverythingElseNotLimited"] = listOf(Node.Text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited"))
+    m["settings.storageFilesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("formatted"), Node.Text(" files")))))
+    m["settings.storageInThisAccount"] = listOf(Node.Text("in this account"))
+    m["settings.storageOtherStorage"] = listOf(Node.Text("Other storage"))
+    m["settings.storageStoredFiles"] = listOf(Node.Text("Stored files"))
+    m["settings.storageAddedEachWeek"] = listOf(Node.Text("Added each week"))
+    m["settings.storageFoot"] = listOf(Node.Text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned."))
+    m["settings.storageUpdating"] = listOf(Node.Text("Updating…"))
+    m["settings.storageAsOf"] = listOf(Node.Text("as of "), Node.Arg("when"))
+    m["settings.storageCouldNotRead"] = listOf(Node.Text("Couldn't read this: "), Node.Arg("reason"))
+    m["settings.secretsOnMachinesNow"] = listOf(Node.Text("On machines now"))
+    m["settings.secretsLiveCount"] = listOf(Node.Arg("count"), Node.Text(" live"))
+    m["settings.secretsLiveCountAttention"] = listOf(Node.Arg("count"), Node.Text(" live · "), Node.Arg("attention"), Node.Text(" needs attention"))
+    m["settings.secretsOnMachinesNote"] = listOf(Node.Text("Each copy lives on one machine and is removed automatically when its task or session ends."))
+    m["settings.secretsUnconfirmedWarning"] = listOf(Node.Text("⚠ One copy on "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text(" if that machine is not yours anymore."))
+    m["settings.secretsMachineFilter"] = listOf(Node.Text("Machine"))
+    m["settings.secretsAllMachines"] = listOf(Node.Text("All machines"))
+    m["settings.secretsShowRemoved"] = listOf(Node.Text("Show removed (30 days)"))
+    m["settings.secretsCouldNotLoadGrants"] = listOf(Node.Text("Couldn’t load the copies:"))
+    m["settings.secretsEmptyGrants"] = listOf(Node.Text("No copy of a secret is on a machine."))
+    m["settings.secretsSavedHeader"] = listOf(Node.Text("Saved"))
+    m["settings.secretsAddSecret"] = listOf(Node.Text("Add secret"))
+    m["settings.secretsSavedNote"] = listOf(Node.Text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines."))
+    m["settings.secretsCouldNotLoadSaved"] = listOf(Node.Text("Couldn’t load your saved secrets:"))
+    m["settings.secretsEmptySaved"] = listOf(Node.Text("No saved secrets. Add one, or save a key from a request."))
+    m["settings.secretsSavedFootnote"] = listOf(Node.Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them."))
+    m["settings.secretsDeliveryCancelled"] = listOf(Node.Text("Delivery cancelled"))
+    m["settings.secretsCopyRevoked"] = listOf(Node.Text("Copy revoked"))
+    m["settings.secretsCopyOnMachine"] = listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” on "), Node.Arg("machine"), Node.Text("."))
+    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("Couldn't end the copy"))
+    m["settings.secretsColSecret"] = listOf(Node.Text("Secret"))
+    m["settings.secretsColExposedAs"] = listOf(Node.Text("Exposed as"))
+    m["settings.secretsColMachine"] = listOf(Node.Text("Machine"))
+    m["settings.secretsColUsedBy"] = listOf(Node.Text("Used by"))
+    m["settings.secretsColState"] = listOf(Node.Text("State"))
+    m["settings.secretsColLabel"] = listOf(Node.Text("Label"))
+    m["settings.secretsColSaved"] = listOf(Node.Text("Saved"))
+    m["settings.secretsColLastUsed"] = listOf(Node.Text("Last used"))
+    m["settings.secretsColLiveCopies"] = listOf(Node.Text("Live copies"))
+    m["settings.secretsFromSaved"] = listOf(Node.Text("from saved"))
+    m["settings.secretsEnteredOnCard"] = listOf(Node.Text("entered on card"))
+    m["settings.secretsExposureFile"] = listOf(Node.Text("file"))
+    m["settings.secretsExposureEnv"] = listOf(Node.Text("env"))
+    m["settings.secretsRunnerDeletedTag"] = listOf(Node.Text(" (deleted)"))
+    m["settings.secretsUntitledTask"] = listOf(Node.Text("Untitled task"))
+    m["settings.secretsUntitledSession"] = listOf(Node.Text("Untitled session"))
+    m["settings.secretsKindTask"] = listOf(Node.Text("task"))
+    m["settings.secretsKindSession"] = listOf(Node.Text("session"))
+    m["settings.secretsEndsWithKind"] = listOf(Node.Arg("kind"), Node.Text(" · ends with "), Node.Arg("kind"))
+    m["settings.secretsExpiresAt"] = listOf(Node.Text("expires "), Node.Arg("when"))
+    m["settings.secretsWaitingDelete"] = listOf(Node.Text("Waiting for "), Node.Arg("machine"), Node.Text(" to delete it"))
+    m["settings.secretsRunnerDeletedAt"] = listOf(Node.Text("Runner deleted "), Node.Arg("when"))
+    m["settings.secretsRemovedAt"] = listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when"))
+    m["settings.secretsChipActive"] = listOf(Node.Text("Active"))
+    m["settings.secretsChipWaiting"] = listOf(Node.Text("Waiting for delivery"))
+    m["settings.secretsChipRemoving"] = listOf(Node.Text("Removing"))
+    m["settings.secretsChipUnconfirmed"] = listOf(Node.Text("Removal unconfirmed"))
+    m["settings.secretsChipRemoved"] = listOf(Node.Text("Removed"))
+    m["settings.secretsEndTaskEnded"] = listOf(Node.Text("Task ended"))
+    m["settings.secretsEndSessionEnded"] = listOf(Node.Text("Session ended"))
+    m["settings.secretsEndExpired"] = listOf(Node.Text("Expired"))
+    m["settings.secretsEndWithdrawn"] = listOf(Node.Text("Withdrawn"))
+    m["settings.secretsEndRevoked"] = listOf(Node.Text("Revoked"))
+    m["settings.secretsEndMoved"] = listOf(Node.Text("Session moved to another machine"))
+    m["settings.secretsEndRunnerDeleted"] = listOf(Node.Text("Runner deleted"))
+    m["settings.secretsEndKeyUnreadable"] = listOf(Node.Text("Machine could not read its key"))
+    m["settings.secretsEndDeliveryFailed"] = listOf(Node.Text("Delivery failed"))
+    m["settings.secretsUnknownMachine"] = listOf(Node.Text("Unknown machine"))
+    m["settings.secretsOffline"] = listOf(Node.Arg("machine"), Node.Text(" is offline"))
+    m["settings.secretsLastHeartbeat"] = listOf(Node.Text("Last heartbeat "), Node.Arg("ago"))
+    m["settings.secretsFetchedNotAcked"] = listOf(Node.Arg("machine"), Node.Text(" fetched it "), Node.Arg("ago"), Node.Text(" but hasn't confirmed it"))
+    m["settings.secretsNotFetchedFor"] = listOf(Node.Arg("machine"), Node.Text(" hasn't fetched it for "), Node.Arg("span"))
+    m["settings.secretsTodayTime"] = listOf(Node.Text("Today, "), Node.Arg("time"))
+    m["settings.secretsNone"] = listOf(Node.Text("None"))
+    m["settings.secretsWaitingTag"] = listOf(Node.Text(" (waiting)"))
+    m["settings.secretsReplace"] = listOf(Node.Text("Replace"))
+    m["settings.secretsSavedSuccess"] = listOf(Node.Text("Secret saved"))
+    m["settings.secretsSavedSuccessDetail"] = listOf(Node.Text("“"), Node.Arg("label"), Node.Text("” is offered under “Use saved”."))
+    m["settings.secretsSaveFailed"] = listOf(Node.Text("Couldn't save the secret"))
+    m["settings.secretsAddDescription"] = listOf(Node.Text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve."))
+    m["settings.secretsLabelField"] = listOf(Node.Text("Label"))
+    m["settings.secretsLabelPlaceholder"] = listOf(Node.Text("OpenRouter key"))
+    m["settings.secretsValueField"] = listOf(Node.Text("Value"))
+    m["settings.secretsValuePlaceholder"] = listOf(Node.Text("Paste the key"))
+    m["settings.secretsReplacedSuccess"] = listOf(Node.Text("Secret replaced"))
+    m["settings.secretsReplacedSuccessDetail"] = listOf(Node.Text("Future uses of “"), Node.Arg("label"), Node.Text("” get the new value."))
+    m["settings.secretsReplaceFailed"] = listOf(Node.Text("Couldn't replace the secret"))
+    m["settings.secretsReplaceTitle"] = listOf(Node.Text("Replace “"), Node.Arg("label"), Node.Text("”"))
+    m["settings.secretsReplaceDescription"] = listOf(Node.Text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them."))
+    m["settings.secretsNewValueField"] = listOf(Node.Text("New value"))
+    m["settings.secretsNewValuePlaceholder"] = listOf(Node.Text("Paste the new key"))
+    m["settings.secretsDeletedSuccess"] = listOf(Node.Text("Secret deleted"))
+    m["settings.secretsDeletedSuccessRevoking"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Its 1 live copy is being revoked.")), "other" to listOf(Node.Text("Its "), Node.Arg("count"), Node.Text(" live copies are being revoked.")))))
+    m["settings.secretsDeleteFailed"] = listOf(Node.Text("Couldn't delete the secret"))
+    m["settings.secretsDeleteTitle"] = listOf(Node.Text("Delete “"), Node.Arg("label"), Node.Text("”?"))
+    m["settings.secretsDeleteDescription"] = listOf(Node.Text("Agents will no longer be offered it under “Use saved”."))
+    m["settings.secretsDeleteDescriptionWithCopies"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), Node.Arg("where"), Node.Text(".")), "other" to listOf(Node.Text("Agents will no longer be offered it under “Use saved”. "), Node.Arg("count"), Node.Text(" copies made from it are still on "), Node.Arg("where"), Node.Text(".")))))
+    m["settings.secretsAlsoRevokeCopies"] = listOf(Node.Text("Also revoke the "), Node.Arg("copies"))
+    m["settings.secretsDeleteOneCopyDetail"] = listOf(Node.Text("The "), Node.Arg("kind"), Node.Text(" “"), Node.Arg("title"), Node.Text("” will lose "), Node.Arg("exposed"), Node.Text(" within about 30 s."))
+    m["settings.secretsDeleteManyCopiesDetail"] = listOf(Node.Text("Each task or session using one loses it within about 30 s."))
+}
+
+private fun putSettingsEn7(m: MutableMap<String, List<Node>>) {
+    m["settings.secretsLiveCopiesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 live copy")), "other" to listOf(Node.Arg("count"), Node.Text(" live copies")))))
+    m["settings.secretsSpanSec"] = listOf(Node.Arg("count"), Node.Text(" s"))
+    m["settings.secretsSpanMin"] = listOf(Node.Arg("count"), Node.Text(" min"))
+    m["settings.secretsSpanHour"] = listOf(Node.Arg("count"), Node.Text(" h"))
+    m["settings.secretsSpanDay"] = listOf(Node.Arg("count"), Node.Text(" d"))
+    m["settings.secretsSpanAgo"] = listOf(Node.Arg("span"), Node.Text(" ago"))
+    m["settings.modelRoutingDescription"] = listOf(Node.Text("Which tier each model takes SubAgent work at, and how that work went."))
+    m["settings.modelRoutingSectionRouting"] = listOf(Node.Text("Routing"))
+    m["settings.modelRoutingSectionModels"] = listOf(Node.Text("Models"))
+    m["settings.optimizeForFull"] = listOf(Node.Text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota."))
+    m["settings.modelRoutingPeriod"] = listOf(Node.Text("Period"))
+    m["settings.modelRoutingPeriod7d"] = listOf(Node.Text("Last 7 days"))
+    m["settings.modelRoutingPeriod30d"] = listOf(Node.Text("Last 30 days"))
+    m["settings.modelRoutingPeriodAll"] = listOf(Node.Text("All time"))
+    m["settings.modelRoutingAgent"] = listOf(Node.Text("Agent"))
+    m["settings.modelRoutingAllAgents"] = listOf(Node.Text("All agents"))
+    m["settings.modelRoutingTabSubagents"] = listOf(Node.Text("SubAgents"))
+    m["settings.modelRoutingTabWorkflows"] = listOf(Node.Text("Workflows"))
+    m["settings.modelRoutingLoadFailed"] = listOf(Node.Text("Couldn’t load the report: "), Node.Arg("reason"))
+    m["settings.modelRoutingQuotaPace7d"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")))))
+    m["settings.modelRoutingQuotaPace30d"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")))))
+    m["settings.modelRoutingQuotaPaceAll"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused.")))))
+    m["settings.modelRoutingNoSubagents7d"] = listOf(Node.Text("No SubAgents ran in the last 7 days."))
+    m["settings.modelRoutingNoSubagents30d"] = listOf(Node.Text("No SubAgents ran in the last 30 days."))
+    m["settings.modelRoutingNoSubagentsAll"] = listOf(Node.Text("No SubAgents ran yet."))
+    m["settings.modelRoutingNoWorkflows7d"] = listOf(Node.Text("No workflows ran in the last 7 days."))
+    m["settings.modelRoutingNoWorkflows30d"] = listOf(Node.Text("No workflows ran in the last 30 days."))
+    m["settings.modelRoutingNoWorkflowsAll"] = listOf(Node.Text("No workflows ran yet."))
+    m["settings.modelRoutingRunsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs")))))
+    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" of them workflow call")), "other" to listOf(Node.Arg("count"), Node.Text(" of them workflow calls")))))
+    m["settings.modelRoutingDonePercent"] = listOf(Node.Arg("percent"), Node.Text("% done"))
+    m["settings.modelRoutingDonePercentRich"] = listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" done"))
+    m["settings.modelRoutingMovedOnCount"] = listOf(Node.Arg("count"), Node.Text(" moved on"))
+    m["settings.modelRoutingWithoutSizePercent"] = listOf(Node.Arg("percent"), Node.Text("% without a size"))
+    m["settings.modelRoutingModelsOutsideTier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 model ran outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" models ran outside their tiers")))))
+    m["settings.modelRoutingColModel"] = listOf(Node.Text("Model"))
+    m["settings.modelRoutingColTier"] = listOf(Node.Text("Tier"))
+    m["settings.modelRoutingColQuality"] = listOf(Node.Text("Quality"))
+    m["settings.modelRoutingColPrice"] = listOf(Node.Text("Price / M out"))
+    m["settings.modelRoutingColRanAt"] = listOf(Node.Text("Ran at"))
+    m["settings.modelRoutingColRuns"] = listOf(Node.Text("Runs"))
+    m["settings.modelRoutingColDone"] = listOf(Node.Text("Done"))
+    m["settings.modelRoutingColCost"] = listOf(Node.Text("Cost"))
+    m["settings.modelRoutingColWorkflow"] = listOf(Node.Text("Workflow"))
+    m["settings.modelRoutingColCalls"] = listOf(Node.Text("Calls"))
+    m["settings.modelRoutingColFailed"] = listOf(Node.Text("Failed"))
+    m["settings.modelRoutingColDuration"] = listOf(Node.Text("Duration"))
+    m["settings.modelRoutingRoutedByTier"] = listOf(Node.Text("Routed by tier"))
+    m["settings.modelRoutingCalledByName"] = listOf(Node.Text("Called by name"))
+    m["settings.modelRoutingCalledByNameNote"] = listOf(Node.Text("The SubAgent named its model, so no tier was picked."))
+    m["settings.modelRoutingNotRouted"] = listOf(Node.Text("Not routed"))
+    m["settings.modelRoutingNamed"] = listOf(Node.Text("Named"))
+    m["settings.modelRoutingNoRuns"] = listOf(Node.Text("No runs"))
+    m["settings.modelRoutingNoModel"] = listOf(Node.Text("No model"))
+    m["settings.modelRoutingNoTierNoRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" model")), "other" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" models")))))
+    m["settings.modelRoutingAccountsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" account")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts")))))
+    m["settings.modelRoutingOutsideItsTier"] = listOf(Node.Text("outside its tier"))
+    m["settings.modelRoutingRunsOutsideTier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" runs outside its tier")))))
+    m["settings.modelRoutingNoTierRoutedTimes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" time")), "other" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" times")))))
+    m["settings.modelRoutingRunsAtOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" runs at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers")))))
+    m["settings.modelRoutingBarAriaLabel"] = listOf(Node.Text("Ran at "), Node.Arg("label"))
+    m["settings.modelRoutingBarSegmentOutside"] = listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text(" (outside its tier)"))
+    m["settings.modelRoutingBarTooltip"] = listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs"))
+    m["settings.modelRoutingBarTooltipDone"] = listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs"), Node.Text(", "), Node.Arg("percent"), Node.Text("% done"))
+    m["settings.modelRoutingFiguresDone"] = listOf(Node.Arg("done"), Node.Text(" done"))
+    m["settings.modelRoutingFiguresA11y"] = listOf(Node.Arg("ranAt"), Node.Text(", Runs "), Node.Arg("runs"), Node.Text(", Done "), Node.Arg("done"), Node.Text(", Cost "), Node.Arg("cost"))
+    m["settings.modelRoutingSubagentsFoot"] = listOf(Node.Text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."))
+    m["settings.modelRoutingWorkflowsTotals"] = listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text(" of "), Node.Arg("workflows"), Node.Text(" · "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text(", "), Node.Arg("failed"), Node.Text(" failed · "), Node.Tag(2, listOf(Node.Arg("cost"))))
+    m["settings.modelRoutingWorkflowsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" workflow")), "other" to listOf(Node.Arg("count"), Node.Text(" workflows")))))
+    m["settings.modelRoutingCallsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls")))))
+    m["settings.modelRoutingRunningCount"] = listOf(Node.Arg("count"), Node.Text(" running"))
+    m["settings.modelRoutingWorkflowsFoot"] = listOf(Node.Text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs."))
+    m["settings.subagentsGroup"] = listOf(Node.Text("SubAgents"))
+    m["settings.subagentsEnabledDetail"] = listOf(Node.Text("Let this agent hand work to other providers in the same folder."))
+    m["settings.subagentsWorkflows"] = listOf(Node.Text("Workflows"))
+    m["settings.subagentsWorkflowsDetail"] = listOf(Node.Text("Let this agent run a script that starts many SubAgents and wakes it once."))
+    m["settings.subagentsWorkflowsNeedsSubagents"] = listOf(Node.Text("Needs SubAgents."))
+    m["settings.subagentsProviders"] = listOf(Node.Text("Providers"))
+    m["settings.subagentsProvidersDetail"] = listOf(Node.Text("All enabled providers. Block one to keep SubAgents off it."))
+    m["settings.subagentsProvidersAllowedCount"] = listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total"))
+    m["settings.subagentsProvidersLine"] = listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total"), Node.Text(" enabled providers. Block one to keep SubAgents off it."))
+    m["settings.subagentsProvidersLoadFailed"] = listOf(Node.Text("Couldn't load providers"))
+    m["settings.subagentsSaveBlockedFailed"] = listOf(Node.Text("Couldn't save blocked providers"))
+    m["settings.subagentsTierSaveFailed"] = listOf(Node.Text("Couldn't save the tier"))
+    m["settings.subagentsNotSet"] = listOf(Node.Text("Not set"))
+    m["settings.subagentsAllLevels"] = listOf(Node.Text("S–XL by effort"))
+    m["settings.subagentsInheritsUnmeasured"] = listOf(Node.Arg("tiers"), Node.Text(" · Inherits "), Node.Arg("row"), Node.Text(" · Unmeasured"))
+    m["settings.subagentsLearnedAdded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" runs")))))
+    m["settings.subagentsLearnedRemoved"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" runs")))))
+    m["settings.subagentsSubscription"] = listOf(Node.Text("Subscription"))
+    m["settings.subagentsYours"] = listOf(Node.Text("Yours"))
+    m["settings.subagentsVaries"] = listOf(Node.Text("Varies"))
+    m["settings.subagentsTierOfAria"] = listOf(Node.Text("Tier of "), Node.Arg("model"), Node.Text(": "), Node.Arg("text"))
+    m["settings.subagentsTierOfHelp"] = listOf(Node.Text("Tier of "), Node.Arg("model"))
+    m["settings.subagentsNotEnoughRatings"] = listOf(Node.Text("Not enough ratings"))
+    m["settings.subagentsNotEnoughTasks"] = listOf(Node.Text("Not enough tasks"))
+    m["settings.subagentsNoRunsYet"] = listOf(Node.Text("No runs yet"))
+    m["settings.subagentsNotEnoughData"] = listOf(Node.Text("Not enough data"))
+    m["settings.subagentsQualitySubagentsLine"] = listOf(Node.Arg("rating"), Node.Text(" · "), Node.Arg("rated"), Node.Text(" rated of "), Node.Arg("runs"))
+    m["settings.subagentsQualityRatedBy"] = listOf(Node.Text("Rated by "), Node.Arg("raters"))
+}
+
+private fun putSettingsEn8(m: MutableMap<String, List<Node>>) {
+    m["settings.subagentsQualityTasksLine"] = listOf(Node.Arg("percent"), Node.Text("% first pass · "), Node.Arg("count"), Node.Text(" tasks"))
+    m["settings.subagentsQualityRatedShort"] = listOf(Node.Text("Rated "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")"))
+    m["settings.subagentsQualityDetailSubagents"] = listOf(Node.Text("SubAgents: "), Node.Arg("text"))
+    m["settings.subagentsQualityDetailTasks"] = listOf(Node.Text("Tasks: "), Node.Arg("text"))
+    m["settings.subagentsQualityFoot"] = listOf(Node.Text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out."))
+    m["settings.providersApiKeys"] = listOf(Node.Text("API keys"))
+    m["settings.providersAddKey"] = listOf(Node.Text("Add key"))
+    m["settings.providersApiKeysWebSubtitle"] = listOf(Node.Text("Keys on your account, usable from every machine and billed per token."))
+    m["settings.providersApiKeysDetail"] = listOf(Node.Text("On your account and usable from every machine — billed per token."))
+    m["settings.providersAccountPools"] = listOf(Node.Text("Account pools"))
+    m["settings.providersAccountPoolsDetail"] = listOf(Node.Text("Several accounts under one name."))
+    m["settings.providersNoKeysYet"] = listOf(Node.Text("No keys yet"))
+    m["settings.providersEditOnWeb"] = listOf(Node.Text("Adding or changing a key happens on the web."))
+    m["settings.providersPoolGone"] = listOf(Node.Text("That pool no longer exists."))
+    m["settings.providersKeyGone"] = listOf(Node.Text("That provider no longer exists."))
+    m["settings.providersSubscriptionToken"] = listOf(Node.Text("subscription token"))
+    m["settings.providersSubscriptionTokenOnly"] = listOf(Node.Text("subscription token, Claude Code only"))
+    m["settings.providersVendorsAria"] = listOf(Node.Text("Vendors"))
+    m["settings.providersAllChip"] = listOf(Node.Text("All"))
+    m["settings.providersKeysCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 key")), "other" to listOf(Node.Arg("count"), Node.Text(" keys")))))
+    m["settings.providersAddVendorKeyAria"] = listOf(Node.Text("Add "), Node.Arg("vendor"), Node.Text(" key"))
+    m["settings.providersAdd"] = listOf(Node.Text("Add"))
+    m["settings.providersNoVendorKeys"] = listOf(Node.Text("No "), Node.Arg("vendor"), Node.Text(" keys"))
+    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("Add one, and it's usable from every machine."))
+    m["settings.providersPoolsUsingKeys"] = listOf(Node.Text("Account pools using these keys"))
+    m["settings.providersPoolAccountsDispatch"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 account · dispatches to whichever has quota left")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts · dispatches to whichever has quota left")))))
+    m["settings.providersNewPool"] = listOf(Node.Text("New pool"))
+    m["settings.providersDeleted"] = listOf(Node.Text("Provider deleted"))
+    m["settings.providersCreated"] = listOf(Node.Text("Provider created"))
+    m["settings.providersUpdated"] = listOf(Node.Text("Provider updated"))
+    m["settings.providersDeleteTitle"] = listOf(Node.Text("Delete "), Node.Arg("label"), Node.Text("?"))
+    m["settings.providersDeleteKey"] = listOf(Node.Text("Delete key"))
+    m["settings.providersRunsOn"] = listOf(Node.Text("Runs on"))
+    m["settings.providersStartsOn"] = listOf(Node.Text("Starts on"))
+    m["settings.providersInPool"] = listOf(Node.Text("in pool “"), Node.Arg("pool"), Node.Text("”"))
+    m["settings.providersLastUsed"] = listOf(Node.Text("last used "), Node.Arg("when"))
+    m["settings.providersNeverUsed"] = listOf(Node.Text("never used"))
+    m["settings.providersDisabled"] = listOf(Node.Text("Disabled"))
+    m["settings.providersRefreshBalance"] = listOf(Node.Text("Refresh balance"))
+    m["settings.providersAddProviderTitle"] = listOf(Node.Text("Add a provider"))
+    m["settings.providersAddProviderSubtitle"] = listOf(Node.Text("Pick a model provider to get started. Each uses your own key, visible only to you."))
+    m["settings.providersCantFindProvider"] = listOf(Node.Text("Can't find your provider? Choose Custom to enter an endpoint."))
+    m["settings.providersAlreadySignedInOn"] = listOf(Node.Text("Already signed in on "), Node.Arg("machine"))
+    m["settings.providersConnected"] = listOf(Node.Text("Connected"))
+    m["settings.providersConnectedCount"] = listOf(Node.Text("Connected · "), Node.Arg("count"), Node.Text(" keys"))
+    m["settings.providersCustom"] = listOf(Node.Text("Custom"))
+    m["settings.providersManualEndpoint"] = listOf(Node.Text("Manual endpoint"))
+    m["settings.providersEditKey"] = listOf(Node.Text("Edit key"))
+    m["settings.providersEditProviderTitle"] = listOf(Node.Text("Edit "), Node.Arg("label"))
+    m["settings.providersConnectVendorTitle"] = listOf(Node.Text("Connect "), Node.Arg("vendor"))
+    m["settings.providersAddCustomTitle"] = listOf(Node.Text("Add a custom provider"))
+    m["settings.providersBackAll"] = listOf(Node.Text("‹ All providers"))
+    m["settings.providersBackProviders"] = listOf(Node.Text("‹ Providers"))
+    m["settings.providersNameThis"] = listOf(Node.Text("Name this provider"))
+    m["settings.providersNamePlaceholder"] = listOf(Node.Text("e.g. My provider"))
+    m["settings.providersAlreadyHaveKeys"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You already have one "), Node.Arg("vendor"), Node.Text(" key — the name is what tells them apart when picking a model.")), "other" to listOf(Node.Text("You already have "), Node.Arg("count"), Node.Text(" "), Node.Arg("vendor"), Node.Text(" keys — the name is what tells them apart when picking a model.")))))
+    m["settings.providersEndpoint"] = listOf(Node.Text("Endpoint"))
+    m["settings.providersApiDialect"] = listOf(Node.Text("API dialect"))
+    m["settings.providersDialectClaude"] = listOf(Node.Text("Anthropic-compatible (Claude)"))
+    m["settings.providersDialectCodex"] = listOf(Node.Text("OpenAI-compatible (Codex)"))
+    m["settings.providersDialectHintCodex"] = listOf(Node.Text("The API dialect this endpoint speaks, and its base URL (e.g. up to /v1)."))
+    m["settings.providersDialectHintClaude"] = listOf(Node.Text("The API dialect this endpoint speaks, and its base URL (the one the vendor documents for Claude Code)."))
+    m["settings.providersUsePlanTitle"] = listOf(Node.Text("Use your "), Node.Arg("plan"), Node.Text(" plan"))
+    m["settings.providersPasteKeyTitle"] = listOf(Node.Text("Paste your "), Node.Arg("vendor"), Node.Text(" API key"))
+    m["settings.providersApiKey"] = listOf(Node.Text("API key"))
+    m["settings.providersGetApiKey"] = listOf(Node.Text("Get your API key ↗"))
+    m["settings.providersKeyType"] = listOf(Node.Text("Key type"))
+    m["settings.providersPayAsYouGo"] = listOf(Node.Text("Pay as you go"))
+    m["settings.providersSignInPlanLead"] = listOf(Node.Tag(0, listOf(Node.Arg("plan"), Node.Text(" signs in on a machine, not with a key."))), Node.Text(" Sign in to Kimi Code with Kimi CLI on one of your machines, on kimi.com or kimi.ai, and its sessions use your plan."))
+    m["settings.providersOpenMachines"] = listOf(Node.Text("Open Machines"))
+    m["settings.providersYourAccountIsOn"] = listOf(Node.Text("Your account is on"))
+    m["settings.providersPlatformAria"] = listOf(Node.Arg("vendor"), Node.Text(" platform"))
+    m["settings.providersKeepCurrentKeyPlaceholder"] = listOf(Node.Text("Leave blank to keep the current key"))
+    m["settings.providersProviderApiKeyPlaceholder"] = listOf(Node.Text("Provider API key"))
+    m["settings.providersStoredEncrypted"] = listOf(Node.Text("Stored encrypted — only you can see it."))
+    m["settings.providersShowCurrentKey"] = listOf(Node.Text("Show the current key"))
+    m["settings.providersCouldNotLoadKey"] = listOf(Node.Text("Couldn't load the key"))
+    m["settings.providersCheckWithCursorFirst"] = listOf(Node.Arg("action"), Node.Text(" checks it with Cursor first."))
+    m["settings.providersTestRequestFirst"] = listOf(Node.Arg("action"), Node.Text(" sends one tiny test request first."))
+    m["settings.providersActionSaving"] = listOf(Node.Text("Saving"))
+    m["settings.providersActionConnecting"] = listOf(Node.Text("Connecting"))
+    m["settings.providersAgyPrivacyHint"] = listOf(Node.Text("Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where commands the agent runs can read it. agy also sends usage statistics (not your conversations) to Google; it has no setting that turns them off."))
+    m["settings.providersWhoGetsKey"] = listOf(Node.Text("Who gets this key"))
+    m["settings.providersWhoCliEnv"] = listOf(Node.Text("Sessions on "), Node.Arg("engines"), Node.Text(" hand this key to the CLI in its environment, where commands the agent runs can read it."))
+    m["settings.providersWhoClaudeGateway"] = listOf(Node.Text("Sessions on "), Node.Arg("engine"), Node.Text(" never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session."))
+    m["settings.providersWhoOrbitTest"] = listOf(Node.Text("Orbit's server uses it to test it when you connect."))
+    m["settings.providersWhoCursorCli"] = listOf(Node.Text("Sessions on "), Node.Arg("engine"), Node.Text(" hand it to the CLI on the runner, and commands the agent runs there can’t read it."))
+    m["settings.providersWhoCursorCheck"] = listOf(Node.Text("A runner with "), Node.Arg("engine"), Node.Text(" checks it when you connect. The check spends none of your requests."))
+    m["settings.providersWhoCursorExclusive"] = listOf(Node.Text("It never runs another engine, and no other key runs "), Node.Arg("engine"), Node.Text("."))
+    m["settings.providersWhoDsh"] = listOf(Node.Text("DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process."))
+    m["settings.providersWhoOrbitTestBalance"] = listOf(Node.Text("Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance."))
+    m["settings.providersWorksWith"] = listOf(Node.Text("Works with"))
+    m["settings.providersWorksWithConnectingNote"] = listOf(Node.Text("— pick the engine when you start a session; this key is one of its providers"))
+    m["settings.providersWorksWithSavedNote"] = listOf(Node.Text("— pick it in the Provider menu of a session on any of these"))
+    m["settings.providersWorksWithFooter"] = listOf(Node.Text("Pick it for a session on any of these in the composer's model menu → Provider."))
+    m["settings.providersWorksWithCursorNote"] = listOf(Node.Text("— "), Node.Arg("engine"), Node.Text(" only; sessions on this key are billed to its Cursor plan"))
+    m["settings.providersWorksWithCursorHow"] = listOf(Node.Text("Cursor’s own agent · models from Cursor on each machine"))
+    m["settings.providersWorksWithDshHow"] = listOf(Node.Text("DeepSeek's own agent"))
+    m["settings.providersWorksWithOpenCodeHow"] = listOf(Node.Text("as an OpenCode provider"))
+    m["settings.providersWorksWithPiHow"] = listOf(Node.Text("as a Pi provider"))
+}
+
+private fun putSettingsEn9(m: MutableMap<String, List<Node>>) {
+    m["settings.providersWorksWithAnthropicHow"] = listOf(Node.Text("DeepSeek's Anthropic-compatible API"))
+    m["settings.providersWorksWithDshModels"] = listOf(Node.Text("models from its catalogue on each machine"))
+    m["settings.providersAdvanced"] = listOf(Node.Text("Advanced"))
+    m["settings.providersFromPreset"] = listOf(Node.Text("From preset"))
+    m["settings.providersAutoFilled"] = listOf(Node.Text("Auto-filled"))
+    m["settings.providersModels"] = listOf(Node.Text("Models"))
+    m["settings.providersModelsFromRuntime"] = listOf(Node.Text("Provided by the "), Node.Arg("cli"), Node.Text(" CLI on each runner, refreshed automatically — new models appear without any change here."))
+    m["settings.providersDefaultTag"] = listOf(Node.Arg("model"), Node.Text(" (default)"))
+    m["settings.providersModelsMaintainedDsh"] = listOf(Node.Text("For "), Node.Arg("engines"), Node.Text(" — maintained by Orbit from the official "), Node.Arg("vendor"), Node.Text(" catalogue. DeepSeek Harness lists its own models on each machine."))
+    m["settings.providersModelsMaintained"] = listOf(Node.Text("Maintained by Orbit from the official "), Node.Arg("vendor"), Node.Text(" catalogue and refreshed automatically — new models appear on their own, and the newest becomes the default."))
+    m["settings.providersModelId"] = listOf(Node.Text("Model ID"))
+    m["settings.providersDisplayName"] = listOf(Node.Text("Display name"))
+    m["settings.providersContext"] = listOf(Node.Text("Context"))
+    m["settings.providersContextWindowAria"] = listOf(Node.Text("Context window"))
+    m["settings.providersAddModel"] = listOf(Node.Text("Add model"))
+    m["settings.providersNoModelsConfigured"] = listOf(Node.Text("No models configured"))
+    m["settings.providersNoModelsWarning"] = listOf(Node.Text("No models configured. You can save this key, but no session can start on it until you add one."))
+    m["settings.providersNoModelsUseSuffix"] = listOf(Node.Text("use this key. Their next turn won't start."))
+    m["settings.providersListYoursToMaintain"] = listOf(Node.Text("This list is yours to maintain."))
+    m["settings.providersFollowCatalogueAgain"] = listOf(Node.Text("Follow the "), Node.Arg("vendor"), Node.Text(" catalogue again"))
+    m["settings.providersEnabled"] = listOf(Node.Text("Enabled"))
+    m["settings.providersEnabledOffStops"] = listOf(Node.Text("Off stops it on "), Node.Arg("engines"), Node.Text(", and hides it from their Provider menus."))
+    m["settings.providersDisabledHidden"] = listOf(Node.Text("Disabled providers are hidden from the pickers."))
+    m["settings.providersSaveFailed"] = listOf(Node.Text("Couldn't save the provider."))
+    m["settings.providersConnectFailed"] = listOf(Node.Text("Couldn't connect the provider."))
+    m["settings.providersTestFailed"] = listOf(Node.Text("Connection test failed"))
+    m["settings.providersPlanKeyTypeHint"] = listOf(Node.Text("A "), Node.Arg("plan"), Node.Text(" key needs Key type: "), Node.Arg("plan"), Node.Text("."))
+    m["settings.providersFixWithAgent"] = listOf(Node.Text("Fix with an agent"))
+    m["settings.providersSaveAnyway"] = listOf(Node.Text("Save anyway"))
+    m["settings.providersFixWithAgentHelp"] = listOf(Node.Text("Saves this key as disabled and prepares a message for you to review and send."))
+    m["settings.providersTestingConnection"] = listOf(Node.Text("Testing the connection…"))
+    m["settings.providersKeyAccepted"] = listOf(Node.Text("Key accepted."))
+    m["settings.providersSwitchToRegion"] = listOf(Node.Text("Switch to "), Node.Arg("region"))
+    m["settings.providersTestAndEnable"] = listOf(Node.Text("Test and enable"))
+    m["settings.providersSaveKey"] = listOf(Node.Text("Save key"))
+    m["settings.providersConnect"] = listOf(Node.Text("Connect"))
+    m["settings.providersIsOn"] = listOf(Node.Arg("label"), Node.Text(" is on"))
+    m["settings.providersTurnOffTitle"] = listOf(Node.Text("Turn off "), Node.Arg("label"), Node.Text("?"))
+    m["settings.providersTurnOff"] = listOf(Node.Text("Turn off"))
+    m["settings.providersCouldNotCheckKey"] = listOf(Node.Text("Could not check the key"))
+    m["settings.providersCouldNotReachEndpoint"] = listOf(Node.Text("Could not reach the endpoint"))
+    m["settings.providersCouldNotTestKey"] = listOf(Node.Text("Could not test the key"))
+    m["settings.providersDeleteSimpleTitle"] = listOf(Node.Text("Delete “"), Node.Arg("label"), Node.Text("”?"))
+    m["settings.providersDeleteSimpleDetail"] = listOf(Node.Text("Sessions can no longer use it. This can't be undone."))
+    m["settings.providersKeyHeader"] = listOf(Node.Text("Key"))
+    m["settings.providersProtocol"] = listOf(Node.Text("Protocol"))
+    m["settings.providersDefaultModel"] = listOf(Node.Text("Default model"))
+    m["settings.providersTurnOffNote"] = listOf(Node.Text("Turning it off stops it on "), Node.Arg("engines"), Node.Text("."))
+    m["settings.providersEndpointNoteCodex"] = listOf(Node.Arg("vendor"), Node.Text("'s OpenAI-compatible endpoint."))
+    m["settings.providersEndpointNoteKimi"] = listOf(Node.Arg("vendor"), Node.Text("'s own API, which the Kimi CLI speaks natively."))
+    m["settings.providersEndpointNoteAntigravity"] = listOf(Node.Arg("vendor"), Node.Text("'s own API, which the Antigravity CLI speaks natively."))
+    m["settings.providersEndpointNoteCursor"] = listOf(Node.Arg("vendor"), Node.Text("'s own API, which "), Node.Arg("engine"), Node.Text(" trades the key with itself."))
+    m["settings.providersEndpointNoteGrok"] = listOf(Node.Arg("vendor"), Node.Text("'s own API, which "), Node.Arg("engine"), Node.Text(" speaks natively."))
+    m["settings.providersEndpointNoteHarness"] = listOf(Node.Arg("vendor"), Node.Text("'s Anthropic-compatible API — "), Node.Arg("engines"), Node.Text(" all call it."))
+    m["settings.providersEndpointNoteClaude"] = listOf(Node.Text("The endpoint "), Node.Arg("vendor"), Node.Text(" documents for Claude Code."))
+    m["settings.providersImpactOpenSessions"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 open session")), "other" to listOf(Node.Arg("count"), Node.Text(" open sessions")))))
+    m["settings.providersImpactTasksPinned"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 task pinned")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks pinned")))))
+    m["settings.providersImpactNotInUse"] = listOf(Node.Text("not in use"))
+    m["settings.providersImpactNotInUseTitle"] = listOf(Node.Text("Not in use"))
+    m["settings.providersImpactNoEngine"] = listOf(Node.Text("No engine runs it."))
+    m["settings.providersImpactDeleteEngines"] = listOf(Node.Text("It goes from "), Node.Arg("engines"), Node.Text(" it works with:"))
+    m["settings.providersImpactStopEngines"] = listOf(Node.Text("It stops on "), Node.Arg("engines"), Node.Text(" it works with:"))
+    m["settings.providersImpactOneEngine"] = listOf(Node.Text("the one engine"))
+    m["settings.providersImpactBothEngines"] = listOf(Node.Text("both engines"))
+    m["settings.providersImpactAllEngines"] = listOf(Node.Text("all "), Node.Arg("count"), Node.Text(" engines"))
+    m["settings.providersImpactCheckFailed"] = listOf(Node.Text("Couldn’t check what uses it: "), Node.Arg("reason"))
+    m["settings.providersImpactNothingUses"] = listOf(Node.Text("Nothing uses it right now."))
+    m["settings.providersImpactTurnOffSingle"] = listOf(Node.Arg("who"), Node.Text(" keeps its engine and can’t run until you turn the key back on or switch it to another key — nothing falls back to a runner’s own sign-in."))
+    m["settings.providersImpactTurnOffMany"] = listOf(Node.Arg("who"), Node.Text(" keep their engine and can’t run until you turn the key back on or switch them to another key — nothing falls back to a runner’s own sign-in."))
+    m["settings.providersImpactDeleteSingle"] = listOf(Node.Text("It keeps its engine and can’t run until you switch it to another key. To pause the key instead, turn it off."))
+    m["settings.providersImpactDeleteMany"] = listOf(Node.Text("They keep their engine and can’t run until you switch them to another key. To pause the key instead, turn it off."))
+    m["settings.providersImpactThatSession"] = listOf(Node.Text("that session"))
+    m["settings.providersImpactThoseSessions"] = listOf(Node.Text("those sessions"))
+    m["settings.providersImpactThePinnedTask"] = listOf(Node.Text("the pinned task"))
+    m["settings.providersImpactThePinnedTasks"] = listOf(Node.Text("the pinned tasks"))
+    m["settings.providersImpactSessionsAndTasks"] = listOf(Node.Arg("sessions"), Node.Text(" and "), Node.Arg("tasks"))
+    m["settings.deepseekBalanceTitle"] = listOf(Node.Text("DeepSeek account balance"))
+    m["settings.deepseekTopUp"] = listOf(Node.Text("Top up on DeepSeek"))
+    m["settings.deepseekTopUpArrow"] = listOf(Node.Text("Top up on DeepSeek ↗"))
+    m["settings.deepseekTotal"] = listOf(Node.Text("Total"))
+    m["settings.deepseekGranted"] = listOf(Node.Text("Granted"))
+    m["settings.deepseekToppedUp"] = listOf(Node.Text("Topped up"))
+    m["settings.deepseekRefresh"] = listOf(Node.Text("Refresh"))
+    m["settings.deepseekUpdated"] = listOf(Node.Text("Updated"))
+    m["settings.deepseekUpdatedAgo"] = listOf(Node.Text("Updated "), Node.Arg("ago"))
+    m["settings.deepseekUpdatedLowerAgo"] = listOf(Node.Text("updated "), Node.Arg("ago"))
+    m["settings.deepseekTriedAgo"] = listOf(Node.Text("Tried "), Node.Arg("ago"))
+    m["settings.deepseekLastTried"] = listOf(Node.Text("Last tried"))
+    m["settings.deepseekBalance"] = listOf(Node.Text("Balance"))
+    m["settings.deepseekAccountBalance"] = listOf(Node.Text("Account balance"))
+    m["settings.deepseekUnknown"] = listOf(Node.Text("Unknown"))
+    m["settings.deepseekBalanceUnknown"] = listOf(Node.Text("Balance unknown"))
+    m["settings.deepseekChecking"] = listOf(Node.Text("Checking balance…"))
+    m["settings.deepseekCheckingAccount"] = listOf(Node.Text("Checking account balance…"))
+    m["settings.deepseekUnavailable"] = listOf(Node.Text("Unavailable"))
+    m["settings.deepseekUnavailableReason"] = listOf(Node.Text("Balance unavailable: "), Node.Arg("reason"))
+    m["settings.deepseekRefreshFailed"] = listOf(Node.Text("Couldn't refresh the balance"))
+    m["settings.deepseekRefreshAria"] = listOf(Node.Text("Refresh the balance"))
+    m["settings.deepseekFailedTitle"] = listOf(Node.Text("Couldn't get the balance"))
+    m["settings.deepseekKeyRejectedNext"] = listOf(Node.Text("Paste a valid key above and save, then retry."))
+}
+
+private fun putSettingsEn10(m: MutableMap<String, List<Node>>) {
+    m["settings.deepseekEditKeyThenRetry"] = listOf(Node.Text("Edit the key, then retry."))
+    m["settings.deepseekLowLine"] = listOf(Node.Text("Balance "), Node.Tag(0, listOf(Node.Arg("amounts"))), Node.Text(" — too low, DeepSeek calls will fail"))
+    m["settings.deepseekLowTitle"] = listOf(Node.Text("Balance too low — DeepSeek calls will fail"))
+    m["settings.deepseekLowDetailWeb"] = listOf(Node.Text("DeepSeek reports this account can't pay for more requests. Every session using a key on this account will fail at its next request. Orbit can't top up for you."))
+    m["settings.deepseekLowDetail"] = listOf(Node.Text("Every session using a key on this account will fail at its next request. Orbit can't top up for you."))
+    m["settings.deepseekTopUpHint"] = listOf(Node.Text("Opens platform.deepseek.com — refresh here when you're done."))
+    m["settings.deepseekMultiCurrency"] = listOf(Node.Text("Each currency is a separate balance; DeepSeek doesn't convert between them."))
+    m["settings.deepseekNoteWeb"] = listOf(Node.Text("The balance of the whole DeepSeek account this key belongs to — every app and person using that account draws on it, so it is not what Orbit or this session spent. Granted credit is spent before topped-up credit."))
+    m["settings.deepseekNote"] = listOf(Node.Text("The balance of the whole DeepSeek account this key belongs to — everything using that account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first."))
+    m["settings.deepseekOpensInSafari"] = listOf(Node.Text("Opens platform.deepseek.com/top_up in Safari."))
+    m["settings.deepseekOpensInBrowser"] = listOf(Node.Text("Opens platform.deepseek.com/top_up in your browser."))
+    m["settings.deepseekNoAmountYet"] = listOf(Node.Text("No amount is shown until DeepSeek answers."))
+    m["settings.deepseekSameAccountOne"] = listOf(Node.Text("Same DeepSeek account as "), Node.Tag(0, listOf(Node.Arg("names"))), Node.Text(" — both show this balance."))
+    m["settings.deepseekSameAccountMany"] = listOf(Node.Text("Same DeepSeek account as "), Node.Tag(0, listOf(Node.Arg("names"))), Node.Text(" — all show this balance."))
+    m["settings.deepseekSameAccountLead"] = listOf(Node.Text("Same DeepSeek account as "))
+    m["settings.deepseekSameAccountTailOne"] = listOf(Node.Text(" — both show this balance."))
+    m["settings.deepseekSameAccountTailMany"] = listOf(Node.Text(" — all show this balance."))
+    m["settings.deepseekFailKeyRejected"] = listOf(Node.Text("API key rejected"))
+    m["settings.deepseekFailNetwork"] = listOf(Node.Text("network error"))
+    m["settings.deepseekFailUpstream"] = listOf(Node.Text("DeepSeek error"))
+    m["settings.deepseekFailCouldNotLoad"] = listOf(Node.Text("couldn't load"))
+    m["settings.deepseekAgoJustNow"] = listOf(Node.Text("just now"))
+    m["settings.deepseekAgoJustNowCap"] = listOf(Node.Text("Just now"))
+    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" min ago"))
+    m["settings.deepseekAgoHour"] = listOf(Node.Arg("count"), Node.Text(" h ago"))
+    m["settings.deepseekAgoDay"] = listOf(Node.Arg("count"), Node.Text(" d ago"))
+    m["settings.claudeRegionSupportedRegions"] = listOf(Node.Text("Supported regions"))
+    m["settings.claudeRegionCantUseOn"] = listOf(Node.Text("Claude Code can’t use Anthropic on "), Node.Arg("machine"))
+    m["settings.claudeRegionConnectionIsIn"] = listOf(Node.Arg("machine"), Node.Text("’s connection to Anthropic is in "), Node.Arg("region"), Node.Text(", where Anthropic doesn’t offer Claude."))
+    m["settings.claudeRegionCheckedProxy"] = listOf(Node.Text("Checked "), Node.Arg("when"), Node.Text(" · Claude’s connection: "), Node.Arg("region"), Node.Text(" (through a proxy)"))
+    m["settings.claudeRegionCheckedNoProxy"] = listOf(Node.Text("Checked "), Node.Arg("when"), Node.Text(" · Claude’s connection: "), Node.Arg("region"), Node.Text(" (no proxy)"))
+    m["settings.claudeRegionUseAnotherProvider"] = listOf(Node.Text("Use another provider"))
+    m["settings.claudeRegionMoveToAnotherMachine"] = listOf(Node.Text("Move to another machine"))
+    m["settings.claudeRegionCheckAgain"] = listOf(Node.Text("Check again"))
+    m["settings.claudeRegionCheckAgainTitle"] = listOf(Node.Text("Check Again"))
+    m["settings.claudeRegionAnthropicUnavailableOn"] = listOf(Node.Text("Anthropic unavailable on "), Node.Arg("machine"))
+    m["settings.claudeRegionAttention"] = listOf(Node.Text("Claude Code can’t use Anthropic here"))
+    m["settings.claudeRegionNotSupported"] = listOf(Node.Text("Region not supported"))
+    m["settings.claudeRegionMachineNote"] = listOf(Node.Text("Claude’s connection from this machine is in "), Node.Arg("region"), Node.Text(", where Anthropic doesn’t offer Claude, so Orbit won’t use Anthropic accounts or keys here, or start a Claude sign-in. Claude Code still runs with other providers’ keys."))
+    m["settings.claudeRegionAttentionDetail"] = listOf(Node.Text("Anthropic doesn’t offer Claude in "), Node.Arg("region"), Node.Text("."))
+    m["settings.claudeRegionAccountsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" account")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts")))))
+    m["settings.claudeRegionDetails"] = listOf(Node.Text("Details"))
+    m["settings.claudeRegionCheckFailed"] = listOf(Node.Text("Couldn’t check again"))
+}
+
+internal val settingsEn: Map<String, List<Node>> = buildMap(1043) {
+    putSettingsEn0(this)
+    putSettingsEn1(this)
+    putSettingsEn2(this)
+    putSettingsEn3(this)
+    putSettingsEn4(this)
+    putSettingsEn5(this)
+    putSettingsEn6(this)
+    putSettingsEn7(this)
+    putSettingsEn8(this)
+    putSettingsEn9(this)
+    putSettingsEn10(this)
+}
+
+private fun putSettingsZhHans0(m: MutableMap<String, List<Node>>) {
+    m["settings.title"] = listOf(Node.Text("设置"))
+    m["settings.backToOrbit"] = listOf(Node.Text("返回 Orbit"))
+    m["settings.searchSettings"] = listOf(Node.Text("搜索设置"))
+    m["settings.nothingMatches"] = listOf(Node.Text("设置中没有匹配项。"))
+    m["settings.searchResultsGroup"] = listOf(Node.Arg("group"), Node.Text("搜索结果"))
+    m["settings.groupProfile"] = listOf(Node.Text("个人资料"))
+    m["settings.groupPersonal"] = listOf(Node.Text("个人"))
+    m["settings.groupResources"] = listOf(Node.Text("资源"))
+    m["settings.groupIntegrations"] = listOf(Node.Text("集成"))
+    m["settings.groupMachines"] = listOf(Node.Text("机器"))
+    m["settings.groupProviders"] = listOf(Node.Text("模型提供商"))
+    m["settings.groupWorkspaces"] = listOf(Node.Text("工作区"))
+    m["settings.groupWikis"] = listOf(Node.Text("知识库"))
+    m["settings.pageGeneral"] = listOf(Node.Text("通用"))
+    m["settings.pageNotifications"] = listOf(Node.Text("通知"))
+    m["settings.appearance"] = listOf(Node.Text("外观"))
+    m["settings.pageSharedLinks"] = listOf(Node.Text("分享链接"))
+    m["settings.pageAccessTokens"] = listOf(Node.Text("访问令牌"))
+    m["settings.pageSecrets"] = listOf(Node.Text("密钥"))
+    m["settings.pageStorage"] = listOf(Node.Text("存储空间"))
+    m["settings.pageSandboxes"] = listOf(Node.Text("沙箱"))
+    m["settings.pageFeishu"] = listOf(Node.Text("飞书"))
+    m["settings.pageGithub"] = listOf(Node.Text("GitHub"))
+    m["settings.pageApiKeys"] = listOf(Node.Text("API 密钥"))
+    m["settings.pageAccountPools"] = listOf(Node.Text("账号池"))
+    m["settings.pageModelRouting"] = listOf(Node.Text("模型路由"))
+    m["settings.pageMachinesAndModels"] = listOf(Node.Text("机器与模型"))
+    m["settings.pageThisMac"] = listOf(Node.Text("此 Mac"))
+    m["settings.pageAbout"] = listOf(Node.Text("关于"))
+    m["settings.pageWorkspaceSettings"] = listOf(Node.Text("工作区设置"))
+    m["settings.workspaceNamedSettings"] = listOf(Node.Arg("name"), Node.Text(" 设置"))
+    m["settings.pageEditProfile"] = listOf(Node.Text("编辑个人资料"))
+    m["settings.notificationsOffTitle"] = listOf(Node.Text("通知已关闭"))
+    m["settings.notificationsOffDetail"] = listOf(Node.Text("会话完成或代理需要您时接收提醒。"))
+    m["settings.turnOn"] = listOf(Node.Text("开启"))
+    m["settings.sectionNewSessions"] = listOf(Node.Text("新建会话"))
+    m["settings.sectionTranslation"] = listOf(Node.Text("翻译"))
+    m["settings.sectionOrchestration"] = listOf(Node.Text("编排"))
+    m["settings.promptOptimizerUnavailable"] = listOf(Node.Text("此服务器未配置 DeepSeek 密钥（"), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("），因此无法优化提示词。"))
+    m["settings.translationUnavailable"] = listOf(Node.Text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" 并重启服务。"))
+    m["settings.translationBilingualFootnote"] = listOf(Node.Text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。"))
+    m["settings.translationFootnote"] = listOf(Node.Text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。"))
+    m["settings.notificationsThisBrowser"] = listOf(Node.Text("此浏览器"))
+    m["settings.notificationsAllDevices"] = listOf(Node.Text("所有设备"))
+    m["settings.notificationsSentAllDevices"] = listOf(Node.Text("发送至你的所有设备"))
+    m["settings.notificationsThisDevice"] = listOf(Node.Text("此"), Node.Arg("device"))
+    m["settings.notificationsAllow"] = listOf(Node.Text("允许通知"))
+    m["settings.notificationsIosFooter"] = listOf(Node.Text("在 iOS 设置中配置 — 点击打开。"))
+    m["settings.notificationsAlwaysHeader"] = listOf(Node.Text("始终发送"))
+    m["settings.notificationsAlways"] = listOf(Node.Text("始终"))
+    m["settings.notificationsAlwaysFooter"] = listOf(Node.Text("每项都在等待你处理，或是你设置的监控项。"))
+    m["settings.notificationsAlwaysToolApprovals"] = listOf(Node.Text("工具审批"))
+    m["settings.notificationsAlwaysProjectsWaiting"] = listOf(Node.Text("待你处理的项目"))
+    m["settings.notificationsAlwaysEngineSignOuts"] = listOf(Node.Text("引擎登录失效"))
+    m["settings.notificationsAlwaysWatchMatches"] = listOf(Node.Text("监控命中"))
+    m["settings.browserPushPrompt"] = listOf(Node.Text("请在浏览器弹窗中允许通知…"))
+    m["settings.browserPushBlocked"] = listOf(Node.Text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。"))
+    m["settings.browserPushUnsupported"] = listOf(Node.Text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。"))
+    m["settings.browserPushEnableFailed"] = listOf(Node.Text("无法在此开启通知，请重试。"))
+    m["settings.browserPushDisableFailed"] = listOf(Node.Text("无法在此关闭通知，请重试。"))
+    m["settings.sectionBasicInfo"] = listOf(Node.Text("基本信息"))
+    m["settings.namePlaceholder"] = listOf(Node.Text("你的姓名"))
+    m["settings.nameCaption"] = listOf(Node.Text("共享池中的成员将看到你使用此名称。"))
+    m["settings.nameSaved"] = listOf(Node.Text("名称已保存"))
+    m["settings.nameNotSaved"] = listOf(Node.Text("无法保存名称"))
+    m["settings.nameNotSavedReason"] = listOf(Node.Text("无法保存名称 — "), Node.Arg("reason"), Node.Text("。"))
+    m["settings.choosePhoto"] = listOf(Node.Text("选择照片"))
+    m["settings.removePhoto"] = listOf(Node.Text("移除照片"))
+    m["settings.photoLibrary"] = listOf(Node.Text("照片图库"))
+    m["settings.takePhoto"] = listOf(Node.Text("拍照"))
+    m["settings.chooseFile"] = listOf(Node.Text("选择文件"))
+    m["settings.saveProfile"] = listOf(Node.Text("保存个人资料"))
+    m["settings.photoNotSaved"] = listOf(Node.Text("无法保存照片"))
+    m["settings.photoNotSavedReason"] = listOf(Node.Text("无法保存照片 — "), Node.Arg("reason"), Node.Text("。"))
+    m["settings.photoNotRemoved"] = listOf(Node.Text("无法移除照片"))
+    m["settings.photoUnreadable"] = listOf(Node.Text("该文件不是 Orbit 可读取的图片"))
+    m["settings.photoUnreadableMac"] = listOf(Node.Text("该文件不是此 Mac 可读取的图片"))
+    m["settings.photoCameraUnreadable"] = listOf(Node.Text("无法读取拍摄的照片"))
+    m["settings.photoCameraUnavailable"] = listOf(Node.Text("无法打开相机"))
+    m["settings.photoCropPreview"] = listOf(Node.Text("照片裁剪预览"))
+    m["settings.zoomIn"] = listOf(Node.Text("放大"))
+    m["settings.zoomOut"] = listOf(Node.Text("缩小"))
+    m["settings.refreshRequired"] = listOf(Node.Text("修改前需要先刷新。"))
+    m["settings.refresh"] = listOf(Node.Text("刷新"))
+    m["settings.changePassword"] = listOf(Node.Text("修改密码"))
+    m["settings.currentPassword"] = listOf(Node.Text("当前密码"))
+    m["settings.newPassword"] = listOf(Node.Text("新密码"))
+    m["settings.confirmNewPassword"] = listOf(Node.Text("确认新密码"))
+    m["settings.passwordRule"] = listOf(Node.Text("至少 6 个字符"))
+    m["settings.passwordsDoNotMatch"] = listOf(Node.Text("两次输入的密码不一致"))
+    m["settings.enterCurrentPassword"] = listOf(Node.Text("请输入当前密码"))
+    m["settings.enterNewPassword"] = listOf(Node.Text("请输入新密码"))
+    m["settings.confirmNewPasswordRequired"] = listOf(Node.Text("请确认新密码"))
+    m["settings.passwordChanged"] = listOf(Node.Text("密码已修改"))
+    m["settings.passwordChangeFailed"] = listOf(Node.Text("无法修改密码"))
+    m["settings.tokensRevokedCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌")), "other" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌")))))
+    m["settings.revokeAllTokens"] = listOf(Node.Text("同时吊销我的所有访问令牌"))
+    m["settings.revokeAllTokensHint"] = listOf(Node.Text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。"))
+    m["settings.signInMethods"] = listOf(Node.Text("登录方式"))
+    m["settings.passwordLabel"] = listOf(Node.Text("密码"))
+}
+
+private fun putSettingsZhHans1(m: MutableMap<String, List<Node>>) {
+    m["settings.passwordSetDetail"] = listOf(Node.Text("你可以使用邮箱和密码登录。"))
+    m["settings.passwordNotSetDetail"] = listOf(Node.Text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。"))
+    m["settings.statusSet"] = listOf(Node.Text("已设置"))
+    m["settings.statusNotSet"] = listOf(Node.Text("未设置"))
+    m["settings.changeAction"] = listOf(Node.Text("更改"))
+    m["settings.googleConnectedAs"] = listOf(Node.Text("已关联 "), Node.Tag(0, listOf(Node.Arg("email"))))
+    m["settings.notConnected"] = listOf(Node.Text("未关联"))
+    m["settings.connectGoogle"] = listOf(Node.Text("关联 Google"))
+    m["settings.disconnect"] = listOf(Node.Text("解除关联"))
+    m["settings.googleConnected"] = listOf(Node.Text("已关联 Google"))
+    m["settings.googleDisconnected"] = listOf(Node.Text("已解除 Google 关联"))
+    m["settings.googleConnectFailed"] = listOf(Node.Text("无法关联 Google"))
+    m["settings.disconnectGoogleTitle"] = listOf(Node.Text("解除 Google 关联？"))
+    m["settings.disconnectGoogleDetail"] = listOf(Node.Text("之后你将无法使用 "), Node.Arg("email"), Node.Text(" 登录，但随时可以重新关联。"))
+    m["settings.googleOnlyWayIn"] = listOf(Node.Text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。"))
+    m["settings.googleOff"] = listOf(Node.Text("此服务器已关闭 Google 登录。"))
+    m["settings.moreForItem"] = listOf(Node.Arg("title"), Node.Text(" 的更多操作"))
+    m["settings.accessTokensNewButton"] = listOf(Node.Text("新建令牌"))
+    m["settings.accessTokensTabActive"] = listOf(Node.Text("有效"))
+    m["settings.accessTokensTabEnded"] = listOf(Node.Text("已吊销和过期"))
+    m["settings.accessTokensEmptyActive"] = listOf(Node.Text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。"))
+    m["settings.accessTokensEmptyEnded"] = listOf(Node.Text("暂无已吊销或已过期的令牌。"))
+    m["settings.accessTokensIssuedOnWeb"] = listOf(Node.Text("新令牌需在网页端的「设置 → 访问令牌」中创建。"))
+    m["settings.accessTokensCouldNotLoad"] = listOf(Node.Text("无法加载你的令牌："))
+    m["settings.accessTokensCreateFailed"] = listOf(Node.Text("无法创建令牌"))
+    m["settings.accessTokensRevoked"] = listOf(Node.Text("令牌已吊销"))
+    m["settings.accessTokensRevokedDetail"] = listOf(Node.Text("“"), Node.Arg("name"), Node.Text("”已停止生效。"))
+    m["settings.accessTokensRevokeFailed"] = listOf(Node.Text("无法吊销令牌"))
+    m["settings.accessTokensRevokeFailedReason"] = listOf(Node.Text("无法吊销令牌："), Node.Arg("reason"))
+    m["settings.accessTokensShownOnce"] = listOf(Node.Text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。"))
+    m["settings.accessTokensTokenCopied"] = listOf(Node.Text("已复制令牌"))
+    m["settings.accessTokensCopyFailed"] = listOf(Node.Text("无法复制令牌"))
+    m["settings.accessTokensNewRegion"] = listOf(Node.Text("新建访问令牌"))
+    m["settings.accessTokensNameReady"] = listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" 已就绪"))
+    m["settings.accessTokensCopy"] = listOf(Node.Text("复制"))
+    m["settings.accessTokensColName"] = listOf(Node.Text("名称"))
+    m["settings.accessTokensColAccess"] = listOf(Node.Text("权限"))
+    m["settings.accessTokensColWorkspaces"] = listOf(Node.Text("工作区"))
+    m["settings.accessTokensColExpires"] = listOf(Node.Text("过期时间"))
+    m["settings.accessTokensColLastUsed"] = listOf(Node.Text("上次使用"))
+    m["settings.accessTokensColCreated"] = listOf(Node.Text("创建时间"))
+    m["settings.accessTokensAllWorkspaces"] = listOf(Node.Text("全部工作区"))
+    m["settings.accessTokensDeletedWorkspaces"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个已删除的工作区")), "other" to listOf(Node.Arg("count"), Node.Text(" 个已删除的工作区")))))
+    m["settings.accessTokensNeverExpires"] = listOf(Node.Text("永不过期"))
+    m["settings.accessTokensAddressUnknown"] = listOf(Node.Text("地址未知"))
+    m["settings.accessTokensNeverUsed"] = listOf(Node.Text("从未用过"))
+    m["settings.accessTokensLastUsedLine"] = listOf(Node.Text("上次使用于 "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip"))
+    m["settings.accessTokensRevoke"] = listOf(Node.Text("吊销"))
+    m["settings.accessTokensRevokeTitle"] = listOf(Node.Text("吊销“"), Node.Arg("name"), Node.Text("”？"))
+    m["settings.accessTokensRevokeDetail"] = listOf(Node.Text("所有使用它的脚本或工具将立即失效，此操作无法撤销。"))
+    m["settings.accessTokensPresetRead"] = listOf(Node.Text("只读"))
+    m["settings.accessTokensPresetReadWrite"] = listOf(Node.Text("读写"))
+    m["settings.accessTokensPresetCustom"] = listOf(Node.Text("自定义"))
+    m["settings.accessTokensScopeAll"] = listOf(Node.Text("读写 · 全部权限"))
+    m["settings.accessTokensScopeReadAll"] = listOf(Node.Text("只读 · 全部权限"))
+    m["settings.accessTokensScopeReadWrite"] = listOf(Node.Arg("resource"), Node.Text("：读写"))
+    m["settings.accessTokensScopeRead"] = listOf(Node.Arg("resource"), Node.Text("：只读"))
+    m["settings.accessTokensScopeWrite"] = listOf(Node.Arg("resource"), Node.Text("：写入"))
+    m["settings.accessTokensScopeNotify"] = listOf(Node.Text("通知：发送"))
+    m["settings.accessTokensScopeIn"] = listOf(Node.Arg("summary"), Node.Text(" · 限于 "), Node.Arg("workspaces"))
+    m["settings.accessTokensResourceTasks"] = listOf(Node.Text("任务"))
+    m["settings.accessTokensResourceProjects"] = listOf(Node.Text("项目"))
+    m["settings.accessTokensResourceSessions"] = listOf(Node.Text("会话"))
+    m["settings.accessTokensResourceWorkspaces"] = listOf(Node.Text("工作区"))
+    m["settings.accessTokensResourceRunners"] = listOf(Node.Text("运行器"))
+    m["settings.accessTokensResourceWiki"] = listOf(Node.Text("知识库"))
+    m["settings.accessTokensResourceEvents"] = listOf(Node.Text("事件"))
+    m["settings.accessTokensResourceDrive"] = listOf(Node.Text("网盘"))
+    m["settings.accessTokensResourceNotifications"] = listOf(Node.Text("通知"))
+    m["settings.accessTokensExpiry30"] = listOf(Node.Text("30 天"))
+    m["settings.accessTokensExpiry90"] = listOf(Node.Text("90 天"))
+    m["settings.accessTokensExpiry365"] = listOf(Node.Text("1 年"))
+    m["settings.accessTokensExpiryNever"] = listOf(Node.Text("永不"))
+    m["settings.accessTokensNeverWarning"] = listOf(Node.Text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。"))
+    m["settings.accessTokensInLessThanHour"] = listOf(Node.Text("不足 1 小时后"))
+    m["settings.accessTokensInHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 小时后")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时后")))))
+    m["settings.accessTokensInDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 天后")), "other" to listOf(Node.Arg("count"), Node.Text(" 天后")))))
+    m["settings.accessTokensExpiresDate"] = listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期"))
+    m["settings.accessTokensExpiresDateUntil"] = listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期 · "), Node.Arg("until"))
+    m["settings.accessTokensCreatedWeb"] = listOf(Node.Text("在设置中创建"))
+    m["settings.accessTokensCreatedCli"] = listOf(Node.Text("通过 orbit login 创建"))
+    m["settings.accessTokensExpired"] = listOf(Node.Text("已过期"))
+    m["settings.accessTokensExpiredAt"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 过期"))
+    m["settings.accessTokensRevokedAdmin"] = listOf(Node.Text("已被管理员吊销"))
+    m["settings.accessTokensRevokedAdminAt"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 被管理员吊销"))
+    m["settings.accessTokensRevokedPwd"] = listOf(Node.Text("因修改密码已吊销"))
+    m["settings.accessTokensRevokedPwdAt"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 因修改密码吊销"))
+    m["settings.accessTokensRevokedLabel"] = listOf(Node.Text("已吊销"))
+    m["settings.accessTokensRevokedAt"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 吊销"))
+    m["settings.accessTokensDialogTitle"] = listOf(Node.Text("新建访问令牌"))
+    m["settings.accessTokensNamePlaceholder"] = listOf(Node.Text("用途说明，例如：夜间报告脚本"))
+    m["settings.accessTokensScopesLabel"] = listOf(Node.Text("权限范围"))
+    m["settings.accessTokensPermRead"] = listOf(Node.Text("读取"))
+    m["settings.accessTokensPermWrite"] = listOf(Node.Text("写入"))
+    m["settings.accessTokensPermSend"] = listOf(Node.Text("发送"))
+    m["settings.accessTokensReadHelp"] = listOf(Node.Text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。"))
+    m["settings.accessTokensReadWriteHelp"] = listOf(Node.Text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。"))
+    m["settings.accessTokensNoApprovalHelp"] = listOf(Node.Text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。"))
+    m["settings.accessTokensWorkspacesHelp"] = listOf(Node.Text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。"))
+    m["settings.accessTokensStopsWorkingOn"] = listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 停止生效。"))
+}
+
+private fun putSettingsZhHans2(m: MutableMap<String, List<Node>>) {
+    m["settings.accessTokensCreateButton"] = listOf(Node.Text("创建令牌"))
+    m["settings.sharedLinksSubtitle"] = listOf(Node.Text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。"))
+    m["settings.sharedLinksTabActive"] = listOf(Node.Text("有效"))
+    m["settings.sharedLinksTabPaused"] = listOf(Node.Text("已暂停"))
+    m["settings.sharedLinksTabEnded"] = listOf(Node.Text("已结束"))
+    m["settings.sharedLinksEmptyActive"] = listOf(Node.Text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。"))
+    m["settings.sharedLinksEmptyPaused"] = listOf(Node.Text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。"))
+    m["settings.sharedLinksEmptyEnded"] = listOf(Node.Text("还没有已结束的链接。"))
+    m["settings.sharedLinksCouldNotLoad"] = listOf(Node.Text("无法加载你的链接："))
+    m["settings.sharedLinksColItem"] = listOf(Node.Text("分享内容"))
+    m["settings.sharedLinksColIncludes"] = listOf(Node.Text("包含内容"))
+    m["settings.sharedLinksColUpdates"] = listOf(Node.Text("更新方式"))
+    m["settings.sharedLinksColViews"] = listOf(Node.Text("查看次数"))
+    m["settings.sharedLinksKindSession"] = listOf(Node.Text("会话"))
+    m["settings.sharedLinksKindTask"] = listOf(Node.Text("任务"))
+    m["settings.sharedLinksKindProject"] = listOf(Node.Text("项目"))
+    m["settings.sharedLinksKindWiki"] = listOf(Node.Text("知识库"))
+    m["settings.sharedLinksPausedDetail"] = listOf(Node.Tag(0, listOf(Node.Text("已暂停 · 在回收站中"))), Node.Text(" — 恢复会话后此链接将重新生效"))
+    m["settings.sharedLinksTurnedOffCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已关闭链接")), "other" to listOf(Node.Text("已关闭 "), Node.Arg("count"), Node.Text(" 个链接")))))
+    m["settings.sharedLinksTurnOffFailed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("无法关闭链接")), "other" to listOf(Node.Text("无法关闭链接")))))
+    m["settings.sharedLinksCouldNotTurnOff"] = listOf(Node.Text("无法关闭此链接："), Node.Arg("reason"))
+    m["settings.sharedLinksSharedAgain"] = listOf(Node.Text("已重新分享 — 生成了新链接"))
+    m["settings.sharedLinksShareAgainFailed"] = listOf(Node.Text("无法重新分享该"), Node.Arg("kind"))
+    m["settings.sharedLinksLinkCopied"] = listOf(Node.Text("链接已复制"))
+    m["settings.sharedLinksCopyFailed"] = listOf(Node.Text("无法复制链接"))
+    m["settings.sharedLinksLive"] = listOf(Node.Text("实时"))
+    m["settings.sharedLinksLiveUntil"] = listOf(Node.Text("实时 · 截至 "), Node.Arg("date"))
+    m["settings.sharedLinksSince"] = listOf(Node.Text("创建于 "), Node.Arg("date"))
+    m["settings.sharedLinksCopyLink"] = listOf(Node.Text("复制链接"))
+    m["settings.sharedLinksCopyLinkTitle"] = listOf(Node.Text("复制链接"))
+    m["settings.sharedLinksShareLinkTitle"] = listOf(Node.Text("分享链接…"))
+    m["settings.sharedLinksShareAgain"] = listOf(Node.Text("重新分享"))
+    m["settings.sharedLinksSettingsMenu"] = listOf(Node.Text("设置…"))
+    m["settings.sharedLinksTurnOffMenu"] = listOf(Node.Text("关闭…"))
+    m["settings.sharedLinksTurnOffTitle"] = listOf(Node.Text("关闭此链接？"))
+    m["settings.sharedLinksTurnOffDetail"] = listOf(Node.Text("拥有此链接的人将立即失去访问权限。"))
+    m["settings.sharedLinksTurnOff"] = listOf(Node.Text("关闭"))
+    m["settings.sharedLinksTurnedOffWord"] = listOf(Node.Text("已关闭"))
+    m["settings.sharedLinksExpiredWord"] = listOf(Node.Text("已过期"))
+    m["settings.shareTitleSession"] = listOf(Node.Text("分享会话"))
+    m["settings.shareTitleTask"] = listOf(Node.Text("分享任务"))
+    m["settings.shareTitleProject"] = listOf(Node.Text("分享项目"))
+    m["settings.shareTitleWiki"] = listOf(Node.Text("分享知识库"))
+    m["settings.sharePublicDetailSession"] = listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。"))
+    m["settings.sharePublicDetailOther"] = listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。"))
+    m["settings.shareAccess"] = listOf(Node.Text("访问权限"))
+    m["settings.shareOnlyYou"] = listOf(Node.Text("仅限你本人"))
+    m["settings.shareOnlyYouDetail"] = listOf(Node.Text("关闭当前链接。重新开启时将生成新链接。"))
+    m["settings.shareAnyoneWithLink"] = listOf(Node.Text("拥有链接的任何人"))
+    m["settings.shareAnyoneWithLinkDetail"] = listOf(Node.Text("无需登录即可查看。"))
+    m["settings.sharePrivateDetail"] = listOf(Node.Text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。"))
+    m["settings.sharePrivateWithGuestsDetail"] = listOf(Node.Text("没有公开链接。你在下方邀请的人仍可打开并回复。"))
+    m["settings.shareCopied"] = listOf(Node.Text("已复制"))
+    m["settings.sharePublicLinkInput"] = listOf(Node.Text("公开链接"))
+    m["settings.shareIncludes"] = listOf(Node.Text("包含内容"))
+    m["settings.shareConversationsRisk"] = listOf(Node.Text("可能包含命令输出和文件内容。"))
+    m["settings.shareFootnotesDetail"] = listOf(Node.Text("每句话引用的原文和代码，包含文件路径与行号。"))
+    m["settings.shareAlways"] = listOf(Node.Text("始终包含"))
+    m["settings.shareUpdates"] = listOf(Node.Text("更新"))
+    m["settings.shareLiveLine"] = listOf(Node.Text("实时 — 查看者会即时看到最新变化"))
+    m["settings.shareExpires"] = listOf(Node.Text("有效期"))
+    m["settings.shareExpiry1Day"] = listOf(Node.Text("1 天"))
+    m["settings.shareExpiry7Days"] = listOf(Node.Text("7 天"))
+    m["settings.shareExpiry30Days"] = listOf(Node.Text("30 天"))
+    m["settings.shareUntilDate"] = listOf(Node.Text("截至 "), Node.Arg("date"))
+    m["settings.shareStopsWorkingDate"] = listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 失效"))
+    m["settings.shareNotOpenedYet"] = listOf(Node.Text("尚未被打开"))
+    m["settings.shareViewedCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次")))))
+    m["settings.shareViewedCountLast"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次 · 最近一次 "), Node.Arg("ago")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次 · 最近一次 "), Node.Arg("ago")))))
+    m["settings.shareCouldNotLoad"] = listOf(Node.Text("无法加载此链接："))
+    m["settings.shareNotCurrent"] = listOf(Node.Text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。"))
+    m["settings.shareUpdateIncludeFailed"] = listOf(Node.Text("无法更改链接包含的内容"))
+    m["settings.shareUpdateExpiryFailed"] = listOf(Node.Text("无法更改链接有效期"))
+    m["settings.shareTurnOnFailed"] = listOf(Node.Text("无法开启链接"))
+    m["settings.shareFootSelfLink"] = listOf(Node.Text("— 登录后可用的链接，仅限本人"))
+    m["settings.shareFootGuestsLink"] = listOf(Node.Text("— 适用于你本人及你邀请的人"))
+    m["settings.shareLayerMessages"] = listOf(Node.Text("消息"))
+    m["settings.shareLayerMessagesDetail"] = listOf(Node.Text("你和代理之间的对话内容"))
+    m["settings.shareLayerToolOutput"] = listOf(Node.Text("工具调用与输出"))
+    m["settings.shareLayerToolOutputChip"] = listOf(Node.Text("工具输出"))
+    m["settings.shareLayerToolOutputDetail"] = listOf(Node.Text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。"))
+    m["settings.shareLayerOverview"] = listOf(Node.Text("概览"))
+    m["settings.shareLayerOverviewTaskDetail"] = listOf(Node.Text("任务描述、验收标准、依赖与运行记录"))
+    m["settings.shareLayerOverviewProjectDetail"] = listOf(Node.Text("目标、工作概览、验收标准与任务图"))
+    m["settings.shareLayerTaskPages"] = listOf(Node.Text("任务页面"))
+    m["settings.shareLayerTaskPagesDetail"] = listOf(Node.Text("每个任务的描述、验收标准与运行记录"))
+    m["settings.shareLayerCommentsFiles"] = listOf(Node.Text("评论与文件"))
+    m["settings.shareLayerCommentsChip"] = listOf(Node.Text("评论"))
+    m["settings.shareLayerCommentsFilesDetail"] = listOf(Node.Text("由代理和成员撰写的内容"))
+    m["settings.shareLayerConversations"] = listOf(Node.Text("对话记录"))
+    m["settings.shareLayerDocuments"] = listOf(Node.Text("文档"))
+    m["settings.shareLayerDocumentsDetail"] = listOf(Node.Text("知识库主页及目前已撰写的所有文档"))
+    m["settings.shareLayerFootnotes"] = listOf(Node.Text("脚注"))
+    m["settings.shareCountMessages"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条消息")), "other" to listOf(Node.Arg("count"), Node.Text(" 条消息")))))
+    m["settings.shareCountCalls"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用")))))
+    m["settings.shareCountComments"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条评论")), "other" to listOf(Node.Arg("count"), Node.Text(" 条评论")))))
+    m["settings.shareCountFiles"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件")))))
+    m["settings.shareCountTranscripts"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条对话记录")), "other" to listOf(Node.Arg("count"), Node.Text(" 条对话记录")))))
+    m["settings.shareCountTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))))
+    m["settings.shareCountRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行")))))
+}
+
+private fun putSettingsZhHans3(m: MutableMap<String, List<Node>>) {
+    m["settings.shareCountRunsCoordinator"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者")))))
+    m["settings.shareCountDocuments"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 篇文档")), "other" to listOf(Node.Arg("count"), Node.Text(" 篇文档")))))
+    m["settings.shareCountFootnotes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条脚注")), "other" to listOf(Node.Arg("count"), Node.Text(" 条脚注")))))
+    m["settings.shareMenuAction"] = listOf(Node.Text("分享…"))
+    m["settings.shareLiveLink"] = listOf(Node.Text("公开链接"))
+    m["settings.shareCopyAsMarkdown"] = listOf(Node.Text("复制为 Markdown"))
+    m["settings.shareMarkdownCopied"] = listOf(Node.Text("已复制 Markdown"))
+    m["settings.addMachine"] = listOf(Node.Text("添加机器"))
+    m["settings.connectProvider"] = listOf(Node.Text("连接提供商"))
+    m["settings.newWorkspace"] = listOf(Node.Text("新建工作区"))
+    m["settings.openWorkspace"] = listOf(Node.Text("打开工作区"))
+    m["settings.dangerZone"] = listOf(Node.Text("危险操作区"))
+    m["settings.couldNotReorderMachines"] = listOf(Node.Text("无法重新排序机器"))
+    m["settings.keysCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个密钥")), "other" to listOf(Node.Arg("count"), Node.Text(" 个密钥")))))
+    m["settings.vendorKey"] = listOf(Node.Arg("vendor"), Node.Text(" 密钥"))
+    m["settings.noWikiByName"] = listOf(Node.Text("未找到该名称的知识库空间。"))
+    m["settings.theme"] = listOf(Node.Text("主题"))
+    m["settings.themeDescription"] = listOf(Node.Text("同步至你账号下的所有设备。"))
+    m["settings.language"] = listOf(Node.Text("语言"))
+    m["settings.languageDescription"] = listOf(Node.Text("Orbit 使用的显示语言。"))
+    m["settings.system"] = listOf(Node.Text("跟随系统"))
+    m["settings.light"] = listOf(Node.Text("浅色"))
+    m["settings.dark"] = listOf(Node.Text("深色"))
+    m["settings.defaultPermissionMode"] = listOf(Node.Text("默认权限模式"))
+    m["settings.defaultPermission"] = listOf(Node.Text("默认权限"))
+    m["settings.defaultPermissionModeShort"] = listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。"))
+    m["settings.defaultPermissionModeFull"] = listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。"))
+    m["settings.routeByTier"] = listOf(Node.Text("按层级路由"))
+    m["settings.routeByTierShort"] = listOf(Node.Text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。"))
+    m["settings.routeByTierFull"] = listOf(Node.Text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。"))
+    m["settings.optimizeFor"] = listOf(Node.Text("优化目标"))
+    m["settings.optimizeForDescription"] = listOf(Node.Text("在某级别选择模型时的优先倾向。"))
+    m["settings.optimizeCost"] = listOf(Node.Text("成本优先"))
+    m["settings.optimizeBalance"] = listOf(Node.Text("均衡"))
+    m["settings.optimizeIntelligence"] = listOf(Node.Text("智能优先"))
+    m["settings.runPinnedElsewhere"] = listOf(Node.Text("允许固定任务改在其他账号运行"))
+    m["settings.runPinnedElsewhereDescription"] = listOf(Node.Text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。"))
+    m["settings.suggestedReplies"] = listOf(Node.Text("建议回复"))
+    m["settings.suggestedRepliesShort"] = listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。"))
+    m["settings.suggestedRepliesFull"] = listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。"))
+    m["settings.promptOptimizer"] = listOf(Node.Text("提示词优化器"))
+    m["settings.promptOptimizerDescription"] = listOf(Node.Text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。"))
+    m["settings.updates"] = listOf(Node.Text("更新"))
+    m["settings.betaUpdates"] = listOf(Node.Text("测试版更新"))
+    m["settings.betaUpdatesDescription"] = listOf(Node.Text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。"))
+    m["settings.sessionRecaps"] = listOf(Node.Text("会话摘要"))
+    m["settings.sessionRecapsShort"] = listOf(Node.Text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。"))
+    m["settings.sessionRecapsFull"] = listOf(Node.Text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。"))
+    m["settings.letSessionsOrchestrate"] = listOf(Node.Text("允许会话编排"))
+    m["settings.sessionOrchestration"] = listOf(Node.Text("会话编排"))
+    m["settings.letSessionsOrchestrateShort"] = listOf(Node.Text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。"))
+    m["settings.letSessionsOrchestrateFull"] = listOf(Node.Text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。"))
+    m["settings.cardFreeTaskCreates"] = listOf(Node.Text("会话免确认创建任务数"))
+    m["settings.cardFreeTaskCreatesShort"] = listOf(Node.Text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。"))
+    m["settings.cardFreeTaskCreatesFull"] = listOf(Node.Text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。"))
+    m["settings.translateConversations"] = listOf(Node.Text("翻译对话"))
+    m["settings.translateConversationsDescription"] = listOf(Node.Text("Agent 使用"), Node.Arg("language"), Node.Text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。"))
+    m["settings.yourLanguage"] = listOf(Node.Text("你的语言"))
+    m["settings.yourLanguageDescription"] = listOf(Node.Text("你输入的语言，以及回复显示的语言。"))
+    m["settings.showBothLanguages"] = listOf(Node.Text("双语对照显示"))
+    m["settings.agentsWorkIn"] = listOf(Node.Text("Agent 工作语言"))
+    m["settings.agentsWorkInDescription"] = listOf(Node.Text("Agent 接收和回复所使用的语言。"))
+    m["settings.notifySessionFinished"] = listOf(Node.Text("会话结束时"))
+    m["settings.notifySessionFinishedDescription"] = listOf(Node.Text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。"))
+    m["settings.browserNotifications"] = listOf(Node.Text("此浏览器通知"))
+    m["settings.browserNotificationsDescription"] = listOf(Node.Text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。"))
+    m["settings.notifyAgentMessage"] = listOf(Node.Text("Agent 请求你协助时"))
+    m["settings.notifyAgentMessageDescription"] = listOf(Node.Text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。"))
+    m["settings.photo"] = listOf(Node.Text("头像"))
+    m["settings.name"] = listOf(Node.Text("名称"))
+    m["settings.email"] = listOf(Node.Text("邮箱"))
+    m["settings.sandboxes"] = listOf(Node.Text("沙箱"))
+    m["settings.sandboxesDescription"] = listOf(Node.Text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。"))
+    m["settings.storedFiles"] = listOf(Node.Text("已用存储空间"))
+    m["settings.storedFilesDescription"] = listOf(Node.Text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。"))
+    m["settings.subtitleGeneral"] = listOf(Node.Text("全局控制新会话的启动方式。"))
+    m["settings.subtitleSecrets"] = listOf(Node.Text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。"))
+    m["settings.subtitleApiKeys"] = listOf(Node.Text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。"))
+    m["settings.subtitleAccessTokens"] = listOf(Node.Text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。"))
+    m["settings.subtitleGithub"] = listOf(Node.Text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。"))
+    m["settings.subtitleMachines"] = listOf(Node.Text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。"))
+    m["settings.subtitleThisMac"] = listOf(Node.Text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。"))
+    m["settings.signOutTitle"] = listOf(Node.Text("退出登录？"))
+    m["settings.deleteAccount"] = listOf(Node.Text("删除账号"))
+    m["settings.deleteAccountTitle"] = listOf(Node.Text("删除你的账号？"))
+    m["settings.deleteAccountMessage"] = listOf(Node.Text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。"))
+    m["settings.deletingAccount"] = listOf(Node.Text("正在删除账号…"))
+    m["settings.deleteAccountFailed"] = listOf(Node.Text("无法删除你的账号"))
+    m["settings.couldNotReachServer"] = listOf(Node.Text("无法连接到服务器"))
+    m["settings.buildInformation"] = listOf(Node.Text("构建信息"))
+    m["settings.buildAppSection"] = listOf(Node.Text("应用"))
+    m["settings.buildDeviceSection"] = listOf(Node.Text("系统"))
+    m["settings.packageLabel"] = listOf(Node.Text("包名"))
+    m["settings.buildLabel"] = listOf(Node.Text("构建版本"))
+    m["settings.sourceShaLabel"] = listOf(Node.Text("源码 SHA"))
+    m["settings.sourceTreeLabel"] = listOf(Node.Text("源码树"))
+    m["settings.sourceClean"] = listOf(Node.Text("干净"))
+    m["settings.sourceModified"] = listOf(Node.Text("已修改"))
+    m["settings.deviceLabel"] = listOf(Node.Text("设备"))
+    m["settings.androidLabel"] = listOf(Node.Text("Android"))
+}
+
+private fun putSettingsZhHans4(m: MutableMap<String, List<Node>>) {
+    m["settings.osBuildLabel"] = listOf(Node.Text("系统版本"))
+    m["settings.androidVersion"] = listOf(Node.Arg("release"), Node.Text(" (API "), Node.Arg("sdk"), Node.Text(")"))
+    m["settings.aboutVersion"] = listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(")"))
+    m["settings.aboutUpdates"] = listOf(Node.Text("更新"))
+    m["settings.checkForUpdates"] = listOf(Node.Text("检查更新"))
+    m["settings.receiveBetaUpdates"] = listOf(Node.Text("接收测试版更新"))
+    m["settings.receiveBetaUpdatesHint"] = listOf(Node.Text("测试版发布更早，稳定性可能略低。"))
+    m["settings.updateTitle"] = listOf(Node.Text("发现新版本"))
+    m["settings.updateDisabled"] = listOf(Node.Text("调试版不接收正式发布更新。"))
+    m["settings.updateChecking"] = listOf(Node.Text("正在检查更新…"))
+    m["settings.updateCurrent"] = listOf(Node.Text("Orbit 已是最新版本。"))
+    m["settings.updateAvailable"] = listOf(Node.Text("Orbit "), Node.Arg("version"), Node.Text(" ("), Node.Arg("code"), Node.Text(") 已发布。"))
+    m["settings.updateInstall"] = listOf(Node.Text("下载并安装"))
+    m["settings.updateNotesShowMore"] = listOf(Node.Text("展开更多"))
+    m["settings.updateNotesShowLess"] = listOf(Node.Text("收起"))
+    m["settings.updateNow"] = listOf(Node.Text("更新"))
+    m["settings.updateLater"] = listOf(Node.Text("稍后"))
+    m["settings.updateHide"] = listOf(Node.Text("隐藏"))
+    m["settings.updateTryAgain"] = listOf(Node.Text("重试"))
+    m["settings.updateOpenSettings"] = listOf(Node.Text("打开设置"))
+    m["settings.updateDownloading"] = listOf(Node.Text("正在下载… "), Node.Arg("received"), Node.Text(" / "), Node.Arg("total"))
+    m["settings.updateVerifying"] = listOf(Node.Text("正在校验下载文件…"))
+    m["settings.updatePermission"] = listOf(Node.Text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。"))
+    m["settings.updateInstalling"] = listOf(Node.Text("正在等待 Android 安装更新…"))
+    m["settings.updateOffline"] = listOf(Node.Text("无法连接到 GitHub，请检查网络连接后重试。"))
+    m["settings.updateRateLimited"] = listOf(Node.Text("已达到 GitHub 更新检查频率限制，请在 "), Node.Arg("time"), Node.Text(" 后重试。"))
+    m["settings.updateCheckFailed"] = listOf(Node.Text("无法检查更新，请稍后再试。"))
+    m["settings.updateDownloadFailed"] = listOf(Node.Text("下载未完成，请重试。"))
+    m["settings.updateChecksum"] = listOf(Node.Text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。"))
+    m["settings.updateSignature"] = listOf(Node.Text("下载文件未使用本应用证书签名，已被删除。"))
+    m["settings.updateCancelled"] = listOf(Node.Text("已取消更新。"))
+    m["settings.updateInstallFailed"] = listOf(Node.Text("Android 无法安装该更新。"))
+    m["settings.sandboxesPageDescription"] = listOf(Node.Text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。"))
+    m["settings.sandboxesEnableTitle"] = listOf(Node.Text("启用沙盒"))
+    m["settings.sandboxesThisMonth"] = listOf(Node.Text("本月"))
+    m["settings.sandboxesMonthSoFar"] = listOf(Node.Arg("month"), Node.Text("至今"))
+    m["settings.sandboxesPrevMonth"] = listOf(Node.Text("上个月"))
+    m["settings.sandboxesNextMonth"] = listOf(Node.Text("下个月"))
+    m["settings.sandboxesCoreHoursUnit"] = listOf(Node.Text("核时"))
+    m["settings.sandboxesCoreHoursSingle"] = listOf(Node.Arg("num"), Node.Text(" 核时"))
+    m["settings.sandboxesCoreHoursPlural"] = listOf(Node.Arg("num"), Node.Text(" 核时"))
+    m["settings.sandboxesHeroNote"] = listOf(Node.Text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。"))
+    m["settings.sandboxesByDay"] = listOf(Node.Text("按天"))
+    m["settings.sandboxesByDayAria"] = listOf(Node.Arg("month"), Node.Text("每日核时"))
+    m["settings.sandboxesToday"] = listOf(Node.Text("今天"))
+    m["settings.sandboxesDaySoFar"] = listOf(Node.Arg("day"), Node.Text("，至今"))
+    m["settings.sandboxesDaySandboxes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个沙盒")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒")))))
+    m["settings.sandboxesRunningAndPending"] = listOf(Node.Text("运行中与等待中"))
+    m["settings.sandboxesEmptyRunning"] = listOf(Node.Text("当前没有运行中或启动中的沙盒。"))
+    m["settings.sandboxesLoading"] = listOf(Node.Text("加载中…"))
+    m["settings.sandboxesHistory"] = listOf(Node.Text("历史记录"))
+    m["settings.sandboxesAllSandboxes"] = listOf(Node.Text("所有沙盒"))
+    m["settings.sandboxesEmptyHistory"] = listOf(Node.Text("暂无沙盒。当检查需要时，Agent 会自动创建。"))
+    m["settings.sandboxesCouldNotLoad"] = listOf(Node.Text("无法加载沙盒列表。"))
+    m["settings.sandboxesShowMore"] = listOf(Node.Text("显示更多"))
+    m["settings.sandboxesShowingOf"] = listOf(Node.Text("已显示 "), Node.Arg("shown"), Node.Text(" / "), Node.Arg("total"))
+    m["settings.sandboxesStop"] = listOf(Node.Text("停止"))
+    m["settings.sandboxesStopTitle"] = listOf(Node.Text("停止此沙盒？"))
+    m["settings.sandboxesStopLinuxDesc"] = listOf(Node.Text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。"))
+    m["settings.sandboxesStopEphemeralDesc"] = listOf(Node.Text("停止后将不再累计核时。"), Node.Arg("copy"))
+    m["settings.sandboxesAndroidStopCopy"] = listOf(Node.Text("Android 设备及其数据将被丢弃，无法再唤醒。"))
+    m["settings.sandboxesWindowsStopCopy"] = listOf(Node.Text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。"))
+    m["settings.sandboxesTurnOffTitle"] = listOf(Node.Text("关闭沙盒功能？"))
+    m["settings.sandboxesTurnOffConfirm"] = listOf(Node.Text("关闭"))
+    m["settings.sandboxesTurnOffNoRunning"] = listOf(Node.Text("当前没有运行中的沙盒。"))
+    m["settings.sandboxesTurnOffOneRunning"] = listOf(Node.Text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。"))
+    m["settings.sandboxesTurnOffManyRunning"] = listOf(Node.Arg("count"), Node.Text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。"))
+    m["settings.sandboxesTurnOffWillStop"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个沙盒将被停止。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个沙盒将被停止。")))))
+    m["settings.sandboxesTurnOffAndroidDiscarded"] = listOf(Node.Text("Android 设备将被丢弃。"))
+    m["settings.sandboxesTurnOffWindowsDiscarded"] = listOf(Node.Text("Windows 沙盒及其文件和已安装程序将被丢弃。"))
+    m["settings.sandboxesTurnOffLinuxKept"] = listOf(Node.Text("Linux 磁盘将保留 30 天。"))
+    m["settings.sandboxesTurnOffAgentsCannot"] = listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。"))
+    m["settings.sandboxesTurnOffAgentsCannotWakeLinux"] = listOf(Node.Arg("stops"), Node.Text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。"))
+    m["settings.sandboxesDeleteTitle"] = listOf(Node.Text("删除此沙盒（"), Node.Arg("image"), Node.Text("）？"))
+    m["settings.sandboxesDeleteDesc"] = listOf(Node.Text("此操作将立即删除"), Node.Arg("used"), Node.Text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。"))
+    m["settings.sandboxesDeleteDiskSize"] = listOf(Node.Text("其 "), Node.Arg("gb"), Node.Text(" GB 磁盘"))
+    m["settings.sandboxesDeleteDiskUsed"] = listOf(Node.Text("其磁盘（已用 "), Node.Arg("disk"), Node.Text("）"))
+    m["settings.sandboxesDeleteMenu"] = listOf(Node.Text("删除…"))
+    m["settings.sandboxesDeleteConfirm"] = listOf(Node.Text("删除"))
+    m["settings.sandboxesHistoryButton"] = listOf(Node.Text("历史记录"))
+    m["settings.sandboxesHideHistoryButton"] = listOf(Node.Text("隐藏历史记录"))
+    m["settings.sandboxesHistoryLoadFailed"] = listOf(Node.Text("无法加载历史记录，请关闭后重新展开重试。"))
+    m["settings.sandboxesStopWaiting"] = listOf(Node.Text("停止等待"))
+    m["settings.sandboxesForOwnTerminal"] = listOf(Node.Text("用于你自己的终端"))
+    m["settings.sandboxesForSession"] = listOf(Node.Text("用于 "), Node.Arg("title"))
+    m["settings.sandboxesForPrefix"] = listOf(Node.Text("用于 "))
+    m["settings.sandboxesUntitledConversation"] = listOf(Node.Text("未命名对话"))
+    m["settings.sandboxesStateStarting"] = listOf(Node.Text("启动中"))
+    m["settings.sandboxesStateSeeding"] = listOf(Node.Text("正在复制代码工作区"))
+    m["settings.sandboxesStateRunning"] = listOf(Node.Text("运行中"))
+    m["settings.sandboxesStateStopping"] = listOf(Node.Text("停止中"))
+    m["settings.sandboxesStateStopped"] = listOf(Node.Text("已停止"))
+    m["settings.sandboxesStateCancelled"] = listOf(Node.Text("已取消"))
+    m["settings.sandboxesStateWaking"] = listOf(Node.Text("唤醒中"))
+    m["settings.sandboxesStateFailed"] = listOf(Node.Text("失败"))
+    m["settings.sandboxesStateDeleted"] = listOf(Node.Text("已删除"))
+    m["settings.sandboxesStateQueued"] = listOf(Node.Text("排队中"))
+    m["settings.sandboxesStateResetting"] = listOf(Node.Text("重置中"))
+    m["settings.sandboxesStateDeviceDiscarded"] = listOf(Node.Text("设备已丢弃"))
+    m["settings.sandboxesStateStoppedDeviceDiscarded"] = listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 设备已丢弃"))
+}
+
+private fun putSettingsZhHans5(m: MutableMap<String, List<Node>>) {
+    m["settings.sandboxesStateFilesDeleted"] = listOf(Node.Text("已停止 · 文件已删除"))
+    m["settings.sandboxesStateStoppedFilesDeleted"] = listOf(Node.Text("已停止："), Node.Arg("reason"), Node.Text(" · 文件已删除"))
+    m["settings.sandboxesStopReasonAgent"] = listOf(Node.Text("由 Agent 停止"))
+    m["settings.sandboxesStopReasonOwner"] = listOf(Node.Text("由你停止"))
+    m["settings.sandboxesStopReasonAdmin"] = listOf(Node.Text("由管理员停止"))
+    m["settings.sandboxesStopReasonSessionEnded"] = listOf(Node.Text("所属会话已结束"))
+    m["settings.sandboxesStopReasonTtl"] = listOf(Node.Text("运行时间已到期"))
+    m["settings.sandboxesStopReasonIdle"] = listOf(Node.Text("空闲超过 15 分钟"))
+    m["settings.sandboxesStopReasonAccountDisabled"] = listOf(Node.Text("账号已停用"))
+    m["settings.sandboxesStopReasonSwitchedOff"] = listOf(Node.Text("沙盒功能已关闭"))
+    m["settings.sandboxesStopReasonLost"] = listOf(Node.Text("对应 Pod 已丢失"))
+    m["settings.sandboxesStopReasonOom"] = listOf(Node.Text("内存不足"))
+    m["settings.sandboxesStopReasonNetwork"] = listOf(Node.Text("网络未隔离"))
+    m["settings.sandboxesStopReasonNoCapacity"] = listOf(Node.Text("当前无足够容量唤醒"))
+    m["settings.sandboxesStopReasonSettings"] = listOf(Node.Text("已在设置中关闭"))
+    m["settings.sandboxesPurgeReasonExpired"] = listOf(Node.Text("上次停止后已满 30 天"))
+    m["settings.sandboxesPurgeReasonAgent"] = listOf(Node.Text("由 Agent 删除"))
+    m["settings.sandboxesPurgeReasonOwner"] = listOf(Node.Text("由你删除"))
+    m["settings.sandboxesPurgeReasonAdmin"] = listOf(Node.Text("由管理员删除"))
+    m["settings.sandboxesPurgeReasonAccountDeleted"] = listOf(Node.Text("账号已删除"))
+    m["settings.sandboxesPurgeReasonRecycled"] = listOf(Node.Text("已回收以腾出空间给新沙盒"))
+    m["settings.sandboxesPurgeReasonFailedStale"] = listOf(Node.Text("失败后已被清理"))
+    m["settings.sandboxesPurgeReasonDiskLost"] = listOf(Node.Text("磁盘已丢失"))
+    m["settings.sandboxesWaitingForRoom"] = listOf(Node.Text("正在等待空闲资源"))
+    m["settings.sandboxesPosition"] = listOf(Node.Text("第 "), Node.Arg("pos"), Node.Text(" 位"))
+    m["settings.sandboxesSinceClock"] = listOf(Node.Text("始于 "), Node.Arg("time"))
+    m["settings.sandboxesStartedClock"] = listOf(Node.Text("开始于 "), Node.Arg("time"))
+    m["settings.sandboxesStopsNow"] = listOf(Node.Text("即将停止"))
+    m["settings.sandboxesStopsNowLower"] = listOf(Node.Text("即将停止"))
+    m["settings.sandboxesTimeLeftHours"] = listOf(Node.Text("剩余 "), Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["settings.sandboxesTimeLeftMinutes"] = listOf(Node.Text("剩余 "), Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["settings.sandboxesDiskKeptUntil"] = listOf(Node.Text("磁盘保留至 "), Node.Arg("date"))
+    m["settings.sandboxesWhenStarted"] = listOf(Node.Text("启动于"))
+    m["settings.sandboxesWhenSince"] = listOf(Node.Text("始于"))
+    m["settings.sandboxesWhenMade"] = listOf(Node.Text("创建于"))
+    m["settings.sandboxesQueuedWaiting"] = listOf(Node.Text("排队中：正在等待空闲资源"))
+    m["settings.sandboxesQueuedWaitingSince"] = listOf(Node.Text("排队中：自 "), Node.Arg("time"), Node.Text(" 起等待空闲资源"))
+    m["settings.sandboxesQueuedPosition"] = listOf(Node.Text("排队中 · 第 "), Node.Arg("pos"), Node.Text(" 位"))
+    m["settings.sandboxesHistoryCreated"] = listOf(Node.Text("已创建"))
+    m["settings.sandboxesHistoryWoken"] = listOf(Node.Text("已唤醒"))
+    m["settings.sandboxesHistoryQueuedForRoom"] = listOf(Node.Text("已进入资源排队"))
+    m["settings.sandboxesHistoryQueueStarted"] = listOf(Node.Text("排队结束并已启动"))
+    m["settings.sandboxesHistoryQueueStartedAfter"] = listOf(Node.Text("排队 "), Node.Arg("wait"), Node.Text(" 后已启动"))
+    m["settings.sandboxesHistoryQueueTimedOut"] = listOf(Node.Text("已离开队列：无空闲资源"))
+    m["settings.sandboxesHistoryQueueTimedOutAfter"] = listOf(Node.Text("等待 "), Node.Arg("wait"), Node.Text(" 后离开队列：无空闲资源"))
+    m["settings.sandboxesHistoryQueueCancelled"] = listOf(Node.Text("已离开队列：已停止"))
+    m["settings.sandboxesHistoryQueueCannotFit"] = listOf(Node.Text("已离开队列：所需规格过大"))
+    m["settings.sandboxesHistoryQueueLeft"] = listOf(Node.Text("已离开队列"))
+    m["settings.sandboxesHistoryCreatedBy"] = listOf(Node.Text("，由 "))
+    m["settings.sandboxesHistoryWokenFor"] = listOf(Node.Text("，用于 "))
+    m["settings.sandboxesDeletedOn"] = listOf(Node.Arg("label"), Node.Text("（"), Node.Arg("date"), Node.Text("）"))
+    m["settings.sandboxesDeletedReason"] = listOf(Node.Text("已删除："), Node.Arg("reason"))
+    m["settings.sandboxesDeletedOnReason"] = listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 删除："), Node.Arg("reason"))
+    m["settings.sandboxesFailedReason"] = listOf(Node.Text("失败："), Node.Arg("reason"))
+    m["settings.sandboxesBillMade"] = listOf(Node.Arg("name"), Node.Text("，创建于 "), Node.Arg("date"))
+    m["settings.sandboxesNothingRunning"] = listOf(Node.Text("当前没有运行中的沙盒"))
+    m["settings.sandboxesRunningNowSingleCore"] = listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时"))
+    m["settings.sandboxesRunningNowMultiCore"] = listOf(Node.Arg("count"), Node.Text(" 个运行中 · "), Node.Arg("cores"), Node.Text(" 核 · 每小时增加 "), Node.Arg("cores"), Node.Text(" 核时"))
+    m["settings.sandboxesRunningNowQueued"] = listOf(Node.Arg("running"), Node.Text(" · "), Node.Arg("queued"), Node.Text(" 个等待资源"))
+    m["settings.sandboxesHomeOff"] = listOf(Node.Text("已关闭"))
+    m["settings.sandboxesHomeRunning"] = listOf(Node.Arg("count"), Node.Text(" 个运行中"))
+    m["settings.sandboxesHomeQueued"] = listOf(Node.Arg("count"), Node.Text(" 个排队中"))
+    m["settings.sandboxesHomeRunningQueued"] = listOf(Node.Arg("running"), Node.Text(" 个运行中 · "), Node.Arg("queued"), Node.Text(" 个排队中"))
+    m["settings.sandboxesCpuLabel"] = listOf(Node.Text("CPU"))
+    m["settings.sandboxesMemoryLabel"] = listOf(Node.Text("内存"))
+    m["settings.sandboxesDiskLabel"] = listOf(Node.Text("磁盘"))
+    m["settings.sandboxesResourcesAria"] = listOf(Node.Arg("name"), Node.Text(" 的资源占用"))
+    m["settings.sandboxesWhenAndResourcesAria"] = listOf(Node.Arg("name"), Node.Text(" 的运行时间与资源占用"))
+    m["settings.sandboxesCoreSingle"] = listOf(Node.Arg("num"), Node.Text(" 核"))
+    m["settings.sandboxesCorePlural"] = listOf(Node.Arg("num"), Node.Text(" 核"))
+    m["settings.sandboxesDiskSize"] = listOf(Node.Arg("gb"), Node.Text(" GB 磁盘"))
+    m["settings.sandboxesDiskOf"] = listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total"))
+    m["settings.sandboxesWaitSec"] = listOf(Node.Arg("seconds"), Node.Text(" 秒"))
+    m["settings.sandboxesWaitMin"] = listOf(Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["settings.sandboxesWaitMinSec"] = listOf(Node.Arg("minutes"), Node.Text(" 分 "), Node.Arg("seconds"), Node.Text(" 秒"))
+    m["settings.sandboxesWaitHours"] = listOf(Node.Arg("hours"), Node.Text(" 小时"))
+    m["settings.sandboxesWaitHoursMin"] = listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟"))
+    m["settings.storageDrive"] = listOf(Node.Text("网盘"))
+    m["settings.storageFull"] = listOf(Node.Text("已满"))
+    m["settings.storageOfLimit"] = listOf(Node.Text(" / "), Node.Arg("limit"))
+    m["settings.storageDriveSplit"] = listOf(Node.Text("文件 "), Node.Arg("files"), Node.Text(" · 废纸篓 "), Node.Arg("trash"), Node.Text("（含历史版本）。手动删除前一直保留。"))
+    m["settings.storageNoteNear"] = listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。"))
+    m["settings.storageNoteNearWithTrash"] = listOf(Node.Text("达到 "), Node.Arg("limit"), Node.Text(" 后将停止上传。清空废纸篓可腾出 "), Node.Arg("trash"), Node.Text(" 空间。"))
+    m["settings.storageNoteFull"] = listOf(Node.Text("在网盘用量降至 "), Node.Arg("limit"), Node.Text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。"))
+    m["settings.storageOpenTrash"] = listOf(Node.Text("打开废纸篓"))
+    m["settings.storageReadFailed"] = listOf(Node.Text("无法读取存储信息"))
+    m["settings.storageReading"] = listOf(Node.Text("正在读取存储信息…"))
+    m["settings.storageKeptCaption"] = listOf(Node.Text("保存在此账号中，同一文件只计一次"))
+    m["settings.storageLegendDriveFiles"] = listOf(Node.Text("网盘文件 "), Node.Arg("size"))
+    m["settings.storageLegendTrash"] = listOf(Node.Text("废纸篓 "), Node.Arg("size"))
+    m["settings.storageLegendOther"] = listOf(Node.Text("其他内容 "), Node.Arg("size"))
+    m["settings.storageLegendFilesShort"] = listOf(Node.Text("文件 "), Node.Arg("size"))
+    m["settings.storageLegendOtherShort"] = listOf(Node.Text("其他 "), Node.Arg("size"))
+    m["settings.storageDriveStorage"] = listOf(Node.Text("网盘存储空间"))
+    m["settings.storageStoreFull"] = listOf(Node.Text("网盘存储空间已满，请联系运维人员提高上限。"))
+    m["settings.storageStoreNear"] = listOf(Node.Text("网盘存储空间已使用 "), Node.Arg("percent"), Node.Text("%。达到 100% 后将停止上传，请联系运维人员提高上限。"))
+    m["settings.storageEverythingElse"] = listOf(Node.Text("其他内容"))
+    m["settings.storageEverythingElseDesc"] = listOf(Node.Text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。"))
+    m["settings.storageEverythingElseDescQuota"] = listOf(Node.Text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。"))
+    m["settings.storageEverythingElseShort"] = listOf(Node.Text("会话图片、附件、证据文件及早期上传文件"))
+}
+
+private fun putSettingsZhHans6(m: MutableMap<String, List<Node>>) {
+    m["settings.storageEverythingElseNotLimited"] = listOf(Node.Text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制"))
+    m["settings.storageFilesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("formatted"), Node.Text(" 个文件")))))
+    m["settings.storageInThisAccount"] = listOf(Node.Text("在此账号中"))
+    m["settings.storageOtherStorage"] = listOf(Node.Text("其他存储"))
+    m["settings.storageStoredFiles"] = listOf(Node.Text("已存文件"))
+    m["settings.storageAddedEachWeek"] = listOf(Node.Text("每周新增"))
+    m["settings.storageFoot"] = listOf(Node.Text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。"))
+    m["settings.storageUpdating"] = listOf(Node.Text("更新中…"))
+    m["settings.storageAsOf"] = listOf(Node.Text("截至 "), Node.Arg("when"))
+    m["settings.storageCouldNotRead"] = listOf(Node.Text("无法读取："), Node.Arg("reason"))
+    m["settings.secretsOnMachinesNow"] = listOf(Node.Text("当前位于机器上"))
+    m["settings.secretsLiveCount"] = listOf(Node.Arg("count"), Node.Text(" 份生效中"))
+    m["settings.secretsLiveCountAttention"] = listOf(Node.Arg("count"), Node.Text(" 份生效中 · "), Node.Arg("attention"), Node.Text(" 项需注意"))
+    m["settings.secretsOnMachinesNote"] = listOf(Node.Text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。"))
+    m["settings.secretsUnconfirmedWarning"] = listOf(Node.Text("⚠ 位于 "), Node.Tag(0, listOf(Node.Arg("machine"))), Node.Text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), Node.Tag(1, listOf(Node.Arg("label"))), Node.Text("。"))
+    m["settings.secretsMachineFilter"] = listOf(Node.Text("机器"))
+    m["settings.secretsAllMachines"] = listOf(Node.Text("全部机器"))
+    m["settings.secretsShowRemoved"] = listOf(Node.Text("显示已删除（30 天内）"))
+    m["settings.secretsCouldNotLoadGrants"] = listOf(Node.Text("无法加载密钥副本："))
+    m["settings.secretsEmptyGrants"] = listOf(Node.Text("当前没有任何机器上存有密钥副本。"))
+    m["settings.secretsSavedHeader"] = listOf(Node.Text("已保存"))
+    m["settings.secretsAddSecret"] = listOf(Node.Text("添加密钥"))
+    m["settings.secretsSavedNote"] = listOf(Node.Text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。"))
+    m["settings.secretsCouldNotLoadSaved"] = listOf(Node.Text("无法加载已保存的密钥："))
+    m["settings.secretsEmptySaved"] = listOf(Node.Text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。"))
+    m["settings.secretsSavedFootnote"] = listOf(Node.Text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。"))
+    m["settings.secretsDeliveryCancelled"] = listOf(Node.Text("已取消下发"))
+    m["settings.secretsCopyRevoked"] = listOf(Node.Text("已撤销副本"))
+    m["settings.secretsCopyOnMachine"] = listOf(Node.Text("位于 "), Node.Arg("machine"), Node.Text(" 的“"), Node.Arg("label"), Node.Text("”。"))
+    m["settings.secretsEndCopyFailed"] = listOf(Node.Text("无法终止该副本"))
+    m["settings.secretsColSecret"] = listOf(Node.Text("密钥"))
+    m["settings.secretsColExposedAs"] = listOf(Node.Text("注入方式"))
+    m["settings.secretsColMachine"] = listOf(Node.Text("机器"))
+    m["settings.secretsColUsedBy"] = listOf(Node.Text("使用者"))
+    m["settings.secretsColState"] = listOf(Node.Text("状态"))
+    m["settings.secretsColLabel"] = listOf(Node.Text("名称"))
+    m["settings.secretsColSaved"] = listOf(Node.Text("保存时间"))
+    m["settings.secretsColLastUsed"] = listOf(Node.Text("最近使用"))
+    m["settings.secretsColLiveCopies"] = listOf(Node.Text("生效副本"))
+    m["settings.secretsFromSaved"] = listOf(Node.Text("来自已保存"))
+    m["settings.secretsEnteredOnCard"] = listOf(Node.Text("在请求卡中输入"))
+    m["settings.secretsExposureFile"] = listOf(Node.Text("文件"))
+    m["settings.secretsExposureEnv"] = listOf(Node.Text("环境变量"))
+    m["settings.secretsRunnerDeletedTag"] = listOf(Node.Text("（已删除）"))
+    m["settings.secretsUntitledTask"] = listOf(Node.Text("未命名任务"))
+    m["settings.secretsUntitledSession"] = listOf(Node.Text("未命名会话"))
+    m["settings.secretsKindTask"] = listOf(Node.Text("任务"))
+    m["settings.secretsKindSession"] = listOf(Node.Text("会话"))
+    m["settings.secretsEndsWithKind"] = listOf(Node.Arg("kind"), Node.Text(" · 随"), Node.Arg("kind"), Node.Text("结束"))
+    m["settings.secretsExpiresAt"] = listOf(Node.Arg("when"), Node.Text(" 过期"))
+    m["settings.secretsWaitingDelete"] = listOf(Node.Text("等待 "), Node.Arg("machine"), Node.Text(" 删除"))
+    m["settings.secretsRunnerDeletedAt"] = listOf(Node.Text("Runner 已删除于 "), Node.Arg("when"))
+    m["settings.secretsRemovedAt"] = listOf(Node.Arg("reason"), Node.Text(" · "), Node.Arg("when"))
+    m["settings.secretsChipActive"] = listOf(Node.Text("生效中"))
+    m["settings.secretsChipWaiting"] = listOf(Node.Text("等待下发"))
+    m["settings.secretsChipRemoving"] = listOf(Node.Text("移除中"))
+    m["settings.secretsChipUnconfirmed"] = listOf(Node.Text("未确认移除"))
+    m["settings.secretsChipRemoved"] = listOf(Node.Text("已移除"))
+    m["settings.secretsEndTaskEnded"] = listOf(Node.Text("任务已结束"))
+    m["settings.secretsEndSessionEnded"] = listOf(Node.Text("会话已结束"))
+    m["settings.secretsEndExpired"] = listOf(Node.Text("已过期"))
+    m["settings.secretsEndWithdrawn"] = listOf(Node.Text("已撤回"))
+    m["settings.secretsEndRevoked"] = listOf(Node.Text("已撤销"))
+    m["settings.secretsEndMoved"] = listOf(Node.Text("会话已迁移到另一台机器"))
+    m["settings.secretsEndRunnerDeleted"] = listOf(Node.Text("Runner 已删除"))
+    m["settings.secretsEndKeyUnreadable"] = listOf(Node.Text("机器无法读取其密钥"))
+    m["settings.secretsEndDeliveryFailed"] = listOf(Node.Text("下发失败"))
+    m["settings.secretsUnknownMachine"] = listOf(Node.Text("未知机器"))
+    m["settings.secretsOffline"] = listOf(Node.Arg("machine"), Node.Text(" 已离线"))
+    m["settings.secretsLastHeartbeat"] = listOf(Node.Text("上次心跳："), Node.Arg("ago"))
+    m["settings.secretsFetchedNotAcked"] = listOf(Node.Arg("machine"), Node.Text(" 在 "), Node.Arg("ago"), Node.Text(" 已拉取，但尚未确认"))
+    m["settings.secretsNotFetchedFor"] = listOf(Node.Arg("machine"), Node.Text(" 已 "), Node.Arg("span"), Node.Text(" 未拉取"))
+    m["settings.secretsTodayTime"] = listOf(Node.Text("今天 "), Node.Arg("time"))
+    m["settings.secretsNone"] = listOf(Node.Text("无"))
+    m["settings.secretsWaitingTag"] = listOf(Node.Text("（等待中）"))
+    m["settings.secretsReplace"] = listOf(Node.Text("替换"))
+    m["settings.secretsSavedSuccess"] = listOf(Node.Text("密钥已保存"))
+    m["settings.secretsSavedSuccessDetail"] = listOf(Node.Text("“"), Node.Arg("label"), Node.Text("”将出现在“使用已保存”中。"))
+    m["settings.secretsSaveFailed"] = listOf(Node.Text("无法保存密钥"))
+    m["settings.secretsAddDescription"] = listOf(Node.Text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。"))
+    m["settings.secretsLabelField"] = listOf(Node.Text("名称"))
+    m["settings.secretsLabelPlaceholder"] = listOf(Node.Text("OpenRouter key"))
+    m["settings.secretsValueField"] = listOf(Node.Text("密钥值"))
+    m["settings.secretsValuePlaceholder"] = listOf(Node.Text("粘贴密钥"))
+    m["settings.secretsReplacedSuccess"] = listOf(Node.Text("密钥已替换"))
+    m["settings.secretsReplacedSuccessDetail"] = listOf(Node.Text("后续使用“"), Node.Arg("label"), Node.Text("”时将获取新值。"))
+    m["settings.secretsReplaceFailed"] = listOf(Node.Text("无法替换密钥"))
+    m["settings.secretsReplaceTitle"] = listOf(Node.Text("替换“"), Node.Arg("label"), Node.Text("”"))
+    m["settings.secretsReplaceDescription"] = listOf(Node.Text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。"))
+    m["settings.secretsNewValueField"] = listOf(Node.Text("新密钥值"))
+    m["settings.secretsNewValuePlaceholder"] = listOf(Node.Text("粘贴新密钥"))
+    m["settings.secretsDeletedSuccess"] = listOf(Node.Text("密钥已删除"))
+    m["settings.secretsDeletedSuccessRevoking"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其 1 份生效副本正在撤销中。")), "other" to listOf(Node.Text("其 "), Node.Arg("count"), Node.Text(" 份生效副本正在撤销中。")))))
+    m["settings.secretsDeleteFailed"] = listOf(Node.Text("无法删除密钥"))
+    m["settings.secretsDeleteTitle"] = listOf(Node.Text("删除“"), Node.Arg("label"), Node.Text("”？"))
+    m["settings.secretsDeleteDescription"] = listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。"))
+    m["settings.secretsDeleteDescriptionWithCopies"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。")), "other" to listOf(Node.Text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), Node.Arg("count"), Node.Text(" 份副本仍在 "), Node.Arg("where"), Node.Text(" 上。")))))
+    m["settings.secretsAlsoRevokeCopies"] = listOf(Node.Text("同时撤销这 "), Node.Arg("copies"))
+    m["settings.secretsDeleteOneCopyDetail"] = listOf(Node.Arg("kind"), Node.Text("“"), Node.Arg("title"), Node.Text("”将在约 30 秒内失去 "), Node.Arg("exposed"), Node.Text("。"))
+    m["settings.secretsDeleteManyCopiesDetail"] = listOf(Node.Text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。"))
+}
+
+private fun putSettingsZhHans7(m: MutableMap<String, List<Node>>) {
+    m["settings.secretsLiveCopiesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 份生效副本")), "other" to listOf(Node.Arg("count"), Node.Text(" 份生效副本")))))
+    m["settings.secretsSpanSec"] = listOf(Node.Arg("count"), Node.Text(" 秒"))
+    m["settings.secretsSpanMin"] = listOf(Node.Arg("count"), Node.Text(" 分钟"))
+    m["settings.secretsSpanHour"] = listOf(Node.Arg("count"), Node.Text(" 小时"))
+    m["settings.secretsSpanDay"] = listOf(Node.Arg("count"), Node.Text(" 天"))
+    m["settings.secretsSpanAgo"] = listOf(Node.Arg("span"), Node.Text("前"))
+    m["settings.modelRoutingDescription"] = listOf(Node.Text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。"))
+    m["settings.modelRoutingSectionRouting"] = listOf(Node.Text("路由"))
+    m["settings.modelRoutingSectionModels"] = listOf(Node.Text("模型"))
+    m["settings.optimizeForFull"] = listOf(Node.Text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。"))
+    m["settings.modelRoutingPeriod"] = listOf(Node.Text("时间范围"))
+    m["settings.modelRoutingPeriod7d"] = listOf(Node.Text("最近 7 天"))
+    m["settings.modelRoutingPeriod30d"] = listOf(Node.Text("最近 30 天"))
+    m["settings.modelRoutingPeriodAll"] = listOf(Node.Text("全部时间"))
+    m["settings.modelRoutingAgent"] = listOf(Node.Text("Agent"))
+    m["settings.modelRoutingAllAgents"] = listOf(Node.Text("所有 Agent"))
+    m["settings.modelRoutingTabSubagents"] = listOf(Node.Text("SubAgents"))
+    m["settings.modelRoutingTabWorkflows"] = listOf(Node.Text("工作流"))
+    m["settings.modelRoutingLoadFailed"] = listOf(Node.Text("无法加载报告："), Node.Arg("reason"))
+    m["settings.modelRoutingQuotaPace7d"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")))))
+    m["settings.modelRoutingQuotaPace30d"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")))))
+    m["settings.modelRoutingQuotaPaceAll"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")))))
+    m["settings.modelRoutingNoSubagents7d"] = listOf(Node.Text("最近 7 天没有 SubAgent 运行。"))
+    m["settings.modelRoutingNoSubagents30d"] = listOf(Node.Text("最近 30 天没有 SubAgent 运行。"))
+    m["settings.modelRoutingNoSubagentsAll"] = listOf(Node.Text("尚未有 SubAgent 运行。"))
+    m["settings.modelRoutingNoWorkflows7d"] = listOf(Node.Text("最近 7 天没有工作流运行。"))
+    m["settings.modelRoutingNoWorkflows30d"] = listOf(Node.Text("最近 30 天没有工作流运行。"))
+    m["settings.modelRoutingNoWorkflowsAll"] = listOf(Node.Text("尚未有工作流运行。"))
+    m["settings.modelRoutingRunsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行")))))
+    m["settings.modelRoutingWorkflowCallsOfThem"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")), "other" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")))))
+    m["settings.modelRoutingDonePercent"] = listOf(Node.Arg("percent"), Node.Text("% 完成"))
+    m["settings.modelRoutingDonePercentRich"] = listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" 完成"))
+    m["settings.modelRoutingMovedOnCount"] = listOf(Node.Arg("count"), Node.Text(" 次切换"))
+    m["settings.modelRoutingWithoutSizePercent"] = listOf(Node.Arg("percent"), Node.Text("% 未指定规模"))
+    m["settings.modelRoutingModelsOutsideTier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个模型超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 个模型超出其层级运行")))))
+    m["settings.modelRoutingColModel"] = listOf(Node.Text("模型"))
+    m["settings.modelRoutingColTier"] = listOf(Node.Text("层级"))
+    m["settings.modelRoutingColQuality"] = listOf(Node.Text("质量"))
+    m["settings.modelRoutingColPrice"] = listOf(Node.Text("价格 / 百万输出"))
+    m["settings.modelRoutingColRanAt"] = listOf(Node.Text("运行层级"))
+    m["settings.modelRoutingColRuns"] = listOf(Node.Text("运行次数"))
+    m["settings.modelRoutingColDone"] = listOf(Node.Text("完成率"))
+    m["settings.modelRoutingColCost"] = listOf(Node.Text("费用"))
+    m["settings.modelRoutingColWorkflow"] = listOf(Node.Text("工作流"))
+    m["settings.modelRoutingColCalls"] = listOf(Node.Text("调用次数"))
+    m["settings.modelRoutingColFailed"] = listOf(Node.Text("失败"))
+    m["settings.modelRoutingColDuration"] = listOf(Node.Text("耗时"))
+    m["settings.modelRoutingRoutedByTier"] = listOf(Node.Text("按层级路由"))
+    m["settings.modelRoutingCalledByName"] = listOf(Node.Text("按名称调用"))
+    m["settings.modelRoutingCalledByNameNote"] = listOf(Node.Text("该 SubAgent 指定了模型名称，因此未按层级选择。"))
+    m["settings.modelRoutingNotRouted"] = listOf(Node.Text("未路由"))
+    m["settings.modelRoutingNamed"] = listOf(Node.Text("已指定"))
+    m["settings.modelRoutingNoRuns"] = listOf(Node.Text("无运行"))
+    m["settings.modelRoutingNoModel"] = listOf(Node.Text("无模型"))
+    m["settings.modelRoutingNoTierNoRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型")), "other" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型")))))
+    m["settings.modelRoutingAccountsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号")))))
+    m["settings.modelRoutingOutsideItsTier"] = listOf(Node.Text("超出其层级"))
+    m["settings.modelRoutingRunsOutsideTier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行")))))
+    m["settings.modelRoutingNoTierRoutedTimes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次")), "other" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次")))))
+    m["settings.modelRoutingRunsAtOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers")))))
+    m["settings.modelRoutingBarAriaLabel"] = listOf(Node.Text("运行层级 "), Node.Arg("label"))
+    m["settings.modelRoutingBarSegmentOutside"] = listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text("（超出其层级）"))
+    m["settings.modelRoutingBarTooltip"] = listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs"))
+    m["settings.modelRoutingBarTooltipDone"] = listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs"), Node.Text("，"), Node.Arg("percent"), Node.Text("% 完成"))
+    m["settings.modelRoutingFiguresDone"] = listOf(Node.Arg("done"), Node.Text(" 完成"))
+    m["settings.modelRoutingFiguresA11y"] = listOf(Node.Arg("ranAt"), Node.Text("，运行 "), Node.Arg("runs"), Node.Text("，完成率 "), Node.Arg("done"), Node.Text("，费用 "), Node.Arg("cost"))
+    m["settings.modelRoutingSubagentsFoot"] = listOf(Node.Text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。"))
+    m["settings.modelRoutingWorkflowsTotals"] = listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text("（共 "), Node.Arg("workflows"), Node.Text("）· "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text("，"), Node.Arg("failed"), Node.Text(" 次失败 · "), Node.Tag(2, listOf(Node.Arg("cost"))))
+    m["settings.modelRoutingWorkflowsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个工作流")), "other" to listOf(Node.Arg("count"), Node.Text(" 个工作流")))))
+    m["settings.modelRoutingCallsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用")))))
+    m["settings.modelRoutingRunningCount"] = listOf(Node.Arg("count"), Node.Text(" 个运行中"))
+    m["settings.modelRoutingWorkflowsFoot"] = listOf(Node.Text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。"))
+    m["settings.subagentsGroup"] = listOf(Node.Text("SubAgents"))
+    m["settings.subagentsEnabledDetail"] = listOf(Node.Text("允许此 Agent 在同一目录下将工作委派给其他提供商。"))
+    m["settings.subagentsWorkflows"] = listOf(Node.Text("工作流"))
+    m["settings.subagentsWorkflowsDetail"] = listOf(Node.Text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。"))
+    m["settings.subagentsWorkflowsNeedsSubagents"] = listOf(Node.Text("需要先开启 SubAgents。"))
+    m["settings.subagentsProviders"] = listOf(Node.Text("提供商"))
+    m["settings.subagentsProvidersDetail"] = listOf(Node.Text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。"))
+    m["settings.subagentsProvidersAllowedCount"] = listOf(Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total"))
+    m["settings.subagentsProvidersLine"] = listOf(Node.Text("已允许 "), Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。"))
+    m["settings.subagentsProvidersLoadFailed"] = listOf(Node.Text("无法加载提供商"))
+    m["settings.subagentsSaveBlockedFailed"] = listOf(Node.Text("无法保存屏蔽的提供商"))
+    m["settings.subagentsTierSaveFailed"] = listOf(Node.Text("无法保存层级"))
+    m["settings.subagentsNotSet"] = listOf(Node.Text("未设置"))
+    m["settings.subagentsAllLevels"] = listOf(Node.Text("S–XL（按推理强度）"))
+    m["settings.subagentsInheritsUnmeasured"] = listOf(Node.Arg("tiers"), Node.Text(" · 继承自 "), Node.Arg("row"), Node.Text(" · 未实测"))
+    m["settings.subagentsLearnedAdded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")))))
+    m["settings.subagentsLearnedRemoved"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")))))
+    m["settings.subagentsSubscription"] = listOf(Node.Text("订阅"))
+    m["settings.subagentsYours"] = listOf(Node.Text("自定义"))
+    m["settings.subagentsVaries"] = listOf(Node.Text("各有不同"))
+    m["settings.subagentsTierOfAria"] = listOf(Node.Arg("model"), Node.Text(" 的层级："), Node.Arg("text"))
+    m["settings.subagentsTierOfHelp"] = listOf(Node.Arg("model"), Node.Text(" 的层级"))
+    m["settings.subagentsNotEnoughRatings"] = listOf(Node.Text("评分不足"))
+    m["settings.subagentsNotEnoughTasks"] = listOf(Node.Text("任务不足"))
+    m["settings.subagentsNoRunsYet"] = listOf(Node.Text("暂无运行"))
+    m["settings.subagentsNotEnoughData"] = listOf(Node.Text("数据不足"))
+    m["settings.subagentsQualitySubagentsLine"] = listOf(Node.Arg("rating"), Node.Text(" · 已评 "), Node.Arg("rated"), Node.Text(" / "), Node.Arg("runs"), Node.Text(" 次"))
+    m["settings.subagentsQualityRatedBy"] = listOf(Node.Text("评分来源："), Node.Arg("raters"))
+}
+
+private fun putSettingsZhHans8(m: MutableMap<String, List<Node>>) {
+    m["settings.subagentsQualityTasksLine"] = listOf(Node.Text("首次通过率 "), Node.Arg("percent"), Node.Text("% · "), Node.Arg("count"), Node.Text(" 个任务"))
+    m["settings.subagentsQualityRatedShort"] = listOf(Node.Text("评分 "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")"))
+    m["settings.subagentsQualityDetailSubagents"] = listOf(Node.Text("SubAgents："), Node.Arg("text"))
+    m["settings.subagentsQualityDetailTasks"] = listOf(Node.Text("任务："), Node.Arg("text"))
+    m["settings.subagentsQualityFoot"] = listOf(Node.Text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。"))
+    m["settings.providersApiKeys"] = listOf(Node.Text("API 密钥"))
+    m["settings.providersAddKey"] = listOf(Node.Text("添加密钥"))
+    m["settings.providersApiKeysWebSubtitle"] = listOf(Node.Text("您账号上的密钥，可在所有机器上使用并按 Token 计费。"))
+    m["settings.providersApiKeysDetail"] = listOf(Node.Text("保存在您的账号上，可在所有机器上使用——按 Token 计费。"))
+    m["settings.providersAccountPools"] = listOf(Node.Text("账号池"))
+    m["settings.providersAccountPoolsDetail"] = listOf(Node.Text("将多个账号归于同一名称下管理。"))
+    m["settings.providersNoKeysYet"] = listOf(Node.Text("暂无密钥"))
+    m["settings.providersEditOnWeb"] = listOf(Node.Text("添加或修改密钥请在网页端操作。"))
+    m["settings.providersPoolGone"] = listOf(Node.Text("该账号池已不存在。"))
+    m["settings.providersKeyGone"] = listOf(Node.Text("该提供商已不存在。"))
+    m["settings.providersSubscriptionToken"] = listOf(Node.Text("订阅令牌"))
+    m["settings.providersSubscriptionTokenOnly"] = listOf(Node.Text("订阅令牌，仅限 Claude Code"))
+    m["settings.providersVendorsAria"] = listOf(Node.Text("厂商"))
+    m["settings.providersAllChip"] = listOf(Node.Text("全部"))
+    m["settings.providersKeysCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个密钥")), "other" to listOf(Node.Arg("count"), Node.Text(" 个密钥")))))
+    m["settings.providersAddVendorKeyAria"] = listOf(Node.Text("添加 "), Node.Arg("vendor"), Node.Text(" 密钥"))
+    m["settings.providersAdd"] = listOf(Node.Text("添加"))
+    m["settings.providersNoVendorKeys"] = listOf(Node.Text("暂无 "), Node.Arg("vendor"), Node.Text(" 密钥"))
+    m["settings.providersNoVendorKeysDesc"] = listOf(Node.Text("添加一个后即可在所有机器上使用。"))
+    m["settings.providersPoolsUsingKeys"] = listOf(Node.Text("使用这些密钥的账号池"))
+    m["settings.providersPoolAccountsDispatch"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个账号 · 自动调度至有剩余配额的账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号 · 自动调度至有剩余配额的账号")))))
+    m["settings.providersNewPool"] = listOf(Node.Text("新建账号池"))
+    m["settings.providersDeleted"] = listOf(Node.Text("已删除提供商"))
+    m["settings.providersCreated"] = listOf(Node.Text("已添加提供商"))
+    m["settings.providersUpdated"] = listOf(Node.Text("已更新提供商"))
+    m["settings.providersDeleteTitle"] = listOf(Node.Text("删除 "), Node.Arg("label"), Node.Text("？"))
+    m["settings.providersDeleteKey"] = listOf(Node.Text("删除密钥"))
+    m["settings.providersRunsOn"] = listOf(Node.Text("可用于"))
+    m["settings.providersStartsOn"] = listOf(Node.Text("默认模型"))
+    m["settings.providersInPool"] = listOf(Node.Text("位于账号池“"), Node.Arg("pool"), Node.Text("”"))
+    m["settings.providersLastUsed"] = listOf(Node.Text("上次使用于 "), Node.Arg("when"))
+    m["settings.providersNeverUsed"] = listOf(Node.Text("从未用过"))
+    m["settings.providersDisabled"] = listOf(Node.Text("已禁用"))
+    m["settings.providersRefreshBalance"] = listOf(Node.Text("刷新余额"))
+    m["settings.providersAddProviderTitle"] = listOf(Node.Text("添加提供商"))
+    m["settings.providersAddProviderSubtitle"] = listOf(Node.Text("选择一个模型提供商开始配置。每个提供商均使用您自己的密钥，仅您可见。"))
+    m["settings.providersCantFindProvider"] = listOf(Node.Text("找不到您的提供商？请选择“自定义”手动填写接口地址。"))
+    m["settings.providersAlreadySignedInOn"] = listOf(Node.Text("已在 "), Node.Arg("machine"), Node.Text(" 上登录"))
+    m["settings.providersConnected"] = listOf(Node.Text("已连接"))
+    m["settings.providersConnectedCount"] = listOf(Node.Text("已连接 · "), Node.Arg("count"), Node.Text(" 个密钥"))
+    m["settings.providersCustom"] = listOf(Node.Text("自定义"))
+    m["settings.providersManualEndpoint"] = listOf(Node.Text("手动填写接口地址"))
+    m["settings.providersEditKey"] = listOf(Node.Text("编辑密钥"))
+    m["settings.providersEditProviderTitle"] = listOf(Node.Text("编辑 "), Node.Arg("label"))
+    m["settings.providersConnectVendorTitle"] = listOf(Node.Text("连接 "), Node.Arg("vendor"))
+    m["settings.providersAddCustomTitle"] = listOf(Node.Text("添加自定义提供商"))
+    m["settings.providersBackAll"] = listOf(Node.Text("‹ 所有提供商"))
+    m["settings.providersBackProviders"] = listOf(Node.Text("‹ 提供商"))
+    m["settings.providersNameThis"] = listOf(Node.Text("命名此提供商"))
+    m["settings.providersNamePlaceholder"] = listOf(Node.Text("例如：我的提供商"))
+    m["settings.providersAlreadyHaveKeys"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("您已有 1 个 "), Node.Arg("vendor"), Node.Text(" 密钥——名称用于在选择模型时加以区分。")), "other" to listOf(Node.Text("您已有 "), Node.Arg("count"), Node.Text(" 个 "), Node.Arg("vendor"), Node.Text(" 密钥——名称用于在选择模型时加以区分。")))))
+    m["settings.providersEndpoint"] = listOf(Node.Text("接口地址"))
+    m["settings.providersApiDialect"] = listOf(Node.Text("API 协议"))
+    m["settings.providersDialectClaude"] = listOf(Node.Text("Anthropic 兼容 (Claude)"))
+    m["settings.providersDialectCodex"] = listOf(Node.Text("OpenAI 兼容 (Codex)"))
+    m["settings.providersDialectHintCodex"] = listOf(Node.Text("此接口使用的 API 协议及其基础 URL（例如到 /v1 为止）。"))
+    m["settings.providersDialectHintClaude"] = listOf(Node.Text("此接口使用的 API 协议及其基础 URL（厂商为 Claude Code 提供的接口地址）。"))
+    m["settings.providersUsePlanTitle"] = listOf(Node.Text("使用您的 "), Node.Arg("plan"), Node.Text(" 套餐"))
+    m["settings.providersPasteKeyTitle"] = listOf(Node.Text("粘贴您的 "), Node.Arg("vendor"), Node.Text(" API 密钥"))
+    m["settings.providersApiKey"] = listOf(Node.Text("API 密钥"))
+    m["settings.providersGetApiKey"] = listOf(Node.Text("获取 API 密钥 ↗"))
+    m["settings.providersKeyType"] = listOf(Node.Text("密钥类型"))
+    m["settings.providersPayAsYouGo"] = listOf(Node.Text("按量计费"))
+    m["settings.providersSignInPlanLead"] = listOf(Node.Tag(0, listOf(Node.Arg("plan"), Node.Text(" 通过在机器上登录使用，无需填写密钥。"))), Node.Text("请在您的任意一台机器上使用 Kimi CLI 登录 Kimi Code（支持 kimi.com 或 kimi.ai），对应会话将自动使用您的套餐。"))
+    m["settings.providersOpenMachines"] = listOf(Node.Text("前往机器设置"))
+    m["settings.providersYourAccountIsOn"] = listOf(Node.Text("账号所在区域"))
+    m["settings.providersPlatformAria"] = listOf(Node.Arg("vendor"), Node.Text(" 平台"))
+    m["settings.providersKeepCurrentKeyPlaceholder"] = listOf(Node.Text("留空以保留当前密钥"))
+    m["settings.providersProviderApiKeyPlaceholder"] = listOf(Node.Text("提供商 API 密钥"))
+    m["settings.providersStoredEncrypted"] = listOf(Node.Text("加密存储——仅您本人可见。"))
+    m["settings.providersShowCurrentKey"] = listOf(Node.Text("查看当前密钥"))
+    m["settings.providersCouldNotLoadKey"] = listOf(Node.Text("无法加载密钥"))
+    m["settings.providersCheckWithCursorFirst"] = listOf(Node.Arg("action"), Node.Text("前会先通过 Cursor 验证。"))
+    m["settings.providersTestRequestFirst"] = listOf(Node.Arg("action"), Node.Text("前会先发送一次轻量测试请求。"))
+    m["settings.providersActionSaving"] = listOf(Node.Text("保存"))
+    m["settings.providersActionConnecting"] = listOf(Node.Text("连接"))
+    m["settings.providersAgyPrivacyHint"] = listOf(Node.Text("Antigravity CLI、OpenCode 和 Pi 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。agy 还会向 Google 发送使用统计信息（不含对话内容），且无法关闭。"))
+    m["settings.providersWhoGetsKey"] = listOf(Node.Text("谁会获取此密钥"))
+    m["settings.providersWhoCliEnv"] = listOf(Node.Arg("engines"), Node.Text(" 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。"))
+    m["settings.providersWhoClaudeGateway"] = listOf(Node.Arg("engine"), Node.Text(" 上的会话永远不会获取该密钥：密钥仅保存在 Orbit 服务器上由服务器转发请求，Runner 只会获得仅限该会话使用的临时令牌。"))
+    m["settings.providersWhoOrbitTest"] = listOf(Node.Text("Orbit 服务器仅在连接时使用它进行测试。"))
+    m["settings.providersWhoCursorCli"] = listOf(Node.Arg("engine"), Node.Text(" 上的会话会将其交给 Runner 上的 CLI，Agent 运行的命令无法读取。"))
+    m["settings.providersWhoCursorCheck"] = listOf(Node.Text("连接时由安装了 "), Node.Arg("engine"), Node.Text(" 的 Runner 进行验证，不会消耗您的请求额度。"))
+    m["settings.providersWhoCursorExclusive"] = listOf(Node.Text("它不会用于其他引擎，其他密钥也不能用于 "), Node.Arg("engine"), Node.Text("。"))
+    m["settings.providersWhoDsh"] = listOf(Node.Text("DeepSeek Harness 不会将其暴露给所执行的命令，但以同一 Runner 用户身份运行的其他程序仍可从 Harness 进程中读取。"))
+    m["settings.providersWhoOrbitTestBalance"] = listOf(Node.Text("Orbit 服务器在连接测试以及查询此 DeepSeek 账号余额时会使用该密钥。"))
+    m["settings.providersWorksWith"] = listOf(Node.Text("适用引擎"))
+    m["settings.providersWorksWithConnectingNote"] = listOf(Node.Text("— 启动会话时选择引擎，此密钥可作为其提供商之一"))
+    m["settings.providersWorksWithSavedNote"] = listOf(Node.Text("— 在任意适用引擎的会话提供商菜单中选择使用"))
+    m["settings.providersWorksWithFooter"] = listOf(Node.Text("在输入框的模型菜单 → 提供商中选择此密钥即可用于这些引擎的会话。"))
+    m["settings.providersWorksWithCursorNote"] = listOf(Node.Text("— 仅限 "), Node.Arg("engine"), Node.Text("；使用此密钥的会话将计入其 Cursor 套餐"))
+    m["settings.providersWorksWithCursorHow"] = listOf(Node.Text("Cursor 自带 Agent · 使用各机器上 Cursor 提供的模型"))
+    m["settings.providersWorksWithDshHow"] = listOf(Node.Text("DeepSeek 官方 Agent"))
+    m["settings.providersWorksWithOpenCodeHow"] = listOf(Node.Text("作为 OpenCode 提供商"))
+    m["settings.providersWorksWithPiHow"] = listOf(Node.Text("作为 Pi 提供商"))
+}
+
+private fun putSettingsZhHans9(m: MutableMap<String, List<Node>>) {
+    m["settings.providersWorksWithAnthropicHow"] = listOf(Node.Text("DeepSeek 的 Anthropic 兼容 API"))
+    m["settings.providersWorksWithDshModels"] = listOf(Node.Text("使用各机器上目录中的模型"))
+    m["settings.providersAdvanced"] = listOf(Node.Text("高级设置"))
+    m["settings.providersFromPreset"] = listOf(Node.Text("来自预设"))
+    m["settings.providersAutoFilled"] = listOf(Node.Text("自动填充"))
+    m["settings.providersModels"] = listOf(Node.Text("模型"))
+    m["settings.providersModelsFromRuntime"] = listOf(Node.Text("由各 Runner 上的 "), Node.Arg("cli"), Node.Text(" CLI 自动提供并刷新——新模型会自动出现，无需在此修改。"))
+    m["settings.providersDefaultTag"] = listOf(Node.Arg("model"), Node.Text("（默认）"))
+    m["settings.providersModelsMaintainedDsh"] = listOf(Node.Text("供 "), Node.Arg("engines"), Node.Text(" 使用——由 Orbit 根据 "), Node.Arg("vendor"), Node.Text(" 官方目录维护。DeepSeek Harness 在各机器上自行列出模型。"))
+    m["settings.providersModelsMaintained"] = listOf(Node.Text("由 Orbit 根据 "), Node.Arg("vendor"), Node.Text(" 官方目录维护并自动刷新——新模型会自动出现，最新模型将自动设为默认。"))
+    m["settings.providersModelId"] = listOf(Node.Text("模型 ID"))
+    m["settings.providersDisplayName"] = listOf(Node.Text("显示名称"))
+    m["settings.providersContext"] = listOf(Node.Text("上下文"))
+    m["settings.providersContextWindowAria"] = listOf(Node.Text("上下文窗口"))
+    m["settings.providersAddModel"] = listOf(Node.Text("添加模型"))
+    m["settings.providersNoModelsConfigured"] = listOf(Node.Text("未配置模型"))
+    m["settings.providersNoModelsWarning"] = listOf(Node.Text("未配置模型。您可以保存此密钥，但在添加至少一个模型前无法用它启动会话。"))
+    m["settings.providersNoModelsUseSuffix"] = listOf(Node.Text("正在使用此密钥，其下一轮将无法启动。"))
+    m["settings.providersListYoursToMaintain"] = listOf(Node.Text("此列表由您自行维护。"))
+    m["settings.providersFollowCatalogueAgain"] = listOf(Node.Text("重新跟随 "), Node.Arg("vendor"), Node.Text(" 官方目录"))
+    m["settings.providersEnabled"] = listOf(Node.Text("已启用"))
+    m["settings.providersEnabledOffStops"] = listOf(Node.Text("关闭后将在 "), Node.Arg("engines"), Node.Text(" 上停用，并从它们的提供商菜单中隐藏。"))
+    m["settings.providersDisabledHidden"] = listOf(Node.Text("已禁用的提供商将在选择器中隐藏。"))
+    m["settings.providersSaveFailed"] = listOf(Node.Text("无法保存提供商。"))
+    m["settings.providersConnectFailed"] = listOf(Node.Text("无法连接提供商。"))
+    m["settings.providersTestFailed"] = listOf(Node.Text("连接测试失败"))
+    m["settings.providersPlanKeyTypeHint"] = listOf(Node.Arg("plan"), Node.Text(" 密钥需要将密钥类型设为："), Node.Arg("plan"), Node.Text("。"))
+    m["settings.providersFixWithAgent"] = listOf(Node.Text("让 Agent 协助排查"))
+    m["settings.providersSaveAnyway"] = listOf(Node.Text("仍要保存"))
+    m["settings.providersFixWithAgentHelp"] = listOf(Node.Text("将以禁用状态保存此密钥，并为您准备好待确认发送的排查消息。"))
+    m["settings.providersTestingConnection"] = listOf(Node.Text("正在测试连接…"))
+    m["settings.providersKeyAccepted"] = listOf(Node.Text("密钥已接受。"))
+    m["settings.providersSwitchToRegion"] = listOf(Node.Text("切换至 "), Node.Arg("region"))
+    m["settings.providersTestAndEnable"] = listOf(Node.Text("测试并启用"))
+    m["settings.providersSaveKey"] = listOf(Node.Text("保存密钥"))
+    m["settings.providersConnect"] = listOf(Node.Text("连接"))
+    m["settings.providersIsOn"] = listOf(Node.Text("已启用 "), Node.Arg("label"))
+    m["settings.providersTurnOffTitle"] = listOf(Node.Text("停用 "), Node.Arg("label"), Node.Text("？"))
+    m["settings.providersTurnOff"] = listOf(Node.Text("停用"))
+    m["settings.providersCouldNotCheckKey"] = listOf(Node.Text("无法校验密钥"))
+    m["settings.providersCouldNotReachEndpoint"] = listOf(Node.Text("无法访问该接口地址"))
+    m["settings.providersCouldNotTestKey"] = listOf(Node.Text("无法测试该密钥"))
+    m["settings.providersDeleteSimpleTitle"] = listOf(Node.Text("删除“"), Node.Arg("label"), Node.Text("”？"))
+    m["settings.providersDeleteSimpleDetail"] = listOf(Node.Text("会话将无法再使用此密钥。此操作不可撤销。"))
+    m["settings.providersKeyHeader"] = listOf(Node.Text("密钥"))
+    m["settings.providersProtocol"] = listOf(Node.Text("协议"))
+    m["settings.providersDefaultModel"] = listOf(Node.Text("默认模型"))
+    m["settings.providersTurnOffNote"] = listOf(Node.Text("关闭后将在 "), Node.Arg("engines"), Node.Text(" 上停用。"))
+    m["settings.providersEndpointNoteCodex"] = listOf(Node.Arg("vendor"), Node.Text(" 的 OpenAI 兼容接口地址。"))
+    m["settings.providersEndpointNoteKimi"] = listOf(Node.Arg("vendor"), Node.Text(" 官方 API，由 Kimi CLI 原生调用。"))
+    m["settings.providersEndpointNoteAntigravity"] = listOf(Node.Arg("vendor"), Node.Text(" 官方 API，由 Antigravity CLI 原生调用。"))
+    m["settings.providersEndpointNoteCursor"] = listOf(Node.Arg("vendor"), Node.Text(" 官方 API，由 "), Node.Arg("engine"), Node.Text(" 直接使用该密钥通信。"))
+    m["settings.providersEndpointNoteGrok"] = listOf(Node.Arg("vendor"), Node.Text(" 官方 API，由 "), Node.Arg("engine"), Node.Text(" 原生调用。"))
+    m["settings.providersEndpointNoteHarness"] = listOf(Node.Arg("vendor"), Node.Text(" 的 Anthropic 兼容 API——"), Node.Arg("engines"), Node.Text(" 均通过它调用。"))
+    m["settings.providersEndpointNoteClaude"] = listOf(Node.Arg("vendor"), Node.Text(" 为 Claude Code 提供的接口地址。"))
+    m["settings.providersImpactOpenSessions"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个活跃会话")), "other" to listOf(Node.Arg("count"), Node.Text(" 个活跃会话")))))
+    m["settings.providersImpactTasksPinned"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个已固定任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个已固定任务")))))
+    m["settings.providersImpactNotInUse"] = listOf(Node.Text("未使用"))
+    m["settings.providersImpactNotInUseTitle"] = listOf(Node.Text("未使用"))
+    m["settings.providersImpactNoEngine"] = listOf(Node.Text("没有引擎使用它。"))
+    m["settings.providersImpactDeleteEngines"] = listOf(Node.Text("它将从所有适用的 "), Node.Arg("engines"), Node.Text(" 中移除："))
+    m["settings.providersImpactStopEngines"] = listOf(Node.Text("它将在所有适用的 "), Node.Arg("engines"), Node.Text(" 上停用："))
+    m["settings.providersImpactOneEngine"] = listOf(Node.Text("这 1 个引擎"))
+    m["settings.providersImpactBothEngines"] = listOf(Node.Text("这 2 个引擎"))
+    m["settings.providersImpactAllEngines"] = listOf(Node.Text("全部 "), Node.Arg("count"), Node.Text(" 个引擎"))
+    m["settings.providersImpactCheckFailed"] = listOf(Node.Text("无法检查使用情况："), Node.Arg("reason"))
+    m["settings.providersImpactNothingUses"] = listOf(Node.Text("当前没有任何会话或任务在使用它。"))
+    m["settings.providersImpactTurnOffSingle"] = listOf(Node.Arg("who"), Node.Text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将其切换至其他密钥——不会自动回退到 Runner 自身的登录账号。"))
+    m["settings.providersImpactTurnOffMany"] = listOf(Node.Arg("who"), Node.Text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将它们切换至其他密钥——不会自动回退到 Runner 自身的登录账号。"))
+    m["settings.providersImpactDeleteSingle"] = listOf(Node.Text("它将保留其当前引擎且无法运行，直到您将其切换至其他密钥。如需暂时停用，请关闭此密钥。"))
+    m["settings.providersImpactDeleteMany"] = listOf(Node.Text("它们将保留其当前引擎且无法运行，直到您将它们切换至其他密钥。如需暂时停用，请关闭此密钥。"))
+    m["settings.providersImpactThatSession"] = listOf(Node.Text("该会话"))
+    m["settings.providersImpactThoseSessions"] = listOf(Node.Text("这些会话"))
+    m["settings.providersImpactThePinnedTask"] = listOf(Node.Text("该已固定任务"))
+    m["settings.providersImpactThePinnedTasks"] = listOf(Node.Text("这些已固定任务"))
+    m["settings.providersImpactSessionsAndTasks"] = listOf(Node.Arg("sessions"), Node.Text("和"), Node.Arg("tasks"))
+    m["settings.deepseekBalanceTitle"] = listOf(Node.Text("DeepSeek 账号余额"))
+    m["settings.deepseekTopUp"] = listOf(Node.Text("前往 DeepSeek 充值"))
+    m["settings.deepseekTopUpArrow"] = listOf(Node.Text("前往 DeepSeek 充值 ↗"))
+    m["settings.deepseekTotal"] = listOf(Node.Text("总计"))
+    m["settings.deepseekGranted"] = listOf(Node.Text("赠送余额"))
+    m["settings.deepseekToppedUp"] = listOf(Node.Text("充值余额"))
+    m["settings.deepseekRefresh"] = listOf(Node.Text("刷新"))
+    m["settings.deepseekUpdated"] = listOf(Node.Text("更新时间"))
+    m["settings.deepseekUpdatedAgo"] = listOf(Node.Text("更新于 "), Node.Arg("ago"))
+    m["settings.deepseekUpdatedLowerAgo"] = listOf(Node.Text("更新于 "), Node.Arg("ago"))
+    m["settings.deepseekTriedAgo"] = listOf(Node.Text("尝试于 "), Node.Arg("ago"))
+    m["settings.deepseekLastTried"] = listOf(Node.Text("上次尝试"))
+    m["settings.deepseekBalance"] = listOf(Node.Text("余额"))
+    m["settings.deepseekAccountBalance"] = listOf(Node.Text("账号余额"))
+    m["settings.deepseekUnknown"] = listOf(Node.Text("未知"))
+    m["settings.deepseekBalanceUnknown"] = listOf(Node.Text("余额未知"))
+    m["settings.deepseekChecking"] = listOf(Node.Text("正在查询余额…"))
+    m["settings.deepseekCheckingAccount"] = listOf(Node.Text("正在查询账号余额…"))
+    m["settings.deepseekUnavailable"] = listOf(Node.Text("不可用"))
+    m["settings.deepseekUnavailableReason"] = listOf(Node.Text("余额不可用："), Node.Arg("reason"))
+    m["settings.deepseekRefreshFailed"] = listOf(Node.Text("无法刷新余额"))
+    m["settings.deepseekRefreshAria"] = listOf(Node.Text("刷新余额"))
+    m["settings.deepseekFailedTitle"] = listOf(Node.Text("无法获取余额"))
+    m["settings.deepseekKeyRejectedNext"] = listOf(Node.Text("请在上方粘贴有效密钥并保存，然后重试。"))
+}
+
+private fun putSettingsZhHans10(m: MutableMap<String, List<Node>>) {
+    m["settings.deepseekEditKeyThenRetry"] = listOf(Node.Text("请编辑密钥后重试。"))
+    m["settings.deepseekLowLine"] = listOf(Node.Text("余额 "), Node.Tag(0, listOf(Node.Arg("amounts"))), Node.Text("——余额过低，DeepSeek 调用将会失败"))
+    m["settings.deepseekLowTitle"] = listOf(Node.Text("余额过低——DeepSeek 调用将会失败"))
+    m["settings.deepseekLowDetailWeb"] = listOf(Node.Text("DeepSeek 返回该账号余额不足，无法支付更多请求。所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。"))
+    m["settings.deepseekLowDetail"] = listOf(Node.Text("所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。"))
+    m["settings.deepseekTopUpHint"] = listOf(Node.Text("将打开 platform.deepseek.com——充值完成后请在此刷新。"))
+    m["settings.deepseekMultiCurrency"] = listOf(Node.Text("各币种余额相互独立，DeepSeek 不会在不同币种之间换算。"))
+    m["settings.deepseekNoteWeb"] = listOf(Node.Text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的应用与成员都会消耗它，因此并非 Orbit 或当前会话的单独花费。赠送余额优先于充值余额消耗。"))
+    m["settings.deepseekNote"] = listOf(Node.Text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的请求都会消耗它，因此并非 Orbit 或单个会话的花费。优先消耗赠送余额。"))
+    m["settings.deepseekOpensInSafari"] = listOf(Node.Text("将在 Safari 中打开 platform.deepseek.com/top_up。"))
+    m["settings.deepseekOpensInBrowser"] = listOf(Node.Text("将在浏览器中打开 platform.deepseek.com/top_up。"))
+    m["settings.deepseekNoAmountYet"] = listOf(Node.Text("在 DeepSeek 返回结果前不显示金额。"))
+    m["settings.deepseekSameAccountOne"] = listOf(Node.Text("与 "), Node.Tag(0, listOf(Node.Arg("names"))), Node.Text(" 共用同一个 DeepSeek 账号——两者显示同一余额。"))
+    m["settings.deepseekSameAccountMany"] = listOf(Node.Text("与 "), Node.Tag(0, listOf(Node.Arg("names"))), Node.Text(" 共用同一个 DeepSeek 账号——均显示同一余额。"))
+    m["settings.deepseekSameAccountLead"] = listOf(Node.Text("与 "))
+    m["settings.deepseekSameAccountTailOne"] = listOf(Node.Text(" 共用同一个 DeepSeek 账号——两者显示同一余额。"))
+    m["settings.deepseekSameAccountTailMany"] = listOf(Node.Text(" 共用同一个 DeepSeek 账号——均显示同一余额。"))
+    m["settings.deepseekFailKeyRejected"] = listOf(Node.Text("API 密钥被拒绝"))
+    m["settings.deepseekFailNetwork"] = listOf(Node.Text("网络错误"))
+    m["settings.deepseekFailUpstream"] = listOf(Node.Text("DeepSeek 服务错误"))
+    m["settings.deepseekFailCouldNotLoad"] = listOf(Node.Text("无法加载"))
+    m["settings.deepseekAgoJustNow"] = listOf(Node.Text("刚刚"))
+    m["settings.deepseekAgoJustNowCap"] = listOf(Node.Text("刚刚"))
+    m["settings.deepseekAgoMin"] = listOf(Node.Arg("count"), Node.Text(" 分钟前"))
+    m["settings.deepseekAgoHour"] = listOf(Node.Arg("count"), Node.Text(" 小时前"))
+    m["settings.deepseekAgoDay"] = listOf(Node.Arg("count"), Node.Text(" 天前"))
+    m["settings.claudeRegionSupportedRegions"] = listOf(Node.Text("支持的地区"))
+    m["settings.claudeRegionCantUseOn"] = listOf(Node.Text("Claude Code 无法在 "), Node.Arg("machine"), Node.Text(" 上使用 Anthropic"))
+    m["settings.claudeRegionConnectionIsIn"] = listOf(Node.Arg("machine"), Node.Text(" 连接 Anthropic 的出口位于 "), Node.Arg("region"), Node.Text("，Anthropic 未在该地区提供 Claude 服务。"))
+    m["settings.claudeRegionCheckedProxy"] = listOf(Node.Text("检查于 "), Node.Arg("when"), Node.Text(" · Claude 连接地区："), Node.Arg("region"), Node.Text("（通过代理）"))
+    m["settings.claudeRegionCheckedNoProxy"] = listOf(Node.Text("检查于 "), Node.Arg("when"), Node.Text(" · Claude 连接地区："), Node.Arg("region"), Node.Text("（未使用代理）"))
+    m["settings.claudeRegionUseAnotherProvider"] = listOf(Node.Text("改用其他提供商"))
+    m["settings.claudeRegionMoveToAnotherMachine"] = listOf(Node.Text("迁移到其他机器"))
+    m["settings.claudeRegionCheckAgain"] = listOf(Node.Text("重新检查"))
+    m["settings.claudeRegionCheckAgainTitle"] = listOf(Node.Text("重新检查"))
+    m["settings.claudeRegionAnthropicUnavailableOn"] = listOf(Node.Text("Anthropic 在 "), Node.Arg("machine"), Node.Text(" 上不可用"))
+    m["settings.claudeRegionAttention"] = listOf(Node.Text("Claude Code 无法在此使用 Anthropic"))
+    m["settings.claudeRegionNotSupported"] = listOf(Node.Text("不支持该地区"))
+    m["settings.claudeRegionMachineNote"] = listOf(Node.Text("此机器连接 Claude 的出口位于 "), Node.Arg("region"), Node.Text("，Anthropic 未在该地区提供 Claude 服务，因此 Orbit 不会在此使用 Anthropic 账号或密钥，也不会发起 Claude 登录。Claude Code 仍可使用其他提供商的密钥运行。"))
+    m["settings.claudeRegionAttentionDetail"] = listOf(Node.Text("Anthropic 未在 "), Node.Arg("region"), Node.Text(" 提供 Claude 服务。"))
+    m["settings.claudeRegionAccountsCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号")))))
+    m["settings.claudeRegionDetails"] = listOf(Node.Text("详情"))
+    m["settings.claudeRegionCheckFailed"] = listOf(Node.Text("无法重新检查"))
+}
+
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(1043) {
+    putSettingsZhHans0(this)
+    putSettingsZhHans1(this)
+    putSettingsZhHans2(this)
+    putSettingsZhHans3(this)
+    putSettingsZhHans4(this)
+    putSettingsZhHans5(this)
+    putSettingsZhHans6(this)
+    putSettingsZhHans7(this)
+    putSettingsZhHans8(this)
+    putSettingsZhHans9(this)
+    putSettingsZhHans10(this)
+}

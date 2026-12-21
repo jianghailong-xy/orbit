@@ -1728,6 +1728,7 @@ struct DeepSeekKeyPageView: View {
     var edit: ProviderKeyEditActions? = nil
     /// Delete the key; why it didn't go, or nil.
     var delete: (() async -> String?)? = nil
+    @Environment(\.l10n) private var l10n
     @State private var refreshing = false
     @State private var editing: ConfiguredProvider?
     @State private var confirmingDelete = false
@@ -1735,13 +1736,13 @@ struct DeepSeekKeyPageView: View {
     @State private var deleteFailure: String?
 
     var body: some View {
-        let state = DeepSeekBalance.state(reading)
+        let state = DeepSeekBalance.state(reading, l10n: l10n)
         Form {
             if DeepSeekBalance.applies(to: key) {
                 Section {
                     balance(state)
                 } header: {
-                    SettingsHeader(DeepSeekBalance.title)
+                    SettingsHeader(DeepSeekBalance.title(l10n))
                 } footer: {
                     footer(state)
                 }
@@ -1758,27 +1759,27 @@ struct DeepSeekKeyPageView: View {
                     }
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.worksWith)
+                SettingsHeader(DeepSeekBalance.worksWith(l10n))
             } footer: {
-                Text(DeepSeekBalance.worksWithFooter)
+                Text(DeepSeekBalance.worksWithFooter(l10n))
             }
             // The key itself (board iOS 2 ②): the protocol its endpoint speaks, its default model by name
             // and its endpoint, and Edit key. Turning it off stops it on every engine above (③).
             Section {
-                LabeledContent(DeepSeekBalance.protocolLabel, value: SessionProviderChoices.runtimeSummary(key.runtime))
+                LabeledContent(DeepSeekBalance.protocolLabel(l10n), value: SessionProviderChoices.runtimeSummary(key.runtime))
                 if let model = DeepSeekBalance.defaultModelName(key) {
-                    LabeledContent(DeepSeekBalance.defaultModel, value: model)
+                    LabeledContent(DeepSeekBalance.defaultModel(l10n), value: model)
                 }
                 if let host = DeepSeekBalance.endpointHost(key) {
-                    LabeledContent(DeepSeekBalance.endpoint, value: host)
+                    LabeledContent(DeepSeekBalance.endpoint(l10n), value: host)
                 }
                 if edit != nil {
-                    Button(ProviderKeyEdit.edit) { editing = key }
+                    Button(ProviderKeyEdit.edit(l10n)) { editing = key }
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.keyHeader)
+                SettingsHeader(DeepSeekBalance.keyHeader(l10n))
             } footer: {
-                if let note = DeepSeekBalance.turnOffNote(key) { Text(note) }
+                if let note = DeepSeekBalance.turnOffNote(key, l10n: l10n) { Text(note) }
             }
             if delete != nil {
                 Section {
@@ -1786,7 +1787,7 @@ struct DeepSeekKeyPageView: View {
                         confirmingDelete = true
                     } label: {
                         HStack {
-                            Text(ProviderKeyEdit.delete)
+                            Text(ProviderKeyEdit.delete(l10n))
                             if deleting {
                                 Spacer()
                                 ProgressView()
@@ -1795,7 +1796,7 @@ struct DeepSeekKeyPageView: View {
                     }
                     .disabled(deleting)
                 } header: {
-                    Text(SettingsCopy.dangerZone).foregroundStyle(.red)
+                    Text(SettingsCopy.dangerZone(l10n)).foregroundStyle(.red)
                 } footer: {
                     if let deleteFailure {
                         Text(deleteFailure).foregroundStyle(.red)
@@ -1806,8 +1807,8 @@ struct DeepSeekKeyPageView: View {
         .navigationTitle(key.label)
         .navigationBarTitleDisplayMode(.inline)
         .providerKeyEditSheet($editing) { _ in edit }
-        .orbitConfirmation(ProviderKeyEdit.deleteTitle(key), isPresented: $confirmingDelete) {
-            Button(ProviderKeyEdit.delete, role: .destructive) {
+        .orbitConfirmation(ProviderKeyEdit.deleteTitle(key, l10n: l10n), isPresented: $confirmingDelete) {
+            Button(ProviderKeyEdit.delete(l10n), role: .destructive) {
                 guard let delete else { return }
                 deleting = true
                 deleteFailure = nil
@@ -1816,9 +1817,9 @@ struct DeepSeekKeyPageView: View {
                     deleting = false
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(ProviderKeyEdit.deleteDetail)
+            Text(ProviderKeyEdit.deleteDetail(l10n))
         }
     }
 
@@ -1827,24 +1828,24 @@ struct DeepSeekKeyPageView: View {
         case .loading:
             HStack(spacing: 10) {
                 ProgressView()
-                Text(DeepSeekBalance.checking)
+                Text(DeepSeekBalance.checking(l10n))
                     .foregroundStyle(.secondary)
             }
         case .read(let balances, let low, let fetchedAt, _):
             if low {
-                BalanceAlert(icon: "exclamationmark.circle.fill", tone: .danger, title: DeepSeekBalance.lowTitle,
-                             detail: DeepSeekBalance.lowDetail)
+                BalanceAlert(icon: "exclamationmark.circle.fill", tone: .danger, title: DeepSeekBalance.lowTitle(l10n),
+                             detail: DeepSeekBalance.lowDetail(l10n))
             }
             ForEach(Array(balances.enumerated()), id: \.element.currency) { index, amount in
                 BalanceAmountRow(amount: amount, first: index == 0, low: low)
             }
             TimelineView(.everyMinute) { context in
-                LabeledContent(DeepSeekBalance.updated, value: DeepSeekBalance.ago(fetchedAt, now: context.date))
+                LabeledContent(DeepSeekBalance.updated(l10n), value: DeepSeekBalance.ago(fetchedAt, now: context.date, l10n: l10n))
             }
-            refreshButton(DeepSeekBalance.refresh)
+            refreshButton(DeepSeekBalance.refresh(l10n))
             if low {
                 Link(destination: DeepSeekBalance.topUpURL) {
-                    Text("\(DeepSeekBalance.topUp) ↗")
+                    Text("\(DeepSeekBalance.topUp(l10n)) ↗")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -1853,19 +1854,19 @@ struct DeepSeekKeyPageView: View {
                 .buttonBorderShape(.roundedRectangle(radius: 14))
             } else {
                 Link(destination: DeepSeekBalance.topUpURL) {
-                    Label(DeepSeekBalance.topUp, systemImage: "arrow.up.right.square")
+                    Label(DeepSeekBalance.topUp(l10n), systemImage: "arrow.up.right.square")
                 }
             }
         case .failed(let failure, let message, let triedAt):
-            BalanceAlert(icon: "exclamationmark.triangle.fill", tone: .warning, title: DeepSeekBalance.failedTitle,
-                         detail: DeepSeekBalance.detail(failure, message: message))
-            LabeledContent(DeepSeekBalance.balance, value: DeepSeekBalance.unknown)
+            BalanceAlert(icon: "exclamationmark.triangle.fill", tone: .warning, title: DeepSeekBalance.failedTitle(l10n),
+                         detail: DeepSeekBalance.detail(failure, message: message, l10n: l10n))
+            LabeledContent(DeepSeekBalance.balance(l10n), value: DeepSeekBalance.unknown(l10n))
             if let triedAt {
                 TimelineView(.everyMinute) { context in
-                    LabeledContent(DeepSeekBalance.lastTried, value: DeepSeekBalance.ago(triedAt, now: context.date))
+                    LabeledContent(DeepSeekBalance.lastTried(l10n), value: DeepSeekBalance.ago(triedAt, now: context.date, l10n: l10n))
                 }
             }
-            refreshButton(DeepSeekBalance.retry)
+            refreshButton(DeepSeekBalance.retry(l10n))
         }
     }
 
@@ -1896,14 +1897,14 @@ struct DeepSeekKeyPageView: View {
         case .loading:
             EmptyView()
         case .failed:
-            Text(DeepSeekBalance.noAmountYet)
+            Text(DeepSeekBalance.noAmountYet(l10n))
         case .read(let balances, let low, _, let sharedWith):
             VStack(alignment: .leading, spacing: 10) {
-                Text(low ? "\(DeepSeekBalance.opensInSafari) \(DeepSeekBalance.note)" : DeepSeekBalance.note)
+                Text(low ? "\(DeepSeekBalance.opensInSafari(l10n)) \(DeepSeekBalance.note(l10n))" : DeepSeekBalance.note(l10n))
                 if balances.count > 1 {
-                    Text(DeepSeekBalance.multiCurrency)
+                    Text(DeepSeekBalance.multiCurrency(l10n))
                 }
-                if let same = DeepSeekBalance.sameAccount(sharedWith) {
+                if let same = DeepSeekBalance.sameAccount(sharedWith, l10n: l10n) {
                     Text(same.lead) + Text(same.names).bold() + Text(same.tail)
                 }
             }
@@ -1913,6 +1914,7 @@ struct DeepSeekKeyPageView: View {
 
 /// One currency of the balance: its total, then how much of it was granted and how much topped up.
 private struct BalanceAmountRow: View {
+    @Environment(\.l10n) private var l10n
     let amount: ProviderBalanceAmount
     let first: Bool
     let low: Bool
@@ -1921,7 +1923,7 @@ private struct BalanceAmountRow: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 if first {
-                    Text(DeepSeekBalance.total)
+                    Text(DeepSeekBalance.total(l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                 }
@@ -1937,10 +1939,10 @@ private struct BalanceAmountRow: View {
             }
             BalanceSplitBar(split: DeepSeekBalance.split(amount))
             HStack {
-                BalanceLegend(tint: Color.accentColor.opacity(0.35), label: DeepSeekBalance.granted,
+                BalanceLegend(tint: Color.accentColor.opacity(0.35), label: DeepSeekBalance.granted(l10n),
                               value: DeepSeekBalance.amount(amount.grantedBalance, currency: amount.currency))
                 Spacer(minLength: 8)
-                BalanceLegend(tint: Color.accentColor, label: DeepSeekBalance.toppedUp,
+                BalanceLegend(tint: Color.accentColor, label: DeepSeekBalance.toppedUp(l10n),
                               value: DeepSeekBalance.amount(amount.toppedUpBalance, currency: amount.currency))
             }
         }

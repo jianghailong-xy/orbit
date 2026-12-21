@@ -7,10 +7,18 @@ object Admin {
     const val title = "admin.title"
 }
 
-internal val adminEn: Map<String, List<Node>> = mapOf(
-    "admin.title" to listOf(Node.Text("Admin")),
-)
+private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
+    m["admin.title"] = listOf(Node.Text("Admin"))
+}
 
-internal val adminZhHans: Map<String, List<Node>> = mapOf(
-    "admin.title" to listOf(Node.Text("管理")),
-)
+internal val adminEn: Map<String, List<Node>> = buildMap(1) {
+    putAdminEn0(this)
+}
+
+private fun putAdminZhHans0(m: MutableMap<String, List<Node>>) {
+    m["admin.title"] = listOf(Node.Text("管理"))
+}
+
+internal val adminZhHans: Map<String, List<Node>> = buildMap(1) {
+    putAdminZhHans0(this)
+}

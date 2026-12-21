@@ -197,390 +197,406 @@ object Auth {
     const val deleteDataFooter = "auth.deleteDataFooter"
 }
 
-internal val authEn: Map<String, List<Node>> = mapOf(
-    "auth.signIn" to listOf(Node.Text("Sign in")),
-    "auth.signInButton" to listOf(Node.Text("Sign In")),
-    "auth.signingIn" to listOf(Node.Text("Signing in…")),
-    "auth.signOut" to listOf(Node.Text("Sign out")),
-    "auth.signedIn" to listOf(Node.Text("Signed in")),
-    "auth.switchAccountInstance" to listOf(Node.Text("Switch account or instance")),
-    "auth.cancelSignIn" to listOf(Node.Text("Cancel sign in")),
-    "auth.welcome" to listOf(Node.Text("Welcome, "), Node.Arg("name")),
-    "auth.terms" to listOf(Node.Text("By continuing, you agree to the "), Node.Tag(0, listOf(Node.Text("Terms of Service"))), Node.Text(" and "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(".")),
-    "auth.pageTitleSignIn" to listOf(Node.Text("Sign in — Orbit")),
-    "auth.welcomeBack" to listOf(Node.Text("Welcome back")),
-    "auth.signInSubtitle" to listOf(Node.Text("Sign in to continue to Orbit")),
-    "auth.email" to listOf(Node.Text("Email")),
-    "auth.emailPlaceholder" to listOf(Node.Text("you@example.com")),
-    "auth.password" to listOf(Node.Text("Password")),
-    "auth.passwordPlaceholder" to listOf(Node.Text("Enter your password")),
-    "auth.showPassword" to listOf(Node.Text("Show password")),
-    "auth.hidePassword" to listOf(Node.Text("Hide password")),
-    "auth.or" to listOf(Node.Text("or")),
-    "auth.continueWithApple" to listOf(Node.Text("Continue with Apple")),
-    "auth.continueWithGoogle" to listOf(Node.Text("Continue with Google")),
-    "auth.signupAppleAndGoogle" to listOf(Node.Text("New to Orbit? Continue with Apple or Google to create an account.")),
-    "auth.signupAppleOnly" to listOf(Node.Text("New to Orbit? Sign in with Apple to create an account.")),
-    "auth.signupGoogleOnly" to listOf(Node.Text("New to Orbit? Continue with Google to create an account.")),
-    "auth.couldNotSignIn" to listOf(Node.Text("Couldn't sign in")),
-    "auth.navDownload" to listOf(Node.Text("Download")),
-    "auth.navDocs" to listOf(Node.Text("Docs")),
-    "auth.navPricing" to listOf(Node.Text("Pricing")),
-    "auth.openOrbit" to listOf(Node.Text("Open Orbit")),
-    "auth.getStarted" to listOf(Node.Text("Get started")),
-    "auth.changeServer" to listOf(Node.Text("Change server")),
-    "auth.serverTitle" to listOf(Node.Text("Server")),
-    "auth.serverAddress" to listOf(Node.Text("Server address")),
-    "auth.serverHint" to listOf(Node.Text("For self-hosted Orbit. Leave as "), Node.Arg("server"), Node.Text(" unless your admin gave you another address.")),
-    "auth.serverInvalid" to listOf(Node.Text("Enter a valid server address.")),
-    "auth.serverInvalidUrl" to listOf(Node.Text("Enter a valid instance URL")),
-    "auth.serverReset" to listOf(Node.Text("Reset to "), Node.Arg("server")),
-    "auth.sessionExpired" to listOf(Node.Text("Your session expired. Sign in again.")),
-    "auth.errorInvalidAddress" to listOf(Node.Text("Enter an instance address without credentials, query or fragment.")),
-    "auth.errorInvalidCredentials" to listOf(Node.Text("Incorrect email or password.")),
-    "auth.errorTooManyAttempts" to listOf(Node.Text("Too many sign-in attempts. Wait a few minutes, then try again.")),
-    "auth.errorNetwork" to listOf(Node.Text("Couldn't reach the server — check the instance URL and your network connection.")),
-    "auth.errorStorage" to listOf(Node.Text("Could not access secure storage. Sign in again.")),
-    "auth.errorTokenNotStored" to listOf(Node.Text("Signed in, but this device couldn't save the session to the Keychain.")),
-    "auth.errorServer" to listOf(Node.Text("The server ran into an error. Try again in a moment.")),
-    "auth.errorUnexpected" to listOf(Node.Text("Sign-in failed — the server's answer wasn't an Orbit sign-in. Check the instance URL.")),
-    "auth.errorAccountDisabled" to listOf(Node.Text("This Orbit account is disabled. Ask an administrator to enable it again.")),
-    "auth.errorSetupRequired" to listOf(Node.Text("This Orbit server has no accounts yet. Create its first administrator in a browser at /setup, with an email and a password.")),
-    "auth.errorSetupRequiredWeb" to listOf(Node.Text("This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password.")),
-    "auth.errorGoogleFailed" to listOf(Node.Text("Couldn't sign in with Google. Continue with Google to try again, or sign in with your password.")),
-    "auth.errorGoogleUnavailable" to listOf(Node.Text("Couldn't open Google sign-in on this device. Try again, or sign in with your password.")),
-    "auth.errorGoogleUnavailableAndroid" to listOf(Node.Text("No browser on this device can open Google sign-in. Install or enable a browser, or sign in with your password.")),
-    "auth.errorGoogleInterrupted" to listOf(Node.Text("Google sign-in was interrupted before it finished. Continue with Google to try again.")),
-    "auth.errorGoogleStateMismatch" to listOf(Node.Text("That Google sign-in didn't match the one this app started, so it wasn't used. Continue with Google again.")),
-    "auth.errorGoogleNotConfigured" to listOf(Node.Text("Google sign-in is turned off on this server. Sign in with your email and password, or ask an administrator to turn it on.")),
-    "auth.errorGoogleNotConfiguredWeb" to listOf(Node.Text("Google sign-in is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")),
-    "auth.errorGoogleRateLimited" to listOf(Node.Text("Too many Google sign-ins from your network. Wait a minute, then continue with Google again.")),
-    "auth.errorGoogleSignInBusy" to listOf(Node.Text("Too many Google sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Google again, or sign in with your password.")),
-    "auth.errorGoogleBadRequest" to listOf(Node.Text("Orbit couldn't start Google sign-in from this app. Continue with Google to try again; if it keeps failing, sign in with your password.")),
-    "auth.errorGoogleBadRequestWeb" to listOf(Node.Text("Orbit couldn't start Google sign-in from this page. Reload the page, then continue with Google again; if it keeps failing, sign in with your password.")),
-    "auth.errorGoogleFlowExpired" to listOf(Node.Text("That Google sign-in expired before it finished. Continue with Google to try again.")),
-    "auth.errorGoogleFlowExpiredWeb" to listOf(Node.Text("That Google sign-in expired or was finished in a different browser. Continue with Google again from this page.")),
-    "auth.errorGoogleCancelled" to listOf(Node.Text("Google sign-in was cancelled. Continue with Google to try again, or sign in with your password.")),
-    "auth.errorGoogleExchangeFailed" to listOf(Node.Text("Orbit couldn't confirm your sign-in with Google. Try again in a moment; if it keeps failing, ask an administrator to check this server's Google sign-in settings.")),
-    "auth.errorGoogleEmailUnverified" to listOf(Node.Text("Your Google account's email address isn't verified. Verify it with Google, then continue with Google again.")),
-    "auth.errorGoogleFlowMismatch" to listOf(Node.Text("This Google sign-in expired or was already used. Continue with Google to try again.")),
-    "auth.errorGoogleFlowMismatchWeb" to listOf(Node.Text("This Google sign-in expired or was already used. Continue with Google again from this page.")),
-    "auth.errorGoogleEmailAmbiguous" to listOf(Node.Text("More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")),
-    "auth.errorGoogleAccountMismatch" to listOf(Node.Text("The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.")),
-    "auth.errorGoogleEmailNotAuthoritative" to listOf(Node.Text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web.")),
-    "auth.errorGoogleEmailNotAuthoritativeWeb" to listOf(Node.Text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page.")),
-    "auth.errorGoogleAccountNotFound" to listOf(Node.Text("No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.")),
-    "auth.errorGoogleNotFromThisTab" to listOf(Node.Text("This Google sign-in didn't start in this browser tab, so it can't finish here. Continue with Google again from this page.")),
-    "auth.errorGoogleUnstartable" to listOf(Node.Text("Couldn't start Google sign-in in this browser. Make sure Orbit is open over HTTPS, then try again.")),
-    "auth.errorAppleFailed" to listOf(Node.Text("Couldn't sign in with Apple. Try again, or sign in with your password.")),
-    "auth.errorAppleFailedWeb" to listOf(Node.Text("Couldn't sign in with Apple. Continue with Apple to try again, or sign in with your password.")),
-    "auth.errorAppleNotConfigured" to listOf(Node.Text("Sign in with Apple is turned off on this server. Sign in with your email and password.")),
-    "auth.errorAppleNotConfiguredWeb" to listOf(Node.Text("Sign in with Apple is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")),
-    "auth.errorAppleRateLimited" to listOf(Node.Text("Too many Apple sign-ins from your network. Wait a minute, then try again.")),
-    "auth.errorAppleRateLimitedWeb" to listOf(Node.Text("Too many Apple sign-ins from your network. Wait a minute, then continue with Apple again.")),
-    "auth.errorAppleSignInBusyWeb" to listOf(Node.Text("Too many Apple sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Apple again, or sign in with your password.")),
-    "auth.errorAppleBadRequestWeb" to listOf(Node.Text("Orbit couldn't start Sign in with Apple from this page. Reload the page, then continue with Apple again; if it keeps failing, sign in with your password.")),
-    "auth.errorAppleFlowExpiredWeb" to listOf(Node.Text("That Sign in with Apple expired or was finished in a different browser. Continue with Apple again from this page.")),
-    "auth.errorAppleCancelledWeb" to listOf(Node.Text("Sign in with Apple was cancelled. Continue with Apple to try again, or sign in with your password.")),
-    "auth.errorAppleSignInFailed" to listOf(Node.Text("Orbit couldn't confirm your sign-in with Apple. Try again.")),
-    "auth.errorAppleSignInFailedWeb" to listOf(Node.Text("Orbit couldn't confirm your sign-in with Apple. Try again in a moment, or sign in with your password.")),
-    "auth.errorAppleFlowMismatchWeb" to listOf(Node.Text("This Sign in with Apple expired or was already used. Continue with Apple again from this page.")),
-    "auth.errorAppleEmailMissing" to listOf(Node.Text("Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead.")),
-    "auth.errorAppleEmailAmbiguous" to listOf(Node.Text("More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")),
-    "auth.errorAppleAccountMismatch" to listOf(Node.Text("The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.")),
-    "auth.errorAppleEmailNotAuthoritative" to listOf(Node.Text("Apple can't confirm that this email address is still yours. Sign in with your password or Google instead.")),
-    "auth.errorAppleAccountNotFound" to listOf(Node.Text("No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.")),
-    "auth.errorAppleNotFromThisTab" to listOf(Node.Text("This Sign in with Apple didn't start in this browser tab, so it can't finish here. Continue with Apple again from this page.")),
-    "auth.errorAppleUnstartable" to listOf(Node.Text("Couldn't start Sign in with Apple in this browser. Make sure Orbit is open over HTTPS, then try again.")),
-    "auth.enrollMachine" to listOf(Node.Text("Machine")),
-    "auth.enrollHostname" to listOf(Node.Text("Hostname")),
-    "auth.enrollLabels" to listOf(Node.Text("Labels")),
-    "auth.enrollFrom" to listOf(Node.Text("From")),
-    "auth.enrollSameNetwork" to listOf(Node.Text(" · same network as this browser")),
-    "auth.enrollAccount" to listOf(Node.Text("Account")),
-    "auth.enrollSwitch" to listOf(Node.Text("Switch")),
-    "auth.enrollExpires" to listOf(Node.Text("Expires")),
-    "auth.enrollExpiresIn" to listOf(Node.Text("in "), Node.Arg("time")),
-    "auth.enrollCouldNotRegister" to listOf(Node.Text("Couldn't register this machine")),
-    "auth.enrollCouldNotDeny" to listOf(Node.Text("Couldn't deny this request")),
-    "auth.enrollLinkExpired" to listOf(Node.Text("This link has expired")),
-    "auth.enrollLinkMissingCode" to listOf(Node.Text("This link is missing its code")),
-    "auth.enrollExpiredDetail" to listOf(Node.Text("A register link works once, for 10 minutes. Run "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" on the machine again — it prints a new one.")),
-    "auth.enrollMissingCodeDetail" to listOf(Node.Text("Open the link that "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" printed in your terminal.")),
-    "auth.enrollCopyCommand" to listOf(Node.Text("Copy orbit register")),
-    "auth.enrollCommandCopied" to listOf(Node.Text("Command copied")),
-    "auth.enrollCopyCommandFailed" to listOf(Node.Text("Couldn't copy the command")),
-    "auth.enrollGoToOrbit" to listOf(Node.Text("Go to Orbit")),
-    "auth.enrollRegisteredTitle" to listOf(Node.Text("Machine registered")),
-    "auth.enrollRegisteredDetail" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" is on your account. Go back to the terminal — it finishes setting up by itself.")),
-    "auth.enrollNextTitle" to listOf(Node.Text("Next: start your first session")),
-    "auth.enrollNextBody" to listOf(Node.Text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")),
-    "auth.enrollStartSession" to listOf(Node.Text("Start a session")),
-    "auth.enrollOpenMachine" to listOf(Node.Text("Open machine instead")),
-    "auth.enrollDeniedTitle" to listOf(Node.Text("Request denied")),
-    "auth.enrollDeniedDetail" to listOf(Node.Text("Nothing was added to your account. "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" in that terminal stops and says the request was denied.")),
-    "auth.enrollReregisterTitle" to listOf(Node.Text("Re-register this machine?")),
-    "auth.enrollApproveTitle" to listOf(Node.Text("Approve this machine?")),
-    "auth.enrollPendingSubtitle" to listOf(Node.Text("A terminal ran "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" and is waiting. Approve only if that was you, just now.")),
-    "auth.enrollVerificationCode" to listOf(Node.Text("Verification code")),
-    "auth.enrollVerificationCodeHint" to listOf(Node.Text("It should match the code in your terminal.")),
-    "auth.enrollConflictTitle" to listOf(Node.Text("\""), Node.Arg("name"), Node.Text("\" is already on your account")),
-    "auth.enrollConflictLastSeen" to listOf(Node.Text("Last online "), Node.Arg("ago"), Node.Text(". ")),
-    "auth.enrollConflictDetail" to listOf(Node.Text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), Node.Tag(0, listOf(Node.Arg("command"))), Node.Text(" on it.")),
-    "auth.enrollApproving" to listOf(Node.Text("Approving…")),
-    "auth.enrollReregister" to listOf(Node.Text("Re-register")),
-    "auth.enrollApprove" to listOf(Node.Text("Approve")),
-    "auth.enrollDeny" to listOf(Node.Text("Deny")),
-    "auth.enrollNote" to listOf(Node.Text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")),
-    "auth.setupTitle" to listOf(Node.Text("🛰 Orbit · First-run setup")),
-    "auth.setupIntro" to listOf(Node.Text("Create the first account for this deployment. This screen is shown only until the first user exists.")),
-    "auth.setupName" to listOf(Node.Text("Name")),
-    "auth.setupNamePlaceholder" to listOf(Node.Text("Defaults to the email name")),
-    "auth.setupConfirmPassword" to listOf(Node.Text("Confirm password")),
-    "auth.setupSubmit" to listOf(Node.Text("Create account & sign in")),
-    "auth.setupErrorEmailRequired" to listOf(Node.Text("Please enter Email")),
-    "auth.setupErrorEmailInvalid" to listOf(Node.Text("Email is not a valid email")),
-    "auth.setupErrorPasswordRequired" to listOf(Node.Text("Please enter Password")),
-    "auth.setupErrorPasswordShort" to listOf(Node.Text("Password must be at least 6 characters")),
-    "auth.setupErrorConfirmRequired" to listOf(Node.Text("Please enter Confirm password")),
-    "auth.setupErrorPasswordMismatch" to listOf(Node.Text("passwords do not match")),
-    "auth.setupCreateFailed" to listOf(Node.Text("Couldn't create the account")),
-    "auth.cliLoginTitle" to listOf(Node.Text("🔑 Approve orbit login")),
-    "auth.cliLoginTokenName" to listOf(Node.Text("Token name")),
-    "auth.cliLoginScopes" to listOf(Node.Text("Scopes")),
-    "auth.cliLoginExpires" to listOf(Node.Text("Expires")),
-    "auth.cliLoginRequestedFrom" to listOf(Node.Text("Requested from")),
-    "auth.cliLoginUnknownHost" to listOf(Node.Text("Unknown host")),
-    "auth.cliLoginCode" to listOf(Node.Text("Code")),
-    "auth.cliLoginLifetime" to listOf(Node.Plural("days", mapOf("one" to listOf(Node.Arg("days"), Node.Text(" day, until about "), Node.Arg("date")), "other" to listOf(Node.Arg("days"), Node.Text(" days, until about "), Node.Arg("date"))))),
-    "auth.cliLoginMissingCode" to listOf(Node.Text("Missing login code. Open the link orbit login printed in your terminal.")),
-    "auth.cliLoginApproveFailed" to listOf(Node.Text("Couldn't approve this login")),
-    "auth.cliLoginDenyFailed" to listOf(Node.Text("Couldn't deny this login")),
-    "auth.cliLoginCannotApprove" to listOf(Node.Text("Cannot approve this login")),
-    "auth.cliLoginApprovedTitle" to listOf(Node.Text("Login approved")),
-    "auth.cliLoginApprovedDetail" to listOf(Node.Text("Return to your terminal — orbit login collects the token \""), Node.Arg("name"), Node.Text("\" and finishes by itself.")),
-    "auth.cliLoginDeniedTitle" to listOf(Node.Text("Login denied")),
-    "auth.cliLoginDeniedDetail" to listOf(Node.Text("No token was issued. orbit login in that terminal stops and says the request was denied.")),
-    "auth.cliLoginPrompt" to listOf(Node.Text("A terminal is asking for a personal access token that acts as you. Approve it only if you just ran "), Node.Tag(0, listOf(Node.Text("orbit login"))), Node.Text(" and the code below matches the one it shows.")),
-    "auth.cliLoginNameInUseTitle" to listOf(Node.Text("You already have an access token named \""), Node.Arg("name"), Node.Text("\".")),
-    "auth.cliLoginNameInUseDetail" to listOf(Node.Text("Revoke it under Settings → Access tokens, or run "), Node.Tag(0, listOf(Node.Text("orbit login --name"))), Node.Text(" with another name.")),
-    "auth.deleteAccountTitle" to listOf(Node.Text("Delete your Orbit account")),
-    "auth.deleteAccountIntro" to listOf(Node.Text("You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account.")),
-    "auth.deleteAccountHowTitle" to listOf(Node.Text("How to delete it")),
-    "auth.deleteAccountHowApp" to listOf(Node.Tag(0, listOf(Node.Text("In the Android, iPhone, iPad or Mac app:"))), Node.Text(" open Settings and choose Delete Account, then confirm.")),
-    "auth.deleteAccountHowEmail" to listOf(Node.Tag(0, listOf(Node.Text("Without the app:"))), Node.Text(" write to "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" from the email address you sign in with, asking us to delete your account. We confirm by replying to that address, then delete the account.")),
-    "auth.deleteAccountWhatDeletedTitle" to listOf(Node.Text("What is deleted")),
-    "auth.deleteAccountWhatDeletedImmediate" to listOf(Node.Text("At once: you are signed out on every device, and your sign-in methods (password, Google and Apple sign-in), access tokens, registered devices, stored keys and connections are removed. Your email address, name, photo and preferences are erased.")),
-    "auth.deleteAccountWhatDeletedWithin30Days" to listOf(Node.Text("Within 30 days: everything the account owns, including its workspaces, sessions, tasks, projects and files.")),
-    "auth.deleteAccountWhatKeptTitle" to listOf(Node.Text("What is kept")),
-    "auth.deleteAccountWhatKeptBody" to listOf(Node.Text("Records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleting an account cannot be undone.")),
-    "auth.deleteAccountFooter" to listOf(Node.Text("To delete some of your data and keep your account, see "), Node.Tag(0, listOf(Node.Text("Delete your data"))), Node.Text(". Our "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(" explains what we collect and why.")),
-    "auth.deleteDataTitle" to listOf(Node.Text("Delete your Orbit data")),
-    "auth.deleteDataIntro" to listOf(Node.Text("You can delete some or all of your data without deleting your Orbit account. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account and the same data.")),
-    "auth.deleteDataYourselfTitle" to listOf(Node.Text("Delete it yourself")),
-    "auth.deleteDataSessions" to listOf(Node.Tag(0, listOf(Node.Text("Sessions and their messages:"))), Node.Text(" choose Move to Trash on a session. Sessions in Trash are deleted permanently after 30 days, or at once when you choose Delete Permanently.")),
-    "auth.deleteDataFiles" to listOf(Node.Tag(0, listOf(Node.Text("Files:"))), Node.Text(" delete a file or folder in Drive, then delete it permanently from Drive's Trash, or empty Trash. Settings → Storage shows what your files take up and deletes a file everywhere your account keeps it.")),
-    "auth.deleteDataTasks" to listOf(Node.Tag(0, listOf(Node.Text("Tasks and projects:"))), Node.Text(" open a task and choose Delete task, or delete a project once its tasks are gone.")),
-    "auth.deleteDataProfile" to listOf(Node.Tag(0, listOf(Node.Text("Profile:"))), Node.Text(" in Settings, remove your photo or change your name.")),
-    "auth.deleteDataKeys" to listOf(Node.Tag(0, listOf(Node.Text("Keys, tokens and connections:"))), Node.Text(" in Settings, delete the API keys, access tokens and connected accounts you have added.")),
-    "auth.deleteDataWorkspaces" to listOf(Node.Tag(0, listOf(Node.Text("Workspaces and machines:"))), Node.Text(" in Settings, remove the ones you no longer use.")),
-    "auth.deleteDataAskTitle" to listOf(Node.Text("Ask us to delete it")),
-    "auth.deleteDataAskBody" to listOf(Node.Text("To delete data you cannot delete in the app, or all of your data while keeping your account, write to "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" from the email address you sign in with and say what you want deleted. We confirm by replying to that address, then delete it within 30 days.")),
-    "auth.deleteDataWhatKeptTitle" to listOf(Node.Text("What is kept")),
-    "auth.deleteDataWhatKeptBody" to listOf(Node.Text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored.")),
-    "auth.deleteDataFooter" to listOf(Node.Text("To delete your account and all of its data instead, see "), Node.Tag(0, listOf(Node.Text("Delete your account"))), Node.Text(". Our "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(" explains what we collect and why.")),
-)
+private fun putAuthEn0(m: MutableMap<String, List<Node>>) {
+    m["auth.signIn"] = listOf(Node.Text("Sign in"))
+    m["auth.signInButton"] = listOf(Node.Text("Sign In"))
+    m["auth.signingIn"] = listOf(Node.Text("Signing in…"))
+    m["auth.signOut"] = listOf(Node.Text("Sign out"))
+    m["auth.signedIn"] = listOf(Node.Text("Signed in"))
+    m["auth.switchAccountInstance"] = listOf(Node.Text("Switch account or instance"))
+    m["auth.cancelSignIn"] = listOf(Node.Text("Cancel sign in"))
+    m["auth.welcome"] = listOf(Node.Text("Welcome, "), Node.Arg("name"))
+    m["auth.terms"] = listOf(Node.Text("By continuing, you agree to the "), Node.Tag(0, listOf(Node.Text("Terms of Service"))), Node.Text(" and "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text("."))
+    m["auth.pageTitleSignIn"] = listOf(Node.Text("Sign in — Orbit"))
+    m["auth.welcomeBack"] = listOf(Node.Text("Welcome back"))
+    m["auth.signInSubtitle"] = listOf(Node.Text("Sign in to continue to Orbit"))
+    m["auth.email"] = listOf(Node.Text("Email"))
+    m["auth.emailPlaceholder"] = listOf(Node.Text("you@example.com"))
+    m["auth.password"] = listOf(Node.Text("Password"))
+    m["auth.passwordPlaceholder"] = listOf(Node.Text("Enter your password"))
+    m["auth.showPassword"] = listOf(Node.Text("Show password"))
+    m["auth.hidePassword"] = listOf(Node.Text("Hide password"))
+    m["auth.or"] = listOf(Node.Text("or"))
+    m["auth.continueWithApple"] = listOf(Node.Text("Continue with Apple"))
+    m["auth.continueWithGoogle"] = listOf(Node.Text("Continue with Google"))
+    m["auth.signupAppleAndGoogle"] = listOf(Node.Text("New to Orbit? Continue with Apple or Google to create an account."))
+    m["auth.signupAppleOnly"] = listOf(Node.Text("New to Orbit? Sign in with Apple to create an account."))
+    m["auth.signupGoogleOnly"] = listOf(Node.Text("New to Orbit? Continue with Google to create an account."))
+    m["auth.couldNotSignIn"] = listOf(Node.Text("Couldn't sign in"))
+    m["auth.navDownload"] = listOf(Node.Text("Download"))
+    m["auth.navDocs"] = listOf(Node.Text("Docs"))
+    m["auth.navPricing"] = listOf(Node.Text("Pricing"))
+    m["auth.openOrbit"] = listOf(Node.Text("Open Orbit"))
+    m["auth.getStarted"] = listOf(Node.Text("Get started"))
+    m["auth.changeServer"] = listOf(Node.Text("Change server"))
+    m["auth.serverTitle"] = listOf(Node.Text("Server"))
+    m["auth.serverAddress"] = listOf(Node.Text("Server address"))
+    m["auth.serverHint"] = listOf(Node.Text("For self-hosted Orbit. Leave as "), Node.Arg("server"), Node.Text(" unless your admin gave you another address."))
+    m["auth.serverInvalid"] = listOf(Node.Text("Enter a valid server address."))
+    m["auth.serverInvalidUrl"] = listOf(Node.Text("Enter a valid instance URL"))
+    m["auth.serverReset"] = listOf(Node.Text("Reset to "), Node.Arg("server"))
+    m["auth.sessionExpired"] = listOf(Node.Text("Your session expired. Sign in again."))
+    m["auth.errorInvalidAddress"] = listOf(Node.Text("Enter an instance address without credentials, query or fragment."))
+    m["auth.errorInvalidCredentials"] = listOf(Node.Text("Incorrect email or password."))
+    m["auth.errorTooManyAttempts"] = listOf(Node.Text("Too many sign-in attempts. Wait a few minutes, then try again."))
+    m["auth.errorNetwork"] = listOf(Node.Text("Couldn't reach the server — check the instance URL and your network connection."))
+    m["auth.errorStorage"] = listOf(Node.Text("Could not access secure storage. Sign in again."))
+    m["auth.errorTokenNotStored"] = listOf(Node.Text("Signed in, but this device couldn't save the session to the Keychain."))
+    m["auth.errorServer"] = listOf(Node.Text("The server ran into an error. Try again in a moment."))
+    m["auth.errorUnexpected"] = listOf(Node.Text("Sign-in failed — the server's answer wasn't an Orbit sign-in. Check the instance URL."))
+    m["auth.errorAccountDisabled"] = listOf(Node.Text("This Orbit account is disabled. Ask an administrator to enable it again."))
+    m["auth.errorSetupRequired"] = listOf(Node.Text("This Orbit server has no accounts yet. Create its first administrator in a browser at /setup, with an email and a password."))
+    m["auth.errorSetupRequiredWeb"] = listOf(Node.Text("This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password."))
+    m["auth.errorGoogleFailed"] = listOf(Node.Text("Couldn't sign in with Google. Continue with Google to try again, or sign in with your password."))
+    m["auth.errorGoogleUnavailable"] = listOf(Node.Text("Couldn't open Google sign-in on this device. Try again, or sign in with your password."))
+    m["auth.errorGoogleUnavailableAndroid"] = listOf(Node.Text("No browser on this device can open Google sign-in. Install or enable a browser, or sign in with your password."))
+    m["auth.errorGoogleInterrupted"] = listOf(Node.Text("Google sign-in was interrupted before it finished. Continue with Google to try again."))
+    m["auth.errorGoogleStateMismatch"] = listOf(Node.Text("That Google sign-in didn't match the one this app started, so it wasn't used. Continue with Google again."))
+    m["auth.errorGoogleNotConfigured"] = listOf(Node.Text("Google sign-in is turned off on this server. Sign in with your email and password, or ask an administrator to turn it on."))
+    m["auth.errorGoogleNotConfiguredWeb"] = listOf(Node.Text("Google sign-in is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on."))
+    m["auth.errorGoogleRateLimited"] = listOf(Node.Text("Too many Google sign-ins from your network. Wait a minute, then continue with Google again."))
+    m["auth.errorGoogleSignInBusy"] = listOf(Node.Text("Too many Google sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Google again, or sign in with your password."))
+    m["auth.errorGoogleBadRequest"] = listOf(Node.Text("Orbit couldn't start Google sign-in from this app. Continue with Google to try again; if it keeps failing, sign in with your password."))
+    m["auth.errorGoogleBadRequestWeb"] = listOf(Node.Text("Orbit couldn't start Google sign-in from this page. Reload the page, then continue with Google again; if it keeps failing, sign in with your password."))
+    m["auth.errorGoogleFlowExpired"] = listOf(Node.Text("That Google sign-in expired before it finished. Continue with Google to try again."))
+    m["auth.errorGoogleFlowExpiredWeb"] = listOf(Node.Text("That Google sign-in expired or was finished in a different browser. Continue with Google again from this page."))
+    m["auth.errorGoogleCancelled"] = listOf(Node.Text("Google sign-in was cancelled. Continue with Google to try again, or sign in with your password."))
+    m["auth.errorGoogleExchangeFailed"] = listOf(Node.Text("Orbit couldn't confirm your sign-in with Google. Try again in a moment; if it keeps failing, ask an administrator to check this server's Google sign-in settings."))
+    m["auth.errorGoogleEmailUnverified"] = listOf(Node.Text("Your Google account's email address isn't verified. Verify it with Google, then continue with Google again."))
+    m["auth.errorGoogleFlowMismatch"] = listOf(Node.Text("This Google sign-in expired or was already used. Continue with Google to try again."))
+    m["auth.errorGoogleFlowMismatchWeb"] = listOf(Node.Text("This Google sign-in expired or was already used. Continue with Google again from this page."))
+    m["auth.errorGoogleEmailAmbiguous"] = listOf(Node.Text("More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password."))
+    m["auth.errorGoogleAccountMismatch"] = listOf(Node.Text("The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password."))
+    m["auth.errorGoogleEmailNotAuthoritative"] = listOf(Node.Text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web."))
+    m["auth.errorGoogleEmailNotAuthoritativeWeb"] = listOf(Node.Text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page."))
+    m["auth.errorGoogleAccountNotFound"] = listOf(Node.Text("No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again."))
+    m["auth.errorGoogleNotFromThisTab"] = listOf(Node.Text("This Google sign-in didn't start in this browser tab, so it can't finish here. Continue with Google again from this page."))
+    m["auth.errorGoogleUnstartable"] = listOf(Node.Text("Couldn't start Google sign-in in this browser. Make sure Orbit is open over HTTPS, then try again."))
+    m["auth.errorAppleFailed"] = listOf(Node.Text("Couldn't sign in with Apple. Try again, or sign in with your password."))
+    m["auth.errorAppleFailedWeb"] = listOf(Node.Text("Couldn't sign in with Apple. Continue with Apple to try again, or sign in with your password."))
+    m["auth.errorAppleNotConfigured"] = listOf(Node.Text("Sign in with Apple is turned off on this server. Sign in with your email and password."))
+    m["auth.errorAppleNotConfiguredWeb"] = listOf(Node.Text("Sign in with Apple is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on."))
+    m["auth.errorAppleRateLimited"] = listOf(Node.Text("Too many Apple sign-ins from your network. Wait a minute, then try again."))
+    m["auth.errorAppleRateLimitedWeb"] = listOf(Node.Text("Too many Apple sign-ins from your network. Wait a minute, then continue with Apple again."))
+    m["auth.errorAppleSignInBusyWeb"] = listOf(Node.Text("Too many Apple sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Apple again, or sign in with your password."))
+    m["auth.errorAppleBadRequestWeb"] = listOf(Node.Text("Orbit couldn't start Sign in with Apple from this page. Reload the page, then continue with Apple again; if it keeps failing, sign in with your password."))
+    m["auth.errorAppleFlowExpiredWeb"] = listOf(Node.Text("That Sign in with Apple expired or was finished in a different browser. Continue with Apple again from this page."))
+    m["auth.errorAppleCancelledWeb"] = listOf(Node.Text("Sign in with Apple was cancelled. Continue with Apple to try again, or sign in with your password."))
+    m["auth.errorAppleSignInFailed"] = listOf(Node.Text("Orbit couldn't confirm your sign-in with Apple. Try again."))
+    m["auth.errorAppleSignInFailedWeb"] = listOf(Node.Text("Orbit couldn't confirm your sign-in with Apple. Try again in a moment, or sign in with your password."))
+    m["auth.errorAppleFlowMismatchWeb"] = listOf(Node.Text("This Sign in with Apple expired or was already used. Continue with Apple again from this page."))
+    m["auth.errorAppleEmailMissing"] = listOf(Node.Text("Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead."))
+    m["auth.errorAppleEmailAmbiguous"] = listOf(Node.Text("More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password."))
+    m["auth.errorAppleAccountMismatch"] = listOf(Node.Text("The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password."))
+    m["auth.errorAppleEmailNotAuthoritative"] = listOf(Node.Text("Apple can't confirm that this email address is still yours. Sign in with your password or Google instead."))
+    m["auth.errorAppleAccountNotFound"] = listOf(Node.Text("No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way."))
+    m["auth.errorAppleNotFromThisTab"] = listOf(Node.Text("This Sign in with Apple didn't start in this browser tab, so it can't finish here. Continue with Apple again from this page."))
+    m["auth.errorAppleUnstartable"] = listOf(Node.Text("Couldn't start Sign in with Apple in this browser. Make sure Orbit is open over HTTPS, then try again."))
+    m["auth.enrollMachine"] = listOf(Node.Text("Machine"))
+    m["auth.enrollHostname"] = listOf(Node.Text("Hostname"))
+    m["auth.enrollLabels"] = listOf(Node.Text("Labels"))
+    m["auth.enrollFrom"] = listOf(Node.Text("From"))
+    m["auth.enrollSameNetwork"] = listOf(Node.Text(" · same network as this browser"))
+    m["auth.enrollAccount"] = listOf(Node.Text("Account"))
+}
 
-internal val authZhHans: Map<String, List<Node>> = mapOf(
-    "auth.signIn" to listOf(Node.Text("登录")),
-    "auth.signInButton" to listOf(Node.Text("登录")),
-    "auth.signingIn" to listOf(Node.Text("正在登录…")),
-    "auth.signOut" to listOf(Node.Text("退出登录")),
-    "auth.signedIn" to listOf(Node.Text("已登录")),
-    "auth.switchAccountInstance" to listOf(Node.Text("切换账号或服务器")),
-    "auth.cancelSignIn" to listOf(Node.Text("取消登录")),
-    "auth.welcome" to listOf(Node.Text("欢迎，"), Node.Arg("name")),
-    "auth.terms" to listOf(Node.Text("继续即表示你同意"), Node.Tag(0, listOf(Node.Text("服务条款"))), Node.Text("和"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("。")),
-    "auth.pageTitleSignIn" to listOf(Node.Text("登录 — Orbit")),
-    "auth.welcomeBack" to listOf(Node.Text("欢迎回来")),
-    "auth.signInSubtitle" to listOf(Node.Text("登录以继续使用 Orbit")),
-    "auth.email" to listOf(Node.Text("邮箱")),
-    "auth.emailPlaceholder" to listOf(Node.Text("you@example.com")),
-    "auth.password" to listOf(Node.Text("密码")),
-    "auth.passwordPlaceholder" to listOf(Node.Text("输入密码")),
-    "auth.showPassword" to listOf(Node.Text("显示密码")),
-    "auth.hidePassword" to listOf(Node.Text("隐藏密码")),
-    "auth.or" to listOf(Node.Text("或")),
-    "auth.continueWithApple" to listOf(Node.Text("通过 Apple 继续")),
-    "auth.continueWithGoogle" to listOf(Node.Text("通过 Google 继续")),
-    "auth.signupAppleAndGoogle" to listOf(Node.Text("首次使用 Orbit？通过 Apple 或 Google 继续以创建账号。")),
-    "auth.signupAppleOnly" to listOf(Node.Text("首次使用 Orbit？通过 Apple 登录以创建账号。")),
-    "auth.signupGoogleOnly" to listOf(Node.Text("首次使用 Orbit？通过 Google 继续以创建账号。")),
-    "auth.couldNotSignIn" to listOf(Node.Text("无法登录")),
-    "auth.navDownload" to listOf(Node.Text("下载")),
-    "auth.navDocs" to listOf(Node.Text("文档")),
-    "auth.navPricing" to listOf(Node.Text("定价")),
-    "auth.openOrbit" to listOf(Node.Text("打开 Orbit")),
-    "auth.getStarted" to listOf(Node.Text("开始使用")),
-    "auth.changeServer" to listOf(Node.Text("更改服务器")),
-    "auth.serverTitle" to listOf(Node.Text("服务器")),
-    "auth.serverAddress" to listOf(Node.Text("服务器地址")),
-    "auth.serverHint" to listOf(Node.Text("用于自托管 Orbit。除非管理员提供了其他地址，否则请保持为 "), Node.Arg("server"), Node.Text("。")),
-    "auth.serverInvalid" to listOf(Node.Text("请输入有效的服务器地址。")),
-    "auth.serverInvalidUrl" to listOf(Node.Text("请输入有效的服务器地址")),
-    "auth.serverReset" to listOf(Node.Text("重置为 "), Node.Arg("server")),
-    "auth.sessionExpired" to listOf(Node.Text("登录状态已过期，请重新登录。")),
-    "auth.errorInvalidAddress" to listOf(Node.Text("请输入不含凭据、查询参数或片段的服务器地址。")),
-    "auth.errorInvalidCredentials" to listOf(Node.Text("邮箱或密码不正确。")),
-    "auth.errorTooManyAttempts" to listOf(Node.Text("登录尝试次数过多，请几分钟后再试。")),
-    "auth.errorNetwork" to listOf(Node.Text("无法连接到服务器，请检查服务器地址和网络连接。")),
-    "auth.errorStorage" to listOf(Node.Text("无法访问安全存储，请重新登录。")),
-    "auth.errorTokenNotStored" to listOf(Node.Text("已登录，但此设备无法将会话保存到钥匙串。")),
-    "auth.errorServer" to listOf(Node.Text("服务器发生错误，请稍后再试。")),
-    "auth.errorUnexpected" to listOf(Node.Text("登录失败：服务器返回的不是 Orbit 登录响应，请检查服务器地址。")),
-    "auth.errorAccountDisabled" to listOf(Node.Text("此 Orbit 账号已被停用，请联系管理员重新启用。")),
-    "auth.errorSetupRequired" to listOf(Node.Text("此 Orbit 服务器尚无账号。请在浏览器中访问 /setup，使用邮箱和密码创建首位管理员。")),
-    "auth.errorSetupRequiredWeb" to listOf(Node.Text("此 Orbit 服务器尚无账号。请在 /setup 使用邮箱和密码创建首位管理员。")),
-    "auth.errorGoogleFailed" to listOf(Node.Text("无法通过 Google 登录。请重新通过 Google 继续，或使用密码登录。")),
-    "auth.errorGoogleUnavailable" to listOf(Node.Text("无法在此设备上打开 Google 登录。请重试，或使用密码登录。")),
-    "auth.errorGoogleUnavailableAndroid" to listOf(Node.Text("此设备上没有可打开 Google 登录的浏览器。请安装或启用浏览器，或使用密码登录。")),
-    "auth.errorGoogleInterrupted" to listOf(Node.Text("Google 登录在完成前被中断。请重新通过 Google 继续。")),
-    "auth.errorGoogleStateMismatch" to listOf(Node.Text("该 Google 登录与此应用发起的请求不匹配，未被使用。请重新通过 Google 继续。")),
-    "auth.errorGoogleNotConfigured" to listOf(Node.Text("此服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")),
-    "auth.errorGoogleNotConfiguredWeb" to listOf(Node.Text("此 Orbit 服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")),
-    "auth.errorGoogleRateLimited" to listOf(Node.Text("你所在网络的 Google 登录请求过多。请等待一分钟后再试。")),
-    "auth.errorGoogleSignInBusy" to listOf(Node.Text("此 Orbit 服务器上正在进行的 Google 登录过多。请几分钟后再试，或使用密码登录。")),
-    "auth.errorGoogleBadRequest" to listOf(Node.Text("Orbit 无法从此应用启动 Google 登录。请重试；若仍失败，请使用密码登录。")),
-    "auth.errorGoogleBadRequestWeb" to listOf(Node.Text("Orbit 无法从此页面启动 Google 登录。请刷新页面后重试；若仍失败，请使用密码登录。")),
-    "auth.errorGoogleFlowExpired" to listOf(Node.Text("该 Google 登录在完成前已过期。请重新通过 Google 继续。")),
-    "auth.errorGoogleFlowExpiredWeb" to listOf(Node.Text("该 Google 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Google 继续。")),
-    "auth.errorGoogleCancelled" to listOf(Node.Text("已取消 Google 登录。请重新通过 Google 继续，或使用密码登录。")),
-    "auth.errorGoogleExchangeFailed" to listOf(Node.Text("Orbit 无法向 Google 确认你的登录。请稍后再试；若仍失败，请联系管理员检查此服务器的 Google 登录配置。")),
-    "auth.errorGoogleEmailUnverified" to listOf(Node.Text("你的 Google 账号邮箱尚未验证。请先在 Google 验证后再试。")),
-    "auth.errorGoogleFlowMismatch" to listOf(Node.Text("此 Google 登录已过期或已被使用。请重新通过 Google 继续。")),
-    "auth.errorGoogleFlowMismatchWeb" to listOf(Node.Text("此 Google 登录已过期或已被使用。请从此页面重新通过 Google 继续。")),
-    "auth.errorGoogleEmailAmbiguous" to listOf(Node.Text("有多个 Orbit 账号使用此邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")),
-    "auth.errorGoogleAccountMismatch" to listOf(Node.Text("使用此邮箱的 Orbit 账号已关联另一个 Google 账号。请使用该 Google 账号继续，或使用密码登录。")),
-    "auth.errorGoogleEmailNotAuthoritative" to listOf(Node.Text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在 Orbit 网页版的个人资料页关联 Google。")),
-    "auth.errorGoogleEmailNotAuthoritativeWeb" to listOf(Node.Text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在个人资料页关联 Google。")),
-    "auth.errorGoogleAccountNotFound" to listOf(Node.Text("尚无 Orbit 账号关联此 Google 账号。请联系管理员为你的邮箱创建账号后再试。")),
-    "auth.errorGoogleNotFromThisTab" to listOf(Node.Text("此 Google 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Google 继续。")),
-    "auth.errorGoogleUnstartable" to listOf(Node.Text("无法在此浏览器中启动 Google 登录。请确保通过 HTTPS 打开 Orbit 后重试。")),
-    "auth.errorAppleFailed" to listOf(Node.Text("无法通过 Apple 登录。请重试，或使用密码登录。")),
-    "auth.errorAppleFailedWeb" to listOf(Node.Text("无法通过 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")),
-    "auth.errorAppleNotConfigured" to listOf(Node.Text("此服务器已关闭 Apple 登录。请使用邮箱和密码登录。")),
-    "auth.errorAppleNotConfiguredWeb" to listOf(Node.Text("此 Orbit 服务器已关闭 Apple 登录。请使用邮箱和密码登录，或联系管理员开启。")),
-    "auth.errorAppleRateLimited" to listOf(Node.Text("你所在网络的 Apple 登录请求过多。请等待一分钟后再试。")),
-    "auth.errorAppleRateLimitedWeb" to listOf(Node.Text("你所在网络的 Apple 登录请求过多。请等待一分钟后重新通过 Apple 继续。")),
-    "auth.errorAppleSignInBusyWeb" to listOf(Node.Text("此 Orbit 服务器上正在进行的 Apple 登录过多。请几分钟后再试，或使用密码登录。")),
-    "auth.errorAppleBadRequestWeb" to listOf(Node.Text("Orbit 无法从此页面启动 Apple 登录。请刷新页面后重试；若仍失败，请使用密码登录。")),
-    "auth.errorAppleFlowExpiredWeb" to listOf(Node.Text("该 Apple 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Apple 继续。")),
-    "auth.errorAppleCancelledWeb" to listOf(Node.Text("已取消 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")),
-    "auth.errorAppleSignInFailed" to listOf(Node.Text("Orbit 无法向 Apple 确认你的登录。请重试。")),
-    "auth.errorAppleSignInFailedWeb" to listOf(Node.Text("Orbit 无法向 Apple 确认你的登录。请稍后再试，或使用密码登录。")),
-    "auth.errorAppleFlowMismatchWeb" to listOf(Node.Text("此 Apple 登录已过期或已被使用。请从此页面重新通过 Apple 继续。")),
-    "auth.errorAppleEmailMissing" to listOf(Node.Text("Apple 未为此 Apple ID 共享邮箱地址。请改用密码或 Google 登录。")),
-    "auth.errorAppleEmailAmbiguous" to listOf(Node.Text("有多个 Orbit 账号使用你的 Apple ID 邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")),
-    "auth.errorAppleAccountMismatch" to listOf(Node.Text("使用此邮箱的 Orbit 账号已关联另一个 Apple ID。请使用该 Apple ID 或密码登录。")),
-    "auth.errorAppleEmailNotAuthoritative" to listOf(Node.Text("Apple 无法确认此邮箱仍属于你。请改用密码或 Google 登录。")),
-    "auth.errorAppleAccountNotFound" to listOf(Node.Text("尚无 Orbit 账号关联此 Apple ID。请联系管理员为你的邮箱创建账号，或换用其他方式登录。")),
-    "auth.errorAppleNotFromThisTab" to listOf(Node.Text("此 Apple 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Apple 继续。")),
-    "auth.errorAppleUnstartable" to listOf(Node.Text("无法在此浏览器中启动 Apple 登录。请确保通过 HTTPS 打开 Orbit 后重试。")),
-    "auth.enrollMachine" to listOf(Node.Text("机器")),
-    "auth.enrollHostname" to listOf(Node.Text("主机名")),
-    "auth.enrollLabels" to listOf(Node.Text("标签")),
-    "auth.enrollFrom" to listOf(Node.Text("来源")),
-    "auth.enrollSameNetwork" to listOf(Node.Text(" · 与当前浏览器同一网络")),
-    "auth.enrollAccount" to listOf(Node.Text("账号")),
-    "auth.enrollSwitch" to listOf(Node.Text("切换")),
-    "auth.enrollExpires" to listOf(Node.Text("过期时间")),
-    "auth.enrollExpiresIn" to listOf(Node.Arg("time"), Node.Text("后")),
-    "auth.enrollCouldNotRegister" to listOf(Node.Text("无法注册此机器")),
-    "auth.enrollCouldNotDeny" to listOf(Node.Text("无法拒绝此请求")),
-    "auth.enrollLinkExpired" to listOf(Node.Text("此链接已过期")),
-    "auth.enrollLinkMissingCode" to listOf(Node.Text("此链接缺少验证码")),
-    "auth.enrollExpiredDetail" to listOf(Node.Text("注册链接仅可使用一次，有效期 10 分钟。请在机器上重新运行 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 获取新链接。")),
-    "auth.enrollMissingCodeDetail" to listOf(Node.Text("请打开终端中 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 输出的链接。")),
-    "auth.enrollCopyCommand" to listOf(Node.Text("复制 orbit register")),
-    "auth.enrollCommandCopied" to listOf(Node.Text("已复制命令")),
-    "auth.enrollCopyCommandFailed" to listOf(Node.Text("无法复制命令")),
-    "auth.enrollGoToOrbit" to listOf(Node.Text("前往 Orbit")),
-    "auth.enrollRegisteredTitle" to listOf(Node.Text("机器已注册")),
-    "auth.enrollRegisteredDetail" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" 已添加到你的账号。返回终端，它会自动完成后续配置。")),
-    "auth.enrollNextTitle" to listOf(Node.Text("下一步：开始你的第一个会话")),
-    "auth.enrollNextBody" to listOf(Node.Text("告诉它你想做什么。Orbit 会在同一页面询问仅能由你决定的两件事：工作目录，以及要登录的编程 CLI。")),
-    "auth.enrollStartSession" to listOf(Node.Text("开始会话")),
-    "auth.enrollOpenMachine" to listOf(Node.Text("改为打开机器页面")),
-    "auth.enrollDeniedTitle" to listOf(Node.Text("请求已拒绝")),
-    "auth.enrollDeniedDetail" to listOf(Node.Text("未向你的账号添加任何机器。终端中的 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 将停止并提示请求已被拒绝。")),
-    "auth.enrollReregisterTitle" to listOf(Node.Text("重新注册此机器？")),
-    "auth.enrollApproveTitle" to listOf(Node.Text("批准此机器？")),
-    "auth.enrollPendingSubtitle" to listOf(Node.Text("有终端运行了 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 并正在等待。仅在确认是你本人刚刚操作时批准。")),
-    "auth.enrollVerificationCode" to listOf(Node.Text("验证码")),
-    "auth.enrollVerificationCodeHint" to listOf(Node.Text("请核对是否与终端显示的验证码一致。")),
-    "auth.enrollConflictTitle" to listOf(Node.Text("“"), Node.Arg("name"), Node.Text("”已在你的账号中")),
-    "auth.enrollConflictLastSeen" to listOf(Node.Text("上次在线："), Node.Arg("ago"), Node.Text("。")),
-    "auth.enrollConflictDetail" to listOf(Node.Text("批准后会颁发新凭据并使旧凭据失效，其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该电脑上运行 "), Node.Tag(0, listOf(Node.Arg("command"))), Node.Text("。")),
-    "auth.enrollApproving" to listOf(Node.Text("正在批准…")),
-    "auth.enrollReregister" to listOf(Node.Text("重新注册")),
-    "auth.enrollApprove" to listOf(Node.Text("批准")),
-    "auth.enrollDeny" to listOf(Node.Text("拒绝")),
-    "auth.enrollNote" to listOf(Node.Text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行 Agent。你随时可以在「设置 → 机器与模型」中移除它。")),
-    "auth.setupTitle" to listOf(Node.Text("🛰 Orbit · 首次初始化")),
-    "auth.setupIntro" to listOf(Node.Text("为此部署创建首个账号。仅在尚未存在任何用户时显示此页面。")),
-    "auth.setupName" to listOf(Node.Text("名称")),
-    "auth.setupNamePlaceholder" to listOf(Node.Text("默认使用邮箱前缀")),
-    "auth.setupConfirmPassword" to listOf(Node.Text("确认密码")),
-    "auth.setupSubmit" to listOf(Node.Text("创建账号并登录")),
-    "auth.setupErrorEmailRequired" to listOf(Node.Text("请输入邮箱")),
-    "auth.setupErrorEmailInvalid" to listOf(Node.Text("邮箱格式不正确")),
-    "auth.setupErrorPasswordRequired" to listOf(Node.Text("请输入密码")),
-    "auth.setupErrorPasswordShort" to listOf(Node.Text("密码至少需要 6 个字符")),
-    "auth.setupErrorConfirmRequired" to listOf(Node.Text("请再次输入密码")),
-    "auth.setupErrorPasswordMismatch" to listOf(Node.Text("两次输入的密码不一致")),
-    "auth.setupCreateFailed" to listOf(Node.Text("无法创建账号")),
-    "auth.cliLoginTitle" to listOf(Node.Text("🔑 批准 orbit login")),
-    "auth.cliLoginTokenName" to listOf(Node.Text("令牌名称")),
-    "auth.cliLoginScopes" to listOf(Node.Text("权限范围")),
-    "auth.cliLoginExpires" to listOf(Node.Text("过期时间")),
-    "auth.cliLoginRequestedFrom" to listOf(Node.Text("请求来源")),
-    "auth.cliLoginUnknownHost" to listOf(Node.Text("未知主机")),
-    "auth.cliLoginCode" to listOf(Node.Text("验证码")),
-    "auth.cliLoginLifetime" to listOf(Node.Plural("days", mapOf("one" to listOf(Node.Arg("days"), Node.Text(" 天，约至 "), Node.Arg("date")), "other" to listOf(Node.Arg("days"), Node.Text(" 天，约至 "), Node.Arg("date"))))),
-    "auth.cliLoginMissingCode" to listOf(Node.Text("缺少登录验证码。请打开终端中 orbit login 输出的链接。")),
-    "auth.cliLoginApproveFailed" to listOf(Node.Text("无法批准此登录")),
-    "auth.cliLoginDenyFailed" to listOf(Node.Text("无法拒绝此登录")),
-    "auth.cliLoginCannotApprove" to listOf(Node.Text("无法批准此登录")),
-    "auth.cliLoginApprovedTitle" to listOf(Node.Text("登录已批准")),
-    "auth.cliLoginApprovedDetail" to listOf(Node.Text("返回终端，orbit login 将获取令牌“"), Node.Arg("name"), Node.Text("”并自动完成。")),
-    "auth.cliLoginDeniedTitle" to listOf(Node.Text("登录已拒绝")),
-    "auth.cliLoginDeniedDetail" to listOf(Node.Text("未颁发令牌。终端中的 orbit login 将停止并提示请求已被拒绝。")),
-    "auth.cliLoginPrompt" to listOf(Node.Text("有终端正在请求一个代表你的个人访问令牌。仅在确认是你本人刚刚运行 "), Node.Tag(0, listOf(Node.Text("orbit login"))), Node.Text(" 且下方验证码一致时批准。")),
-    "auth.cliLoginNameInUseTitle" to listOf(Node.Text("你已有一个名为“"), Node.Arg("name"), Node.Text("”的访问令牌。")),
-    "auth.cliLoginNameInUseDetail" to listOf(Node.Text("请在「设置 → 访问令牌」中吊销它，或运行 "), Node.Tag(0, listOf(Node.Text("orbit login --name"))), Node.Text(" 指定其他名称。")),
-    "auth.deleteAccountTitle" to listOf(Node.Text("删除你的 Orbit 账号")),
-    "auth.deleteAccountIntro" to listOf(Node.Text("你可以随时删除自己的 Orbit 账号及归属数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号。")),
-    "auth.deleteAccountHowTitle" to listOf(Node.Text("如何删除")),
-    "auth.deleteAccountHowApp" to listOf(Node.Tag(0, listOf(Node.Text("在 Android、iPhone、iPad 或 Mac 应用中："))), Node.Text("打开「设置」，选择「删除账号」并确认。")),
-    "auth.deleteAccountHowEmail" to listOf(Node.Tag(0, listOf(Node.Text("没有应用时："))), Node.Text("使用登录邮箱致信 "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" 请求删除账号。我们会在回复该邮箱确认后删除账号。")),
-    "auth.deleteAccountWhatDeletedTitle" to listOf(Node.Text("将删除哪些内容")),
-    "auth.deleteAccountWhatDeletedImmediate" to listOf(Node.Text("立即执行：所有设备退出登录，并移除你的登录方式（密码、Google 和 Apple 登录）、访问令牌、已注册设备、保存的密钥和连接；同时清除你的邮箱地址、姓名、头像和偏好设置。")),
-    "auth.deleteAccountWhatDeletedWithin30Days" to listOf(Node.Text("30 天内：清除账号拥有的全部内容，包括工作区、会话、任务、项目和文件。")),
-    "auth.deleteAccountWhatKeptTitle" to listOf(Node.Text("将保留哪些内容")),
-    "auth.deleteAccountWhatKeptBody" to listOf(Node.Text("依法必须保留的记录，以及在有限期限内保存后会被覆盖的备份。账号删除后无法撤销。")),
-    "auth.deleteAccountFooter" to listOf(Node.Text("若想仅删除部分数据并保留账号，请参阅"), Node.Tag(0, listOf(Node.Text("删除你的数据"))), Node.Text("。请参阅我们的"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("了解我们收集哪些数据及用途。")),
-    "auth.deleteDataTitle" to listOf(Node.Text("删除你的 Orbit 数据")),
-    "auth.deleteDataIntro" to listOf(Node.Text("你可以不删除 Orbit 账号而删除部分或全部数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号与同一份数据。")),
-    "auth.deleteDataYourselfTitle" to listOf(Node.Text("自行删除")),
-    "auth.deleteDataSessions" to listOf(Node.Tag(0, listOf(Node.Text("会话及其消息："))), Node.Text("对会话选择「移至废纸篓」。废纸篓中的会话将在 30 天后永久删除，或选择「永久删除」立即清除。")),
-    "auth.deleteDataFiles" to listOf(Node.Tag(0, listOf(Node.Text("文件："))), Node.Text("在网盘中删除文件或文件夹，然后从废纸篓中永久删除或清空废纸篓。「设置 → 存储空间」会显示文件占用情况，并可从账号各处彻底删除文件。")),
-    "auth.deleteDataTasks" to listOf(Node.Tag(0, listOf(Node.Text("任务与项目："))), Node.Text("打开任务并选择「删除任务」，或在项目的任务全部清空后删除项目。")),
-    "auth.deleteDataProfile" to listOf(Node.Tag(0, listOf(Node.Text("个人资料："))), Node.Text("在「设置」中移除头像或更改名称。")),
-    "auth.deleteDataKeys" to listOf(Node.Tag(0, listOf(Node.Text("密钥、令牌与连接："))), Node.Text("在「设置」中删除你添加的 API 密钥、访问令牌及已关联账号。")),
-    "auth.deleteDataWorkspaces" to listOf(Node.Tag(0, listOf(Node.Text("工作区与机器："))), Node.Text("在「设置」中移除不再使用的工作区和机器。")),
-    "auth.deleteDataAskTitle" to listOf(Node.Text("联系我们删除")),
-    "auth.deleteDataAskBody" to listOf(Node.Text("如需删除无法在应用内删除的数据，或在保留账号的前提下删除全部数据，请使用登录邮箱致信 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 说明要删除的内容。我们会在回复确认后的 30 天内完成删除。")),
-    "auth.deleteDataWhatKeptTitle" to listOf(Node.Text("将保留哪些内容")),
-    "auth.deleteDataWhatKeptBody" to listOf(Node.Text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。")),
-    "auth.deleteDataFooter" to listOf(Node.Text("若想删除整个账号及全部数据，请参阅"), Node.Tag(0, listOf(Node.Text("删除你的账号"))), Node.Text("。请参阅我们的"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("了解我们收集哪些数据及用途。")),
-)
+private fun putAuthEn1(m: MutableMap<String, List<Node>>) {
+    m["auth.enrollSwitch"] = listOf(Node.Text("Switch"))
+    m["auth.enrollExpires"] = listOf(Node.Text("Expires"))
+    m["auth.enrollExpiresIn"] = listOf(Node.Text("in "), Node.Arg("time"))
+    m["auth.enrollCouldNotRegister"] = listOf(Node.Text("Couldn't register this machine"))
+    m["auth.enrollCouldNotDeny"] = listOf(Node.Text("Couldn't deny this request"))
+    m["auth.enrollLinkExpired"] = listOf(Node.Text("This link has expired"))
+    m["auth.enrollLinkMissingCode"] = listOf(Node.Text("This link is missing its code"))
+    m["auth.enrollExpiredDetail"] = listOf(Node.Text("A register link works once, for 10 minutes. Run "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" on the machine again — it prints a new one."))
+    m["auth.enrollMissingCodeDetail"] = listOf(Node.Text("Open the link that "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" printed in your terminal."))
+    m["auth.enrollCopyCommand"] = listOf(Node.Text("Copy orbit register"))
+    m["auth.enrollCommandCopied"] = listOf(Node.Text("Command copied"))
+    m["auth.enrollCopyCommandFailed"] = listOf(Node.Text("Couldn't copy the command"))
+    m["auth.enrollGoToOrbit"] = listOf(Node.Text("Go to Orbit"))
+    m["auth.enrollRegisteredTitle"] = listOf(Node.Text("Machine registered"))
+    m["auth.enrollRegisteredDetail"] = listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" is on your account. Go back to the terminal — it finishes setting up by itself."))
+    m["auth.enrollNextTitle"] = listOf(Node.Text("Next: start your first session"))
+    m["auth.enrollNextBody"] = listOf(Node.Text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen."))
+    m["auth.enrollStartSession"] = listOf(Node.Text("Start a session"))
+    m["auth.enrollOpenMachine"] = listOf(Node.Text("Open machine instead"))
+    m["auth.enrollDeniedTitle"] = listOf(Node.Text("Request denied"))
+    m["auth.enrollDeniedDetail"] = listOf(Node.Text("Nothing was added to your account. "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" in that terminal stops and says the request was denied."))
+    m["auth.enrollReregisterTitle"] = listOf(Node.Text("Re-register this machine?"))
+    m["auth.enrollApproveTitle"] = listOf(Node.Text("Approve this machine?"))
+    m["auth.enrollPendingSubtitle"] = listOf(Node.Text("A terminal ran "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" and is waiting. Approve only if that was you, just now."))
+    m["auth.enrollVerificationCode"] = listOf(Node.Text("Verification code"))
+    m["auth.enrollVerificationCodeHint"] = listOf(Node.Text("It should match the code in your terminal."))
+    m["auth.enrollConflictTitle"] = listOf(Node.Text("\""), Node.Arg("name"), Node.Text("\" is already on your account"))
+    m["auth.enrollConflictLastSeen"] = listOf(Node.Text("Last online "), Node.Arg("ago"), Node.Text(". "))
+    m["auth.enrollConflictDetail"] = listOf(Node.Text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), Node.Tag(0, listOf(Node.Arg("command"))), Node.Text(" on it."))
+    m["auth.enrollApproving"] = listOf(Node.Text("Approving…"))
+    m["auth.enrollReregister"] = listOf(Node.Text("Re-register"))
+    m["auth.enrollApprove"] = listOf(Node.Text("Approve"))
+    m["auth.enrollDeny"] = listOf(Node.Text("Deny"))
+    m["auth.enrollNote"] = listOf(Node.Text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models."))
+    m["auth.setupTitle"] = listOf(Node.Text("🛰 Orbit · First-run setup"))
+    m["auth.setupIntro"] = listOf(Node.Text("Create the first account for this deployment. This screen is shown only until the first user exists."))
+    m["auth.setupName"] = listOf(Node.Text("Name"))
+    m["auth.setupNamePlaceholder"] = listOf(Node.Text("Defaults to the email name"))
+    m["auth.setupConfirmPassword"] = listOf(Node.Text("Confirm password"))
+    m["auth.setupSubmit"] = listOf(Node.Text("Create account & sign in"))
+    m["auth.setupErrorEmailRequired"] = listOf(Node.Text("Please enter Email"))
+    m["auth.setupErrorEmailInvalid"] = listOf(Node.Text("Email is not a valid email"))
+    m["auth.setupErrorPasswordRequired"] = listOf(Node.Text("Please enter Password"))
+    m["auth.setupErrorPasswordShort"] = listOf(Node.Text("Password must be at least 6 characters"))
+    m["auth.setupErrorConfirmRequired"] = listOf(Node.Text("Please enter Confirm password"))
+    m["auth.setupErrorPasswordMismatch"] = listOf(Node.Text("passwords do not match"))
+    m["auth.setupCreateFailed"] = listOf(Node.Text("Couldn't create the account"))
+    m["auth.cliLoginTitle"] = listOf(Node.Text("🔑 Approve orbit login"))
+    m["auth.cliLoginTokenName"] = listOf(Node.Text("Token name"))
+    m["auth.cliLoginScopes"] = listOf(Node.Text("Scopes"))
+    m["auth.cliLoginExpires"] = listOf(Node.Text("Expires"))
+    m["auth.cliLoginRequestedFrom"] = listOf(Node.Text("Requested from"))
+    m["auth.cliLoginUnknownHost"] = listOf(Node.Text("Unknown host"))
+    m["auth.cliLoginCode"] = listOf(Node.Text("Code"))
+    m["auth.cliLoginLifetime"] = listOf(Node.Plural("days", mapOf("one" to listOf(Node.Arg("days"), Node.Text(" day, until about "), Node.Arg("date")), "other" to listOf(Node.Arg("days"), Node.Text(" days, until about "), Node.Arg("date")))))
+    m["auth.cliLoginMissingCode"] = listOf(Node.Text("Missing login code. Open the link orbit login printed in your terminal."))
+    m["auth.cliLoginApproveFailed"] = listOf(Node.Text("Couldn't approve this login"))
+    m["auth.cliLoginDenyFailed"] = listOf(Node.Text("Couldn't deny this login"))
+    m["auth.cliLoginCannotApprove"] = listOf(Node.Text("Cannot approve this login"))
+    m["auth.cliLoginApprovedTitle"] = listOf(Node.Text("Login approved"))
+    m["auth.cliLoginApprovedDetail"] = listOf(Node.Text("Return to your terminal — orbit login collects the token \""), Node.Arg("name"), Node.Text("\" and finishes by itself."))
+    m["auth.cliLoginDeniedTitle"] = listOf(Node.Text("Login denied"))
+    m["auth.cliLoginDeniedDetail"] = listOf(Node.Text("No token was issued. orbit login in that terminal stops and says the request was denied."))
+    m["auth.cliLoginPrompt"] = listOf(Node.Text("A terminal is asking for a personal access token that acts as you. Approve it only if you just ran "), Node.Tag(0, listOf(Node.Text("orbit login"))), Node.Text(" and the code below matches the one it shows."))
+    m["auth.cliLoginNameInUseTitle"] = listOf(Node.Text("You already have an access token named \""), Node.Arg("name"), Node.Text("\"."))
+    m["auth.cliLoginNameInUseDetail"] = listOf(Node.Text("Revoke it under Settings → Access tokens, or run "), Node.Tag(0, listOf(Node.Text("orbit login --name"))), Node.Text(" with another name."))
+    m["auth.deleteAccountTitle"] = listOf(Node.Text("Delete your Orbit account"))
+    m["auth.deleteAccountIntro"] = listOf(Node.Text("You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account."))
+    m["auth.deleteAccountHowTitle"] = listOf(Node.Text("How to delete it"))
+    m["auth.deleteAccountHowApp"] = listOf(Node.Tag(0, listOf(Node.Text("In the Android, iPhone, iPad or Mac app:"))), Node.Text(" open Settings and choose Delete Account, then confirm."))
+    m["auth.deleteAccountHowEmail"] = listOf(Node.Tag(0, listOf(Node.Text("Without the app:"))), Node.Text(" write to "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" from the email address you sign in with, asking us to delete your account. We confirm by replying to that address, then delete the account."))
+    m["auth.deleteAccountWhatDeletedTitle"] = listOf(Node.Text("What is deleted"))
+    m["auth.deleteAccountWhatDeletedImmediate"] = listOf(Node.Text("At once: you are signed out on every device, and your sign-in methods (password, Google and Apple sign-in), access tokens, registered devices, stored keys and connections are removed. Your email address, name, photo and preferences are erased."))
+    m["auth.deleteAccountWhatDeletedWithin30Days"] = listOf(Node.Text("Within 30 days: everything the account owns, including its workspaces, sessions, tasks, projects and files."))
+    m["auth.deleteAccountWhatKeptTitle"] = listOf(Node.Text("What is kept"))
+    m["auth.deleteAccountWhatKeptBody"] = listOf(Node.Text("Records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleting an account cannot be undone."))
+    m["auth.deleteAccountFooter"] = listOf(Node.Text("To delete some of your data and keep your account, see "), Node.Tag(0, listOf(Node.Text("Delete your data"))), Node.Text(". Our "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(" explains what we collect and why."))
+    m["auth.deleteDataTitle"] = listOf(Node.Text("Delete your Orbit data"))
+    m["auth.deleteDataIntro"] = listOf(Node.Text("You can delete some or all of your data without deleting your Orbit account. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account and the same data."))
+    m["auth.deleteDataYourselfTitle"] = listOf(Node.Text("Delete it yourself"))
+    m["auth.deleteDataSessions"] = listOf(Node.Tag(0, listOf(Node.Text("Sessions and their messages:"))), Node.Text(" choose Move to Trash on a session. Sessions in Trash are deleted permanently after 30 days, or at once when you choose Delete Permanently."))
+    m["auth.deleteDataFiles"] = listOf(Node.Tag(0, listOf(Node.Text("Files:"))), Node.Text(" delete a file or folder in Drive, then delete it permanently from Drive's Trash, or empty Trash. Settings → Storage shows what your files take up and deletes a file everywhere your account keeps it."))
+    m["auth.deleteDataTasks"] = listOf(Node.Tag(0, listOf(Node.Text("Tasks and projects:"))), Node.Text(" open a task and choose Delete task, or delete a project once its tasks are gone."))
+    m["auth.deleteDataProfile"] = listOf(Node.Tag(0, listOf(Node.Text("Profile:"))), Node.Text(" in Settings, remove your photo or change your name."))
+    m["auth.deleteDataKeys"] = listOf(Node.Tag(0, listOf(Node.Text("Keys, tokens and connections:"))), Node.Text(" in Settings, delete the API keys, access tokens and connected accounts you have added."))
+    m["auth.deleteDataWorkspaces"] = listOf(Node.Tag(0, listOf(Node.Text("Workspaces and machines:"))), Node.Text(" in Settings, remove the ones you no longer use."))
+    m["auth.deleteDataAskTitle"] = listOf(Node.Text("Ask us to delete it"))
+    m["auth.deleteDataAskBody"] = listOf(Node.Text("To delete data you cannot delete in the app, or all of your data while keeping your account, write to "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" from the email address you sign in with and say what you want deleted. We confirm by replying to that address, then delete it within 30 days."))
+    m["auth.deleteDataWhatKeptTitle"] = listOf(Node.Text("What is kept"))
+    m["auth.deleteDataWhatKeptBody"] = listOf(Node.Text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored."))
+    m["auth.deleteDataFooter"] = listOf(Node.Text("To delete your account and all of its data instead, see "), Node.Tag(0, listOf(Node.Text("Delete your account"))), Node.Text(". Our "), Node.Tag(1, listOf(Node.Text("Privacy Policy"))), Node.Text(" explains what we collect and why."))
+}
+
+internal val authEn: Map<String, List<Node>> = buildMap(191) {
+    putAuthEn0(this)
+    putAuthEn1(this)
+}
+
+private fun putAuthZhHans0(m: MutableMap<String, List<Node>>) {
+    m["auth.signIn"] = listOf(Node.Text("登录"))
+    m["auth.signInButton"] = listOf(Node.Text("登录"))
+    m["auth.signingIn"] = listOf(Node.Text("正在登录…"))
+    m["auth.signOut"] = listOf(Node.Text("退出登录"))
+    m["auth.signedIn"] = listOf(Node.Text("已登录"))
+    m["auth.switchAccountInstance"] = listOf(Node.Text("切换账号或服务器"))
+    m["auth.cancelSignIn"] = listOf(Node.Text("取消登录"))
+    m["auth.welcome"] = listOf(Node.Text("欢迎，"), Node.Arg("name"))
+    m["auth.terms"] = listOf(Node.Text("继续即表示你同意"), Node.Tag(0, listOf(Node.Text("服务条款"))), Node.Text("和"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("。"))
+    m["auth.pageTitleSignIn"] = listOf(Node.Text("登录 — Orbit"))
+    m["auth.welcomeBack"] = listOf(Node.Text("欢迎回来"))
+    m["auth.signInSubtitle"] = listOf(Node.Text("登录以继续使用 Orbit"))
+    m["auth.email"] = listOf(Node.Text("邮箱"))
+    m["auth.emailPlaceholder"] = listOf(Node.Text("you@example.com"))
+    m["auth.password"] = listOf(Node.Text("密码"))
+    m["auth.passwordPlaceholder"] = listOf(Node.Text("输入密码"))
+    m["auth.showPassword"] = listOf(Node.Text("显示密码"))
+    m["auth.hidePassword"] = listOf(Node.Text("隐藏密码"))
+    m["auth.or"] = listOf(Node.Text("或"))
+    m["auth.continueWithApple"] = listOf(Node.Text("通过 Apple 继续"))
+    m["auth.continueWithGoogle"] = listOf(Node.Text("通过 Google 继续"))
+    m["auth.signupAppleAndGoogle"] = listOf(Node.Text("首次使用 Orbit？通过 Apple 或 Google 继续以创建账号。"))
+    m["auth.signupAppleOnly"] = listOf(Node.Text("首次使用 Orbit？通过 Apple 登录以创建账号。"))
+    m["auth.signupGoogleOnly"] = listOf(Node.Text("首次使用 Orbit？通过 Google 继续以创建账号。"))
+    m["auth.couldNotSignIn"] = listOf(Node.Text("无法登录"))
+    m["auth.navDownload"] = listOf(Node.Text("下载"))
+    m["auth.navDocs"] = listOf(Node.Text("文档"))
+    m["auth.navPricing"] = listOf(Node.Text("定价"))
+    m["auth.openOrbit"] = listOf(Node.Text("打开 Orbit"))
+    m["auth.getStarted"] = listOf(Node.Text("开始使用"))
+    m["auth.changeServer"] = listOf(Node.Text("更改服务器"))
+    m["auth.serverTitle"] = listOf(Node.Text("服务器"))
+    m["auth.serverAddress"] = listOf(Node.Text("服务器地址"))
+    m["auth.serverHint"] = listOf(Node.Text("用于自托管 Orbit。除非管理员提供了其他地址，否则请保持为 "), Node.Arg("server"), Node.Text("。"))
+    m["auth.serverInvalid"] = listOf(Node.Text("请输入有效的服务器地址。"))
+    m["auth.serverInvalidUrl"] = listOf(Node.Text("请输入有效的服务器地址"))
+    m["auth.serverReset"] = listOf(Node.Text("重置为 "), Node.Arg("server"))
+    m["auth.sessionExpired"] = listOf(Node.Text("登录状态已过期，请重新登录。"))
+    m["auth.errorInvalidAddress"] = listOf(Node.Text("请输入不含凭据、查询参数或片段的服务器地址。"))
+    m["auth.errorInvalidCredentials"] = listOf(Node.Text("邮箱或密码不正确。"))
+    m["auth.errorTooManyAttempts"] = listOf(Node.Text("登录尝试次数过多，请几分钟后再试。"))
+    m["auth.errorNetwork"] = listOf(Node.Text("无法连接到服务器，请检查服务器地址和网络连接。"))
+    m["auth.errorStorage"] = listOf(Node.Text("无法访问安全存储，请重新登录。"))
+    m["auth.errorTokenNotStored"] = listOf(Node.Text("已登录，但此设备无法将会话保存到钥匙串。"))
+    m["auth.errorServer"] = listOf(Node.Text("服务器发生错误，请稍后再试。"))
+    m["auth.errorUnexpected"] = listOf(Node.Text("登录失败：服务器返回的不是 Orbit 登录响应，请检查服务器地址。"))
+    m["auth.errorAccountDisabled"] = listOf(Node.Text("此 Orbit 账号已被停用，请联系管理员重新启用。"))
+    m["auth.errorSetupRequired"] = listOf(Node.Text("此 Orbit 服务器尚无账号。请在浏览器中访问 /setup，使用邮箱和密码创建首位管理员。"))
+    m["auth.errorSetupRequiredWeb"] = listOf(Node.Text("此 Orbit 服务器尚无账号。请在 /setup 使用邮箱和密码创建首位管理员。"))
+    m["auth.errorGoogleFailed"] = listOf(Node.Text("无法通过 Google 登录。请重新通过 Google 继续，或使用密码登录。"))
+    m["auth.errorGoogleUnavailable"] = listOf(Node.Text("无法在此设备上打开 Google 登录。请重试，或使用密码登录。"))
+    m["auth.errorGoogleUnavailableAndroid"] = listOf(Node.Text("此设备上没有可打开 Google 登录的浏览器。请安装或启用浏览器，或使用密码登录。"))
+    m["auth.errorGoogleInterrupted"] = listOf(Node.Text("Google 登录在完成前被中断。请重新通过 Google 继续。"))
+    m["auth.errorGoogleStateMismatch"] = listOf(Node.Text("该 Google 登录与此应用发起的请求不匹配，未被使用。请重新通过 Google 继续。"))
+    m["auth.errorGoogleNotConfigured"] = listOf(Node.Text("此服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。"))
+    m["auth.errorGoogleNotConfiguredWeb"] = listOf(Node.Text("此 Orbit 服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。"))
+    m["auth.errorGoogleRateLimited"] = listOf(Node.Text("你所在网络的 Google 登录请求过多。请等待一分钟后再试。"))
+    m["auth.errorGoogleSignInBusy"] = listOf(Node.Text("此 Orbit 服务器上正在进行的 Google 登录过多。请几分钟后再试，或使用密码登录。"))
+    m["auth.errorGoogleBadRequest"] = listOf(Node.Text("Orbit 无法从此应用启动 Google 登录。请重试；若仍失败，请使用密码登录。"))
+    m["auth.errorGoogleBadRequestWeb"] = listOf(Node.Text("Orbit 无法从此页面启动 Google 登录。请刷新页面后重试；若仍失败，请使用密码登录。"))
+    m["auth.errorGoogleFlowExpired"] = listOf(Node.Text("该 Google 登录在完成前已过期。请重新通过 Google 继续。"))
+    m["auth.errorGoogleFlowExpiredWeb"] = listOf(Node.Text("该 Google 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Google 继续。"))
+    m["auth.errorGoogleCancelled"] = listOf(Node.Text("已取消 Google 登录。请重新通过 Google 继续，或使用密码登录。"))
+    m["auth.errorGoogleExchangeFailed"] = listOf(Node.Text("Orbit 无法向 Google 确认你的登录。请稍后再试；若仍失败，请联系管理员检查此服务器的 Google 登录配置。"))
+    m["auth.errorGoogleEmailUnverified"] = listOf(Node.Text("你的 Google 账号邮箱尚未验证。请先在 Google 验证后再试。"))
+    m["auth.errorGoogleFlowMismatch"] = listOf(Node.Text("此 Google 登录已过期或已被使用。请重新通过 Google 继续。"))
+    m["auth.errorGoogleFlowMismatchWeb"] = listOf(Node.Text("此 Google 登录已过期或已被使用。请从此页面重新通过 Google 继续。"))
+    m["auth.errorGoogleEmailAmbiguous"] = listOf(Node.Text("有多个 Orbit 账号使用此邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。"))
+    m["auth.errorGoogleAccountMismatch"] = listOf(Node.Text("使用此邮箱的 Orbit 账号已关联另一个 Google 账号。请使用该 Google 账号继续，或使用密码登录。"))
+    m["auth.errorGoogleEmailNotAuthoritative"] = listOf(Node.Text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在 Orbit 网页版的个人资料页关联 Google。"))
+    m["auth.errorGoogleEmailNotAuthoritativeWeb"] = listOf(Node.Text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在个人资料页关联 Google。"))
+    m["auth.errorGoogleAccountNotFound"] = listOf(Node.Text("尚无 Orbit 账号关联此 Google 账号。请联系管理员为你的邮箱创建账号后再试。"))
+    m["auth.errorGoogleNotFromThisTab"] = listOf(Node.Text("此 Google 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Google 继续。"))
+    m["auth.errorGoogleUnstartable"] = listOf(Node.Text("无法在此浏览器中启动 Google 登录。请确保通过 HTTPS 打开 Orbit 后重试。"))
+    m["auth.errorAppleFailed"] = listOf(Node.Text("无法通过 Apple 登录。请重试，或使用密码登录。"))
+    m["auth.errorAppleFailedWeb"] = listOf(Node.Text("无法通过 Apple 登录。请重新通过 Apple 继续，或使用密码登录。"))
+    m["auth.errorAppleNotConfigured"] = listOf(Node.Text("此服务器已关闭 Apple 登录。请使用邮箱和密码登录。"))
+    m["auth.errorAppleNotConfiguredWeb"] = listOf(Node.Text("此 Orbit 服务器已关闭 Apple 登录。请使用邮箱和密码登录，或联系管理员开启。"))
+    m["auth.errorAppleRateLimited"] = listOf(Node.Text("你所在网络的 Apple 登录请求过多。请等待一分钟后再试。"))
+    m["auth.errorAppleRateLimitedWeb"] = listOf(Node.Text("你所在网络的 Apple 登录请求过多。请等待一分钟后重新通过 Apple 继续。"))
+    m["auth.errorAppleSignInBusyWeb"] = listOf(Node.Text("此 Orbit 服务器上正在进行的 Apple 登录过多。请几分钟后再试，或使用密码登录。"))
+    m["auth.errorAppleBadRequestWeb"] = listOf(Node.Text("Orbit 无法从此页面启动 Apple 登录。请刷新页面后重试；若仍失败，请使用密码登录。"))
+    m["auth.errorAppleFlowExpiredWeb"] = listOf(Node.Text("该 Apple 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Apple 继续。"))
+    m["auth.errorAppleCancelledWeb"] = listOf(Node.Text("已取消 Apple 登录。请重新通过 Apple 继续，或使用密码登录。"))
+    m["auth.errorAppleSignInFailed"] = listOf(Node.Text("Orbit 无法向 Apple 确认你的登录。请重试。"))
+    m["auth.errorAppleSignInFailedWeb"] = listOf(Node.Text("Orbit 无法向 Apple 确认你的登录。请稍后再试，或使用密码登录。"))
+    m["auth.errorAppleFlowMismatchWeb"] = listOf(Node.Text("此 Apple 登录已过期或已被使用。请从此页面重新通过 Apple 继续。"))
+    m["auth.errorAppleEmailMissing"] = listOf(Node.Text("Apple 未为此 Apple ID 共享邮箱地址。请改用密码或 Google 登录。"))
+    m["auth.errorAppleEmailAmbiguous"] = listOf(Node.Text("有多个 Orbit 账号使用你的 Apple ID 邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。"))
+    m["auth.errorAppleAccountMismatch"] = listOf(Node.Text("使用此邮箱的 Orbit 账号已关联另一个 Apple ID。请使用该 Apple ID 或密码登录。"))
+    m["auth.errorAppleEmailNotAuthoritative"] = listOf(Node.Text("Apple 无法确认此邮箱仍属于你。请改用密码或 Google 登录。"))
+    m["auth.errorAppleAccountNotFound"] = listOf(Node.Text("尚无 Orbit 账号关联此 Apple ID。请联系管理员为你的邮箱创建账号，或换用其他方式登录。"))
+    m["auth.errorAppleNotFromThisTab"] = listOf(Node.Text("此 Apple 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Apple 继续。"))
+    m["auth.errorAppleUnstartable"] = listOf(Node.Text("无法在此浏览器中启动 Apple 登录。请确保通过 HTTPS 打开 Orbit 后重试。"))
+    m["auth.enrollMachine"] = listOf(Node.Text("机器"))
+    m["auth.enrollHostname"] = listOf(Node.Text("主机名"))
+    m["auth.enrollLabels"] = listOf(Node.Text("标签"))
+    m["auth.enrollFrom"] = listOf(Node.Text("来源"))
+    m["auth.enrollSameNetwork"] = listOf(Node.Text(" · 与当前浏览器同一网络"))
+    m["auth.enrollAccount"] = listOf(Node.Text("账号"))
+}
+
+private fun putAuthZhHans1(m: MutableMap<String, List<Node>>) {
+    m["auth.enrollSwitch"] = listOf(Node.Text("切换"))
+    m["auth.enrollExpires"] = listOf(Node.Text("过期时间"))
+    m["auth.enrollExpiresIn"] = listOf(Node.Arg("time"), Node.Text("后"))
+    m["auth.enrollCouldNotRegister"] = listOf(Node.Text("无法注册此机器"))
+    m["auth.enrollCouldNotDeny"] = listOf(Node.Text("无法拒绝此请求"))
+    m["auth.enrollLinkExpired"] = listOf(Node.Text("此链接已过期"))
+    m["auth.enrollLinkMissingCode"] = listOf(Node.Text("此链接缺少验证码"))
+    m["auth.enrollExpiredDetail"] = listOf(Node.Text("注册链接仅可使用一次，有效期 10 分钟。请在机器上重新运行 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 获取新链接。"))
+    m["auth.enrollMissingCodeDetail"] = listOf(Node.Text("请打开终端中 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 输出的链接。"))
+    m["auth.enrollCopyCommand"] = listOf(Node.Text("复制 orbit register"))
+    m["auth.enrollCommandCopied"] = listOf(Node.Text("已复制命令"))
+    m["auth.enrollCopyCommandFailed"] = listOf(Node.Text("无法复制命令"))
+    m["auth.enrollGoToOrbit"] = listOf(Node.Text("前往 Orbit"))
+    m["auth.enrollRegisteredTitle"] = listOf(Node.Text("机器已注册"))
+    m["auth.enrollRegisteredDetail"] = listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" 已添加到你的账号。返回终端，它会自动完成后续配置。"))
+    m["auth.enrollNextTitle"] = listOf(Node.Text("下一步：开始你的第一个会话"))
+    m["auth.enrollNextBody"] = listOf(Node.Text("告诉它你想做什么。Orbit 会在同一页面询问仅能由你决定的两件事：工作目录，以及要登录的编程 CLI。"))
+    m["auth.enrollStartSession"] = listOf(Node.Text("开始会话"))
+    m["auth.enrollOpenMachine"] = listOf(Node.Text("改为打开机器页面"))
+    m["auth.enrollDeniedTitle"] = listOf(Node.Text("请求已拒绝"))
+    m["auth.enrollDeniedDetail"] = listOf(Node.Text("未向你的账号添加任何机器。终端中的 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 将停止并提示请求已被拒绝。"))
+    m["auth.enrollReregisterTitle"] = listOf(Node.Text("重新注册此机器？"))
+    m["auth.enrollApproveTitle"] = listOf(Node.Text("批准此机器？"))
+    m["auth.enrollPendingSubtitle"] = listOf(Node.Text("有终端运行了 "), Node.Tag(0, listOf(Node.Text("orbit register"))), Node.Text(" 并正在等待。仅在确认是你本人刚刚操作时批准。"))
+    m["auth.enrollVerificationCode"] = listOf(Node.Text("验证码"))
+    m["auth.enrollVerificationCodeHint"] = listOf(Node.Text("请核对是否与终端显示的验证码一致。"))
+    m["auth.enrollConflictTitle"] = listOf(Node.Text("“"), Node.Arg("name"), Node.Text("”已在你的账号中"))
+    m["auth.enrollConflictLastSeen"] = listOf(Node.Text("上次在线："), Node.Arg("ago"), Node.Text("。"))
+    m["auth.enrollConflictDetail"] = listOf(Node.Text("批准后会颁发新凭据并使旧凭据失效，其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该电脑上运行 "), Node.Tag(0, listOf(Node.Arg("command"))), Node.Text("。"))
+    m["auth.enrollApproving"] = listOf(Node.Text("正在批准…"))
+    m["auth.enrollReregister"] = listOf(Node.Text("重新注册"))
+    m["auth.enrollApprove"] = listOf(Node.Text("批准"))
+    m["auth.enrollDeny"] = listOf(Node.Text("拒绝"))
+    m["auth.enrollNote"] = listOf(Node.Text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行 Agent。你随时可以在「设置 → 机器与模型」中移除它。"))
+    m["auth.setupTitle"] = listOf(Node.Text("🛰 Orbit · 首次初始化"))
+    m["auth.setupIntro"] = listOf(Node.Text("为此部署创建首个账号。仅在尚未存在任何用户时显示此页面。"))
+    m["auth.setupName"] = listOf(Node.Text("名称"))
+    m["auth.setupNamePlaceholder"] = listOf(Node.Text("默认使用邮箱前缀"))
+    m["auth.setupConfirmPassword"] = listOf(Node.Text("确认密码"))
+    m["auth.setupSubmit"] = listOf(Node.Text("创建账号并登录"))
+    m["auth.setupErrorEmailRequired"] = listOf(Node.Text("请输入邮箱"))
+    m["auth.setupErrorEmailInvalid"] = listOf(Node.Text("邮箱格式不正确"))
+    m["auth.setupErrorPasswordRequired"] = listOf(Node.Text("请输入密码"))
+    m["auth.setupErrorPasswordShort"] = listOf(Node.Text("密码至少需要 6 个字符"))
+    m["auth.setupErrorConfirmRequired"] = listOf(Node.Text("请再次输入密码"))
+    m["auth.setupErrorPasswordMismatch"] = listOf(Node.Text("两次输入的密码不一致"))
+    m["auth.setupCreateFailed"] = listOf(Node.Text("无法创建账号"))
+    m["auth.cliLoginTitle"] = listOf(Node.Text("🔑 批准 orbit login"))
+    m["auth.cliLoginTokenName"] = listOf(Node.Text("令牌名称"))
+    m["auth.cliLoginScopes"] = listOf(Node.Text("权限范围"))
+    m["auth.cliLoginExpires"] = listOf(Node.Text("过期时间"))
+    m["auth.cliLoginRequestedFrom"] = listOf(Node.Text("请求来源"))
+    m["auth.cliLoginUnknownHost"] = listOf(Node.Text("未知主机"))
+    m["auth.cliLoginCode"] = listOf(Node.Text("验证码"))
+    m["auth.cliLoginLifetime"] = listOf(Node.Plural("days", mapOf("one" to listOf(Node.Arg("days"), Node.Text(" 天，约至 "), Node.Arg("date")), "other" to listOf(Node.Arg("days"), Node.Text(" 天，约至 "), Node.Arg("date")))))
+    m["auth.cliLoginMissingCode"] = listOf(Node.Text("缺少登录验证码。请打开终端中 orbit login 输出的链接。"))
+    m["auth.cliLoginApproveFailed"] = listOf(Node.Text("无法批准此登录"))
+    m["auth.cliLoginDenyFailed"] = listOf(Node.Text("无法拒绝此登录"))
+    m["auth.cliLoginCannotApprove"] = listOf(Node.Text("无法批准此登录"))
+    m["auth.cliLoginApprovedTitle"] = listOf(Node.Text("登录已批准"))
+    m["auth.cliLoginApprovedDetail"] = listOf(Node.Text("返回终端，orbit login 将获取令牌“"), Node.Arg("name"), Node.Text("”并自动完成。"))
+    m["auth.cliLoginDeniedTitle"] = listOf(Node.Text("登录已拒绝"))
+    m["auth.cliLoginDeniedDetail"] = listOf(Node.Text("未颁发令牌。终端中的 orbit login 将停止并提示请求已被拒绝。"))
+    m["auth.cliLoginPrompt"] = listOf(Node.Text("有终端正在请求一个代表你的个人访问令牌。仅在确认是你本人刚刚运行 "), Node.Tag(0, listOf(Node.Text("orbit login"))), Node.Text(" 且下方验证码一致时批准。"))
+    m["auth.cliLoginNameInUseTitle"] = listOf(Node.Text("你已有一个名为“"), Node.Arg("name"), Node.Text("”的访问令牌。"))
+    m["auth.cliLoginNameInUseDetail"] = listOf(Node.Text("请在「设置 → 访问令牌」中吊销它，或运行 "), Node.Tag(0, listOf(Node.Text("orbit login --name"))), Node.Text(" 指定其他名称。"))
+    m["auth.deleteAccountTitle"] = listOf(Node.Text("删除你的 Orbit 账号"))
+    m["auth.deleteAccountIntro"] = listOf(Node.Text("你可以随时删除自己的 Orbit 账号及归属数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号。"))
+    m["auth.deleteAccountHowTitle"] = listOf(Node.Text("如何删除"))
+    m["auth.deleteAccountHowApp"] = listOf(Node.Tag(0, listOf(Node.Text("在 Android、iPhone、iPad 或 Mac 应用中："))), Node.Text("打开「设置」，选择「删除账号」并确认。"))
+    m["auth.deleteAccountHowEmail"] = listOf(Node.Tag(0, listOf(Node.Text("没有应用时："))), Node.Text("使用登录邮箱致信 "), Node.Tag(1, listOf(Node.Arg("email"))), Node.Text(" 请求删除账号。我们会在回复该邮箱确认后删除账号。"))
+    m["auth.deleteAccountWhatDeletedTitle"] = listOf(Node.Text("将删除哪些内容"))
+    m["auth.deleteAccountWhatDeletedImmediate"] = listOf(Node.Text("立即执行：所有设备退出登录，并移除你的登录方式（密码、Google 和 Apple 登录）、访问令牌、已注册设备、保存的密钥和连接；同时清除你的邮箱地址、姓名、头像和偏好设置。"))
+    m["auth.deleteAccountWhatDeletedWithin30Days"] = listOf(Node.Text("30 天内：清除账号拥有的全部内容，包括工作区、会话、任务、项目和文件。"))
+    m["auth.deleteAccountWhatKeptTitle"] = listOf(Node.Text("将保留哪些内容"))
+    m["auth.deleteAccountWhatKeptBody"] = listOf(Node.Text("依法必须保留的记录，以及在有限期限内保存后会被覆盖的备份。账号删除后无法撤销。"))
+    m["auth.deleteAccountFooter"] = listOf(Node.Text("若想仅删除部分数据并保留账号，请参阅"), Node.Tag(0, listOf(Node.Text("删除你的数据"))), Node.Text("。请参阅我们的"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("了解我们收集哪些数据及用途。"))
+    m["auth.deleteDataTitle"] = listOf(Node.Text("删除你的 Orbit 数据"))
+    m["auth.deleteDataIntro"] = listOf(Node.Text("你可以不删除 Orbit 账号而删除部分或全部数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号与同一份数据。"))
+    m["auth.deleteDataYourselfTitle"] = listOf(Node.Text("自行删除"))
+    m["auth.deleteDataSessions"] = listOf(Node.Tag(0, listOf(Node.Text("会话及其消息："))), Node.Text("对会话选择「移至废纸篓」。废纸篓中的会话将在 30 天后永久删除，或选择「永久删除」立即清除。"))
+    m["auth.deleteDataFiles"] = listOf(Node.Tag(0, listOf(Node.Text("文件："))), Node.Text("在网盘中删除文件或文件夹，然后从废纸篓中永久删除或清空废纸篓。「设置 → 存储空间」会显示文件占用情况，并可从账号各处彻底删除文件。"))
+    m["auth.deleteDataTasks"] = listOf(Node.Tag(0, listOf(Node.Text("任务与项目："))), Node.Text("打开任务并选择「删除任务」，或在项目的任务全部清空后删除项目。"))
+    m["auth.deleteDataProfile"] = listOf(Node.Tag(0, listOf(Node.Text("个人资料："))), Node.Text("在「设置」中移除头像或更改名称。"))
+    m["auth.deleteDataKeys"] = listOf(Node.Tag(0, listOf(Node.Text("密钥、令牌与连接："))), Node.Text("在「设置」中删除你添加的 API 密钥、访问令牌及已关联账号。"))
+    m["auth.deleteDataWorkspaces"] = listOf(Node.Tag(0, listOf(Node.Text("工作区与机器："))), Node.Text("在「设置」中移除不再使用的工作区和机器。"))
+    m["auth.deleteDataAskTitle"] = listOf(Node.Text("联系我们删除"))
+    m["auth.deleteDataAskBody"] = listOf(Node.Text("如需删除无法在应用内删除的数据，或在保留账号的前提下删除全部数据，请使用登录邮箱致信 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 说明要删除的内容。我们会在回复确认后的 30 天内完成删除。"))
+    m["auth.deleteDataWhatKeptTitle"] = listOf(Node.Text("将保留哪些内容"))
+    m["auth.deleteDataWhatKeptBody"] = listOf(Node.Text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。"))
+    m["auth.deleteDataFooter"] = listOf(Node.Text("若想删除整个账号及全部数据，请参阅"), Node.Tag(0, listOf(Node.Text("删除你的账号"))), Node.Text("。请参阅我们的"), Node.Tag(1, listOf(Node.Text("隐私政策"))), Node.Text("了解我们收集哪些数据及用途。"))
+}
+
+internal val authZhHans: Map<String, List<Node>> = buildMap(191) {
+    putAuthZhHans0(this)
+    putAuthZhHans1(this)
+}

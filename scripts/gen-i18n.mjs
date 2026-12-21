@@ -204,6 +204,23 @@ ${keys.map(k => `        public static let ${k} = ${quote(n + '.' + k)}`).join('
 ${locales.map((locale, i) => `    static let ${n}${i === 0 ? 'En' : 'ZhHans'}: [String: [Node]] = ${keys.length ? '[\n' + keys.map(k => `        ${quote(n + '.' + k)}: ${swiftNodes(catalogs[locale][n][k])},`).join('\n') + '\n    ]' : '[:]'}`).join('\n\n')}
 }
 `);
+    const ktLocaleMap = (locale, suffix) => {
+      if (!keys.length) return `internal val ${n}${suffix}: Map<String, List<Node>> = emptyMap()`;
+      const chunkSize = 100;
+      const chunks = [];
+      for (let offset = 0; offset < keys.length; offset += chunkSize) {
+        chunks.push(keys.slice(offset, offset + chunkSize));
+      }
+      const helpers = chunks.map((chunk, idx) =>
+        `private fun put${name}${suffix}${idx}(m: MutableMap<String, List<Node>>) {\n` +
+        chunk.map(k => `    m[${quote(n + '.' + k)}] = ${ktNodes(catalogs[locale][n][k])}`).join('\n') +
+        `\n}`
+      ).join('\n\n');
+      const builder = `internal val ${n}${suffix}: Map<String, List<Node>> = buildMap(${keys.length}) {\n` +
+        chunks.map((_, idx) => `    put${name}${suffix}${idx}(this)`).join('\n') +
+        `\n}`;
+      return `${helpers}\n\n${builder}`;
+    };
     output.set(`${ktDir}/${name}.kt`, `package io.orbitd.android.core.i18n.generated
 
 import io.orbitd.android.core.i18n.Node
@@ -212,7 +229,7 @@ object ${name} {
 ${keys.map(k => `    const val ${k} = ${quote(n + '.' + k)}`).join('\n')}
 }
 
-${locales.map((locale, i) => `internal val ${n}${i === 0 ? 'En' : 'ZhHans'}: Map<String, List<Node>> = mapOf(\n${keys.map(k => `    ${quote(n + '.' + k)} to ${ktNodes(catalogs[locale][n][k])},`).join('\n')}\n)`).join('\n\n')}
+${locales.map((locale, i) => ktLocaleMap(locale, i === 0 ? 'En' : 'ZhHans')).join('\n\n')}
 `);
   }
   const languageNames = readUiLanguageNames();

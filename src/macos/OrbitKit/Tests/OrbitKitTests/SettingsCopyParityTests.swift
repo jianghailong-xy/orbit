@@ -385,7 +385,9 @@ final class SettingsCopyParityTests: XCTestCase {
                        "On your account and usable from every machine — billed per token.")
         XCTAssertEqual(ProvidersOverview.noKeys, "No keys yet")
         // A key's row is on its vendor's page, a switched-off one badged, since the Settings redesign.
-        assertSays(try web(Self.keyCards), "<Badge>\(MachinesAndModels.disabled)</Badge>", in: Self.keyCards)
+        assertSays(try web(Self.keyCards), "<Badge>{t('settings.providersDisabled')}</Badge>", in: Self.keyCards)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersDisabled), MachinesAndModels.disabled)
+        XCTAssertFalse(OrbitL10n(.zhHans).t(OrbitL10n.Settings.providersDisabled).isEmpty)
 
         let pools = try web(Self.pools)
         assertSays(pools, "<h3>\(ProvidersOverview.accountPools)</h3>", in: Self.pools)

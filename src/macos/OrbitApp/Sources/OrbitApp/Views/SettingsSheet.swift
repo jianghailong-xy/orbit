@@ -1674,6 +1674,7 @@ struct AccountPoolSettingsPage: View {
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let providerID: String
 
     var body: some View {
@@ -1696,7 +1697,7 @@ struct ProviderDetailSettingsPage: View {
                                     })
             }
         } else {
-            ContentUnavailableView(ProvidersOverview.keyGone, systemImage: "key")
+            ContentUnavailableView(ProvidersOverview.keyGone(l10n), systemImage: "key")
         }
     }
 }

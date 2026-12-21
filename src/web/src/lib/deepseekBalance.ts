@@ -1,7 +1,18 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isDeepSeekKey, type ProviderBalance, type ProviderBalanceAmount, type ProviderBalanceFailure } from '@orbit/shared';
+import {
+  formatUiNumber,
+  isDeepSeekKey,
+  type ProviderBalance,
+  type ProviderBalanceAmount,
+  type ProviderBalanceFailure,
+  type UiLanguage,
+} from '@orbit/shared';
 import { api } from '../api';
+import { englishTranslator, type Translator } from './locale';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from './providerAdmin';
+
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
+const resolveLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
 
 // The DeepSeek account balance behind a DeepSeek key (GET /providers/mine/:id/balance). The server
 // asks DeepSeek with the stored key and answers with the balance alone; it is the whole account's
@@ -50,10 +61,17 @@ export function useDeepSeekBalance(id: string) {
 
 /** What a failure is, in the few words a provider row has room for. */
 export const BALANCE_FAILURE_LABEL: Record<ProviderBalanceFailure, string> = {
-  KEY_REJECTED: 'API key rejected',
-  NETWORK: 'network error',
-  UPSTREAM_ERROR: 'DeepSeek error',
+  KEY_REJECTED: englishTranslator.t('settings.deepseekFailKeyRejected'),
+  NETWORK: englishTranslator.t('settings.deepseekFailNetwork'),
+  UPSTREAM_ERROR: englishTranslator.t('settings.deepseekFailUpstream'),
 };
+
+export function balanceFailureLabel(reason: ProviderBalanceFailure, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  if (reason === 'KEY_REJECTED') return tr('settings.deepseekFailKeyRejected');
+  if (reason === 'NETWORK') return tr('settings.deepseekFailNetwork');
+  return tr('settings.deepseekFailUpstream');
+}
 
 /**
  * What a balance read comes to on screen. There is no state in which a number stands in for an
@@ -65,12 +83,19 @@ export type BalanceView =
   | { kind: 'read'; balance: Extract<ProviderBalance, { ok: true }> }
   | { kind: 'failed'; reason: ProviderBalanceFailure | null; label: string; message: string; triedAt: string | null };
 
-export function balanceView(data: ProviderBalance | undefined, error: Error | null): BalanceView {
+export function balanceView(data: ProviderBalance | undefined, error: Error | null, t?: Translator['t']): BalanceView {
+  const tr = resolveT(t);
   if (data?.ok) return { kind: 'read', balance: data };
   if (data) {
-    return { kind: 'failed', reason: data.reason, label: BALANCE_FAILURE_LABEL[data.reason], message: data.message, triedAt: data.fetchedAt };
+    return {
+      kind: 'failed',
+      reason: data.reason,
+      label: balanceFailureLabel(data.reason, tr),
+      message: data.message,
+      triedAt: data.fetchedAt,
+    };
   }
-  if (error) return { kind: 'failed', reason: null, label: "couldn't load", message: error.message, triedAt: null };
+  if (error) return { kind: 'failed', reason: null, label: tr('settings.deepseekFailCouldNotLoad'), message: error.message, triedAt: null };
   return { kind: 'loading' };
 }
 
@@ -78,10 +103,10 @@ const SYMBOL: Record<string, string> = { CNY: '¥', USD: '$' };
 
 /** An amount as DeepSeek wrote it, with two decimals and its currency's sign: "¥110.00", "$5.00",
  *  or "12.30 EUR" for a currency without one here. */
-export function formatBalance(amount: string, currency: string): string {
+export function formatBalance(amount: string, currency: string, locale?: UiLanguage): string {
   const n = Number(amount);
   const text = Number.isFinite(n)
-    ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ? formatUiNumber(n, resolveLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : amount;
   return SYMBOL[currency] ? `${SYMBOL[currency]}${text}` : `${text} ${currency}`;
 }
@@ -97,10 +122,11 @@ export function balanceSplit(balance: ProviderBalanceAmount): { granted: number;
 }
 
 /** "just now", "2 min ago", "3 h ago", "2 d ago": when the server last asked DeepSeek. */
-export function balanceAgo(iso: string, now: number): string {
+export function balanceAgo(iso: string, now: number, t?: Translator['t']): string {
+  const tr = resolveT(t);
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (!Number.isFinite(minutes) || minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (!Number.isFinite(minutes) || minutes < 1) return tr('settings.deepseekAgoJustNow');
+  if (minutes < 60) return tr('settings.deepseekAgoMin', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
+  return hours < 24 ? tr('settings.deepseekAgoHour', { count: hours }) : tr('settings.deepseekAgoDay', { count: Math.floor(hours / 24) });
 }

@@ -24,44 +24,52 @@ object Macos {
     const val splitDiff = "macos.splitDiff"
 }
 
-internal val macosEn: Map<String, List<Node>> = mapOf(
-    "macos.newSession" to listOf(Node.Text("New Session")),
-    "macos.completeSession" to listOf(Node.Text("Complete Session")),
-    "macos.checkUpdates" to listOf(Node.Text("Check for Updates…")),
-    "macos.settings" to listOf(Node.Text("Settings…")),
-    "macos.toggleSidebar" to listOf(Node.Text("Toggle Sidebar")),
-    "macos.toggleFullScreen" to listOf(Node.Text("Toggle Full Screen")),
-    "macos.bigger" to listOf(Node.Text("Bigger")),
-    "macos.smaller" to listOf(Node.Text("Smaller")),
-    "macos.actualSize" to listOf(Node.Text("Actual Size")),
-    "macos.go" to listOf(Node.Text("Go")),
-    "macos.searchSessions" to listOf(Node.Text("Search Sessions…")),
-    "macos.worktreeChanges" to listOf(Node.Text("Worktree changes")),
-    "macos.mainCheckout" to listOf(Node.Text("Main checkout")),
-    "macos.thisMac" to listOf(Node.Text("This Mac")),
-    "macos.previousFile" to listOf(Node.Text("Previous File")),
-    "macos.nextFile" to listOf(Node.Text("Next File")),
-    "macos.unifiedDiff" to listOf(Node.Text("Unified Diff")),
-    "macos.splitDiff" to listOf(Node.Text("Split Diff")),
-)
+private fun putMacosEn0(m: MutableMap<String, List<Node>>) {
+    m["macos.newSession"] = listOf(Node.Text("New Session"))
+    m["macos.completeSession"] = listOf(Node.Text("Complete Session"))
+    m["macos.checkUpdates"] = listOf(Node.Text("Check for Updates…"))
+    m["macos.settings"] = listOf(Node.Text("Settings…"))
+    m["macos.toggleSidebar"] = listOf(Node.Text("Toggle Sidebar"))
+    m["macos.toggleFullScreen"] = listOf(Node.Text("Toggle Full Screen"))
+    m["macos.bigger"] = listOf(Node.Text("Bigger"))
+    m["macos.smaller"] = listOf(Node.Text("Smaller"))
+    m["macos.actualSize"] = listOf(Node.Text("Actual Size"))
+    m["macos.go"] = listOf(Node.Text("Go"))
+    m["macos.searchSessions"] = listOf(Node.Text("Search Sessions…"))
+    m["macos.worktreeChanges"] = listOf(Node.Text("Worktree changes"))
+    m["macos.mainCheckout"] = listOf(Node.Text("Main checkout"))
+    m["macos.thisMac"] = listOf(Node.Text("This Mac"))
+    m["macos.previousFile"] = listOf(Node.Text("Previous File"))
+    m["macos.nextFile"] = listOf(Node.Text("Next File"))
+    m["macos.unifiedDiff"] = listOf(Node.Text("Unified Diff"))
+    m["macos.splitDiff"] = listOf(Node.Text("Split Diff"))
+}
 
-internal val macosZhHans: Map<String, List<Node>> = mapOf(
-    "macos.newSession" to listOf(Node.Text("新建会话")),
-    "macos.completeSession" to listOf(Node.Text("完成会话")),
-    "macos.checkUpdates" to listOf(Node.Text("检查更新…")),
-    "macos.settings" to listOf(Node.Text("设置…")),
-    "macos.toggleSidebar" to listOf(Node.Text("切换侧边栏")),
-    "macos.toggleFullScreen" to listOf(Node.Text("切换全屏")),
-    "macos.bigger" to listOf(Node.Text("放大")),
-    "macos.smaller" to listOf(Node.Text("缩小")),
-    "macos.actualSize" to listOf(Node.Text("实际大小")),
-    "macos.go" to listOf(Node.Text("前往")),
-    "macos.searchSessions" to listOf(Node.Text("搜索会话…")),
-    "macos.worktreeChanges" to listOf(Node.Text("工作树变更")),
-    "macos.mainCheckout" to listOf(Node.Text("主检出目录")),
-    "macos.thisMac" to listOf(Node.Text("此 Mac")),
-    "macos.previousFile" to listOf(Node.Text("上一个文件")),
-    "macos.nextFile" to listOf(Node.Text("下一个文件")),
-    "macos.unifiedDiff" to listOf(Node.Text("统一差异视图")),
-    "macos.splitDiff" to listOf(Node.Text("分栏差异视图")),
-)
+internal val macosEn: Map<String, List<Node>> = buildMap(18) {
+    putMacosEn0(this)
+}
+
+private fun putMacosZhHans0(m: MutableMap<String, List<Node>>) {
+    m["macos.newSession"] = listOf(Node.Text("新建会话"))
+    m["macos.completeSession"] = listOf(Node.Text("完成会话"))
+    m["macos.checkUpdates"] = listOf(Node.Text("检查更新…"))
+    m["macos.settings"] = listOf(Node.Text("设置…"))
+    m["macos.toggleSidebar"] = listOf(Node.Text("切换侧边栏"))
+    m["macos.toggleFullScreen"] = listOf(Node.Text("切换全屏"))
+    m["macos.bigger"] = listOf(Node.Text("放大"))
+    m["macos.smaller"] = listOf(Node.Text("缩小"))
+    m["macos.actualSize"] = listOf(Node.Text("实际大小"))
+    m["macos.go"] = listOf(Node.Text("前往"))
+    m["macos.searchSessions"] = listOf(Node.Text("搜索会话…"))
+    m["macos.worktreeChanges"] = listOf(Node.Text("工作树变更"))
+    m["macos.mainCheckout"] = listOf(Node.Text("主检出目录"))
+    m["macos.thisMac"] = listOf(Node.Text("此 Mac"))
+    m["macos.previousFile"] = listOf(Node.Text("上一个文件"))
+    m["macos.nextFile"] = listOf(Node.Text("下一个文件"))
+    m["macos.unifiedDiff"] = listOf(Node.Text("统一差异视图"))
+    m["macos.splitDiff"] = listOf(Node.Text("分栏差异视图"))
+}
+
+internal val macosZhHans: Map<String, List<Node>> = buildMap(18) {
+    putMacosZhHans0(this)
+}

@@ -58,82 +58,94 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
         XCTAssertTrue(said.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// Every Swift constant, by its web name.
-    private static let constants: [(name: String, value: String)] = [
-        ("CLAUDE_REGION_SUPPORTED_REGIONS", ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS),
-        ("CLAUDE_REGION_USE_ANOTHER_PROVIDER", ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER),
-        ("CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE", ClaudeRegionCopy.CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE),
-        ("CLAUDE_REGION_CHECK_AGAIN", ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN),
-        ("CLAUDE_REGION_ATTENTION", ClaudeRegionCopy.CLAUDE_REGION_ATTENTION),
-        ("CLAUDE_REGION_NOT_SUPPORTED", ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED),
-        ("CLAUDE_REGION_DETAILS", ClaudeRegionCopy.CLAUDE_REGION_DETAILS),
-        ("CLAUDE_REGION_CHECK_FAILED", ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED),
-    ]
-
-    /// Every Swift template, rendered with sentinels, as the web's whole declaration reads.
-    private static let templates: [String] = [
-        "export const claudeRegionCantUseAnthropicOn = (machine: string): string => `"
-            + ClaudeRegionCopy.claudeRegionCantUseAnthropicOn(machine: "${machine}") + "`;",
-        "export const anthropicUnavailableOn = (machine: string): string => `"
-            + ClaudeRegionCopy.anthropicUnavailableOn(machine: "${machine}") + "`;",
-        "export const claudeRegionMachineNote = (region: string): string => `"
-            + ClaudeRegionCopy.claudeRegionMachineNote(region: "${region}") + "`;",
-        "export const claudeRegionAttentionDetail = (region: string): string => `"
-            + ClaudeRegionCopy.claudeRegionAttentionDetail(region: "${region}") + "`;",
+    /// Every Swift constant, by its web name and shared catalog key.
+    private static let constants: [(name: String, key: String, value: String)] = [
+        ("CLAUDE_REGION_SUPPORTED_REGIONS", OrbitL10n.Settings.claudeRegionSupportedRegions, ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS),
+        ("CLAUDE_REGION_USE_ANOTHER_PROVIDER", OrbitL10n.Settings.claudeRegionUseAnotherProvider, ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER),
+        ("CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE", OrbitL10n.Settings.claudeRegionMoveToAnotherMachine, ClaudeRegionCopy.CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE),
+        ("CLAUDE_REGION_CHECK_AGAIN", OrbitL10n.Settings.claudeRegionCheckAgain, ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN),
+        ("CLAUDE_REGION_ATTENTION", OrbitL10n.Settings.claudeRegionAttention, ClaudeRegionCopy.CLAUDE_REGION_ATTENTION),
+        ("CLAUDE_REGION_NOT_SUPPORTED", OrbitL10n.Settings.claudeRegionNotSupported, ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED),
+        ("CLAUDE_REGION_DETAILS", OrbitL10n.Settings.claudeRegionDetails, ClaudeRegionCopy.CLAUDE_REGION_DETAILS),
+        ("CLAUDE_REGION_CHECK_FAILED", OrbitL10n.Settings.claudeRegionCheckFailed, ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED),
     ]
 
     /// The web's declarations this client has no surface for.
     private static let webOnly: Set<String> = []
 
     func testEveryConstantIsTheWebs() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try flat(Self.webCopy)
-        for (name, value) in Self.constants {
-            assertSays(web, "export const \(name) = '\(value)';", in: Self.webCopy)
+        for (name, key, value) in Self.constants {
+            assertSays(web, "export const \(name) = englishTranslator.t('\(key)');", in: Self.webCopy)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
     }
 
     func testEveryTemplateIsTheWebsWholeSentence() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try flat(Self.webCopy)
-        for declaration in Self.templates { assertSays(web, declaration, in: Self.webCopy) }
+        assertSays(web, "export const claudeRegionCantUseAnthropicOn = (machine: string, t?: Translator['t']): string => resolveT(t)('settings.claudeRegionCantUseOn', { machine });", in: Self.webCopy)
+        assertSays(web, "export const anthropicUnavailableOn = (machine: string, t?: Translator['t']): string => resolveT(t)('settings.claudeRegionAnthropicUnavailableOn', { machine });", in: Self.webCopy)
+        assertSays(web, "export const claudeRegionMachineNote = (region: string, t?: Translator['t']): string => resolveT(t)('settings.claudeRegionMachineNote', { region });", in: Self.webCopy)
+        assertSays(web, "export const claudeRegionAttentionDetail = (region: string, t?: Translator['t']): string => resolveT(t)('settings.claudeRegionAttentionDetail', { region });", in: Self.webCopy)
+
+        XCTAssertEqual(ClaudeRegionCopy.claudeRegionCantUseAnthropicOn(machine: "Mac"), en.t(OrbitL10n.Settings.claudeRegionCantUseOn, ["machine": "Mac"]))
+        XCTAssertEqual(ClaudeRegionCopy.anthropicUnavailableOn(machine: "Mac"), en.t(OrbitL10n.Settings.claudeRegionAnthropicUnavailableOn, ["machine": "Mac"]))
+        XCTAssertEqual(ClaudeRegionCopy.claudeRegionMachineNote(region: "CN"), en.t(OrbitL10n.Settings.claudeRegionMachineNote, ["region": "CN"]))
+        XCTAssertEqual(ClaudeRegionCopy.claudeRegionAttentionDetail(region: "CN"), en.t(OrbitL10n.Settings.claudeRegionAttentionDetail, ["region": "CN"]))
+
+        XCTAssertFalse(ClaudeRegionCopy.claudeRegionCantUseAnthropicOn(machine: "Mac", l10n: zh).isEmpty)
+        XCTAssertFalse(ClaudeRegionCopy.anthropicUnavailableOn(machine: "Mac", l10n: zh).isEmpty)
+        XCTAssertFalse(ClaudeRegionCopy.claudeRegionMachineNote(region: "CN", l10n: zh).isEmpty)
+        XCTAssertFalse(ClaudeRegionCopy.claudeRegionAttentionDetail(region: "CN", l10n: zh).isEmpty)
     }
 
     /// The subject and the check line hold more than holes, so each piece is asserted as the web
     /// writes it, and the Swift sentence rebuilt from those pieces.
     func testTheSubjectAndTheCheckLineAreTheWebs() throws {
+        let zh = OrbitL10n(.zhHans)
         let web = try flat(Self.webCopy)
         assertSays(web, "export const claudeRegionSubject = (code: string | null): string => "
                    + "code ? `${CLAUDE_REGION_UNSUPPORTED} · ${code}` : CLAUDE_REGION_UNSUPPORTED;", in: Self.webCopy)
         XCTAssertEqual(ClaudeRegionCopy.claudeRegionSubject(code: "CN"), "CLAUDE_REGION_UNSUPPORTED · CN")
         XCTAssertEqual(ClaudeRegionCopy.claudeRegionSubject(code: nil), "CLAUDE_REGION_UNSUPPORTED")
 
-        assertSays(web, "export const claudeRegionChecked = (when: string, region: string, viaProxy: boolean): string => "
-                   + "`Checked ${when} · Claude’s connection: ${region} (${viaProxy ? 'through a proxy' : 'no proxy'})`;",
+        assertSays(web, "viaProxy ? 'settings.claudeRegionCheckedProxy' : 'settings.claudeRegionCheckedNoProxy'",
                    in: Self.webCopy)
         for (viaProxy, words) in [(true, "through a proxy"), (false, "no proxy")] {
             XCTAssertEqual(ClaudeRegionCopy.claudeRegionChecked(when: "${when}", region: "${region}", viaProxy: viaProxy),
                            "Checked ${when} · Claude’s connection: ${region} (\(words))")
+            XCTAssertFalse(ClaudeRegionCopy.claudeRegionChecked(when: "14:30", region: "CN", viaProxy: viaProxy, l10n: zh).isEmpty)
         }
     }
 
     /// The grouped Claude Code head's account count, singular and plural.
     func testTheAccountCountIsTheWebs() throws {
-        assertSays(try flat(Self.webCopy), "export const claudeRegionAccounts = (count: number): string => "
-                   + "`${count} ${count === 1 ? 'account' : 'accounts'}`;", in: Self.webCopy)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try flat(Self.webCopy), "export const claudeRegionAccounts = (count: number, t?: Translator['t']): string => "
+                   + "resolveT(t)('settings.claudeRegionAccountsCount', { count });", in: Self.webCopy)
         XCTAssertEqual(ClaudeRegionCopy.claudeRegionAccounts(count: 1), "1 account")
         XCTAssertEqual(ClaudeRegionCopy.claudeRegionAccounts(count: 3), "3 accounts")
+        XCTAssertFalse(ClaudeRegionCopy.claudeRegionAccounts(count: 2, l10n: zh).isEmpty)
     }
 
     /// The card's body is the refusal sentence behind its code: the web slices it off the shared
     /// writer, so the Swift sentence is held to that writer's template.
     func testTheBodyIsTheSharedRefusalWithoutItsCode() throws {
+        let zh = OrbitL10n(.zhHans)
         let web = try flat(Self.webCopy)
-        assertSays(web, "export const claudeRegionConnectionIsIn = (machine: string, region: string): string => "
-                   + "claudeRegionRefusedError(machine, region).slice(`${CLAUDE_REGION_UNSUPPORTED}: `.length);",
+        assertSays(web, "'settings.claudeRegionConnectionIsIn'", in: Self.webCopy)
+        assertSays(web, "claudeRegionRefusedError(machine, region).slice(`${CLAUDE_REGION_UNSUPPORTED}: `.length);",
                    in: Self.webCopy)
         let shared = try flat(Self.sharedRules)
         assertSays(shared, "return `${CLAUDE_REGION_UNSUPPORTED}: "
                    + ClaudeRegionCopy.claudeRegionConnectionIsIn(machine: "${machine}", region: "${region}") + "`;",
                    in: Self.sharedRules)
+        XCTAssertFalse(ClaudeRegionCopy.claudeRegionConnectionIsIn(machine: "Mac", region: "CN", l10n: zh).isEmpty)
     }
 
     /// The transcript reads a stopped turn by the whole shape of the shared stopped sentence.

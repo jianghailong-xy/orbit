@@ -8,12 +8,20 @@ object Sessions {
     const val newSession = "sessions.newSession"
 }
 
-internal val sessionsEn: Map<String, List<Node>> = mapOf(
-    "sessions.title" to listOf(Node.Text("Sessions")),
-    "sessions.newSession" to listOf(Node.Text("New session")),
-)
+private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
+    m["sessions.title"] = listOf(Node.Text("Sessions"))
+    m["sessions.newSession"] = listOf(Node.Text("New session"))
+}
 
-internal val sessionsZhHans: Map<String, List<Node>> = mapOf(
-    "sessions.title" to listOf(Node.Text("会话")),
-    "sessions.newSession" to listOf(Node.Text("新建会话")),
-)
+internal val sessionsEn: Map<String, List<Node>> = buildMap(2) {
+    putSessionsEn0(this)
+}
+
+private fun putSessionsZhHans0(m: MutableMap<String, List<Node>>) {
+    m["sessions.title"] = listOf(Node.Text("会话"))
+    m["sessions.newSession"] = listOf(Node.Text("新建会话"))
+}
+
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2) {
+    putSessionsZhHans0(this)
+}

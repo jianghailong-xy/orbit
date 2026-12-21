@@ -7,10 +7,18 @@ object Drive {
     const val title = "drive.title"
 }
 
-internal val driveEn: Map<String, List<Node>> = mapOf(
-    "drive.title" to listOf(Node.Text("Drive")),
-)
+private fun putDriveEn0(m: MutableMap<String, List<Node>>) {
+    m["drive.title"] = listOf(Node.Text("Drive"))
+}
 
-internal val driveZhHans: Map<String, List<Node>> = mapOf(
-    "drive.title" to listOf(Node.Text("云盘")),
-)
+internal val driveEn: Map<String, List<Node>> = buildMap(1) {
+    putDriveEn0(this)
+}
+
+private fun putDriveZhHans0(m: MutableMap<String, List<Node>>) {
+    m["drive.title"] = listOf(Node.Text("云盘"))
+}
+
+internal val driveZhHans: Map<String, List<Node>> = buildMap(1) {
+    putDriveZhHans0(this)
+}

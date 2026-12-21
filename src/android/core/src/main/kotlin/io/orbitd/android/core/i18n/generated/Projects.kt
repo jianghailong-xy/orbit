@@ -7,10 +7,18 @@ object Projects {
     const val title = "projects.title"
 }
 
-internal val projectsEn: Map<String, List<Node>> = mapOf(
-    "projects.title" to listOf(Node.Text("Projects")),
-)
+private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
+    m["projects.title"] = listOf(Node.Text("Projects"))
+}
 
-internal val projectsZhHans: Map<String, List<Node>> = mapOf(
-    "projects.title" to listOf(Node.Text("项目")),
-)
+internal val projectsEn: Map<String, List<Node>> = buildMap(1) {
+    putProjectsEn0(this)
+}
+
+private fun putProjectsZhHans0(m: MutableMap<String, List<Node>>) {
+    m["projects.title"] = listOf(Node.Text("项目"))
+}
+
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(1) {
+    putProjectsZhHans0(this)
+}

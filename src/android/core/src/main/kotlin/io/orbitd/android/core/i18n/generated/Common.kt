@@ -193,382 +193,398 @@ object Common {
     const val clear = "common.clear"
 }
 
-internal val commonEn: Map<String, List<Node>> = mapOf(
-    "common.cancel" to listOf(Node.Text("Cancel")),
-    "common.save" to listOf(Node.Text("Save")),
-    "common.done" to listOf(Node.Text("Done")),
-    "common.close" to listOf(Node.Text("Close")),
-    "common.back" to listOf(Node.Text("Back")),
-    "common.retry" to listOf(Node.Text("Retry")),
-    "common.reload" to listOf(Node.Text("Reload")),
-    "common.loading" to listOf(Node.Text("Loading…")),
-    "common.bootLoading" to listOf(Node.Text("Loading your workspace…")),
-    "common.somethingWentWrong" to listOf(Node.Text("Something went wrong")),
-    "common.bootError" to listOf(Node.Text("Orbit hit an error and can't show this page. Reload to try again.")),
-    "common.search" to listOf(Node.Text("Search")),
-    "common.delete" to listOf(Node.Text("Delete")),
-    "common.confirm" to listOf(Node.Text("Confirm")),
-    "common.ok" to listOf(Node.Text("OK")),
-    "common.undo" to listOf(Node.Text("Undo")),
-    "common.dismiss" to listOf(Node.Text("Dismiss")),
-    "common.copyError" to listOf(Node.Text("Copy error")),
-    "common.resolveInSession" to listOf(Node.Text("Resolve in session")),
-    "common.showsWholeMessage" to listOf(Node.Text("Shows the whole message")),
-    "common.opensSession" to listOf(Node.Text("Opens the session")),
-    "common.showLess" to listOf(Node.Text("Show less")),
-    "common.moreCount" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more")),
-    "common.couldNotCompleteAction" to listOf(Node.Text("Could not complete this action. Please try again.")),
-    "common.noResults" to listOf(Node.Text("No results")),
-    "common.none" to listOf(Node.Text("None")),
-    "common.on" to listOf(Node.Text("On")),
-    "common.off" to listOf(Node.Text("Off")),
-    "common.online" to listOf(Node.Text("Online")),
-    "common.offline" to listOf(Node.Text("Offline")),
-    "common.needsYou" to listOf(Node.Text("Needs you")),
-    "common.running" to listOf(Node.Text("Running")),
-    "common.preview" to listOf(Node.Text("Preview")),
-    "common.actions" to listOf(Node.Text("Actions")),
-    "common.itemActions" to listOf(Node.Arg("name"), Node.Text(" actions")),
-    "common.dragToReorder" to listOf(Node.Text("Drag to reorder")),
-    "common.reorderItem" to listOf(Node.Text("Reorder "), Node.Arg("name")),
-    "common.selectedCount" to listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("None selected")), "one" to listOf(Node.Arg("count"), Node.Text(" selected")), "other" to listOf(Node.Arg("count"), Node.Text(" selected"))))),
-    "common.secondAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" second ago")), "other" to listOf(Node.Arg("count"), Node.Text(" seconds ago"))))),
-    "common.secondFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" second")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" seconds"))))),
-    "common.minuteAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute ago")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes ago"))))),
-    "common.minuteFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" minutes"))))),
-    "common.hourAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour ago")), "other" to listOf(Node.Arg("count"), Node.Text(" hours ago"))))),
-    "common.hourFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hours"))))),
-    "common.dayAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day ago")), "other" to listOf(Node.Arg("count"), Node.Text(" days ago"))))),
-    "common.dayFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" days"))))),
-    "common.weekAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" week ago")), "other" to listOf(Node.Arg("count"), Node.Text(" weeks ago"))))),
-    "common.weekFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" week")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" weeks"))))),
-    "common.monthAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" month ago")), "other" to listOf(Node.Arg("count"), Node.Text(" months ago"))))),
-    "common.monthFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" month")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" months"))))),
-    "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" year ago")), "other" to listOf(Node.Arg("count"), Node.Text(" years ago"))))),
-    "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" year")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" years"))))),
-    "common.navProjects" to listOf(Node.Text("Projects")),
-    "common.navTasks" to listOf(Node.Text("Tasks")),
-    "common.navScheduled" to listOf(Node.Text("Scheduled")),
-    "common.navWiki" to listOf(Node.Text("Wiki")),
-    "common.navDrive" to listOf(Node.Text("Drive")),
-    "common.navSkills" to listOf(Node.Text("Skills")),
-    "common.navWorkspaces" to listOf(Node.Text("Workspaces")),
-    "common.navAdmin" to listOf(Node.Text("Admin")),
-    "common.navHelpCenter" to listOf(Node.Text("Help center")),
-    "common.navDownloadApps" to listOf(Node.Text("Download apps")),
-    "common.newSession" to listOf(Node.Text("New session")),
-    "common.searchSessions" to listOf(Node.Text("Search sessions")),
-    "common.openMenu" to listOf(Node.Text("Open menu")),
-    "common.openNavigation" to listOf(Node.Text("Open navigation")),
-    "common.closeNavigation" to listOf(Node.Text("Close navigation")),
-    "common.workspaceActions" to listOf(Node.Text("Workspace actions")),
-    "common.account" to listOf(Node.Text("Account")),
-    "common.workspace" to listOf(Node.Text("Workspace")),
-    "common.project" to listOf(Node.Text("Project")),
-    "common.disabled" to listOf(Node.Text("Disabled")),
-    "common.unavailable" to listOf(Node.Text("Unavailable")),
-    "common.folderUnavailable" to listOf(Node.Text("Folder unavailable")),
-    "common.noWorkspaces" to listOf(Node.Text("No workspaces")),
-    "common.couldNotLoadWorkspaces" to listOf(Node.Text("Couldn't load workspaces")),
-    "common.couldNotLoadProjects" to listOf(Node.Text("Couldn't load projects")),
-    "common.newSessionsNeedConnection" to listOf(Node.Text("New sessions need a connection to Orbit.")),
-    "common.runningCount" to listOf(Node.Arg("count"), Node.Text(" running")),
-    "common.resizeNavigation" to listOf(Node.Text("Resize navigation")),
-    "common.expandSidebar" to listOf(Node.Text("Expand sidebar")),
-    "common.collapseSidebar" to listOf(Node.Text("Collapse sidebar")),
-    "common.openItemShortcut" to listOf(Node.Text("Open "), Node.Arg("label"), Node.Text(" with "), Node.Arg("shortcut")),
-    "common.refreshDirectory" to listOf(Node.Text("Refresh directory")),
-    "common.logOut" to listOf(Node.Text("Log out")),
-    "common.viewProfile" to listOf(Node.Text("View profile")),
-    "common.accountMenu" to listOf(Node.Text("Account menu, "), Node.Arg("name")),
-    "common.openWorkspaceShortcut" to listOf(Node.Text("Open workspace with "), Node.Arg("shortcut")),
-    "common.workInFlight" to listOf(Node.Text("Work in flight")),
-    "common.waitingOnYou" to listOf(Node.Arg("count"), Node.Text(" waiting on you")),
-    "common.waitingForYou" to listOf(Node.Arg("count"), Node.Text(" waiting for you")),
-    "common.sessionsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions need your reply"))))),
-    "common.runnerOffline" to listOf(Node.Text("Runner offline")),
-    "common.runnerIsOffline" to listOf(Node.Arg("name"), Node.Text(" is offline")),
-    "common.sessionRunning" to listOf(Node.Text("Session running")),
-    "common.workspaceHasRunningSession" to listOf(Node.Text("Workspace has a running session")),
-    "common.scheduledRunRunning" to listOf(Node.Text("A scheduled run is running")),
-    "common.allOnline" to listOf(Node.Text("All online")),
-    "common.onlineOfTotal" to listOf(Node.Arg("online"), Node.Text(" of "), Node.Arg("total"), Node.Text(" online")),
-    "common.activeCount" to listOf(Node.Arg("count"), Node.Text(" active")),
-    "common.machinesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" machine")), "other" to listOf(Node.Arg("count"), Node.Text(" machines"))))),
-    "common.needsYouCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" needs you")), "other" to listOf(Node.Arg("count"), Node.Text(" need you"))))),
-    "common.wakeMachine" to listOf(Node.Text("Wake Machine")),
-    "common.wakeMachineAction" to listOf(Node.Text("Wake machine")),
-    "common.addMachineEllipsis" to listOf(Node.Text("Add Machine…")),
-    "common.addMachineAction" to listOf(Node.Text("Add machine…")),
-    "common.quitOrbitd" to listOf(Node.Text("Quit Orbitd")),
-    "common.openOrbitd" to listOf(Node.Text("Open Orbitd")),
-    "common.menuBarSignedOutHint" to listOf(Node.Text("Sign in to monitor your agents and control this Mac's runner.")),
-    "common.menuBarNeedYou" to listOf(Node.Text("Need you")),
-    "common.menuBarAllClear" to listOf(Node.Text("All clear")),
-    "common.menuBarJumpToOldest" to listOf(Node.Text("Jump to oldest")),
-    "common.menuBarWaitingOnYou" to listOf(Node.Text("waiting on you")),
-    "common.menuBarNeedYouA11y" to listOf(Node.Arg("count"), Node.Text(" need you, jump to oldest")),
-    "common.menuBarAllClearA11y" to listOf(Node.Text("All clear, 0 waiting on you")),
-    "common.menuBarQueuedCount" to listOf(Node.Text("· "), Node.Arg("count"), Node.Text(" queued")),
-    "common.menuBarIdle" to listOf(Node.Text("idle")),
-    "common.menuBarRunningA11y" to listOf(Node.Arg("running"), Node.Text(" running, "), Node.Arg("queued"), Node.Text(" queued")),
-    "common.menuBarManage" to listOf(Node.Text("Manage")),
-    "common.menuBarRestart" to listOf(Node.Text("Restart")),
-    "common.menuBarStop" to listOf(Node.Text("Stop")),
-    "common.menuBarStarting" to listOf(Node.Text("Starting…")),
-    "common.menuBarConnecting" to listOf(Node.Text("Connecting…")),
-    "common.menuBarStart" to listOf(Node.Text("Start")),
-    "common.menuBarConnectThisMac" to listOf(Node.Text("Connect this Mac")),
-    "common.menuBarConnected" to listOf(Node.Text("Connected")),
-    "common.menuBarStopped" to listOf(Node.Text("Stopped")),
-    "common.menuBarNotInstalled" to listOf(Node.Text("Not installed")),
-    "common.pageNotFound" to listOf(Node.Text("Page not found")),
-    "common.pageNotFoundDetail" to listOf(Node.Text("This page doesn't exist or has moved.")),
-    "common.goHome" to listOf(Node.Text("Go home")),
-    "common.impersonationRegion" to listOf(Node.Text("Viewing Orbit as another user")),
-    "common.impersonationPrefix" to listOf(Node.Text("Viewing as ")),
-    "common.impersonationReadOnlyLeft" to listOf(Node.Text(" · read-only · "), Node.Arg("time"), Node.Text(" left")),
-    "common.impersonationExit" to listOf(Node.Text("Exit")),
-    "common.addToOrbit" to listOf(Node.Text("Add to Orbit")),
-    "common.shareAddToSession" to listOf(Node.Text("Add to session")),
-    "common.shareWorkspace" to listOf(Node.Text("Workspace")),
-    "common.shareRecent" to listOf(Node.Text("Recent")),
-    "common.shareAllWorkspaces" to listOf(Node.Text("All workspaces")),
-    "common.shareYouSentRecently" to listOf(Node.Text("You sent recently")),
-    "common.shareOtherOpenSessions" to listOf(Node.Text("Other open sessions")),
-    "common.shareOffline" to listOf(Node.Text("Offline")),
-    "common.shareNoMatches" to listOf(Node.Text("No sessions match")),
-    "common.shareNoMatchingSessions" to listOf(Node.Text("No matching sessions")),
-    "common.shareNoOpenSessions" to listOf(Node.Text("No open sessions")),
-    "common.shareNoWorkspacesMatch" to listOf(Node.Text("No workspaces match")),
-    "common.shareNoWorkspaces" to listOf(Node.Text("Add a workspace in Orbit first.")),
-    "common.shareNoWorkspaceAndroid" to listOf(Node.Text("No workspace to start a session in")),
-    "common.shareChooseWorkspace" to listOf(Node.Text("Choose workspace")),
-    "common.shareSignInFirst" to listOf(Node.Text("Sign in to Orbit first")),
-    "common.shareSignInDetail" to listOf(Node.Text("Open Orbit and sign in, then share again.")),
-    "common.shareUnsupported" to listOf(Node.Text("Not supported")),
-    "common.shareNothingToAdd" to listOf(Node.Text("Nothing here can be added to Orbit.")),
-    "common.shareNothingShared" to listOf(Node.Text("Nothing to add: the app shared no files or text.")),
-    "common.shareAddFailed" to listOf(Node.Text("Couldn't add these items. Try again.")),
-    "common.shareOpenToSend" to listOf(Node.Text("Open Orbit to write your message and send.")),
-    "common.shareOpenToFinish" to listOf(Node.Text("Open Orbit to finish")),
-    "common.shareTooLarge" to listOf(Node.Text("Too large (max "), Node.Arg("mb"), Node.Text(" MB)")),
-    "common.shareFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files"))))),
-    "common.shareAddedTo" to listOf(Node.Text("Added to “"), Node.Arg("title"), Node.Text("”")),
-    "common.shareInWorkspace" to listOf(Node.Text("In "), Node.Arg("name")),
-    "common.shareAllSessionsIn" to listOf(Node.Text("All sessions in "), Node.Arg("name")),
-    "common.shareSearchSessionsIn" to listOf(Node.Text("Search sessions in "), Node.Arg("name")),
-    "common.shareSearchSessions" to listOf(Node.Text("Search sessions")),
-    "common.shareYouSentAgo" to listOf(Node.Text("you sent "), Node.Arg("ago")),
-    "common.shareActiveAgo" to listOf(Node.Text("active "), Node.Arg("ago")),
-    "common.shareSearchWorkspaces" to listOf(Node.Text("Search "), Node.Arg("count"), Node.Text(" workspaces")),
-    "common.shareNewSessionIn" to listOf(Node.Text("New session in "), Node.Arg("workspace")),
-    "common.shareFilesAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" shared file added")), "other" to listOf(Node.Arg("count"), Node.Text(" shared files added"))))),
-    "common.shareTextAdded" to listOf(Node.Text("Shared text added")),
-    "common.shareTargetGone" to listOf(Node.Text("That session is gone, so the shared items are in a new session")),
-    "common.shareSessionGone" to listOf(Node.Text("That session has ended")),
-    "common.shareSessionGoneDetail" to listOf(Node.Text("Your shared items are in a new session draft instead.")),
-    "common.shareTextItem" to listOf(Node.Text("Text")),
-    "common.shareLinkItem" to listOf(Node.Text("Link")),
-    "common.shareFileItem" to listOf(Node.Text("File")),
-    "common.unknown" to listOf(Node.Text("unknown")),
-    "common.statusOpen" to listOf(Node.Text("Open")),
-    "common.statusInProgress" to listOf(Node.Text("In progress")),
-    "common.statusDone" to listOf(Node.Text("Done")),
-    "common.statusCompleted" to listOf(Node.Text("Completed")),
-    "common.statusFailed" to listOf(Node.Text("Failed")),
-    "common.statusCancelled" to listOf(Node.Text("Cancelled")),
-    "common.statusTrash" to listOf(Node.Text("Trash")),
-    "common.edit" to listOf(Node.Text("Edit")),
-    "common.clear" to listOf(Node.Text("Clear")),
-)
+private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
+    m["common.cancel"] = listOf(Node.Text("Cancel"))
+    m["common.save"] = listOf(Node.Text("Save"))
+    m["common.done"] = listOf(Node.Text("Done"))
+    m["common.close"] = listOf(Node.Text("Close"))
+    m["common.back"] = listOf(Node.Text("Back"))
+    m["common.retry"] = listOf(Node.Text("Retry"))
+    m["common.reload"] = listOf(Node.Text("Reload"))
+    m["common.loading"] = listOf(Node.Text("Loading…"))
+    m["common.bootLoading"] = listOf(Node.Text("Loading your workspace…"))
+    m["common.somethingWentWrong"] = listOf(Node.Text("Something went wrong"))
+    m["common.bootError"] = listOf(Node.Text("Orbit hit an error and can't show this page. Reload to try again."))
+    m["common.search"] = listOf(Node.Text("Search"))
+    m["common.delete"] = listOf(Node.Text("Delete"))
+    m["common.confirm"] = listOf(Node.Text("Confirm"))
+    m["common.ok"] = listOf(Node.Text("OK"))
+    m["common.undo"] = listOf(Node.Text("Undo"))
+    m["common.dismiss"] = listOf(Node.Text("Dismiss"))
+    m["common.copyError"] = listOf(Node.Text("Copy error"))
+    m["common.resolveInSession"] = listOf(Node.Text("Resolve in session"))
+    m["common.showsWholeMessage"] = listOf(Node.Text("Shows the whole message"))
+    m["common.opensSession"] = listOf(Node.Text("Opens the session"))
+    m["common.showLess"] = listOf(Node.Text("Show less"))
+    m["common.moreCount"] = listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more"))
+    m["common.couldNotCompleteAction"] = listOf(Node.Text("Could not complete this action. Please try again."))
+    m["common.noResults"] = listOf(Node.Text("No results"))
+    m["common.none"] = listOf(Node.Text("None"))
+    m["common.on"] = listOf(Node.Text("On"))
+    m["common.off"] = listOf(Node.Text("Off"))
+    m["common.online"] = listOf(Node.Text("Online"))
+    m["common.offline"] = listOf(Node.Text("Offline"))
+    m["common.needsYou"] = listOf(Node.Text("Needs you"))
+    m["common.running"] = listOf(Node.Text("Running"))
+    m["common.preview"] = listOf(Node.Text("Preview"))
+    m["common.actions"] = listOf(Node.Text("Actions"))
+    m["common.itemActions"] = listOf(Node.Arg("name"), Node.Text(" actions"))
+    m["common.dragToReorder"] = listOf(Node.Text("Drag to reorder"))
+    m["common.reorderItem"] = listOf(Node.Text("Reorder "), Node.Arg("name"))
+    m["common.selectedCount"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("None selected")), "one" to listOf(Node.Arg("count"), Node.Text(" selected")), "other" to listOf(Node.Arg("count"), Node.Text(" selected")))))
+    m["common.secondAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" second ago")), "other" to listOf(Node.Arg("count"), Node.Text(" seconds ago")))))
+    m["common.secondFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" second")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" seconds")))))
+    m["common.minuteAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute ago")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes ago")))))
+    m["common.minuteFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" minutes")))))
+    m["common.hourAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour ago")), "other" to listOf(Node.Arg("count"), Node.Text(" hours ago")))))
+    m["common.hourFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hours")))))
+    m["common.dayAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day ago")), "other" to listOf(Node.Arg("count"), Node.Text(" days ago")))))
+    m["common.dayFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" days")))))
+    m["common.weekAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" week ago")), "other" to listOf(Node.Arg("count"), Node.Text(" weeks ago")))))
+    m["common.weekFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" week")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" weeks")))))
+    m["common.monthAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" month ago")), "other" to listOf(Node.Arg("count"), Node.Text(" months ago")))))
+    m["common.monthFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" month")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" months")))))
+    m["common.yearAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" year ago")), "other" to listOf(Node.Arg("count"), Node.Text(" years ago")))))
+    m["common.yearFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" year")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" years")))))
+    m["common.navProjects"] = listOf(Node.Text("Projects"))
+    m["common.navTasks"] = listOf(Node.Text("Tasks"))
+    m["common.navScheduled"] = listOf(Node.Text("Scheduled"))
+    m["common.navWiki"] = listOf(Node.Text("Wiki"))
+    m["common.navDrive"] = listOf(Node.Text("Drive"))
+    m["common.navSkills"] = listOf(Node.Text("Skills"))
+    m["common.navWorkspaces"] = listOf(Node.Text("Workspaces"))
+    m["common.navAdmin"] = listOf(Node.Text("Admin"))
+    m["common.navHelpCenter"] = listOf(Node.Text("Help center"))
+    m["common.navDownloadApps"] = listOf(Node.Text("Download apps"))
+    m["common.newSession"] = listOf(Node.Text("New session"))
+    m["common.searchSessions"] = listOf(Node.Text("Search sessions"))
+    m["common.openMenu"] = listOf(Node.Text("Open menu"))
+    m["common.openNavigation"] = listOf(Node.Text("Open navigation"))
+    m["common.closeNavigation"] = listOf(Node.Text("Close navigation"))
+    m["common.workspaceActions"] = listOf(Node.Text("Workspace actions"))
+    m["common.account"] = listOf(Node.Text("Account"))
+    m["common.workspace"] = listOf(Node.Text("Workspace"))
+    m["common.project"] = listOf(Node.Text("Project"))
+    m["common.disabled"] = listOf(Node.Text("Disabled"))
+    m["common.unavailable"] = listOf(Node.Text("Unavailable"))
+    m["common.folderUnavailable"] = listOf(Node.Text("Folder unavailable"))
+    m["common.noWorkspaces"] = listOf(Node.Text("No workspaces"))
+    m["common.couldNotLoadWorkspaces"] = listOf(Node.Text("Couldn't load workspaces"))
+    m["common.couldNotLoadProjects"] = listOf(Node.Text("Couldn't load projects"))
+    m["common.newSessionsNeedConnection"] = listOf(Node.Text("New sessions need a connection to Orbit."))
+    m["common.runningCount"] = listOf(Node.Arg("count"), Node.Text(" running"))
+    m["common.resizeNavigation"] = listOf(Node.Text("Resize navigation"))
+    m["common.expandSidebar"] = listOf(Node.Text("Expand sidebar"))
+    m["common.collapseSidebar"] = listOf(Node.Text("Collapse sidebar"))
+    m["common.openItemShortcut"] = listOf(Node.Text("Open "), Node.Arg("label"), Node.Text(" with "), Node.Arg("shortcut"))
+    m["common.refreshDirectory"] = listOf(Node.Text("Refresh directory"))
+    m["common.logOut"] = listOf(Node.Text("Log out"))
+    m["common.viewProfile"] = listOf(Node.Text("View profile"))
+    m["common.accountMenu"] = listOf(Node.Text("Account menu, "), Node.Arg("name"))
+    m["common.openWorkspaceShortcut"] = listOf(Node.Text("Open workspace with "), Node.Arg("shortcut"))
+    m["common.workInFlight"] = listOf(Node.Text("Work in flight"))
+    m["common.waitingOnYou"] = listOf(Node.Arg("count"), Node.Text(" waiting on you"))
+    m["common.waitingForYou"] = listOf(Node.Arg("count"), Node.Text(" waiting for you"))
+    m["common.sessionsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions need your reply")))))
+    m["common.runnerOffline"] = listOf(Node.Text("Runner offline"))
+    m["common.runnerIsOffline"] = listOf(Node.Arg("name"), Node.Text(" is offline"))
+    m["common.sessionRunning"] = listOf(Node.Text("Session running"))
+    m["common.workspaceHasRunningSession"] = listOf(Node.Text("Workspace has a running session"))
+    m["common.scheduledRunRunning"] = listOf(Node.Text("A scheduled run is running"))
+    m["common.allOnline"] = listOf(Node.Text("All online"))
+    m["common.onlineOfTotal"] = listOf(Node.Arg("online"), Node.Text(" of "), Node.Arg("total"), Node.Text(" online"))
+    m["common.activeCount"] = listOf(Node.Arg("count"), Node.Text(" active"))
+}
 
-internal val commonZhHans: Map<String, List<Node>> = mapOf(
-    "common.cancel" to listOf(Node.Text("取消")),
-    "common.save" to listOf(Node.Text("保存")),
-    "common.done" to listOf(Node.Text("完成")),
-    "common.close" to listOf(Node.Text("关闭")),
-    "common.back" to listOf(Node.Text("返回")),
-    "common.retry" to listOf(Node.Text("重试")),
-    "common.reload" to listOf(Node.Text("重新加载")),
-    "common.loading" to listOf(Node.Text("正在加载…")),
-    "common.bootLoading" to listOf(Node.Text("正在加载工作区…")),
-    "common.somethingWentWrong" to listOf(Node.Text("出现了问题")),
-    "common.bootError" to listOf(Node.Text("Orbit 遇到错误，无法显示此页面。请重新加载。")),
-    "common.search" to listOf(Node.Text("搜索")),
-    "common.delete" to listOf(Node.Text("删除")),
-    "common.confirm" to listOf(Node.Text("确认")),
-    "common.ok" to listOf(Node.Text("确定")),
-    "common.undo" to listOf(Node.Text("撤销")),
-    "common.dismiss" to listOf(Node.Text("关闭")),
-    "common.copyError" to listOf(Node.Text("复制错误")),
-    "common.resolveInSession" to listOf(Node.Text("在会话中处理")),
-    "common.showsWholeMessage" to listOf(Node.Text("显示完整消息")),
-    "common.opensSession" to listOf(Node.Text("打开会话")),
-    "common.showLess" to listOf(Node.Text("收起")),
-    "common.moreCount" to listOf(Node.Text("还有 "), Node.Arg("count"), Node.Text(" 条")),
-    "common.couldNotCompleteAction" to listOf(Node.Text("无法完成此操作，请重试。")),
-    "common.noResults" to listOf(Node.Text("无结果")),
-    "common.none" to listOf(Node.Text("无")),
-    "common.on" to listOf(Node.Text("开启")),
-    "common.off" to listOf(Node.Text("关闭")),
-    "common.online" to listOf(Node.Text("在线")),
-    "common.offline" to listOf(Node.Text("离线")),
-    "common.needsYou" to listOf(Node.Text("待你处理")),
-    "common.running" to listOf(Node.Text("运行中")),
-    "common.preview" to listOf(Node.Text("预览")),
-    "common.actions" to listOf(Node.Text("操作")),
-    "common.itemActions" to listOf(Node.Arg("name"), Node.Text(" 操作")),
-    "common.dragToReorder" to listOf(Node.Text("拖动以重新排序")),
-    "common.reorderItem" to listOf(Node.Text("调整 "), Node.Arg("name"), Node.Text(" 排序")),
-    "common.selectedCount" to listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("未选择")), "one" to listOf(Node.Text("已选择 "), Node.Arg("count"), Node.Text(" 项")), "other" to listOf(Node.Text("已选择 "), Node.Arg("count"), Node.Text(" 项"))))),
-    "common.secondAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 秒前")), "other" to listOf(Node.Arg("count"), Node.Text(" 秒前"))))),
-    "common.secondFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 秒后")), "other" to listOf(Node.Arg("count"), Node.Text(" 秒后"))))),
-    "common.minuteAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟前")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟前"))))),
-    "common.minuteFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟后")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟后"))))),
-    "common.hourAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时前")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时前"))))),
-    "common.hourFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时后")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时后"))))),
-    "common.dayAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天前")), "other" to listOf(Node.Arg("count"), Node.Text(" 天前"))))),
-    "common.dayFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天后")), "other" to listOf(Node.Arg("count"), Node.Text(" 天后"))))),
-    "common.weekAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 周前")), "other" to listOf(Node.Arg("count"), Node.Text(" 周前"))))),
-    "common.weekFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 周后")), "other" to listOf(Node.Arg("count"), Node.Text(" 周后"))))),
-    "common.monthAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个月前")), "other" to listOf(Node.Arg("count"), Node.Text(" 个月前"))))),
-    "common.monthFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个月后")), "other" to listOf(Node.Arg("count"), Node.Text(" 个月后"))))),
-    "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年前")), "other" to listOf(Node.Arg("count"), Node.Text(" 年前"))))),
-    "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年后")), "other" to listOf(Node.Arg("count"), Node.Text(" 年后"))))),
-    "common.navProjects" to listOf(Node.Text("项目")),
-    "common.navTasks" to listOf(Node.Text("任务")),
-    "common.navScheduled" to listOf(Node.Text("定时任务")),
-    "common.navWiki" to listOf(Node.Text("知识库")),
-    "common.navDrive" to listOf(Node.Text("网盘")),
-    "common.navSkills" to listOf(Node.Text("技能")),
-    "common.navWorkspaces" to listOf(Node.Text("工作区")),
-    "common.navAdmin" to listOf(Node.Text("管理")),
-    "common.navHelpCenter" to listOf(Node.Text("帮助中心")),
-    "common.navDownloadApps" to listOf(Node.Text("下载客户端")),
-    "common.newSession" to listOf(Node.Text("新建会话")),
-    "common.searchSessions" to listOf(Node.Text("搜索会话")),
-    "common.openMenu" to listOf(Node.Text("打开菜单")),
-    "common.openNavigation" to listOf(Node.Text("打开导航")),
-    "common.closeNavigation" to listOf(Node.Text("关闭导航")),
-    "common.workspaceActions" to listOf(Node.Text("工作区操作")),
-    "common.account" to listOf(Node.Text("账号")),
-    "common.workspace" to listOf(Node.Text("工作区")),
-    "common.project" to listOf(Node.Text("项目")),
-    "common.disabled" to listOf(Node.Text("已停用")),
-    "common.unavailable" to listOf(Node.Text("不可用")),
-    "common.folderUnavailable" to listOf(Node.Text("文件夹不可用")),
-    "common.noWorkspaces" to listOf(Node.Text("暂无工作区")),
-    "common.couldNotLoadWorkspaces" to listOf(Node.Text("无法加载工作区")),
-    "common.couldNotLoadProjects" to listOf(Node.Text("无法加载项目")),
-    "common.newSessionsNeedConnection" to listOf(Node.Text("新建会话需要连接到 Orbit。")),
-    "common.runningCount" to listOf(Node.Arg("count"), Node.Text(" 个运行中")),
-    "common.resizeNavigation" to listOf(Node.Text("调整导航宽度")),
-    "common.expandSidebar" to listOf(Node.Text("展开侧边栏")),
-    "common.collapseSidebar" to listOf(Node.Text("收起侧边栏")),
-    "common.openItemShortcut" to listOf(Node.Text("使用 "), Node.Arg("shortcut"), Node.Text(" 打开"), Node.Arg("label")),
-    "common.refreshDirectory" to listOf(Node.Text("刷新目录")),
-    "common.logOut" to listOf(Node.Text("退出登录")),
-    "common.viewProfile" to listOf(Node.Text("查看个人资料")),
-    "common.accountMenu" to listOf(Node.Text("账号菜单，"), Node.Arg("name")),
-    "common.openWorkspaceShortcut" to listOf(Node.Text("使用 "), Node.Arg("shortcut"), Node.Text(" 打开工作区")),
-    "common.workInFlight" to listOf(Node.Text("进行中")),
-    "common.waitingOnYou" to listOf(Node.Arg("count"), Node.Text(" 项待你处理")),
-    "common.waitingForYou" to listOf(Node.Arg("count"), Node.Text(" 项等待你处理")),
-    "common.sessionsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个会话需要你回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 个会话需要你回复"))))),
-    "common.runnerOffline" to listOf(Node.Text("运行器离线")),
-    "common.runnerIsOffline" to listOf(Node.Arg("name"), Node.Text(" 已离线")),
-    "common.sessionRunning" to listOf(Node.Text("会话运行中")),
-    "common.workspaceHasRunningSession" to listOf(Node.Text("工作区有运行中的会话")),
-    "common.scheduledRunRunning" to listOf(Node.Text("有定时任务正在运行")),
-    "common.allOnline" to listOf(Node.Text("全部在线")),
-    "common.onlineOfTotal" to listOf(Node.Arg("online"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 在线")),
-    "common.activeCount" to listOf(Node.Arg("count"), Node.Text(" 个活跃")),
-    "common.machinesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 台机器")), "other" to listOf(Node.Arg("count"), Node.Text(" 台机器"))))),
-    "common.needsYouCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项待你处理")), "other" to listOf(Node.Arg("count"), Node.Text(" 项待你处理"))))),
-    "common.wakeMachine" to listOf(Node.Text("唤醒机器")),
-    "common.wakeMachineAction" to listOf(Node.Text("唤醒机器")),
-    "common.addMachineEllipsis" to listOf(Node.Text("添加机器…")),
-    "common.addMachineAction" to listOf(Node.Text("添加机器…")),
-    "common.quitOrbitd" to listOf(Node.Text("退出 Orbitd")),
-    "common.openOrbitd" to listOf(Node.Text("打开 Orbitd")),
-    "common.menuBarSignedOutHint" to listOf(Node.Text("登录以监控你的 Agent 并控制此 Mac 上的运行器。")),
-    "common.menuBarNeedYou" to listOf(Node.Text("待你处理")),
-    "common.menuBarAllClear" to listOf(Node.Text("全部就绪")),
-    "common.menuBarJumpToOldest" to listOf(Node.Text("跳转最早一项")),
-    "common.menuBarWaitingOnYou" to listOf(Node.Text("待你处理")),
-    "common.menuBarNeedYouA11y" to listOf(Node.Arg("count"), Node.Text(" 项待你处理，跳转到最早一项")),
-    "common.menuBarAllClearA11y" to listOf(Node.Text("全部就绪，0 项待你处理")),
-    "common.menuBarQueuedCount" to listOf(Node.Text("· "), Node.Arg("count"), Node.Text(" 个排队中")),
-    "common.menuBarIdle" to listOf(Node.Text("空闲")),
-    "common.menuBarRunningA11y" to listOf(Node.Arg("running"), Node.Text(" 个运行中，"), Node.Arg("queued"), Node.Text(" 个排队中")),
-    "common.menuBarManage" to listOf(Node.Text("管理")),
-    "common.menuBarRestart" to listOf(Node.Text("重启")),
-    "common.menuBarStop" to listOf(Node.Text("停止")),
-    "common.menuBarStarting" to listOf(Node.Text("正在启动…")),
-    "common.menuBarConnecting" to listOf(Node.Text("正在连接…")),
-    "common.menuBarStart" to listOf(Node.Text("启动")),
-    "common.menuBarConnectThisMac" to listOf(Node.Text("连接此 Mac")),
-    "common.menuBarConnected" to listOf(Node.Text("已连接")),
-    "common.menuBarStopped" to listOf(Node.Text("已停止")),
-    "common.menuBarNotInstalled" to listOf(Node.Text("未安装")),
-    "common.pageNotFound" to listOf(Node.Text("页面未找到")),
-    "common.pageNotFoundDetail" to listOf(Node.Text("此页面不存在或已移动。")),
-    "common.goHome" to listOf(Node.Text("返回首页")),
-    "common.impersonationRegion" to listOf(Node.Text("正在以其他用户身份查看 Orbit")),
-    "common.impersonationPrefix" to listOf(Node.Text("正在查看 ")),
-    "common.impersonationReadOnlyLeft" to listOf(Node.Text(" · 只读 · 剩余 "), Node.Arg("time")),
-    "common.impersonationExit" to listOf(Node.Text("退出")),
-    "common.addToOrbit" to listOf(Node.Text("添加到 Orbit")),
-    "common.shareAddToSession" to listOf(Node.Text("添加到会话")),
-    "common.shareWorkspace" to listOf(Node.Text("工作区")),
-    "common.shareRecent" to listOf(Node.Text("最近")),
-    "common.shareAllWorkspaces" to listOf(Node.Text("所有工作区")),
-    "common.shareYouSentRecently" to listOf(Node.Text("你最近发送的")),
-    "common.shareOtherOpenSessions" to listOf(Node.Text("其他打开的会话")),
-    "common.shareOffline" to listOf(Node.Text("离线")),
-    "common.shareNoMatches" to listOf(Node.Text("没有匹配的会话")),
-    "common.shareNoMatchingSessions" to listOf(Node.Text("没有匹配的会话")),
-    "common.shareNoOpenSessions" to listOf(Node.Text("没有打开的会话")),
-    "common.shareNoWorkspacesMatch" to listOf(Node.Text("没有匹配的工作区")),
-    "common.shareNoWorkspaces" to listOf(Node.Text("请先在 Orbit 中添加一个工作区。")),
-    "common.shareNoWorkspaceAndroid" to listOf(Node.Text("没有可用于新建会话的工作区")),
-    "common.shareChooseWorkspace" to listOf(Node.Text("选择工作区")),
-    "common.shareSignInFirst" to listOf(Node.Text("请先登录 Orbit")),
-    "common.shareSignInDetail" to listOf(Node.Text("打开 Orbit 并登录，然后再重新分享。")),
-    "common.shareUnsupported" to listOf(Node.Text("不支持")),
-    "common.shareNothingToAdd" to listOf(Node.Text("这里没有可添加到 Orbit 的内容。")),
-    "common.shareNothingShared" to listOf(Node.Text("没有可添加的内容：该应用未分享文件或文本。")),
-    "common.shareAddFailed" to listOf(Node.Text("无法添加这些项目，请重试。")),
-    "common.shareOpenToSend" to listOf(Node.Text("打开 Orbit 编写消息并发送。")),
-    "common.shareOpenToFinish" to listOf(Node.Text("打开 Orbit 完成操作")),
-    "common.shareTooLarge" to listOf(Node.Text("文件过大（最大 "), Node.Arg("mb"), Node.Text(" MB）")),
-    "common.shareFilesCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件"))))),
-    "common.shareAddedTo" to listOf(Node.Text("已添加到“"), Node.Arg("title"), Node.Text("”")),
-    "common.shareInWorkspace" to listOf(Node.Text("在 "), Node.Arg("name"), Node.Text(" 中")),
-    "common.shareAllSessionsIn" to listOf(Node.Arg("name"), Node.Text(" 中的全部会话")),
-    "common.shareSearchSessionsIn" to listOf(Node.Text("搜索 "), Node.Arg("name"), Node.Text(" 中的会话")),
-    "common.shareSearchSessions" to listOf(Node.Text("搜索会话")),
-    "common.shareYouSentAgo" to listOf(Node.Text("你发送于 "), Node.Arg("ago")),
-    "common.shareActiveAgo" to listOf(Node.Text("活跃于 "), Node.Arg("ago")),
-    "common.shareSearchWorkspaces" to listOf(Node.Text("搜索 "), Node.Arg("count"), Node.Text(" 个工作区")),
-    "common.shareNewSessionIn" to listOf(Node.Text("在 "), Node.Arg("workspace"), Node.Text(" 中新建会话")),
-    "common.shareFilesAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件")), "other" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件"))))),
-    "common.shareTextAdded" to listOf(Node.Text("已添加分享的文本")),
-    "common.shareTargetGone" to listOf(Node.Text("该会话已不存在，已将分享内容放入新会话")),
-    "common.shareSessionGone" to listOf(Node.Text("该会话已结束")),
-    "common.shareSessionGoneDetail" to listOf(Node.Text("你分享的内容已放入新的会话草稿中。")),
-    "common.shareTextItem" to listOf(Node.Text("文本")),
-    "common.shareLinkItem" to listOf(Node.Text("链接")),
-    "common.shareFileItem" to listOf(Node.Text("文件")),
-    "common.unknown" to listOf(Node.Text("未知")),
-    "common.statusOpen" to listOf(Node.Text("开启")),
-    "common.statusInProgress" to listOf(Node.Text("进行中")),
-    "common.statusDone" to listOf(Node.Text("已完成")),
-    "common.statusCompleted" to listOf(Node.Text("已完成")),
-    "common.statusFailed" to listOf(Node.Text("失败")),
-    "common.statusCancelled" to listOf(Node.Text("已取消")),
-    "common.statusTrash" to listOf(Node.Text("废纸篓")),
-    "common.edit" to listOf(Node.Text("编辑")),
-    "common.clear" to listOf(Node.Text("清除")),
-)
+private fun putCommonEn1(m: MutableMap<String, List<Node>>) {
+    m["common.machinesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" machine")), "other" to listOf(Node.Arg("count"), Node.Text(" machines")))))
+    m["common.needsYouCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" needs you")), "other" to listOf(Node.Arg("count"), Node.Text(" need you")))))
+    m["common.wakeMachine"] = listOf(Node.Text("Wake Machine"))
+    m["common.wakeMachineAction"] = listOf(Node.Text("Wake machine"))
+    m["common.addMachineEllipsis"] = listOf(Node.Text("Add Machine…"))
+    m["common.addMachineAction"] = listOf(Node.Text("Add machine…"))
+    m["common.quitOrbitd"] = listOf(Node.Text("Quit Orbitd"))
+    m["common.openOrbitd"] = listOf(Node.Text("Open Orbitd"))
+    m["common.menuBarSignedOutHint"] = listOf(Node.Text("Sign in to monitor your agents and control this Mac's runner."))
+    m["common.menuBarNeedYou"] = listOf(Node.Text("Need you"))
+    m["common.menuBarAllClear"] = listOf(Node.Text("All clear"))
+    m["common.menuBarJumpToOldest"] = listOf(Node.Text("Jump to oldest"))
+    m["common.menuBarWaitingOnYou"] = listOf(Node.Text("waiting on you"))
+    m["common.menuBarNeedYouA11y"] = listOf(Node.Arg("count"), Node.Text(" need you, jump to oldest"))
+    m["common.menuBarAllClearA11y"] = listOf(Node.Text("All clear, 0 waiting on you"))
+    m["common.menuBarQueuedCount"] = listOf(Node.Text("· "), Node.Arg("count"), Node.Text(" queued"))
+    m["common.menuBarIdle"] = listOf(Node.Text("idle"))
+    m["common.menuBarRunningA11y"] = listOf(Node.Arg("running"), Node.Text(" running, "), Node.Arg("queued"), Node.Text(" queued"))
+    m["common.menuBarManage"] = listOf(Node.Text("Manage"))
+    m["common.menuBarRestart"] = listOf(Node.Text("Restart"))
+    m["common.menuBarStop"] = listOf(Node.Text("Stop"))
+    m["common.menuBarStarting"] = listOf(Node.Text("Starting…"))
+    m["common.menuBarConnecting"] = listOf(Node.Text("Connecting…"))
+    m["common.menuBarStart"] = listOf(Node.Text("Start"))
+    m["common.menuBarConnectThisMac"] = listOf(Node.Text("Connect this Mac"))
+    m["common.menuBarConnected"] = listOf(Node.Text("Connected"))
+    m["common.menuBarStopped"] = listOf(Node.Text("Stopped"))
+    m["common.menuBarNotInstalled"] = listOf(Node.Text("Not installed"))
+    m["common.pageNotFound"] = listOf(Node.Text("Page not found"))
+    m["common.pageNotFoundDetail"] = listOf(Node.Text("This page doesn't exist or has moved."))
+    m["common.goHome"] = listOf(Node.Text("Go home"))
+    m["common.impersonationRegion"] = listOf(Node.Text("Viewing Orbit as another user"))
+    m["common.impersonationPrefix"] = listOf(Node.Text("Viewing as "))
+    m["common.impersonationReadOnlyLeft"] = listOf(Node.Text(" · read-only · "), Node.Arg("time"), Node.Text(" left"))
+    m["common.impersonationExit"] = listOf(Node.Text("Exit"))
+    m["common.addToOrbit"] = listOf(Node.Text("Add to Orbit"))
+    m["common.shareAddToSession"] = listOf(Node.Text("Add to session"))
+    m["common.shareWorkspace"] = listOf(Node.Text("Workspace"))
+    m["common.shareRecent"] = listOf(Node.Text("Recent"))
+    m["common.shareAllWorkspaces"] = listOf(Node.Text("All workspaces"))
+    m["common.shareYouSentRecently"] = listOf(Node.Text("You sent recently"))
+    m["common.shareOtherOpenSessions"] = listOf(Node.Text("Other open sessions"))
+    m["common.shareOffline"] = listOf(Node.Text("Offline"))
+    m["common.shareNoMatches"] = listOf(Node.Text("No sessions match"))
+    m["common.shareNoMatchingSessions"] = listOf(Node.Text("No matching sessions"))
+    m["common.shareNoOpenSessions"] = listOf(Node.Text("No open sessions"))
+    m["common.shareNoWorkspacesMatch"] = listOf(Node.Text("No workspaces match"))
+    m["common.shareNoWorkspaces"] = listOf(Node.Text("Add a workspace in Orbit first."))
+    m["common.shareNoWorkspaceAndroid"] = listOf(Node.Text("No workspace to start a session in"))
+    m["common.shareChooseWorkspace"] = listOf(Node.Text("Choose workspace"))
+    m["common.shareSignInFirst"] = listOf(Node.Text("Sign in to Orbit first"))
+    m["common.shareSignInDetail"] = listOf(Node.Text("Open Orbit and sign in, then share again."))
+    m["common.shareUnsupported"] = listOf(Node.Text("Not supported"))
+    m["common.shareNothingToAdd"] = listOf(Node.Text("Nothing here can be added to Orbit."))
+    m["common.shareNothingShared"] = listOf(Node.Text("Nothing to add: the app shared no files or text."))
+    m["common.shareAddFailed"] = listOf(Node.Text("Couldn't add these items. Try again."))
+    m["common.shareOpenToSend"] = listOf(Node.Text("Open Orbit to write your message and send."))
+    m["common.shareOpenToFinish"] = listOf(Node.Text("Open Orbit to finish"))
+    m["common.shareTooLarge"] = listOf(Node.Text("Too large (max "), Node.Arg("mb"), Node.Text(" MB)"))
+    m["common.shareFilesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files")))))
+    m["common.shareAddedTo"] = listOf(Node.Text("Added to “"), Node.Arg("title"), Node.Text("”"))
+    m["common.shareInWorkspace"] = listOf(Node.Text("In "), Node.Arg("name"))
+    m["common.shareAllSessionsIn"] = listOf(Node.Text("All sessions in "), Node.Arg("name"))
+    m["common.shareSearchSessionsIn"] = listOf(Node.Text("Search sessions in "), Node.Arg("name"))
+    m["common.shareSearchSessions"] = listOf(Node.Text("Search sessions"))
+    m["common.shareYouSentAgo"] = listOf(Node.Text("you sent "), Node.Arg("ago"))
+    m["common.shareActiveAgo"] = listOf(Node.Text("active "), Node.Arg("ago"))
+    m["common.shareSearchWorkspaces"] = listOf(Node.Text("Search "), Node.Arg("count"), Node.Text(" workspaces"))
+    m["common.shareNewSessionIn"] = listOf(Node.Text("New session in "), Node.Arg("workspace"))
+    m["common.shareFilesAdded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" shared file added")), "other" to listOf(Node.Arg("count"), Node.Text(" shared files added")))))
+    m["common.shareTextAdded"] = listOf(Node.Text("Shared text added"))
+    m["common.shareTargetGone"] = listOf(Node.Text("That session is gone, so the shared items are in a new session"))
+    m["common.shareSessionGone"] = listOf(Node.Text("That session has ended"))
+    m["common.shareSessionGoneDetail"] = listOf(Node.Text("Your shared items are in a new session draft instead."))
+    m["common.shareTextItem"] = listOf(Node.Text("Text"))
+    m["common.shareLinkItem"] = listOf(Node.Text("Link"))
+    m["common.shareFileItem"] = listOf(Node.Text("File"))
+    m["common.unknown"] = listOf(Node.Text("unknown"))
+    m["common.statusOpen"] = listOf(Node.Text("Open"))
+    m["common.statusInProgress"] = listOf(Node.Text("In progress"))
+    m["common.statusDone"] = listOf(Node.Text("Done"))
+    m["common.statusCompleted"] = listOf(Node.Text("Completed"))
+    m["common.statusFailed"] = listOf(Node.Text("Failed"))
+    m["common.statusCancelled"] = listOf(Node.Text("Cancelled"))
+    m["common.statusTrash"] = listOf(Node.Text("Trash"))
+    m["common.edit"] = listOf(Node.Text("Edit"))
+    m["common.clear"] = listOf(Node.Text("Clear"))
+}
+
+internal val commonEn: Map<String, List<Node>> = buildMap(187) {
+    putCommonEn0(this)
+    putCommonEn1(this)
+}
+
+private fun putCommonZhHans0(m: MutableMap<String, List<Node>>) {
+    m["common.cancel"] = listOf(Node.Text("取消"))
+    m["common.save"] = listOf(Node.Text("保存"))
+    m["common.done"] = listOf(Node.Text("完成"))
+    m["common.close"] = listOf(Node.Text("关闭"))
+    m["common.back"] = listOf(Node.Text("返回"))
+    m["common.retry"] = listOf(Node.Text("重试"))
+    m["common.reload"] = listOf(Node.Text("重新加载"))
+    m["common.loading"] = listOf(Node.Text("正在加载…"))
+    m["common.bootLoading"] = listOf(Node.Text("正在加载工作区…"))
+    m["common.somethingWentWrong"] = listOf(Node.Text("出现了问题"))
+    m["common.bootError"] = listOf(Node.Text("Orbit 遇到错误，无法显示此页面。请重新加载。"))
+    m["common.search"] = listOf(Node.Text("搜索"))
+    m["common.delete"] = listOf(Node.Text("删除"))
+    m["common.confirm"] = listOf(Node.Text("确认"))
+    m["common.ok"] = listOf(Node.Text("确定"))
+    m["common.undo"] = listOf(Node.Text("撤销"))
+    m["common.dismiss"] = listOf(Node.Text("关闭"))
+    m["common.copyError"] = listOf(Node.Text("复制错误"))
+    m["common.resolveInSession"] = listOf(Node.Text("在会话中处理"))
+    m["common.showsWholeMessage"] = listOf(Node.Text("显示完整消息"))
+    m["common.opensSession"] = listOf(Node.Text("打开会话"))
+    m["common.showLess"] = listOf(Node.Text("收起"))
+    m["common.moreCount"] = listOf(Node.Text("还有 "), Node.Arg("count"), Node.Text(" 条"))
+    m["common.couldNotCompleteAction"] = listOf(Node.Text("无法完成此操作，请重试。"))
+    m["common.noResults"] = listOf(Node.Text("无结果"))
+    m["common.none"] = listOf(Node.Text("无"))
+    m["common.on"] = listOf(Node.Text("开启"))
+    m["common.off"] = listOf(Node.Text("关闭"))
+    m["common.online"] = listOf(Node.Text("在线"))
+    m["common.offline"] = listOf(Node.Text("离线"))
+    m["common.needsYou"] = listOf(Node.Text("待你处理"))
+    m["common.running"] = listOf(Node.Text("运行中"))
+    m["common.preview"] = listOf(Node.Text("预览"))
+    m["common.actions"] = listOf(Node.Text("操作"))
+    m["common.itemActions"] = listOf(Node.Arg("name"), Node.Text(" 操作"))
+    m["common.dragToReorder"] = listOf(Node.Text("拖动以重新排序"))
+    m["common.reorderItem"] = listOf(Node.Text("调整 "), Node.Arg("name"), Node.Text(" 排序"))
+    m["common.selectedCount"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("未选择")), "one" to listOf(Node.Text("已选择 "), Node.Arg("count"), Node.Text(" 项")), "other" to listOf(Node.Text("已选择 "), Node.Arg("count"), Node.Text(" 项")))))
+    m["common.secondAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 秒前")), "other" to listOf(Node.Arg("count"), Node.Text(" 秒前")))))
+    m["common.secondFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 秒后")), "other" to listOf(Node.Arg("count"), Node.Text(" 秒后")))))
+    m["common.minuteAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟前")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟前")))))
+    m["common.minuteFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟后")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟后")))))
+    m["common.hourAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时前")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时前")))))
+    m["common.hourFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时后")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时后")))))
+    m["common.dayAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天前")), "other" to listOf(Node.Arg("count"), Node.Text(" 天前")))))
+    m["common.dayFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天后")), "other" to listOf(Node.Arg("count"), Node.Text(" 天后")))))
+    m["common.weekAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 周前")), "other" to listOf(Node.Arg("count"), Node.Text(" 周前")))))
+    m["common.weekFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 周后")), "other" to listOf(Node.Arg("count"), Node.Text(" 周后")))))
+    m["common.monthAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个月前")), "other" to listOf(Node.Arg("count"), Node.Text(" 个月前")))))
+    m["common.monthFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个月后")), "other" to listOf(Node.Arg("count"), Node.Text(" 个月后")))))
+    m["common.yearAgo"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年前")), "other" to listOf(Node.Arg("count"), Node.Text(" 年前")))))
+    m["common.yearFromNow"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年后")), "other" to listOf(Node.Arg("count"), Node.Text(" 年后")))))
+    m["common.navProjects"] = listOf(Node.Text("项目"))
+    m["common.navTasks"] = listOf(Node.Text("任务"))
+    m["common.navScheduled"] = listOf(Node.Text("定时任务"))
+    m["common.navWiki"] = listOf(Node.Text("知识库"))
+    m["common.navDrive"] = listOf(Node.Text("网盘"))
+    m["common.navSkills"] = listOf(Node.Text("技能"))
+    m["common.navWorkspaces"] = listOf(Node.Text("工作区"))
+    m["common.navAdmin"] = listOf(Node.Text("管理"))
+    m["common.navHelpCenter"] = listOf(Node.Text("帮助中心"))
+    m["common.navDownloadApps"] = listOf(Node.Text("下载客户端"))
+    m["common.newSession"] = listOf(Node.Text("新建会话"))
+    m["common.searchSessions"] = listOf(Node.Text("搜索会话"))
+    m["common.openMenu"] = listOf(Node.Text("打开菜单"))
+    m["common.openNavigation"] = listOf(Node.Text("打开导航"))
+    m["common.closeNavigation"] = listOf(Node.Text("关闭导航"))
+    m["common.workspaceActions"] = listOf(Node.Text("工作区操作"))
+    m["common.account"] = listOf(Node.Text("账号"))
+    m["common.workspace"] = listOf(Node.Text("工作区"))
+    m["common.project"] = listOf(Node.Text("项目"))
+    m["common.disabled"] = listOf(Node.Text("已停用"))
+    m["common.unavailable"] = listOf(Node.Text("不可用"))
+    m["common.folderUnavailable"] = listOf(Node.Text("文件夹不可用"))
+    m["common.noWorkspaces"] = listOf(Node.Text("暂无工作区"))
+    m["common.couldNotLoadWorkspaces"] = listOf(Node.Text("无法加载工作区"))
+    m["common.couldNotLoadProjects"] = listOf(Node.Text("无法加载项目"))
+    m["common.newSessionsNeedConnection"] = listOf(Node.Text("新建会话需要连接到 Orbit。"))
+    m["common.runningCount"] = listOf(Node.Arg("count"), Node.Text(" 个运行中"))
+    m["common.resizeNavigation"] = listOf(Node.Text("调整导航宽度"))
+    m["common.expandSidebar"] = listOf(Node.Text("展开侧边栏"))
+    m["common.collapseSidebar"] = listOf(Node.Text("收起侧边栏"))
+    m["common.openItemShortcut"] = listOf(Node.Text("使用 "), Node.Arg("shortcut"), Node.Text(" 打开"), Node.Arg("label"))
+    m["common.refreshDirectory"] = listOf(Node.Text("刷新目录"))
+    m["common.logOut"] = listOf(Node.Text("退出登录"))
+    m["common.viewProfile"] = listOf(Node.Text("查看个人资料"))
+    m["common.accountMenu"] = listOf(Node.Text("账号菜单，"), Node.Arg("name"))
+    m["common.openWorkspaceShortcut"] = listOf(Node.Text("使用 "), Node.Arg("shortcut"), Node.Text(" 打开工作区"))
+    m["common.workInFlight"] = listOf(Node.Text("进行中"))
+    m["common.waitingOnYou"] = listOf(Node.Arg("count"), Node.Text(" 项待你处理"))
+    m["common.waitingForYou"] = listOf(Node.Arg("count"), Node.Text(" 项等待你处理"))
+    m["common.sessionsNeedReply"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个会话需要你回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 个会话需要你回复")))))
+    m["common.runnerOffline"] = listOf(Node.Text("运行器离线"))
+    m["common.runnerIsOffline"] = listOf(Node.Arg("name"), Node.Text(" 已离线"))
+    m["common.sessionRunning"] = listOf(Node.Text("会话运行中"))
+    m["common.workspaceHasRunningSession"] = listOf(Node.Text("工作区有运行中的会话"))
+    m["common.scheduledRunRunning"] = listOf(Node.Text("有定时任务正在运行"))
+    m["common.allOnline"] = listOf(Node.Text("全部在线"))
+    m["common.onlineOfTotal"] = listOf(Node.Arg("online"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 在线"))
+    m["common.activeCount"] = listOf(Node.Arg("count"), Node.Text(" 个活跃"))
+}
+
+private fun putCommonZhHans1(m: MutableMap<String, List<Node>>) {
+    m["common.machinesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 台机器")), "other" to listOf(Node.Arg("count"), Node.Text(" 台机器")))))
+    m["common.needsYouCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项待你处理")), "other" to listOf(Node.Arg("count"), Node.Text(" 项待你处理")))))
+    m["common.wakeMachine"] = listOf(Node.Text("唤醒机器"))
+    m["common.wakeMachineAction"] = listOf(Node.Text("唤醒机器"))
+    m["common.addMachineEllipsis"] = listOf(Node.Text("添加机器…"))
+    m["common.addMachineAction"] = listOf(Node.Text("添加机器…"))
+    m["common.quitOrbitd"] = listOf(Node.Text("退出 Orbitd"))
+    m["common.openOrbitd"] = listOf(Node.Text("打开 Orbitd"))
+    m["common.menuBarSignedOutHint"] = listOf(Node.Text("登录以监控你的 Agent 并控制此 Mac 上的运行器。"))
+    m["common.menuBarNeedYou"] = listOf(Node.Text("待你处理"))
+    m["common.menuBarAllClear"] = listOf(Node.Text("全部就绪"))
+    m["common.menuBarJumpToOldest"] = listOf(Node.Text("跳转最早一项"))
+    m["common.menuBarWaitingOnYou"] = listOf(Node.Text("待你处理"))
+    m["common.menuBarNeedYouA11y"] = listOf(Node.Arg("count"), Node.Text(" 项待你处理，跳转到最早一项"))
+    m["common.menuBarAllClearA11y"] = listOf(Node.Text("全部就绪，0 项待你处理"))
+    m["common.menuBarQueuedCount"] = listOf(Node.Text("· "), Node.Arg("count"), Node.Text(" 个排队中"))
+    m["common.menuBarIdle"] = listOf(Node.Text("空闲"))
+    m["common.menuBarRunningA11y"] = listOf(Node.Arg("running"), Node.Text(" 个运行中，"), Node.Arg("queued"), Node.Text(" 个排队中"))
+    m["common.menuBarManage"] = listOf(Node.Text("管理"))
+    m["common.menuBarRestart"] = listOf(Node.Text("重启"))
+    m["common.menuBarStop"] = listOf(Node.Text("停止"))
+    m["common.menuBarStarting"] = listOf(Node.Text("正在启动…"))
+    m["common.menuBarConnecting"] = listOf(Node.Text("正在连接…"))
+    m["common.menuBarStart"] = listOf(Node.Text("启动"))
+    m["common.menuBarConnectThisMac"] = listOf(Node.Text("连接此 Mac"))
+    m["common.menuBarConnected"] = listOf(Node.Text("已连接"))
+    m["common.menuBarStopped"] = listOf(Node.Text("已停止"))
+    m["common.menuBarNotInstalled"] = listOf(Node.Text("未安装"))
+    m["common.pageNotFound"] = listOf(Node.Text("页面未找到"))
+    m["common.pageNotFoundDetail"] = listOf(Node.Text("此页面不存在或已移动。"))
+    m["common.goHome"] = listOf(Node.Text("返回首页"))
+    m["common.impersonationRegion"] = listOf(Node.Text("正在以其他用户身份查看 Orbit"))
+    m["common.impersonationPrefix"] = listOf(Node.Text("正在查看 "))
+    m["common.impersonationReadOnlyLeft"] = listOf(Node.Text(" · 只读 · 剩余 "), Node.Arg("time"))
+    m["common.impersonationExit"] = listOf(Node.Text("退出"))
+    m["common.addToOrbit"] = listOf(Node.Text("添加到 Orbit"))
+    m["common.shareAddToSession"] = listOf(Node.Text("添加到会话"))
+    m["common.shareWorkspace"] = listOf(Node.Text("工作区"))
+    m["common.shareRecent"] = listOf(Node.Text("最近"))
+    m["common.shareAllWorkspaces"] = listOf(Node.Text("所有工作区"))
+    m["common.shareYouSentRecently"] = listOf(Node.Text("你最近发送的"))
+    m["common.shareOtherOpenSessions"] = listOf(Node.Text("其他打开的会话"))
+    m["common.shareOffline"] = listOf(Node.Text("离线"))
+    m["common.shareNoMatches"] = listOf(Node.Text("没有匹配的会话"))
+    m["common.shareNoMatchingSessions"] = listOf(Node.Text("没有匹配的会话"))
+    m["common.shareNoOpenSessions"] = listOf(Node.Text("没有打开的会话"))
+    m["common.shareNoWorkspacesMatch"] = listOf(Node.Text("没有匹配的工作区"))
+    m["common.shareNoWorkspaces"] = listOf(Node.Text("请先在 Orbit 中添加一个工作区。"))
+    m["common.shareNoWorkspaceAndroid"] = listOf(Node.Text("没有可用于新建会话的工作区"))
+    m["common.shareChooseWorkspace"] = listOf(Node.Text("选择工作区"))
+    m["common.shareSignInFirst"] = listOf(Node.Text("请先登录 Orbit"))
+    m["common.shareSignInDetail"] = listOf(Node.Text("打开 Orbit 并登录，然后再重新分享。"))
+    m["common.shareUnsupported"] = listOf(Node.Text("不支持"))
+    m["common.shareNothingToAdd"] = listOf(Node.Text("这里没有可添加到 Orbit 的内容。"))
+    m["common.shareNothingShared"] = listOf(Node.Text("没有可添加的内容：该应用未分享文件或文本。"))
+    m["common.shareAddFailed"] = listOf(Node.Text("无法添加这些项目，请重试。"))
+    m["common.shareOpenToSend"] = listOf(Node.Text("打开 Orbit 编写消息并发送。"))
+    m["common.shareOpenToFinish"] = listOf(Node.Text("打开 Orbit 完成操作"))
+    m["common.shareTooLarge"] = listOf(Node.Text("文件过大（最大 "), Node.Arg("mb"), Node.Text(" MB）"))
+    m["common.shareFilesCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件")))))
+    m["common.shareAddedTo"] = listOf(Node.Text("已添加到“"), Node.Arg("title"), Node.Text("”"))
+    m["common.shareInWorkspace"] = listOf(Node.Text("在 "), Node.Arg("name"), Node.Text(" 中"))
+    m["common.shareAllSessionsIn"] = listOf(Node.Arg("name"), Node.Text(" 中的全部会话"))
+    m["common.shareSearchSessionsIn"] = listOf(Node.Text("搜索 "), Node.Arg("name"), Node.Text(" 中的会话"))
+    m["common.shareSearchSessions"] = listOf(Node.Text("搜索会话"))
+    m["common.shareYouSentAgo"] = listOf(Node.Text("你发送于 "), Node.Arg("ago"))
+    m["common.shareActiveAgo"] = listOf(Node.Text("活跃于 "), Node.Arg("ago"))
+    m["common.shareSearchWorkspaces"] = listOf(Node.Text("搜索 "), Node.Arg("count"), Node.Text(" 个工作区"))
+    m["common.shareNewSessionIn"] = listOf(Node.Text("在 "), Node.Arg("workspace"), Node.Text(" 中新建会话"))
+    m["common.shareFilesAdded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件")), "other" to listOf(Node.Text("已添加 "), Node.Arg("count"), Node.Text(" 个分享的文件")))))
+    m["common.shareTextAdded"] = listOf(Node.Text("已添加分享的文本"))
+    m["common.shareTargetGone"] = listOf(Node.Text("该会话已不存在，已将分享内容放入新会话"))
+    m["common.shareSessionGone"] = listOf(Node.Text("该会话已结束"))
+    m["common.shareSessionGoneDetail"] = listOf(Node.Text("你分享的内容已放入新的会话草稿中。"))
+    m["common.shareTextItem"] = listOf(Node.Text("文本"))
+    m["common.shareLinkItem"] = listOf(Node.Text("链接"))
+    m["common.shareFileItem"] = listOf(Node.Text("文件"))
+    m["common.unknown"] = listOf(Node.Text("未知"))
+    m["common.statusOpen"] = listOf(Node.Text("开启"))
+    m["common.statusInProgress"] = listOf(Node.Text("进行中"))
+    m["common.statusDone"] = listOf(Node.Text("已完成"))
+    m["common.statusCompleted"] = listOf(Node.Text("已完成"))
+    m["common.statusFailed"] = listOf(Node.Text("失败"))
+    m["common.statusCancelled"] = listOf(Node.Text("已取消"))
+    m["common.statusTrash"] = listOf(Node.Text("废纸篓"))
+    m["common.edit"] = listOf(Node.Text("编辑"))
+    m["common.clear"] = listOf(Node.Text("清除"))
+}
+
+internal val commonZhHans: Map<String, List<Node>> = buildMap(187) {
+    putCommonZhHans0(this)
+    putCommonZhHans1(this)
+}

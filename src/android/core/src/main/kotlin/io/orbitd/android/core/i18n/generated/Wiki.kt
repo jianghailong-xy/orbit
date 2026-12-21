@@ -7,10 +7,18 @@ object Wiki {
     const val title = "wiki.title"
 }
 
-internal val wikiEn: Map<String, List<Node>> = mapOf(
-    "wiki.title" to listOf(Node.Text("Wiki")),
-)
+private fun putWikiEn0(m: MutableMap<String, List<Node>>) {
+    m["wiki.title"] = listOf(Node.Text("Wiki"))
+}
 
-internal val wikiZhHans: Map<String, List<Node>> = mapOf(
-    "wiki.title" to listOf(Node.Text("知识库")),
-)
+internal val wikiEn: Map<String, List<Node>> = buildMap(1) {
+    putWikiEn0(this)
+}
+
+private fun putWikiZhHans0(m: MutableMap<String, List<Node>>) {
+    m["wiki.title"] = listOf(Node.Text("知识库"))
+}
+
+internal val wikiZhHans: Map<String, List<Node>> = buildMap(1) {
+    putWikiZhHans0(this)
+}

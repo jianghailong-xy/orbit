@@ -162,14 +162,49 @@ class SettingsCopyParityTest {
     }
 
     @Test fun deepSeekBalanceWordsAreIosOwnButTheBrowser() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val source = swift("DeepSeekBalance.swift", "ProvidersOverview.swift")
-        val words = constants(DeepSeekBalance)
-        assertTrue("DeepSeekBalance holds no words", words.size >= 25)
-        assertEquals("DeepSeekBalance strings not in DeepSeekBalance.swift", mapOf("OPENS_IN_BROWSER" to DeepSeekBalance.OPENS_IN_BROWSER),
-            missing(words, source))
+        val pairs = listOf(
+            "OrbitL10n.Settings.deepseekBalanceTitle" to Settings.deepseekBalanceTitle to DeepSeekBalance.TITLE,
+            "OrbitL10n.Settings.deepseekTopUp" to Settings.deepseekTopUp to DeepSeekBalance.TOP_UP,
+            "OrbitL10n.Settings.deepseekTotal" to Settings.deepseekTotal to DeepSeekBalance.TOTAL,
+            "OrbitL10n.Settings.deepseekGranted" to Settings.deepseekGranted to DeepSeekBalance.GRANTED,
+            "OrbitL10n.Settings.deepseekToppedUp" to Settings.deepseekToppedUp to DeepSeekBalance.TOPPED_UP,
+            "OrbitL10n.Settings.deepseekRefresh" to Settings.deepseekRefresh to DeepSeekBalance.REFRESH,
+            "OrbitL10n.Common.retry" to Common.retry to DeepSeekBalance.RETRY,
+            "OrbitL10n.Settings.deepseekUpdated" to Settings.deepseekUpdated to DeepSeekBalance.UPDATED,
+            "OrbitL10n.Settings.deepseekLastTried" to Settings.deepseekLastTried to DeepSeekBalance.LAST_TRIED,
+            "OrbitL10n.Settings.deepseekBalance" to Settings.deepseekBalance to DeepSeekBalance.BALANCE,
+            "OrbitL10n.Settings.deepseekUnknown" to Settings.deepseekUnknown to DeepSeekBalance.UNKNOWN,
+            "OrbitL10n.Settings.deepseekChecking" to Settings.deepseekChecking to DeepSeekBalance.CHECKING,
+            "OrbitL10n.Settings.deepseekUnavailable" to Settings.deepseekUnavailable to DeepSeekBalance.UNAVAILABLE,
+            "OrbitL10n.Settings.deepseekFailedTitle" to Settings.deepseekFailedTitle to DeepSeekBalance.FAILED_TITLE,
+            "OrbitL10n.Settings.deepseekLowTitle" to Settings.deepseekLowTitle to DeepSeekBalance.LOW_TITLE,
+            "OrbitL10n.Settings.deepseekLowDetail" to Settings.deepseekLowDetail to DeepSeekBalance.LOW_DETAIL,
+            "OrbitL10n.Settings.deepseekMultiCurrency" to Settings.deepseekMultiCurrency to DeepSeekBalance.MULTI_CURRENCY,
+            "OrbitL10n.Settings.deepseekNote" to Settings.deepseekNote to DeepSeekBalance.NOTE,
+            "OrbitL10n.Settings.deepseekNoAmountYet" to Settings.deepseekNoAmountYet to DeepSeekBalance.NO_AMOUNT_YET,
+            "OrbitL10n.Settings.deepseekEditKeyThenRetry" to Settings.deepseekEditKeyThenRetry to DeepSeekBalance.EDIT_KEY_THEN_RETRY,
+            "OrbitL10n.Settings.providersWorksWith" to Settings.providersWorksWith to DeepSeekBalance.WORKS_WITH,
+            "OrbitL10n.Settings.providersSubscriptionToken" to Settings.providersSubscriptionToken to DeepSeekBalance.SUBSCRIPTION_TOKEN,
+            "OrbitL10n.Settings.providersDefaultModel" to Settings.providersDefaultModel to DeepSeekBalance.DEFAULT_MODEL,
+            "OrbitL10n.Settings.providersEndpoint" to Settings.providersEndpoint to DeepSeekBalance.ENDPOINT,
+            "OrbitL10n.Settings.providersEditOnWeb" to Settings.providersEditOnWeb to DeepSeekBalance.EDIT_ON_WEB,
+            "OrbitL10n.Settings.providersKeyGone" to Settings.providersKeyGone to DeepSeekBalance.KEY_GONE,
+        )
+        pairs.forEach { (keys, value) ->
+            val (swiftKey, androidKey) = keys
+            assertTrue("$swiftKey is not in DeepSeekBalance.swift/ProvidersOverview.swift", source.contains(swiftKey))
+            assertEquals(en.t(androidKey), value)
+            assertTrue("zh-Hans $androidKey is blank", zh.t(androidKey).isNotBlank())
+        }
+        assertTrue(source.contains("\"${DeepSeekBalance.TOP_UP_URL}\""))
         // The platform's difference, and only that: iOS's sentence with Safari, Android's with the browser.
-        assertTrue(source.contains("\"Opens platform.deepseek.com/top_up in Safari.\""))
+        assertTrue(source.contains("OrbitL10n.Settings.deepseekOpensInSafari"))
+        assertEquals("Opens platform.deepseek.com/top_up in Safari.", en.t(Settings.deepseekOpensInSafari))
         assertEquals("Opens platform.deepseek.com/top_up in your browser.", DeepSeekBalance.OPENS_IN_BROWSER)
+        assertTrue(zh.t(Settings.deepseekOpensInBrowser).isNotBlank())
     }
 
     /** A wiki's Share panel, its row in Shared links and the Wiki bar's globe share the same `OrbitL10n.Settings` keys as iOS. */

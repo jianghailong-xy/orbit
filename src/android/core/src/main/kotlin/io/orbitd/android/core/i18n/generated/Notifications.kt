@@ -46,88 +46,96 @@ object Notifications {
     const val shareFilesReady = "notifications.shareFilesReady"
 }
 
-internal val notificationsEn: Map<String, List<Node>> = mapOf(
-    "notifications.allow" to listOf(Node.Text("Allow")),
-    "notifications.deny" to listOf(Node.Text("Deny")),
-    "notifications.reply" to listOf(Node.Text("Reply")),
-    "notifications.send" to listOf(Node.Text("Send")),
-    "notifications.message" to listOf(Node.Text("Message")),
-    "notifications.later" to listOf(Node.Text("Later")),
-    "notifications.provideKey" to listOf(Node.Text("Provide key")),
-    "notifications.answer" to listOf(Node.Text("Answer")),
-    "notifications.markDone" to listOf(Node.Text("Mark done")),
-    "notifications.review" to listOf(Node.Text("Review")),
-    "notifications.signIn" to listOf(Node.Text("Sign in")),
-    "notifications.waitingOnYou" to listOf(Node.Text("Waiting on you")),
-    "notifications.reminded" to listOf(Node.Text("You asked to be reminded.")),
-    "notifications.reminderTitle" to listOf(Node.Text("Waiting on you: "), Node.Arg("title")),
-    "notifications.needsApproval" to listOf(Node.Text("Needs your approval")),
-    "notifications.pending" to listOf(Node.Arg("title"), Node.Text(" — "), Node.Arg("count"), Node.Text(" pending")),
-    "notifications.sessionFailed" to listOf(Node.Text("Session failed")),
-    "notifications.sessionFinished" to listOf(Node.Text("Session finished")),
-    "notifications.watchMatched" to listOf(Node.Text("Watch matched")),
-    "notifications.needsReplyChannel" to listOf(Node.Text("Needs your reply")),
-    "notifications.sessionsChannel" to listOf(Node.Text("Sessions")),
-    "notifications.updatesChannel" to listOf(Node.Text("Project and account updates")),
-    "notifications.uploadsChannel" to listOf(Node.Text("Drive uploads")),
-    "notifications.uploadsChannelDescription" to listOf(Node.Text("Shows your uploads to Drive while they run in the background.")),
-    "notifications.drive" to listOf(Node.Text("Drive")),
-    "notifications.pause" to listOf(Node.Text("Pause")),
-    "notifications.show" to listOf(Node.Text("Show")),
-    "notifications.uploadPaused" to listOf(Node.Arg("name"), Node.Text(" is paused")),
-    "notifications.uploadsPaused" to listOf(Node.Arg("count"), Node.Text(" uploads are paused")),
-    "notifications.uploadKept" to listOf(Node.Arg("sent"), Node.Text(" of "), Node.Arg("total"), Node.Text(" is kept")),
-    "notifications.uploadOffline" to listOf(Node.Text("No connection. "), Node.Arg("kept"), Node.Text("; it goes on from there when you're back online.")),
-    "notifications.uploadResume" to listOf(Node.Arg("kept"), Node.Text(". Open Drive to resume.")),
-    "notifications.uploadTo" to listOf(Node.Text(" to "), Node.Arg("folder")),
-    "notifications.uploading" to listOf(Node.Text("Uploading "), Node.Arg("current"), Node.Text(" of "), Node.Arg("count"), Node.Arg("where")),
-    "notifications.uploadProgress" to listOf(Node.Arg("sent"), Node.Text(" of "), Node.Arg("total")),
-    "notifications.uploadUnderMinute" to listOf(Node.Text("under a minute left")),
-    "notifications.uploadMinutes" to listOf(Node.Text("about "), Node.Arg("count"), Node.Text(" min left")),
-    "notifications.shareKeptFirst" to listOf(Node.Text("Only the first "), Node.Arg("max"), Node.Text(" of "), Node.Arg("total"), Node.Text(" items were added.")),
-    "notifications.shareTextReady" to listOf(Node.Text("Your text is ready in “"), Node.Arg("title"), Node.Text("” — tap to finish")),
-    "notifications.shareFilesReady" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 file ready")), "other" to listOf(Node.Arg("count"), Node.Text(" files ready")))), Node.Text(" in “"), Node.Arg("title"), Node.Text("” — tap to finish")),
-)
+private fun putNotificationsEn0(m: MutableMap<String, List<Node>>) {
+    m["notifications.allow"] = listOf(Node.Text("Allow"))
+    m["notifications.deny"] = listOf(Node.Text("Deny"))
+    m["notifications.reply"] = listOf(Node.Text("Reply"))
+    m["notifications.send"] = listOf(Node.Text("Send"))
+    m["notifications.message"] = listOf(Node.Text("Message"))
+    m["notifications.later"] = listOf(Node.Text("Later"))
+    m["notifications.provideKey"] = listOf(Node.Text("Provide key"))
+    m["notifications.answer"] = listOf(Node.Text("Answer"))
+    m["notifications.markDone"] = listOf(Node.Text("Mark done"))
+    m["notifications.review"] = listOf(Node.Text("Review"))
+    m["notifications.signIn"] = listOf(Node.Text("Sign in"))
+    m["notifications.waitingOnYou"] = listOf(Node.Text("Waiting on you"))
+    m["notifications.reminded"] = listOf(Node.Text("You asked to be reminded."))
+    m["notifications.reminderTitle"] = listOf(Node.Text("Waiting on you: "), Node.Arg("title"))
+    m["notifications.needsApproval"] = listOf(Node.Text("Needs your approval"))
+    m["notifications.pending"] = listOf(Node.Arg("title"), Node.Text(" — "), Node.Arg("count"), Node.Text(" pending"))
+    m["notifications.sessionFailed"] = listOf(Node.Text("Session failed"))
+    m["notifications.sessionFinished"] = listOf(Node.Text("Session finished"))
+    m["notifications.watchMatched"] = listOf(Node.Text("Watch matched"))
+    m["notifications.needsReplyChannel"] = listOf(Node.Text("Needs your reply"))
+    m["notifications.sessionsChannel"] = listOf(Node.Text("Sessions"))
+    m["notifications.updatesChannel"] = listOf(Node.Text("Project and account updates"))
+    m["notifications.uploadsChannel"] = listOf(Node.Text("Drive uploads"))
+    m["notifications.uploadsChannelDescription"] = listOf(Node.Text("Shows your uploads to Drive while they run in the background."))
+    m["notifications.drive"] = listOf(Node.Text("Drive"))
+    m["notifications.pause"] = listOf(Node.Text("Pause"))
+    m["notifications.show"] = listOf(Node.Text("Show"))
+    m["notifications.uploadPaused"] = listOf(Node.Arg("name"), Node.Text(" is paused"))
+    m["notifications.uploadsPaused"] = listOf(Node.Arg("count"), Node.Text(" uploads are paused"))
+    m["notifications.uploadKept"] = listOf(Node.Arg("sent"), Node.Text(" of "), Node.Arg("total"), Node.Text(" is kept"))
+    m["notifications.uploadOffline"] = listOf(Node.Text("No connection. "), Node.Arg("kept"), Node.Text("; it goes on from there when you're back online."))
+    m["notifications.uploadResume"] = listOf(Node.Arg("kept"), Node.Text(". Open Drive to resume."))
+    m["notifications.uploadTo"] = listOf(Node.Text(" to "), Node.Arg("folder"))
+    m["notifications.uploading"] = listOf(Node.Text("Uploading "), Node.Arg("current"), Node.Text(" of "), Node.Arg("count"), Node.Arg("where"))
+    m["notifications.uploadProgress"] = listOf(Node.Arg("sent"), Node.Text(" of "), Node.Arg("total"))
+    m["notifications.uploadUnderMinute"] = listOf(Node.Text("under a minute left"))
+    m["notifications.uploadMinutes"] = listOf(Node.Text("about "), Node.Arg("count"), Node.Text(" min left"))
+    m["notifications.shareKeptFirst"] = listOf(Node.Text("Only the first "), Node.Arg("max"), Node.Text(" of "), Node.Arg("total"), Node.Text(" items were added."))
+    m["notifications.shareTextReady"] = listOf(Node.Text("Your text is ready in “"), Node.Arg("title"), Node.Text("” — tap to finish"))
+    m["notifications.shareFilesReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 file ready")), "other" to listOf(Node.Arg("count"), Node.Text(" files ready")))), Node.Text(" in “"), Node.Arg("title"), Node.Text("” — tap to finish"))
+}
 
-internal val notificationsZhHans: Map<String, List<Node>> = mapOf(
-    "notifications.allow" to listOf(Node.Text("允许")),
-    "notifications.deny" to listOf(Node.Text("拒绝")),
-    "notifications.reply" to listOf(Node.Text("回复")),
-    "notifications.send" to listOf(Node.Text("发送")),
-    "notifications.message" to listOf(Node.Text("消息")),
-    "notifications.later" to listOf(Node.Text("稍后")),
-    "notifications.provideKey" to listOf(Node.Text("提供密钥")),
-    "notifications.answer" to listOf(Node.Text("回答")),
-    "notifications.markDone" to listOf(Node.Text("标记完成")),
-    "notifications.review" to listOf(Node.Text("查看")),
-    "notifications.signIn" to listOf(Node.Text("登录")),
-    "notifications.waitingOnYou" to listOf(Node.Text("等待你处理")),
-    "notifications.reminded" to listOf(Node.Text("你设置了提醒。")),
-    "notifications.reminderTitle" to listOf(Node.Text("等待你处理："), Node.Arg("title")),
-    "notifications.needsApproval" to listOf(Node.Text("需要你批准")),
-    "notifications.pending" to listOf(Node.Arg("title"), Node.Text(" — "), Node.Arg("count"), Node.Text(" 项待处理")),
-    "notifications.sessionFailed" to listOf(Node.Text("会话失败")),
-    "notifications.sessionFinished" to listOf(Node.Text("会话已完成")),
-    "notifications.watchMatched" to listOf(Node.Text("关注条件已匹配")),
-    "notifications.needsReplyChannel" to listOf(Node.Text("需要你回复")),
-    "notifications.sessionsChannel" to listOf(Node.Text("会话")),
-    "notifications.updatesChannel" to listOf(Node.Text("项目和账户更新")),
-    "notifications.uploadsChannel" to listOf(Node.Text("云盘上传")),
-    "notifications.uploadsChannelDescription" to listOf(Node.Text("显示在后台进行的云盘上传。")),
-    "notifications.drive" to listOf(Node.Text("云盘")),
-    "notifications.pause" to listOf(Node.Text("暂停")),
-    "notifications.show" to listOf(Node.Text("查看")),
-    "notifications.uploadPaused" to listOf(Node.Arg("name"), Node.Text(" 已暂停")),
-    "notifications.uploadsPaused" to listOf(Node.Arg("count"), Node.Text(" 个上传已暂停")),
-    "notifications.uploadKept" to listOf(Node.Text("已保留 "), Node.Arg("sent"), Node.Text(" / "), Node.Arg("total")),
-    "notifications.uploadOffline" to listOf(Node.Text("网络已断开。"), Node.Arg("kept"), Node.Text("，联网后将继续上传。")),
-    "notifications.uploadResume" to listOf(Node.Arg("kept"), Node.Text("。打开云盘继续上传。")),
-    "notifications.uploadTo" to listOf(Node.Text("到 "), Node.Arg("folder")),
-    "notifications.uploading" to listOf(Node.Text("正在上传 "), Node.Arg("current"), Node.Text(" / "), Node.Arg("count"), Node.Arg("where")),
-    "notifications.uploadProgress" to listOf(Node.Arg("sent"), Node.Text(" / "), Node.Arg("total")),
-    "notifications.uploadUnderMinute" to listOf(Node.Text("剩余不到一分钟")),
-    "notifications.uploadMinutes" to listOf(Node.Text("剩余约 "), Node.Arg("count"), Node.Text(" 分钟")),
-    "notifications.shareKeptFirst" to listOf(Node.Text("仅添加了 "), Node.Arg("total"), Node.Text(" 项中的前 "), Node.Arg("max"), Node.Text(" 项。")),
-    "notifications.shareTextReady" to listOf(Node.Text("文本已添加到“"), Node.Arg("title"), Node.Text("” — 点击继续")),
-    "notifications.shareFilesReady" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个文件已添加")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件已添加")))), Node.Text("到“"), Node.Arg("title"), Node.Text("” — 点击继续")),
-)
+internal val notificationsEn: Map<String, List<Node>> = buildMap(40) {
+    putNotificationsEn0(this)
+}
+
+private fun putNotificationsZhHans0(m: MutableMap<String, List<Node>>) {
+    m["notifications.allow"] = listOf(Node.Text("允许"))
+    m["notifications.deny"] = listOf(Node.Text("拒绝"))
+    m["notifications.reply"] = listOf(Node.Text("回复"))
+    m["notifications.send"] = listOf(Node.Text("发送"))
+    m["notifications.message"] = listOf(Node.Text("消息"))
+    m["notifications.later"] = listOf(Node.Text("稍后"))
+    m["notifications.provideKey"] = listOf(Node.Text("提供密钥"))
+    m["notifications.answer"] = listOf(Node.Text("回答"))
+    m["notifications.markDone"] = listOf(Node.Text("标记完成"))
+    m["notifications.review"] = listOf(Node.Text("查看"))
+    m["notifications.signIn"] = listOf(Node.Text("登录"))
+    m["notifications.waitingOnYou"] = listOf(Node.Text("等待你处理"))
+    m["notifications.reminded"] = listOf(Node.Text("你设置了提醒。"))
+    m["notifications.reminderTitle"] = listOf(Node.Text("等待你处理："), Node.Arg("title"))
+    m["notifications.needsApproval"] = listOf(Node.Text("需要你批准"))
+    m["notifications.pending"] = listOf(Node.Arg("title"), Node.Text(" — "), Node.Arg("count"), Node.Text(" 项待处理"))
+    m["notifications.sessionFailed"] = listOf(Node.Text("会话失败"))
+    m["notifications.sessionFinished"] = listOf(Node.Text("会话已完成"))
+    m["notifications.watchMatched"] = listOf(Node.Text("关注条件已匹配"))
+    m["notifications.needsReplyChannel"] = listOf(Node.Text("需要你回复"))
+    m["notifications.sessionsChannel"] = listOf(Node.Text("会话"))
+    m["notifications.updatesChannel"] = listOf(Node.Text("项目和账户更新"))
+    m["notifications.uploadsChannel"] = listOf(Node.Text("云盘上传"))
+    m["notifications.uploadsChannelDescription"] = listOf(Node.Text("显示在后台进行的云盘上传。"))
+    m["notifications.drive"] = listOf(Node.Text("云盘"))
+    m["notifications.pause"] = listOf(Node.Text("暂停"))
+    m["notifications.show"] = listOf(Node.Text("查看"))
+    m["notifications.uploadPaused"] = listOf(Node.Arg("name"), Node.Text(" 已暂停"))
+    m["notifications.uploadsPaused"] = listOf(Node.Arg("count"), Node.Text(" 个上传已暂停"))
+    m["notifications.uploadKept"] = listOf(Node.Text("已保留 "), Node.Arg("sent"), Node.Text(" / "), Node.Arg("total"))
+    m["notifications.uploadOffline"] = listOf(Node.Text("网络已断开。"), Node.Arg("kept"), Node.Text("，联网后将继续上传。"))
+    m["notifications.uploadResume"] = listOf(Node.Arg("kept"), Node.Text("。打开云盘继续上传。"))
+    m["notifications.uploadTo"] = listOf(Node.Text("到 "), Node.Arg("folder"))
+    m["notifications.uploading"] = listOf(Node.Text("正在上传 "), Node.Arg("current"), Node.Text(" / "), Node.Arg("count"), Node.Arg("where"))
+    m["notifications.uploadProgress"] = listOf(Node.Arg("sent"), Node.Text(" / "), Node.Arg("total"))
+    m["notifications.uploadUnderMinute"] = listOf(Node.Text("剩余不到一分钟"))
+    m["notifications.uploadMinutes"] = listOf(Node.Text("剩余约 "), Node.Arg("count"), Node.Text(" 分钟"))
+    m["notifications.shareKeptFirst"] = listOf(Node.Text("仅添加了 "), Node.Arg("total"), Node.Text(" 项中的前 "), Node.Arg("max"), Node.Text(" 项。"))
+    m["notifications.shareTextReady"] = listOf(Node.Text("文本已添加到“"), Node.Arg("title"), Node.Text("” — 点击继续"))
+    m["notifications.shareFilesReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个文件已添加")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件已添加")))), Node.Text("到“"), Node.Arg("title"), Node.Text("” — 点击继续"))
+}
+
+internal val notificationsZhHans: Map<String, List<Node>> = buildMap(40) {
+    putNotificationsZhHans0(this)
+}

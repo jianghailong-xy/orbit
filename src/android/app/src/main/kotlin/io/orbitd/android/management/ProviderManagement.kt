@@ -73,9 +73,15 @@ internal fun poolTitle(id: String): String? = poolNames[ObjectId.canonical(id) ?
  * subscription token, which runs on Claude Code alone. A key is never named after one of its engines.
  */
 internal object KeyEngines {
-    const val WORKS_WITH_FOOTER = "Pick it for a session on any of these in the composer's model menu → Provider."
-    const val KEY = "Key"
-    const val PROTOCOL = "Protocol"
+    private val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+
+    fun worksWithFooter(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersWorksWithFooter)
+    fun keyHeader(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersKeyHeader)
+    fun protocolLabel(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersProtocol)
+
+    val WORKS_WITH_FOOTER = worksWithFooter()
+    val KEY = keyHeader()
+    val PROTOCOL = protocolLabel()
 
     /** The engines [key] runs on, its default first. */
     fun engines(key: JsonObject): List<String> = ProviderEngines.providerEngines(key.str("slug"), listOf(key))
@@ -102,7 +108,8 @@ internal object KeyEngines {
         else "${DeepSeekBalance.EDIT_ON_WEB} Turning it off there stops it on ${andList(engines)}."
 
     /** A key's page footer where the page edits the key: turning it off stops it on every engine it runs on. */
-    fun turnOffNote(engines: List<String>) = if (engines.isEmpty()) null else "Turning it off stops it on ${andList(engines)}."
+    fun turnOffNote(engines: List<String>, l10n: io.orbitd.android.core.i18n.OrbitL10n = en) =
+        if (engines.isEmpty()) null else l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersTurnOffNote, mapOf("engines" to andList(engines)))
 
     private fun andList(names: List<String>) = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 

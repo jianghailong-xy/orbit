@@ -806,6 +806,244 @@ extension OrbitL10n {
         public static let subagentsQualityDetailSubagents = "settings.subagentsQualityDetailSubagents"
         public static let subagentsQualityDetailTasks = "settings.subagentsQualityDetailTasks"
         public static let subagentsQualityFoot = "settings.subagentsQualityFoot"
+        public static let providersApiKeys = "settings.providersApiKeys"
+        public static let providersAddKey = "settings.providersAddKey"
+        public static let providersApiKeysWebSubtitle = "settings.providersApiKeysWebSubtitle"
+        public static let providersApiKeysDetail = "settings.providersApiKeysDetail"
+        public static let providersAccountPools = "settings.providersAccountPools"
+        public static let providersAccountPoolsDetail = "settings.providersAccountPoolsDetail"
+        public static let providersNoKeysYet = "settings.providersNoKeysYet"
+        public static let providersEditOnWeb = "settings.providersEditOnWeb"
+        public static let providersPoolGone = "settings.providersPoolGone"
+        public static let providersKeyGone = "settings.providersKeyGone"
+        public static let providersSubscriptionToken = "settings.providersSubscriptionToken"
+        public static let providersSubscriptionTokenOnly = "settings.providersSubscriptionTokenOnly"
+        public static let providersVendorsAria = "settings.providersVendorsAria"
+        public static let providersAllChip = "settings.providersAllChip"
+        public static let providersKeysCount = "settings.providersKeysCount"
+        public static let providersAddVendorKeyAria = "settings.providersAddVendorKeyAria"
+        public static let providersAdd = "settings.providersAdd"
+        public static let providersNoVendorKeys = "settings.providersNoVendorKeys"
+        public static let providersNoVendorKeysDesc = "settings.providersNoVendorKeysDesc"
+        public static let providersPoolsUsingKeys = "settings.providersPoolsUsingKeys"
+        public static let providersPoolAccountsDispatch = "settings.providersPoolAccountsDispatch"
+        public static let providersNewPool = "settings.providersNewPool"
+        public static let providersDeleted = "settings.providersDeleted"
+        public static let providersCreated = "settings.providersCreated"
+        public static let providersUpdated = "settings.providersUpdated"
+        public static let providersDeleteTitle = "settings.providersDeleteTitle"
+        public static let providersDeleteKey = "settings.providersDeleteKey"
+        public static let providersRunsOn = "settings.providersRunsOn"
+        public static let providersStartsOn = "settings.providersStartsOn"
+        public static let providersInPool = "settings.providersInPool"
+        public static let providersLastUsed = "settings.providersLastUsed"
+        public static let providersNeverUsed = "settings.providersNeverUsed"
+        public static let providersDisabled = "settings.providersDisabled"
+        public static let providersRefreshBalance = "settings.providersRefreshBalance"
+        public static let providersAddProviderTitle = "settings.providersAddProviderTitle"
+        public static let providersAddProviderSubtitle = "settings.providersAddProviderSubtitle"
+        public static let providersCantFindProvider = "settings.providersCantFindProvider"
+        public static let providersAlreadySignedInOn = "settings.providersAlreadySignedInOn"
+        public static let providersConnected = "settings.providersConnected"
+        public static let providersConnectedCount = "settings.providersConnectedCount"
+        public static let providersCustom = "settings.providersCustom"
+        public static let providersManualEndpoint = "settings.providersManualEndpoint"
+        public static let providersEditKey = "settings.providersEditKey"
+        public static let providersEditProviderTitle = "settings.providersEditProviderTitle"
+        public static let providersConnectVendorTitle = "settings.providersConnectVendorTitle"
+        public static let providersAddCustomTitle = "settings.providersAddCustomTitle"
+        public static let providersBackAll = "settings.providersBackAll"
+        public static let providersBackProviders = "settings.providersBackProviders"
+        public static let providersNameThis = "settings.providersNameThis"
+        public static let providersNamePlaceholder = "settings.providersNamePlaceholder"
+        public static let providersAlreadyHaveKeys = "settings.providersAlreadyHaveKeys"
+        public static let providersEndpoint = "settings.providersEndpoint"
+        public static let providersApiDialect = "settings.providersApiDialect"
+        public static let providersDialectClaude = "settings.providersDialectClaude"
+        public static let providersDialectCodex = "settings.providersDialectCodex"
+        public static let providersDialectHintCodex = "settings.providersDialectHintCodex"
+        public static let providersDialectHintClaude = "settings.providersDialectHintClaude"
+        public static let providersUsePlanTitle = "settings.providersUsePlanTitle"
+        public static let providersPasteKeyTitle = "settings.providersPasteKeyTitle"
+        public static let providersApiKey = "settings.providersApiKey"
+        public static let providersGetApiKey = "settings.providersGetApiKey"
+        public static let providersKeyType = "settings.providersKeyType"
+        public static let providersPayAsYouGo = "settings.providersPayAsYouGo"
+        public static let providersSignInPlanLead = "settings.providersSignInPlanLead"
+        public static let providersOpenMachines = "settings.providersOpenMachines"
+        public static let providersYourAccountIsOn = "settings.providersYourAccountIsOn"
+        public static let providersPlatformAria = "settings.providersPlatformAria"
+        public static let providersKeepCurrentKeyPlaceholder = "settings.providersKeepCurrentKeyPlaceholder"
+        public static let providersProviderApiKeyPlaceholder = "settings.providersProviderApiKeyPlaceholder"
+        public static let providersStoredEncrypted = "settings.providersStoredEncrypted"
+        public static let providersShowCurrentKey = "settings.providersShowCurrentKey"
+        public static let providersCouldNotLoadKey = "settings.providersCouldNotLoadKey"
+        public static let providersCheckWithCursorFirst = "settings.providersCheckWithCursorFirst"
+        public static let providersTestRequestFirst = "settings.providersTestRequestFirst"
+        public static let providersActionSaving = "settings.providersActionSaving"
+        public static let providersActionConnecting = "settings.providersActionConnecting"
+        public static let providersAgyPrivacyHint = "settings.providersAgyPrivacyHint"
+        public static let providersWhoGetsKey = "settings.providersWhoGetsKey"
+        public static let providersWhoCliEnv = "settings.providersWhoCliEnv"
+        public static let providersWhoClaudeGateway = "settings.providersWhoClaudeGateway"
+        public static let providersWhoOrbitTest = "settings.providersWhoOrbitTest"
+        public static let providersWhoCursorCli = "settings.providersWhoCursorCli"
+        public static let providersWhoCursorCheck = "settings.providersWhoCursorCheck"
+        public static let providersWhoCursorExclusive = "settings.providersWhoCursorExclusive"
+        public static let providersWhoDsh = "settings.providersWhoDsh"
+        public static let providersWhoOrbitTestBalance = "settings.providersWhoOrbitTestBalance"
+        public static let providersWorksWith = "settings.providersWorksWith"
+        public static let providersWorksWithConnectingNote = "settings.providersWorksWithConnectingNote"
+        public static let providersWorksWithSavedNote = "settings.providersWorksWithSavedNote"
+        public static let providersWorksWithFooter = "settings.providersWorksWithFooter"
+        public static let providersWorksWithCursorNote = "settings.providersWorksWithCursorNote"
+        public static let providersWorksWithCursorHow = "settings.providersWorksWithCursorHow"
+        public static let providersWorksWithDshHow = "settings.providersWorksWithDshHow"
+        public static let providersWorksWithOpenCodeHow = "settings.providersWorksWithOpenCodeHow"
+        public static let providersWorksWithPiHow = "settings.providersWorksWithPiHow"
+        public static let providersWorksWithAnthropicHow = "settings.providersWorksWithAnthropicHow"
+        public static let providersWorksWithDshModels = "settings.providersWorksWithDshModels"
+        public static let providersAdvanced = "settings.providersAdvanced"
+        public static let providersFromPreset = "settings.providersFromPreset"
+        public static let providersAutoFilled = "settings.providersAutoFilled"
+        public static let providersModels = "settings.providersModels"
+        public static let providersModelsFromRuntime = "settings.providersModelsFromRuntime"
+        public static let providersDefaultTag = "settings.providersDefaultTag"
+        public static let providersModelsMaintainedDsh = "settings.providersModelsMaintainedDsh"
+        public static let providersModelsMaintained = "settings.providersModelsMaintained"
+        public static let providersModelId = "settings.providersModelId"
+        public static let providersDisplayName = "settings.providersDisplayName"
+        public static let providersContext = "settings.providersContext"
+        public static let providersContextWindowAria = "settings.providersContextWindowAria"
+        public static let providersAddModel = "settings.providersAddModel"
+        public static let providersNoModelsConfigured = "settings.providersNoModelsConfigured"
+        public static let providersNoModelsWarning = "settings.providersNoModelsWarning"
+        public static let providersNoModelsUseSuffix = "settings.providersNoModelsUseSuffix"
+        public static let providersListYoursToMaintain = "settings.providersListYoursToMaintain"
+        public static let providersFollowCatalogueAgain = "settings.providersFollowCatalogueAgain"
+        public static let providersEnabled = "settings.providersEnabled"
+        public static let providersEnabledOffStops = "settings.providersEnabledOffStops"
+        public static let providersDisabledHidden = "settings.providersDisabledHidden"
+        public static let providersSaveFailed = "settings.providersSaveFailed"
+        public static let providersConnectFailed = "settings.providersConnectFailed"
+        public static let providersTestFailed = "settings.providersTestFailed"
+        public static let providersPlanKeyTypeHint = "settings.providersPlanKeyTypeHint"
+        public static let providersFixWithAgent = "settings.providersFixWithAgent"
+        public static let providersSaveAnyway = "settings.providersSaveAnyway"
+        public static let providersFixWithAgentHelp = "settings.providersFixWithAgentHelp"
+        public static let providersTestingConnection = "settings.providersTestingConnection"
+        public static let providersKeyAccepted = "settings.providersKeyAccepted"
+        public static let providersSwitchToRegion = "settings.providersSwitchToRegion"
+        public static let providersTestAndEnable = "settings.providersTestAndEnable"
+        public static let providersSaveKey = "settings.providersSaveKey"
+        public static let providersConnect = "settings.providersConnect"
+        public static let providersIsOn = "settings.providersIsOn"
+        public static let providersTurnOffTitle = "settings.providersTurnOffTitle"
+        public static let providersTurnOff = "settings.providersTurnOff"
+        public static let providersCouldNotCheckKey = "settings.providersCouldNotCheckKey"
+        public static let providersCouldNotReachEndpoint = "settings.providersCouldNotReachEndpoint"
+        public static let providersCouldNotTestKey = "settings.providersCouldNotTestKey"
+        public static let providersDeleteSimpleTitle = "settings.providersDeleteSimpleTitle"
+        public static let providersDeleteSimpleDetail = "settings.providersDeleteSimpleDetail"
+        public static let providersKeyHeader = "settings.providersKeyHeader"
+        public static let providersProtocol = "settings.providersProtocol"
+        public static let providersDefaultModel = "settings.providersDefaultModel"
+        public static let providersTurnOffNote = "settings.providersTurnOffNote"
+        public static let providersEndpointNoteCodex = "settings.providersEndpointNoteCodex"
+        public static let providersEndpointNoteKimi = "settings.providersEndpointNoteKimi"
+        public static let providersEndpointNoteAntigravity = "settings.providersEndpointNoteAntigravity"
+        public static let providersEndpointNoteCursor = "settings.providersEndpointNoteCursor"
+        public static let providersEndpointNoteGrok = "settings.providersEndpointNoteGrok"
+        public static let providersEndpointNoteHarness = "settings.providersEndpointNoteHarness"
+        public static let providersEndpointNoteClaude = "settings.providersEndpointNoteClaude"
+        public static let providersImpactOpenSessions = "settings.providersImpactOpenSessions"
+        public static let providersImpactTasksPinned = "settings.providersImpactTasksPinned"
+        public static let providersImpactNotInUse = "settings.providersImpactNotInUse"
+        public static let providersImpactNotInUseTitle = "settings.providersImpactNotInUseTitle"
+        public static let providersImpactNoEngine = "settings.providersImpactNoEngine"
+        public static let providersImpactDeleteEngines = "settings.providersImpactDeleteEngines"
+        public static let providersImpactStopEngines = "settings.providersImpactStopEngines"
+        public static let providersImpactOneEngine = "settings.providersImpactOneEngine"
+        public static let providersImpactBothEngines = "settings.providersImpactBothEngines"
+        public static let providersImpactAllEngines = "settings.providersImpactAllEngines"
+        public static let providersImpactCheckFailed = "settings.providersImpactCheckFailed"
+        public static let providersImpactNothingUses = "settings.providersImpactNothingUses"
+        public static let providersImpactTurnOffSingle = "settings.providersImpactTurnOffSingle"
+        public static let providersImpactTurnOffMany = "settings.providersImpactTurnOffMany"
+        public static let providersImpactDeleteSingle = "settings.providersImpactDeleteSingle"
+        public static let providersImpactDeleteMany = "settings.providersImpactDeleteMany"
+        public static let providersImpactThatSession = "settings.providersImpactThatSession"
+        public static let providersImpactThoseSessions = "settings.providersImpactThoseSessions"
+        public static let providersImpactThePinnedTask = "settings.providersImpactThePinnedTask"
+        public static let providersImpactThePinnedTasks = "settings.providersImpactThePinnedTasks"
+        public static let providersImpactSessionsAndTasks = "settings.providersImpactSessionsAndTasks"
+        public static let deepseekBalanceTitle = "settings.deepseekBalanceTitle"
+        public static let deepseekTopUp = "settings.deepseekTopUp"
+        public static let deepseekTopUpArrow = "settings.deepseekTopUpArrow"
+        public static let deepseekTotal = "settings.deepseekTotal"
+        public static let deepseekGranted = "settings.deepseekGranted"
+        public static let deepseekToppedUp = "settings.deepseekToppedUp"
+        public static let deepseekRefresh = "settings.deepseekRefresh"
+        public static let deepseekUpdated = "settings.deepseekUpdated"
+        public static let deepseekUpdatedAgo = "settings.deepseekUpdatedAgo"
+        public static let deepseekUpdatedLowerAgo = "settings.deepseekUpdatedLowerAgo"
+        public static let deepseekTriedAgo = "settings.deepseekTriedAgo"
+        public static let deepseekLastTried = "settings.deepseekLastTried"
+        public static let deepseekBalance = "settings.deepseekBalance"
+        public static let deepseekAccountBalance = "settings.deepseekAccountBalance"
+        public static let deepseekUnknown = "settings.deepseekUnknown"
+        public static let deepseekBalanceUnknown = "settings.deepseekBalanceUnknown"
+        public static let deepseekChecking = "settings.deepseekChecking"
+        public static let deepseekCheckingAccount = "settings.deepseekCheckingAccount"
+        public static let deepseekUnavailable = "settings.deepseekUnavailable"
+        public static let deepseekUnavailableReason = "settings.deepseekUnavailableReason"
+        public static let deepseekRefreshFailed = "settings.deepseekRefreshFailed"
+        public static let deepseekRefreshAria = "settings.deepseekRefreshAria"
+        public static let deepseekFailedTitle = "settings.deepseekFailedTitle"
+        public static let deepseekKeyRejectedNext = "settings.deepseekKeyRejectedNext"
+        public static let deepseekEditKeyThenRetry = "settings.deepseekEditKeyThenRetry"
+        public static let deepseekLowLine = "settings.deepseekLowLine"
+        public static let deepseekLowTitle = "settings.deepseekLowTitle"
+        public static let deepseekLowDetailWeb = "settings.deepseekLowDetailWeb"
+        public static let deepseekLowDetail = "settings.deepseekLowDetail"
+        public static let deepseekTopUpHint = "settings.deepseekTopUpHint"
+        public static let deepseekMultiCurrency = "settings.deepseekMultiCurrency"
+        public static let deepseekNoteWeb = "settings.deepseekNoteWeb"
+        public static let deepseekNote = "settings.deepseekNote"
+        public static let deepseekOpensInSafari = "settings.deepseekOpensInSafari"
+        public static let deepseekOpensInBrowser = "settings.deepseekOpensInBrowser"
+        public static let deepseekNoAmountYet = "settings.deepseekNoAmountYet"
+        public static let deepseekSameAccountOne = "settings.deepseekSameAccountOne"
+        public static let deepseekSameAccountMany = "settings.deepseekSameAccountMany"
+        public static let deepseekSameAccountLead = "settings.deepseekSameAccountLead"
+        public static let deepseekSameAccountTailOne = "settings.deepseekSameAccountTailOne"
+        public static let deepseekSameAccountTailMany = "settings.deepseekSameAccountTailMany"
+        public static let deepseekFailKeyRejected = "settings.deepseekFailKeyRejected"
+        public static let deepseekFailNetwork = "settings.deepseekFailNetwork"
+        public static let deepseekFailUpstream = "settings.deepseekFailUpstream"
+        public static let deepseekFailCouldNotLoad = "settings.deepseekFailCouldNotLoad"
+        public static let deepseekAgoJustNow = "settings.deepseekAgoJustNow"
+        public static let deepseekAgoJustNowCap = "settings.deepseekAgoJustNowCap"
+        public static let deepseekAgoMin = "settings.deepseekAgoMin"
+        public static let deepseekAgoHour = "settings.deepseekAgoHour"
+        public static let deepseekAgoDay = "settings.deepseekAgoDay"
+        public static let claudeRegionSupportedRegions = "settings.claudeRegionSupportedRegions"
+        public static let claudeRegionCantUseOn = "settings.claudeRegionCantUseOn"
+        public static let claudeRegionConnectionIsIn = "settings.claudeRegionConnectionIsIn"
+        public static let claudeRegionCheckedProxy = "settings.claudeRegionCheckedProxy"
+        public static let claudeRegionCheckedNoProxy = "settings.claudeRegionCheckedNoProxy"
+        public static let claudeRegionUseAnotherProvider = "settings.claudeRegionUseAnotherProvider"
+        public static let claudeRegionMoveToAnotherMachine = "settings.claudeRegionMoveToAnotherMachine"
+        public static let claudeRegionCheckAgain = "settings.claudeRegionCheckAgain"
+        public static let claudeRegionCheckAgainTitle = "settings.claudeRegionCheckAgainTitle"
+        public static let claudeRegionAnthropicUnavailableOn = "settings.claudeRegionAnthropicUnavailableOn"
+        public static let claudeRegionAttention = "settings.claudeRegionAttention"
+        public static let claudeRegionNotSupported = "settings.claudeRegionNotSupported"
+        public static let claudeRegionMachineNote = "settings.claudeRegionMachineNote"
+        public static let claudeRegionAttentionDetail = "settings.claudeRegionAttentionDetail"
+        public static let claudeRegionAccountsCount = "settings.claudeRegionAccountsCount"
+        public static let claudeRegionDetails = "settings.claudeRegionDetails"
+        public static let claudeRegionCheckFailed = "settings.claudeRegionCheckFailed"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -1614,6 +1852,244 @@ extension OrbitL10n {
         "settings.subagentsQualityDetailSubagents": [.text("SubAgents: "), .arg("text")],
         "settings.subagentsQualityDetailTasks": [.text("Tasks: "), .arg("text")],
         "settings.subagentsQualityFoot": [.text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")],
+        "settings.providersApiKeys": [.text("API keys")],
+        "settings.providersAddKey": [.text("Add key")],
+        "settings.providersApiKeysWebSubtitle": [.text("Keys on your account, usable from every machine and billed per token.")],
+        "settings.providersApiKeysDetail": [.text("On your account and usable from every machine — billed per token.")],
+        "settings.providersAccountPools": [.text("Account pools")],
+        "settings.providersAccountPoolsDetail": [.text("Several accounts under one name.")],
+        "settings.providersNoKeysYet": [.text("No keys yet")],
+        "settings.providersEditOnWeb": [.text("Adding or changing a key happens on the web.")],
+        "settings.providersPoolGone": [.text("That pool no longer exists.")],
+        "settings.providersKeyGone": [.text("That provider no longer exists.")],
+        "settings.providersSubscriptionToken": [.text("subscription token")],
+        "settings.providersSubscriptionTokenOnly": [.text("subscription token, Claude Code only")],
+        "settings.providersVendorsAria": [.text("Vendors")],
+        "settings.providersAllChip": [.text("All")],
+        "settings.providersKeysCount": [.plural("count", ["one": [.text("1 key")], "other": [.arg("count"), .text(" keys")]])],
+        "settings.providersAddVendorKeyAria": [.text("Add "), .arg("vendor"), .text(" key")],
+        "settings.providersAdd": [.text("Add")],
+        "settings.providersNoVendorKeys": [.text("No "), .arg("vendor"), .text(" keys")],
+        "settings.providersNoVendorKeysDesc": [.text("Add one, and it's usable from every machine.")],
+        "settings.providersPoolsUsingKeys": [.text("Account pools using these keys")],
+        "settings.providersPoolAccountsDispatch": [.plural("count", ["one": [.text("1 account · dispatches to whichever has quota left")], "other": [.arg("count"), .text(" accounts · dispatches to whichever has quota left")]])],
+        "settings.providersNewPool": [.text("New pool")],
+        "settings.providersDeleted": [.text("Provider deleted")],
+        "settings.providersCreated": [.text("Provider created")],
+        "settings.providersUpdated": [.text("Provider updated")],
+        "settings.providersDeleteTitle": [.text("Delete "), .arg("label"), .text("?")],
+        "settings.providersDeleteKey": [.text("Delete key")],
+        "settings.providersRunsOn": [.text("Runs on")],
+        "settings.providersStartsOn": [.text("Starts on")],
+        "settings.providersInPool": [.text("in pool “"), .arg("pool"), .text("”")],
+        "settings.providersLastUsed": [.text("last used "), .arg("when")],
+        "settings.providersNeverUsed": [.text("never used")],
+        "settings.providersDisabled": [.text("Disabled")],
+        "settings.providersRefreshBalance": [.text("Refresh balance")],
+        "settings.providersAddProviderTitle": [.text("Add a provider")],
+        "settings.providersAddProviderSubtitle": [.text("Pick a model provider to get started. Each uses your own key, visible only to you.")],
+        "settings.providersCantFindProvider": [.text("Can't find your provider? Choose Custom to enter an endpoint.")],
+        "settings.providersAlreadySignedInOn": [.text("Already signed in on "), .arg("machine")],
+        "settings.providersConnected": [.text("Connected")],
+        "settings.providersConnectedCount": [.text("Connected · "), .arg("count"), .text(" keys")],
+        "settings.providersCustom": [.text("Custom")],
+        "settings.providersManualEndpoint": [.text("Manual endpoint")],
+        "settings.providersEditKey": [.text("Edit key")],
+        "settings.providersEditProviderTitle": [.text("Edit "), .arg("label")],
+        "settings.providersConnectVendorTitle": [.text("Connect "), .arg("vendor")],
+        "settings.providersAddCustomTitle": [.text("Add a custom provider")],
+        "settings.providersBackAll": [.text("‹ All providers")],
+        "settings.providersBackProviders": [.text("‹ Providers")],
+        "settings.providersNameThis": [.text("Name this provider")],
+        "settings.providersNamePlaceholder": [.text("e.g. My provider")],
+        "settings.providersAlreadyHaveKeys": [.plural("count", ["one": [.text("You already have one "), .arg("vendor"), .text(" key — the name is what tells them apart when picking a model.")], "other": [.text("You already have "), .arg("count"), .text(" "), .arg("vendor"), .text(" keys — the name is what tells them apart when picking a model.")]])],
+        "settings.providersEndpoint": [.text("Endpoint")],
+        "settings.providersApiDialect": [.text("API dialect")],
+        "settings.providersDialectClaude": [.text("Anthropic-compatible (Claude)")],
+        "settings.providersDialectCodex": [.text("OpenAI-compatible (Codex)")],
+        "settings.providersDialectHintCodex": [.text("The API dialect this endpoint speaks, and its base URL (e.g. up to /v1).")],
+        "settings.providersDialectHintClaude": [.text("The API dialect this endpoint speaks, and its base URL (the one the vendor documents for Claude Code).")],
+        "settings.providersUsePlanTitle": [.text("Use your "), .arg("plan"), .text(" plan")],
+        "settings.providersPasteKeyTitle": [.text("Paste your "), .arg("vendor"), .text(" API key")],
+        "settings.providersApiKey": [.text("API key")],
+        "settings.providersGetApiKey": [.text("Get your API key ↗")],
+        "settings.providersKeyType": [.text("Key type")],
+        "settings.providersPayAsYouGo": [.text("Pay as you go")],
+        "settings.providersSignInPlanLead": [.tag(0, [.arg("plan"), .text(" signs in on a machine, not with a key.")]), .text(" Sign in to Kimi Code with Kimi CLI on one of your machines, on kimi.com or kimi.ai, and its sessions use your plan.")],
+        "settings.providersOpenMachines": [.text("Open Machines")],
+        "settings.providersYourAccountIsOn": [.text("Your account is on")],
+        "settings.providersPlatformAria": [.arg("vendor"), .text(" platform")],
+        "settings.providersKeepCurrentKeyPlaceholder": [.text("Leave blank to keep the current key")],
+        "settings.providersProviderApiKeyPlaceholder": [.text("Provider API key")],
+        "settings.providersStoredEncrypted": [.text("Stored encrypted — only you can see it.")],
+        "settings.providersShowCurrentKey": [.text("Show the current key")],
+        "settings.providersCouldNotLoadKey": [.text("Couldn't load the key")],
+        "settings.providersCheckWithCursorFirst": [.arg("action"), .text(" checks it with Cursor first.")],
+        "settings.providersTestRequestFirst": [.arg("action"), .text(" sends one tiny test request first.")],
+        "settings.providersActionSaving": [.text("Saving")],
+        "settings.providersActionConnecting": [.text("Connecting")],
+        "settings.providersAgyPrivacyHint": [.text("Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where commands the agent runs can read it. agy also sends usage statistics (not your conversations) to Google; it has no setting that turns them off.")],
+        "settings.providersWhoGetsKey": [.text("Who gets this key")],
+        "settings.providersWhoCliEnv": [.text("Sessions on "), .arg("engines"), .text(" hand this key to the CLI in its environment, where commands the agent runs can read it.")],
+        "settings.providersWhoClaudeGateway": [.text("Sessions on "), .arg("engine"), .text(" never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session.")],
+        "settings.providersWhoOrbitTest": [.text("Orbit's server uses it to test it when you connect.")],
+        "settings.providersWhoCursorCli": [.text("Sessions on "), .arg("engine"), .text(" hand it to the CLI on the runner, and commands the agent runs there can’t read it.")],
+        "settings.providersWhoCursorCheck": [.text("A runner with "), .arg("engine"), .text(" checks it when you connect. The check spends none of your requests.")],
+        "settings.providersWhoCursorExclusive": [.text("It never runs another engine, and no other key runs "), .arg("engine"), .text(".")],
+        "settings.providersWhoDsh": [.text("DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.")],
+        "settings.providersWhoOrbitTestBalance": [.text("Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.")],
+        "settings.providersWorksWith": [.text("Works with")],
+        "settings.providersWorksWithConnectingNote": [.text("— pick the engine when you start a session; this key is one of its providers")],
+        "settings.providersWorksWithSavedNote": [.text("— pick it in the Provider menu of a session on any of these")],
+        "settings.providersWorksWithFooter": [.text("Pick it for a session on any of these in the composer's model menu → Provider.")],
+        "settings.providersWorksWithCursorNote": [.text("— "), .arg("engine"), .text(" only; sessions on this key are billed to its Cursor plan")],
+        "settings.providersWorksWithCursorHow": [.text("Cursor’s own agent · models from Cursor on each machine")],
+        "settings.providersWorksWithDshHow": [.text("DeepSeek's own agent")],
+        "settings.providersWorksWithOpenCodeHow": [.text("as an OpenCode provider")],
+        "settings.providersWorksWithPiHow": [.text("as a Pi provider")],
+        "settings.providersWorksWithAnthropicHow": [.text("DeepSeek's Anthropic-compatible API")],
+        "settings.providersWorksWithDshModels": [.text("models from its catalogue on each machine")],
+        "settings.providersAdvanced": [.text("Advanced")],
+        "settings.providersFromPreset": [.text("From preset")],
+        "settings.providersAutoFilled": [.text("Auto-filled")],
+        "settings.providersModels": [.text("Models")],
+        "settings.providersModelsFromRuntime": [.text("Provided by the "), .arg("cli"), .text(" CLI on each runner, refreshed automatically — new models appear without any change here.")],
+        "settings.providersDefaultTag": [.arg("model"), .text(" (default)")],
+        "settings.providersModelsMaintainedDsh": [.text("For "), .arg("engines"), .text(" — maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue. DeepSeek Harness lists its own models on each machine.")],
+        "settings.providersModelsMaintained": [.text("Maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue and refreshed automatically — new models appear on their own, and the newest becomes the default.")],
+        "settings.providersModelId": [.text("Model ID")],
+        "settings.providersDisplayName": [.text("Display name")],
+        "settings.providersContext": [.text("Context")],
+        "settings.providersContextWindowAria": [.text("Context window")],
+        "settings.providersAddModel": [.text("Add model")],
+        "settings.providersNoModelsConfigured": [.text("No models configured")],
+        "settings.providersNoModelsWarning": [.text("No models configured. You can save this key, but no session can start on it until you add one.")],
+        "settings.providersNoModelsUseSuffix": [.text("use this key. Their next turn won't start.")],
+        "settings.providersListYoursToMaintain": [.text("This list is yours to maintain.")],
+        "settings.providersFollowCatalogueAgain": [.text("Follow the "), .arg("vendor"), .text(" catalogue again")],
+        "settings.providersEnabled": [.text("Enabled")],
+        "settings.providersEnabledOffStops": [.text("Off stops it on "), .arg("engines"), .text(", and hides it from their Provider menus.")],
+        "settings.providersDisabledHidden": [.text("Disabled providers are hidden from the pickers.")],
+        "settings.providersSaveFailed": [.text("Couldn't save the provider.")],
+        "settings.providersConnectFailed": [.text("Couldn't connect the provider.")],
+        "settings.providersTestFailed": [.text("Connection test failed")],
+        "settings.providersPlanKeyTypeHint": [.text("A "), .arg("plan"), .text(" key needs Key type: "), .arg("plan"), .text(".")],
+        "settings.providersFixWithAgent": [.text("Fix with an agent")],
+        "settings.providersSaveAnyway": [.text("Save anyway")],
+        "settings.providersFixWithAgentHelp": [.text("Saves this key as disabled and prepares a message for you to review and send.")],
+        "settings.providersTestingConnection": [.text("Testing the connection…")],
+        "settings.providersKeyAccepted": [.text("Key accepted.")],
+        "settings.providersSwitchToRegion": [.text("Switch to "), .arg("region")],
+        "settings.providersTestAndEnable": [.text("Test and enable")],
+        "settings.providersSaveKey": [.text("Save key")],
+        "settings.providersConnect": [.text("Connect")],
+        "settings.providersIsOn": [.arg("label"), .text(" is on")],
+        "settings.providersTurnOffTitle": [.text("Turn off "), .arg("label"), .text("?")],
+        "settings.providersTurnOff": [.text("Turn off")],
+        "settings.providersCouldNotCheckKey": [.text("Could not check the key")],
+        "settings.providersCouldNotReachEndpoint": [.text("Could not reach the endpoint")],
+        "settings.providersCouldNotTestKey": [.text("Could not test the key")],
+        "settings.providersDeleteSimpleTitle": [.text("Delete “"), .arg("label"), .text("”?")],
+        "settings.providersDeleteSimpleDetail": [.text("Sessions can no longer use it. This can't be undone.")],
+        "settings.providersKeyHeader": [.text("Key")],
+        "settings.providersProtocol": [.text("Protocol")],
+        "settings.providersDefaultModel": [.text("Default model")],
+        "settings.providersTurnOffNote": [.text("Turning it off stops it on "), .arg("engines"), .text(".")],
+        "settings.providersEndpointNoteCodex": [.arg("vendor"), .text("'s OpenAI-compatible endpoint.")],
+        "settings.providersEndpointNoteKimi": [.arg("vendor"), .text("'s own API, which the Kimi CLI speaks natively.")],
+        "settings.providersEndpointNoteAntigravity": [.arg("vendor"), .text("'s own API, which the Antigravity CLI speaks natively.")],
+        "settings.providersEndpointNoteCursor": [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" trades the key with itself.")],
+        "settings.providersEndpointNoteGrok": [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" speaks natively.")],
+        "settings.providersEndpointNoteHarness": [.arg("vendor"), .text("'s Anthropic-compatible API — "), .arg("engines"), .text(" all call it.")],
+        "settings.providersEndpointNoteClaude": [.text("The endpoint "), .arg("vendor"), .text(" documents for Claude Code.")],
+        "settings.providersImpactOpenSessions": [.plural("count", ["one": [.text("1 open session")], "other": [.arg("count"), .text(" open sessions")]])],
+        "settings.providersImpactTasksPinned": [.plural("count", ["one": [.text("1 task pinned")], "other": [.arg("count"), .text(" tasks pinned")]])],
+        "settings.providersImpactNotInUse": [.text("not in use")],
+        "settings.providersImpactNotInUseTitle": [.text("Not in use")],
+        "settings.providersImpactNoEngine": [.text("No engine runs it.")],
+        "settings.providersImpactDeleteEngines": [.text("It goes from "), .arg("engines"), .text(" it works with:")],
+        "settings.providersImpactStopEngines": [.text("It stops on "), .arg("engines"), .text(" it works with:")],
+        "settings.providersImpactOneEngine": [.text("the one engine")],
+        "settings.providersImpactBothEngines": [.text("both engines")],
+        "settings.providersImpactAllEngines": [.text("all "), .arg("count"), .text(" engines")],
+        "settings.providersImpactCheckFailed": [.text("Couldn’t check what uses it: "), .arg("reason")],
+        "settings.providersImpactNothingUses": [.text("Nothing uses it right now.")],
+        "settings.providersImpactTurnOffSingle": [.arg("who"), .text(" keeps its engine and can’t run until you turn the key back on or switch it to another key — nothing falls back to a runner’s own sign-in.")],
+        "settings.providersImpactTurnOffMany": [.arg("who"), .text(" keep their engine and can’t run until you turn the key back on or switch them to another key — nothing falls back to a runner’s own sign-in.")],
+        "settings.providersImpactDeleteSingle": [.text("It keeps its engine and can’t run until you switch it to another key. To pause the key instead, turn it off.")],
+        "settings.providersImpactDeleteMany": [.text("They keep their engine and can’t run until you switch them to another key. To pause the key instead, turn it off.")],
+        "settings.providersImpactThatSession": [.text("that session")],
+        "settings.providersImpactThoseSessions": [.text("those sessions")],
+        "settings.providersImpactThePinnedTask": [.text("the pinned task")],
+        "settings.providersImpactThePinnedTasks": [.text("the pinned tasks")],
+        "settings.providersImpactSessionsAndTasks": [.arg("sessions"), .text(" and "), .arg("tasks")],
+        "settings.deepseekBalanceTitle": [.text("DeepSeek account balance")],
+        "settings.deepseekTopUp": [.text("Top up on DeepSeek")],
+        "settings.deepseekTopUpArrow": [.text("Top up on DeepSeek ↗")],
+        "settings.deepseekTotal": [.text("Total")],
+        "settings.deepseekGranted": [.text("Granted")],
+        "settings.deepseekToppedUp": [.text("Topped up")],
+        "settings.deepseekRefresh": [.text("Refresh")],
+        "settings.deepseekUpdated": [.text("Updated")],
+        "settings.deepseekUpdatedAgo": [.text("Updated "), .arg("ago")],
+        "settings.deepseekUpdatedLowerAgo": [.text("updated "), .arg("ago")],
+        "settings.deepseekTriedAgo": [.text("Tried "), .arg("ago")],
+        "settings.deepseekLastTried": [.text("Last tried")],
+        "settings.deepseekBalance": [.text("Balance")],
+        "settings.deepseekAccountBalance": [.text("Account balance")],
+        "settings.deepseekUnknown": [.text("Unknown")],
+        "settings.deepseekBalanceUnknown": [.text("Balance unknown")],
+        "settings.deepseekChecking": [.text("Checking balance…")],
+        "settings.deepseekCheckingAccount": [.text("Checking account balance…")],
+        "settings.deepseekUnavailable": [.text("Unavailable")],
+        "settings.deepseekUnavailableReason": [.text("Balance unavailable: "), .arg("reason")],
+        "settings.deepseekRefreshFailed": [.text("Couldn't refresh the balance")],
+        "settings.deepseekRefreshAria": [.text("Refresh the balance")],
+        "settings.deepseekFailedTitle": [.text("Couldn't get the balance")],
+        "settings.deepseekKeyRejectedNext": [.text("Paste a valid key above and save, then retry.")],
+        "settings.deepseekEditKeyThenRetry": [.text("Edit the key, then retry.")],
+        "settings.deepseekLowLine": [.text("Balance "), .tag(0, [.arg("amounts")]), .text(" — too low, DeepSeek calls will fail")],
+        "settings.deepseekLowTitle": [.text("Balance too low — DeepSeek calls will fail")],
+        "settings.deepseekLowDetailWeb": [.text("DeepSeek reports this account can't pay for more requests. Every session using a key on this account will fail at its next request. Orbit can't top up for you.")],
+        "settings.deepseekLowDetail": [.text("Every session using a key on this account will fail at its next request. Orbit can't top up for you.")],
+        "settings.deepseekTopUpHint": [.text("Opens platform.deepseek.com — refresh here when you're done.")],
+        "settings.deepseekMultiCurrency": [.text("Each currency is a separate balance; DeepSeek doesn't convert between them.")],
+        "settings.deepseekNoteWeb": [.text("The balance of the whole DeepSeek account this key belongs to — every app and person using that account draws on it, so it is not what Orbit or this session spent. Granted credit is spent before topped-up credit.")],
+        "settings.deepseekNote": [.text("The balance of the whole DeepSeek account this key belongs to — everything using that account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first.")],
+        "settings.deepseekOpensInSafari": [.text("Opens platform.deepseek.com/top_up in Safari.")],
+        "settings.deepseekOpensInBrowser": [.text("Opens platform.deepseek.com/top_up in your browser.")],
+        "settings.deepseekNoAmountYet": [.text("No amount is shown until DeepSeek answers.")],
+        "settings.deepseekSameAccountOne": [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — both show this balance.")],
+        "settings.deepseekSameAccountMany": [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — all show this balance.")],
+        "settings.deepseekSameAccountLead": [.text("Same DeepSeek account as ")],
+        "settings.deepseekSameAccountTailOne": [.text(" — both show this balance.")],
+        "settings.deepseekSameAccountTailMany": [.text(" — all show this balance.")],
+        "settings.deepseekFailKeyRejected": [.text("API key rejected")],
+        "settings.deepseekFailNetwork": [.text("network error")],
+        "settings.deepseekFailUpstream": [.text("DeepSeek error")],
+        "settings.deepseekFailCouldNotLoad": [.text("couldn't load")],
+        "settings.deepseekAgoJustNow": [.text("just now")],
+        "settings.deepseekAgoJustNowCap": [.text("Just now")],
+        "settings.deepseekAgoMin": [.arg("count"), .text(" min ago")],
+        "settings.deepseekAgoHour": [.arg("count"), .text(" h ago")],
+        "settings.deepseekAgoDay": [.arg("count"), .text(" d ago")],
+        "settings.claudeRegionSupportedRegions": [.text("Supported regions")],
+        "settings.claudeRegionCantUseOn": [.text("Claude Code can’t use Anthropic on "), .arg("machine")],
+        "settings.claudeRegionConnectionIsIn": [.arg("machine"), .text("’s connection to Anthropic is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude.")],
+        "settings.claudeRegionCheckedProxy": [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (through a proxy)")],
+        "settings.claudeRegionCheckedNoProxy": [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (no proxy)")],
+        "settings.claudeRegionUseAnotherProvider": [.text("Use another provider")],
+        "settings.claudeRegionMoveToAnotherMachine": [.text("Move to another machine")],
+        "settings.claudeRegionCheckAgain": [.text("Check again")],
+        "settings.claudeRegionCheckAgainTitle": [.text("Check Again")],
+        "settings.claudeRegionAnthropicUnavailableOn": [.text("Anthropic unavailable on "), .arg("machine")],
+        "settings.claudeRegionAttention": [.text("Claude Code can’t use Anthropic here")],
+        "settings.claudeRegionNotSupported": [.text("Region not supported")],
+        "settings.claudeRegionMachineNote": [.text("Claude’s connection from this machine is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude, so Orbit won’t use Anthropic accounts or keys here, or start a Claude sign-in. Claude Code still runs with other providers’ keys.")],
+        "settings.claudeRegionAttentionDetail": [.text("Anthropic doesn’t offer Claude in "), .arg("region"), .text(".")],
+        "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
+        "settings.claudeRegionDetails": [.text("Details")],
+        "settings.claudeRegionCheckFailed": [.text("Couldn’t check again")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -2422,5 +2898,243 @@ extension OrbitL10n {
         "settings.subagentsQualityDetailSubagents": [.text("SubAgents："), .arg("text")],
         "settings.subagentsQualityDetailTasks": [.text("任务："), .arg("text")],
         "settings.subagentsQualityFoot": [.text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")],
+        "settings.providersApiKeys": [.text("API 密钥")],
+        "settings.providersAddKey": [.text("添加密钥")],
+        "settings.providersApiKeysWebSubtitle": [.text("您账号上的密钥，可在所有机器上使用并按 Token 计费。")],
+        "settings.providersApiKeysDetail": [.text("保存在您的账号上，可在所有机器上使用——按 Token 计费。")],
+        "settings.providersAccountPools": [.text("账号池")],
+        "settings.providersAccountPoolsDetail": [.text("将多个账号归于同一名称下管理。")],
+        "settings.providersNoKeysYet": [.text("暂无密钥")],
+        "settings.providersEditOnWeb": [.text("添加或修改密钥请在网页端操作。")],
+        "settings.providersPoolGone": [.text("该账号池已不存在。")],
+        "settings.providersKeyGone": [.text("该提供商已不存在。")],
+        "settings.providersSubscriptionToken": [.text("订阅令牌")],
+        "settings.providersSubscriptionTokenOnly": [.text("订阅令牌，仅限 Claude Code")],
+        "settings.providersVendorsAria": [.text("厂商")],
+        "settings.providersAllChip": [.text("全部")],
+        "settings.providersKeysCount": [.plural("count", ["one": [.text("1 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
+        "settings.providersAddVendorKeyAria": [.text("添加 "), .arg("vendor"), .text(" 密钥")],
+        "settings.providersAdd": [.text("添加")],
+        "settings.providersNoVendorKeys": [.text("暂无 "), .arg("vendor"), .text(" 密钥")],
+        "settings.providersNoVendorKeysDesc": [.text("添加一个后即可在所有机器上使用。")],
+        "settings.providersPoolsUsingKeys": [.text("使用这些密钥的账号池")],
+        "settings.providersPoolAccountsDispatch": [.plural("count", ["one": [.text("1 个账号 · 自动调度至有剩余配额的账号")], "other": [.arg("count"), .text(" 个账号 · 自动调度至有剩余配额的账号")]])],
+        "settings.providersNewPool": [.text("新建账号池")],
+        "settings.providersDeleted": [.text("已删除提供商")],
+        "settings.providersCreated": [.text("已添加提供商")],
+        "settings.providersUpdated": [.text("已更新提供商")],
+        "settings.providersDeleteTitle": [.text("删除 "), .arg("label"), .text("？")],
+        "settings.providersDeleteKey": [.text("删除密钥")],
+        "settings.providersRunsOn": [.text("可用于")],
+        "settings.providersStartsOn": [.text("默认模型")],
+        "settings.providersInPool": [.text("位于账号池“"), .arg("pool"), .text("”")],
+        "settings.providersLastUsed": [.text("上次使用于 "), .arg("when")],
+        "settings.providersNeverUsed": [.text("从未用过")],
+        "settings.providersDisabled": [.text("已禁用")],
+        "settings.providersRefreshBalance": [.text("刷新余额")],
+        "settings.providersAddProviderTitle": [.text("添加提供商")],
+        "settings.providersAddProviderSubtitle": [.text("选择一个模型提供商开始配置。每个提供商均使用您自己的密钥，仅您可见。")],
+        "settings.providersCantFindProvider": [.text("找不到您的提供商？请选择“自定义”手动填写接口地址。")],
+        "settings.providersAlreadySignedInOn": [.text("已在 "), .arg("machine"), .text(" 上登录")],
+        "settings.providersConnected": [.text("已连接")],
+        "settings.providersConnectedCount": [.text("已连接 · "), .arg("count"), .text(" 个密钥")],
+        "settings.providersCustom": [.text("自定义")],
+        "settings.providersManualEndpoint": [.text("手动填写接口地址")],
+        "settings.providersEditKey": [.text("编辑密钥")],
+        "settings.providersEditProviderTitle": [.text("编辑 "), .arg("label")],
+        "settings.providersConnectVendorTitle": [.text("连接 "), .arg("vendor")],
+        "settings.providersAddCustomTitle": [.text("添加自定义提供商")],
+        "settings.providersBackAll": [.text("‹ 所有提供商")],
+        "settings.providersBackProviders": [.text("‹ 提供商")],
+        "settings.providersNameThis": [.text("命名此提供商")],
+        "settings.providersNamePlaceholder": [.text("例如：我的提供商")],
+        "settings.providersAlreadyHaveKeys": [.plural("count", ["one": [.text("您已有 1 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")], "other": [.text("您已有 "), .arg("count"), .text(" 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")]])],
+        "settings.providersEndpoint": [.text("接口地址")],
+        "settings.providersApiDialect": [.text("API 协议")],
+        "settings.providersDialectClaude": [.text("Anthropic 兼容 (Claude)")],
+        "settings.providersDialectCodex": [.text("OpenAI 兼容 (Codex)")],
+        "settings.providersDialectHintCodex": [.text("此接口使用的 API 协议及其基础 URL（例如到 /v1 为止）。")],
+        "settings.providersDialectHintClaude": [.text("此接口使用的 API 协议及其基础 URL（厂商为 Claude Code 提供的接口地址）。")],
+        "settings.providersUsePlanTitle": [.text("使用您的 "), .arg("plan"), .text(" 套餐")],
+        "settings.providersPasteKeyTitle": [.text("粘贴您的 "), .arg("vendor"), .text(" API 密钥")],
+        "settings.providersApiKey": [.text("API 密钥")],
+        "settings.providersGetApiKey": [.text("获取 API 密钥 ↗")],
+        "settings.providersKeyType": [.text("密钥类型")],
+        "settings.providersPayAsYouGo": [.text("按量计费")],
+        "settings.providersSignInPlanLead": [.tag(0, [.arg("plan"), .text(" 通过在机器上登录使用，无需填写密钥。")]), .text("请在您的任意一台机器上使用 Kimi CLI 登录 Kimi Code（支持 kimi.com 或 kimi.ai），对应会话将自动使用您的套餐。")],
+        "settings.providersOpenMachines": [.text("前往机器设置")],
+        "settings.providersYourAccountIsOn": [.text("账号所在区域")],
+        "settings.providersPlatformAria": [.arg("vendor"), .text(" 平台")],
+        "settings.providersKeepCurrentKeyPlaceholder": [.text("留空以保留当前密钥")],
+        "settings.providersProviderApiKeyPlaceholder": [.text("提供商 API 密钥")],
+        "settings.providersStoredEncrypted": [.text("加密存储——仅您本人可见。")],
+        "settings.providersShowCurrentKey": [.text("查看当前密钥")],
+        "settings.providersCouldNotLoadKey": [.text("无法加载密钥")],
+        "settings.providersCheckWithCursorFirst": [.arg("action"), .text("前会先通过 Cursor 验证。")],
+        "settings.providersTestRequestFirst": [.arg("action"), .text("前会先发送一次轻量测试请求。")],
+        "settings.providersActionSaving": [.text("保存")],
+        "settings.providersActionConnecting": [.text("连接")],
+        "settings.providersAgyPrivacyHint": [.text("Antigravity CLI、OpenCode 和 Pi 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。agy 还会向 Google 发送使用统计信息（不含对话内容），且无法关闭。")],
+        "settings.providersWhoGetsKey": [.text("谁会获取此密钥")],
+        "settings.providersWhoCliEnv": [.arg("engines"), .text(" 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。")],
+        "settings.providersWhoClaudeGateway": [.arg("engine"), .text(" 上的会话永远不会获取该密钥：密钥仅保存在 Orbit 服务器上由服务器转发请求，Runner 只会获得仅限该会话使用的临时令牌。")],
+        "settings.providersWhoOrbitTest": [.text("Orbit 服务器仅在连接时使用它进行测试。")],
+        "settings.providersWhoCursorCli": [.arg("engine"), .text(" 上的会话会将其交给 Runner 上的 CLI，Agent 运行的命令无法读取。")],
+        "settings.providersWhoCursorCheck": [.text("连接时由安装了 "), .arg("engine"), .text(" 的 Runner 进行验证，不会消耗您的请求额度。")],
+        "settings.providersWhoCursorExclusive": [.text("它不会用于其他引擎，其他密钥也不能用于 "), .arg("engine"), .text("。")],
+        "settings.providersWhoDsh": [.text("DeepSeek Harness 不会将其暴露给所执行的命令，但以同一 Runner 用户身份运行的其他程序仍可从 Harness 进程中读取。")],
+        "settings.providersWhoOrbitTestBalance": [.text("Orbit 服务器在连接测试以及查询此 DeepSeek 账号余额时会使用该密钥。")],
+        "settings.providersWorksWith": [.text("适用引擎")],
+        "settings.providersWorksWithConnectingNote": [.text("— 启动会话时选择引擎，此密钥可作为其提供商之一")],
+        "settings.providersWorksWithSavedNote": [.text("— 在任意适用引擎的会话提供商菜单中选择使用")],
+        "settings.providersWorksWithFooter": [.text("在输入框的模型菜单 → 提供商中选择此密钥即可用于这些引擎的会话。")],
+        "settings.providersWorksWithCursorNote": [.text("— 仅限 "), .arg("engine"), .text("；使用此密钥的会话将计入其 Cursor 套餐")],
+        "settings.providersWorksWithCursorHow": [.text("Cursor 自带 Agent · 使用各机器上 Cursor 提供的模型")],
+        "settings.providersWorksWithDshHow": [.text("DeepSeek 官方 Agent")],
+        "settings.providersWorksWithOpenCodeHow": [.text("作为 OpenCode 提供商")],
+        "settings.providersWorksWithPiHow": [.text("作为 Pi 提供商")],
+        "settings.providersWorksWithAnthropicHow": [.text("DeepSeek 的 Anthropic 兼容 API")],
+        "settings.providersWorksWithDshModels": [.text("使用各机器上目录中的模型")],
+        "settings.providersAdvanced": [.text("高级设置")],
+        "settings.providersFromPreset": [.text("来自预设")],
+        "settings.providersAutoFilled": [.text("自动填充")],
+        "settings.providersModels": [.text("模型")],
+        "settings.providersModelsFromRuntime": [.text("由各 Runner 上的 "), .arg("cli"), .text(" CLI 自动提供并刷新——新模型会自动出现，无需在此修改。")],
+        "settings.providersDefaultTag": [.arg("model"), .text("（默认）")],
+        "settings.providersModelsMaintainedDsh": [.text("供 "), .arg("engines"), .text(" 使用——由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护。DeepSeek Harness 在各机器上自行列出模型。")],
+        "settings.providersModelsMaintained": [.text("由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护并自动刷新——新模型会自动出现，最新模型将自动设为默认。")],
+        "settings.providersModelId": [.text("模型 ID")],
+        "settings.providersDisplayName": [.text("显示名称")],
+        "settings.providersContext": [.text("上下文")],
+        "settings.providersContextWindowAria": [.text("上下文窗口")],
+        "settings.providersAddModel": [.text("添加模型")],
+        "settings.providersNoModelsConfigured": [.text("未配置模型")],
+        "settings.providersNoModelsWarning": [.text("未配置模型。您可以保存此密钥，但在添加至少一个模型前无法用它启动会话。")],
+        "settings.providersNoModelsUseSuffix": [.text("正在使用此密钥，其下一轮将无法启动。")],
+        "settings.providersListYoursToMaintain": [.text("此列表由您自行维护。")],
+        "settings.providersFollowCatalogueAgain": [.text("重新跟随 "), .arg("vendor"), .text(" 官方目录")],
+        "settings.providersEnabled": [.text("已启用")],
+        "settings.providersEnabledOffStops": [.text("关闭后将在 "), .arg("engines"), .text(" 上停用，并从它们的提供商菜单中隐藏。")],
+        "settings.providersDisabledHidden": [.text("已禁用的提供商将在选择器中隐藏。")],
+        "settings.providersSaveFailed": [.text("无法保存提供商。")],
+        "settings.providersConnectFailed": [.text("无法连接提供商。")],
+        "settings.providersTestFailed": [.text("连接测试失败")],
+        "settings.providersPlanKeyTypeHint": [.arg("plan"), .text(" 密钥需要将密钥类型设为："), .arg("plan"), .text("。")],
+        "settings.providersFixWithAgent": [.text("让 Agent 协助排查")],
+        "settings.providersSaveAnyway": [.text("仍要保存")],
+        "settings.providersFixWithAgentHelp": [.text("将以禁用状态保存此密钥，并为您准备好待确认发送的排查消息。")],
+        "settings.providersTestingConnection": [.text("正在测试连接…")],
+        "settings.providersKeyAccepted": [.text("密钥已接受。")],
+        "settings.providersSwitchToRegion": [.text("切换至 "), .arg("region")],
+        "settings.providersTestAndEnable": [.text("测试并启用")],
+        "settings.providersSaveKey": [.text("保存密钥")],
+        "settings.providersConnect": [.text("连接")],
+        "settings.providersIsOn": [.text("已启用 "), .arg("label")],
+        "settings.providersTurnOffTitle": [.text("停用 "), .arg("label"), .text("？")],
+        "settings.providersTurnOff": [.text("停用")],
+        "settings.providersCouldNotCheckKey": [.text("无法校验密钥")],
+        "settings.providersCouldNotReachEndpoint": [.text("无法访问该接口地址")],
+        "settings.providersCouldNotTestKey": [.text("无法测试该密钥")],
+        "settings.providersDeleteSimpleTitle": [.text("删除“"), .arg("label"), .text("”？")],
+        "settings.providersDeleteSimpleDetail": [.text("会话将无法再使用此密钥。此操作不可撤销。")],
+        "settings.providersKeyHeader": [.text("密钥")],
+        "settings.providersProtocol": [.text("协议")],
+        "settings.providersDefaultModel": [.text("默认模型")],
+        "settings.providersTurnOffNote": [.text("关闭后将在 "), .arg("engines"), .text(" 上停用。")],
+        "settings.providersEndpointNoteCodex": [.arg("vendor"), .text(" 的 OpenAI 兼容接口地址。")],
+        "settings.providersEndpointNoteKimi": [.arg("vendor"), .text(" 官方 API，由 Kimi CLI 原生调用。")],
+        "settings.providersEndpointNoteAntigravity": [.arg("vendor"), .text(" 官方 API，由 Antigravity CLI 原生调用。")],
+        "settings.providersEndpointNoteCursor": [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 直接使用该密钥通信。")],
+        "settings.providersEndpointNoteGrok": [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 原生调用。")],
+        "settings.providersEndpointNoteHarness": [.arg("vendor"), .text(" 的 Anthropic 兼容 API——"), .arg("engines"), .text(" 均通过它调用。")],
+        "settings.providersEndpointNoteClaude": [.arg("vendor"), .text(" 为 Claude Code 提供的接口地址。")],
+        "settings.providersImpactOpenSessions": [.plural("count", ["one": [.text("1 个活跃会话")], "other": [.arg("count"), .text(" 个活跃会话")]])],
+        "settings.providersImpactTasksPinned": [.plural("count", ["one": [.text("1 个已固定任务")], "other": [.arg("count"), .text(" 个已固定任务")]])],
+        "settings.providersImpactNotInUse": [.text("未使用")],
+        "settings.providersImpactNotInUseTitle": [.text("未使用")],
+        "settings.providersImpactNoEngine": [.text("没有引擎使用它。")],
+        "settings.providersImpactDeleteEngines": [.text("它将从所有适用的 "), .arg("engines"), .text(" 中移除：")],
+        "settings.providersImpactStopEngines": [.text("它将在所有适用的 "), .arg("engines"), .text(" 上停用：")],
+        "settings.providersImpactOneEngine": [.text("这 1 个引擎")],
+        "settings.providersImpactBothEngines": [.text("这 2 个引擎")],
+        "settings.providersImpactAllEngines": [.text("全部 "), .arg("count"), .text(" 个引擎")],
+        "settings.providersImpactCheckFailed": [.text("无法检查使用情况："), .arg("reason")],
+        "settings.providersImpactNothingUses": [.text("当前没有任何会话或任务在使用它。")],
+        "settings.providersImpactTurnOffSingle": [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将其切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")],
+        "settings.providersImpactTurnOffMany": [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将它们切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")],
+        "settings.providersImpactDeleteSingle": [.text("它将保留其当前引擎且无法运行，直到您将其切换至其他密钥。如需暂时停用，请关闭此密钥。")],
+        "settings.providersImpactDeleteMany": [.text("它们将保留其当前引擎且无法运行，直到您将它们切换至其他密钥。如需暂时停用，请关闭此密钥。")],
+        "settings.providersImpactThatSession": [.text("该会话")],
+        "settings.providersImpactThoseSessions": [.text("这些会话")],
+        "settings.providersImpactThePinnedTask": [.text("该已固定任务")],
+        "settings.providersImpactThePinnedTasks": [.text("这些已固定任务")],
+        "settings.providersImpactSessionsAndTasks": [.arg("sessions"), .text("和"), .arg("tasks")],
+        "settings.deepseekBalanceTitle": [.text("DeepSeek 账号余额")],
+        "settings.deepseekTopUp": [.text("前往 DeepSeek 充值")],
+        "settings.deepseekTopUpArrow": [.text("前往 DeepSeek 充值 ↗")],
+        "settings.deepseekTotal": [.text("总计")],
+        "settings.deepseekGranted": [.text("赠送余额")],
+        "settings.deepseekToppedUp": [.text("充值余额")],
+        "settings.deepseekRefresh": [.text("刷新")],
+        "settings.deepseekUpdated": [.text("更新时间")],
+        "settings.deepseekUpdatedAgo": [.text("更新于 "), .arg("ago")],
+        "settings.deepseekUpdatedLowerAgo": [.text("更新于 "), .arg("ago")],
+        "settings.deepseekTriedAgo": [.text("尝试于 "), .arg("ago")],
+        "settings.deepseekLastTried": [.text("上次尝试")],
+        "settings.deepseekBalance": [.text("余额")],
+        "settings.deepseekAccountBalance": [.text("账号余额")],
+        "settings.deepseekUnknown": [.text("未知")],
+        "settings.deepseekBalanceUnknown": [.text("余额未知")],
+        "settings.deepseekChecking": [.text("正在查询余额…")],
+        "settings.deepseekCheckingAccount": [.text("正在查询账号余额…")],
+        "settings.deepseekUnavailable": [.text("不可用")],
+        "settings.deepseekUnavailableReason": [.text("余额不可用："), .arg("reason")],
+        "settings.deepseekRefreshFailed": [.text("无法刷新余额")],
+        "settings.deepseekRefreshAria": [.text("刷新余额")],
+        "settings.deepseekFailedTitle": [.text("无法获取余额")],
+        "settings.deepseekKeyRejectedNext": [.text("请在上方粘贴有效密钥并保存，然后重试。")],
+        "settings.deepseekEditKeyThenRetry": [.text("请编辑密钥后重试。")],
+        "settings.deepseekLowLine": [.text("余额 "), .tag(0, [.arg("amounts")]), .text("——余额过低，DeepSeek 调用将会失败")],
+        "settings.deepseekLowTitle": [.text("余额过低——DeepSeek 调用将会失败")],
+        "settings.deepseekLowDetailWeb": [.text("DeepSeek 返回该账号余额不足，无法支付更多请求。所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")],
+        "settings.deepseekLowDetail": [.text("所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")],
+        "settings.deepseekTopUpHint": [.text("将打开 platform.deepseek.com——充值完成后请在此刷新。")],
+        "settings.deepseekMultiCurrency": [.text("各币种余额相互独立，DeepSeek 不会在不同币种之间换算。")],
+        "settings.deepseekNoteWeb": [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的应用与成员都会消耗它，因此并非 Orbit 或当前会话的单独花费。赠送余额优先于充值余额消耗。")],
+        "settings.deepseekNote": [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的请求都会消耗它，因此并非 Orbit 或单个会话的花费。优先消耗赠送余额。")],
+        "settings.deepseekOpensInSafari": [.text("将在 Safari 中打开 platform.deepseek.com/top_up。")],
+        "settings.deepseekOpensInBrowser": [.text("将在浏览器中打开 platform.deepseek.com/top_up。")],
+        "settings.deepseekNoAmountYet": [.text("在 DeepSeek 返回结果前不显示金额。")],
+        "settings.deepseekSameAccountOne": [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")],
+        "settings.deepseekSameAccountMany": [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——均显示同一余额。")],
+        "settings.deepseekSameAccountLead": [.text("与 ")],
+        "settings.deepseekSameAccountTailOne": [.text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")],
+        "settings.deepseekSameAccountTailMany": [.text(" 共用同一个 DeepSeek 账号——均显示同一余额。")],
+        "settings.deepseekFailKeyRejected": [.text("API 密钥被拒绝")],
+        "settings.deepseekFailNetwork": [.text("网络错误")],
+        "settings.deepseekFailUpstream": [.text("DeepSeek 服务错误")],
+        "settings.deepseekFailCouldNotLoad": [.text("无法加载")],
+        "settings.deepseekAgoJustNow": [.text("刚刚")],
+        "settings.deepseekAgoJustNowCap": [.text("刚刚")],
+        "settings.deepseekAgoMin": [.arg("count"), .text(" 分钟前")],
+        "settings.deepseekAgoHour": [.arg("count"), .text(" 小时前")],
+        "settings.deepseekAgoDay": [.arg("count"), .text(" 天前")],
+        "settings.claudeRegionSupportedRegions": [.text("支持的地区")],
+        "settings.claudeRegionCantUseOn": [.text("Claude Code 无法在 "), .arg("machine"), .text(" 上使用 Anthropic")],
+        "settings.claudeRegionConnectionIsIn": [.arg("machine"), .text(" 连接 Anthropic 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务。")],
+        "settings.claudeRegionCheckedProxy": [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（通过代理）")],
+        "settings.claudeRegionCheckedNoProxy": [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（未使用代理）")],
+        "settings.claudeRegionUseAnotherProvider": [.text("改用其他提供商")],
+        "settings.claudeRegionMoveToAnotherMachine": [.text("迁移到其他机器")],
+        "settings.claudeRegionCheckAgain": [.text("重新检查")],
+        "settings.claudeRegionCheckAgainTitle": [.text("重新检查")],
+        "settings.claudeRegionAnthropicUnavailableOn": [.text("Anthropic 在 "), .arg("machine"), .text(" 上不可用")],
+        "settings.claudeRegionAttention": [.text("Claude Code 无法在此使用 Anthropic")],
+        "settings.claudeRegionNotSupported": [.text("不支持该地区")],
+        "settings.claudeRegionMachineNote": [.text("此机器连接 Claude 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务，因此 Orbit 不会在此使用 Anthropic 账号或密钥，也不会发起 Claude 登录。Claude Code 仍可使用其他提供商的密钥运行。")],
+        "settings.claudeRegionAttentionDetail": [.text("Anthropic 未在 "), .arg("region"), .text(" 提供 Claude 服务。")],
+        "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
+        "settings.claudeRegionDetails": [.text("详情")],
+        "settings.claudeRegionCheckFailed": [.text("无法重新检查")],
     ]
 }
