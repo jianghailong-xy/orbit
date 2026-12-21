@@ -135,7 +135,12 @@ ConfigMap is immutable. A publish for a generation whose record is sealed answer
 "generation N's record is sealed; a new generation is needed", and touches neither the record nor the image:
 the manager starts the next generation. The next published generation prunes earlier records.
 The 30-second sweep also stops orphan units after a Pod disappears, moves or is replaced.
-A deletion timestamp alone preserves the guest's shutdown grace period.
+A deletion timestamp alone preserves the guest's shutdown grace period. A record already judged
+NOT_STOPPED, by a failed publish's rollback or an unpublish, is judged again on every sweep and on
+the kubelet's next publish for it, even while its Pod still exists. That Pod never got the socket.
+The same proofs apply: once one holds, the record is sealed and the retried publish answers
+`FailedPrecondition`; until then it stays NOT_STOPPED with its holders brought up to date. A record
+never judged waits for its Pod to go, since its daemon may be serving that Pod.
 
 ## Growth, flushing and discard
 

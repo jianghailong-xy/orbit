@@ -279,7 +279,8 @@ for the owner and in the admin view, shortened and without addresses or keys; `$
 | `VOLUME_NOT_MOUNTED` | The volume does not mount yet, for the reason in `detail`. The kubelet tries again by itself | Repair what `detail` names: the monitors, the key, the plugin. The Pod then starts by itself |
 | `POD_RESTARTING_VOLUME_FAILED` | The storage daemon failed to start and its record is sealed `STOPPED`. That generation can never start, so the manager deletes its Pod and starts the next one, with an attempt spent and the usual backoff | Nothing for one |
 | `POD_VOLUME_FAILED` | The same, `maxAttempts` times in a row. The runner is `FAILED`, and is tried again later while work waits for it | Repair what `detail` names, then retry the runner |
-| `STARTUP_TIMEOUT` with a mount failure in `detail` | The volume still did not mount at the startup deadline, and no record was sealed. The Pod stays | Repair what `detail` names. The Pod then starts, and the runner is taken up again by itself |
+| `VOLUME_NOT_MOUNTED` with `cannot read Ceph watchers` in `detail` | The daemon failed to start and Ceph could not be read to prove its stop, so the record is `NOT_STOPPED`. The plugin judges it again every 30 seconds and on each kubelet retry | Bring Ceph back. Within about 30 seconds the plugin seals the record by itself, and the manager deletes the Pod and starts the next generation. No step on the record or the Pod |
+| `STARTUP_TIMEOUT` with a mount failure in `detail` | The volume still did not mount at the startup deadline, and no record was sealed. The Pod stays | Repair what `detail` names. The Pod then starts, and the runner is taken up again by itself. If the plugin seals the record instead, as after Ceph comes back, the runner's slow retries delete the Pod and start the next generation while work waits |
 
 `generation N's record is sealed; a new generation is needed` in the Pod's events is the plugin's answer to every further
 try of a sealed generation. It is not the cause: `lastError.detail` keeps the failure that came before it.
@@ -299,6 +300,11 @@ the manager deletes the Pod and starts the next generation by itself, after that
 intent. After the intent, `rbdOpen:true` requires the usual fresh no-watcher observation (`NODE_AND_CEPH`), including
 when the client nonce was never recorded. A missing unit/PID identity, an uncertain observation, a live process or a
 lingering watcher stays held as below.
+
+A failed start during a Ceph outage does not need you either. The rollback cannot read the watchers, so the record stays
+`NOT_STOPPED` with `cannot read Ceph watchers` while the Pod waits. The plugin judges it again on every sweep and kubelet
+retry, even though the Pod still exists. Once Ceph answers and lists no watcher, it seals `STOPPED` with
+`NODE_AND_CEPH`, and the manager retires that generation and starts the next one as above.
 
 ```bash
 R=<runner uuid>; G=<generation>        # both in the operator's query; detail names the holders

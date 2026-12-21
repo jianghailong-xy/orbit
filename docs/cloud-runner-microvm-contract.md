@@ -225,7 +225,9 @@ no host path of the volume, no key (§8: "The Pod gets only the socket").
   yet, the daemon did not produce exactly one watcher, a systemd or daemon start failure that may be
   transient. The kubelet retries with its backoff. The manager shows the latest failure in the runner's
   `lastError` (`VOLUME_NOT_MOUNTED`), and its startup deadline bounds the wait: past it the runner is FAILED
-  `STARTUP_TIMEOUT` with that failure, and its Pod stays.
+  `STARTUP_TIMEOUT` with that failure, and its Pod stays. A retry for a generation whose record a failed
+  publish left `NOT_STOPPED` does not reach the create: the plugin judges that record again first (§3,
+  "A failed start"), and answers `Unavailable` with its holders until it can seal it.
 - `FailedPrecondition`, "generation N's record is sealed; a new generation is needed": this generation's
   record is final (`STOPPED`), because its daemon was started once and stopped. Permanent for this generation:
   the plugin starts nothing and leaves the record as it is. The manager reads the same record and retires the
@@ -371,6 +373,17 @@ report, and retires the generation through the same gate as any stop. The next g
 spent and the profile's backoff (`POD_RESTARTING_VOLUME_FAILED`). After `maxAttempts` in a row the runner is FAILED
 `POD_VOLUME_FAILED` with the mount failure as its reason, and only the slow retry or its owner starts it again. A
 record that is absent, `NOT_STOPPED`, unbound or malformed ends no wait: that Pod is left to the kubelet's retries.
+
+A rollback that cannot prove the stop leaves the record `NOT_STOPPED`, for example when Ceph cannot be read to
+observe that no watcher is left. The plugin does not leave it there while the Pod lives. It judges the record again
+on its 30-second sweep and on the kubelet's next publish for it, with the same proofs: `BEFORE_RBD_OPEN` from the
+unit, PID and cgroup, or `NODE_AND_CEPH` from a fresh no-watcher observation after blocklisting a recorded client.
+Once one holds it seals the record, the retried publish answers `FailedPrecondition`, and the manager retires the
+generation as above. Until then the record stays `NOT_STOPPED` with its holders brought up to date. If Ceph is back
+within the startup deadline, the next generation starts with an attempt spent and the backoff. If it is back later,
+the runner is already FAILED `STARTUP_TIMEOUT` with its Pod kept. Its first slow retry while work waits stops that
+Pod and ends FAILED `POD_VOLUME_FAILED`, and the next slow retry starts the next generation. No operator step is
+needed either way. A record with no unit/PID identity is the exception: no proof covers it (§2).
 
 ## 4. The read-only config disk
 

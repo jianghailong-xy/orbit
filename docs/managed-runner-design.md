@@ -425,6 +425,11 @@ receipt for an unreachable node.
 
   Once the generation's record is sealed `STOPPED`, every later publish for it answers `FailedPrecondition`,
   "generation N's record is sealed; a new generation is needed". It starts nothing and leaves the record as it is.
+  A rollback that could not prove the stop leaves the record `NOT_STOPPED`, for example when Ceph cannot be read to
+  observe that no watcher is left. The plugin judges such a record again on its 30-second sweep and on the kubelet's
+  next publish for it, while the Pod still exists, with the same proofs as below. It seals the record once one holds;
+  until then the record stays `NOT_STOPPED` with its holders brought up to date, and the publish answers `Unavailable`
+  with them. It never retries the create, so the kubelet never sees a conflict for that generation.
 - **NodeUnpublish (stop).** It stops the unit: SIGTERM to its whole cgroup, then SIGKILL after the unit's stop timeout.
   It then judges the stop and writes the record's stop part, and returns an error, so that the kubelet calls it again,
   until the verdict is `STOPPED`. The plugin also stops a daemon whose Pod is no longer on its node, for an unpublish the
@@ -472,6 +477,12 @@ record on every look (`whileMounting`):
   `maxAttempts` the runner is FAILED `POD_VOLUME_FAILED` and has the slow retry.
 - **Anything else.** The kubelet is still trying, and the Pod is left alone. If the failure lasts past the startup
   deadline, the runner is FAILED `STARTUP_TIMEOUT` and its Pod stays, so it is taken up again once the cause is gone.
+- **`NOT_STOPPED`, left by a rollback that could not prove the stop**, for example while Ceph cannot be read. The plugin
+  judges that record again on its sweep and on the kubelet's next publish, with the same proofs as ever, and seals it
+  once one holds (NodePublish above). The manager writes nothing and asks Ceph nothing. It waits as for anything else
+  and acts on the sealed record as in the first case. If the seal comes after the startup deadline, the runner is
+  FAILED `STARTUP_TIMEOUT`. Its first slow retry while work waits finds the record sealed and stops the Pod, and that
+  try ends FAILED `POD_VOLUME_FAILED`. The next slow retry retires the generation through the gate and starts the next.
 
 In each case the reason names the Pod's latest `FailedMount` event for that volume, shortened to 300 characters, with
 addresses, node and volume names and keys taken out (`volumeMountFailure`). The owner and the admin view read it in

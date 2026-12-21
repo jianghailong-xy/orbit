@@ -18,7 +18,8 @@
  *   (6) a generation with no usable record — missing, malformed, or bound to something else — waits too, saying which
  *       receipt releases it: the power-off of the node its Pod ran on, and no other receipt;
  *   (7) a VM Pod whose volume does not mount: the reason is on the mapping while it waits; once its daemon's record is
- *       sealed STOPPED the Pod is deleted and the next generation starts, within the attempts and the backoff;
+ *       sealed STOPPED the Pod is deleted and the next generation starts, within the attempts and the backoff; a record
+ *       the plugin left NOT_STOPPED while Ceph was away ends no wait until the plugin itself seals it;
  *   and nowhere does the manager write a record or a receipt.
  */
 import assert from 'node:assert/strict';
@@ -787,5 +788,90 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     assert.match((await m.said())!.message, /Cause: its storage daemon did not start$/);
     await m.pastBackoff();
     await m.placed(2);
+  });
+
+  /** What the plugin's rollback writes while Ceph cannot be read: the stop not proven, the record NOT_STOPPED. */
+  const CEPH_AWAY = 'cannot read Ceph watchers: rbd: exit status 110';
+  const cephAway: Change = (r) => void (r.stop = { verdict: 'NOT_STOPPED', judgedAt: r.stop.judgedAt, daemon: r.stop.daemon, holders: [CEPH_AWAY] });
+  const SEALED_ANSWER = mountEvent('FailedPrecondition', "generation 1's record is sealed; a new generation is needed");
+
+  await run('(7f) a failed start left NOT_STOPPED while Ceph is away is retired once the plugin seals it', async () => {
+    const m = await mounting();
+    m.event(mountEvent('Unavailable', CEPH_AWAY));
+    m.seal(cephAway);
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal(await m.pass(), 'WAITING');
+      m.w.advance(60_000);
+      // The plugin judges it again on its sweep, and holds it with the same reason.
+      m.seal((r) => { cephAway(r); r.stop.judgedAt = m.w.now().toISOString(); });
+    }
+    assert.equal(m.deletes().length, 0, 'NOT_STOPPED ends no wait');
+    assert.deepEqual([(await m.said())!.code, (await m.said())!.detail, (await m.now()).generation], ['VOLUME_NOT_MOUNTED', CEPH_AWAY, 1]);
+
+    // Ceph is back: the plugin's sweep seals the record by itself, and the kubelet's next try gets the sealed answer.
+    const first = await m.now();
+    const record = m.seal();
+    m.w.advance(30_000);
+    m.event(SEALED_ANSWER);
+    assert.equal(await m.pass(), 'WAITING');
+    assert.deepEqual(m.deletes().map((c) => c.name), [m.podName], 'the Pod is asked to stop');
+    m.neverRan();
+    assert.equal(await m.pass(), 'BACKOFF');
+    const waiting = await m.now();
+    assert.deepEqual([waiting.managementState, waiting.attempt, waiting.generation], ['REQUESTED', 1, 1]);
+    assert.ok(waiting.nextAttemptAt! > m.w.now(), 'the ordinary backoff');
+    const said = (await m.said())!;
+    assert.equal(said.code, 'POD_RESTARTING_VOLUME_FAILED');
+    assert.ok(said.message.endsWith(`Cause: ${CEPH_AWAY}`), said.message);
+
+    await m.pastBackoff();
+    const second = await m.placed(2);
+    assert.notEqual(second.podUid, first.podUid);
+    assert.equal(second.pvcUid, first.pvcUid);
+    assert.deepEqual(m.w.cluster.object('daemonrecords', record.metadata.name), record, 'the sealed record is as the plugin left it');
+    await m.comesUp();
+    assert.equal(await m.pass(), 'READY');
+    assert.deepEqual([...new Set(m.w.cluster.calls.filter((c) => c.kind === 'daemonrecords' || c.kind === 'configmaps').map((c) => c.op))], ['get']);
+  });
+
+  await run('(7g) Ceph away past the startup deadline: FAILED with the Pod kept, and the next generation on the slow retries once sealed', async () => {
+    const m = await mounting();
+    m.event(mountEvent('Unavailable', CEPH_AWAY));
+    m.seal(cephAway);
+    assert.equal(await m.pass(), 'WAITING');
+    m.w.clock.ms = (await m.now()).startupDeadlineAt!.getTime() + 1;
+    assert.equal(await m.pass(), 'FAILED');
+    const failed = await m.now();
+    assert.deepEqual([(await m.said())!.code, (await m.said())!.detail], ['STARTUP_TIMEOUT', CEPH_AWAY]);
+    assert.equal(m.deletes().length, 0, 'NOT_STOPPED: the Pod stays');
+
+    // Ceph is back and the plugin seals the record. The slow retry takes the runner up while work waits for it.
+    m.seal();
+    m.event(SEALED_ANSWER);
+    const workspace = await db.workspace.create({ data: { ownerId: failed.ownerId, runnerId: failed.runnerId, targetRunnerId: failed.runnerId, name: `w-${randomUUID().slice(0, 6)}`, workDir: '/home/orbit/w' } });
+    await db.session.create({
+      data: { ownerId: failed.ownerId, creatorId: failed.ownerId, workspaceId: workspace.id, assignedRunnerId: failed.runnerId, title: 'Waiting', prompt: 'hello', provider: 'claude', turnState: 'QUEUED' },
+    });
+    const due = async () => void (m.w.clock.ms = (await m.now()).nextAttemptAt!.getTime() + 1);
+    // Its first slow retry finds the generation sealed: the Pod is asked to stop, and that try ends FAILED.
+    await due();
+    assert.equal(await m.pass(), 'WAITING');
+    assert.deepEqual([(await m.now()).managementState, (await m.said())!.code], ['STARTING', 'POD_RESTARTING_VOLUME_FAILED']);
+    assert.deepEqual(m.deletes().map((c) => [c.name, c.gracePeriodSeconds! > 0]), [[m.podName, true]], 'the Pod is asked to stop, with its grace');
+    m.neverRan();
+    assert.equal(await m.pass(), 'FAILED');
+    const refailed = (await m.said())!;
+    assert.equal(refailed.code, 'POD_VOLUME_FAILED');
+    assert.ok(refailed.message.endsWith(`Cause: ${CEPH_AWAY}`), refailed.message);
+    assert.equal((await m.now()).generation, 1);
+    // The next slow retry retires it through the gate, and the next generation starts.
+    await due();
+    const second = await m.placed(2);
+    assert.notEqual(second.podUid, failed.podUid);
+    await m.comesUp();
+    let outcome = '';
+    for (let i = 0; i < 4 && outcome !== 'READY'; i += 1) outcome = await m.pass();
+    assert.equal(outcome, 'READY');
+    assert.deepEqual([...new Set(m.w.cluster.calls.filter((c) => c.kind === 'daemonrecords' || c.kind === 'configmaps').map((c) => c.op))], ['get']);
   });
 });
