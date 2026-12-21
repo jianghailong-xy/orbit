@@ -9124,20 +9124,14 @@ body.dragging-session-global {
 .composer-box:has(.composer-machine-pill) {
   container: machine-composer / inline-size;
 }
+/* A narrow composer keeps the toolbar's one line (see `.composer-toolbar`): the gauges drop their
+   numbers, as on a phone, and the machine's name and then the model's give way with an ellipsis. */
 @container machine-composer (max-width: 30rem) {
-  .composer-toolbar {
-    flex-wrap: wrap;
-    row-gap: 0;
+  .composer-toolbar .composer-usage-pct {
+    display: none;
   }
-  .composer-toolbar > .composer-pill-spacer {
-    flex: 0 0 100%;
-    height: 0;
-  }
-  .composer-toolbar > .composer-model-pill {
-    margin-left: auto;
-  }
-  .composer-machine-pill {
-    max-width: 52cqw;
+  .composer-toolbar .composer-usage {
+    padding: 0 6px;
   }
 }
 /* The Mode capsule while the mode running is not the one asked for (board
@@ -9324,6 +9318,7 @@ body.dragging-session-global {
     flex: none;
   }
   .composer-toolbar > .composer-account,
+  .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
     min-width: 0;
     flex-shrink: 1;
@@ -32628,7 +32623,7 @@ button.agent-progress-agent:hover {
 .wk-chat-composer .composer-toolbar > .composer-pill,
 .wk-chat-composer .composer-toolbar > .composer-usage,
 .wk-chat-composer .composer-toolbar > .orbit-button { flex: none; }
-.wk-chat-composer .composer-toolbar > .composer-model-pill { min-width: 0; flex-shrink: 1; }
+.wk-chat-composer .composer-toolbar > :is(.composer-model-pill, .composer-machine-pill) { min-width: 0; flex-shrink: 1; }
 @container wk-chat-composer (max-width: 359px) {
   .wk-chat-composer .composer-toolbar { gap: 2px; padding: 4px 11.43px 7px; }
   .wk-chat-composer .composer-toolbar .orbit-select[data-size='small'] { padding: 0 7px; }
