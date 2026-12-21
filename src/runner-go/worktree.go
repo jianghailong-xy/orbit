@@ -690,6 +690,16 @@ func shortSha(sha string) string {
 // set: it never creates or `git init`s the workDir and never falls back to HEAD or to running in the
 // workDir (PSC SR33). Minimal on purpose: repository identity (gate G1) is not checked, and a pinned
 // commit this repository lacks is refused rather than fetched. atRest as in setupCheckout.
+func (j *ClaimedSession) checkoutContext() context.Context {
+	if j != nil && j.startCtx != nil {
+		return j.startCtx
+	}
+	return context.Background()
+}
+
+// setupSourceWorktree checks out a pinned commit (docs/project-source-contract.md §6.3).
+// Unlike setupWorktree, it never falls back to HEAD or to running in the workDir itself: when the
+// pin is missing or unreachable it records job.SourceRefusal and returns "".
 func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) string {
 	src := job.Source
 	pin := src.BaseSha
@@ -791,10 +801,13 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		add = []string{wtPath, job.Branch}
 	}
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
-	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, base, add...)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, add...)
 	if err != nil {
 		if !hadBaseRef {
 			_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		}
+		if job.checkoutContext().Err() != nil {
+			return ""
 		}
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
@@ -893,9 +906,12 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 	}
 
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), pin)
-	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		if job.checkoutContext().Err() != nil {
+			return ""
+		}
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
@@ -1214,7 +1230,10 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		}
 		// Whatever took the checkout may have left git believing it is still there.
 		_, _ = git(repoRoot, "worktree", "prune")
-		cloned, err = addSessionCheckout(job.SessionID, repoRoot, wtPath, base, wtPath, job.Branch)
+		cloned, err = addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, wtPath, job.Branch)
+		if err != nil && job.checkoutContext().Err() != nil {
+			return ""
+		}
 		if err != nil && kept != "" {
 			// This session has had a checkout, its base ref says so, and that is where it goes on. A disk
 			// too full to hold it, or the branch checked out somewhere else, is why it did not come back,
@@ -1231,10 +1250,13 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 			cancel()
 		}
 		_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
-		cloned, err = addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "-b", job.Branch, wtPath, base)
+		cloned, err = addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, "-b", job.Branch, wtPath, base)
 	}
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		if job.checkoutContext().Err() != nil {
+			return ""
+		}
 		// A session that asked for isolation and cannot get its checkout does not run, rather than
 		// run in the shared checkout: a disk too full, a path in the way, or the branch held by
 		// another run's checkout all end the run with the reason.
@@ -4668,8 +4690,11 @@ func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	// Whatever took the checkout may have left git believing it is still there.
 	_, _ = git(wt.RepoDir, "worktree", "prune")
 	restoreBranchOfAbsentCheckout(wt.RepoDir, job.SessionID, branch)
-	cloned, err := addSessionCheckout(job.SessionID, wt.RepoDir, wt.Path, wt.baseSha(), wt.Path, branch)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, wt.RepoDir, wt.Path, wt.baseSha(), wt.Path, branch)
 	if err != nil {
+		if job.checkoutContext().Err() != nil {
+			return
+		}
 		refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
 		pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
 		return

@@ -81,6 +81,9 @@ type SessionShape struct {
 	// InsideRecordedWork: the session runs a task Orbit has recorded (insideRecordedWork). True of a task run, and of
 	// a SubAgent or a check-only run started inside one.
 	InsideRecordedWork bool
+	// Standalone: `orbit mcp` running outside any Orbit session (ORBIT_SESSION_ID unset), where initialize
+	// returns the generic versioned primer rather than tailoring paragraphs to a known session.
+	Standalone bool
 	// The switches the session was spawned with.
 	Watches       bool
 	Browser       bool
@@ -394,7 +397,8 @@ var instructionUnits = []instructionUnit{
 		appliesTo: orbitSession, channels: bothChannels, core: agentPrimerSettings,
 		detail: "settings_propose description", guardedBy: []string{"I8-settings-propose"}},
 	{id: "primer.rederive", owner: "primer: task_get after a reset", kind: kindDisposition,
-		appliesTo: orbitSession, channels: bothChannels, core: agentPrimerRederive,
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Role != roleSubAgent }, channels: bothChannels,
+		core:   "After compaction or a resume, read before you act{{rederive_task}} and never rebuild an id, a status or an approval from memory or a summary.",
 		detail: "context reset note (context_reset_note.go)", guardedBy: []string{"E8-compaction-recovery"},
 		// The next message after a compaction or resume carries the note, so an engine measured to pass E8 without the
 		// paragraph is not also told it up front. Claude Code passed 10/10 and 10/10 (compaction, resume) with it left
@@ -548,6 +552,7 @@ func (u instructionUnit) deliveredOn(channel instructionChannel) bool {
 //	{{own_subagents}}    the clause forbidding the engine's own sub-agents, unless the runner turns them off (EngineProfile.OwnSubAgentsOff)
 //	{{drive_root}}       the Documents mount's directory on this machine (driveParentPath)
 //	{{cli_sandbox_note}} optional engine note when its default sandbox hides the CLI (EngineProfile.CLISandboxNote)
+//	{{rederive_task}}    the task_get-with-no-id clause when the session has a current task (or standalone MCP), else ","
 //
 // A placeholder it does not know is left as it is, which TestEveryUnitRendersOnEveryEngine catches.
 func renderInstructionUnit(core string, shape SessionShape, profile EngineProfile) string {
@@ -576,6 +581,12 @@ func renderInstructionUnit(core string, shape SessionShape, profile EngineProfil
 			b.WriteString(driveParentPath)
 		case name == "cli_sandbox_note":
 			b.WriteString(profile.CLISandboxNote)
+		case name == "rederive_task":
+			if shape.InsideRecordedWork || shape.Standalone {
+				b.WriteString(" -- task_get with no id reads this session's task --")
+			} else {
+				b.WriteString(",")
+			}
 		case strings.HasPrefix(name, "toolsearch:"):
 			if profile.ToolSearchNotes {
 				b.WriteString(" In Claude Code, if it is deferred, load it with ToolSearch select:mcp__orbit__" +
