@@ -6978,13 +6978,12 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
-/* Medium, open or closed: a folder reads as a header over its regular-weight sessions, and its name keeps
-   its width as the folder opens and closes. */
+/* Regular weight, open or closed, as a session's title is: the folder icon sets the row apart, and the name
+   keeps its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
   font-size: 14px;
-  font-weight: 500;
   color: var(--text-1);
   white-space: nowrap;
   overflow: hidden;
@@ -7001,7 +7000,7 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, and so does a click anywhere on the row; its page is behind Show all and the row's ⋯. Its rows are the list's own session and project
+   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
    rows, moved in so their icon sits under the folder's and their title under its name. */
 .session-folder-toggle {
   display: inline-flex;
