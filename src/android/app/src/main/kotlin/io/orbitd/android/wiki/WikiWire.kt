@@ -61,7 +61,7 @@ data class WikiMaintenanceSettings(val enabled: Boolean, val workspaceId: String
 data class WikiSpaceSettings(
     val push: Boolean? = null, val autoAcceptReinforce: Boolean? = null,
     @kotlinx.serialization.SerialName("maintenance") val maintenanceJson: JsonElement? = null,
-    val reviewMode: String? = null, val automaticSpotChecks: Boolean? = null,
+    val reviewMode: String? = null,
     val reviewModeChangedAt: String? = null, val reviewModeChangedBy: String? = null,
 ) {
     val maintenance: WikiMaintenanceSettings? get() = WikiMaintenanceSettings.read(maintenanceJson)

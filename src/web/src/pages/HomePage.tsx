@@ -32,8 +32,11 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
@@ -89,11 +92,11 @@ function Step({ tool, children }: { tool?: string; children: ReactNode }) {
 }
 
 /** A request card as a session shows one: what it asks of you in the amber bar, then the question and its buttons. */
-function RequestCard({ kind, children }: { kind: string; children: ReactNode }) {
+function RequestCard({ kind, settled, children }: { kind: string; settled?: boolean; children: ReactNode }) {
   return (
-    <div className="home-card">
+    <div className={settled ? 'home-card home-card--done' : 'home-card'}>
       <div className="home-card-title">
-        <Dot kind="wait" />
+        <Dot kind={settled ? 'on' : 'wait'} />
         {kind}
       </div>
       <div className="home-card-body">{children}</div>
@@ -101,39 +104,218 @@ function RequestCard({ kind, children }: { kind: string; children: ReactNode }) 
   );
 }
 
+type ChoiceOption = 'recommended' | 'other';
+
 /** A decision's options as the card lists them: the recommended one is marked, and chosen until you pick another. */
-function Choices({ recommended, other }: { recommended: string; other: string }) {
+function Choices({
+  recommended,
+  other,
+  selected,
+  answered,
+  onSelect,
+  onSubmit,
+}: {
+  recommended: string;
+  other: string;
+  selected: ChoiceOption;
+  answered: ChoiceOption | null;
+  onSelect: (choice: ChoiceOption) => void;
+  onSubmit: () => void;
+}) {
+  if (answered) {
+    return (
+      <div className="home-choice-done">
+        <CheckOutlined />
+        <span>{answered === 'recommended' ? recommended : other}</span>
+      </div>
+    );
+  }
+
+  const onRadioKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      onSelect(selected === 'recommended' ? 'other' : 'recommended');
+    }
+  };
+
   return (
     <>
-      <div className="home-choice home-choice--on">
-        <i />
-        {recommended}
-        <span className="home-tag">Recommended</span>
-      </div>
-      <div className="home-choice">
-        <i />
-        {other}
+      <div className="home-choices" role="radiogroup" aria-label="Decision options">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected === 'recommended'}
+          className={selected === 'recommended' ? 'home-choice home-choice--on' : 'home-choice'}
+          onClick={() => onSelect('recommended')}
+          onKeyDown={onRadioKeyDown}
+        >
+          <i aria-hidden="true" />
+          <span>{recommended}</span>
+          <span className="home-tag">Recommended</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected === 'other'}
+          className={selected === 'other' ? 'home-choice home-choice--on' : 'home-choice'}
+          onClick={() => onSelect('other')}
+          onKeyDown={onRadioKeyDown}
+        >
+          <i aria-hidden="true" />
+          <span>{other}</span>
+        </button>
       </div>
       <div className="home-opts">
-        <span className="home-btn home-btn--pri">Send answer</span>
+        <button type="button" className="home-btn home-btn--pri" onClick={onSubmit}>
+          Send answer
+        </button>
       </div>
     </>
   );
 }
 
-function Composer({ placeholder }: { placeholder: string }) {
+type DemoEntry = {
+  id: number;
+  role: 'user' | 'agent';
+  work?: string;
+  body: ReactNode;
+};
+
+function DemoTranscript({ entries }: { entries: DemoEntry[] }) {
   return (
-    <div className="home-composer">
-      {placeholder}
+    <>
+      {entries.map((entry) =>
+        entry.role === 'user' ? (
+          <div key={entry.id} className="home-me home-demo-entry">
+            {entry.body}
+          </div>
+        ) : (
+          <div key={entry.id} className="home-demo-reply">
+            {entry.work && <p className="home-work">{entry.work}</p>}
+            <p>{entry.body}</p>
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
+function projectDemoReply(input: string, answered: ChoiceOption | null): { work: string; body: ReactNode } {
+  const lower = input.toLowerCase();
+  const signInCta = (
+    <>
+      {' '}
+      <Link className="home-demo-link" to="/login">
+        Start for free in Orbit Cloud →
+      </Link>
+    </>
+  );
+
+  if (/\b(v1|webhook|keep|remove|deprecat)/.test(lower)) {
+    return {
+      work: 'Preview · routed to build-server',
+      body: (
+        <>
+          {answered
+            ? 'Noted—forwarding that constraint to Codex on '
+            : 'Use the decision card above to lock in v1 webhooks, or send any extra guidance and Codex on '}
+          <code>build-server</code>
+          {answered ? ' alongside your webhook decision.' : ' will pick it up once you answer.'}
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(test|postgres|pg|ios|mobile|mac|cloud|docs?)/.test(lower)) {
+    return {
+      work: 'Preview · checked active sessions',
+      body: (
+        <>
+          The Postgres 16 run is in a 4-core Orbit Cloud sandbox and the iOS suite is running on <code>mac-studio</code>
+          —both stream back here without interrupting your other tasks.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(pause|stop|hold|cancel|wait)/.test(lower)) {
+    return {
+      work: 'Preview · steering coordinator',
+      body: (
+        <>
+          In a live project, the coordinator would hold the queued tasks and steer running agents without losing their
+          branches or checkouts.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  if (/\b(status|progress|how|eta|done|finish)/.test(lower)) {
+    return {
+      work: 'Preview · checked 6 tasks',
+      body: (
+        <>
+          Rate limits are done. Webhooks (<code>build-server</code>), Postgres 16 tests (Orbit Cloud) and iOS (
+          <code>mac-studio</code>) are running in parallel; docs and the final suite start automatically next.
+          {signInCta}
+        </>
+      ),
+    };
+  }
+  return {
+    work: 'Preview · queued for coordinator',
+    body: (
+      <>
+        In a live project, the coordinator would turn that into tasks on the right machines and come back only when a
+        decision is yours.
+        {signInCta}
+      </>
+    ),
+  };
+}
+
+function Composer({
+  placeholder,
+  onSend,
+  inputRef,
+}: {
+  placeholder: string;
+  onSend: (text: string) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const [draft, setDraft] = useState('');
+  const canSend = draft.trim().length > 0;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setDraft('');
+    onSend(text);
+  };
+
+  return (
+    <form className="home-composer" onSubmit={handleSubmit}>
+      <input
+        ref={inputRef}
+        type="text"
+        className="home-composer-input"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        enterKeyHint="send"
+        autoComplete="off"
+      />
       <div className="home-composer-row">
-        <span>+</span>
+        <span aria-hidden="true">+</span>
         <span>Auto</span>
         <span className="home-mono">Claude Code</span>
-        <span className="home-send">
+        <button type="submit" className="home-send" disabled={!canSend} aria-label="Send message">
           <ArrowUpOutlined />
-        </span>
+        </button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -224,6 +406,62 @@ const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string
 ];
 
 function ProjectScene() {
+  const [selected, setSelected] = useState<ChoiceOption>('recommended');
+  const [answered, setAnswered] = useState<ChoiceOption | null>(null);
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (answered === null && entries.length === 0) return;
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [answered, entries]);
+
+  const handleDecisionSubmit = () => {
+    setAnswered(selected);
+    const id = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'agent',
+        work: 'Decision recorded · sent to build-server',
+        body:
+          selected === 'recommended' ? (
+            <>
+              Keeping the v1 webhook endpoint for one more release with a deprecation header. Codex on{' '}
+              <code>build-server</code> has the update and the docs task will note the sunset window.
+            </>
+          ) : (
+            <>
+              Removing the v1 webhook endpoint now. Codex on <code>build-server</code> is updating the routes and tests,
+              and the docs task will call out the breaking change.
+            </>
+          ),
+      },
+    ]);
+  };
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    const reply = projectDemoReply(text, answered);
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      { id: replyId, role: 'agent', work: reply.work, body: reply.body },
+    ]);
+  };
+
+  const handleReset = () => {
+    setSelected('recommended');
+    setAnswered(null);
+    setEntries([]);
+  };
+
+  const hasInteracted = answered !== null || entries.length > 0;
+
   return (
     <>
       <Sidebar on="Projects" />
@@ -291,11 +529,17 @@ function ProjectScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Coordinator</b>
-          <span className="home-tag home-tag--live">
-            <Dot kind="run" />3 agents working
-          </span>
+          {hasInteracted ? (
+            <button type="button" className="home-demo-reset" onClick={handleReset}>
+              Reset
+            </button>
+          ) : (
+            <span className="home-tag home-tag--live">
+              <Dot kind="run" />3 agents working
+            </span>
+          )}
         </div>
-        <div className="home-thread">
+        <div ref={threadRef} className="home-thread">
           <div className="home-me">
             Ship v2 of the billing API: rate limits, webhooks on the job queue, tests on Postgres 16, and the iOS client
             updated.
@@ -305,18 +549,28 @@ function ProjectScene() {
             Six tasks. Rate limits are done and confirmed. Three are running in parallel on <code>build-server</code>,{' '}
             <code>mac-studio</code> and Orbit Cloud; the docs and the final check start when they finish.
           </p>
-          <RequestCard kind="Decision for you">
+          <RequestCard kind={answered ? 'Decision answered' : 'Decision for you'} settled={answered !== null}>
             <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
-            <Choices recommended="Keep it for one release" other="Remove it now" />
+            <Choices
+              recommended="Keep it for one release"
+              other="Remove it now"
+              selected={selected}
+              answered={answered}
+              onSelect={setSelected}
+              onSubmit={handleDecisionSubmit}
+            />
           </RequestCard>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Message the coordinator" />
+        <Composer placeholder="Message the coordinator" onSend={handleSend} />
       </section>
     </>
   );
 }
 
 function MachinesScene() {
+  const [approved, setApproved] = useState(false);
+
   return (
     <>
       <Sidebar on="build-server" />
@@ -408,6 +662,11 @@ function MachinesScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Add a machine</b>
+          {approved && (
+            <button type="button" className="home-demo-reset" onClick={() => setApproved(false)}>
+              Reset
+            </button>
+          )}
         </div>
         <div className="home-stack">
           <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
@@ -416,14 +675,27 @@ function MachinesScene() {
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
           <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
-          <RequestCard kind="Approve this machine?">
-            <p>
-              <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
-            </p>
-            <div className="home-opts">
-              <span className="home-btn home-btn--pri">Approve</span>
-            </div>
-            <p className="home-rec">Approving a machine is always your step. An agent cannot do it for you.</p>
+          <RequestCard kind={approved ? 'Machine approved' : 'Approve this machine?'} settled={approved}>
+            {approved ? (
+              <div className="home-choice-done">
+                <CheckOutlined />
+                <span>
+                  <b>mac-mini</b> is approved and online.
+                </span>
+              </div>
+            ) : (
+              <>
+                <p>
+                  <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
+                </p>
+                <div className="home-opts">
+                  <button type="button" className="home-btn home-btn--pri" onClick={() => setApproved(true)}>
+                    Approve
+                  </button>
+                </div>
+                <p className="home-rec">Approving a machine is always your step. An agent cannot do it for you.</p>
+              </>
+            )}
           </RequestCard>
         </div>
       </section>
@@ -432,6 +704,39 @@ function MachinesScene() {
 }
 
 function CloudScene() {
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const talkRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (entries.length === 0) return;
+    const el = talkRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [entries]);
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      {
+        id: replyId,
+        role: 'agent',
+        work: 'Preview · Orbit Cloud',
+        body: (
+          <>
+            In a live session, Orbit wakes your Cloud Machine, claims a sandbox if needed, and streams every step back
+            here.{' '}
+            <Link className="home-demo-link" to="/login">
+              Try Orbit Cloud →
+            </Link>
+          </>
+        ),
+      },
+    ]);
+  };
+
   return (
     <>
       <Sidebar on="Orbit Cloud" />
@@ -439,12 +744,18 @@ function CloudScene() {
         <div className="home-head">
           <span className="home-crumb">Orbit Cloud ›</span>
           <b>Integration tests on Postgres 16</b>
-          <span className="home-tag home-tag--live">
-            <Dot kind="run" />
-            Running
-          </span>
+          {entries.length > 0 ? (
+            <button type="button" className="home-demo-reset" onClick={() => setEntries([])}>
+              Reset
+            </button>
+          ) : (
+            <span className="home-tag home-tag--live">
+              <Dot kind="run" />
+              Running
+            </span>
+          )}
         </div>
-        <div className="home-talk">
+        <div ref={talkRef} className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
           <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
@@ -461,8 +772,9 @@ function CloudScene() {
             <Chip>~/Drive</Chip>
             <span className="home-row-right">212 passed · 2 failed</span>
           </div>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" />
+        <Composer placeholder="Reply" onSend={handleSend} />
       </section>
       <section className="home-chat">
         <div className="home-head">
@@ -515,6 +827,61 @@ function CloudScene() {
 }
 
 function YouScene() {
+  const [confirmed, setConfirmed] = useState(false);
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const nextIdRef = useRef(1);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!confirmed && entries.length === 0) return;
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [confirmed, entries]);
+
+  const handleConfirm = () => {
+    setConfirmed(true);
+    const id = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'agent',
+        work: 'Task confirmed · unblocked downstream work',
+        body: 'Marked done. The coordinator picked up the confirmation and cleared it from what needs you.',
+      },
+    ]);
+  };
+
+  const handleSend = (text: string) => {
+    const userId = nextIdRef.current++;
+    const replyId = nextIdRef.current++;
+    setEntries((prev) => [
+      ...prev,
+      { id: userId, role: 'user', body: text },
+      {
+        id: replyId,
+        role: 'agent',
+        work: 'Preview · routed to session',
+        body: (
+          <>
+            In a live session, your follow-up stays attached to this card so the agent revises before you confirm.{' '}
+            <Link className="home-demo-link" to="/login">
+              Sign in to try Orbit →
+            </Link>
+          </>
+        ),
+      },
+    ]);
+  };
+
+  const handleReset = () => {
+    setConfirmed(false);
+    setEntries([]);
+  };
+
+  const hasInteracted = confirmed || entries.length > 0;
+
   return (
     <>
       <Sidebar on="Sessions" />
@@ -523,7 +890,8 @@ function YouScene() {
           <b>Open sessions</b>
           <div className="home-counts">
             <span>
-              <Dot kind="wait" />3 need you
+              <Dot kind="wait" />
+              {confirmed ? '2 need you' : '3 need you'}
             </span>
             <span>
               <Dot kind="run" />3 running
@@ -547,11 +915,13 @@ function YouScene() {
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
-            <Dot kind="wait" />
+            <Dot kind={confirmed ? 'on' : 'wait'} />
             <b>Per-key rate limits on the API</b>
             <Chip>build-server · Codex</Chip>
             <span className="home-row-sub">3 acceptance checks ready</span>
-            <span className="home-row-right home-row-right--wait">Confirm for you</span>
+            <span className={confirmed ? 'home-row-right' : 'home-row-right home-row-right--wait'}>
+              {confirmed ? 'Confirmed done' : 'Confirm for you'}
+            </span>
           </div>
           <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
@@ -583,14 +953,19 @@ function YouScene() {
       <section className="home-chat">
         <div className="home-head">
           <b>Per-key rate limits on the API</b>
+          {hasInteracted && (
+            <button type="button" className="home-demo-reset" onClick={handleReset}>
+              Reset
+            </button>
+          )}
         </div>
-        <div className="home-thread">
+        <div ref={threadRef} className="home-thread">
           <p className="home-work">Worked for 18m · 3 commits</p>
           <p>
             Limits are counted per API key, and a request over the limit gets a <code>429</code>. The tests and the docs
             are in.
           </p>
-          <RequestCard kind="Confirm for you">
+          <RequestCard kind={confirmed ? 'Confirmed done' : 'Confirm for you'} settled={confirmed}>
             <p>Confirm this task is done?</p>
             <span className="home-card-label">WHAT COUNTS AS DONE</span>
             <ul>
@@ -607,13 +982,25 @@ function YouScene() {
                 The API docs state the limits
               </li>
             </ul>
-            <div className="home-opts">
-              <span className="home-btn home-btn--pri">Confirm done</span>
-              <span className="home-btn">Chat about this</span>
-            </div>
+            {confirmed ? (
+              <div className="home-choice-done">
+                <CheckOutlined />
+                <span>Confirmed done</span>
+              </div>
+            ) : (
+              <div className="home-opts">
+                <button type="button" className="home-btn home-btn--pri" onClick={handleConfirm}>
+                  Confirm done
+                </button>
+                <button type="button" className="home-btn" onClick={() => inputRef.current?.focus()}>
+                  Chat about this
+                </button>
+              </div>
+            )}
           </RequestCard>
+          <DemoTranscript entries={entries} />
         </div>
-        <Composer placeholder="Reply" />
+        <Composer placeholder="Reply" onSend={handleSend} inputRef={inputRef} />
       </section>
     </>
   );
@@ -2281,7 +2668,7 @@ export function HomePage() {
               <b>Sandboxes: elastic compute on demand.</b>
               Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
               Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
-              return them as soon as the job is done.
+              return them as soon as the job is done. Billed per minute while running, nothing once stopped.
             </p>
             <p>
               <b>Drive: shared files that stay put.</b>
@@ -2667,8 +3054,8 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
-            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed
+            per minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

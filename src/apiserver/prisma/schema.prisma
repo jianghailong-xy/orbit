@@ -2268,7 +2268,7 @@ model Session {
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays
   // null then.
   runtimeSessionId     String?   @map("runtime_session_id")
-  // The seed-from-record flag (migration 2332): set by a move that hands the conversation over (sessions/session-move.ts
+  // The seed-from-record flag (migration 2336): set by a move that hands the conversation over (sessions/session-move.ts
   // moveIsHandoff), which also clears runtimeSessionId, to where the session came from — {workspace, branch} — for the
   // note the handoff opens with. While it is set, the claim carries it: the runner starts the engine's new-session path
   // and opens that conversation's first prompt with Orbit's record of the old one (runner-go session_handoff.go). The
@@ -3878,6 +3878,11 @@ model Attachment {
   task      Task?             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   mimeType  String            @map("mime_type")
   sizeBytes Int               @map("size_bytes")
+  /// An image's size in pixels as it is drawn upright, read from its header at upload (2335,
+  /// files/image-size.ts uprightImageSizeOf), so a client reserves its space before the bytes
+  /// arrive. NULL on rows from before 2335, on files that are no image, and on an unreadable header.
+  width     Int?
+  height    Int?
   // Original upload filename. The runner writes a non-image/-PDF upload to the worktree
   // under this name and references it to claude. Null for legacy rows and pasted images.
   fileName  String?           @map("file_name")

@@ -209,6 +209,9 @@ public enum WikiCopy {
     public static let challengeNote = "Flags an entry for re-check; changes nothing"
     public static let alwaysAsks = "Always asks you"                        // WIKI_ALWAYS_ASKS
     public static let alwaysAsksNote = "Add, Amend and Retire, and anything a session proposed after reading the web."
+    public static let alwaysAsksNoteAutomatic = "Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too."  // WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC
+    /// The panel's note for the space's review mode (`wikiAlwaysAsksNote`).
+    public static func alwaysAsksNoteIn(_ mode: WikiReviewMode) -> String { mode == .automatic ? alwaysAsksNoteAutomatic : alwaysAsksNote }
 
     /// The phone's card pager: one card at a time, with its position and two plain buttons.
     public static let previous = "Previous"                                 // WIKI_PREVIOUS

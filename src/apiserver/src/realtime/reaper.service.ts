@@ -38,7 +38,7 @@ import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
 import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stalled-task';
 import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
-import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
+import { announceParkedSessionEnd, claimParkedSessionEnd, parkedDoneSessionShouldStayOpen } from './parked-session-end';
 import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
 import {
   classifyTransactionFault,
@@ -1638,13 +1638,15 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     // makes at once for its task's idle work (parked-session-end.ts, §12.15 P-M1);
     // this sweep is the backstop for what that one left.
     // Retried whole, for the same reason as forceFinalize above.
-    // R2 (§12.5 W6, W7): not a session its task's failed landing revived that something will still wake — it
-    // ends at its own park, or on a later sweep, once nothing does — unless its runner is gone, when nothing will.
+    // R2 (§12.5 W6, W7) and live SubAgents/jobs: leave a DONE task's parked session alone while work is actively
+    // executing on its runner (a SubAgent, workflow, background job or engine turn) or while it holds an OPEN
+    // landing-fix item with a wake source — it ends at its own park, or on a later sweep, once nothing does —
+    // unless its runner is gone, when nothing will.
     const done = await withTransactionRetry(
       this.prisma,
       async (tx) => {
         if (reason === SessionEndReason.TASK_DONE && !runnerOffline
-          && (await fixingLandingWithWakeSource(tx, sessionId))) return false;
+          && (await parkedDoneSessionShouldStayOpen(tx, sessionId))) return false;
         return claimParkedSessionEnd(tx, sessionId, reason);
       },
       loggedRetry(this.log, 'reaper.endParked'),

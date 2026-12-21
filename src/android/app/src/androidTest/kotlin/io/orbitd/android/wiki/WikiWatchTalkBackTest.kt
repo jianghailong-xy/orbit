@@ -131,8 +131,7 @@ class WikiWatchTalkBackTest {
         page("share", steps = 30, fromTop = true)
     }
 
-    /** Wiki settings from the home's gear by double tap: a review mode and the spot-check switch, each by double tap, are
-     * written, and TalkBack reads the switch's new state. */
+    /** Wiki settings from the home's gear by double tap: a review mode, by double tap, is written. */
     @Test fun settings() = journey("settings", { "orbit://wiki/${it.string("space")}" }) {
         awaitTag("wiki-home-line")
         activate("home", "wiki-bar-settings", "Settings")
@@ -141,19 +140,11 @@ class WikiWatchTalkBackTest {
         page("settings", steps = 25)
         touch("settings", "wiki-settings-mode:manual", "Manual")
         touch("settings", "wiki-settings-set-up", "Set up")
-        var since = activate("settings", "wiki-settings-mode:automatic", "Automatic")
+        val since = activate("settings", "wiki-settings-mode:automatic", "Automatic")
         compose.waitUntil(15_000) { spaceSettings().string("reviewMode") == "automatic" }
-        readBack("settings", "double tap on Automatic -> PATCH reviewMode=automatic", since)
-        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("wiki-settings-spot-checks") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        since = activate("settings", "wiki-settings-spot-checks", "Spot-check Automatic")
-        compose.waitUntil(15_000) { spaceSettings()["automaticSpotChecks"]?.jsonPrimitive?.boolean == true }
-        assertEquals(listOf(setOf("reviewMode"), setOf("automaticSpotChecks")),
+        assertEquals(listOf(setOf("reviewMode")),
             requests("PATCH", "/api/wiki/spaces/${http("/__ids").string("space")}").map { it.getValue("body").jsonObject.keys })
-        readBack("settings", "double tap on Spot-check Automatic -> PATCH automaticSpotChecks=true", since)
-        // TalkBack's focus stays on the switch, which now reads as on.
-        val until = SystemClock.uptimeMillis() + 5_000
-        while (focused()?.let(::checked) != true && SystemClock.uptimeMillis() < until) SystemClock.sleep(250)
-        focused().let { if (it?.let(::checked) != true) problem("settings: after its double tap the switch does not read as on", it?.let(::describe) ?: "no focus") }
+        readBack("settings", "double tap on Automatic -> PATCH reviewMode=automatic", since)
     }
 
     /** An entry from its link: Confirm, by double tap, is the owner's answer — one POST, and the entry is confirmed. */

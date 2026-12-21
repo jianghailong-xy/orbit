@@ -339,7 +339,7 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(marked()).toEqual(['s3']);
     expect(text(document.querySelector('section[data-section="s3"] .wk-dc-would-tag'))).toBe('Draft would rewrite this section');
     // The composer asks for a reply to the draft while it is open.
-    expect(field()!.getAttribute('placeholder')).toBe('Reply, or say what to change in the draft');
+    expect(field()!.getAttribute('placeholder')).toBe('Reply or edit the draft');
 
     // A Rewrites section opens on the left, the chat staying beside it.
     await press(buttonIn(drawn!, '3.1 §2'));
@@ -353,7 +353,7 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(writes.map((write) => write.path)).toEqual(['/api/wiki/chat-drafts/D1/apply']);
     expect(text(panel()!.querySelector('.wk-draft-k'))).toBe('Applied · Confirmed by you');
     expect(marked()).toEqual([]);
-    expect(field()!.getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
+    expect(field()!.getAttribute('placeholder')).toBe('Ask or suggest a change');
   });
 
   it('opens at the card that needs the owner when the Chat button opens the chat', async () => {

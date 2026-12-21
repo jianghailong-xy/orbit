@@ -84,10 +84,10 @@
 - **地址：** 带 `?chat=<session>`，翻页不关，刷新还在。
 - **输入框（owner 11-07 定，效果图 43 ②④⑤）：** 就是 session 页的 composer，是同一个组件，不是照着仿一个：附件行、输入框、工具栏、斜杠菜单，运行中的排队、插话与 Stop。工具栏和 session 页一样：`+`（图片、文件、命令、技能）、模式、模型与思考强度、用量圈、发送。发送键在运行中且输入框为空时变成 `Stop`；这时再发的消息按 session 页的规则插进这一轮，按住发送键或 ⌥Enter 排到下一轮，排队和插话中的消息在输入框上方，可以收回。以后 session 页改了，面板跟着变。
   - 新聊天在工具栏选的模型、思考强度、速度与模式随第一句建聊天（`POST /api/wiki/spaces/:id/chats` 的 `model`、`effort`、`fastMode`、`permissionMode`）；聊天开始以后，改它们和 session 页一样改这场会话的配置。
-  - 占位文字沿用 wiki 的两句：`Ask about this page, or say what should change`；有卡片等你按时是 `Reply, or say what to change in the draft`。
+  - 占位文字沿用 wiki 的两句：`Ask or suggest a change`；有卡片等你按时是 `Reply or edit the draft`。
   - 面板宽 374 px 时工具栏一行放得下，不挤压模型芯片（效果图 43 ⑥ 是反例）。
   - 和 session 页不同的只有两处：换 provider 与账号只在完整会话页（`↗`）；新聊天的第一句是 owner 的原话（§4.2），所以 `!` 命令要等聊天开始以后再发。
-- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。
+- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它不进 workspace 的会话列表（Open、Completed、All、Trash、侧栏计数都不算它），只在 wiki 旁的聊天列表里；按 id 打开时页头有来处标签 `From Wiki`。
 
 | 窗口宽 | 面板 | 目录栏 |
 |---|---|---|
@@ -253,11 +253,13 @@ plan 卡（§6 第三行，一张卡可改几篇）：
 
 | 显示 | 条件 | 动作 |
 |---|---|---|
-| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③） | Apply & rebuild · Open in Plan · Discard |
+| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③）。卡的 change 带着 draft 时，改成紧凑卡：计数、每篇一条改动图和两行 Why，点卡打开 Preview in wiki（图 wiki-plan-change-diff 02 ②，见下） | Apply & rebuild · Open in Plan · Discard（带 draft 时 Open in Plan 让位给整张卡） |
 | `Changed since this draft` | plan 在起草之后又存过版本（草稿或确认版） | Redo · Discard |
 | `Applied · Confirmed by you` | 已按，plan 还停在这张卡按出的版本 | Undo · Open in Plan |
 | `Applied · Confirmed by you`，下一行 `The plan has changed since, so this can no longer be undone.` | 已按，plan 之后又动过 | Open in Plan |
 | `Undone` | 已撤：plan 回到按之前的内容（新的一版，已确认），重建写过的节放回去 | — |
+
+**在 wiki 里看改动（docs/mocks/wiki-plan-change-diff，以 04 为准）。** 卡的 change 带上 `draft`（整份改后的文档和它开的类别）时，卡面是紧凑卡（04 ①）：一行标题（两篇以上写 `5 documents`，下面每篇一行，最多三行再 `+2 more`），计数（`+1 document · +1 category · +8 sections · −1 section · ~3 changed · 3 moved`，文档字段按名字放中性 chip：`Document title · category`；重编号不上卡，预览里每节写 was §N；在卡里两篇之间移动的节算 moved，不算删也不算增），每篇一条改动图——按新顺序每节一格，形状和颜色一起区分：新增高的实心绿、改动半高琥珀、删掉的节在原处一道细红线、移动的空心框、没动的矮灰条，超过 40 节就几节并一格、删除优先显示——下面写 `20 sections, was 13`，节都没动的文档不画图，写 `9 sections, none change`；Why 截两行；不再列大纲、Rewrites 和 Show all changes，这些都在预览里。点卡的任何地方（键盘上是标题那个按钮，读屏念 `Preview in wiki: <标题>`）打开预览；选中文字松手、点错误提示都不打开。卡上的 Apply & rebuild 和 Discard 照常直接生效、不打开预览，鼠标停在它们上面时整张卡也不亮。卡和预览共用一份审阅（每张卡存在 sessionStorage，Close、Esc、刷新都还在）：预览开着时卡上写 `Previewing · 3 of 7 · 2 dropped`、套琥珀色框、链接改成 Back to preview；关了但有决定时写 `4 of 7 reviewed · 2 dropped`；卡上的 Apply 写成 `Apply 5 of 7 & rebuild`，带上同样的 dropped。卡还没按时，Rewrites 按改动后的位置编号（`3.1 §13`，不是它在原版本里的 `§6`），按过之后按当时确认的版本编号。Preview in wiki 打开 plan 页 `?preview=<card>`：把草稿叠在起草时那一版上，文档字段和 covers 逐句对比，顶上钉着 Documents 块（04 ④）：只列改动碰到的类别，每篇改动、新增、换类别的文档一行（新文档写 `after 3.4 多端同步`，换类别的在原处留一行划掉的 `→ 3.6`，它身后的文档写 `was 4.3`、两篇以上折成一行，移走的节写 `2 → 3.5`），每篇写审阅进度，新文档有 Drop document 和 Undo，点一行跳到那篇第一处未定的改动；只有一篇时默认收起成一行编号，手机上总是一行。底部浮着一条栏，深色模式下不透明：`‹ Change n of m ›`、Drop、Keep（普通按钮）、`Apply all 7 & rebuild`（有丢弃时 `Apply 5 of 7 & rebuild`）、Discard draft（已有决定时先确认）和 ×，计数只写还开着的（`2 dropped · 3 not reviewed`）；手机上两行。每处改动写 `✓ Kept`、`Dropped`（带 Undo）或 `Not reviewed`，不再用透明度。键盘 N / P / Esc。服务端：换类别的文档排到新类别最后一篇之后，和新文档一样（`applyChange`），只让它离开的类别里身后的文档前移。每一处改动（`wikiPlanChangeIds`：文档字段一处，每节一处，连着新增的几节算一处）可以单独 Keep 或 Drop；Drop 先问 `POST /api/wiki/chat-drafts/:id/check`，闸不过就原地写出原因、这一处仍未定；没定的算保留。Apply 带 `{ dropped }`，服务端把这些改动退回原版本再过一次闸（`wikiPlanCardChangeKept`），卡上存的是实际应用的改动。聊天输入框上方列出未定的 plan 草稿，点 Review 回到预览。
 
 不按就写的重写卡（§7.2 方案 A）：
 

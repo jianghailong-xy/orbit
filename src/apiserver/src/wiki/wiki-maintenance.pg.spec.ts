@@ -1016,7 +1016,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
     assert.equal((await entryRow(alone!.entryId)).trust, 'auto');
     assert.equal((await entryRow(tainted.entryId)).trust, 'unreviewed', 'what rests on the web is never pushed on a verdict');
     const op = await opRow(alone!.opId);
-    assert.equal(op.decision, 'auto_applied');
+    assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied: ${op.decision}`);
     assert.equal(op.verificationModel, 'qwen3.8-27b-fp8');
     assert.equal(op.verificationEvidence, 'readable');
   });
