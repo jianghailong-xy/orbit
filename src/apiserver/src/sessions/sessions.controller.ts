@@ -36,6 +36,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
+import { AccountMemberships, untilMembershipEnds } from '../auth/account-memberships';
 import { personSenderClient, senderClientOfRequest } from './turn-sender-client';
 import { actingSession } from '../wiki/wiki.controller';
 import { PrismaService } from '../prisma/prisma.service';
@@ -112,6 +113,7 @@ export class SessionsController {
     /** Resolves ProjectsService at call time: SessionsModule does not import ProjectsModule, which
      *  imports it (the reason MergeReceiptService resolves its dispatcher the same way). */
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly memberships?: AccountMemberships,
   ) {}
 
   // CreateSessionDto is an interface, so the global ValidationPipe never sees it and its ids
@@ -1370,7 +1372,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @UseGuards(SessionOwnerGuard)
   @Sse(':id/events')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   events(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1473,10 +1475,11 @@ export class SessionsController {
     // long before the first ping fires — and merge propagates that error, so no ping ever leaks to
     // an unauthorized caller.
     // As this apiserver stops, the stream ends cleanly and the client opens it again on another, from the last
-    // stored event it had (`sinceSeq`, above; common/graceful-stop.ts).
+    // stored event it had (`sinceSeq`, above; common/graceful-stop.ts). It ends too when the caller is no longer in the
+    // account the session belongs to (docs/team-design.md §8.2), and opening it again is then a 404.
     return merge(
       events$,
       interval(KEEPALIVE_MS).pipe(map(() => ({ data: { type: 'ping' } }) as MessageEvent)),
-    ).pipe(untilStopping());
+    ).pipe(untilMembershipEnds(this.memberships, user), untilStopping());
   }
 }

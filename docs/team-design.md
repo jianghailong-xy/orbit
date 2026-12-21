@@ -123,13 +123,19 @@ to name which one it reads.
 
 The membership check runs on every request, so it reads a cached set per person that is dropped when a membership
 changes, the way `DisabledAccounts` works today. Removing a member takes effect on their next request and closes
-their open streams (§8.2).
+their open streams (§8.2). PostgreSQL announces the change (migration 2343), so every apiserver drops the set at the
+commit, whoever made it, and none is held while a server cannot hear the announcement (`auth/account-memberships.ts`).
+
+A request that names an account its person is not in, or one that does not exist, is a 404 with the code
+`ACCOUNT_NOT_FOUND`. A browser's `EventSource` can set no header, so on the streams that take their token from the URL
+the account is `?account=` beside it.
 
 A runner, a session and an agent already belong to one owner, so the runner side needs no header: an agent working
 for a team task acts in the team account because its session's `ownerId` is the team.
 
 Personal access tokens (PATs) and device logins are issued for one account. A token made in a team account is that
-team's, records its creating member as the actor, and stops working when that member leaves.
+team's, records its creating member as the actor (`created_by_id`), and stops working when that member leaves. The header
+does not switch it.
 
 ## 4. Roles
 

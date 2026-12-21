@@ -13,8 +13,8 @@ import { PatScope } from './pat-scope.decorator';
 import { PAT_PREFIX, type PatGrant, type PatService } from './pat.service';
 
 // Every credential carries the account a request acts in (`ownerId`) and the person making it (`actorId`) as two
-// values (docs/team-design.md §3.1). Until accounts exist (§9 phase 2) both are the user for a login and an access
-// token; an administrator viewing an account sees it as the viewed user, who is both (the administrator stays in the
+// values (docs/team-design.md §3.1). Both are the user for a login that names no account and an access token of the
+// user's own (a team's are account-membership.pg.spec.ts's); an administrator viewing an account sees it as the viewed user, who is both (the administrator stays in the
 // credential); a Feishu event acts as the account its app belongs to.
 
 const SECRET = `owner-actor-${randomUUID()}`;

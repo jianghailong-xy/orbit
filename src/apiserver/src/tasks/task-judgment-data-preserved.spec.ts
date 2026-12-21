@@ -4066,7 +4066,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2342 creates `account` and `account_member` with three enums, one PERSONAL account per user, and four triggers on
       // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2342_account'],
+      '2342_account',
+      // 2343 puts three triggers on `account_member` that only announce a change (pg_notify), and one nullable column with
+      // its foreign key and index on `personal_access_token` and on `pat_device_login`. No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2343_account_membership'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -329,7 +329,8 @@ model User {
   sessionTags      SessionTag[] // personal colored session labels (tenant scope)
   sessionFolders   SessionFolder[] // folders sessions are filed in, each inside one workspace (0348)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
-  personalAccessTokens PersonalAccessToken[] // the user's own API tokens (hashed at rest, 0383)
+  personalAccessTokens PersonalAccessToken[] @relation("PersonalAccessTokenOwner") // the user's own API tokens (hashed at rest, 0383)
+  accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2343)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
   helpAskAdminRequests     HelpAskAdminRequest[] @relation("HelpAskAdminRequestOwner") // Asks this user sent to an admin (0890)
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
@@ -471,7 +472,11 @@ model RefreshToken {
 model PersonalAccessToken {
   id                String    @id @default(uuid(7)) @db.Uuid
   ownerId           String    @map("owner_id") @db.Uuid
-  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner             User      @relation("PersonalAccessTokenOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  /// The person it was issued to and acts as, while they are in the account (docs/team-design.md §3.1, migration 2343).
+  /// NULL for one issued before 2343: the account is that person's own.
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdBy         User?     @relation("PersonalAccessTokenCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   /// The user's name for it. Required; unique among their tokens that are not revoked.
   name              String
   /// sha256 hex of the whole token.
@@ -499,6 +504,7 @@ model PersonalAccessToken {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([ownerId])
+  @@index([createdById])
   @@map("personal_access_token")
 }
 
@@ -524,15 +530,19 @@ model PatDeviceLogin {
   hostname       String?
   /// `PENDING` | `APPROVED` | `DENIED` | `DELIVERED` (a poll collected the token).
   status         String    @default("PENDING")
-  /// Who approved or denied it — the token's owner.
+  /// Who approved or denied it: the person the token acts as.
   decidedById    String?   @map("decided_by_id") @db.Uuid
   decidedBy      User?     @relation(fields: [decidedById], references: [id], onDelete: Cascade)
+  /// The account it was approved in, which owns the token (migration 2343). NULL: the approver's own, or not approved.
+  accountId      String?   @map("account_id") @db.Uuid
+  account        Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
   /// The request's own end, ten minutes after it starts; the token's is `expiresInDays`.
   expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([decidedById])
+  @@index([accountId])
   @@map("pat_device_login")
 }
 
@@ -696,7 +706,8 @@ model Account {
   driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
   createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  members AccountMember[]
+  members         AccountMember[]
+  patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2343)
 
   @@map("account")
 }

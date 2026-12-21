@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { AdminRoleGuard } from '../users/admin-role.guard';
+import { AccountMemberships } from './account-memberships';
 import { AccessTokensController, PatSelfController } from './access-tokens.controller';
 import { AdminSignInController } from './admin-sign-in.controller';
 import { AuthController } from './auth.controller';
@@ -58,6 +59,8 @@ import { SignInProvidersService } from './sign-in-providers.service';
     JwtAuthGuard,
     // One per process, so every JwtAuthGuard reads the same accounts and one timer reads them again.
     DisabledAccounts,
+    // One per process too: RealtimeService tells it whose memberships changed.
+    AccountMemberships,
     PatService,
     PatDeviceLoginService,
     PatRequestAudit,
@@ -78,12 +81,13 @@ import { SignInProvidersService } from './sign-in-providers.service';
     // and the request audit records that refusal as it records the guard's.
     { provide: APP_INTERCEPTOR, useClass: PatRefusalInterceptor },
   ],
-  // PatService, PatRequestAudit, DisabledAccounts and Impersonation are exported because JwtAuthGuard is
+  // PatService, PatRequestAudit, DisabledAccounts, AccountMemberships and Impersonation are exported because JwtAuthGuard is
   // instantiated in every module that uses it, PatService also because admin/* lists and revokes a user's tokens,
   // GoogleLoginService because admin/* unlinks a user's Google account, DisabledAccounts also because admin/*
   // disables one and the pool gateways read it, and Impersonation also because admin/* issues the token for
   // viewing one. AppleSignInClient
-  // because deleting an account (users/account-closure.ts) revokes its Apple token.
-  exports: [JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, Impersonation, AppleSignInClient],
+  // because deleting an account (users/account-closure.ts) revokes its Apple token. AccountMemberships also because
+  // RealtimeService feeds it and the owner's streams end with it.
+  exports: [JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, AccountMemberships, Impersonation, AppleSignInClient],
 })
 export class AuthModule {}

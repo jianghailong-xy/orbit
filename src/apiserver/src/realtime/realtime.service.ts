@@ -57,6 +57,7 @@ import { readSessionProjectMembership } from '../sessions/session-project-member
 import { readConfirmationsUnderReview } from '../tasks/owner-confirmation-read';
 import { WORKTREE_OPERATION_STALE_MS } from '../common/session-inbox-fence';
 import { latestAcceptedCheckpoint } from '../projects/task-checkpoint.service';
+import { ACCOUNT_MEMBER_CHANNEL, AccountMemberships } from '../auth/account-memberships';
 import { ControlPlaneLeader } from './control-plane-leader';
 import { RUNNER_WAKE_CHANNEL } from './runner-wake';
 import { OwnerRequestHints } from './owner-request-hints';
@@ -465,6 +466,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     /** This process's id among the apiservers (control-plane-leader.ts), for listenerBack; absent in the specs that
      *  build this service by hand, where it is the only apiserver there is. */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    /** Who is in which account, told here whose memberships changed; absent in the specs that build this service by hand. */
+    @Optional() private readonly memberships?: AccountMemberships,
   ) {
     this.waiters.setMaxListeners(0);
     this.listHints = new OpenListHints(prisma);
@@ -503,8 +506,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       await client.query(`LISTEN ${EVENT_CHANNEL}`);
       await client.query(`LISTEN ${WAITERS_CHANNEL}`);
       await client.query(`LISTEN ${RUNNER_WAKE_CHANNEL}`);
+      await client.query(`LISTEN ${ACCOUNT_MEMBER_CHANNEL}`);
       await client.query(`LISTEN ${VIEWER_CHANNEL}`);
       this.listener = client;
+      this.memberships?.listenerUp();
       this.log.log(`LISTEN/NOTIFY active (instance ${this.instanceId.slice(0, 8)})`);
       const lostAt = this.listenerLostAt;
       this.listenerLostAt = undefined;
@@ -523,6 +528,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   private reconnect(): void {
     if (this.stopped) return;
     this.listenerLostAt ??= Date.now();
+    this.memberships?.listenerDown();
     const old = this.listener;
     this.listener = undefined;
     if (old) {
@@ -595,6 +601,11 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   private onNotify(channel: string, payload?: string): void {
     if (!payload) return;
+    // From a trigger (migration 2343), so it names no apiserver and every one takes it.
+    if (channel === ACCOUNT_MEMBER_CHANNEL) {
+      this.memberships?.changed(payload);
+      return;
+    }
     let m: {
       i?: string; r: string; c?: true; e?: NormalizedRunEvent; s?: number; b?: NormalizedRunEvent[]; f?: number; t?: number;
       a?: string; ts?: string; u?: 1; x?: number; v?: ViewerRevocation;
