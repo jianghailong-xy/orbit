@@ -8,6 +8,7 @@ import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcrip
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from '../lib/projectStart';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { criterionTextIn } from '../lib/translation';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { AppLink } from './AppLink';
 import { ProjectTaskLink } from './ProjectTaskLink';
@@ -791,6 +792,7 @@ export function AcceptanceCriteriaList({
           <div className="acceptance-row-text">
             <Markdown
               remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeReferenceGaps]}
               urlTransform={transcriptUrlTransform}
               components={{ ...INLINE_ONLY, a: MarkdownLink, img: MarkdownImage }}
             >
