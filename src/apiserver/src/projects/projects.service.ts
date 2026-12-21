@@ -5089,6 +5089,11 @@ export class ProjectsService {
         contextTask: { select: { projectId: true } },
       },
     }) : null;
+    const landingPolicyRow = await this.prisma.projectLandingPolicy?.findUnique({
+      where: { projectId: project.id },
+      select: { confirmedAt: true },
+    });
+    const policySealed = landingPolicyRow?.confirmedAt != null;
     const previous = project.coordinatorSession;
     const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     let session: { id: string };
@@ -5117,6 +5122,7 @@ export class ProjectsService {
               projectId: origin?.coordinatorForProject?.id ?? origin?.task?.projectId ?? origin?.contextTask?.projectId,
               brief: options?.brief,
             } : null,
+            policySealed,
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).
