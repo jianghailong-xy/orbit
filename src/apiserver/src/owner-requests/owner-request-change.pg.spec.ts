@@ -195,12 +195,12 @@ test('owner request CHANGE: an agent proposes a runner\'s Max Concurrent, the ow
     assert.deepEqual(filed.changeSpec, spec, 'before is read by the server');
     assert.deepEqual(told, [filed.id], 'the owner is told once');
 
-    const listed = (await owner.list({ userId: a.ownerId } as never, 'open')).requests.find((r) => r.id === filed.id);
+    const listed = (await owner.list({ userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId } as never, 'open')).requests.find((r) => r.id === filed.id);
     assert.deepEqual(listed?.changeSpec, spec, 'GET /owner-requests carries change_spec');
     assert.deepEqual((await door.get(a.runner, filed.id)).changeSpec, spec, 'the runner-side read carries change_spec');
     assert.deepEqual(await deliveriesOf(filed.id), [], 'nothing is delivered while it is PENDING');
 
-    const applied = await owner.applyChange({ userId: a.ownerId } as never, filed.id, { maxConcurrent: 6 }, 'ios/1.0');
+    const applied = await owner.applyChange({ userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId } as never, filed.id, { maxConcurrent: 6 }, 'ios/1.0');
     assert.equal(applied.state, 'DONE');
     assert.deepEqual(applied.answer, { applied: 6, actualBefore: 12 });
     assert.equal(applied.resolvedByUserId, a.ownerId);
@@ -351,7 +351,7 @@ test('owner request CHANGE: an agent proposes a runner\'s Max Concurrent, the ow
     await setMax(a.runner.id, 12);
     const filed = await fileChange({ runnerId: a.runner.id, maxConcurrent: 6 });
     await assert.rejects(
-      owner.complete({ userId: a.ownerId } as never, filed.id, { text: 'done it' }),
+      owner.complete({ userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId } as never, filed.id, { text: 'done it' }),
       (e) => e instanceof BadRequestException && /POST \/owner-requests\/:id\/apply/.test((e.getResponse() as { message: string }).message),
     );
     assert.equal((await requestRow(filed.id)).state, 'PENDING');
@@ -488,7 +488,7 @@ test('owner request CHANGE: an agent proposes a runner\'s Max Concurrent, the ow
 
     // The owner types 8 on the card: the ceiling is stored, applied is the stored value, and the notice says why.
     const notice = 'This managed runner has 4 GiB of memory, enough for 4 sessions at once, so Max Concurrent was set to 4 instead of 8.';
-    const applied = await managedOwner.applyChange({ userId: c.ownerId } as never, filed.id, { maxConcurrent: 8 }, 'web/1.0');
+    const applied = await managedOwner.applyChange({ userId: c.ownerId, ownerId: c.ownerId, actorId: c.ownerId } as never, filed.id, { maxConcurrent: 8 }, 'web/1.0');
     assert.equal(applied.state, 'DONE');
     assert.equal(await maxOf(c.runner.id), 4, 'the clamped value is stored');
     assert.deepEqual(applied.answer, { applied: 4, actualBefore: 2, notice });

@@ -356,7 +356,7 @@ test('owner requests: any session files one, and every ending is final', {
   });
 
   await t.test('(g) the client that ended a request is recorded from X-Orbit-Client', async () => {
-    const user = { userId: a.ownerId } as AuthUser;
+    const user = { userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId } as AuthUser;
     const stored = async (id: string) =>
       (await sql.query<{ resolved_client: string | null }>(`SELECT resolved_client FROM owner_request WHERE id = $1`, [id]))
         .rows[0].resolved_client;
