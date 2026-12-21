@@ -131,9 +131,12 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
 
     /** The owner's done door: the seal read, the gaps accepted, the DONE_REQUEST answered or null. */
     suspend fun done(id: String, body: JsonObject) = send("done:${body.text("criteriaDigest")}:${body.text("requestId")}", listOf("projects", id, "done"), body = body) as? JsonObject
-    /** "Not yet…" on the coordinator's request: the request ends, and the owner's note goes to the coordinator with the card's facts. */
-    suspend fun declineDone(id: String, itemId: String, note: String, sendAsWritten: Boolean = false) = send("decline:$itemId", listOf("projects", id, "done-requests", itemId, "decline"),
-        body = buildJsonObject { put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
+    /** "Not yet…" on the coordinator's request (itemId non-null) or Orbit's RECORD_AS_DONE escalation (itemId null). */
+    suspend fun declineDone(id: String, itemId: String?, note: String, sendAsWritten: Boolean = false) =
+        if (itemId != null) send("decline:$itemId", listOf("projects", id, "done-requests", itemId, "decline"),
+            body = buildJsonObject { put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
+        else send("decline-done:$id:${note.hashCode()}", listOf("projects", id, "done", "decline"),
+            body = buildJsonObject { put("requestId", JsonNull); put("note", note); if (sendAsWritten) put("sendAsWritten", true) })
     suspend fun setStatus(id: String, status: String, revision: String) = send(revision, listOf("projects", id), HttpMethod.PATCH, buildJsonObject { put("status", status) })
     suspend fun authorize(id: String, body: JsonObject) = send(body.text("expectedConfigRevision").orEmpty(), listOf("projects", id), HttpMethod.PATCH, body)
     /** How one criterion is met: the whole set restated (`DoneFollowUps.modeBody`); the server may hold it for a decision and

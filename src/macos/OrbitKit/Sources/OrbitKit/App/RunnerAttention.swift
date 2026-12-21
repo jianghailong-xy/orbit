@@ -75,6 +75,9 @@ public struct RunnerAttentionWorkspace: Decodable, Equatable, Sendable {
     /// or a key or pool, which the runner's sign-in and quota have nothing to do with.
     public let lastEngine: String?
     public let lastProvider: String?
+    /// The model its last interactive session ran on (nil when nobody can tell). Used to scope
+    /// Antigravity quota warnings to the model group that workspace actually spends.
+    public let lastModel: String?
     public let workDir: String?
     /// BIGINT columns, which the API sends as strings; numbers are read too.
     public let workDirFreeBytes: Int64?
@@ -95,6 +98,7 @@ public struct RunnerAttentionWorkspace: Decodable, Equatable, Sendable {
         name = workspace.name
         lastEngine = workspace.lastEngine
         lastProvider = workspace.lastProvider
+        lastModel = workspace.lastModel
         if let runnerID {
             let runnerKey = PublicID.storageKey(runnerID)
             let isPrimary = workspace.runnerId.map { PublicID.storageKey($0) == runnerKey } ?? false
@@ -123,7 +127,7 @@ public struct RunnerAttentionWorkspace: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, lastEngine, lastProvider, workDir, workDirFreeBytes, workDirTotalBytes, repoHealth
+        case id, name, lastEngine, lastProvider, lastModel, workDir, workDirFreeBytes, workDirTotalBytes, repoHealth
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +136,7 @@ public struct RunnerAttentionWorkspace: Decodable, Equatable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         lastEngine = try c.decodeIfPresent(String.self, forKey: .lastEngine)
         lastProvider = try c.decodeIfPresent(String.self, forKey: .lastProvider)
+        lastModel = try c.decodeIfPresent(String.self, forKey: .lastModel)
         workDir = try c.decodeIfPresent(String.self, forKey: .workDir)
         workDirFreeBytes = c.flexibleInt64(forKey: .workDirFreeBytes)
         workDirTotalBytes = c.flexibleInt64(forKey: .workDirTotalBytes)
@@ -682,10 +687,57 @@ public enum RunnerAttention {
         "Weekly": RunnerPageCopy.RUNNER_QUOTA_WEEKLY,
     ]
 
-    private static func quotaWindow(_ row: PlanUsageRow) -> String {
+    /// The model group an Antigravity bucket belongs to, from its id (`<group>-<window>`).
+    private static func antigravityBucketGroup(id: String, window: String) -> String {
+        let lower = id.lowercased()
+        let suffix = "-" + window.lowercased()
+        return lower.hasSuffix(suffix) ? String(lower.dropLast(suffix.count)) : lower
+    }
+
+    /// The model group of an Antigravity `PlanUsageRow`.
+    private static func antigravityRowGroup(_ row: PlanUsageRow) -> String {
+        let win: String
+        if row.label == "Weekly" {
+            win = "weekly"
+        } else if row.label == "5-hour" {
+            win = "5h"
+        } else {
+            win = row.label
+        }
+        return antigravityBucketGroup(id: row.key, window: win)
+    }
+
+    /// What a quota sentence calls an Antigravity bucket group (shared `antigravityGroupName`).
+    private static func antigravityGroupName(_ group: String) -> String {
+        if group == "gemini" { return "Gemini" }
+        if group == "3p" { return "third-party" }
+        return group
+    }
+
+    /// Strict Antigravity bucket matching for a model (shared `antigravitySpentBuckets`): empty
+    /// when no bucket for that model's group was reported.
+    private static func antigravitySpentBuckets(_ buckets: [PlanUsageBucket], model: String) -> [PlanUsageBucket] {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return buckets }
+        let family = name.hasPrefix("gemini-") ? "gemini" : "3p"
+        let words = Set(name.split(separator: "-").map(String.init))
+        let own = buckets.filter { bucket in
+            let group = antigravityBucketGroup(id: bucket.id, window: bucket.window)
+            return group.hasPrefix(family + "-")
+                && group.dropFirst(family.count + 1).split(separator: "-").contains { words.contains(String($0)) }
+        }
+        if !own.isEmpty { return own }
+        return buckets.filter { antigravityBucketGroup(id: $0.id, window: $0.window) == family }
+    }
+
+    private static func quotaWindow(_ row: PlanUsageRow, engine: LoginEngine? = nil) -> String {
         if let claude = claudeWindows[row.key] { return claude }
-        // An Antigravity bucket, by the window agy names for it.
-        if let antigravity = antigravityWindows[row.label] { return antigravity }
+        // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
+        if engine == .antigravity || antigravityWindows[row.label] != nil {
+            let base = antigravityWindows[row.label] ?? RunnerPageCopy.RUNNER_QUOTA_OTHER
+            let groupName = antigravityGroupName(antigravityRowGroup(row))
+            return groupName.isEmpty ? base : "\(groupName) \(base)"
+        }
         return codexWindows.first { row.label.hasSuffix($0.label) }?.window ?? RunnerPageCopy.RUNNER_QUOTA_OTHER
     }
 
@@ -696,17 +748,105 @@ public enum RunnerAttention {
         row.remaining ? 100 - row.percent : row.percent
     }
 
+    private static func quotaAttentionItem(_ engine: LoginEngine, _ fullest: PlanUsageRow,
+                                           _ users: [String]) -> RunnerAttentionItem {
+        let name = loginName(engine)
+        let window = quotaWindow(fullest, engine: engine)
+        let percent = usedPercent(fullest)
+        return RunnerAttentionItem(
+            kind: .quotaNearLimit, tone: .warn,
+            short: RunnerPageCopy.attentionQuotaShort(engine: name, window: window, percent: percent),
+            title: RunnerPageCopy.attentionQuotaTitle(engine: name, window: window, percent: percent),
+            detail: users.count == 1
+                ? RunnerPageCopy.attentionQuotaDetail(workspace: users[0], engine: name)
+                : RunnerPageCopy.attentionQuotaDetailMany(workspaces: namesPhrase(users), engine: name),
+            action: nil,
+            params: [
+                "engine": .string(engine.rawValue),
+                "window": .string(window),
+                "percent": .int(percent),
+                "resetsAt": fullest.window.resetsAt.map(JSONValue.string) ?? .null,
+                "workspaces": .array(users.map(JSONValue.string)),
+            ])
+    }
+
+    /// Antigravity reports independent per-model-group buckets (`gemini`, `3p`, …), never an account
+    /// total: evaluate each group independently across all candidate accounts and scope workspaces
+    /// with a `lastModel` strictly to the buckets that model spends.
+    private static func antigravityQuotaItems(_ snapshots: [PlanUsageSnapshot?],
+                                              _ engineWorkspaces: [RunnerAttentionWorkspace],
+                                              nowMs: Int64) -> [RunnerAttentionItem] {
+        guard !snapshots.isEmpty else { return [] }
+        var valid: [PlanUsageSnapshot] = []
+        for snapshot in snapshots {
+            guard let snapshot else { return [] }
+            valid.append(snapshot)
+        }
+        func roomiestNear(_ selectBuckets: (PlanUsageSnapshot) -> [PlanUsageBucket]) -> PlanUsageRow? {
+            var fullest: PlanUsageRow?
+            for snapshot in valid {
+                let scoped = PlanUsageSnapshot(provider: "antigravity", buckets: selectBuckets(snapshot))
+                let near = scoped.rows.filter {
+                    $0.nearLimit && !(epochMs($0.window.resetsAt).map { $0 <= nowMs } ?? false)
+                }
+                guard var accountFullest = near.first else { return nil }
+                for row in near.dropFirst() where usedPercent(row) > usedPercent(accountFullest) { accountFullest = row }
+                if fullest.map({ usedPercent(accountFullest) < usedPercent($0) }) ?? true { fullest = accountFullest }
+            }
+            return fullest
+        }
+        var allGroups: [String] = []
+        for snapshot in valid {
+            for bucket in snapshot.buckets ?? [] {
+                let group = antigravityBucketGroup(id: bucket.id, window: bucket.window)
+                if !allGroups.contains(group) { allGroups.append(group) }
+            }
+        }
+        var fullestByGroup: [String: PlanUsageRow] = [:]
+        var usersByGroup: [String: [String]] = [:]
+        func record(_ group: String, _ row: PlanUsageRow, _ workspaceName: String) {
+            if fullestByGroup[group] == nil {
+                fullestByGroup[group] = row
+                usersByGroup[group] = [workspaceName]
+            } else if !(usersByGroup[group]?.contains(workspaceName) ?? false) {
+                usersByGroup[group, default: []].append(workspaceName)
+            }
+        }
+        for ws in engineWorkspaces {
+            let model = (ws.lastModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !model.isEmpty {
+                if let row = roomiestNear({ antigravitySpentBuckets($0.buckets ?? [], model: model) }) {
+                    record(antigravityRowGroup(row), row, ws.name)
+                }
+            } else {
+                for group in allGroups {
+                    let row = roomiestNear { snapshot in
+                        (snapshot.buckets ?? []).filter { antigravityBucketGroup(id: $0.id, window: $0.window) == group }
+                    }
+                    if let row { record(group, row, ws.name) }
+                }
+            }
+        }
+        return allGroups.compactMap { group in
+            guard let row = fullestByGroup[group], let users = usersByGroup[group], !users.isEmpty else { return nil }
+            return quotaAttentionItem(.antigravity, row, users)
+        }
+    }
+
     /// Warn only when every candidate account is near its limit. Show the fullest window of the
     /// account with the most room; an unread account cannot establish an engine-wide shortage — and
     /// neither can an Antigravity Default that runs on the machine's Gemini key
     /// (`RunnerPageFormat.runsOnEnvKey`), which has no quota to run out of.
     private static func quotaItems(_ runner: RunnerAttentionRunner,
                                    _ workspaces: [RunnerAttentionWorkspace], nowMs: Int64) -> [RunnerAttentionItem] {
-        LoginEngine.allCases.compactMap { engine in
-            let users = workspacesOn(workspaces, engine)
-            guard !users.isEmpty else { return nil }
+        LoginEngine.allCases.flatMap { engine -> [RunnerAttentionItem] in
+            let engineWorkspaces = workspaces.filter {
+                $0.lastProvider == engine.rawValue && ($0.lastEngine ?? engine.rawValue) == engine.rawValue
+            }
+            let users = engineWorkspaces.map(\.name)
+            guard !users.isEmpty else { return [] }
             // No Anthropic account runs on a machine blocked for the region, nor is its usage read there.
-            if engine == .claude && runner.region?.blocked == true { return nil }
+            if engine == .claude && runner.region?.blocked == true { return [] }
             // Antigravity's quota travels with its engine's health, not in the runner's plan usage.
             let usage = CodexAccounts.usage(engine.rawValue, planUsage: runner.planUsage, engines: runner.engines)
             let health = runner.engines?.first(where: { $0.engine == engine.rawValue })
@@ -722,35 +862,21 @@ public enum RunnerAttention {
             } else {
                 snapshots = [usage]
             }
+            if engine == .antigravity {
+                return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs: nowMs)
+            }
             var fullest: PlanUsageRow?
             for snapshot in snapshots {
                 let near = snapshot?.rows.filter {
                     $0.nearLimit && !(epochMs($0.window.resetsAt).map { $0 <= nowMs } ?? false)
                 } ?? []
                 // The first of the fullest, as the web's reduce keeps it.
-                guard var accountFullest = near.first else { return nil }
+                guard var accountFullest = near.first else { return [] }
                 for row in near.dropFirst() where usedPercent(row) > usedPercent(accountFullest) { accountFullest = row }
                 if fullest.map({ usedPercent(accountFullest) < usedPercent($0) }) ?? true { fullest = accountFullest }
             }
-            guard let fullest else { return nil }
-            let name = loginName(engine)
-            let window = quotaWindow(fullest)
-            let percent = usedPercent(fullest)
-            return RunnerAttentionItem(
-                kind: .quotaNearLimit, tone: .warn,
-                short: RunnerPageCopy.attentionQuotaShort(engine: name, window: window, percent: percent),
-                title: RunnerPageCopy.attentionQuotaTitle(engine: name, window: window, percent: percent),
-                detail: users.count == 1
-                    ? RunnerPageCopy.attentionQuotaDetail(workspace: users[0], engine: name)
-                    : RunnerPageCopy.attentionQuotaDetailMany(workspaces: namesPhrase(users), engine: name),
-                action: nil,
-                params: [
-                    "engine": .string(engine.rawValue),
-                    "window": .string(window),
-                    "percent": .int(percent),
-                    "resetsAt": fullest.window.resetsAt.map(JSONValue.string) ?? .null,
-                    "workspaces": .array(users.map(JSONValue.string)),
-                ])
+            guard let fullest else { return [] }
+            return [quotaAttentionItem(engine, fullest, users)]
         }
     }
 

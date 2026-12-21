@@ -62,6 +62,10 @@ final class SessionListingMemoTests: XCTestCase {
         let changes: [(String, SessionListInputs)] = [
             ("the list", changed { $0.sessions = [session("a"), session("b", title: "renamed")] }),
             ("a session leaving the list", changed { $0.sessions = [session("a")] }),
+            ("the loaded pages", changed { $0.pages = [] }),
+            ("where its projects are placed", changed {
+                $0.placements = [ProjectPlacement(projectId: "p1", coordinator: nil, waiting: [], sessionCount: 1)]
+            }),
             ("the account's sessions", changed { $0.accountSessions = [session("a"), session("d")] }),
             ("every workspace's sessions", changed { $0.allSessions = [session("a")] }),
             ("the folders", changed { $0.folders = [SessionFolder(id: "f1", workspaceId: "w1", name: "Renamed")] }),
