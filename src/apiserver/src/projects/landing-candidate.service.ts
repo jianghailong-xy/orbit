@@ -92,6 +92,7 @@ import { branchName } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { REQUEST_REOPEN_NEXT_STEP } from './project-acceptance';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
@@ -366,6 +367,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       where: { id: input.projectId, ownerId: input.ownerId },
       select: {
         id: true,
+        status: true,
         coordinatorSessionId: true,
       },
     });
@@ -386,6 +388,29 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         project.coordinatorSessionId,
         input.caller.actingSessionId,
       );
+    }
+
+    if (project.status !== 'OPEN') {
+      throw new ForbiddenException({
+        code: 'PROJECT_REOPEN_REQUIRED',
+        rule: 'R8_SETTLED_PROJECT',
+        requiredAction: 'REOPEN_PROJECT_FIRST',
+        projectId: input.projectId,
+        message:
+          `Cannot submit landing candidate: project is ${project.status} and takes no new work until the account owner reopens it. `
+          + REQUEST_REOPEN_NEXT_STEP,
+      });
+    }
+
+    const policy = await this.prisma.projectLandingPolicy.findUnique({
+      where: { projectId: input.projectId },
+      select: { confirmedAt: true },
+    });
+    if (!policy || policy.confirmedAt === null) {
+      throw new ConflictException({
+        code: 'LANDING_POLICY_UNCONFIRMED',
+        message: 'Cannot submit landing candidate: project landing policy has not been confirmed by the owner.',
+      });
     }
 
     // F1 spend fuse gate: a Coordinator paused by the spend fuse cannot submit new candidates until
