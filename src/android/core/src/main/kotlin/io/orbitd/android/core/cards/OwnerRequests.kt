@@ -1,5 +1,9 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.generated.Notifications
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiRequest
@@ -175,8 +179,14 @@ object OwnerRequests {
     /** The card's primary button. */
     fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changePrimary; else -> "Confirm" }
     /** A push's primary action, which opens the card on its input. */
-    fun pushAction(kind: String): String? = when (kind) {
-        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
+    fun pushAction(kind: String): String? = pushAction(kind, OrbitL10n(UiLanguage.EN))
+    fun pushAction(kind: String, l10n: OrbitL10n): String? = when (kind) {
+        SECRET -> l10n.t(Notifications.provideKey)
+        DECISION -> l10n.t(Notifications.answer)
+        MANUAL_STEP -> l10n.t(Notifications.markDone)
+        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> l10n.t(Notifications.review)
+        BROWSER_SIGN_IN -> l10n.t(Notifications.signIn)
+        else -> null
     }
     fun declineLabel(kind: String) = if (kind == MANUAL_STEP) "Can’t do this…" else "Decline…"
 

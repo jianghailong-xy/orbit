@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 describe('i18n catalog', () => {
   it('has exactly matching namespaces, key sets and non-empty messages', () => {
     const catalogs = readCatalogs();
-    expect(Object.keys(catalogs.en)).toHaveLength(9);
+    expect(Object.keys(catalogs.en)).toHaveLength(11);
     expect(Object.keys(catalogs.en)).toEqual(Object.keys(catalogs['zh-Hans']));
     for (const namespace of Object.keys(catalogs.en)) {
       expect(Object.keys(catalogs.en[namespace]).sort()).toEqual(Object.keys(catalogs['zh-Hans'][namespace]).sort());

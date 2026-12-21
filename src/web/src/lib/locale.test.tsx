@@ -51,7 +51,10 @@ function Probe() {
 
 async function mount(initialMe?: Me): Promise<void> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  if (initialMe) client.setQueryData(meQuery().queryKey, initialMe);
+  if (initialMe) {
+    client.setQueryData(meQuery().queryKey, initialMe);
+    apiMock.mockResolvedValueOnce(initialMe);
+  }
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -124,6 +127,19 @@ describe('LocaleProvider and settingValueLabel', () => {
     await settle();
     expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe('en');
     expect(container!.querySelector('[data-testid="label"]')?.textContent).toBe('Language');
+  });
+
+  it('uses the cached language on offline launch, then follows an account with no explicit preference', async () => {
+    localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, 'zh-Hans');
+    apiMock.mockRejectedValueOnce(new Error('offline'));
+    await mount();
+    expect(container!.querySelector('[data-testid="resolved"]')?.textContent).toBe('zh-Hans');
+    expect(container!.querySelector('[data-testid="label"]')?.textContent).toBe('语言');
+    await act(async () => {
+      client!.setQueryData(meQuery().queryKey, me());
+    });
+    await settle();
+    expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe('system');
   });
 
   it('formats uiLanguage values on SETTINGS_CHANGE cards', () => {

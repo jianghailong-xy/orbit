@@ -27,7 +27,6 @@ import { AppRoot } from './components/ui/AppRoot';
 import { createAppQueryClient } from './lib/queryClient';
 import { AnalyticsPageViews } from './lib/AnalyticsPageViews';
 import { initAnalytics } from './lib/analytics';
-import { loadUiTranslator } from './lib/uiLanguage';
 
 // Arm the access-token auto-refresh as early as possible: if a valid session is already stored,
 // schedule a silent refresh just before it expires so an active tab is never bounced to /login.
@@ -43,15 +42,6 @@ installScrollbarAutohide();
 
 // Google Analytics, when the build carries a measurement ID (lib/analytics.ts); otherwise nothing loads.
 initAnalytics();
-
-// The boot script will set the resolved language before first paint. Keep the catalog
-// import lazy, and let the boot flow reuse this loader when account preferences are wired.
-if (document.documentElement.lang === 'zh-Hans') {
-  void loadUiTranslator('zh-Hans').then(({ t }) => {
-    const caption = document.querySelector('#boot .boot-cap');
-    if (caption) caption.textContent = t('common.bootLoading');
-  }).catch(() => { /* The existing boot caption remains available if the chunk fails. */ });
-}
 
 const queryClient = createAppQueryClient();
 

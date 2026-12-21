@@ -58,6 +58,7 @@ final class ShareModel {
     var items: [SharePickerItem] { loaded.map(\.item) }
     /// Nil: no snapshot, so signed out.
     let snapshot: RecentSessionsSnapshot?
+    var l10n: OrbitL10n { OrbitL10n(snapshot?.uiLanguage ?? matchUiLanguage(Locale.preferredLanguages)) }
     /// The workspace the sheet is in: the one the person is using in the app until they pick
     /// another. New session starts here and the session rows are its sessions.
     var workspace: RecentSessionsSnapshot.Workspace?
@@ -227,7 +228,7 @@ final class ShareModel {
             phase = .opened
             return
         }
-        let notified = await Self.notify(entry: entry, title: destination.title)
+        let notified = await Self.notify(entry: entry, title: destination.title, l10n: l10n)
         #endif
         phase = .done(title: destination.title, notified: notified)
     }
@@ -237,13 +238,15 @@ final class ShareModel {
     }
 
     #if !os(macOS)
-    private static func notify(entry: ShareEntry, title: String) async -> Bool {
+    private static func notify(entry: ShareEntry, title: String, l10n: OrbitL10n) async -> Bool {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         guard status == .authorized || status == .provisional || status == .ephemeral else { return false }
         let content = UNMutableNotificationContent()
         content.title = "Orbit"
-        content.body = ShareCopy.notificationBody(files: entry.items.count, title: title)
+        content.body = entry.items.isEmpty
+            ? l10n.t(OrbitL10n.Notifications.shareTextReady, ["title": .text(title)])
+            : l10n.t(OrbitL10n.Notifications.shareFilesReady, ["title": .text(title), "count": .number(entry.items.count)])
         content.sound = .default
         content.userInfo = [ShareHandoffLink.userInfoKey:
                                 ShareHandoffLink.url(target: entry.target, entryID: entry.id).absoluteString]

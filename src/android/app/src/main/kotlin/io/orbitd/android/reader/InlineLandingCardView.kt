@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerReview
@@ -42,6 +46,7 @@ import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -1371,6 +1376,7 @@ internal fun LandingEvidenceRow(
     }
     val drawn = tiles.mapNotNull { tile -> tile.fileIds.mapNotNull { loaded[it] }.takeIf { it.isNotEmpty() }?.let { tile to it } }
     if (drawn.isEmpty()) return
+    var preview by remember(tiles) { mutableStateOf<Pair<LandingEvidenceTile, List<LandingEvidencePicture>>?>(null) }
     val success = LocalOrbitColors.current.success
     val danger = MaterialTheme.colorScheme.error
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1380,11 +1386,14 @@ internal fun LandingEvidenceRow(
     ) {
         drawn.forEach { (tile, pictures) ->
             val tint = if (tile.failed) danger else success
+            val shape = RoundedCornerShape(10.dp)
             Column(
                 Modifier
                     .width(172.dp)
-                    .background(tint.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                    .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                    .clip(shape)
+                    .background(tint.copy(alpha = 0.06f), shape)
+                    .border(1.dp, tint.copy(alpha = 0.28f), shape)
+                    .clickable(role = Role.Button) { preview = tile to pictures }
                     .padding(8.dp)
                     .testTag("$tag:${tile.stepId}"),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1393,6 +1402,7 @@ internal fun LandingEvidenceRow(
                 Image(
                     bitmap = cover.image,
                     contentDescription = cover.name.ifEmpty { tile.caption },
+                    alignment = Alignment.TopCenter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)),
                 )
@@ -1413,6 +1423,84 @@ internal fun LandingEvidenceRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+    preview?.let { (tile, pictures) ->
+        LandingEvidencePreviewDialog(tile, pictures, tag) { preview = null }
+    }
+}
+
+@Composable
+private fun LandingEvidencePreviewDialog(
+    tile: LandingEvidenceTile,
+    pictures: List<LandingEvidencePicture>,
+    tag: String,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        OrbitTheme(darkTheme = true) {
+            val pager = rememberPagerState { pictures.size }
+            val light = MaterialTheme.colorScheme.onSurface
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .safeDrawingPadding()
+                    .testTag("$tag:preview"),
+            ) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = onDismiss, Modifier.align(Alignment.CenterStart).testTag("$tag:preview:done")) {
+                        Text("Done")
+                    }
+                    if (pictures.size > 1) {
+                        Text(
+                            "${pager.currentPage + 1} / ${pictures.size}",
+                            Modifier.testTag("$tag:preview:position"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = light,
+                        )
+                    }
+                }
+                HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                    val pic = pictures[page]
+                    Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Image(
+                            bitmap = pic.image,
+                            contentDescription = pic.name.ifEmpty { tile.caption },
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                val current = pictures.getOrNull(pager.currentPage)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 140.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    current?.name?.takeIf { it.isNotBlank() }?.let { name ->
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = light,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (tile.caption.isNotBlank()) {
+                        Text(
+                            tile.caption,
+                            Modifier.testTag("$tag:preview:caption"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = quiet,
+                        )
+                    }
+                }
             }
         }
     }

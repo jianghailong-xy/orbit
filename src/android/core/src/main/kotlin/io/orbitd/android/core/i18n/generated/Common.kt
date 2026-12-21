@@ -34,6 +34,7 @@ object Common {
     const val monthFromNow = "common.monthFromNow"
     const val yearAgo = "common.yearAgo"
     const val yearFromNow = "common.yearFromNow"
+    const val addToOrbit = "common.addToOrbit"
 }
 
 internal val commonEn: Map<String, List<Node>> = mapOf(
@@ -67,6 +68,7 @@ internal val commonEn: Map<String, List<Node>> = mapOf(
     "common.monthFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" month")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" months"))))),
     "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" year ago")), "other" to listOf(Node.Arg("count"), Node.Text(" years ago"))))),
     "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" year")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" years"))))),
+    "common.addToOrbit" to listOf(Node.Text("Add to Orbit")),
 )
 
 internal val commonZhHans: Map<String, List<Node>> = mapOf(
@@ -100,4 +102,5 @@ internal val commonZhHans: Map<String, List<Node>> = mapOf(
     "common.monthFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个月后")), "other" to listOf(Node.Arg("count"), Node.Text(" 个月后"))))),
     "common.yearAgo" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年前")), "other" to listOf(Node.Arg("count"), Node.Text(" 年前"))))),
     "common.yearFromNow" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 年后")), "other" to listOf(Node.Arg("count"), Node.Text(" 年后"))))),
+    "common.addToOrbit" to listOf(Node.Text("添加到 Orbit")),
 )

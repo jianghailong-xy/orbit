@@ -34,6 +34,7 @@ extension AppModel {
             .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name,
                                                     offline: agents?.runnerIsOffline($0.runnerId) ?? false) }
         let currentSessions = sessions
+        let language = resolvedUiLanguage
         let previous = lastShareSnapshot
         shareSnapshotTask?.cancel()
         // Coalesce startup bursts (launch snapshot, workspace load, first Open fetch) and run the
@@ -41,7 +42,7 @@ extension AppModel {
         shareSnapshotTask = Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            let snapshot = RecentSessionsSnapshot.from(sessions: currentSessions, workspaces: workspaces)
+            let snapshot = RecentSessionsSnapshot.from(sessions: currentSessions, workspaces: workspaces, uiLanguage: language)
             guard snapshot != previous else { return }
             try? RecentSessionsSnapshotStore(root: root).save(snapshot)
             await MainActor.run { [weak self] in

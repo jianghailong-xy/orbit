@@ -1,43 +1,20 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createTranslator,
   englishMessages,
-  matchUiLanguage,
   type UiLanguage,
   type UiLanguagePreference,
 } from '@orbit/shared';
 import { api, getToken } from '../api';
 import { meQuery, type Me } from './queries';
-import { loadUiTranslator } from './uiLanguage';
+import { isUiLanguagePreference, loadUiTranslator, readStoredPreference, resolveUiLanguage, storeUiPreference, UI_LANGUAGE_STORAGE_KEY } from './uiLanguage';
+import { updateWebPushLocale } from './webPush';
 
-export const UI_LANGUAGE_STORAGE_KEY = 'orbit-ui-language';
+export { UI_LANGUAGE_STORAGE_KEY, resolveUiLanguage } from './uiLanguage';
 
 type Translator = ReturnType<typeof createTranslator>;
 const englishTranslator: Translator = createTranslator('en', englishMessages);
-
-function isUiLanguagePreference(value: unknown): value is UiLanguagePreference {
-  return value === 'system' || value === 'en' || value === 'zh-Hans';
-}
-
-function readStoredPreference(): UiLanguagePreference {
-  try {
-    const raw = localStorage.getItem(UI_LANGUAGE_STORAGE_KEY);
-    return isUiLanguagePreference(raw) ? raw : 'system';
-  } catch {
-    return 'system';
-  }
-}
-
-function browserCandidates(): readonly string[] {
-  if (typeof navigator === 'undefined') return [];
-  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) return navigator.languages;
-  return navigator.language ? [navigator.language] : [];
-}
-
-export function resolveUiLanguage(preference: UiLanguagePreference, candidates: readonly string[] = browserCandidates()): UiLanguage {
-  return preference === 'system' ? matchUiLanguage(candidates) : preference;
-}
 
 export interface LocaleContextValue {
   preference: UiLanguagePreference;
@@ -62,44 +39,37 @@ const LocaleContext = createContext<LocaleContextValue>(DEFAULT_LOCALE_CONTEXT);
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [preference, setPreferenceState] = useState<UiLanguagePreference>(readStoredPreference);
-  const [resolved, setResolved] = useState<UiLanguage>(() => resolveUiLanguage(readStoredPreference()));
+  const [systemLanguage, setSystemLanguage] = useState(() => resolveUiLanguage('system'));
+  const resolved = preference === 'system' ? systemLanguage : preference;
   const [translatorState, setTranslatorState] = useState<{ language: UiLanguage; translator: Translator }>({
     language: 'en',
     translator: englishTranslator,
   });
 
   const me = useQuery({ ...meQuery(), enabled: !!getToken() });
-  const serverUiLanguage = me.data?.preferences?.uiLanguage;
+  const serverUiLanguage = me.data ? me.data.preferences?.uiLanguage ?? 'system' : undefined;
 
   // Adopt the account language when it arrives (sign-in, or a change synced via preferences.changed).
-  useEffect(() => {
-    if (!isUiLanguagePreference(serverUiLanguage)) return;
-    setPreferenceState((cur) => (serverUiLanguage !== cur ? serverUiLanguage : cur));
+  useLayoutEffect(() => {
+    if (serverUiLanguage === undefined) return;
+    const next = isUiLanguagePreference(serverUiLanguage) ? serverUiLanguage : 'system';
+    setPreferenceState((cur) => (next !== cur ? next : cur));
   }, [serverUiLanguage]);
 
-  // Persist preference locally for instant boot and cross-tab sync, and resolve against browser languages.
-  useEffect(() => {
-    const next = resolveUiLanguage(preference);
-    setResolved(next);
-    document.documentElement.lang = next;
-    try {
-      localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, preference);
-    } catch {
-      // Ignore storage quota/privacy-mode errors; in-memory state still updates immediately.
-    }
-  }, [preference]);
+  useLayoutEffect(() => {
+    storeUiPreference(preference);
+    document.documentElement.lang = resolved;
+  }, [preference, resolved]);
 
-  // While following system, track live browser language changes.
   useEffect(() => {
-    if (preference !== 'system') return;
-    const onLanguageChange = () => {
-      const next = resolveUiLanguage('system');
-      setResolved(next);
-      document.documentElement.lang = next;
-    };
+    if (getToken()) void updateWebPushLocale(resolved);
+  }, [resolved, me.data?.id]);
+
+  useEffect(() => {
+    const onLanguageChange = () => setSystemLanguage(resolveUiLanguage('system'));
     window.addEventListener('languagechange', onLanguageChange);
     return () => window.removeEventListener('languagechange', onLanguageChange);
-  }, [preference]);
+  }, []);
 
   // Cross-tab sync via localStorage storage events.
   useEffect(() => {
@@ -124,7 +94,8 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
         if (active) setTranslatorState({ language: resolved, translator });
       })
       .catch(() => {
-        // Keep the current translator if the lazy chunk fails to load.
+        // Release the boot gate even if the catalog cannot be fetched.
+        if (active) setTranslatorState({ language: resolved, translator: englishTranslator });
       });
     return () => {
       active = false;
@@ -132,6 +103,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }, [resolved]);
 
   const setPreference = (next: UiLanguagePreference) => {
+    storeUiPreference(next);
     setPreferenceState(next);
     if (!getToken()) return;
     qc.setQueryData<Me>(meQuery().queryKey, (prev) =>
@@ -159,3 +131,5 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
 export function useLocale(): LocaleContextValue {
   return useContext(LocaleContext);
 }
+
+export const useI18n = useLocale;

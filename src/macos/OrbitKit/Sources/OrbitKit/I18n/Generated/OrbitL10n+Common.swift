@@ -31,6 +31,7 @@ extension OrbitL10n {
         public static let monthFromNow = "common.monthFromNow"
         public static let yearAgo = "common.yearAgo"
         public static let yearFromNow = "common.yearFromNow"
+        public static let addToOrbit = "common.addToOrbit"
     }
 
     static let commonEn: [String: [Node]] = [
@@ -64,6 +65,7 @@ extension OrbitL10n {
         "common.monthFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" month")], "other": [.text("in "), .arg("count"), .text(" months")]])],
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" year ago")], "other": [.arg("count"), .text(" years ago")]])],
         "common.yearFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" year")], "other": [.text("in "), .arg("count"), .text(" years")]])],
+        "common.addToOrbit": [.text("Add to Orbit")],
     ]
 
     static let commonZhHans: [String: [Node]] = [
@@ -97,5 +99,6 @@ extension OrbitL10n {
         "common.monthFromNow": [.plural("count", ["one": [.arg("count"), .text(" 个月后")], "other": [.arg("count"), .text(" 个月后")]])],
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" 年前")], "other": [.arg("count"), .text(" 年前")]])],
         "common.yearFromNow": [.plural("count", ["one": [.arg("count"), .text(" 年后")], "other": [.arg("count"), .text(" 年后")]])],
+        "common.addToOrbit": [.text("添加到 Orbit")],
     ]
 }

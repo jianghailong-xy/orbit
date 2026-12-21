@@ -1,3 +1,4 @@
+import { requestUiLanguage } from './lib/uiLanguage';
 import type {
   GuestQueuedMessage,
   ApprovalInfo as SharedApprovalInfo,
@@ -162,7 +163,7 @@ async function doRefresh(): Promise<boolean> {
   try {
     const res = await fetch('/api/auth/refresh', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false; // expired/revoked/reused → caller falls through to logout
@@ -296,6 +297,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     headers: {
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
+      'X-Orbit-Locale': requestUiLanguage(),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
   });
@@ -330,7 +332,7 @@ export async function logoutSession(): Promise<void> {
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
   } catch {

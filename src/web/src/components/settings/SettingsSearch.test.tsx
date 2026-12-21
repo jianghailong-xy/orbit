@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createTranslator } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -563,4 +565,14 @@ describe('Settings in a window narrower than 760px', () => {
   it('switches at 760px exactly', () => {
     expect(NARROW_SETTINGS_QUERY).toBe('(max-width: 759.98px)');
   });
+});
+
+it('matches both canonical English and active locale for a translated setting', () => {
+  const t = createTranslator('zh-Hans', messages).t;
+  const sources = { runners: [], keys: [], workspaces: [] };
+  for (const query of ['Language', t('settings.language')]) {
+    expect(searchSettings(query, sources, t).flatMap(group => group.hits)).toContainEqual(
+      expect.objectContaining({ anchor: 'uiLanguage', label: t('settings.language') }),
+    );
+  }
 });
