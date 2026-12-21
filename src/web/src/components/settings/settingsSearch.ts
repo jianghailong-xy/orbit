@@ -12,14 +12,12 @@ import { machineName } from '../../lib/machineSetup';
 import {
   WIKI_MAINTENANCE,
   WIKI_REVIEW_MODE,
-  WIKI_SPOT_CHECK,
   wikiSettingsPath,
 } from '../../lib/wikiReviewMode';
 
 /** The settings on each wiki's page, by the anchor of the card that holds them (WikiSettingsPage). */
 const WIKI_SETTINGS_ROWS = [
   { label: WIKI_REVIEW_MODE, anchor: 'review-mode' },
-  { label: WIKI_SPOT_CHECK, anchor: 'review-mode' },
   { label: WIKI_MAINTENANCE, anchor: 'maintenance' },
 ] as const;
 

@@ -421,6 +421,16 @@ export function controlMessage(value: Record<string, unknown>): Buffer {
   return message(KIND_CONTROL, JSON.stringify(value));
 }
 
+/**
+ * Why a sandbox stopped under a command, for the end its client is told: ` (LOST: <failure>)`, ` (IDLE)` with no
+ * failure recorded, or nothing when the stop reason is not known.
+ */
+export function stoppedWhy(stopReason: string | null, failure: string | null): string {
+  if (!stopReason) return '';
+  const said = failure?.trim().replace(/[.]$/, '');
+  return ` (${stopReason}${said ? `: ${said}` : ''})`;
+}
+
 /** What a client is told of a command's end, from the supervisor's `exit` (src/sandbox-init/ctl.go, exitCode). */
 export function endMessage(end: { code?: number; signal?: number; killed?: string }): Record<string, unknown> {
   switch (end.killed) {

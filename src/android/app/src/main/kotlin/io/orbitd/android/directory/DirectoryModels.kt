@@ -5,6 +5,7 @@ import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -412,6 +413,23 @@ internal fun recencyBucket(at: Instant?, today: java.time.LocalDate, zone: ZoneI
         days <= 7 -> 3
         days <= 30 -> 4
         else -> 5
+    }
+}
+
+/** A session row's "when", counted the way its [recencyBucket] heading counts: by calendar day, with the same day cuts and zone
+ * (OrbitKit `SessionListTime.listed`). [WikiDate.relative] counts elapsed 24-hour periods, so a row listed at 20:00 two days ago
+ * read "1d ago" at 10:00 under "2–7 days ago". Today and Older keep [WikiDate.relative]'s words; Yesterday is hours under 24 h,
+ * else "1d ago" (never "2d", even across a 25-hour day); 2–7 days ago says "2d ago" … "7d ago"; 8–30 days ago says whole weeks of
+ * calendar days, "1w ago" … "4w ago". */
+internal fun sessionRowTime(iso: String?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val at = io.orbitd.android.wiki.RelativeTime.parse(iso) ?: return null
+    val today = now.atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(at.atZone(zone).toLocalDate(), today)
+    return when (recencyBucket(at, today, zone)) {
+        2 -> if (io.orbitd.android.wiki.RelativeTime.seconds(at, now) >= 86_400) "1d ago" else WikiDate.relative(iso, now, zone)
+        3 -> "${days}d ago"
+        4 -> "${days / 7}w ago"
+        else -> WikiDate.relative(iso, now, zone)
     }
 }
 

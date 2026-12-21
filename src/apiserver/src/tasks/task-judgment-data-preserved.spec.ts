@@ -4059,7 +4059,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
-      '2331_session_non_live_trigger_fast_path'],
+      '2331_session_non_live_trigger_fast_path',
+      // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2335_attachment_image_size'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

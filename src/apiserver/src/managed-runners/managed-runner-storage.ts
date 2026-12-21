@@ -86,6 +86,23 @@ export function managedRunnerStorage(mapping: ManagedStorageMapping, ownerFloorM
   return { minFreeDiskMb: owner };
 }
 
+/**
+ * A Docker managed runner's directory probes, their disk figures restated against its volume's budget. statfs inside
+ * the container reports the host's disk, so the readings it sends describe a filesystem the instance is not held to:
+ * kept as they are, every client's disk card and the session disk gate (runner-disk-gate.ts) would judge it by the
+ * host. A probe with no reading keeps none (unknown is never full); no budget leaves the probes as they came.
+ */
+export function probesOnBudget(probes: readonly unknown[], budget: StorageBudget | undefined): readonly unknown[] {
+  if (!budget) return probes;
+  const freeBytes = Math.max(0, budget.limitBytes - budget.usageBytes);
+  return probes.map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const probe = entry as Record<string, unknown>;
+    if (probe.freeBytes == null || probe.totalBytes == null) return entry;
+    return { ...probe, freeBytes, totalBytes: budget.limitBytes };
+  });
+}
+
 /** The answer for an authorized managed instance: its mapping, read by id. Null when the mapping is gone. */
 export async function readManagedRunnerStorage(
   prisma: Pick<PrismaService, 'managedRunner'>,

@@ -7,7 +7,7 @@
     "(`WikiModeCopy`, `WikiModeLogic`), so the two ends cannot drift into two sentences or two counts.",
     "",
     "`settings`: the page's sections top to bottom, the three modes in the order both list them (the",
-    "default one tagged), the Automatic spot check, the floors, and maintenance off / its Set up form /",
+    "default one tagged), the floors, and maintenance off / its Set up form /",
     "on — the rows it shows once on, the form's fields and the sentence under the card are",
     "`wiki-server-execution.fixture.json`'s `settings`. `lookbacks`: a look-back setting → the choice its",
     "picker shows, the days `Last … days` starts on,",
@@ -116,13 +116,9 @@
         "default": true
       }
     ],
-    "spotCheck": {
-      "title": "Spot-check Automatic",
-      "note": "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
-    },
     "floors": {
       "lead": "Always asks you, in any mode:",
-      "note": "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
+      "note": "principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
     },
     "maintenance": {
       "name": "Wiki maintenance",

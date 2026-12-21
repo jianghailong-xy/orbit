@@ -487,7 +487,7 @@ echo '{"loggedIn":true}'`)
 
 // runLoop starts its check from the store under the runner's home, and logs what it found there, once.
 func TestTheRunLoopStartsItsRegionCheckFromTheStore(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
