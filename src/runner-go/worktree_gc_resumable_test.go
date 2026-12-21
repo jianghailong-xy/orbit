@@ -3022,7 +3022,7 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 	}
 	body := string(source)
 	// The first half first and on nothing but the sweeper's schedule, then remote SubAgent conversations, and the second behind it, both times.
-	if !strings.Contains(body, "\tsweepWorktrees := func() {\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, pool, pressure)\n\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
+	if !strings.Contains(body, "\tsweepWorktrees := func() {\n\t\tnow := time.Now()\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, pool, pressure)\n\t\tgcRemoteSubagentConversations(now, pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
 		t.Error("the sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable")
 	}
 	if due, started := strings.Count(body, "if worktreeGC.due(time.Now()) {"), strings.Count(body, "worktreeGC.start(sweepWorktrees)"); due != 2 || started != 2 {

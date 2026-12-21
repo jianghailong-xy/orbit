@@ -359,7 +359,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": landingSubmitCandidateTool,
 			"description": "Submit a set of completed tasks or commits as a Landing Candidate for upstream verification " +
-				"and landing as the project's coordinator session. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
+				"and landing as the project's coordinator session. This is the only route to main on a project with a sealed Landing Policy. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
 				"execute_plan -> POLICY_GATE (JUDGING) -> land_tree (or AWAITING_OWNER).",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": str("The project to submit the landing candidate for."),

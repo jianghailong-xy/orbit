@@ -45,6 +45,7 @@ export const DONE_CARD_REVIEW_AND_ACT = 'Review & act';
 export const DONE_CARD_ESCALATED_META = 'all criteria met · coordinator hasn’t closed it';
 export const DONE_CARD_OWNER_CHECK_META = 'owner close-out check';
 export const DONE_CHECK_ON_PROJECT_BRANCH_GROUP = '{criteria} are on the project branch, not on {main} yet';
+export const DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE = 'Recording it done does not merge this work into main.';
 export const DONE_CARD_RECEIPT = 'You recorded this project done';
 export const DONE_CARD_GAPS_ACCEPTED = 'gaps accepted';
 export const DONE_CARD_SEE_ACCEPTED = 'See what you accepted';
@@ -259,6 +260,7 @@ export const PROJECT_DONE_COPY = {
   noRequestMeta: 'record as done anyway',
   escalatedMeta: DONE_CARD_ESCALATED_META,
   ownerCheckMeta: DONE_CARD_OWNER_CHECK_META,
+  onProjectBranchNoMerge: DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE,
   recordHeading: DONE_CARD_RECORD_HEADING,
   notYetOptionalLabel: DONE_CARD_NOT_YET_OPTIONAL_LABEL,
   notYetOptionalPlaceholder: DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER,

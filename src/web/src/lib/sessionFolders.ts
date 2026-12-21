@@ -133,6 +133,8 @@ export const folderNameDraft = (draft: string): string | null => {
 export const FOLDER_COPY = {
   newFolder: 'New Folder…',
   newSession: 'New Session',
+  /** The row's ⋯: a click on the row opens the folder in place, so its page is here (and behind Show all). */
+  openPage: 'Open Folder Page',
   pin: 'Pin',
   unpin: 'Unpin',
   rename: 'Rename…',
