@@ -47,6 +47,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # With the host's PIDs in view systemctl takes this container for a chroot and ignores its commands.
+            - name: SYSTEMD_IGNORE_CHROOT
+              value: "1"
           securityContext:
             privileged: true
           ports:
