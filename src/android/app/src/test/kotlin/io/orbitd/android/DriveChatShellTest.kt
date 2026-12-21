@@ -288,6 +288,7 @@ class DriveChatShellTest {
         openDrive()
         await { exists("drive-chat-button") }
         compose.onNodeWithTag("drive-chat-button").performClick()
+        // Drive's top level has no scope line (cfe41182ad): wait for the composer's model chip alone.
         await { exists("composer-model") }
         pressModelChip()
         await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
