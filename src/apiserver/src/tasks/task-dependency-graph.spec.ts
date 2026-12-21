@@ -306,7 +306,7 @@ test('dependency graph is exposed as an owner-scoped GET route and forwards its 
   } as never, {} as never);
 
   const result = await controller.dependencyGraph(
-    { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     FOCUS,
     'both',
     '4',
@@ -344,7 +344,7 @@ test('dependency graph expansion is exposed as an owner-scoped POST delta route'
   };
 
   const result = await controller.expandDependencyGraph(
-    { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     FOCUS,
     dto,
   );
@@ -367,7 +367,7 @@ test('dependency graph node refresh is exposed as an owner-scoped POST route', a
   } as never, {} as never);
 
   const result = await controller.dependencyGraphNodes(
-    { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     FOCUS,
     { taskIds: [FOCUS, TASK_B] },
   );

@@ -24,8 +24,8 @@ import { RunnersService } from './runners.service';
 const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const WORK = '3fa91c2e';
-const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
-const STRANGER = { userId: 'owner-2', ownerId: 'owner-2', actorId: 'owner-2' } as AuthUser;
+const USER = { ownerId: OWNER, actorId: OWNER } as AuthUser;
+const STRANGER = { ownerId: 'owner-2', actorId: 'owner-2' } as AuthUser;
 
 /** Every engine that keeps accounts, by the name the clients give it. */
 const ENGINES: ReadonlyArray<[LoginEngine, string]> = [
@@ -213,7 +213,7 @@ test('somebody else’s runner is not found, either way, and nothing of it is wr
   assert.deepEqual(h.removed, ['codex'], 'the owner’s record is untouched');
   // The removal is refused before any statement; the restore's one statement matched no row.
   assert.equal(h.statements.length, 2);
-  assert.deepEqual(h.statements[1].values.slice(-2), [RUNNER_ID, STRANGER.userId]);
+  assert.deepEqual(h.statements[1].values.slice(-2), [RUNNER_ID, STRANGER.ownerId]);
 });
 
 test('an added account is still removed by the runner, as before', async () => {

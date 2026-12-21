@@ -493,7 +493,7 @@ function skipDoor(
 /** The owner's own door, as the user controller calls it: no card, and a USER id recorded. */
 function ownerSkip(stack: Stack, w: World, taskId: string, reason: string) {
   return stack.ownerDoor.skipIntegrationMergeCheck(
-    { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@skip.invalid` },
+    { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@skip.invalid` },
     w.projectId,
     taskId,
     { reason },

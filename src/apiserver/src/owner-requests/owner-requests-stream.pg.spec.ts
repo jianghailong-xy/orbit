@@ -71,7 +71,7 @@ test('an owner request change reaches a stream that declared owner_requests, and
   const events = new EventsController(realtime);
   const open = (hints?: string) => {
     const received: ControlEvent[] = [];
-    const subscription = events.events({ userId: ownerId, ownerId: ownerId, actorId: ownerId } as never, hints).subscribe((m: MessageEvent) => {
+    const subscription = events.events({ ownerId: ownerId, actorId: ownerId } as never, hints).subscribe((m: MessageEvent) => {
       const event = m.data as ControlEvent | { type: 'ping' };
       if (event.type !== 'ping') received.push(event as ControlEvent);
     });

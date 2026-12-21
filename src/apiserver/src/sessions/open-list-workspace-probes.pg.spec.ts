@@ -138,7 +138,7 @@ function hints(f: Fixture, t: T): Array<{ at: number; version: string }> {
   const realtime = new RealtimeService(f.prisma, { scheduleBadgeSync: () => undefined } as unknown as PushService);
   t.after(() => realtime.onModuleDestroy());
   const received: Array<{ at: number; version: string }> = [];
-  const subscription = new EventsController(realtime).events({ userId: f.ownerId, ownerId: f.ownerId, actorId: f.ownerId } as never, 'list_changed')
+  const subscription = new EventsController(realtime).events({ ownerId: f.ownerId, actorId: f.ownerId } as never, 'list_changed')
     .subscribe((m: MessageEvent) => {
       const event = m.data as ControlEvent;
       if (event.type === ControlEventType.SESSIONS_LIST_CHANGED) {

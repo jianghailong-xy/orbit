@@ -510,7 +510,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     } as never);
     await finish(filed.reviewer, handed.turnId);
     const ahead = await ownerSays(filed.reviewer, 'the owner goes first');
-    const decided = await ownerConfirmationDoor.decide({ userId: ownerId, ownerId: ownerId, actorId: ownerId } as never, filed.taskId, undefined, {
+    const decided = await ownerConfirmationDoor.decide({ ownerId: ownerId, actorId: ownerId } as never, filed.taskId, undefined, {
       decision: 'CONFIRM', requestId, reviewRecordId: recorded.recordId, answers: [{ key: 'n1', option: 0 }],
     } as never);
     const told = await turnKeyed(filed.reviewer, OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX);

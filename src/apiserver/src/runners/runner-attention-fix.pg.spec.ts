@@ -130,7 +130,7 @@ test('Fix with an agent on PostgreSQL', { skip, concurrency: 1, timeout: 300_000
         ...data,
       },
     });
-    return { ownerId, runnerId, user: { userId: ownerId } as AuthUser, name };
+    return { ownerId, runnerId, user: { ownerId, actorId: ownerId } as AuthUser, name };
   }
   async function workspace(m: Machine, name: string, extra: Partial<Prisma.WorkspaceUncheckedCreateInput> = {}) {
     const id = randomUUID();

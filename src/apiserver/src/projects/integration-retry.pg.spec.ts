@@ -640,7 +640,7 @@ function retry(stack: Stack, w: World, taskId: string, reason: string, sessionId
 /** The owner door as the user controller calls it; unlike the runner door it records a USER id. */
 function ownerRetry(stack: Stack, w: World, taskId: string, reason: string) {
   return stack.ownerRetry.retryIntegration(
-    { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
+    { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
     w.projectId,
     taskId,
     { reason },
@@ -649,7 +649,7 @@ function ownerRetry(stack: Stack, w: World, taskId: string, reason: string) {
 
 function ownerPromotionRetry(stack: Stack, w: World, promotionId: string, reason: string) {
   return stack.ownerRetry.retryPromotionCheck(
-    { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
+    { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` },
     w.projectId,
     promotionId,
     { reason },
@@ -1718,7 +1718,7 @@ test('timed out: the owner retries a landing whose runner never answered its cla
       const task = await doneTask(stack, w, 'timeout-owner');
       const [lost] = await claim(stack, w, 'lease-lost-response');
       assert.ok(lost, `the DONE queued no landing — ${await jobsOf(stack.db, task.taskId)}`);
-      const owner = { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` };
+      const owner = { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@retry.invalid` };
       const press = () => stack.ownerRetry.retryTimedOutJob(owner, w.projectId, lost.jobId);
 
       // Inside the lease the claim is in flight, whatever became of it: nothing is retried beside it.

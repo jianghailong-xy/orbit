@@ -714,7 +714,7 @@ test('a failure, the coordinator rerun and the owner rerun each sign their own l
         { kind: 'SESSION', sessionId: w.coordinatorSessionId },
       );
       await stack.ownerRetry.retryIntegration(
-        { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@timeline.invalid` }, w.projectId, task.taskId,
+        { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@timeline.invalid` }, w.projectId, task.taskId,
         { reason: 'run it once more by hand' },
       );
       const third = await claimLanding(stack, w, 'lease-3', 'LAND_TASK');
@@ -1211,7 +1211,7 @@ test('a stop or a timeout that ends round 2 is drawn after round 2\'s lines', { 
       data: { heartbeatAt: new Date(Date.now() - 11 * 60_000) },
     });
     await stack.ownerRetry.retryIntegration(
-      { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@timeline.invalid` }, w.projectId, timedTask.taskId,
+      { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@timeline.invalid` }, w.projectId, timedTask.taskId,
       { reason: 'the runner stopped reporting' },
     );
     const [timeoutEvent] = (await eventsOf(stack.db, timed.jobId)).filter((row) => row.kind === 'TIMED_OUT');

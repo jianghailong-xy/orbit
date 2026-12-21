@@ -352,7 +352,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     const w = managedRunnerWorld(db, { diskGiBPerCore: 128 });
     const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
     const ownerId = await w.makeUser('volume-follows');
-    const actor: AuthUser = { userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'admin@example.invalid' };
+    const actor: AuthUser = { ownerId: ownerId, actorId: ownerId, email: 'admin@example.invalid' };
     await w.service.ensure(ownerId, 'ensure-volume-follows');
     // Sized before it first starts: it holds nothing yet, and is admitted at its size.
     await admin.set(actor, ownerId, { cpu: '1', memory: '4Gi' });
@@ -434,7 +434,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     assert.equal(readReservation(mapping.reservation)!.storage!.durableBytes, 256 * GiB, 'the profile\'s 2 cores × 128 GiB');
     const before = await w.ledger();
     await assert.rejects(
-      admin.set({ userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'admin@example.invalid' }, ownerId, { cpu: '4', memory: '8Gi' }),
+      admin.set({ ownerId: ownerId, actorId: ownerId, email: 'admin@example.invalid' }, ownerId, { cpu: '4', memory: '8Gi' }),
       (error: Error & { status?: number }) => {
         assert.equal(error.status ?? (error as { getStatus?: () => number }).getStatus?.(), 409);
         assert.equal(

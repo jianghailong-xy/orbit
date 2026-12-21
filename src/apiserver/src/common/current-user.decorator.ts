@@ -19,11 +19,6 @@ export type AuthCredential =
 
 export interface AuthUser {
   /**
-   * The signed-in user, or for IMPERSONATION the account viewed. Being replaced by `ownerId` and `actorId`
-   * (docs/team-design.md §3.1).
-   */
-  userId: string;
-  /**
    * The account the request acts in, which every owner filter reads (docs/team-design.md §3.1). Until accounts
    * exist (§9 phase 2) it is the signed-in user's own id; for IMPERSONATION it is the account being viewed.
    */
@@ -36,7 +31,7 @@ export interface AuthUser {
    */
   actorId: string;
   email: string;
-  /** Set by JwtAuthGuard. Optional, so code that reads only `userId` is unaffected. */
+  /** Set by JwtAuthGuard. Optional, so code that reads only `ownerId` and `actorId` is unaffected. */
   credential?: AuthCredential;
 }
 

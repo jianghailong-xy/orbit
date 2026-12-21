@@ -52,7 +52,7 @@ test('batch delete is exposed as POST tasks/batch-delete and forwards the authen
   const controller = new TasksController(tasks, {} as never);
 
   const result = await controller.batchDelete(
-    { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     { taskIds: [TASK_A, TASK_B] },
   );
 

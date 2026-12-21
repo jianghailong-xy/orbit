@@ -37,7 +37,7 @@ test('a browser registration on the real schema: stored keys, picked as a target
   const ctrl = new PushController(db as any, config);
   const endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
   const webKeys = { p256dh: p256().getPublicKey().toString('base64url'), auth: Buffer.alloc(16, 3).toString('base64url') };
-  await ctrl.register({ userId: user.id, ownerId: user.id, actorId: user.id, email: user.email }, { platform: 'web', token: endpoint, bundleId: 'web', webKeys } as any);
+  await ctrl.register({ ownerId: user.id, actorId: user.id, email: user.email }, { platform: 'web', token: endpoint, bundleId: 'web', webKeys } as any);
 
   const { rows } = await sql.query('SELECT platform, bundle_id, environment, web_keys FROM device_token WHERE token = $1', [endpoint]);
   assert.deepEqual(rows, [{ platform: 'web', bundle_id: 'web', environment: 'production', web_keys: webKeys }]);

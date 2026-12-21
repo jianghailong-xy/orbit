@@ -14,7 +14,6 @@ import { credentialsOf, FEISHU_OWNER_REPLIES, FeishuOwnerService, type FeishuTex
  * member (§8.2).
  */
 export interface FeishuActor {
-  userId: string;
   ownerId: string;
   actorId: string;
   credential: Extract<AuthCredential, { kind: 'FEISHU' }>;
@@ -186,7 +185,6 @@ export class FeishuRouter {
     }
     const { route, openId, messageId } = classify(event.eventType, event.payload);
     const actor: FeishuActor = {
-      userId: app.ownerId,
       ownerId: app.ownerId,
       actorId: app.ownerId,
       credential: { kind: 'FEISHU', appId: event.appId, openId, ...(messageId ? { messageId } : {}) },

@@ -22,7 +22,7 @@ function harness(opts: { fail?: boolean } = {}) {
   // `null`, not `undefined`, is how a caller says "unauthenticated" — a default parameter treats
   // an explicit `undefined` as absent and would hand the test the signed-in user anyway.
   const hit = (header?: string, userId: string | null = USER) => {
-    const req = { headers: header ? { 'x-orbit-client': header } : {}, user: userId ? { userId, ownerId: userId, actorId: userId } : undefined };
+    const req = { headers: header ? { 'x-orbit-client': header } : {}, user: userId ? { ownerId: userId, actorId: userId } : undefined };
     const ctx = { switchToHttp: () => ({ getRequest: () => req }) };
     return interceptor.intercept(ctx as never, { handle: () => of('body') } as never);
   };

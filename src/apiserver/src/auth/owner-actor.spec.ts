@@ -52,7 +52,7 @@ test('a login acts in its own account, as its own user', async () => {
   assert.equal(user.credential?.kind, 'LOGIN');
   assert.equal(user.ownerId, USER);
   assert.equal(user.actorId, USER);
-  assert.equal(user.userId, USER);
+  assert.equal('userId' in user, false);
 });
 
 test("an access token acts in its user's account, as that user", async () => {
@@ -62,7 +62,7 @@ test("an access token acts in its user's account, as that user", async () => {
   assert.equal(user.credential?.kind, 'PAT');
   assert.equal(user.ownerId, USER);
   assert.equal(user.actorId, USER);
-  assert.equal(user.userId, USER);
+  assert.equal('userId' in user, false);
 });
 
 test('an administrator viewing an account acts in the account viewed, as the viewed user', async () => {
@@ -72,7 +72,7 @@ test('an administrator viewing an account acts in the account viewed, as the vie
   assert.equal(user.ownerId, USER);
   assert.equal(user.actorId, USER);
   assert.equal(user.credential?.kind === 'IMPERSONATION' ? user.credential.administratorId : null, ADMIN);
-  assert.equal(user.userId, USER);
+  assert.equal('userId' in user, false);
 });
 
 test('a Feishu event acts in the account its app belongs to, as that account', async () => {
@@ -101,5 +101,5 @@ test('a Feishu event acts in the account its app belongs to, as that account', a
   assert.equal(decision.actor.credential.kind, 'FEISHU');
   assert.equal(decision.actor.ownerId, USER);
   assert.equal(decision.actor.actorId, USER);
-  assert.equal(decision.actor.userId, USER);
+  assert.equal('userId' in decision.actor, false);
 });

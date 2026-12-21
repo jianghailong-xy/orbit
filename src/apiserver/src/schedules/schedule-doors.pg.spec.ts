@@ -134,8 +134,8 @@ async function world(label: string): Promise<World> {
     workspaceName,
     otherWorkspaceId,
     sessionId,
-    user: { userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
-    pat: { userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
+    user: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
+    pat: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
   };
 }
 

@@ -356,7 +356,7 @@ test('owner requests: any session files one, and every ending is final', {
   });
 
   await t.test('(g) the client that ended a request is recorded from X-Orbit-Client', async () => {
-    const user = { userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId } as AuthUser;
+    const user = { ownerId: a.ownerId, actorId: a.ownerId } as AuthUser;
     const stored = async (id: string) =>
       (await sql.query<{ resolved_client: string | null }>(`SELECT resolved_client FROM owner_request WHERE id = $1`, [id]))
         .rows[0].resolved_client;
@@ -420,7 +420,7 @@ test('owner requests: WIKI_CREATE asks the owner for a wiki, and only the owner 
   const door = new RunnerOwnerRequestsController(prisma, service);
 
   const a = await account(db, 'wiki-create');
-  const user = { userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
+  const user = { ownerId: a.ownerId, actorId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
   const code = (error: unknown): string | undefined =>
     ((error as HttpException).getResponse?.() as { code?: string } | undefined)?.code;
   const message = (error: unknown): string | undefined =>

@@ -24,7 +24,7 @@ test('GET tasks/:id/row forwards the authenticated owner to the lightweight read
   const controller = new TasksController(tasks, {} as never);
 
   const result = await controller.listRow(
-    { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
+    { ownerId: OWNER_ID, actorId: OWNER_ID, email: 'owner@example.com' },
     TASK_ID,
   );
 

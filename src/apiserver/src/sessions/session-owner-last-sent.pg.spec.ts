@@ -96,7 +96,7 @@ test('owner_last_sent_at moves on the owner\'s own message and on nobody else\'s
   });
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'owner-sent-ws', enabled: true, workDir: '/tmp/owner-sent' } });
   const runner = { id: runnerId, ownerId };
-  const user = { userId: ownerId, ownerId: ownerId, actorId: ownerId } as never;
+  const user = { ownerId: ownerId, actorId: ownerId } as never;
 
   /** A session that has run its opening turn and is parked, its engine up, never written in by the owner since. */
   async function parked(title: string, extra: Record<string, unknown> = {}): Promise<string> {

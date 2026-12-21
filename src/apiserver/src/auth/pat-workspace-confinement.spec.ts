@@ -167,7 +167,7 @@ test("a list reaches its handler, which narrows it — workspaceConfinement is t
   assert.equal(answer.status, 200);
   assert.deepEqual(workspaceConfinement(answer.user!), [MINE, ALSO_MINE]);
   assert.equal(workspaceConfinement((await present(unconfined, 'list')).user!), undefined);
-  assert.equal(workspaceConfinement({ userId: USER, ownerId: USER, actorId: USER, email: EMAIL, credential: { kind: 'LOGIN' } }), undefined);
+  assert.equal(workspaceConfinement({ ownerId: USER, actorId: USER, email: EMAIL, credential: { kind: 'LOGIN' } }), undefined);
 });
 
 test('a task, session or workspace the path names must sit in one of the token\'s workspaces', async () => {

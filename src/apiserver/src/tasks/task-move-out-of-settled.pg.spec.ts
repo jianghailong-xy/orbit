@@ -287,7 +287,7 @@ test('a task none of a settled project\'s criteria count leaves it by a confirme
     return row as Record<string, unknown> & { id: string; crossing_key: string };
   }
 
-  const owner = { userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'owner@move-out-of-settled.invalid', credential: { kind: 'LOGIN' as const } };
+  const owner = { ownerId: ownerId, actorId: ownerId, email: 'owner@move-out-of-settled.invalid', credential: { kind: 'LOGIN' as const } };
   const confirm = (projectId: string, row: { id: string; crossing_key: string }) =>
     card.decideHandoff(owner, projectId, row.id, {
       decision: 'APPROVE', acknowledgedCrossingKey: row.crossing_key,

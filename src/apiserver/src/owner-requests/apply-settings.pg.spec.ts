@@ -76,7 +76,7 @@ test('apply-settings: the owner saves a settings card, and each key it writes is
   const ownerDoor = new OwnerRequestsController(service, secrets);
   const users = new UsersController(prisma);
 
-  const authOf = (acc: Account) => ({ userId: acc.ownerId, ownerId: acc.ownerId, actorId: acc.ownerId }) as unknown as AuthUser;
+  const authOf = (acc: Account) => ({ ownerId: acc.ownerId, actorId: acc.ownerId }) as unknown as AuthUser;
   const propose = async (acc: Account, changes: Record<string, unknown>) =>
     (await runnerDoor.proposeSettings(acc.runner, acc.sessionId, { changes, why: 'The person asked for it.' } as ProposeSettingsDto)).id;
   const apply = (acc: Account, id: string, headers: Record<string, string> = {}) =>

@@ -135,7 +135,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }): Promise
   const readB = async (since: string) => {
     const res = { setHeader: () => undefined, status: () => res };
     return await controller.list(
-      { userId: ownerId, ownerId: ownerId, actorId: ownerId } as never,
+      { ownerId: ownerId, actorId: ownerId } as never,
       runnerId, b, undefined, undefined, 'open', undefined,
       undefined, undefined, since, undefined, res as never,
     ) as unknown as Delta;

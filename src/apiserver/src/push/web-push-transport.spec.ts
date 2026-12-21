@@ -138,7 +138,7 @@ test('register: a browser stores its endpoint as the token and its keys; anythin
   const ctrl = new PushController(prisma as any, config);
   assert.deepEqual(ctrl.webConfig(), { publicKey: keys.publicKey });
   assert.deepEqual(new PushController(prisma as any).webConfig(), { publicKey: null });
-  const user = { userId: 'u1', ownerId: 'u1', actorId: 'u1', email: 'a@b.c' };
+  const user = { ownerId: 'u1', actorId: 'u1', email: 'a@b.c' };
   const webKeys = browserKeys();
   assert.deepEqual(await ctrl.register(user, { platform: 'web', token: ENDPOINT, bundleId: 'web', webKeys } as any), { ok: true });
   assert.equal(upserts[0].create.platform, 'web');

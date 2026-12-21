@@ -81,7 +81,7 @@ test('sharing a file with a planted key still creates the link, and returns the 
     { shareableVersion: async () => ({ id: 'v1', sizeBytes: 40 }) } as never,
     contentOf([Buffer.from(`TOKEN=${KEY}\n`)]) as never,
   );
-  const answer = await controller.shareDriveFile({ userId: 'owner', ownerId: 'owner', actorId: 'owner' } as never, { kind: 'DRIVE_FILE', driveEntryId: 'entry' });
+  const answer = await controller.shareDriveFile({ ownerId: 'owner', actorId: 'owner' } as never, { kind: 'DRIVE_FILE', driveEntryId: 'entry' });
   assert.deepEqual(calls, ['put entry v1']);
   assert.equal(answer.link, link);
   assert.equal(answer.warnings.length, 1);

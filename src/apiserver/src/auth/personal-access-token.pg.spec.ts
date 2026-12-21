@@ -297,7 +297,6 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
   await t.test('(3) through JwtAuthGuard a token is its user — credential PAT — and a login JWT is credential LOGIN', async () => {
     const pat = await present(guard, issued.token);
     assert.deepEqual(pat.user, {
-      userId: owner.id,
       ownerId: owner.id,
       actorId: owner.id,
       email: owner.email,
@@ -310,7 +309,6 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     });
     const theirs = await issue(other, 'their script', { scopes: ['projects:read'] });
     assert.deepEqual((await present(guard, theirs.token)).user, {
-      userId: other.id,
       ownerId: other.id,
       actorId: other.id,
       email: other.email,
@@ -318,12 +316,12 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     });
     const signedIn = await present(guard, await login());
     assert.equal(signedIn.status, 200);
-    assert.deepEqual(signedIn.user, { userId: owner.id, ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } });
+    assert.deepEqual(signedIn.user, { ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } });
   });
 
   await t.test('(4) a revoked token is 401 with the body of a token that never existed; revoking twice changes nothing', async () => {
     const token = await issue(owner, 'to revoke');
-    assert.equal((await present(guard, token.token)).user?.userId, owner.id);
+    assert.equal((await present(guard, token.token)).user?.ownerId, owner.id);
     const revoked = await pats.revoke(owner.id, token.id);
     assert.equal(revoked.revokedReason, 'USER');
     assert.ok(revoked.revokedAt instanceof Date);
@@ -341,7 +339,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
 
   await t.test("(5) an expired token is 401; one whose expires_at is NULL does not expire; a deleted user's tokens go with them", async () => {
     const expiring = await issue(owner, 'expiring', { expiresInDays: 30 });
-    assert.equal((await present(guard, expiring.token)).user?.userId, owner.id);
+    assert.equal((await present(guard, expiring.token)).user?.ownerId, owner.id);
     await sql.query(`UPDATE personal_access_token SET expires_at = now() - interval '1 second' WHERE id = $1`, [expiring.id]);
     const expired = await present(guard, expiring.token);
     assert.equal(expired.status, 401);
@@ -353,7 +351,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     // Issued ten years ago and never expiring, it is still its user.
     await sql.query(`UPDATE personal_access_token SET created_at = now() - interval '10 years' WHERE id = $1`, [forever.id]);
     const still = await present(guard, forever.token);
-    assert.equal(still.user?.userId, owner.id);
+    assert.equal(still.user?.ownerId, owner.id);
     assert.equal(still.user?.credential?.kind, 'PAT');
 
     const leaving = await user('leaving');
@@ -378,7 +376,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
     assert.equal(signedIn.status, 200);
     assert.equal(signedIn.user?.credential?.kind, 'LOGIN');
     // … and the same token in the header is resolved to its user.
-    assert.equal((await present(guard, reader.token, { route: 'stream' })).user?.userId, owner.id);
+    assert.equal((await present(guard, reader.token, { route: 'stream' })).user?.ownerId, owner.id);
   });
 
   await t.test('(7) a route that declares nothing refuses every token 403 PAT_ROUTE_UNDECLARED — one granted every scope too', async () => {
@@ -467,7 +465,7 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
       await locker.query('BEGIN');
       await locker.query('SELECT 1 FROM personal_access_token WHERE id = $1 FOR UPDATE', [used.id]);
       const answered = await Promise.race([
-        present(guard, used.token, { ip: '198.51.100.9', userAgent: 'pat-spec/3' }).then((answer) => answer.user?.userId),
+        present(guard, used.token, { ip: '198.51.100.9', userAgent: 'pat-spec/3' }).then((answer) => answer.user?.ownerId),
         sleep(5_000).then(() => 'still waiting'),
       ]);
       assert.equal(answered, owner.id, 'the request was answered while its last-use write waited on the lock');

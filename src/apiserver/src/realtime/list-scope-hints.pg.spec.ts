@@ -133,7 +133,7 @@ type Received = Array<{ at: number; event: ControlEvent }>;
 /** One `GET /api/events` stream, recording every `sessions.list_changed` it is sent. */
 function open(f: Fixture, t: T, hints?: string): { hints: Received; subscription: Subscription } {
   const received: Received = [];
-  const subscription = f.events.events({ userId: f.ownerId, ownerId: f.ownerId, actorId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
+  const subscription = f.events.events({ ownerId: f.ownerId, actorId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
     const event = m.data as ControlEvent | { type: 'ping' };
     if (event.type === ControlEventType.SESSIONS_LIST_CHANGED) received.push({ at: Date.now(), event: event as ControlEvent });
   });

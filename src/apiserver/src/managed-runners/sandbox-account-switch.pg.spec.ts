@@ -91,7 +91,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     const requests = new OwnerRequestsService(prisma, secrets, push, undefined, undefined, undefined, undefined, control);
     const runnerDoor = new RunnerOwnerRequestsController(prisma, requests);
     const ownerDoor = new OwnerRequestsController(requests, secrets);
-    const auth = (accountId: string) => ({ userId: accountId, ownerId: accountId, actorId: accountId }) as unknown as AuthUser;
+    const auth = (accountId: string) => ({ ownerId: accountId, actorId: accountId }) as unknown as AuthUser;
     const patch = (accountId: string, body: Record<string, unknown>) => users.updatePreferences(auth(accountId), plainToInstance(UpdatePreferencesDto, body));
     return { w, control, patch, runnerDoor, ownerDoor, auth };
   };

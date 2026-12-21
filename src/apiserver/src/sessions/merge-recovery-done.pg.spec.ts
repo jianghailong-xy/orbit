@@ -401,7 +401,7 @@ test('S3 Done ends an ALREADY_LANDED merge recovery, and a landing from elsewher
     await s.db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
-  const owner = (w: World) => ({ userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: 'owner@merge-recovery-done.invalid' });
+  const owner = (w: World) => ({ ownerId: w.ownerId, actorId: w.ownerId, email: 'owner@merge-recovery-done.invalid' });
 
   await t.test('S3 Done records the session merged and clears the recovery', async () => {
     const w = await world(s.db, 'done');

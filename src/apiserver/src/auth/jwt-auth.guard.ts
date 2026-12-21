@@ -81,7 +81,6 @@ export class JwtAuthGuard implements CanActivate {
       // design.md §5.5), before anything is recorded of it: not its use, and not its refused writes.
       if (!grant) throw new UnauthorizedException('invalid token');
       const user: AuthUser = {
-        userId: grant.userId,
         ownerId: grant.userId,
         actorId: grant.userId,
         email: grant.email,
@@ -117,7 +116,6 @@ export class JwtAuthGuard implements CanActivate {
         throw new UnauthorizedException('account disabled');
       }
       const user: AuthUser = {
-        userId: viewing.userId,
         // The account being viewed, and the person whose view is shown: the viewed user. Impersonation is
         // read-only, so actorId records nothing here; the administrator is credential.administratorId.
         ownerId: viewing.userId,
@@ -142,7 +140,7 @@ export class JwtAuthGuard implements CanActivate {
     if (this.disabled?.has(payload.sub)) throw new UnauthorizedException('account disabled');
     // The login session is read from the token, not looked up: an access token outlives its session.
     const credential: AuthCredential = { kind: 'LOGIN', ...(payload.sid ? { loginSessionId: payload.sid } : {}) };
-    const user: AuthUser = { userId: payload.sub, ownerId: payload.sub, actorId: payload.sub, email: payload.email, credential };
+    const user: AuthUser = { ownerId: payload.sub, actorId: payload.sub, email: payload.email, credential };
     req.user = user;
     return true;
   }

@@ -113,7 +113,7 @@ function open(
   hints?: string,
 ): { received: Array<{ at: number; event: ControlEvent }>; subscription: Subscription } {
   const received: Array<{ at: number; event: ControlEvent }> = [];
-  const subscription = f.events.events({ userId: f.ownerId, ownerId: f.ownerId, actorId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
+  const subscription = f.events.events({ ownerId: f.ownerId, actorId: f.ownerId } as never, hints).subscribe((m: MessageEvent) => {
     const event = m.data as ControlEvent | { type: 'ping' };
     if (event.type !== 'ping') received.push({ at: Date.now(), event: event as ControlEvent });
   });
@@ -263,7 +263,7 @@ test('c: two concurrent Open-list reads at one version build it once', { skip },
   const read = (since?: string) => {
     const res = { setHeader: () => undefined, status: () => res };
     return controller.list(
-      { userId: f.ownerId, ownerId: f.ownerId, actorId: f.ownerId } as never,
+      { ownerId: f.ownerId, actorId: f.ownerId } as never,
       undefined, undefined, undefined, undefined, 'open', undefined,
       undefined, undefined, since, undefined, res as never,
     );
