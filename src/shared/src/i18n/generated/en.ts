@@ -32,6 +32,7 @@ export const messages: Messages = {
   "common.monthFromNow": [["plural","count",{"one":[["text","in "],["arg","count"],["text"," month"]],"other":[["text","in "],["arg","count"],["text"," months"]]}]],
   "common.yearAgo": [["plural","count",{"one":[["arg","count"],["text"," year ago"]],"other":[["arg","count"],["text"," years ago"]]}]],
   "common.yearFromNow": [["plural","count",{"one":[["text","in "],["arg","count"],["text"," year"]],"other":[["text","in "],["arg","count"],["text"," years"]]}]],
+  "common.addToOrbit": [["text","Add to Orbit"]],
   "settings.title": [["text","Settings"]],
   "settings.appearance": [["text","Appearance"]],
   "settings.theme": [["text","Theme"]],
@@ -108,5 +109,7 @@ export const messages: Messages = {
   "notifications.uploadUnderMinute": [["text","under a minute left"]],
   "notifications.uploadMinutes": [["text","about "],["arg","count"],["text"," min left"]],
   "notifications.shareKeptFirst": [["text","Only the first "],["arg","max"],["text"," of "],["arg","total"],["text"," items were added."]],
+  "notifications.shareTextReady": [["text","Your text is ready in “"],["arg","title"],["text","” — tap to finish"]],
+  "notifications.shareFilesReady": [["plural","count",{"one":[["text","1 file ready"]],"other":[["arg","count"],["text"," files ready"]]}],["text"," in “"],["arg","title"],["text","” — tap to finish"]],
 };
 export const { t, segments } = createTranslator("en", messages);

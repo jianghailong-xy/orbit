@@ -33,6 +33,7 @@ export interface MessageParams {
   "common.monthFromNow": { count: number };
   "common.yearAgo": { count: number };
   "common.yearFromNow": { count: number };
+  "common.addToOrbit": undefined;
   "settings.title": undefined;
   "settings.appearance": undefined;
   "settings.theme": undefined;
@@ -109,6 +110,8 @@ export interface MessageParams {
   "notifications.uploadUnderMinute": undefined;
   "notifications.uploadMinutes": { count: string };
   "notifications.shareKeptFirst": { max: string; total: string };
+  "notifications.shareTextReady": { title: string };
+  "notifications.shareFilesReady": { count: number; title: string };
 }
 export type MessageKey = keyof MessageParams;
 export type Messages = Record<MessageKey, Message>;

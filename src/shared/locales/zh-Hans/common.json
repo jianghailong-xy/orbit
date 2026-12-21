@@ -28,5 +28,6 @@
   "monthAgo": "{count, plural, one {{count} 个月前} other {{count} 个月前}}",
   "monthFromNow": "{count, plural, one {{count} 个月后} other {{count} 个月后}}",
   "yearAgo": "{count, plural, one {{count} 年前} other {{count} 年前}}",
-  "yearFromNow": "{count, plural, one {{count} 年后} other {{count} 年后}}"
+  "yearFromNow": "{count, plural, one {{count} 年后} other {{count} 年后}}",
+  "addToOrbit": "添加到 Orbit"
 }

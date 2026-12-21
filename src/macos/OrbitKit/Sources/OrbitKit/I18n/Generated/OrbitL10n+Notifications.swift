@@ -39,6 +39,8 @@ extension OrbitL10n {
         public static let uploadUnderMinute = "notifications.uploadUnderMinute"
         public static let uploadMinutes = "notifications.uploadMinutes"
         public static let shareKeptFirst = "notifications.shareKeptFirst"
+        public static let shareTextReady = "notifications.shareTextReady"
+        public static let shareFilesReady = "notifications.shareFilesReady"
     }
 
     static let notificationsEn: [String: [Node]] = [
@@ -80,6 +82,8 @@ extension OrbitL10n {
         "notifications.uploadUnderMinute": [.text("under a minute left")],
         "notifications.uploadMinutes": [.text("about "), .arg("count"), .text(" min left")],
         "notifications.shareKeptFirst": [.text("Only the first "), .arg("max"), .text(" of "), .arg("total"), .text(" items were added.")],
+        "notifications.shareTextReady": [.text("Your text is ready in “"), .arg("title"), .text("” — tap to finish")],
+        "notifications.shareFilesReady": [.plural("count", ["one": [.text("1 file ready")], "other": [.arg("count"), .text(" files ready")]]), .text(" in “"), .arg("title"), .text("” — tap to finish")],
     ]
 
     static let notificationsZhHans: [String: [Node]] = [
@@ -121,5 +125,7 @@ extension OrbitL10n {
         "notifications.uploadUnderMinute": [.text("剩余不到一分钟")],
         "notifications.uploadMinutes": [.text("剩余约 "), .arg("count"), .text(" 分钟")],
         "notifications.shareKeptFirst": [.text("仅添加了 "), .arg("total"), .text(" 项中的前 "), .arg("max"), .text(" 项。")],
+        "notifications.shareTextReady": [.text("文本已添加到“"), .arg("title"), .text("” — 点击继续")],
+        "notifications.shareFilesReady": [.plural("count", ["one": [.text("1 个文件已添加")], "other": [.arg("count"), .text(" 个文件已添加")]]), .text("到“"), .arg("title"), .text("” — 点击继续")],
     ]
 }

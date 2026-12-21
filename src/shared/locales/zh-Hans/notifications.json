@@ -36,5 +36,7 @@
   "uploadProgress": "{sent} / {total}",
   "uploadUnderMinute": "剩余不到一分钟",
   "uploadMinutes": "剩余约 {count} 分钟",
-  "shareKeptFirst": "仅添加了 {total} 项中的前 {max} 项。"
+  "shareKeptFirst": "仅添加了 {total} 项中的前 {max} 项。",
+  "shareTextReady": "文本已添加到“{title}” — 点击继续",
+  "shareFilesReady": "{count, plural, one {1 个文件已添加} other {{count} 个文件已添加}}到“{title}” — 点击继续"
 }

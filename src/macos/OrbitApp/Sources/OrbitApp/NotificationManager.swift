@@ -42,13 +42,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     func updateLocale(_ l10n: OrbitL10n) {
         self.l10n = l10n
         guard let center else { return }
-        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: l10n.t("notifications.allow"),
+        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: l10n.t(OrbitL10n.Notifications.allow),
                                          options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: l10n.t("notifications.deny"),
+        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: l10n.t(OrbitL10n.Notifications.deny),
                                         options: [.destructive])
-        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: l10n.t("notifications.reply"),
-                                                  options: [], textInputButtonTitle: l10n.t("notifications.send"),
-                                                  textInputPlaceholder: l10n.t("notifications.message"))
+        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: l10n.t(OrbitL10n.Notifications.reply),
+                                                  options: [], textInputButtonTitle: l10n.t(OrbitL10n.Notifications.send),
+                                                  textInputPlaceholder: l10n.t(OrbitL10n.Notifications.message))
         let approval = UNNotificationCategory(identifier: Notifications.approvalCategory,
                                               actions: [allow, deny, reply], intentIdentifiers: [], options: [])
         let session = UNNotificationCategory(identifier: Notifications.sessionCategory,
@@ -57,7 +57,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         // (foreground, so the app comes up on it), Later puts it off without opening anything. Neither
         // answers the request, and a secret has no reply path outside its card (secrets design §7.2).
         let later = UNNotificationAction(identifier: Notifications.actionOwnerRequestLater,
-                                         title: l10n.t("notifications.later"), options: [])
+                                         title: l10n.t(OrbitL10n.Notifications.later), options: [])
         let ownerRequests = OwnerRequestKind.allCases.map { kind in
             UNNotificationCategory(
                 identifier: Notifications.ownerRequestCategory(kind),

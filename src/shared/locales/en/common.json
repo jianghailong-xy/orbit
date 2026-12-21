@@ -28,5 +28,6 @@
   "monthAgo": "{count, plural, one {{count} month ago} other {{count} months ago}}",
   "monthFromNow": "{count, plural, one {in {count} month} other {in {count} months}}",
   "yearAgo": "{count, plural, one {{count} year ago} other {{count} years ago}}",
-  "yearFromNow": "{count, plural, one {in {count} year} other {in {count} years}}"
+  "yearFromNow": "{count, plural, one {in {count} year} other {in {count} years}}",
+  "addToOrbit": "Add to Orbit"
 }

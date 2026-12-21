@@ -191,19 +191,23 @@ public enum Notifications {
     }
 
     /// The first action's title on an owner request's alert. Each opens the card on its input.
-    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind) -> String {
+        ownerRequestActionTitle(kind, l10n: OrbitL10n(.en))
+    }
+
+    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind, l10n: OrbitL10n) -> String {
         switch kind {
-        case .secret:     return l10n.t("notifications.provideKey")
-        case .decision:   return l10n.t("notifications.answer")
-        case .manualStep: return l10n.t("notifications.markDone")
-        case .confirm:    return l10n.t("notifications.review")
-        case .wikiCreate: return l10n.t("notifications.review")
-        case .settingsChange: return l10n.t("notifications.review")
-        case .browserSignIn: return l10n.t("notifications.signIn")
-        case .change: return l10n.t("notifications.review")
-        case .projectReopen: return l10n.t("notifications.review")
-        case .gitIdentity: return l10n.t("notifications.review")
-        case .landingPolicyChange: return l10n.t("notifications.review")
+        case .secret:     return l10n.t(OrbitL10n.Notifications.provideKey)
+        case .decision:   return l10n.t(OrbitL10n.Notifications.answer)
+        case .manualStep: return l10n.t(OrbitL10n.Notifications.markDone)
+        case .confirm:    return l10n.t(OrbitL10n.Notifications.review)
+        case .wikiCreate: return l10n.t(OrbitL10n.Notifications.review)
+        case .settingsChange: return l10n.t(OrbitL10n.Notifications.review)
+        case .browserSignIn: return l10n.t(OrbitL10n.Notifications.signIn)
+        case .change: return l10n.t(OrbitL10n.Notifications.review)
+        case .projectReopen: return l10n.t(OrbitL10n.Notifications.review)
+        case .gitIdentity: return l10n.t(OrbitL10n.Notifications.review)
+        case .landingPolicyChange: return l10n.t(OrbitL10n.Notifications.review)
         }
     }
 
@@ -215,8 +219,8 @@ public enum Notifications {
         let key = PublicID.storageKey(requestID)
         return NotificationContent(
             identifier: "owner-request-\(key)",
-            title: l10n.t("notifications.reminderTitle", ["title": .text(title)]),
-            body: l10n.t("notifications.reminded"),
+            title: l10n.t(OrbitL10n.Notifications.reminderTitle, ["title": .text(title)]),
+            body: l10n.t(OrbitL10n.Notifications.reminded),
             categoryIdentifier: ownerRequestCategory(kind),
             threadIdentifier: "owner-request-\(sessionID)",
             route: .session(sessionID),
@@ -261,8 +265,8 @@ public enum Notifications {
         case let .needsApproval(sid, title, count):
             return NotificationContent(
                 identifier: "approval-\(sid)",
-                title: l10n.t("notifications.needsApproval"),
-                body: count > 1 ? l10n.t("notifications.pending", ["title": .text(title), "count": .number(count)]) : title,
+                title: l10n.t(OrbitL10n.Notifications.needsApproval),
+                body: count > 1 ? l10n.t(OrbitL10n.Notifications.pending, ["title": .text(title), "count": .number(count)]) : title,
                 categoryIdentifier: approvalCategory,
                 threadIdentifier: sid,
                 route: .session(sid),
@@ -271,7 +275,7 @@ public enum Notifications {
             let failed = status == .failed
             return NotificationContent(
                 identifier: "finished-\(sid)",
-                title: l10n.t(failed ? "notifications.sessionFailed" : "notifications.sessionFinished"),
+                title: l10n.t(failed ? OrbitL10n.Notifications.sessionFailed : OrbitL10n.Notifications.sessionFinished),
                 body: title,
                 categoryIdentifier: sessionCategory,
                 threadIdentifier: sid,
@@ -284,7 +288,7 @@ public enum Notifications {
             let key = PublicID.storageKey(wid)
             return NotificationContent(
                 identifier: "watch-\(key)-\(generation)",
-                title: l10n.t("notifications.watchMatched"),
+                title: l10n.t(OrbitL10n.Notifications.watchMatched),
                 body: condition,
                 categoryIdentifier: "",
                 threadIdentifier: "watch-\(key)",

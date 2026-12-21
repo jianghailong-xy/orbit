@@ -36,5 +36,7 @@
   "uploadProgress": "{sent} of {total}",
   "uploadUnderMinute": "under a minute left",
   "uploadMinutes": "about {count} min left",
-  "shareKeptFirst": "Only the first {max} of {total} items were added."
+  "shareKeptFirst": "Only the first {max} of {total} items were added.",
+  "shareTextReady": "Your text is ready in “{title}” — tap to finish",
+  "shareFilesReady": "{count, plural, one {1 file ready} other {{count} files ready}} in “{title}” — tap to finish"
 }

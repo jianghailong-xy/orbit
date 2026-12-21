@@ -97,25 +97,25 @@ struct OrbitApp: App {
             // session page. Replaces SwiftUI's default File ▸ New Window (Orbit is single-window), so
             // the standard "New" slot now starts a session instead.
             CommandGroup(replacing: .newItem) {
-                Button(model.l10n.t("macos.newSession")) { model.newSessionInCurrentAgent() }
+                Button(model.l10n.t(OrbitL10n.Macos.newSession)) { model.newSessionInCurrentAgent() }
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(!model.signedIn || model.newSessionTarget == nil)
             }
             // ⌘D → complete the open session. Disabled unless a session's console is showing.
             CommandGroup(after: .newItem) {
-                Button(model.l10n.t("macos.completeSession")) { model.completeCurrentSession() }
+                Button(model.l10n.t(OrbitL10n.Macos.completeSession)) { model.completeCurrentSession() }
                     .keyboardShortcut("d", modifiers: .command)
                     .disabled(!model.signedIn || !model.canCompleteCurrentSession)
             }
             // Standard "Check for Updates…" in the app menu (right after "About Orbit").
             CommandGroup(after: .appInfo) {
-                Button(model.l10n.t("macos.checkUpdates")) { updater.checkForUpdates() }
+                Button(model.l10n.t(OrbitL10n.Macos.checkUpdates)) { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
             // Standard "Settings…" (⌘,) in the app menu — opens the same in-window Settings shell
             // as the sidebar account menu instead of a separate Settings window.
             CommandGroup(replacing: .appSettings) {
-                Button(model.l10n.t("macos.settings")) {
+                Button(model.l10n.t(OrbitL10n.Macos.settings)) {
                     model.openSettings(page: .general)
                     summonMainWindow()
                 }
@@ -124,7 +124,7 @@ struct OrbitApp: App {
             }
             // ⌥⌘S → toggle the flat Mac sidebar (replaces NavigationSplitView's built-in sidebar menu item).
             CommandGroup(replacing: .sidebar) {
-                Button(model.l10n.t("macos.toggleSidebar")) {
+                Button(model.l10n.t(OrbitL10n.Macos.toggleSidebar)) {
                     NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil)
                 }
                 .keyboardShortcut("s", modifiers: [.command, .option])
@@ -134,7 +134,7 @@ struct OrbitApp: App {
             // Screen" lives in the View menu under ⌃⌘F; this adds the ⌘⇧F combo as well and keeps
             // it next to the system item.
             CommandGroup(after: .sidebar) {
-                Button(model.l10n.t("macos.toggleFullScreen")) {
+                Button(model.l10n.t(OrbitL10n.Macos.toggleFullScreen)) {
                     (NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
@@ -144,22 +144,22 @@ struct OrbitApp: App {
             // `.disabled` is read once at launch and not again when the size changes (⌘0 stayed greyed out on the Mac
             // run), and at either end of the ladder the step does nothing anyway.
             CommandGroup(before: .toolbar) {
-                Button(model.l10n.t("macos.bigger")) { OrbitTextScale.shared.enlarge() }
+                Button(model.l10n.t(OrbitL10n.Macos.bigger)) { OrbitTextScale.shared.enlarge() }
                     .keyboardShortcut("+", modifiers: .command)
-                Button(model.l10n.t("macos.smaller")) { OrbitTextScale.shared.shrink() }
+                Button(model.l10n.t(OrbitL10n.Macos.smaller)) { OrbitTextScale.shared.shrink() }
                     .keyboardShortcut("-", modifiers: .command)
-                Button(model.l10n.t("macos.actualSize")) { OrbitTextScale.shared.reset() }
+                Button(model.l10n.t(OrbitL10n.Macos.actualSize)) { OrbitTextScale.shared.reset() }
                     .keyboardShortcut("0", modifiers: .command)
                 Divider()
             }
             // ⌘1…⌘9 → jump to the Nth agent in sidebar order. Registered as menu commands so the
             // shortcuts fire from any view (not just the sidebar) and are discoverable in the menu
             // bar. The list past nine agents is reachable from the sidebar only.
-            CommandMenu(model.l10n.t("macos.go")) {
+            CommandMenu(model.l10n.t(OrbitL10n.Macos.go)) {
                 // ⌘K → the cross-scope session palette. Lives in Go, alongside ⌘1…⌘9: it's the
                 // same act (jump somewhere), just not limited to the nine agents or to the
                 // sessions the sidebar's current scope happens to be showing.
-                Button(model.l10n.t("macos.searchSessions")) { model.searchOpen = true }
+                Button(model.l10n.t(OrbitL10n.Macos.searchSessions)) { model.searchOpen = true }
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(!model.signedIn)
                 Divider()
@@ -174,7 +174,7 @@ struct OrbitApp: App {
 
         // A session's Worktree changes and a workspace's Main checkout, each in a window of its own beside the
         // session window (board docs/mocks/macos-worktree-review-window). One window per session or workspace.
-        WindowGroup(model.l10n.t("macos.worktreeChanges"), id: ReviewWindows.worktreeWindowID, for: String.self) { $sessionID in
+        WindowGroup(model.l10n.t(OrbitL10n.Macos.worktreeChanges), id: ReviewWindows.worktreeWindowID, for: String.self) { $sessionID in
             if let sessionID {
                 reviewWindow(WorktreeChangesWindow(sessionID: sessionID))
             }
@@ -184,7 +184,7 @@ struct OrbitApp: App {
         // Links belong to the session window; a review group never opens a window for one.
         .handlesExternalEvents(matching: [])
 
-        WindowGroup(model.l10n.t("macos.mainCheckout"), id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $workspaceID in
+        WindowGroup(model.l10n.t(OrbitL10n.Macos.mainCheckout), id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $workspaceID in
             if let workspaceID {
                 reviewWindow(MainCheckoutWindow(workspaceID: workspaceID))
             }
@@ -194,7 +194,7 @@ struct OrbitApp: App {
 
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
-        Window(model.l10n.t("macos.thisMac"), id: Self.runnerWindowID) {
+        Window(model.l10n.t(OrbitL10n.Macos.thisMac), id: Self.runnerWindowID) {
             RunnerManagerWindow().environment(model).environment(launchAtLogin)
                 .environment(\.l10n, model.l10n)
                 .environment(\.locale, Locale(identifier: model.resolvedUiLanguage.rawValue))

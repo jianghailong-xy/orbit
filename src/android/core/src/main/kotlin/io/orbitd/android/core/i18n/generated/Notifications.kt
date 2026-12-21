@@ -42,6 +42,8 @@ object Notifications {
     const val uploadUnderMinute = "notifications.uploadUnderMinute"
     const val uploadMinutes = "notifications.uploadMinutes"
     const val shareKeptFirst = "notifications.shareKeptFirst"
+    const val shareTextReady = "notifications.shareTextReady"
+    const val shareFilesReady = "notifications.shareFilesReady"
 }
 
 internal val notificationsEn: Map<String, List<Node>> = mapOf(
@@ -83,6 +85,8 @@ internal val notificationsEn: Map<String, List<Node>> = mapOf(
     "notifications.uploadUnderMinute" to listOf(Node.Text("under a minute left")),
     "notifications.uploadMinutes" to listOf(Node.Text("about "), Node.Arg("count"), Node.Text(" min left")),
     "notifications.shareKeptFirst" to listOf(Node.Text("Only the first "), Node.Arg("max"), Node.Text(" of "), Node.Arg("total"), Node.Text(" items were added.")),
+    "notifications.shareTextReady" to listOf(Node.Text("Your text is ready in “"), Node.Arg("title"), Node.Text("” — tap to finish")),
+    "notifications.shareFilesReady" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 file ready")), "other" to listOf(Node.Arg("count"), Node.Text(" files ready")))), Node.Text(" in “"), Node.Arg("title"), Node.Text("” — tap to finish")),
 )
 
 internal val notificationsZhHans: Map<String, List<Node>> = mapOf(
@@ -124,4 +128,6 @@ internal val notificationsZhHans: Map<String, List<Node>> = mapOf(
     "notifications.uploadUnderMinute" to listOf(Node.Text("剩余不到一分钟")),
     "notifications.uploadMinutes" to listOf(Node.Text("剩余约 "), Node.Arg("count"), Node.Text(" 分钟")),
     "notifications.shareKeptFirst" to listOf(Node.Text("仅添加了 "), Node.Arg("total"), Node.Text(" 项中的前 "), Node.Arg("max"), Node.Text(" 项。")),
+    "notifications.shareTextReady" to listOf(Node.Text("文本已添加到“"), Node.Arg("title"), Node.Text("” — 点击继续")),
+    "notifications.shareFilesReady" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个文件已添加")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件已添加")))), Node.Text("到“"), Node.Arg("title"), Node.Text("” — 点击继续")),
 )

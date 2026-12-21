@@ -501,17 +501,17 @@ struct WorktreeReviewMenuCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .toolbar) {
             Divider()
-            Button(l10n.t("macos.previousFile")) { review?.previous?() }
+            Button(l10n.t(OrbitL10n.Macos.previousFile)) { review?.previous?() }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(review?.previous == nil)
-            Button(l10n.t("macos.nextFile")) { review?.next?() }
+            Button(l10n.t(OrbitL10n.Macos.nextFile)) { review?.next?() }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 .disabled(review?.next == nil)
             Divider()
-            Button(l10n.t("macos.unifiedDiff")) { review?.setMode(.unified) }
+            Button(l10n.t(OrbitL10n.Macos.unifiedDiff)) { review?.setMode(.unified) }
                 .keyboardShortcut("1", modifiers: [.command, .option])
                 .disabled(review == nil)
-            Button(l10n.t("macos.splitDiff")) { review?.setMode(.split) }
+            Button(l10n.t(OrbitL10n.Macos.splitDiff)) { review?.setMode(.split) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 .disabled(review == nil)
         }

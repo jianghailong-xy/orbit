@@ -32,6 +32,7 @@ export const messages: Messages = {
   "common.monthFromNow": [["plural","count",{"one":[["arg","count"],["text"," 个月后"]],"other":[["arg","count"],["text"," 个月后"]]}]],
   "common.yearAgo": [["plural","count",{"one":[["arg","count"],["text"," 年前"]],"other":[["arg","count"],["text"," 年前"]]}]],
   "common.yearFromNow": [["plural","count",{"one":[["arg","count"],["text"," 年后"]],"other":[["arg","count"],["text"," 年后"]]}]],
+  "common.addToOrbit": [["text","添加到 Orbit"]],
   "settings.title": [["text","设置"]],
   "settings.appearance": [["text","外观"]],
   "settings.theme": [["text","主题"]],
@@ -108,5 +109,7 @@ export const messages: Messages = {
   "notifications.uploadUnderMinute": [["text","剩余不到一分钟"]],
   "notifications.uploadMinutes": [["text","剩余约 "],["arg","count"],["text"," 分钟"]],
   "notifications.shareKeptFirst": [["text","仅添加了 "],["arg","total"],["text"," 项中的前 "],["arg","max"],["text"," 项。"]],
+  "notifications.shareTextReady": [["text","文本已添加到“"],["arg","title"],["text","” — 点击继续"]],
+  "notifications.shareFilesReady": [["plural","count",{"one":[["text","1 个文件已添加"]],"other":[["arg","count"],["text"," 个文件已添加"]]}],["text","到“"],["arg","title"],["text","” — 点击继续"]],
 };
 export const { t, segments } = createTranslator("zh-Hans", messages);

@@ -13,6 +13,8 @@ final class PushRegistrar {
 
     private var pendingToken: Data?
     private var report: ((Data) async -> Void)?
+    private var work: Task<Void, Never>?
+    private var generation = 0
 
     /// The token as the server stores it: lowercase hex.
     nonisolated static func hex(_ token: Data) -> String { token.map { String(format: "%02x", $0) }.joined() }
@@ -39,14 +41,36 @@ final class PushRegistrar {
 
     /// Install the reporter (once signed in) and flush any token that arrived before sign-in.
     func setReporter(_ reporter: @escaping (Data) async -> Void) {
+        generation += 1
         report = reporter
-        if let pendingToken { Task { await reporter(pendingToken) } }
+        if let pendingToken { enqueue(pendingToken, reporter) }
     }
 
     /// Called by the app delegate when APNs returns the token.
     func deliver(_ token: Data) {
         pendingToken = token
-        if let report { Task { await report(token) } }
+        if let report { enqueue(token, report) }
+    }
+
+    func updateLocale(_ update: @escaping (Data) async -> Void) {
+        if let pendingToken, report != nil { enqueue(pendingToken, update) }
+    }
+
+    func stopReporting() {
+        generation += 1
+        report = nil
+    }
+
+    // Registration and locale-only patches share one ordered lane, including during an APNs
+    // token callback. An older completion cannot overwrite the language of a later choice.
+    private func enqueue(_ token: Data, _ operation: @escaping (Data) async -> Void) {
+        let previous = work
+        let current = generation
+        work = Task {
+            await previous?.value
+            guard current == generation else { return }
+            await operation(token)
+        }
     }
 }
 
@@ -98,16 +122,19 @@ extension AppModel {
     }
 
     func updatePushLocale() {
-        guard let baseURL, let token = PushRegistrar.shared.tokenHex else { return }
+        guard let baseURL else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
-        let language = resolvedUiLanguage
-        Task { try? await api.updateDeviceLocale(token: token, locale: language) }
+        PushRegistrar.shared.updateLocale { [weak self] token in
+            guard let self, self.signedIn, self.baseURL == baseURL else { return }
+            try? await api.updateDeviceLocale(token: PushRegistrar.hex(token), locale: self.resolvedUiLanguage)
+        }
     }
 
     /// Take this device off the account's pushes. Call from `logout` before it clears the tokens: iOS
     /// draws an alert push itself, so a signed-out app can't hold one back — only dropping the
     /// server's registration stops them. The access token is read now; the request goes out after.
     func disablePush() {
+        PushRegistrar.shared.stopReporting()
         guard let baseURL, let accessToken = tokenStore.token(for: baseURL),
               let token = PushRegistrar.shared.tokenHex else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
