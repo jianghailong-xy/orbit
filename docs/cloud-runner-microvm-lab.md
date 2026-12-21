@@ -5,7 +5,8 @@ a scratch RBD namespace on the cluster's Ceph. It follows the runbook
 ([`deploy/managed-runner/blk-csi/README.md`](../deploy/managed-runner/blk-csi/README.md)) as written and reports where
 it is wrong. Orbit task 35ISYbxp86XEGjJ43OGL3, project "Cloud runner microVMs: build the VM runner and pilot it".
 
-Every result cites the Orbit background job that ran it (`bgj_…`). The lab is driven by
+Every step passed, three of them only after the defect they found was fixed and landed (see Defects). Every
+result cites the Orbit background job that ran it (`bgj_…`). The lab is driven by
 [`scripts/managed-runner/lab/vm-runner-lab.py`](../scripts/managed-runner/lab/vm-runner-lab.py): `nodes`, `install`,
 `server`, `walk <step>`, `remove` and `check`.
 
@@ -98,6 +99,22 @@ The fix landed on the project's line (c4b883052e, 4e50f92445, 9a40e90104, e1d117
 retires a sealed generation by itself, the plugin answers a further try of it with
 `generation N's record is sealed; a new generation is needed`, and the runner's last error carries the kubelet's mount
 failure, which the manager reads from the runner namespace's events.
+
+## Removal
+
+| Step | Result | Job |
+| --- | --- | --- |
+| 6.1 every VM runner back to runc | pass: the pilot back to runc on the same claim with its data, no VM runner left. The runbook's listing of VM Pods, open records and storage units printed none of them, but the command exited -9 and the kernel logged no kill, so its exit code proves nothing; the VM node was removed whole afterwards | bgj_bf0877f75c6e |
+| 6.2 VM runners off in the profile | pass: a switch to the VM shape is refused with 409 | bgj_bf0877f75c6e |
+| 6.3 the manifests, the label and the taint | pass | bgj_bf0877f75c6e |
+| 6.4 `node-setup.sh remove` | pass: none of its files left, the key included | bgj_bf0877f75c6e |
+| 6.5 the storage daemon's key | pass: `client.orbit-vm-lab-blk` removed | bgj_bf0877f75c6e |
+| The lab's own: its claims and RBD images, Ceph-CSI's objects and key, the namespace, the nodes, the server, its images, its directory | pass on the second run. The first stopped at `rbd rm`: one image was still watched by the stopped runc node's client; the second waited out that watch | bgj_bf0877f75c6e, bgj_cdb9068dfc0d |
+| The removal check | pass: no unit, process, port, container, image or directory of the lab on the host; no RBD namespace `orbit-vm-lab`, no RADOS object in it and no Ceph client of the lab | bgj_cdb9068dfc0d |
+
+Left on purpose: the public base images the lab ran (`postgres:16-alpine`, `nats:2.15-alpine`, the Ceph CLI image),
+which the host had in use before. The cluster's OSD blocklist lists four entries of 192.168.1.11 with no expiry; the
+lab's clients were seen as 192.168.1.12, and the plugin's own entries expire after 60 s, so those are not the lab's.
 
 ## Defects
 
