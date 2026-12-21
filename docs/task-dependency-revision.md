@@ -89,9 +89,10 @@ UPDATE "task_dependency_revision" r SET "revision" = r."revision" + 1
 ## 3. (HISTORY) dispatch 侧：读/锁 + 提交边界复查
 
 > **本节描述的 dispatch 侧两半今天都已删除**（`6418a1e5`，2026-08-23，随 coordinator 控制环一起：
-> `ProjectAuthorizationService` 与 `ProjectTaskDispatcherService`）。它们留在这里，是因为 0132 装进
-> **数据库**的那一半还在——表、三个推进触发器、提交边界 `session_dispatch_dependency_check`——而下面是
-> 那次 migration 的记录。今天 `src/apiserver/src` 里没有一处读 `task_dependency_revision`。
+> `ProjectAuthorizationService` 与 `ProjectTaskDispatcherService`）。HISTORY: the half 0132 put in the
+> **database** outlived them until 2341 — the table, its seed trigger and its three advance triggers were dropped by
+> `2341_retire_task_dependency_revision`; only the commit-time check `session_dispatch_dependency_check`
+> is still installed. What follows is the record of that migration.
 
 ~~`ProjectAuthorizationService.authorizeInTransaction`~~（当时的 fencing transaction，已随控制环删除）
 在锁完前置 Task 之后加一条：
@@ -126,8 +127,9 @@ writer    持有 user(10)      →  等 revision(70)  （边写之后的推进�
 
 **这条语句今天不存在了**（**已删除：`6418a1e5`**）：`ProjectTaskDispatcherService` 与产生上面那个
 `40P01` 的 `ProjectAuthorizationService` 一起随控制环删除，所以 I4 在应用侧的两半都没有现役实现。
-回归保留，因为它测的是 0132 装进数据库的那套边界（表、推进触发器、`session_dispatch_dependency_check`），
-不是今天谁会发出的语句——夹具与 migration 的文本由 spec 直接钉住，历史不会漂。
+HISTORY: that regression (`deadlock/dependency-revision.pg.spec.ts`) was kept while the table and its advance
+triggers were installed, and 2341 retired it with them. Its successor, `deadlock/dispatch-dependency-check.pg.spec.ts`,
+keeps only what is still in the database: `session_dispatch_dependency_check` and an edge write that leaves the Task alone.
 
 它还有一个副作用值得写下来：`FOR KEY SHARE` 与 `FOR UPDATE` 冲突，所以**一次派发和本 owner 的任何边
 写入现在完全串行**。这意味着今天所有边写入方（它们全都拿 owner mutex）与派发之间，秩 10 就已经是一道

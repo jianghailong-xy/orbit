@@ -37,9 +37,11 @@ import type { Prisma } from '@prisma/client';
  *  HISTORY — where I4 comes from (0132 to 2341). From 0132 a Coordinator dispatch locked a per-Task
  *  `task_dependency_revision` row at rank 70 FOR SHARE while it read the edge set, and its Session
  *  insert reached the owner row (10) through `session_owner_id_fkey`; without the owner taken first
- *  it deadlocked against an edge writer holding 10 and waiting for 70. Its only reader,
- *  `ProjectTaskDispatcherService`, was deleted with the coordinator loop in `6418a1e5`
- *  (2026-08-23), and 2341 dropped the table with its triggers and functions. The path that starts
+ *  it deadlocked against an edge writer holding 10 and waiting for 70. Its only reader was
+ *  `ProjectAuthorizationService.authorizeInTransaction` (project-authorization.service.ts:937 at
+ *  `6418a1e5^`), called inside `ProjectTaskDispatcherService`'s dispatch transaction, which took
+ *  the owner row first; both were deleted with the coordinator loop in `6418a1e5` (2026-08-23),
+ *  and 2341 dropped the table with its triggers and functions. The path that starts
  *  a run today (`TasksService.execute` → `sessions.create` / `sessions.resume`) reaches rank 70 not
  *  at all; what 0132 left in force is `session_dispatch_dependency_check`, which refuses at COMMIT
  *  a session whose task has a prerequisite that is not DONE.

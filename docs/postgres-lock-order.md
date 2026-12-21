@@ -113,7 +113,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 | `TasksService.update` | 仅当重构 | 仅当改 `listId` | 仅当会**两次**写该行（0132 起只剩 supersession；依赖替换不再算） | 兼容性预锁或 scope fence | 0178 已删除 task → acceptance 触发器；现存预锁不参与 DONE 语义 |
 | `TasksService.dispatchStalledListForemen` | — | — | — | — | 裸 INSERT；0178 后不再触发 project acceptance 写 |
 | `TasksService.applyDag` | ✔ | — | — | — | 0132 起只写边，一个 `task` 行都不写 ⇒ 没有第二次写、没有外键重查 |
-| `TasksService.addDependency` / `removeDependency` | ✔ | — | — | — | 同上；两侧推进同一个 revision 行（秩 70） |
+| `TasksService.addDependency` / `removeDependency` | ✔ | — | — | — | 同上；两侧推进同一个 `task_dispatch_epoch` 行（秩 70；HISTORY: until 2341 also 0132's revision row） |
 | `TasksService.deleteAndStopRuns` | ✔ | — | ✔（附着的 run） | ✔（这些 task 的 project） | 锁序**唯一声明的例外**，见 §5 |
 | `TasksService.consumeRunAt` | — | — | — | — | 单行单语句；`run_at` 不在任何触发器的列表里 |
 | `TasksService.clearFailedForRetry` | — | — | — | — | 0178 后单行 `status` 写不再触发 project acceptance 写 |

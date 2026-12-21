@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
  * instead of it.
  *
  * `common/lock-order.ts` states the order itself — user (10), task_list (20), session (30),
- * project (40), task (50), children (60), revision (70) — and every rank in it was read off
+ * project (40), task (50), children (60), dispatch epoch (70) — and every rank in it was read off
  * `pg_locks` rather than inferred. This module does not restate it and does not re-derive it. It
  * answers the one question that order cannot answer on its own: WHICH writes take rank 40 at all.
  *

@@ -14346,7 +14346,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.assertOwnedTasks(ownerId, [taskId]);
     if (!UUID_RE.test(dependsOnTaskId)) throw new NotFoundException('task not found');
     await this.assertEdgeSparesVerifier(ownerId, taskId, actingSessionId);
-    // Retried whole: one DELETE and the revision it advances, both re-derived under the owner
+    // Retried whole: one DELETE and the dispatch epoch row it advances, both re-derived under the owner
     // mutex on every attempt. Removing an edge that is already gone is the same answer either way.
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.lockDependencyGraph(tx, ownerId);

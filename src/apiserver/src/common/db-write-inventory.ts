@@ -2874,7 +2874,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'tasks/tasks.service.ts#create',
     shape: 'TX_RETRIED',
-    locks: 'user FOR UPDATE (rank 10, whenever it restructures), task_list FOR KEY SHARE (20), the creator and predecessor Sessions FOR KEY SHARE (30), project FOR NO KEY UPDATE (40 when it retires a predecessor), then the successor/source task rows (50), dependency edges (60), and dependency revision triggers (70). Last, through the user door, the `activity` row recording the credential (`recordTasksCreated`), which has no foreign key or trigger and locks nothing else.',
+    locks: 'user FOR UPDATE (rank 10, whenever it restructures), task_list FOR KEY SHARE (20), the creator and predecessor Sessions FOR KEY SHARE (30), project FOR NO KEY UPDATE (40 when it retires a predecessor), then the successor/source task rows (50), dependency edges (60), and the dispatch epoch rows the 0137 triggers seed and advance (70). Last, through the user door, the `activity` row recording the credential (`recordTasksCreated`), which has no foreign key or trigger and locks nothing else.',
     identity: 'The key built from `(session, turn, title, description)` above the closure.',
     isolation: '',
     attempts: 4,
@@ -3019,7 +3019,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'tasks/tasks.service.ts#addDependency',
     shape: 'TX_RETRIED',
-    locks: 'user FOR UPDATE (rank 10), then the edge INSERT and the revision it advances (60/70).',
+    locks: 'user FOR UPDATE (rank 10), then the edge INSERT and the dispatch epoch row it advances (60/70).',
     identity: 'The edge itself — `(taskId, dependsOnTaskId)` is unique.',
     isolation: '',
     attempts: 4,
