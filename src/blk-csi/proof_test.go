@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -170,7 +171,7 @@ func proofNode(t *testing.T, f *fixture) (host, func(string) error) {
 	if err = os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	h := scratchHost{&linuxHost{c, root, "/proc"}}
+	h := scratchHost{&linuxHost{c, root, "/proc", "/sys/fs/cgroup"}}
 	f.scope.pool, f.scope.namespace = "kubernetes", *scratch
 	attrs := f.source["volumeAttributes"].(object)
 	attrs["pool"], attrs["radosNamespace"] = f.scope.pool, f.scope.namespace
@@ -329,7 +330,7 @@ func TestStopProof28(t *testing.T) {
 		got := f.read(t, int(want.Start.Generation))
 		return got.final() && got.Start.Runner == runner && got.Start.Pod.UID == podUID && got.Start.Node == f.node &&
 			got.Start.PVCUID == pvcUID && got.Start.VolumeHandle == "handle" && got.Start.Image == want.Start.Image &&
-			*got.Stop.Daemon == *want.Start.Daemon
+			reflect.DeepEqual(got.Stop.Daemon, want.Start.Daemon)
 	}
 	judge := func() error {
 		unlock, err := h.lock(r.Start)
@@ -361,7 +362,7 @@ func TestStopProof28(t *testing.T) {
 		}
 		return true
 	}
-	expect(watched(r.Start.Daemon.Watcher), "Ceph lists just the recorded watcher")
+	expect(watched(*r.Start.Daemon.Watcher), "Ceph lists just the recorded watcher")
 	expect(!gate(r), "no stop judgement yet")
 	err = judge()
 	expect(status.Code(err) == codes.Unavailable && r.Stop.Verdict == notStopped, "live daemon is NOT_STOPPED")
@@ -372,7 +373,7 @@ func TestStopProof28(t *testing.T) {
 	expect(status.Code(err) == codes.Unavailable, "second daemon refused")
 	expect(named(err, "unit ", "ceph watcher"), "second start names unit and watcher")
 	expect(action("duplicate") != nil, "systemd refuses the same unit name")
-	expect(watched(r.Start.Daemon.Watcher), "first watcher remains alone")
+	expect(watched(*r.Start.Daemon.Watcher), "first watcher remains alone")
 	_, err = f.get(ctx, "blk-"+runner+"-2")
 	expect(errors.Is(err, missing), "no record for generation 2")
 	step("freeze")
@@ -382,7 +383,7 @@ func TestStopProof28(t *testing.T) {
 	expect(named(err, "freezer frozen", "pid ") && !named(err, "ceph watcher"), "node alone proves a holder")
 	expect(!gate(r), "gate refuses a frozen daemon")
 	step("thaw")
-	expect(eventually(t, func() bool { return watched(r.Start.Daemon.Watcher) }) == nil, "same client returns after thaw")
+	expect(eventually(t, func() bool { return watched(*r.Start.Daemon.Watcher) }) == nil, "same client returns after thaw")
 	f.request.VolumeId = "inline"
 	expect(retire(), "generation 1 stops")
 	expect(gate(r), "gate accepts generation 1")

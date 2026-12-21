@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func testHost(t *testing.T) *linuxHost {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &linuxHost{c, t.TempDir(), t.TempDir()}
+	return &linuxHost{c, t.TempDir(), t.TempDir(), t.TempDir()}
 }
 
 func TestHostLocks(t *testing.T) {
@@ -51,24 +52,31 @@ func TestUnit(t *testing.T) {
 		"PrivateTmp=yes", "PrivateDevices=yes", "ProtectSystem=strict", "ProtectControlGroups=yes", "TasksMax=512", "MemoryMax=1G",
 		"KillMode=control-group", "SendSIGKILL=yes", "Restart=no", "TimeoutStopSec=15",
 		"IPAddressDeny=any", "IPAddressAllow=192.0.2.1 192.0.2.2 192.0.2.3",
-		"LoadCredential=ceph-key:/etc/orbit-blk/ceph-key", "BindPaths=/var/lib/orbit-blk/" + runner + "/2:/run/orbit-export",
+		"LoadCredential=ceph-key:/etc/orbit-blk/ceph-key",
+		"BindPaths=/var/lib/orbit-blk/" + runner + "/2:/run/orbit-export /var/lib/orbit-blk/" + runner + "/2.control:/run/orbit-control",
+		"ReadWritePaths=/run/orbit-export /run/orbit-control",
 		"secret,id=key0,file=/run/credentials/" + s.unit() + "/ceph-key,format=base64",
-		"type=vhost-user-blk,id=exp0,node-name=vol0,addr.type=unix,addr.path=/run/orbit-export/blk.sock,writable=on,num-queues=2,iothread=iot0",
+		"socket,id=qmp,path=/run/orbit-control/qmp.sock,server=on,wait=off", "chardev=qmp,mode=control",
 	} {
 		if !slices.Contains(args, want) {
 			t.Errorf("unit missing %s", want)
 		}
 	}
-	block := args[slices.Index(args, "--blockdev")+1]
-	for _, field := range []string{"driver=rbd", "pool=kubernetes", "namespace=proof", "image=disk", "user=orbit-proof", "key-secret=key0", "auth-client-required.0=cephx", "discard=unmap", "cache.direct=off", "conf=/run/credentials/" + s.unit() + "/ceph-conf", "server.1.host=192.0.2.2"} {
-		if !slices.Contains(strings.Split(block, ","), field) {
-			t.Errorf("missing %s", field)
-		}
+	if slices.Contains(args, "--blockdev") || slices.Contains(args, "--export") {
+		t.Fatal("the initial unit can open an image before its identity is recorded")
 	}
-	if strings.Contains(block, "size=") || strings.Contains(block, "192.0.2.3") {
-		t.Errorf("fixed size or wrong monitor: %s", block)
+	credentials := "/run/credentials/" + s.unit()
+	wantOptions := map[string]any{
+		"driver": "rbd", "node-name": "vol0", "pool": "kubernetes", "namespace": "proof", "image": "disk",
+		"user": "orbit-proof", "key-secret": "key0", "auth-client-required": []string{"cephx"},
+		"server":  []map[string]string{{"host": "192.0.2.1", "port": "3300"}, {"host": "192.0.2.2", "port": "3300"}},
+		"discard": "unmap", "cache": map[string]any{"direct": false}, "conf": credentials + "/ceph-conf",
 	}
-	if strings.Contains(h.blockdev(image{"kubernetes", "", "disk"}, "/cred"), "namespace=") {
+	if options := h.blockdevOptions(s.Image, credentials); !reflect.DeepEqual(options, wantOptions) {
+		t.Errorf("QMP blockdev options:\n%#v\nwant:\n%#v", options, wantOptions)
+	}
+	withoutNamespace := h.blockdevOptions(image{"kubernetes", "", "disk"}, "/cred")
+	if _, present := withoutNamespace["namespace"]; present {
 		t.Fatal("unexpected namespace")
 	}
 	data, err := os.ReadFile("../../scripts/microvm-spike/host/qsd-librbd.conf")
@@ -177,7 +185,7 @@ func TestCeph(t *testing.T) {
 
 func TestStaleLock(t *testing.T) {
 	h := testHost(t)
-	s := start{Image: image{"kubernetes", "proof", "disk"}, Daemon: &daemon{Watcher: localWatch}}
+	s := start{Image: image{"kubernetes", "proof", "disk"}, Daemon: &daemon{Watcher: &localWatch}}
 	var calls []string
 	var locks string
 	h.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
@@ -209,5 +217,42 @@ func TestStaleLock(t *testing.T) {
 		"rbd --rbd-blocklist-expire-seconds=60 lock rm kubernetes/proof/disk auto 44 client.123",
 	}) {
 		t.Fatal(calls, err)
+	}
+}
+
+func TestUnitCgroup(t *testing.T) {
+	h := testHost(t)
+	s := start{Runner: runner}
+	h.run = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("ActiveState=failed\nMainPID=0\nControlGroup=/system.slice/orbit-blk-test.service\n"), nil
+	}
+	dir := h.cgroups + "/system.slice/orbit-blk-test.service"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/cgroup.procs", []byte("123\n456\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	u, err := h.inspect(t.Context(), s)
+	if err != nil || !reflect.DeepEqual(u.cgroupPIDs, []int{123, 456}) {
+		t.Fatalf("unit cgroup: %+v, %v", u, err)
+	}
+	if err = os.WriteFile(dir+"/cgroup.procs", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if u, err = h.inspect(t.Context(), s); err != nil || len(u.cgroupPIDs) != 0 {
+		t.Fatalf("empty unit cgroup: %+v, %v", u, err)
+	}
+	if err = os.Remove(dir + "/cgroup.procs"); err != nil {
+		t.Fatal(err)
+	}
+	if u, err = h.inspect(t.Context(), s); err != nil || len(u.cgroupPIDs) != 0 {
+		t.Fatalf("removed unit cgroup: %+v, %v", u, err)
+	}
+	h.run = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("ActiveState=inactive\nMainPID=0\nControlGroup=/../escape\n"), nil
+	}
+	if _, err = h.inspect(t.Context(), s); err == nil {
+		t.Fatal("an escaping cgroup path was accepted")
 	}
 }

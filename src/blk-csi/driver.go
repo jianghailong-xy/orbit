@@ -23,6 +23,7 @@ type host interface {
 	blocklist(context.Context, watcher) error
 	checkLocks(context.Context, start) error
 	launch(context.Context, *record) error
+	open(context.Context, *record) error
 	halt(context.Context, start) error
 	bind(start) error
 	cleanup(start) error
@@ -51,17 +52,26 @@ func (d *driver) NodeGetCapabilities(context.Context, *csi.NodeGetCapabilitiesRe
 	return &csi.NodeGetCapabilitiesResponse{}, nil
 }
 
-// The node is always observed first. A frozen daemon can have no watch.
-// Never evict a client based on the absence of its watch or a failed query.
-func (d *driver) holders(ctx context.Context, s start) []string {
+func (d *driver) nodeHolders(ctx context.Context, s start) []string {
 	var reasons []string
 	u, err := d.inspect(ctx, s)
 	if err != nil {
 		reasons = append(reasons, "cannot inspect unit: "+err.Error())
-	} else if u.active() || u.pid != 0 {
-		reasons = append(reasons, fmt.Sprintf("unit %s is %s (freezer %s, PID %d, invocation %s)", s.unit(), u.state, u.freezer, u.pid, u.id))
+	} else {
+		if u.active() || u.pid != 0 {
+			reasons = append(reasons, fmt.Sprintf("unit %s is %s (freezer %s, PID %d, invocation %s)", s.unit(), u.state, u.freezer, u.pid, u.id))
+		}
+		if len(u.cgroupPIDs) > 0 {
+			reasons = append(reasons, fmt.Sprintf("unit %s cgroup still has PIDs %v", s.unit(), u.cgroupPIDs))
+		}
 	}
-	reasons = append(reasons, d.processes(s)...)
+	return append(reasons, d.processes(s)...)
+}
+
+// The node is always observed first. A frozen daemon can have no watch.
+// Never evict a client based on the absence of its watch or a failed query.
+func (d *driver) holders(ctx context.Context, s start) []string {
+	reasons := d.nodeHolders(ctx, s)
 	watchers, err := d.watchers(ctx, s.Image)
 	if err != nil {
 		return append(reasons, "cannot read Ceph watchers: "+err.Error())
@@ -72,9 +82,9 @@ func (d *driver) holders(ctx context.Context, s start) []string {
 			if err := d.checkLocks(ctx, s); err != nil {
 				reasons = append(reasons, "checking RBD locks: "+err.Error())
 			}
-		case s.Daemon != nil && slices.Contains(watchers, s.Daemon.Watcher):
+		case s.Daemon != nil && s.Daemon.Watcher != nil && slices.Contains(watchers, *s.Daemon.Watcher):
 			// Keep NOT_STOPPED until a fresh observation has no watchers.
-			if err := d.blocklist(ctx, s.Daemon.Watcher); err != nil {
+			if err := d.blocklist(ctx, *s.Daemon.Watcher); err != nil {
 				reasons = append(reasons, "cannot blocklist the dead client: "+err.Error())
 			}
 		}
@@ -121,13 +131,6 @@ func (d *driver) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolu
 	if err = d.launch(ctx, r); err != nil {
 		return nil, unavailable(err)
 	}
-	ws, err := d.watchers(ctx, s.Image)
-	if err != nil {
-		return nil, unavailable(err)
-	}
-	if len(ws) != 1 {
-		return nil, status.Errorf(codes.Unavailable, "expected one watcher after start, got %d", len(ws))
-	}
 	u, err := d.inspect(ctx, s)
 	if err != nil {
 		return nil, unavailable(err)
@@ -139,7 +142,40 @@ func (d *driver) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolu
 	if err != nil {
 		return nil, unavailable(err)
 	}
-	r.Start.Daemon = &daemon{Unit: s.unit(), InvocationID: u.id, PID: u.pid, StartedAt: at, Watcher: ws[0]}
+	r.Start.Daemon = &daemon{Unit: s.unit(), InvocationID: u.id, PID: u.pid, StartedAt: at, RBDOpen: openFlag(false)}
+	if err = d.k.save(ctx, r); err != nil {
+		return nil, status.Errorf(codes.Internal, "writing daemon identity: %v", err)
+	}
+	r.Start.Daemon.RBDOpen = openFlag(true)
+	if err = d.k.save(ctx, r); err != nil {
+		return nil, status.Errorf(codes.Internal, "writing daemon open intent: %v", err)
+	}
+	if err = d.open(ctx, r); err != nil {
+		var notOpened *notOpenedError
+		if errors.As(err, &notOpened) {
+			r.Start.Daemon.RBDOpen = openFlag(false)
+			if saveErr := d.k.save(ctx, r); saveErr != nil {
+				log.Printf("recording failed open for %s: %v", s.name(), saveErr)
+			}
+		}
+		return nil, unavailable(err)
+	}
+	ws, err := d.watchers(ctx, s.Image)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	if len(ws) != 1 {
+		return nil, status.Errorf(codes.Unavailable, "expected one watcher after start, got %d", len(ws))
+	}
+	u, err = d.inspect(ctx, s)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	currentAt, startedErr := d.started(u.pid)
+	if u.state != "active" || u.description != r.description() || u.id != r.Start.Daemon.InvocationID || u.pid != r.Start.Daemon.PID || startedErr != nil || !currentAt.Equal(at) {
+		return nil, status.Error(codes.Unavailable, "the reserved storage unit changed during start")
+	}
+	r.Start.Daemon.Watcher = &ws[0]
 	if err = d.k.save(ctx, r); err != nil {
 		return nil, status.Errorf(codes.Internal, "writing daemon identity: %v", err)
 	}
@@ -155,18 +191,30 @@ func (d *driver) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolu
 
 func (d *driver) judge(ctx context.Context, r *record) error {
 	s := r.Start
-	reasons := d.holders(ctx, s)
-	proof := &stop{Verdict: notStopped, JudgedAt: time.Now().UTC(), Daemon: s.Daemon}
+	var reasons []string
+	kind := nodeAndCeph
 	if s.Daemon == nil {
-		reasons = append(reasons, "incomplete daemon identity")
+		reasons = append(d.holders(ctx, s), "incomplete daemon identity")
+	} else if s.Daemon.mayHaveOpened() {
+		reasons = d.holders(ctx, s)
+	} else {
+		kind = beforeRBDOpen
+		reasons = d.nodeHolders(ctx, s)
 	}
+	proof := &stop{Verdict: notStopped, JudgedAt: time.Now().UTC(), Daemon: s.Daemon}
 	if len(reasons) == 0 {
 		proof.Verdict = stopped
+		proof.Proof = kind
 		proof.Checks = []string{
 			"unit " + s.unit() + " is not active",
 			fmt.Sprintf("pid %d (started %s) is gone", s.Daemon.PID, s.Daemon.StartedAt.Format(time.RFC3339Nano)),
 			"no process on " + s.Node.Name + " serves " + s.Image.String(),
-			"ceph lists no watcher on " + s.Image.String(),
+			"unit " + s.unit() + " cgroup is empty",
+		}
+		if kind == beforeRBDOpen {
+			proof.Checks = append(proof.Checks, "QSD has no RBD block node and never exported "+s.Image.String())
+		} else {
+			proof.Checks = append(proof.Checks, "ceph lists no watcher on "+s.Image.String())
 		}
 	} else {
 		proof.Holders = reasons
@@ -187,7 +235,7 @@ func (d *driver) retire(ctx context.Context, r *record) error {
 	s := r.Start
 	if !r.final() {
 		u, err := d.inspect(ctx, s)
-		if err == nil && u.active() && u.description == r.description() && (s.Daemon == nil || u.id == s.Daemon.InvocationID) {
+		if err == nil && (u.active() || u.pid != 0 || len(u.cgroupPIDs) > 0) && u.description == r.description() && (s.Daemon == nil || u.id == s.Daemon.InvocationID) {
 			if err = d.halt(ctx, s); err != nil {
 				log.Printf("stop %s: %v", s.name(), err)
 			}

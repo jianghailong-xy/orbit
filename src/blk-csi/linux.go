@@ -20,11 +20,15 @@ const socketRoot = "/var/lib/orbit-blk"
 
 type linuxHost struct {
 	*ceph
-	root, proc string
+	root, proc, cgroups string
 }
 
 func (h *linuxHost) dir(s start) string {
 	return filepath.Join(h.root, s.Runner, strconv.FormatInt(s.Generation, 10))
+}
+
+func (h *linuxHost) controlDir(s start) string {
+	return filepath.Join(h.root, s.Runner, strconv.FormatInt(s.Generation, 10)+".control")
 }
 
 // Lock both the unit name and the image (a pool hand-off can change
@@ -55,13 +59,14 @@ func (h *linuxHost) lock(s start) (func(), error) {
 type unit struct {
 	state, freezer, id, description string
 	pid                             int
+	cgroupPIDs                      []int
 }
 
 func (u unit) active() bool           { return u.state != "inactive" && u.state != "failed" }
 func (r *record) description() string { return "Orbit storage " + r.meta.UID }
 
 func (h *linuxHost) inspect(ctx context.Context, s start) (unit, error) {
-	out, err := h.run(ctx, "systemctl", "show", "--property=ActiveState,FreezerState,InvocationID,Description,MainPID", s.unit())
+	out, err := h.run(ctx, "systemctl", "show", "--property=ActiveState,FreezerState,InvocationID,Description,MainPID,ControlGroup", s.unit())
 	if err != nil {
 		return unit{}, err
 	}
@@ -74,7 +79,29 @@ func (h *linuxHost) inspect(ctx context.Context, s start) (unit, error) {
 	if err != nil || values["ActiveState"] == "" {
 		return unit{}, errors.New("incomplete systemd unit state")
 	}
-	return unit{values["ActiveState"], values["FreezerState"], values["InvocationID"], values["Description"], pid}, nil
+	u := unit{state: values["ActiveState"], freezer: values["FreezerState"], id: values["InvocationID"], description: values["Description"], pid: pid}
+	cgroup := values["ControlGroup"]
+	if cgroup == "" {
+		return u, nil
+	}
+	if !strings.HasPrefix(cgroup, "/") || filepath.Clean(cgroup) != cgroup {
+		return unit{}, errors.New("invalid systemd unit cgroup")
+	}
+	raw, err := os.ReadFile(filepath.Join(h.cgroups, filepath.FromSlash(strings.TrimPrefix(cgroup, "/")), "cgroup.procs"))
+	if errors.Is(err, os.ErrNotExist) {
+		return u, nil
+	}
+	if err != nil {
+		return unit{}, fmt.Errorf("reading unit cgroup: %w", err)
+	}
+	for _, field := range strings.Fields(string(raw)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil || pid <= 0 {
+			return unit{}, errors.New("invalid PID in unit cgroup")
+		}
+		u.cgroupPIDs = append(u.cgroupPIDs, pid)
+	}
+	return u, nil
 }
 
 // /proc/PID/stat field 22 counts USER_HZ (100 on the Linux VM nodes)
@@ -188,7 +215,8 @@ func (h *linuxHost) args(r *record) []string {
 	for _, property := range []string{
 		"DynamicUser=yes", "NoNewPrivileges=yes", "UMask=0007",
 		"LoadCredential=ceph-key:" + h.keyPath, "SetCredential=ceph-conf:" + librbdConf,
-		"BindPaths=" + h.dir(s) + ":/run/orbit-export", "ReadWritePaths=/run/orbit-export",
+		"BindPaths=" + h.dir(s) + ":/run/orbit-export " + h.controlDir(s) + ":/run/orbit-control",
+		"ReadWritePaths=/run/orbit-export /run/orbit-control",
 		"InaccessiblePaths=-" + filepath.Dir(h.keyPath) + " -/etc/ceph -/etc/rancher -/var/lib/rancher -/var/lib/kubelet -/var/log -/root -/run/dbus -/run/systemd/private -/run/k3s -/run/containerd",
 		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
 		"ProtectProc=invisible", "ProcSubset=pid", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
@@ -203,57 +231,107 @@ func (h *linuxHost) args(r *record) []string {
 	return append(args, "/usr/bin/qemu-storage-daemon",
 		"--object", "secret,id=key0,file="+credentials+"/ceph-key,format=base64",
 		"--object", "iothread,id=iot0",
-		"--blockdev", h.blockdev(s.Image, credentials),
-		"--export", "type=vhost-user-blk,id=exp0,node-name=vol0,addr.type=unix,addr.path=/run/orbit-export/blk.sock,writable=on,num-queues=2,iothread=iot0")
+		"--chardev", "socket,id=qmp,path=/run/orbit-control/qmp.sock,server=on,wait=off",
+		"--monitor", "chardev=qmp,mode=control")
 }
 
 func (h *linuxHost) launch(ctx context.Context, r *record) error {
-	dir := h.dir(r.Start)
-	// Root alone traverses the parent. The dynamic user can create the socket
-	// only through its private BindPaths alias. Revoke write before inspection.
+	s := r.Start
+	dir, control := h.dir(s), h.controlDir(s)
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
 		return err
 	}
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0733); err != nil {
-		return err
+	for _, path := range []string{dir, control} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			return err
+		}
+		if err := os.Chmod(path, 0733); err != nil {
+			return err
+		}
 	}
 	if _, err := h.run(ctx, "systemd-run", h.args(r)...); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	sock := filepath.Join(control, "qmp.sock")
+	if err := waitForSocket(ctx, sock); err != nil {
+		return err
+	}
+	files, err := os.ReadDir(control)
+	if err != nil {
+		return err
+	}
+	if len(files) != 1 || files[0].Name() != "qmp.sock" || files[0].Type() != os.ModeSocket {
+		return errors.New("expected only the QMP socket")
+	}
+	if err = os.Chown(sock, 0, 0); err != nil {
+		return err
+	}
+	if err = os.Chmod(sock, 0600); err != nil {
+		return err
+	}
+	if err = os.Chown(control, 0, 0); err != nil {
+		return err
+	}
+	return os.Chmod(control, 0700)
+}
+
+func waitForSocket(ctx context.Context, path string) error {
 	for {
-		sock := filepath.Join(dir, "blk.sock")
-		if _, err := os.Lstat(sock); err == nil {
-			if err := os.Chmod(dir, 0710); err != nil {
-				return err
+		info, err := os.Lstat(path)
+		if err == nil {
+			if info.Mode()&os.ModeSocket == 0 {
+				return errors.New("expected a Unix socket at " + path)
 			}
-			if err := os.Chown(dir, 0, 10001); err != nil {
-				return err
-			}
-			files, err := os.ReadDir(dir)
-			if err != nil {
-				return err
-			}
-			if len(files) != 1 || files[0].Name() != "blk.sock" || files[0].Type() != os.ModeSocket {
-				return errors.New("expected only the block socket")
-			}
-			if err = os.Chown(sock, 0, 10001); err != nil {
-				return err
-			}
-			return os.Chmod(sock, 0660)
-		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("waiting for block socket: %w", ctx.Err())
+			return fmt.Errorf("waiting for socket %s: %w", path, ctx.Err())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+func (h *linuxHost) open(ctx context.Context, r *record) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	s := r.Start
+	credentials := "/run/credentials/" + s.unit()
+	blockdev := h.blockdevOptions(s.Image, credentials)
+	export := map[string]any{
+		"type": "vhost-user-blk", "id": "exp0", "node-name": "vol0",
+		"addr":     map[string]string{"type": "unix", "path": "/run/orbit-export/blk.sock"},
+		"writable": true, "num-queues": 2, "iothread": "iot0",
+	}
+	if err := openBlockDevice(ctx, filepath.Join(h.controlDir(s), "qmp.sock"), blockdev, export); err != nil {
+		return err
+	}
+	dir, sock := h.dir(s), filepath.Join(h.dir(s), "blk.sock")
+	if err := waitForSocket(ctx, sock); err != nil {
+		return err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(files) != 1 || files[0].Name() != "blk.sock" || files[0].Type() != os.ModeSocket {
+		return errors.New("expected only the block socket")
+	}
+	if err = os.Chown(sock, 0, 10001); err != nil {
+		return err
+	}
+	if err = os.Chmod(sock, 0660); err != nil {
+		return err
+	}
+	if err = os.Chown(dir, 0, 10001); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0710)
 }
 
 func (h *linuxHost) halt(ctx context.Context, s start) error {
@@ -284,7 +362,14 @@ func bindDirectory(dir, target string) error {
 }
 
 func (h *linuxHost) cleanup(s start) error {
-	return cleanupDirectory(h.dir(s), s.target())
+	err := cleanupDirectory(h.dir(s), s.target())
+	control := h.controlDir(s)
+	for _, path := range []string{filepath.Join(control, "qmp.sock"), control} {
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+	}
+	return err
 }
 
 func cleanupDirectory(dir, path string) error {

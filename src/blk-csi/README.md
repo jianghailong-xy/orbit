@@ -43,7 +43,8 @@ Give the **plugin container only** the following access.
   runs `/usr/bin/qemu-storage-daemon` with its RBD module. Use a librados version that
   supports the cluster's CephX key type. Verify a connection with the same libraries QSD
   loads, even when a newer CLI works. Require cgroup v2 with systemd IP
-  filtering enabled and a kernel supporting open_tree, mount_setattr and move_mount.
+  filtering enabled and a kernel supporting open_tree, mount_setattr and move_mount. Mount the host's
+  `/sys/fs/cgroup` read-only at `/host/sys/fs/cgroup` for the empty-cgroup stop observation.
   Treat the plugin and its control socket as node-root access.
 * Install the dedicated raw base64 key at `/etc/orbit-blk/ceph-key` on the host, root 0600 in a
   root-only directory. Mount that directory read-only at the same path in the plugin.
@@ -99,15 +100,30 @@ The generation reservation is an API create. Its UID also identifies the systemd
 during the gap before the daemon identity update. The ConfigMap records the kubelet volume ID
 in `blk.orbit.dev/volume-id` and the runner in the `blk.orbit.dev/runner` label. After a
 restart the plugin re-reads the record under host file locks on the image and unit name.
-A final judgement repeats the daemon identity in `stop.daemon` for comparison with
-`start.daemon`. The watcher nonce is the decimal client address suffix, as in the spike,
-independent of the watch cookie. An incomplete start can identify a unit to stop, but
-cannot supply a bound STOPPED proof. That case needs operator reconciliation under the
+
+Startup is staged. QSD first runs with a QMP control socket in a separate root-only directory and no
+block device or export. The plugin records the unit invocation, PID and start time with `rbdOpen:false`,
+then records `rbdOpen:true` before sending `blockdev-add`. Only a successful add is followed by
+`block-export-add`; after that, exactly one Ceph watcher and the unchanged unit identity are recorded
+before the Pod gets the socket. If QSD rejects the add and `query-named-block-nodes` proves `vol0` absent,
+the plugin restores `rbdOpen:false`. A transport failure, an existing node, or any later failure leaves
+it true. Thus a plugin replacement before the identity write is still ambiguous, while later states have
+a durable recovery decision.
+
+A final judgement repeats the daemon identity in `stop.daemon` for comparison with `start.daemon`.
+With `rbdOpen:false`, `STOPPED` uses proof `BEFORE_RBD_OPEN`: the unit is inactive, the recorded PID and
+start time are gone, no process serves the image, and the unit cgroup is empty. No Ceph observation or
+blocklist is needed: no export existed, so no client could have I/O in flight. With `rbdOpen:true`, proof
+`NODE_AND_CEPH` additionally requires a fresh Ceph observation of no watcher, even when the client nonce
+was never recorded. A start with no unit/PID identity remains `NOT_STOPPED` at
+`incomplete daemon identity` and needs operator reconciliation under the
 [replacement gate](../../docs/managed-runner-design.md#direct-attached-volumes-proof-that-the-old-storage-daemon-is-gone).
+Legacy records with a full watcher and no `rbdOpen` or proof fields retain their original meaning.
 
 After a clean node observation, a lingering recorded watch gets a 60-second blocklist
 entry. If the watch already expired, the driver checks the image lock and breaks only
 a single automatic lock at the recorded address after blocklisting that exact client.
+Without a recorded watcher the plugin blocklists nothing and waits for Ceph's own timeout.
 The next observation must see no holder. A blocklist entry alone never authorizes
 replacement. Failed probes and other clients keep the record at NOT_STOPPED. A STOPPED
 ConfigMap is immutable. The next published generation prunes earlier records.
@@ -132,9 +148,12 @@ Recheck when the exporter supports an independent discard alignment.
 ## Verification
 
 `TestStopProof28` runs the [28 spike expectations](../../scripts/microvm-spike/stop-proof/probe.sh)
-against the CSI handlers with a local Kubernetes HTTP fixture. By default systemd, host
-processes and Ceph are simulated. The separate `TestCSIEndpoint` uses the Unix gRPC socket.
-The systemd syntax test starts no service. None of these is live isolation evidence.
+against the CSI handlers with a local Kubernetes HTTP fixture. `TestFailedStartRelease`,
+`TestReplacementDuringStart` and the record/gate cases cover failed opens and plugin replacement.
+By default systemd, host processes and Ceph are simulated. `TestQMPFileBacked` runs the installed QSD
+against a temporary file, proving a rejected open has no node, a later open succeeds, and an existing
+node is never mistaken for that failure. The separate `TestCSIEndpoint` uses the Unix gRPC socket.
+The systemd syntax test starts no service. None of these is live Ceph isolation evidence.
 
 For the owner-approved test only, see [the scratch run](../../scripts/microvm-spike/stop-proof/csi.sh).
 The test binary uses the same handlers, host process checks, QSD, blocklist, lock and bind code.

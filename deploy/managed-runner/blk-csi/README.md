@@ -277,6 +277,15 @@ something may still write to its volume. **Never edit or delete the record to ge
 yourself: two writers destroy the file system.** Find what holds the volume and end that. The plugin then judges again
 within about 30 seconds and finishes the record by itself.
 
+One failed start does not by itself lead here. QSD starts without an RBD device or export, and the plugin records its
+unit identity before requesting the open. If an unreachable monitor or wrong key makes QSD reject that request and QSD
+then shows no `vol0` block node, stopping the unit leaves no client and no writer. The plugin seals `STOPPED` with proof
+`BEFORE_RBD_OPEN`, using the unit, recorded PID, process scan and empty cgroup; the gate accepts it with no receipt and
+the next generation can start after its own holder checks. A replaced plugin recovers the same way before the open
+intent. After the intent, `rbdOpen:true` requires the usual fresh no-watcher observation (`NODE_AND_CEPH`), including
+when the client nonce was never recorded. A missing unit/PID identity, an uncertain observation, a live process or a
+lingering watcher stays held as below.
+
 ```bash
 R=<runner uuid>; G=<generation>        # both in the operator's query; detail names the holders
 $K -n orbit-blk-system get configmap "blk-$R-$G" -o jsonpath='{.data.daemon\.json}' | jq '{node: .start.node, image: .start.image, daemon: .start.daemon, stop}'
@@ -290,10 +299,10 @@ $K -n orbit-blk-system logs -l app.kubernetes.io/name=orbit-blk-csi -c plugin --
 | `process … serves …` with no `pid … is alive` | Another program on the node names this image: an operator's `rbd` command, say | `ps -fp <pid>` on the node, and end it properly |
 | `pid … is alive`, `unit … is active` | The daemon does not stop | On the node `systemctl status orbit-blk-$R.service` and `ps -o pid,stat,wchan -p <pid>`. The plugin has already sent SIGKILL. State `D` means it hangs in the kernel, and only a power-off ends that: see below |
 | `cannot inspect …`, `cannot list …`, or an error of `rbd` or `ceph` | The plugin could not look, so it does not say | Repair that: `node-setup.sh check "$C"` on the node, the monitors, the plugin's Pod |
-| `incomplete daemon identity` alone | The daemon did not start (Ceph out of reach, a wrong key, the plugin replaced at that moment), so the record never got a client to prove gone. It stays like this for good, even when nothing runs | Repair the cause first, then power off: see below. **One failed start is enough**, so never start a runner on a node whose `check` fails |
+| `incomplete daemon identity` alone | The plugin was replaced or failed before it saved the unit invocation, PID and start time. Nothing binds a stop proof to that daemon, even if nothing runs now | Repair the plugin first, then power off: see below. If the record has `rbdOpen` and a daemon identity instead, it follows the staged proofs above and is not this case |
 | No record, or `stop` stays `null` | The plugin does not run on that node, or the node is down | Bring the plugin back. If the node is down for good: see below |
 
-**When the node cannot answer**, or the last three rows lead here, an operator's receipt releases the wait. It takes the
+**When the node cannot answer**, or a case above cannot be cleared, an operator's receipt releases the wait. It takes the
 place of the record, which stays as it is:
 
 1. Power the node off through its BMC or hypervisor, and have the power state observed independently. This ends **every** VM
@@ -315,7 +324,7 @@ place of the record, which stays as it is:
 
 `STORAGE_FENCE`, a persistent blocklist of the daemon's client instead of a power-off, is accepted only with a usable
 record: its `start.daemon.watcher` address and nonce must be in `blocklistedClients`. For a missing, malformed or
-incomplete record only `NODE_POWER_OFF` counts.
+identity-free record, or an uncertain open whose watcher was never recorded, only `NODE_POWER_OFF` counts.
 
 ### 6. Remove everything
 

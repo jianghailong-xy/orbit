@@ -410,29 +410,47 @@ receipt for an unreachable node.
   - the generation already has a record: a generation's daemon starts at most once.
 
   Otherwise it creates the record's start part, which binds the runner, generation, Pod name and UID, node name and
-  UID, PVC UID, volume handle and the PV's RBD pool, namespace and image. Only then does it start the daemon. Creating
-  the record is an API create, so two nodes cannot both start a daemon for one generation. Once the daemon has the image
-  open, Ceph must list exactly one watcher. The plugin adds that watcher's address and nonce to the start part, with the
-  unit's invocation ID and the daemon's PID and start time. Anything else stops the daemon and fails the publish.
+  UID, PVC UID, volume handle and the PV's RBD pool, namespace and image. Creating the record is an API create, so two
+  nodes cannot both start a daemon for one generation. Startup then has three durable stages:
+  1. QSD starts with no block device and no export. Its QMP socket is in a separate root-only directory, never in the
+     Pod's socket directory. The plugin records the unit's invocation ID and the daemon's PID and start time with
+     `rbdOpen:false`.
+  2. The plugin records `rbdOpen:true` before sending QMP `blockdev-add`. Only a successful add permits
+     `block-export-add`. If QSD rejects the add and a subsequent `query-named-block-nodes` shows no `vol0`, the plugin
+     restores `rbdOpen:false`: no export was added, and no client could issue I/O. A lost reply, an existing node, or an
+     export failure leaves `rbdOpen:true`, because the image may have been opened.
+  3. Ceph must list exactly one watcher, and the unit, invocation, PID and start time must still be those recorded. The
+     plugin adds that watcher's address and nonce before publishing the socket. Anything else stops the daemon and fails
+     the publish. A generation's daemon still starts at most once.
 - **NodeUnpublish (stop).** It stops the unit: SIGTERM to its whole cgroup, then SIGKILL after the unit's stop timeout.
   It then judges the stop and writes the record's stop part, and returns an error, so that the kubelet calls it again,
   until the verdict is `STOPPED`. The plugin also stops a daemon whose Pod is no longer on its node, for an unpublish the
   kubelet never sent, and records that stop the same way.
-- **The verdict.** It is `STOPPED` only when one judgement finds both of these, in this order:
-  1. on the node: the image's unit is not active, the daemon's process (its PID with the recorded start time) is gone,
-     and no process on the node serves the image;
-  2. in Ceph: no watcher on the image at all.
+- **The verdict.** Every `STOPPED` needs a recorded unit invocation, PID and start time, repeated in `stop.daemon`. One
+  judgement must find the unit inactive, that PID/start-time pair gone, no process serving the image, and the unit's
+  cgroup empty. The rest depends on the persisted open state:
+  - `rbdOpen:false` gives proof `BEFORE_RBD_OPEN`. No export was ever added, so there is no client operation to fence and
+    no Ceph query is needed. This covers an unreachable monitor or wrong key when QSD rejected the open and confirmed
+    the absent block node. It also covers replacement of the plugin after identity was saved but before the open intent.
+  - `rbdOpen:true` gives proof `NODE_AND_CEPH` only when Ceph also lists no watcher on the image at all. This covers a
+    successful open and every uncertain open, including replacement after the intent but before the watcher was saved.
 
-  Otherwise it is `NOT_STOPPED`, and the record names what still holds the image. A `STOPPED` record is final: the
-  plugin never writes it again and marks the ConfigMap immutable. Once the next generation's daemon has started, the
-  plugin deletes that runner's earlier records.
+  Anything else is `NOT_STOPPED`, and the record names what still holds the image. A start with no unit/PID identity
+  always stays held at `incomplete daemon identity`. A `STOPPED` record is final: the plugin never writes it again and
+  marks the ConfigMap immutable. Once the next generation's daemon has started, the plugin deletes that runner's earlier
+  records.
 
 **What the manager reads.** The record of the generation being retired, by name. It meets the storage condition only
 when all of these hold:
 - its stop part says `STOPPED`;
 - it is bound field by field to the predecessor the mapping recorded: runner, generation, Pod name and UID, node, PVC
   UID, volume handle and the PV's RBD image;
-- the stop part judged the daemon the start part names (invocation ID, client address and nonce).
+- the stop part judged the daemon the start part names: unit, invocation ID, PID, start time, `rbdOpen`, and the watcher
+  address and nonce when present;
+- `stop.proof` is `BEFORE_RBD_OPEN` only with `rbdOpen:false` and no watcher, or `NODE_AND_CEPH` with `rbdOpen:true`.
+  The two proof forms are not interchangeable. A legacy record with a full watcher, no `rbdOpen` and no proof keeps its
+  original node-and-Ceph meaning. Every staged record has the new fields, and its five check strings must match the
+  recorded daemon and selected proof exactly; a missing proof, observation or mismatched identity is a holder.
 
 A missing, `NOT_STOPPED`, unbound or malformed record is a holder (the Kubernetes backend's `storageDaemonHolders` for
 such a generation). The gate waits (`STORAGE_DAEMON_NOT_STOPPED`), and the record's problems are reported without changing
@@ -446,13 +464,18 @@ place, on the terms below.
 - **It cannot write the record.** The daemon runs as a dynamic user with no capabilities, no Kubernetes credential, and
   no access to the kubelet's, k3s's or the plugin's files. The guest reaches only the vhost-user socket, and the runner
   Pod has no API token.
-- **The plugin writes `STOPPED` only from two observations, and every live daemon falsifies at least one of them.**
-  - A live daemon on this node keeps its unit active and its PID present. A daemon cannot leave its unit's cgroup: it
-    has no capabilities, and the cgroup file system is read-only to it. This holds even for a daemon that has stalled
-    or is cut off from Ceph and whose watch has lapsed. Ceph's watcher list alone would pass that daemon, and it would
-    write again once it resumed.
-  - While a daemon anywhere has the image open for writing, Ceph lists its watch. That covers a daemon on another node,
-    or one this plugin does not know about, which no check on this node can see.
+- **The plugin writes `STOPPED` from the node observation, plus Ceph whenever an image open may have succeeded. Every
+  live daemon falsifies the node observation.**
+  - A live daemon on this node keeps its unit active, its PID present, or a PID in its cgroup. A daemon cannot leave its
+    unit's cgroup: it has no capabilities, and the cgroup file system is read-only to it. This holds even for a daemon
+    that has stalled or is cut off from Ceph and whose watch has lapsed. Ceph's watcher list alone would pass that
+    daemon, and it would write again once it resumed.
+  - While a daemon anywhere has the image open for writing, Ceph lists its watch. `NODE_AND_CEPH` therefore also covers
+    a daemon on another node, or one this plugin does not know about, which no check on this node can see.
+  - `BEFORE_RBD_OPEN` cannot pass a live old daemon because the same unit/PID/cgroup checks come first. Its stopped QSD
+    has no `vol0` block node, and the export command is sent only after a successful add, so no guest or other client
+    ever connected and no write can be in flight. This is why it needs no blocklist. The next generation still performs
+    its own independent unit, process and Ceph-watcher checks before it may open the image.
 - **A record is about one daemon.** A daemon started later has a new invocation and a new client nonce. NodePublish
   refuses to start one while either observation sees a holder, and for any generation that already has a record.
 - **Nothing in it expires, and it is not a fence.** A daemon that does not stop keeps its record `NOT_STOPPED` for as
@@ -472,12 +495,15 @@ no weaker than today's:
 
 Either receipt must name the start part's node by name and UID, and its image.
 
-**A generation with no usable record.** Its record is missing, malformed, or not bound to the predecessor the mapping
-recorded, so nothing names its daemon. One example is a VM Pod that ended before its volume was published. The gate waits
-as for any other holder, in `STORAGE_DAEMON_NOT_STOPPED` after an observed stop and otherwise in FENCING. One thing
-releases it: an operator's `NODE_POWER_OFF` receipt for the node the mapping recorded for that Pod. The receipt is
-bound to the predecessor field by field as always (runner, generation, Pod name and UID, node, PVC UID, volume handle,
-image), needs the independent observation, and keeps the node out until its stale Pods are gone.
+**A generation with no usable record or daemon identity.** Its record is missing, malformed, not bound to the predecessor
+the mapping recorded, or has no `start.daemon`, so nothing names its unit invocation and process. Examples are a VM Pod
+that ended before its volume was published and replacement of the plugin before it persisted the QSD identity. The gate
+waits as for any other holder, in `STORAGE_DAEMON_NOT_STOPPED` after an observed stop and otherwise in FENCING. A staged
+record with `start.daemon` is not in this case merely because its watcher is absent: `rbdOpen` selects one of the two
+proofs above. For the identity-free cases, one thing releases the wait: an operator's `NODE_POWER_OFF` receipt for the
+node the mapping recorded for that Pod. The receipt is bound to the predecessor field by field as always (runner,
+generation, Pod name and UID, node, PVC UID, volume handle, image), needs the independent observation, and keeps the
+node out until its stale Pods are gone.
 
 That cannot let two daemons write:
 - **Any daemon of that generation ran on that node.** The plugin starts one only for a Pod the API says is bound to the
@@ -492,9 +518,9 @@ That cannot let two daemons write:
   node. The manager records it while the Pod is there, also from a Pod that has already ended. If the record still gives the
   node's UID, the receipt has to match it.
 
-`STORAGE_FENCE` is not accepted here. It blocklists clients by address and nonce, and without a record nobody can say which
-client the daemon was. Ceph's watcher list does not settle it: a frozen daemon is not on it, and a publish still under way
-has no client yet. The other candidate, the plugin's word that it never published the volume, was not taken: the plugin keeps
+`STORAGE_FENCE` is not accepted here. It blocklists clients by address and nonce, and without a recorded watcher nobody
+can say which client the daemon was. Ceph's watcher list does not settle it: a frozen daemon is not on it, and a publish
+may have passed its open intent before the watcher was recorded. The other candidate, the plugin's word that it never published the volume, was not taken: the plugin keeps
 nothing but the record, so once that is lost it cannot tell "never published" from "published and lost".
 
 The wait's cause, on the mapping's `lastError.detail`, names the receipt that releases it: the ConfigMap, the method, the node

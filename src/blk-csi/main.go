@@ -83,7 +83,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = serve(ctx, *endpoint, &driver{k: k, host: &linuxHost{c, socketRoot, "/proc"}}); err != nil {
+	if err = serve(ctx, *endpoint, &driver{k: k, host: &linuxHost{c, socketRoot, "/proc", "/host/sys/fs/cgroup"}}); err != nil {
 		log.Fatal(err)
 	}
 }

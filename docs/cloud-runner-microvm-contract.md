@@ -182,9 +182,13 @@ plugin's own reads are the second, independent check.
    daemon record exists for this generation (a generation's daemon starts at most once; the record create
    in step 6 is the atomic check, so two nodes cannot both start one).
 6. The plugin creates the record's start part (§3) through the API with its own ServiceAccount, and only
-   then starts the daemon. Once the daemon has the image open, Ceph must list exactly one watcher; the
-   plugin adds that watcher's address and nonce, the unit's invocation ID and the daemon's PID and start
-   time to the record. Anything else: it stops the daemon and fails the publish.
+   then starts the daemon. QSD starts with a QMP control socket but no block device or export. The plugin
+   records the unit's invocation ID, PID and start time with `rbdOpen:false`, then records `rbdOpen:true`
+   before sending `blockdev-add`. Only a successful add is followed by `block-export-add`. If the add is
+   rejected and `query-named-block-nodes` proves `vol0` absent, the plugin restores `rbdOpen:false`; any
+   uncertain reply or later failure leaves it true. After the open, Ceph must list exactly one watcher and
+   the unit identity must be unchanged before that watcher is recorded and the socket is published.
+   Anything else: it stops the daemon and fails the publish.
 
 **The daemon** (one per runner, per boot): a `qemu-storage-daemon` as a transient systemd unit on the
 node, named `orbit-blk-<runner uuid>.service` — one unit name per image, so systemd itself refuses a
@@ -197,7 +201,9 @@ deployment's Ceph endpoints, and the pool-scoped CephX key as a `LoadCredential`
 librbd configuration is the flush doc's committed one — `rbd_cache_policy = writeback`,
 `rbd_cache_writethrough_until_flush = true` — passed as a second credential, the daemon's only
 `ceph.conf`. The daemon holds the key and talks to Ceph; nothing of that reaches the Pod (rule 2). Its
-export has two queues, and the launcher asks for exactly two (§1): change both together.
+QMP listener is in `/var/lib/orbit-blk/<runner uuid>/<generation>.control/`, root-only after startup and
+separate from the export directory, so neither the Pod nor the guest can reach it. Its export has two
+queues, and the launcher asks for exactly two (§1): change both together.
 
 **The socket the Pod receives**: the plugin creates the host directory
 `/var/lib/orbit-blk/<runner uuid>/<generation>/`, mode 0710, owner root, group 10001; the daemon's
@@ -224,16 +230,24 @@ no host path of the volume, no key (§8: "The Pod gets only the socket").
 
 **NodeUnpublishVolume** (`the record section`): stop the unit (SIGTERM to its whole cgroup, SIGKILL after
 the stop timeout), judge the stop, write the record's stop part, and return `Unavailable` — so the kubelet
-calls again — until one judgement finds both the node's side clean (unit inactive, the recorded PID with
-its recorded start time gone, no process serving the image) and Ceph listing no watcher on the image; that
-judgement writes the `STOPPED` record and the call returns OK. Once
-the node's side is clean, the plugin blocklists the recorded watcher's address and nonce itself (it holds
-the key on the node) so Ceph drops a dead daemon's watch at once instead of after
-`osd_client_watch_timeout` — finding 8's 16–23 s mount stall before XFS recovery, which the design
-assigned to the production path to fix. The verdict is still written only from the two observations; the
-blocklist only shortens the second one's wait. The plugin also stops, and records the same way, a daemon
-whose Pod has left its node while no unpublish came, and deletes a runner's earlier records once the next
-generation's daemon has started (the record section).
+calls again — until one judgement writes `STOPPED` and returns OK. Every stop requires the recorded unit
+invocation, PID and start time; the unit inactive, that PID/start-time pair gone, no process serving the
+image, and an empty unit cgroup. The two proof forms are:
+- `BEFORE_RBD_OPEN`, with `rbdOpen:false` and no watcher. QSD rejected `blockdev-add` and showed no `vol0`,
+  or the open was never requested. Since `block-export-add` follows only a successful add, no client could
+  connect or have I/O in flight. The node observation alone seals the record; no Ceph query or blocklist is
+  needed. An unreachable monitor or wrong key therefore releases automatically when this proof holds.
+- `NODE_AND_CEPH`, with `rbdOpen:true`: Ceph must also list no watcher on the image. Every successful or
+  uncertain open uses this form. Once the node is clean, the plugin blocklists a recorded watcher's exact
+  address and nonce itself so Ceph drops a dead daemon's watch at once instead of after
+  `osd_client_watch_timeout` — finding 8's 16–23 s mount stall before XFS recovery. A blocklist entry alone
+  never proves the stop. If no watcher was recorded there is no client identity to blocklist, so the plugin
+  waits for Ceph's own timeout and the fresh no-watcher observation.
+
+No unit/PID identity means `incomplete daemon identity`, remains `NOT_STOPPED`, and still needs the
+operator's power-off receipt. The plugin also stops, and records the same way, a daemon whose Pod has left
+its node while no unpublish came, and deletes a runner's earlier records once the next generation's daemon
+has started (the record section).
 
 ## 3. The daemon record `blk-<runner-uuid>-<generation>`
 
@@ -245,8 +259,13 @@ multi-node cluster admission also ties each record to the node of the plugin tha
 reads it and writes none of it. A `STOPPED` record is final: the plugin never writes it again and marks
 the ConfigMap `immutable: true`.
 
-The JSON value has a `start` part written before the daemon starts (extended with the daemon's identity
-once it runs) and a `stop` part written at each judgement, `null` while the daemon runs. One encoding
+The JSON value has a `start` part written before the daemon starts (extended first with the QSD identity,
+then its open intent and watcher) and a `stop` part written at each judgement, `null` while the daemon
+runs. `rbdOpen` is a required boolean in every staged daemon identity: false only while no RBD block node
+and no export can exist, true before the open request and thereafter. `watcher` is absent until Ceph
+identifies the client. `stop.proof` is `BEFORE_RBD_OPEN` or `NODE_AND_CEPH` on every staged final record,
+with five checks: unit, PID, process scan, cgroup, and the proof-specific no-open or no-watcher observation.
+A legacy full-watcher record without these fields remains valid with its original four checks. One encoding
 rule: a Ceph watcher nonce is an unsigned 64-bit integer, which a JSON number cannot carry exactly into
 the manager's Node.js parser, so `nonce` is always a **string** of its decimal digits — the manager's
 field-by-field comparison (below) must never round one. Every other number is a JSON number.
@@ -269,6 +288,7 @@ field-by-field comparison (below) must never round one. Every other number is a 
       "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00",
       "pid": 23177,
       "startedAt": "2026-12-22T02:03:04.118Z",
+      "rbdOpen": true,
       "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" }
     }
   },
@@ -282,11 +302,11 @@ and judges again):
 ```json
 {
   "version": 1,
-  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
+  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "rbdOpen": true, "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
   "stop": {
     "verdict": "NOT_STOPPED",
     "judgedAt": "2026-12-22T03:14:55.902Z",
-    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
+    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "rbdOpen": true, "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
     "holders": [
       "unit orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service is active",
       "pid 23177 (started 2026-12-22T02:03:04.118Z) is alive",
@@ -301,15 +321,17 @@ and judges again):
 ```json
 {
   "version": 1,
-  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
+  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "rbdOpen": true, "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
   "stop": {
     "verdict": "STOPPED",
     "judgedAt": "2026-12-22T03:15:21.440Z",
-    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
+    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "rbdOpen": true, "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
+    "proof": "NODE_AND_CEPH",
     "checks": [
       "unit orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service is not active",
       "pid 23177 (started 2026-12-22T02:03:04.118Z) is gone",
       "no process on vm-node-1 serves kubernetes/csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c",
+      "unit orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service cgroup is empty",
       "ceph lists no watcher on kubernetes/csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c"
     ]
   }
@@ -321,15 +343,20 @@ Kubernetes backend's `storageDaemonHolders` is this record, read by name for the
 place of the VolumeAttachment check. The record meets the storage condition only when all of these hold:
 its stop part says `STOPPED`; it is bound field by field to the predecessor the mapping recorded (runner,
 generation, Pod name and UID, node, PVC UID, volume handle and the PV's RBD image); and the stop part
-judged the daemon the start part names (invocation ID, client address and nonce). A missing, `NOT_STOPPED`,
-unbound or malformed record is a holder: the gate waits, reports the record's problems, and no time, retry
-or owner action turns the wait into a pass. The rest of the gate is unchanged — the kubelet's terminal
-report recorded when observed, the Pod object gone, FENCING for a Pod that ends unobserved, and the
-operator's receipt for an unreachable node, on the record section's terms (`NODE_POWER_OFF` of the start
-part's node; `STORAGE_FENCE` listing the start part's client address and nonce among
-`blocklistedClients`, persistent, `expiresAt: null`). A generation whose record is missing, malformed or
-unbound names no daemon: only `NODE_POWER_OFF` of the node the mapping recorded for its Pod releases it (the
-record section, "A generation with no usable record").
+judged the daemon the start part names (unit, invocation ID, PID, start time, `rbdOpen`, and watcher address and nonce
+when present).
+A staged record also needs `stop.proof`: `BEFORE_RBD_OPEN` exactly with `rbdOpen:false` and no watcher, or
+`NODE_AND_CEPH` exactly with `rbdOpen:true`. A legacy full-watcher record with neither new field is accepted
+only as the original four-check node-and-Ceph proof. Every staged record's five check strings must match its daemon and
+selected proof exactly. Every missing proof or observation, contradictory open state, absent unit identity,
+`NOT_STOPPED`, unbound or malformed record is a holder: the gate waits and reports the
+record's problems. The rest of the gate is unchanged — the kubelet's terminal report recorded when observed,
+the Pod object gone, FENCING for a Pod that ends unobserved, and the operator's receipt for an unreachable
+node, on the record section's terms (`NODE_POWER_OFF` of the start part's node; `STORAGE_FENCE` listing the
+start part's client address and nonce among `blocklistedClients`, persistent, `expiresAt: null`). A generation
+whose record is missing, malformed, unbound or has no unit/PID identity still needs `NODE_POWER_OFF` of the
+node the mapping recorded for its Pod (the record section, "A generation with no usable record or daemon
+identity"). A staged identity without a watcher instead follows its `rbdOpen` proof above.
 
 ## 4. The read-only config disk
 

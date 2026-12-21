@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,12 +23,12 @@ var (
 
 type fakeHost struct {
 	*linuxHost
-	f                                   *fixture
-	u                                   unit
-	ws, blocked                         []watcher
-	procs, events                       []string
-	fault                               string
-	launches, halts, bindings, cleanups int
+	f                                          *fixture
+	u                                          unit
+	ws, blocked                                []watcher
+	procs, events                              []string
+	fault                                      string
+	launches, opens, halts, bindings, cleanups int
 }
 
 func testDriver(t *testing.T) (*driver, *fakeHost) {
@@ -36,7 +37,7 @@ func testDriver(t *testing.T) (*driver, *fakeHost) {
 }
 func (h *fakeHost) inspect(context.Context, start) (unit, error) {
 	h.events = append(h.events, "unit")
-	if h.fault == "systemd" || h.fault == "identity" && h.launches > 0 && len(h.events) == 5 {
+	if h.fault == "systemd" || h.fault == "identity" && h.launches > 0 && h.opens > 0 && len(h.events) == 6 {
 		return unit{}, failure
 	}
 	return h.u, nil
@@ -79,20 +80,33 @@ func (h *fakeHost) launch(ctx context.Context, r *record) error {
 	}
 	h.launches++
 	h.u = unit{state: "active", description: r.description(), id: strings.Repeat("a", 32), pid: 123}
-	h.ws = []watcher{localWatch}
+	h.ws = nil
 	switch h.fault {
 	case "launch":
 		return failure
-	case "multiple":
-		h.ws = append(h.ws, remoteWatch)
-	case "zero":
-		h.ws = nil
 	case "no invocation":
 		h.u.id = ""
 	case "no main pid":
 		h.u.pid = 0
 	case "foreign unit":
 		h.u.description = "unrelated"
+	}
+	return nil
+}
+func (h *fakeHost) open(context.Context, *record) error {
+	h.opens++
+	switch h.fault {
+	case "unreachable monitor", "wrong key":
+		return &notOpenedError{failure}
+	case "open":
+		return failure
+	}
+	h.ws = []watcher{localWatch}
+	if h.fault == "multiple" {
+		h.ws = append(h.ws, remoteWatch)
+	}
+	if h.fault == "zero" {
+		h.ws = nil
 	}
 	return nil
 }
@@ -219,8 +233,8 @@ func TestStopProof(t *testing.T) {
 	publish(t, d, f)
 	r := f.read(t, 1)
 	s := r.Start
-	if s.Daemon == nil || s.Daemon.Watcher != localWatch || r.Stop != nil || h.bindings != 1 ||
-		!slices.Equal(h.events, []string{"unit", "processes", "watchers", "watchers", "unit"}) {
+	if s.Daemon == nil || s.Daemon.Watcher == nil || *s.Daemon.Watcher != localWatch || r.Stop != nil || h.bindings != 1 ||
+		!slices.Equal(h.events, []string{"unit", "processes", "watchers", "unit", "watchers", "unit"}) {
 		t.Fatalf("%+v %v", r, h.events)
 	}
 	if !strings.Contains(f.cm[s.name()].Data["daemon.json"], `"nonce":"18446744069414584321"`) {
@@ -233,7 +247,7 @@ func TestStopProof(t *testing.T) {
 	h.procs = []string{"pid 123 is alive"}
 	unpublish(t, d, f, codes.Unavailable)
 	r = f.read(t, 1)
-	if r.Stop.Verdict != notStopped || len(r.Stop.Holders) != 3 || r.Stop.Daemon.Watcher != localWatch || len(h.blocked) != 0 {
+	if r.Stop.Verdict != notStopped || len(r.Stop.Holders) != 3 || r.Stop.Daemon.Watcher == nil || *r.Stop.Daemon.Watcher != localWatch || len(h.blocked) != 0 {
 		t.Fatal(r.Stop)
 	}
 
@@ -270,7 +284,7 @@ func TestStopProof(t *testing.T) {
 	h.events = nil
 	unpublish(t, d, f, codes.OK)
 	r = f.read(t, 1)
-	if !r.final() || !f.cm[s.name()].Immutable || len(r.Stop.Checks) != 4 || *r.Stop.Daemon != *s.Daemon || h.cleanups != 1 ||
+	if !r.final() || !f.cm[s.name()].Immutable || len(r.Stop.Checks) != 5 || r.Stop.Proof != nodeAndCeph || !reflect.DeepEqual(r.Stop.Daemon, s.Daemon) || h.cleanups != 1 ||
 		!slices.Equal(h.events, []string{"unit", "unit", "processes", "watchers"}) {
 		t.Fatal(r.Stop, h.events)
 	}
@@ -405,7 +419,19 @@ func TestUnboundStopProof(t *testing.T) {
 		mutate func(*record)
 	}{
 		{"wrong invocation", func(r *record) { r.Stop.Daemon.InvocationID = strings.Repeat("f", 32) }},
-		{"wrong watcher", func(r *record) { r.Stop.Daemon.Watcher = remoteWatch }},
+		{"wrong watcher", func(r *record) { r.Stop.Daemon.Watcher = &remoteWatch }},
+		{"missing proof", func(r *record) { r.Stop.Proof = "" }},
+		{"wrong proof", func(r *record) { r.Stop.Proof = beforeRBDOpen }},
+		{"open marked unopened", func(r *record) {
+			r.Start.Daemon.Watcher, r.Stop.Daemon.Watcher = nil, nil
+			r.Stop.Proof = beforeRBDOpen
+		}},
+		{"pre-open without cgroup proof", func(r *record) {
+			r.Start.Daemon.RBDOpen, r.Stop.Daemon.RBDOpen = openFlag(false), openFlag(false)
+			r.Start.Daemon.Watcher, r.Stop.Daemon.Watcher = nil, nil
+			r.Stop.Proof = beforeRBDOpen
+			r.Stop.Checks = r.Stop.Checks[:4]
+		}},
 		{"missing identity", func(r *record) { r.Stop.Daemon = nil }},
 		{"unjudged", func(r *record) { r.Stop.JudgedAt = time.Time{} }},
 		{"holder", func(r *record) { r.Stop.Holders = []string{"still running"} }},
@@ -419,5 +445,133 @@ func TestUnboundStopProof(t *testing.T) {
 				t.Fatal("accepted unbound proof")
 			}
 		})
+	}
+}
+
+func TestFailedStartRelease(t *testing.T) {
+	for _, kind := range []string{"unreachable monitor", "wrong key"} {
+		t.Run(kind, func(t *testing.T) {
+			d, h := testDriver(t)
+			h.fault = kind
+			_, err := d.NodePublishVolume(t.Context(), h.f.request)
+			if status.Code(err) != codes.Unavailable {
+				t.Fatal(err)
+			}
+			r := h.f.read(t, 1)
+			if !r.final() || r.Stop.Proof != beforeRBDOpen || r.Start.Daemon == nil || r.Start.Daemon.RBDOpen == nil || *r.Start.Daemon.RBDOpen || r.Start.Daemon.Watcher != nil || len(r.Stop.Checks) != 5 {
+				t.Fatalf("failed start was not sealed before RBD open: %+v", r)
+			}
+			if len(h.blocked) != 0 || h.opens != 1 || h.halts != 1 {
+				t.Fatalf("unexpected Ceph or host side effects: %+v", h)
+			}
+			watcherCalls := 0
+			for _, event := range h.events {
+				if event == "watchers" {
+					watcherCalls++
+				}
+			}
+			if watcherCalls != 1 {
+				t.Fatalf("the pre-open stop proof queried Ceph: %v", h.events)
+			}
+			for name := range h.f.cm {
+				if strings.HasPrefix(name, "mr-fence-") {
+					t.Fatal("a fencing receipt was written")
+				}
+			}
+
+			h.fault = ""
+			h.f.generation("2")
+			publish(t, d, h.f)
+			if len(h.f.cm) != 1 || h.f.read(t, 2).Start.Daemon.Watcher == nil {
+				t.Fatal("the next generation did not start and prune the sealed record")
+			}
+		})
+	}
+}
+
+func TestReplacementDuringStart(t *testing.T) {
+	for _, stage := range []string{"before identity", "before RBD open", "after open intent"} {
+		t.Run(stage, func(t *testing.T) {
+			_, h := testDriver(t)
+			f := h.f
+			s, err := f.resolve(t.Context(), f.request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &record{Version: 1, Start: s, meta: metadata{
+				identity: identity{Name: s.name()}, Labels: map[string]string{runnerLabel: s.Runner},
+				Annotations: map[string]string{volumeAnnotation: f.request.VolumeId},
+			}}
+			if err = f.save(t.Context(), r); err != nil {
+				t.Fatal(err)
+			}
+			h.u = unit{state: "active", description: r.description(), id: strings.Repeat("a", 32), pid: 123}
+			if stage != "before identity" {
+				r.Start.Daemon = &daemon{Unit: s.unit(), InvocationID: h.u.id, PID: h.u.pid, StartedAt: time.Unix(1700000000, 123000000).UTC(), RBDOpen: openFlag(stage == "after open intent")}
+				if err = f.save(t.Context(), r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.podMeta["name"] = "missing"
+			h.fault = "Ceph"
+			restarted := &driver{k: f.kube, host: h}
+			err = restarted.reconcile(t.Context(), r, true)
+			r = f.read(t, 1)
+			switch stage {
+			case "before identity":
+				if status.Code(err) != codes.Unavailable || r.final() || !strings.Contains(strings.Join(r.Stop.Holders, " "), "incomplete daemon identity") {
+					t.Fatalf("identity-free replacement was not held with its reason: %v %+v", err, r.Stop)
+				}
+			case "before RBD open":
+				if err != nil || !r.final() || r.Stop.Proof != beforeRBDOpen {
+					t.Fatalf("pre-open replacement was not released without Ceph: %v %+v", err, r.Stop)
+				}
+			case "after open intent":
+				if status.Code(err) != codes.Unavailable || r.final() || !strings.Contains(strings.Join(r.Stop.Holders, " "), "cannot read Ceph watchers") {
+					t.Fatalf("uncertain open was not held with its reason: %v %+v", err, r.Stop)
+				}
+				h.fault = ""
+				if err = restarted.reconcile(t.Context(), r, true); err != nil || !f.read(t, 1).final() || f.read(t, 1).Stop.Proof != nodeAndCeph {
+					t.Fatalf("ordinary proof did not release the replaced publisher: %v %+v", err, f.read(t, 1).Stop)
+				}
+			}
+			if len(h.blocked) != 0 {
+				t.Fatal("an unrecorded client was blocklisted")
+			}
+		})
+	}
+}
+
+func TestFailedUnitCgroupIsStopped(t *testing.T) {
+	d, h := testDriver(t)
+	publish(t, d, h.f)
+	h.u.state = "failed"
+	h.u.pid = 0
+	h.u.cgroupPIDs = []int{123}
+	h.ws = nil
+	unpublish(t, d, h.f, codes.OK)
+	if h.halts != 1 || !h.f.read(t, 1).final() {
+		t.Fatal("a failed unit's remaining cgroup was not stopped")
+	}
+}
+
+func TestLegacyRecordCompatibility(t *testing.T) {
+	d, h := testDriver(t)
+	publish(t, d, h.f)
+	r := h.f.read(t, 1)
+	r.Start.Daemon.RBDOpen = nil
+	h.u = unit{state: "inactive"}
+	h.ws = nil
+	if err := d.judge(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	r = h.f.read(t, 1)
+	if !r.final() || r.Stop.Proof != nodeAndCeph || r.Start.Daemon.RBDOpen != nil || r.Stop.Daemon.RBDOpen != nil || len(r.Stop.Checks) != 5 {
+		t.Fatalf("legacy identity did not retain its encoding through a new judgement: %+v", r)
+	}
+	r.Stop.Proof = ""
+	r.Stop.Checks = []string{"unit", "pid", "process", "watcher"}
+	if err := r.validate(h.f.scope, true); err != nil {
+		t.Fatalf("legacy four-check final record was rejected: %v", err)
 	}
 }

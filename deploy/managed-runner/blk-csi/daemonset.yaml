@@ -80,6 +80,9 @@ spec:
             - name: ceph-key
               mountPath: /etc/orbit-blk
               readOnly: true
+            - name: host-cgroups
+              mountPath: /host/sys/fs/cgroup
+              readOnly: true
             # The directories, not the sockets in them: systemd makes a new socket when it re-executes.
             - name: systemd
               mountPath: /run/systemd
@@ -141,6 +144,10 @@ spec:
         - name: ceph-key
           hostPath:
             path: /etc/orbit-blk
+            type: Directory
+        - name: host-cgroups
+          hostPath:
+            path: /sys/fs/cgroup
             type: Directory
         - name: systemd
           hostPath:

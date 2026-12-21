@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +17,8 @@ const (
 	volumeAnnotation = "blk.orbit.dev/volume-id"
 	stopped          = "STOPPED"
 	notStopped       = "NOT_STOPPED"
+	nodeAndCeph      = "NODE_AND_CEPH"
+	beforeRBDOpen    = "BEFORE_RBD_OPEN"
 )
 
 var (
@@ -64,7 +67,20 @@ type daemon struct {
 	InvocationID string    `json:"invocationId"`
 	PID          int       `json:"pid"`
 	StartedAt    time.Time `json:"startedAt"`
-	Watcher      watcher   `json:"watcher"`
+	RBDOpen      *bool     `json:"rbdOpen,omitempty"`
+	Watcher      *watcher  `json:"watcher,omitempty"`
+}
+
+func openFlag(open bool) *bool { return &open }
+
+func (d *daemon) mayHaveOpened() bool {
+	if d == nil {
+		return false
+	}
+	if d.RBDOpen != nil {
+		return *d.RBDOpen
+	}
+	return d.Watcher != nil
 }
 
 type start struct {
@@ -89,6 +105,7 @@ type stop struct {
 	Verdict  string    `json:"verdict"`
 	JudgedAt time.Time `json:"judgedAt"`
 	Daemon   *daemon   `json:"daemon,omitempty"`
+	Proof    string    `json:"proof,omitempty"`
 	Holders  []string  `json:"holders,omitempty"`
 	Checks   []string  `json:"checks,omitempty"`
 }
@@ -116,20 +133,44 @@ func (r *record) validate(scope scope, immutable bool) error {
 		return invalid
 	}
 	if d := s.Daemon; d != nil {
-		w, err := parseWatcher(d.Watcher.Address)
-		if d.Unit != s.unit() || !invocation.MatchString(d.InvocationID) || d.PID <= 0 || d.StartedAt.IsZero() || err != nil || w != d.Watcher {
+		if d.Unit != s.unit() || !invocation.MatchString(d.InvocationID) || d.PID <= 0 || d.StartedAt.IsZero() {
 			return invalid
+		}
+		if d.RBDOpen == nil && d.Watcher == nil || d.RBDOpen != nil && !*d.RBDOpen && d.Watcher != nil {
+			return invalid
+		}
+		if d.Watcher != nil {
+			w, err := parseWatcher(d.Watcher.Address)
+			if err != nil || w != *d.Watcher {
+				return invalid
+			}
 		}
 	}
 	if proof := r.Stop; proof != nil {
-		if proof.JudgedAt.IsZero() || (proof.Daemon == nil) != (s.Daemon == nil) || proof.Daemon != nil && *proof.Daemon != *s.Daemon {
+		if proof.JudgedAt.IsZero() || (proof.Daemon == nil) != (s.Daemon == nil) || !reflect.DeepEqual(proof.Daemon, s.Daemon) {
 			return invalid
 		}
 		if r.final() {
-			if s.Daemon == nil || len(proof.Holders) > 0 || len(proof.Checks) != 4 {
+			if s.Daemon == nil || len(proof.Holders) > 0 || len(proof.Checks) != 4 && len(proof.Checks) != 5 {
 				return invalid
 			}
-		} else if proof.Verdict != notStopped || len(proof.Holders) == 0 {
+			switch proof.Proof {
+			case "":
+				if s.Daemon.Watcher == nil || s.Daemon.RBDOpen != nil || len(proof.Checks) != 4 {
+					return invalid
+				}
+			case nodeAndCeph:
+				if !s.Daemon.mayHaveOpened() || s.Daemon.RBDOpen != nil && len(proof.Checks) != 5 {
+					return invalid
+				}
+			case beforeRBDOpen:
+				if s.Daemon.RBDOpen == nil || *s.Daemon.RBDOpen || s.Daemon.Watcher != nil || len(proof.Checks) != 5 {
+					return invalid
+				}
+			default:
+				return invalid
+			}
+		} else if proof.Verdict != notStopped || len(proof.Holders) == 0 || proof.Proof != "" || len(proof.Checks) > 0 {
 			return invalid
 		}
 	}

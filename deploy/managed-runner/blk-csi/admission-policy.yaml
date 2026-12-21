@@ -44,7 +44,7 @@ spec:
     - name: daemon
       expression: >-
         '(,"daemon":\\{"unit":' + variables.s + ',"invocationId":' + variables.s + ',"pid":[0-9]+,"startedAt":' + variables.s
-        + ',"watcher":\\{"address":' + variables.s + ',"nonce":' + variables.s + '\\}\\})?'
+        + '(,"rbdOpen":(true|false))?(,"watcher":\\{"address":' + variables.s + ',"nonce":' + variables.s + '\\})?\\})?'
     - name: record
       expression: >-
         '^\\{"version":1,"start":\\{"runner":' + variables.s + ',"generation":[0-9]+,"pod":\\{"name":' + variables.s
@@ -52,7 +52,7 @@ spec:
         + '\\},"pvcUid":' + variables.s + ',"volumeHandle":' + variables.s + ',"image":\\{"pool":' + variables.s
         + ',"namespace":' + variables.s + ',"name":' + variables.s + '\\}' + variables.daemon
         + '\\},"stop":(null|\\{"verdict":' + variables.s + ',"judgedAt":' + variables.s + variables.daemon
-        + '(,"holders":' + variables.list + ')?(,"checks":' + variables.list + ')?\\})\\}$'
+        + '(,"proof":' + variables.s + ')?(,"holders":' + variables.list + ')?(,"checks":' + variables.list + ')?\\})\\}$'
   validations:
     - expression: variables.node != ''
       message: "orbit-blk-records: the plugin's token names no node"

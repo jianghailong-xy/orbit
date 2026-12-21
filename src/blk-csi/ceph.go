@@ -102,11 +102,11 @@ func (c *ceph) checkLocks(ctx context.Context, s start) error {
 		return nil
 	}
 	l := locks[0]
-	if s.Daemon == nil || len(locks) != 1 || l.Address != s.Daemon.Watcher.Address ||
+	if s.Daemon == nil || s.Daemon.Watcher == nil || len(locks) != 1 || l.Address != s.Daemon.Watcher.Address ||
 		!autoID.MatchString(l.ID) || !lockClient.MatchString(l.Locker) {
 		return fmt.Errorf("RBD lock held by %s at %s on %s", l.Locker, l.Address, s.Image)
 	}
-	if err := c.blocklist(ctx, s.Daemon.Watcher); err != nil {
+	if err := c.blocklist(ctx, *s.Daemon.Watcher); err != nil {
 		return err
 	}
 	// librbd may also blocklist on break_lock. Bound that entry too.
@@ -127,4 +127,21 @@ func (c *ceph) blockdev(i image, credentials string) string {
 		opts += fmt.Sprintf(",server.%d.host=%s,server.%d.port=3300", j, ip, j)
 	}
 	return opts + ",discard=unmap,cache.direct=off,conf=" + credentials + "/ceph-conf"
+}
+
+func (c *ceph) blockdevOptions(i image, credentials string) map[string]any {
+	options := map[string]any{
+		"driver": "rbd", "node-name": "vol0", "pool": i.Pool, "image": i.Name,
+		"user": c.client, "key-secret": "key0", "auth-client-required": []string{"cephx"},
+		"discard": "unmap", "cache": map[string]any{"direct": false}, "conf": credentials + "/ceph-conf",
+	}
+	if i.Namespace != "" {
+		options["namespace"] = i.Namespace
+	}
+	servers := make([]map[string]string, 0, len(c.monitors))
+	for _, ip := range c.monitors {
+		servers = append(servers, map[string]string{"host": ip, "port": "3300"})
+	}
+	options["server"] = servers
+	return options
 }

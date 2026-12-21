@@ -204,7 +204,7 @@ def admission():
     expect("another node's plugin says it has stopped", 403, ask("PUT", other, record, daemon("stopped"), True))
     expect("another node's plugin takes it over", 403, ask("PUT", other, record, {"daemon.json": running.replace("vm-node.1", "vm-node-1")}))
     expect("another node's plugin deletes it", 403, ask("DELETE", other, record))
-    for name in ("running", "incomplete", "notstopped"):
+    for name in ("starting", "opening", "running", "incomplete", "notstopped", "stopped-before-open", "stopped-opening"):
         expect(f"this node's plugin writes it {name}", 200, ask("PUT", mine, record, daemon(name)))
     expect("this node's plugin writes it stopped, for good", 200, ask("PUT", mine, record, daemon("stopped"), True))
     expect("another node's plugin prunes the final record", 200, ask("DELETE", other, record))

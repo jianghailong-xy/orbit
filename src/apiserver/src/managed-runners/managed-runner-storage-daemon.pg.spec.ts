@@ -47,6 +47,18 @@ const URL = process.env.COORDINATOR_PG_URL;
 const WAIT = 'STORAGE_DAEMON_NOT_STOPPED';
 type Change = (value: any) => void;
 
+const stagedChecks = (r: any): string[] => {
+  const d = r.start.daemon;
+  const image = [r.start.image.pool, r.start.image.namespace, r.start.image.name].filter((part) => part).join('/');
+  return [
+    `unit ${d.unit} is not active`,
+    `pid ${d.pid} (started ${d.startedAt}) is gone`,
+    `no process on ${r.start.node.name} serves ${image}`,
+    `unit ${d.unit} cgroup is empty`,
+    r.stop.proof === 'BEFORE_RBD_OPEN' ? `QSD has no RBD block node and never exported ${image}` : `ceph lists no watcher on ${image}`,
+  ];
+};
+
 /** Every way a record falls short, as a change to the one that passes, and the cause the mapping then shows. */
 const HELD: Array<[label: string, change: Change, cause: RegExp]> = [
   ['the daemon still running', (r) => void (r.stop = null), /not judged stopped yet/],
@@ -268,6 +280,69 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     assert.deepEqual([asleep.generation, asleep.podUid, asleep.lastError], [mapping.generation + 1, null, null]);
     assert.equal((await w.ledger()).pool.pods, 0);
     p.readOnly();
+  });
+
+  await run('(1c) a failed start sealed before RBD open releases the gate without a receipt', async () => {
+    const p = await pilot();
+    await p.crash();
+    const beforeOpen = (change: Change = () => undefined) => p.stoppedRecord((r) => {
+      r.start.daemon.rbdOpen = false;
+      r.stop.daemon.rbdOpen = false;
+      delete r.start.daemon.watcher;
+      delete r.stop.daemon.watcher;
+      r.stop.proof = 'BEFORE_RBD_OPEN';
+      r.stop.checks = stagedChecks(r);
+      change(r);
+    });
+    for (const [label, change, cause] of [
+      ['no proof', (r) => void delete r.stop.proof, /stop\.proof must be BEFORE_RBD_OPEN or NODE_AND_CEPH/],
+      ['no observations', (r) => void (r.stop.checks = []), /stop\.checks do not match the daemon and proof observations/],
+      ['the wrong proof', (r) => void (r.stop.proof = 'NODE_AND_CEPH'), /NODE_AND_CEPH requires rbdOpen:true/],
+      ['another open state judged', (r) => void (r.stop.daemon.rbdOpen = true), /stop\.daemon\.rbdOpen is true, not the start part's false/],
+      ['another PID judged', (r) => void (r.stop.daemon.pid += 1), /stop\.daemon\.pid is [0-9]+, not the start part's [0-9]+/],
+      ['a watcher before open', (r) => void (r.start.daemon.watcher = { address: '192.0.2.10:0/5', nonce: '5' }), /watcher is present although rbdOpen is false/],
+    ] as Array<[string, Change, RegExp]>) {
+      p.writeRecord(beforeOpen(change));
+      await p.held('WAITING', WAIT, cause, label);
+    }
+    p.writeRecord(beforeOpen());
+    assert.equal(p.w.cluster.object('configmaps', managedFencingReceiptName(p.mapping.runnerId)), undefined, 'no operator receipt');
+    const now = await p.replaced();
+    const proof = now.fencingReceipt as { kind: string; directAttached?: boolean; storageReceipt?: unknown };
+    assert.deepEqual([proof.kind, proof.directAttached, proof.storageReceipt], ['OBSERVED_STOP', true, undefined]);
+    p.readOnly();
+  });
+
+  await run('(1d) an uncertain open still needs the node and Ceph proof', async () => {
+    const p = await pilot();
+    await p.crash();
+    const openRequested = (change: Change = () => undefined) => p.stoppedRecord((r) => {
+      r.start.daemon.rbdOpen = true;
+      r.stop.daemon.rbdOpen = true;
+      delete r.start.daemon.watcher;
+      delete r.stop.daemon.watcher;
+      r.stop.proof = 'NODE_AND_CEPH';
+      r.stop.checks = stagedChecks(r);
+      change(r);
+    });
+    p.writeRecord(openRequested((r) => void delete r.stop.proof));
+    await p.held('WAITING', WAIT, /stop\.proof must be BEFORE_RBD_OPEN or NODE_AND_CEPH/, 'missing ordinary proof');
+    p.writeRecord(openRequested((r) => void (r.stop.proof = 'BEFORE_RBD_OPEN')));
+    await p.held('WAITING', WAIT, /BEFORE_RBD_OPEN requires rbdOpen:false and no watcher/, 'uncertain open called pre-open');
+    p.writeRecord(openRequested());
+    assert.equal(p.w.cluster.object('configmaps', managedFencingReceiptName(p.mapping.runnerId)), undefined, 'no operator receipt');
+    await p.replaced();
+    p.readOnly();
+
+    const upgraded = await pilot();
+    await upgraded.crash();
+    const legacy = upgraded.stoppedRecord();
+    assert.equal(legacy.start.daemon.rbdOpen, undefined, 'the original record has no open-state field');
+    legacy.stop.proof = 'NODE_AND_CEPH';
+    legacy.stop.checks = stagedChecks(legacy);
+    upgraded.writeRecord(legacy);
+    await upgraded.replaced();
+    upgraded.readOnly();
   });
 
   await run('(2) a Pod gone unobserved needs a receipt that covers the daemon its record names', async () => {
