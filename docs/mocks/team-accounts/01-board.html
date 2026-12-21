@@ -278,7 +278,7 @@
     <li><i>2</i><span><b>Amber dot:</b> another account has something waiting on you. Decisions addressed to you are never hidden by being in the wrong account.</span></li>
     <li><i>3</i><span>Per-account count of what waits on you: here, 3 cards in Acme. Switching is instant, with no reload and no new sign-in.</span></li>
     <li><i>4</i><span>The subtitle says what the account is: <em>Personal</em>, or a team with its size and your role. It no longer answers "who will see this": in a team that is set per piece of work (board 4). Create and manage a team from the same menu.</span></li>
-    <li><i>5</i><span>A team gets a 3 px colour line along the top of the drawer, in the team's colour. Your own account never has one, so its absence means "just me".</span></li>
+    <li><i>5</i><span>A team gets a 3 px colour line along the top of the drawer, in the team's colour. The colour is derived from the team's name, so nobody has to pick one and it is the same on every device. Your own account never has one, so its absence means "just me".</span></li>
     <li><i>6</i><span>The page header carries the account chip only when you belong to more than one account. A person with no team never sees it.</span></li>
     <li><i>7</i><span>The composer's placeholder names the account ("Ask an agent in Acme…"), and in a team its bar says who will see the new session: <em>Only me</em> unless your setting says Team (⑱). This is the moment people actually act.</span></li>
   </ul>
@@ -358,7 +358,7 @@
 
   <ul class="notes">
     <li><i>8</i><span><b>The "where" line</b> on every create, start or batch card: account chip · who sees it · who it answers to · whose runner it uses. You confirm the destination along with the action.</span></li>
-    <li><i>9</i><span><b>No silent cross-account action.</b> The agent can't write to another account. Moving work is its own card. Moving in shows nobody anything new: the session stays private, but it becomes the team's property and stays with the team if you leave, and the card says so. Sharing is a separate step (⑯). The reverse (team → personal) takes work away from the team and is still open (question 4).</span></li>
+    <li><i>9</i><span><b>No silent cross-account action.</b> The agent can't write to another account. Moving work is its own card. Moving in shows nobody anything new: the session stays private, but it becomes the team's property and stays with the team if you leave, and the card says so. Sharing is a separate step (⑯). The reverse (team → personal) takes work away from the team: the person in charge asks, and an Admin approves, seeing what is asked for and not the content of private work.</span></li>
     <li><i>10</i><span>"Waiting on you" shows the current account and points to the others with their counts. Opening an item from a link or notification switches the account for you, so the item never shows "not found".</span></li>
   </ul>
 </section>
@@ -547,7 +547,7 @@
     <li><i>17</i><span><b>Sharing is a card</b>, because it shows existing history to more people: it names what is shared and how much. Everything under the item follows it (a project's tasks, a task's sessions).</span></li>
     <li><i>18</i><span><b>Only the person in charge decides.</b> Everyone else, Admins included, sees the card with its buttons off and whose answer it waits for. Tool permission prompts work the same way.</span></li>
     <li><i>19</i><span>When that person is away, an Admin does not answer for them. They put someone else in charge. The handover is recorded, and the new person decides in their own name.</span></li>
-    <li><i>20</i><span>Each member sets their own default per team. Whether an Admin can also set or require one for the whole team is open (question 5).</span></li>
+    <li><i>20</i><span>Each member sets their own default per team. An Admin cannot set or require one for the others.</span></li>
   </ul>
   <p class="cap">The iPhone frames for ⑭ to ⑱ use the same parts: a Mine / Team control at the top of each list, the lock in rows and in the session header, and the same cards.</p>
 </section>
@@ -570,13 +570,13 @@
   <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (account row replaces <code>.tp-brand</code>), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line, and buttons off for anyone but the person in charge), the list headers (Mine / Team), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
 
   <div class="q">
-    <h3>For you to decide</h3>
+    <h3>Decided by the owner, 2026-12-21</h3>
     <ol>
-      <li><b>Sign-in:</b> open the last account used (proposed), always your personal account, or a picker?</li>
-      <li><b>Team colour:</b> picked by an Admin (proposed, from 8 colours) or derived from the name?</li>
-      <li><b>Waiting on you:</b> per account with pointers to the others (proposed, ⑦), or one merged list across every account?</li>
-      <li><b>Moving team → personal:</b> the person in charge asks and an Admin approves, seeing what is asked for and not the content of private work (proposed), or the person in charge alone?</li>
-      <li><b>Visibility default:</b> each member for themselves only (proposed, ⑱), or may an Admin also set or require one for the whole team?</li>
+      <li><b>Sign-in</b> opens the last account used on that device. No picker.</li>
+      <li><b>Team colour</b> is derived from the team's name. Nobody picks it.</li>
+      <li><b>Waiting on you</b> is per account, with pointers to the others (⑦). There is no merged list.</li>
+      <li><b>Moving team → personal:</b> the person in charge asks and an Admin approves, seeing what is asked for and not the content of private work.</li>
+      <li><b>Visibility default:</b> each member sets their own (⑱). An Admin cannot set or require one for the team.</li>
     </ol>
   </div>
 </section>

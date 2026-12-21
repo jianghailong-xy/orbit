@@ -1,13 +1,15 @@
 # Teams in Orbit: design
 
-Status: draft, revision 4 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
+Status: draft, revision 5 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
 against the code as it stands, folded in what the pricing page has promised for the Team plan since (§2.1, §6.1,
 §8.1), and added the surfaces revision 1 left out (§5.1, §7.5, §8.2). Revision 3 records the owner's answers of
 2026-12-21 to Q2, Q3, Q4 and Q6 (§10): work in a team is private to its person unless they share it (§7), only the
 responsible person decides on their work (§5), there are no per-project roles (§4), and a personal runner may do
 team work after its card (§6.1). Revision 4 records the answers to Q7, Q8 and Q9: a seat's Cloud Machine is the
 team's (§6.1), a member's own subscription on a team runner stays that member's (§6.2), and a VIEWER takes no seat
-(§8.1). The questions still open in §10 need answers before any board or migration.
+(§8.1). Revision 5 records the answers given on the board: sign-in, team colour and "Waiting on you" (§3.1), moving
+work out of a team (§7.4), and who sets the visibility default (§7.2, Q10). Two questions remain open in §10.
+Neither blocks phases 1 and 2.
 
 ## 1. Where Orbit stands today
 
@@ -99,7 +101,13 @@ column with two values, read by one shared predicate.
 
 ### 3.1 Acting in an account
 
-How a person sees which account they are in (switcher, cues, cards): board `docs/mocks/team-accounts/`.
+How a person sees which account they are in (switcher, cues, cards): board `docs/mocks/team-accounts/`. Decided
+there by the owner on 2026-12-21:
+
+- Signing in opens the account last used on that device. There is no picker.
+- A team's colour is derived from its name, so it needs no column, no setting and no role to pick it.
+- "Waiting on you" lists the current account's items and points to the other accounts with their counts. There is
+  no list merged across accounts, which keeps every list inside one account's filter.
 
 Each request carries the account it acts in: a header (`X-Orbit-Account`) from the clients, defaulting to the
 personal account. `JwtAuthGuard` checks membership once and sets two values the rest of the code reads:
@@ -280,7 +288,8 @@ badges, share links and exports have to use the same helper, since each is a pla
 - **On one piece of work**, its responsible person changes the scope from its own menu: "Share with team" or "Make
   private". Sharing takes effect at once and is recorded with its actor. Making a project private is refused while
   another member is responsible for a task inside it, because it would take their own work out of their sight.
-- Whether a team's ADMIN can also set the default for the whole team, or require "Team", is open (§10, Q10).
+- The default is each member's own (owner's decision, §10 Q10). An ADMIN cannot set it for the team or require
+  "Team".
 
 ### 7.3 What private does not cover
 
@@ -304,7 +313,10 @@ Private is about who can read the work in Orbit. The team's shared things stay s
   confirmation the leaving member and the OWNER both see says so before it happens.
 - Work that should never reach the team belongs in the person's own account. `session_move` already moves a session
   between owners. Moving work between a personal and a team account is an explicit move, behind a card, and records
-  who moved it.
+  who moved it. Moving in is the person's own decision, and the work stays private in the team until they share
+  it. Moving out takes work away from the team (owner's decision, 2026-12-21): its responsible person asks and an
+  ADMIN approves, as a card about the team's resources (§5). For private work the ADMIN sees what is asked for and
+  by whom, not the content.
 
 ### 7.5 Finding your own work in a team
 
@@ -404,8 +416,7 @@ product change, so they can land and soak behind the current single-account beha
 7. ~~Cloud Machines per seat.~~ Answered 2026-12-21: owned by the team (§6.1).
 8. ~~A member's own subscription on a team runner.~~ Answered 2026-12-21: the member's own (§6.2).
 9. ~~Does a VIEWER take a seat?~~ Answered 2026-12-21: no (§8.1).
-10. **Who sets the visibility default:** each member for themselves only (proposed, §7.2), or may an ADMIN also set
-    or require a default for the whole team?
+10. ~~Who sets the visibility default.~~ Answered 2026-12-21: each member for themselves only (§7.2).
 11. **A leaving member's private work:** passes to the OWNERs (proposed, §7.4), or is offered to the member to move
     to their personal account first?
 12. **A personal runner added to a team:** takes only its own person's work unless they open it to the team
