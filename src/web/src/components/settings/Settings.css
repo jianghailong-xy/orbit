@@ -235,12 +235,10 @@
   touch-action: none;
   opacity: 0;
 }
-.settings-nav-sortable:hover .settings-nav-grip,
 .settings-nav-sortable.dragging .settings-nav-grip,
 .settings-nav-grip:focus-visible {
   opacity: 1;
 }
-.settings-nav-sortable:hover .settings-nav-icon,
 .settings-nav-sortable.dragging .settings-nav-icon,
 .settings-nav-sortable:has(.settings-nav-grip:focus-visible) .settings-nav-icon {
   visibility: hidden;

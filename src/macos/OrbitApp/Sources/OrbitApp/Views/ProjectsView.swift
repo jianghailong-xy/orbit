@@ -2446,9 +2446,18 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, !graph.marks.isEmpty {
+        if let graph = store.graph, let section = ProjectGraph.section(graph) {
             pageSection {
-                ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                switch section {
+                case .card:
+                    ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                case .empty:
+                    Text(ProjectGraph.emptyNotice)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
             } header: {
                 sectionHeader("Task graph", detail: "Prerequisite → dependent")
             }

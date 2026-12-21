@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -1754,6 +1755,9 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// startCtx cancels an asynchronous checkout creation started for this claim (runloop.go) when the session is
+	// cancelled, its lease is lost, or the runner stops. Nil when started synchronously or in tests.
+	startCtx context.Context
 	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
 	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
 	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an

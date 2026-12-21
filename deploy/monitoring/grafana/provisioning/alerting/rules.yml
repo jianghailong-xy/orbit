@@ -980,7 +980,7 @@ groups:
           severity: critical
         annotations:
           summary: 'A sandbox has waited for room for more than 10 minutes'
-          description: 'The earliest sandbox create or wake still queued for room was asked for more than 10 minutes ago. The Orbit capacity dashboard shows how many wait and why: cause quota means the ResourceQuota sandbox-budget is full (see the sandbox storage and volume claim alerts), cause scheduler that no node has room for the Pod.'
+          description: 'The earliest sandbox create or wake still queued for room was asked for more than 10 minutes ago. The Orbit capacity dashboard shows how many wait and why: cause quota means the ResourceQuota sandbox-budget is full: requests.cpu, requests.memory or limits.memory (each sandbox Pod asks for its full memory; see "ResourceQuota over 90%" and the "Sandbox quota: CPU and memory" panel), or requests.storage or persistentvolumeclaims (see the sandbox storage and volume claim alerts). Raise the full resource with kubectl patch resourcequota sandbox-budget -n orbit-cloud-sandboxes, or stop a running sandbox. Cause scheduler means no node has room for the Pod.'
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}

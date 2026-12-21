@@ -1586,7 +1586,10 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 	if err != nil {
 		return "", false, err
 	}
-	if method == "thread/resume" || replaced {
+	// A SubAgent resume (`delegate` with resume) starts a fresh app-server to continue its thread as a
+	// normal follow-up turn, not a crash-recovery or compaction reset (matching Claude and Grok). Arm the
+	// context-reset note only for a non-SubAgent resume, or when the thread had to be replaced.
+	if (method == "thread/resume" && agentDelegates(job.Agent)) || replaced {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {

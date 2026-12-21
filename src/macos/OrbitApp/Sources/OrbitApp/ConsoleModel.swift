@@ -6400,7 +6400,7 @@ final class ConsoleModel {
     private var waitingSignal: String?
     /// What that row says the owner is waiting on — `RECORD_AS_DONE` puts "Is this project done?" up
     /// with no request behind it (`ProjectDone.slot`).
-    private var sessionWaitingKind: SessionWaitingKind?
+    private(set) var sessionWaitingKind: SessionWaitingKind?
 
     // MARK: closing the project — "Is this project done?" and "Why is this project not done?"
 

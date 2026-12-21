@@ -489,13 +489,24 @@ func primerCarriers(t *testing.T, job *ClaimedSession) map[string]string {
 // paragraph up front (its next message after a reset carries the note, context_reset_note.go), so it is missing
 // from their own instructions, and Codex and every other carrier, and `orbit mcp` initialize, keeps it. Inside a
 // Claude Code session initialize answers with the lead paragraph and the re-read paragraph: the appended prompt has
-// the rest, and not that one.
-func primerFor(carrier string) string {
+// the rest, and not that one. Sessions with no current task (inside=false) omit the task_get-with-no-id clause from
+// the re-read paragraph; standalone `orbit mcp initialize` keeps the generic primer verbatim.
+func primerFor(carrier string, inside bool) string {
+	rederive := agentPrimerRederive
+	if !inside {
+		rederive = agentPrimerRederiveFree
+	}
 	if carrier == "orbit mcp initialize, claude" {
-		return agentPrimerLead + "\n\n" + agentPrimerRederive
+		return agentPrimerLead + "\n\n" + rederive
+	}
+	if carrier == "orbit mcp initialize (every other engine)" {
+		return agentPrimer
 	}
 	if strings.HasPrefix(carrier, "claude") {
 		return strings.Replace(agentPrimer, "\n\n"+agentPrimerRederive, "", 1)
+	}
+	if !inside {
+		return strings.Replace(agentPrimer, agentPrimerRederive, agentPrimerRederiveFree, 1)
 	}
 	return agentPrimer
 }
@@ -518,7 +529,7 @@ func TestEveryEngineIsGivenTheSamePrimer(t *testing.T) {
 			job.TaskID = "task-1"
 		}
 		for carrier, text := range primerCarriers(t, job) {
-			if !strings.Contains(text, primerFor(carrier)) {
+			if !strings.Contains(text, primerFor(carrier, inside)) {
 				t.Errorf("%s (inside recorded work: %v) is not given the primer:\n%s", carrier, inside, text)
 			}
 			if !strings.HasPrefix(carrier, "orbit mcp initialize") && !strings.Contains(text, "Owner instructions.") {
@@ -558,7 +569,7 @@ func TestCodexPutsThePrimerBackAfterCompaction(t *testing.T) {
 		}
 		return nil
 	})
-	if len(injected) != 1 || !strings.Contains(injected[0], agentPrimer) {
+	if len(injected) != 1 || !strings.Contains(injected[0], primerFor("codex", false)) {
 		t.Errorf("the developer message re-injected after a compaction = %q, want the primer in it", injected)
 	}
 
@@ -566,7 +577,7 @@ func TestCodexPutsThePrimerBackAfterCompaction(t *testing.T) {
 	for turn := 1; turn <= 2; turn++ {
 		input := codexTurnParams("thread-1", job, "/repo", "/tmp/up", fmt.Sprintf("turn-%d", turn), "hi", nil,
 			codexTurnContextOptions{Executable: exe, Mode: codexInstructionsUserInput})["input"].([]map[string]interface{})
-		if !strings.Contains(input[0]["text"].(string), agentPrimer) {
+		if !strings.Contains(input[0]["text"].(string), primerFor("codex", false)) {
 			t.Errorf("turn %d of a Codex before 0.125 does not carry the primer: %#v", turn, input)
 		}
 	}
@@ -595,7 +606,7 @@ func TestThePrimerDoesNotComeFromTheRepository(t *testing.T) {
 		if text != without[carrier] {
 			t.Errorf("%s changed when the checkout gained a CLAUDE.md and an AGENTS.md", carrier)
 		}
-		if !strings.Contains(text, primerFor(carrier)) {
+		if !strings.Contains(text, primerFor(carrier, false)) {
 			t.Errorf("%s is not given the primer", carrier)
 		}
 	}

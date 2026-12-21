@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fedText is the text of the user frame the fake CLI read at position i.
@@ -188,5 +193,92 @@ func TestCodexTurnAfterACompactionOrAResumeCarriesTheContextResetNote(t *testing
 	if got := app.turnPrompt("Continue.", false); got != orbitContextResetNoteFree+"\n\nContinue." ||
 		strings.Contains(got, "task_get") {
 		t.Fatalf("the turn after a reset in a session with no task = %q", got)
+	}
+}
+
+// Resuming a Codex SubAgent (`delegate` with resume) is a normal follow-up turn, not a crash-recovery or
+// compaction reset, so startOrResumeThread must not arm the context-reset note unless the thread had to be
+// replaced; a top-level/task session resume still arms it.
+func TestCodexSubagentResumeDoesNotArmContextResetNote(t *testing.T) {
+	run := func(job *ClaimedSession, handler func(method string) codexRPCMessage) (string, bool, *codexAppServer) {
+		pr, pw := io.Pipe()
+		app := &codexAppServer{
+			stdin:   pw,
+			pending: map[string]chan codexRPCMessage{},
+			done:    make(chan struct{}),
+		}
+		go func() {
+			sc := bufio.NewScanner(pr)
+			for sc.Scan() {
+				var req struct {
+					ID     string `json:"id"`
+					Method string `json:"method"`
+				}
+				if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+					return
+				}
+				reply := handler(req.Method)
+				reply.ID = req.ID
+				app.deliverResponse(reply)
+			}
+		}()
+		t.Cleanup(func() {
+			_ = pw.Close()
+			_ = pr.Close()
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		id, replaced, err := app.startOrResumeThread(ctx, job, "/wt", "/up")
+		if err != nil {
+			t.Fatalf("startOrResumeThread: %v", err)
+		}
+		return id, replaced, app
+	}
+
+	okResume := func(method string) codexRPCMessage {
+		return codexRPCMessage{Result: json.RawMessage(`{"thread":{"id":"th-1"}}`)}
+	}
+
+	// Normal SubAgent resume: no context-reset note.
+	subJob := &ClaimedSession{
+		SessionID:        "s-1",
+		RuntimeSessionID: "th-1",
+		Agent:            AgentExecConfig{Env: map[string]string{envSubagentRunID: "run-1"}},
+	}
+	_, replaced, app := run(subJob, okResume)
+	if replaced {
+		t.Fatal("normal subagent resume reported replaced=true")
+	}
+	if got := app.turnPrompt("Follow up.", false); got != "Follow up." {
+		t.Fatalf("resumed subagent turnPrompt = %q, want bare prompt", got)
+	}
+
+	// SubAgent resume whose thread was replaced (provider gone): still arms the free reset note (no task_get).
+	_, replaced, app = run(subJob, func(method string) codexRPCMessage {
+		if method == "thread/resume" {
+			return codexRPCMessage{Error: &codexRPCError{Message: `This chat uses model provider "orbit", which is no longer configured.`}}
+		}
+		return codexRPCMessage{Result: json.RawMessage(`{"thread":{"id":"th-2"}}`)}
+	})
+	if !replaced {
+		t.Fatal("provider-gone subagent resume reported replaced=false")
+	}
+	if got := app.turnPrompt("Follow up.", false); got != orbitContextResetNoteFree+"\n\nFollow up." || strings.Contains(got, "task_get") {
+		t.Fatalf("replaced subagent turnPrompt = %q, want free reset note without task_get", got)
+	}
+
+	// Top-level session resume: still arms the context-reset note.
+	topJob := &ClaimedSession{
+		SessionID:        "s-1",
+		TaskID:           "task-1",
+		RuntimeSessionID: "th-1",
+		Agent:            AgentExecConfig{Env: map[string]string{}},
+	}
+	_, replaced, app = run(topJob, okResume)
+	if replaced {
+		t.Fatal("normal top-level resume reported replaced=true")
+	}
+	if got := app.turnPrompt("Continue.", true); got != orbitContextResetNote+"\n\nContinue." {
+		t.Fatalf("resumed top-level turnPrompt = %q, want task reset note", got)
 	}
 }
