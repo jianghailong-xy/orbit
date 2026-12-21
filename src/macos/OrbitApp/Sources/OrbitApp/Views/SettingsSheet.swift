@@ -511,6 +511,7 @@ private struct EditBadge: View {
 /// managed runner's setup card leads the group while the server offers it, as it leads the page.
 private struct SettingsMachinesSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var addingRunner = false
 
     var body: some View {
@@ -540,12 +541,12 @@ private struct SettingsMachinesSection: View {
                 }
             }
             Button { addingRunner = true } label: {
-                Label(MachinesAndModels.addMachine, systemImage: "plus")
+                Label(MachinesAndModels.addMachine(l10n), systemImage: "plus")
             }
             .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         } header: {
             HStack(alignment: .firstTextBaseline) {
-                SettingsHeader(MachinesAndModels.machines)
+                SettingsHeader(MachinesAndModels.machines(l10n))
                 Spacer(minLength: 8)
                 if let value = machinesValue {
                     // What needs a person is said in amber, as the old row said it.
@@ -564,8 +565,8 @@ private struct SettingsMachinesSection: View {
         guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
         // A machine's own lines; a pool's lines are Providers'.
         let lists = MachinesAndModelsLists(model)
-        let needsYou = lists.attention.filter(\.isMachine).count
-        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
+        let needsYou = lists.attention(l10n: l10n).filter(\.isMachine).count
+        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners, l10n: l10n), needsYou > 0)
     }
 }
 
@@ -1604,6 +1605,7 @@ private struct ChangePasswordPage: View {
 struct AccountPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let poolID: String
 
     var body: some View {
@@ -1646,7 +1648,7 @@ struct AccountPoolSettingsPage: View {
                 }
             }
         } else {
-            ContentUnavailableView(ProvidersOverview.poolGone, systemImage: "person.3")
+            ContentUnavailableView(ProvidersOverview.poolGone(l10n), systemImage: "person.3")
         }
     }
 
@@ -1708,6 +1710,7 @@ struct ProviderDetailSettingsPage: View {
 struct SharedPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let poolID: String
 
     var body: some View {
@@ -1725,7 +1728,7 @@ struct SharedPoolSettingsPage: View {
                     await refreshAfterPauses(page.pool) { await pools.load() }
                 }
         } else {
-            ContentUnavailableView(ProvidersOverview.poolGone, systemImage: "person.3")
+            ContentUnavailableView(ProvidersOverview.poolGone(l10n), systemImage: "person.3")
         }
     }
 

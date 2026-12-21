@@ -1,8 +1,11 @@
 import { accountIsPaused } from './accountPause';
 import type { PlanUsageSnapshot } from '@orbit/shared';
 import { encodeId } from './idCodec';
+import { englishTranslator, type Translator } from './locale';
 import { planUsageRows } from './planUsage';
 import type { PoolMember, PoolMemberState, ProviderPool } from './providerPools';
+
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
 
 /**
  * A Codex pool's ChatGPT accounts (migrations 0323, 0371): each is signed in by a person of the pool with
@@ -84,7 +87,8 @@ export function loginLine(login: CodexLogin): string {
 }
 
 /** What the account is called wherever it is named: its email, when its sign-in carried one. */
-export const loginName = (login: CodexLogin): string => login.email ?? 'ChatGPT account';
+export const loginName = (login: CodexLogin, t?: Translator['t']): string =>
+  login.email ?? resolveT(t)('settings.codexSignInChatGptAccount');
 
 /**
  * Until when a spent account waits: the latest reset of the windows it used up, null for a spent window
@@ -114,11 +118,12 @@ export function loginState(login: CodexLogin, now: number = Date.now()): PoolMem
  * member, and the pool's own answers — why nothing can run, when a spent account frees up — read off
  * those accounts in the words a pool head has room for. A pool of any other kind comes back as it was.
  */
-export function withLogin(pool: ProviderPool, now: number = Date.now()): ProviderPool {
+export function withLogin(pool: ProviderPool, now: number = Date.now(), t?: Translator['t']): ProviderPool {
   if (!isLoginPool(pool)) return pool;
+  const tr = resolveT(t);
   const logins = poolLogins(pool);
-  if (logins.length === 0) return { ...pool, members: [], resetsAt: null, unavailable: 'Not signed in' };
-  const members = logins.map((login, index) => loginMember(pool, login, index, now));
+  if (logins.length === 0) return { ...pool, members: [], resetsAt: null, unavailable: tr('settings.poolNotSignedIn') };
+  const members = logins.map((login, index) => loginMember(pool, login, index, now, tr));
   const spent = members.flatMap((member) => (member.resetsAt ? [member.resetsAt] : []));
   return {
     ...pool,
@@ -129,18 +134,18 @@ export function withLogin(pool: ProviderPool, now: number = Date.now()): Provide
       (earliest, at) => (earliest === null || Date.parse(at) < Date.parse(earliest) ? at : earliest),
       null,
     ),
-    unavailable: members[0].state === 'SIGNED_OUT' ? 'Signed out' : null,
+    unavailable: members[0].state === 'SIGNED_OUT' ? tr('settings.poolStatusSignedOut') : null,
   };
 }
 
 /** One of a pool's accounts as a member of it. The first is the account its sessions run on — the
  *  server's `login` — so it is the one a session starting now uses, and the row that says NEXT. */
-function loginMember(pool: ProviderPool, login: CodexLogin, index: number, now: number): PoolMember {
+function loginMember(pool: ProviderPool, login: CodexLogin, index: number, now: number, t?: Translator['t']): PoolMember {
   const state = loginState(login, now);
   return {
     id: `login:${login.fingerprint}`,
     slug: pool.slug,
-    label: loginName(login),
+    label: loginName(login, t),
     presetSlug: 'openai',
     enabled: true,
     planUsage: login.usage,

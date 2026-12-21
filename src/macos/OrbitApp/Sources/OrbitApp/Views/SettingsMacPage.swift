@@ -63,7 +63,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .sharedLinks: return SharedLinksList.subtitle
         case .secrets: return l10n.t(OrbitL10n.Settings.subtitleSecrets)
         case .apiKeys: return l10n.t(OrbitL10n.Settings.subtitleApiKeys)
-        case .pools: return ProvidersOverview.accountPoolsDetail
+        case .pools: return ProvidersOverview.accountPoolsDetail(l10n)
         case .routing: return ModelRouting.description
         // The web's Profile page has a title and no line under it.
         case .profile: return ""

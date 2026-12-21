@@ -60,11 +60,12 @@ public enum ProviderPools {
 
     /// What the account beside the quota says about itself when asked (a tooltip on web). A shared
     /// pool's member is one of its keys, which is what the second sentence ends by saying.
-    public static func accountHelp(pool: ProviderPool, account: PoolAccount) -> String {
-        account.current
-            ? "\(pool.label) is running this session on \(account.member.label)"
-            : "A session on \(pool.label) starts on \(account.member.label) — "
-                + (pool.shared != nil ? "the key it picks for you right now" : "the account whose quota resets soonest")
+    public static func accountHelp(pool: ProviderPool, account: PoolAccount, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if account.current {
+            return l10n.t(OrbitL10n.Settings.poolAccountHelpRunning, ["pool": .text(pool.label), "member": .text(account.member.label)])
+        }
+        return l10n.t(pool.shared != nil ? OrbitL10n.Settings.poolAccountHelpStartsKey : OrbitL10n.Settings.poolAccountHelpStartsAccount,
+                      ["pool": .text(pool.label), "member": .text(account.member.label)])
     }
 
     /// Why the new-session picker greys `pool` out, or nil while it can run: the server's own answer
@@ -82,29 +83,29 @@ public enum ProviderPools {
     /// and for a pool that cannot run at all, which `unavailableReason` speaks for. Read in the order
     /// web's `poolHeadline` reads a pool: an account to run on, the server's refusal, then spent.
     public static func spentNote(_ pool: ProviderPool, now: Date = Date(),
-                                 timeZone: TimeZone = .current) -> String? {
+                                 timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !pool.members.contains(where: \.next), unavailableReason(pool) == nil,
               pool.members.contains(where: { $0.state == .spent }) else { return nil }
-        guard let resetsAt = pool.resetsAt else { return spentHead(pool) }
+        guard let resetsAt = pool.resetsAt else { return spentHead(pool, l10n: l10n) }
         // A pool of nothing but keys is capped rather than spent: the month turning is what frees them,
         // and a date says that where a clock would not (web's `PoolGauge`).
         if keysOnly(pool) {
-            guard let date = SharedPoolPage.capReset(resetsAt) else { return spentHead(pool) }
-            return "\(spentHead(pool)) · resets \(date)"
+            guard let date = SharedPoolPage.capReset(resetsAt, l10n: l10n) else { return spentHead(pool, l10n: l10n) }
+            return l10n.t(OrbitL10n.Settings.poolSpentResets, ["spent": .text(spentHead(pool, l10n: l10n)), "when": .text(date)])
         }
         guard let time = formatResetTime(resetsAt, now: now, timeZone: timeZone) else {
-            return spentHead(pool)
+            return spentHead(pool, l10n: l10n)
         }
-        return "\(spentHead(pool)) · resets \(time)"
+        return l10n.t(OrbitL10n.Settings.poolSpentResets, ["spent": .text(spentHead(pool, l10n: l10n)), "when": .text(time)])
     }
 
     /// What a pool with nothing left to run on is headed with (web's `PoolGauge`): a pool of nothing but
     /// keys ran out of what their contributors let the others spend this month, which is a cap — or OpenAI
     /// itself put them out of budget, when that is the only reason. A ChatGPT account in it is spent, and
     /// comes back by the hour.
-    static func spentHead(_ pool: ProviderPool) -> String {
-        guard keysOnly(pool), let shared = pool.shared else { return "All spent" }
-        return SharedPoolPage.allOutOfBudget(shared) ? SharedPoolPage.allOutOfBudgetWords : SharedPoolPage.allAtCapWords
+    static func spentHead(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard keysOnly(pool), let shared = pool.shared else { return l10n.t(OrbitL10n.Settings.poolAllSpent) }
+        return SharedPoolPage.allOutOfBudget(shared) ? SharedPoolPage.allOutOfBudgetWords(l10n) : SharedPoolPage.allAtCapWords(l10n)
     }
 
     /// Only a pool of nothing but keys is capped (web's `keysOnly`): one read with its people and keys
@@ -122,30 +123,44 @@ public enum ProviderPools {
     /// "2 of 3 accounts available" — "2 of 2 keys you can run on available" for somebody the owner added:
     /// the members a session could start on right now (web's `availabilityOf`, less the admission
     /// refusals only the web page reads).
-    public static func availability(_ pool: ProviderPool) -> String {
-        "\(readyCount(pool)) of \(pool.members.count) \(memberNoun(pool, pool.members.count)) available"
+    public static func availability(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let available = readyCount(pool)
+        let total = pool.members.count
+        if !readByMember(pool) {
+            return l10n.t(OrbitL10n.Settings.poolAvailableAccounts, ["available": .number(available), "total": .number(total)])
+        }
+        let accounts = pool.members.contains { $0.login != nil }
+        let keys = pool.members.contains { $0.key != nil }
+        if accounts && keys {
+            return l10n.t(OrbitL10n.Settings.poolAvailableAccountsAndKeysYouCanRunOn, ["available": .number(available), "total": .number(total)])
+        }
+        return l10n.t(keys ? OrbitL10n.Settings.poolAvailableKeysYouCanRunOn : OrbitL10n.Settings.poolAvailableAccountsYouCanRunOn,
+                      ["available": .number(available), "total": .number(total)])
     }
 
     /// What `n` of a pool's members are to whoever reads it (web's `memberNoun`): to its owner, accounts —
     /// each ChatGPT account and API key of a Codex pool, each subscription of a Claude one — and to the
     /// people they added, what they can run on: the pool's ChatGPT accounts and its keys, whichever of the
     /// two it holds (the accounts run their sessions too, 2026-10-03).
-    public static func memberNoun(_ pool: ProviderPool, _ n: Int) -> String {
-        guard readByMember(pool) else { return "account\(n == 1 ? "" : "s")" }
+    public static func memberNoun(_ pool: ProviderPool, _ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard readByMember(pool) else { return l10n.t(OrbitL10n.Settings.poolNounAccounts, ["count": .number(n)]) }
         let accounts = pool.members.contains { $0.login != nil }
         let keys = pool.members.contains { $0.key != nil }
-        if accounts && keys { return "account\(n == 1 ? "" : "s") and key\(n == 1 ? "" : "s") you can run on" }
-        return (keys ? "key\(n == 1 ? "" : "s")" : "account\(n == 1 ? "" : "s")") + " you can run on"
+        if accounts && keys { return l10n.t(OrbitL10n.Settings.poolNounAccountsAndKeysYouCanRunOn, ["count": .number(n)]) }
+        return l10n.t(keys ? OrbitL10n.Settings.poolNounKeysYouCanRunOn : OrbitL10n.Settings.poolNounAccountsYouCanRunOn, ["count": .number(n)])
     }
 
     // MARK: the pool's page (Settings → Machines & models → an account pool)
 
     /// The page's head: what the pool is, and how many of its accounts a session could start on now
     /// (`availability`).
-    public static let pageTitle = "Account pool"
-    public static let accountsHeader = "Accounts"
+    public static func pageTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAccountPoolTitle) }
+    public static func accountsHeader(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAccountsHeader) }
+    public static func accountsFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAccountsFooter) }
+    public static let pageTitle = pageTitle(OrbitL10n(.en))
+    public static let accountsHeader = accountsHeader(OrbitL10n(.en))
     /// The web page's sentence under the pool's name; on a phone, the Accounts section's footer.
-    public static let accountsFooter = "Each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out."
+    public static let accountsFooter = accountsFooter(OrbitL10n(.en))
 
     /// The "2" of "2 of 3 accounts available": the members a session could start on now (web's
     /// `canTakeWork`). One that reports no quota counts — the claim still picks it, just last — and so
@@ -160,42 +175,44 @@ public enum ProviderPools {
     /// choose between, and once other people use the pool, as the reader's next session, theirs running
     /// elsewhere — then the gauge `headGauge` reads; with none, when the first spent one frees up; with
     /// none that can run, why.
-    public static func headline(_ pool: ProviderPool, now: Date = Date(), timeZone: TimeZone = .current) -> String {
+    public static func headline(_ pool: ProviderPool, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let next = pool.members.first(where: { $0.next && !AccountPause.isPaused($0.pausedUntil, now: now) }) {
-            if let shared = pool.shared, SharedPoolPage.hasPeople(shared) { return "Next for you: \(next.label)" }
-            return next.login != nil && pool.members.count == 1 ? next.label : "Next: \(next.label)"
+            if let shared = pool.shared, SharedPoolPage.hasPeople(shared) {
+                return l10n.t(OrbitL10n.Settings.poolNextForYou, ["label": .text(next.label)])
+            }
+            return next.login != nil && pool.members.count == 1 ? next.label : l10n.t(OrbitL10n.Settings.poolNext, ["label": .text(next.label)])
         }
         if let unavailable = pool.unavailable { return unavailable }
         let paused = pool.members.filter { AccountPause.isPaused($0.pausedUntil, now: now) }
         if !paused.isEmpty {
-            return "\(paused.count) paused"
+            return l10n.t(OrbitL10n.Settings.poolStatusPausedCount, ["count": .number(paused.count)])
         }
         if pool.members.contains(where: { $0.state == .spent }) {
-            return spentNote(pool, now: now, timeZone: timeZone) ?? "All spent"
+            return spentNote(pool, now: now, timeZone: timeZone, l10n: l10n) ?? l10n.t(OrbitL10n.Settings.poolAllSpent)
         }
         // A pool holding ChatGPT accounts is spent rather than capped (web's `poolHeadline`): the accounts
         // come back by the hour, where keys spent to their caps come back with the month.
-        return keysOnly(pool) ? "No key can run" : "No account can run"
+        return l10n.t(keysOnly(pool) ? OrbitL10n.Settings.poolNoKeyCanRun : OrbitL10n.Settings.poolNoAccountCanRun)
     }
 
     /// A member's status tag (web's `memberStatus`).
     public static func memberStatus(_ member: PoolMember, now: Date = Date(),
-                                    timeZone: TimeZone = .current) -> PoolStatus {
+                                    timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus {
         switch member.state {
-        case .running: return PoolStatus(label: "Running now", tone: .brand)
-        case .available: return PoolStatus(label: "Available", tone: .success)
+        case .running: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusRunningNow), tone: .brand)
+        case .available: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusAvailable), tone: .success)
         case .spent:
             guard let resetsAt = member.resetsAt,
                   let time = formatResetTime(resetsAt, now: now, timeZone: timeZone) else {
-                return PoolStatus(label: "Spent", tone: .warning)
+                return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusSpent), tone: .warning)
             }
-            return PoolStatus(label: "Spent · resets \(time)", tone: .warning)
-        case .refused: return PoolStatus(label: "Unavailable · key refused", tone: .danger)
+            return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusSpentResets, ["when": .text(time)]), tone: .warning)
+        case .refused: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusKeyRefused), tone: .danger)
         // Its line says what brings it back: its owner's sign-in again.
-        case .signedOut: return PoolStatus(label: "Signed out", tone: .danger)
-        case .usageUnknown: return PoolStatus(label: "Unavailable · usage unreadable", tone: .neutral)
-        case .disabled: return PoolStatus(label: "Disabled", tone: .neutral)
-        case .noQuota, .unknown: return PoolStatus(label: "No quota reported", tone: .neutral)
+        case .signedOut: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusSignedOut), tone: .danger)
+        case .usageUnknown: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusUsageUnreadable), tone: .neutral)
+        case .disabled: return PoolStatus(label: l10n.t(OrbitL10n.Settings.providersDisabled), tone: .neutral)
+        case .noQuota, .unknown: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolNoQuotaReported), tone: .neutral)
         }
     }
 
@@ -218,16 +235,17 @@ public enum ProviderPools {
     /// next session starts on (`memberQuota`), by its short name — "Weekly 97%" — in the warning tone at
     /// 90% or more; for a key with no cap, that it has none to fill; for an account that reports no
     /// quota, that it reports none. Nil with no account to start on — `headline` says when or why.
-    public static func headGauge(_ pool: ProviderPool) -> PoolStatus? {
+    public static func headGauge(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus? {
         guard let next = pool.members.first(where: \.next) else { return nil }
         guard let quota = memberQuota(next) else {
-            return PoolStatus(label: next.key != nil ? noLimit : CodexLoginPool.noQuota, tone: .neutral)
+            return PoolStatus(label: next.key != nil ? noLimit(l10n) : CodexLoginPool.noQuota(l10n), tone: .neutral)
         }
         return PoolStatus(label: quotaReading(quota), tone: quota.nearLimit ? .warning : .neutral)
     }
 
     /// The head's gauge for a key with no cap: nothing to fill.
-    public static let noLimit = "No limit"
+    public static func noLimit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoLimit) }
+    public static let noLimit = noLimit(OrbitL10n(.en))
 
     /// A window's reading in the words a gauge has room for: its short name and how much of it is used
     /// ("Weekly 97%", "5h 6%").

@@ -1122,6 +1122,8 @@ struct SettingsMacKeysPage: View {
         "moonshot": "Moonshot (Kimi)", "glm": "Z.AI (GLM)", "minimax": "MiniMax", "qwen": "Qwen", "custom": "Custom",
     ]
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         let lists = MachinesAndModelsLists(model)
         let groups = Self.vendors(lists.keys)
@@ -1131,12 +1133,12 @@ struct SettingsMacKeysPage: View {
         SettingsMacPageBody {
             if groups.isEmpty {
                 SettingsMacCard {
-                    SettingsMacRow(title: ProvidersOverview.noKeys, description: ProvidersOverview.editOnWeb, first: true) { EmptyView() }
+                    SettingsMacRow(title: ProvidersOverview.noKeys(l10n), description: ProvidersOverview.editOnWeb(l10n), first: true) { EmptyView() }
                 }
             }
             ForEach(groups, id: \.vendor) { group in
                 SettingsMacSection(title: Self.vendorNames[group.vendor] ?? group.vendor,
-                                   count: group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys") {
+                                   count: l10n.t(OrbitL10n.Settings.providersKeysCount, ["count": .number(group.keys.count)])) {
                     SettingsMacCard {
                         ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
                             let row = keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] },
@@ -1144,7 +1146,7 @@ struct SettingsMacKeysPage: View {
                             if Self.editable(key) {
                                 Button { editing = key } label: { row.contentShape(Rectangle()) }
                                     .buttonStyle(.plain)
-                                    .help(ProviderKeyEdit.edit)
+                                    .help(ProviderKeyEdit.edit(l10n))
                             } else {
                                 row
                             }
@@ -1189,15 +1191,15 @@ struct SettingsMacKeysPage: View {
                 Text(MachinesAndModels.keyLabel(key.label, presetSlug: key.presetSlug))
                     .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
                 let model = CursorRuntime.isKey(key) ? cursorModel : MachinesAndModels.defaultModel(key)
-                Text([model, ProvidersOverview.keyLine(key)].compactMap { $0 }.joined(separator: " · "))
+                Text([model, ProvidersOverview.keyLine(key, l10n: l10n)].compactMap { $0 }.joined(separator: " · "))
                     .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if key.enabled == false {
-                Text(MachinesAndModels.disabled).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+                Text(MachinesAndModels.disabled(l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
             } else if CursorRuntime.keyCheck(key) == .rejected {
                 Text(CursorRuntime.keyRejectedTag).font(.orbitSubtext).foregroundStyle(Color.orange)
-            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
+            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance, l10n: l10n), l10n: l10n) {
                 Text(value.label).font(.orbitSubtext).foregroundStyle(PoolTone.color(value.tone)).monospacedDigit()
             }
             if opens {
@@ -1218,11 +1220,12 @@ struct SettingsMacKeysPage: View {
 /// Making a pool is the web's (OrbitKit has no create call), so its New pool button is not drawn.
 struct SettingsMacPoolsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
         SettingsMacPageBody {
-            SettingsMacSection(title: ProvidersOverview.accountPools, note: ProvidersOverview.accountPoolsDetail) {
+            SettingsMacSection(title: ProvidersOverview.accountPools(l10n), note: ProvidersOverview.accountPoolsDetail(l10n)) {
                 if !lists.memberPools.isEmpty || !lists.ownPools.isEmpty {
                     SettingsMacCard {
                         ForEach(Array(lists.memberPools.enumerated()), id: \.element.id) { index, pool in
@@ -1234,7 +1237,7 @@ struct SettingsMacPoolsPage: View {
                                     CodexPoolRowLabel(pool: pool)
                                 } else {
                                     PoolRowLabel(engine: "claude", title: pool.label, line: nil,
-                                                 value: ProvidersOverview.poolSummary(pool))
+                                                 value: ProvidersOverview.poolSummary(pool, l10n: l10n))
                                 }
                             }
                         }

@@ -116,6 +116,7 @@ struct RunnersListView: View {
     enum Part { case all, providers }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// How this list's rows navigate. Defaults to the three-column shape; the compact shell and Settings,
     /// whose stacks know their own pushes, pass `.push`.
     var rowNavigation: SessionRowNavigation = .selection
@@ -147,7 +148,7 @@ struct RunnersListView: View {
                 #endif
                 if lists.settled {
                     // The managed runner's heartbeat "offline" is not said of it: its shared state is.
-                    let attention = lists.attention.filter { !isManagedOffline($0) && shows($0) }
+                    let attention = lists.attention(l10n: l10n).filter { !isManagedOffline($0) && shows($0) }
                     if !attention.isEmpty {
                         MachinesAndModelsNeedsYouSection(
                             items: attention, opensPools: opensPools, open: openAttention)

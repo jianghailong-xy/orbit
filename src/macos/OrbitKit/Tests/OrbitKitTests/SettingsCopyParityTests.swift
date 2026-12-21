@@ -390,8 +390,11 @@ final class SettingsCopyParityTests: XCTestCase {
         XCTAssertFalse(OrbitL10n(.zhHans).t(OrbitL10n.Settings.providersDisabled).isEmpty)
 
         let pools = try web(Self.pools)
-        assertSays(pools, "<h3>\(ProvidersOverview.accountPools)</h3>", in: Self.pools)
-        assertSays(pools, "re-sec-sub\"> \(ProvidersOverview.accountPoolsDetail)", in: Self.pools)
+        assertSays(pools, "<h3>{t('settings.providersAccountPools')}</h3>", in: Self.pools)
+        assertSays(pools, "re-sec-sub\"> {t('settings.providersAccountPoolsDetail')}", in: Self.pools)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersAccountPools), ProvidersOverview.accountPools)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersAccountPoolsDetail), ProvidersOverview.accountPoolsDetail)
+        XCTAssertFalse(OrbitL10n(.zhHans).t(OrbitL10n.Settings.providersAccountPools).isEmpty)
     }
 
     /// A machine's line: the slots and the summary the web's machine card gave on its head (`summaryOf`),

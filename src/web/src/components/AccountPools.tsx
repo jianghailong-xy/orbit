@@ -9,6 +9,7 @@ import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } fr
 import { isLoginPool, loginLine, type CodexLogin } from '../lib/codexLogin';
 import { foldFromAnywhere } from '../lib/foldHead';
 import { encodeId, routeId } from '../lib/idCodec';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { planUsageRows } from '../lib/planUsage';
 import {
   availableCount,
@@ -69,34 +70,40 @@ function readFold(): Record<string, boolean> {
   }
 }
 
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
+
 /** Whether `pool` is drawn for one of the people its owner added rather than for its owner. */
 const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !ownsPool(pool.shared);
 
 /** What a pool's members are to whoever reads it: to its owner, accounts — each ChatGPT account and API
  *  key of a Codex pool, each subscription of a Claude one — and to the people they added, what they can
  *  run on: the pool's ChatGPT accounts and its keys, whichever of the two it holds. */
-const memberNoun = (pool: ProviderPool, n: number) => {
-  if (!readByMember(pool)) return `account${n === 1 ? '' : 's'}`;
+const memberNoun = (pool: ProviderPool, n: number, t?: Translator['t']) => {
+  const tr = resolveT(t);
+  if (!readByMember(pool)) return tr('settings.poolNounAccounts', { count: n });
   const accounts = pool.members.some((member) => member.login);
   const keys = pool.members.some((member) => member.key);
-  if (accounts && keys) return `account${n === 1 ? '' : 's'} and key${n === 1 ? '' : 's'} you can run on`;
-  return (keys ? `key${n === 1 ? '' : 's'}` : `account${n === 1 ? '' : 's'}`) + ' you can run on';
+  if (accounts && keys) return tr('settings.poolNounAccountsAndKeysYouCanRunOn', { count: n });
+  return tr(keys ? 'settings.poolNounKeysYouCanRunOn' : 'settings.poolNounAccountsYouCanRunOn', { count: n });
 };
 
 /** "2 of 3 accounts available" — "2 of 2 accounts and keys you can run on available" for somebody the
  *  owner added: the members a session could start on right now. */
-export const availabilityOf = (pool: ProviderPool, refusals: PoolRefusals): string =>
-  `${availableCount(pool, refusals)} of ${pool.members.length} ${memberNoun(pool, pool.members.length)} available`;
+export const availabilityOf = (pool: ProviderPool, refusals: PoolRefusals, t?: Translator['t']): string => {
+  const tr = resolveT(t);
+  const available = availableCount(pool, refusals);
+  const total = pool.members.length;
+  if (!readByMember(pool)) return tr('settings.poolAvailableAccounts', { available, total });
+  const accounts = pool.members.some((member) => member.login);
+  const keys = pool.members.some((member) => member.key);
+  if (accounts && keys) return tr('settings.poolAvailableAccountsAndKeysYouCanRunOn', { available, total });
+  return tr(keys ? 'settings.poolAvailableKeysYouCanRunOn' : 'settings.poolAvailableAccountsYouCanRunOn', { available, total });
+};
 
 /** The same words for a head line, where a phone drops "accounts" to keep the pool's name. */
 function Availability({ pool, refusals }: { pool: ProviderPool; refusals: PoolRefusals }) {
-  const total = pool.members.length;
-  return (
-    <span className="re-summary">
-      {availableCount(pool, refusals)} of {total}
-      <span className="pool-wide"> {memberNoun(pool, total)}</span> available
-    </span>
-  );
+  const { t } = useLocale();
+  return <span className="re-summary">{availabilityOf(pool, refusals, t)}</span>;
 }
 
 /** The engine a pool runs on, as the session picker draws it: Codex for a shared pool of OpenAI keys and
@@ -116,20 +123,27 @@ export function PoolEngineMark({ pool, size = 18 }: { pool: ProviderPool; size?:
  * reset, not the latest), and with none that can run at all, why (the server's `unavailable`).
  */
 export function PoolGauge({ pool }: { pool: ProviderPool }) {
-  const head = poolHeadline(pool);
+  const { t, resolved } = useLocale();
+  const head = poolHeadline(pool, t);
   // Only a pool of nothing but keys is capped: a ChatGPT account in it is spent, and comes back by the hour.
   const keysOnly = !!pool.shared && !pool.members.some((member) => member.login);
   if (head.kind === 'spent') {
     // A shared pool's keys are capped rather than spent, and come back with the month — unless what
     // stopped them is OpenAI's own out-of-budget mark, which comes back at a date of its own.
-    const spent = !keysOnly ? 'All spent' : allOutOfBudget(pool.shared!) ? 'All out of budget' : 'All at cap';
+    const spent = !keysOnly
+      ? t('settings.poolAllSpent')
+      : allOutOfBudget(pool.shared!)
+        ? t('settings.poolAllOutOfBudget')
+        : t('settings.poolAllAtCap');
     return (
       <span className="pool-gauge spent">
         {head.resetsAt ? (
           // One inline run, so the gauge's flex gap doesn't open up inside the sentence.
           <span>
-            <span className="pool-wide">{spent} · </span>resets{' '}
-            {keysOnly ? formatCapReset(head.resetsAt) : formatResetTime(head.resetsAt)}
+            <span className="pool-wide">{spent} · </span>
+            {t('settings.poolResetsWhen', {
+              when: keysOnly ? formatCapReset(head.resetsAt, resolved) : formatResetTime(head.resetsAt, Date.now(), resolved, t),
+            })}
           </span>
         ) : (
           spent
@@ -140,17 +154,17 @@ export function PoolGauge({ pool }: { pool: ProviderPool }) {
   if (head.kind === 'none') return <span className="pool-gauge none">{head.reason}</span>;
   const { member, quota } = head;
   return (
-    <Tooltip content={`The next session starts on ${member.label}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={t('settings.poolNextSessionStartsOn', { label: member.label })} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="pool-gauge">
         {/* A pool of one's own ChatGPT account with one account has nothing to choose between, so it is
             named; holding several, "Next:" says which of them the next session starts on — and once other
             people use the pool, that it is the viewer's next session, theirs running elsewhere. */}
         <span className="pool-gauge-name">
           {pool.shared && hasPeople(pool.shared)
-            ? `Next for you: ${member.label}`
+            ? t('settings.poolNextForYou', { label: member.label })
             : member.login && pool.members.length === 1
               ? member.label
-              : `Next: ${member.label}`}
+              : t('settings.poolNext', { label: member.label })}
         </span>
         {quota ? (
           <>
@@ -163,7 +177,7 @@ export function PoolGauge({ pool }: { pool: ProviderPool }) {
           </>
         ) : (
           // A key with no cap has nothing to fill; an account that reports no quota says so.
-          <span className="pool-gauge-none">{member.key ? 'No limit' : 'No quota reported'}</span>
+          <span className="pool-gauge-none">{member.key ? t('settings.poolNoLimit') : t('settings.poolNoQuotaReported')}</span>
         )}
       </span>
     </Tooltip>
@@ -207,10 +221,11 @@ function PoolRowActions({
   items?: MenuItem[];
   removal?: MenuItem;
 }) {
+  const { t } = useLocale();
   const render = (controls?: AccountPauseControls) => {
     const menu: MenuItem[] = [
       ...(controls
-        ? [{ key: 'pause', label: controls.paused ? 'Change Duration' : 'Pause…', disabled: controls.pending, onSelect: controls.choose }]
+        ? [{ key: 'pause', label: controls.paused ? t('settings.poolChangeDuration') : t('settings.poolPauseEllipsis'), disabled: controls.pending, onSelect: controls.choose }]
         : []),
       ...items,
     ];
@@ -219,7 +234,7 @@ function PoolRowActions({
       <>
         {controls?.paused && (
           <Button size="small" icon={<PlayCircleOutlined />} loading={controls.pending} onClick={controls.resume}>
-            Resume Now
+            {t('settings.poolResumeNow')}
           </Button>
         )}
         {recovery}
@@ -227,7 +242,7 @@ function PoolRowActions({
           <Menu
             align="end"
             items={menu}
-            trigger={<Button size="small" variant="text" className="pool-more" icon={<EllipsisOutlined />} aria-label={`More for ${name}`} />}
+            trigger={<Button size="small" variant="text" className="pool-more" icon={<EllipsisOutlined />} aria-label={t('settings.moreForItem', { title: name })} />}
           />
         )}
       </>
@@ -259,9 +274,10 @@ function MemberRow({
   refusal: string | null;
   onRemove?: () => void;
 }) {
+  const { t, resolved } = useLocale();
   const navigate = useNavigate();
   const now = usePauseClock(member.pausedUntil);
-  const status = memberStatus({ ...member, pausedUntil: null }, now, refusal);
+  const status = memberStatus({ ...member, pausedUntil: null }, now, refusal, t, resolved);
   const quota = memberQuota(member);
   return (
     <div className={`re-row pool-row${accountIsPaused(member.pausedUntil, now) ? ' account-paused' : ''}`} data-member={member.id}>
@@ -271,13 +287,13 @@ function MemberRow({
           <Tooltip content={member.label} truncatedOnly align="start">
             <div className="re-name">
               <span className="pool-member-label">{member.label}</span>
-              {member.next && !accountIsPaused(member.pausedUntil, now) && <span className="re-chip">NEXT</span>}
+              {member.next && !accountIsPaused(member.pausedUntil, now) && <span className="re-chip">{t('settings.poolChipNext')}</span>}
             </div>
           </Tooltip>
           <AccountHealthProviderLine providerId={member.id} />
         </div>
       </div>
-      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? 'Signed in' : undefined} status={status} />
+      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? t('settings.poolSignedIn') : undefined} status={status} />
       <div className="re-quota">
         {quota ? (
           <>
@@ -301,12 +317,12 @@ function MemberRow({
           // it is pasted on the provider's own page.
           member.state === 'REFUSED' && (
             <Button size="small" onClick={() => navigate(`/settings/providers/keys/${encodeId(member.id)}`)}>
-              Re-add key
+              {t('settings.poolReaddKey')}
             </Button>
           )
         }
         // Asks nothing: taking an account out is undone by adding it back.
-        removal={onRemove && { key: 'remove', label: 'Remove from pool', danger: true, onSelect: onRemove }}
+        removal={onRemove && { key: 'remove', label: t('settings.poolRemoveFromPool'), danger: true, onSelect: onRemove }}
       />
       {refusal && <div className="pool-why">{refusal}</div>}
     </div>
@@ -326,10 +342,11 @@ export interface KeyActions {
  *  mark says the one thing. What stays the owner's alone — signing an account in or out, adding one — is
  *  said by the actions a member is not offered. */
 function RunsFor() {
+  const { t } = useLocale();
   return (
     <span className="pool-runs-for all">
       <TeamOutlined />
-      Everyone here
+      {t('settings.poolEveryoneHere')}
     </span>
   );
 }
@@ -348,9 +365,10 @@ function KeyRow({
   actions: KeyActions;
   tagged?: boolean;
 }) {
+  const { t, resolved } = useLocale();
   const key = member.key!;
   const now = usePauseClock(member.pausedUntil);
-  const status = memberStatus({ ...member, pausedUntil: null }, now);
+  const status = memberStatus({ ...member, pausedUntil: null }, now, undefined, t, resolved);
   const cap = key.shareCap;
   const spent = key.usage.othersCostUsd;
   const percent = cap === null ? null : cap > 0 ? Math.min(100, Math.round((spent / cap) * 100)) : 100;
@@ -368,8 +386,8 @@ function KeyRow({
           <Tooltip content={key.label} truncatedOnly align="start">
             <div className="re-name">
               <span className="pool-member-label">{key.label}</span>
-              {key.contributor.you && <span className="pool-you">you</span>}
-              {member.next && !accountIsPaused(member.pausedUntil, now) && <span className="re-chip">NEXT</span>}
+              {key.contributor.you && <span className="pool-you">{t('settings.poolYou')}</span>}
+              {member.next && !accountIsPaused(member.pausedUntil, now) && <span className="re-chip">{t('settings.poolChipNext')}</span>}
             </div>
           </Tooltip>
           <div className="pool-key-mask">
@@ -383,16 +401,19 @@ function KeyRow({
           </div>
         </div>
       </div>
-      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? 'Signed in' : undefined} status={status} />
+      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? t('settings.poolSignedIn') : undefined} status={status} />
       <div className="re-quota pool-key-money">
         {/* Short on purpose: what the others spent on it, against the cap its contributor set — the
             whole sentence is the cell's tooltip. */}
-        <Tooltip content={`What the others spent on this key this month${cap === null ? '' : `, of the $${cap} its contributor allows`}`} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip
+          content={cap === null ? t('settings.poolOthersTooltip') : t('settings.poolOthersTooltipCap', { cap: String(cap) })}
+          align="end"
+          delay={TEXT_TOOLTIP_DELAY_MS}
+        >
           <div className="re-quota-head">
-            <b>Others</b>
+            <b>{t('settings.poolOthers')}</b>
             <span>
-              ${spent.toFixed(2)}
-              {cap === null ? '' : ` of $${cap}`}
+              {cap === null ? `$${spent.toFixed(2)}` : t('settings.poolSpentOfCap', { spent: `$${spent.toFixed(2)}`, cap: String(cap) })}
             </span>
           </div>
         </Tooltip>
@@ -408,25 +429,25 @@ function KeyRow({
         recovery={
           replace && (
             <Button size="small" variant="primary" onClick={() => replace(key)}>
-              Replace key
+              {t('settings.poolReplaceKey')}
             </Button>
           )
         }
         items={
           toggle
-            ? [{ key: 'switch', label: key.enabled ? 'Disable' : 'Enable', onSelect: () => toggle(key, !key.enabled) }]
+            ? [{ key: 'switch', label: key.enabled ? t('settings.poolDisable') : t('settings.poolEnable'), onSelect: () => toggle(key, !key.enabled) }]
             : []
         }
         removal={
           remove && {
             key: 'remove',
-            label: 'Remove from pool',
+            label: t('settings.poolRemoveFromPool'),
             danger: true,
             onSelect: () =>
               void confirm({
-                title: `Remove ${key.label}?`,
-                description: 'It is deleted from the Orbit server, and no session runs on it again.',
-                confirmText: 'Remove',
+                title: t('settings.poolRemoveKeyTitle', { label: key.label }),
+                description: t('settings.poolRemoveKeyNote'),
+                confirmText: t('settings.poolRemove'),
                 danger: true,
                 onConfirm: () => remove(key),
               }),
@@ -437,8 +458,8 @@ function KeyRow({
       {invalid && (
         <div className="pool-why">
           {canReplaceKey(pool, key)
-            ? 'Rejected by OpenAI — replace it with a working key to put it back in the pool.'
-            : `Rejected by OpenAI — only ${key.contributor.name} or the pool’s admins can replace it.`}
+            ? t('settings.poolKeyRejectedReplace')
+            : t('settings.poolKeyRejectedAdmins', { name: key.contributor.name })}
         </div>
       )}
     </div>
@@ -474,9 +495,10 @@ function LoginRow({
   /** The person who signed it in, when the pool's people are read — named on the row like a key's own. */
   contributor?: { name: string; you: boolean };
 }) {
+  const { t, resolved } = useLocale();
   const login = member.login!;
   const now = usePauseClock(member.pausedUntil);
-  const status = memberStatus({ ...member, pausedUntil: null }, now);
+  const status = memberStatus({ ...member, pausedUntil: null }, now, undefined, t, resolved);
   const windows = login.usage ? planUsageRows(login.usage) : [];
   const signedOut = member.state === 'SIGNED_OUT';
   const { onSignIn, onSignOut, canSignInAgain, canSignOut } = actions;
@@ -495,7 +517,7 @@ function LoginRow({
             <div className="re-name">
               <span className="pool-member-label">{member.label}</span>
               {/* With one account there is nothing to choose between, so the mark would say nothing. */}
-              {member.next && !accountIsPaused(member.pausedUntil, now) && pool.members.length > 1 && <span className="re-chip">NEXT</span>}
+              {member.next && !accountIsPaused(member.pausedUntil, now) && pool.members.length > 1 && <span className="re-chip">{t('settings.poolChipNext')}</span>}
             </div>
           </Tooltip>
           <AccountHealthLoginLine poolId={pool.id} accountId={member.id.replace(/^login:/, '')} />
@@ -511,7 +533,7 @@ function LoginRow({
           </div>
         </div>
       </div>
-      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? 'Signed in' : undefined} status={status} />
+      <AccountPauseStatus dot className="pool-status" until={member.pausedUntil} now={now} detail={member.login?.state === 'ACTIVE' ? t('settings.poolSignedIn') : undefined} status={status} />
       <div className="re-quota pool-login-quota">
         {windows.length > 0 ? (
           windows.map((row) => (
@@ -524,13 +546,15 @@ function LoginRow({
                 <span className="runner-util-fill" style={{ width: `${row.percent}%` }} />
               </div>
               {row.window.resetsAt && (
-                <div className="pool-login-reset">resets {formatResetTime(row.window.resetsAt)}</div>
+                <div className="pool-login-reset">
+                  {t('settings.poolResetsWhen', { when: formatResetTime(row.window.resetsAt, now, resolved, t) })}
+                </div>
               )}
             </div>
           ))
         ) : (
           // Nothing has read this account's quota yet — which is not a refusal: it runs.
-          <span className="re-quota-none">No quota reported</span>
+          <span className="re-quota-none">{t('settings.poolNoQuotaReported')}</span>
         )}
       </div>
       <PoolRowActions
@@ -539,7 +563,7 @@ function LoginRow({
         recovery={
           signInAgain && (
             <Button size="small" variant="primary" onClick={() => onSignIn!(login)}>
-              Sign in again
+              {t('settings.poolSignInAgain')}
             </Button>
           )
         }
@@ -547,16 +571,16 @@ function LoginRow({
           signOut
             ? {
                 key: 'signout',
-                label: 'Sign out',
+                label: t('settings.poolSignOut'),
                 danger: true,
                 onSelect: () =>
                   void confirm({
-                    title: `Sign out ${member.label}?`,
+                    title: t('settings.poolSignOutTitle', { label: member.label }),
                     description:
                       others > 0
-                        ? `Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — ${pool.label} keeps running on its other account${others === 1 ? '' : 's'}.`
-                        : 'Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again.',
-                    confirmText: 'Sign out',
+                        ? t('settings.poolSignOutNoteOthers', { pool: pool.label, count: others })
+                        : t('settings.poolSignOutNoteAlone'),
+                    confirmText: t('settings.poolSignOut'),
                     danger: true,
                     onConfirm: () => onSignOut!(login),
                   }),
@@ -568,8 +592,8 @@ function LoginRow({
       {signedOut && (
         <div className="pool-why">
           {signInAgain
-            ? 'OpenAI signed this account out — sign in again to put it back in the pool.'
-            : `OpenAI signed this account out — only ${contributor ? contributor.name : 'the person who signed it in'} can sign it in again.`}
+            ? t('settings.poolSignedOutReason')
+            : t('settings.poolSignedOutReasonNotYours', { name: contributor ? contributor.name : t('settings.poolPersonWhoSignedIn') })}
         </div>
       )}
     </div>
@@ -594,6 +618,7 @@ export function PoolMembers({
   keyActions?: KeyActions;
   loginActions?: LoginActions;
 }) {
+  const { t, segments } = useLocale();
   const [only] = pool.members;
   const { shared } = pool;
   const login = isLoginPool(pool);
@@ -620,20 +645,18 @@ export function PoolMembers({
       {pool.members.length === 0 &&
         (login ? (
           <div className="pool-note">
-            No account yet — no session can start on this pool until{' '}
-            {!shared || canAddAccount(shared) ? 'you sign in' : 'its owner signs in'} with ChatGPT.
+            {!shared || canAddAccount(shared) ? t('settings.poolNoAccountYetYou') : t('settings.poolNoAccountYetOwner')}
           </div>
         ) : (
           <div className="pool-note">
-            No {shared ? 'keys' : 'accounts'} yet — no session can start on this pool until one is added.
+            {shared ? t('settings.poolNoKeysYet') : t('settings.poolNoAccountsYet')}
           </div>
         ))}
       {/* Not of one the pool no longer admits: on its own that account still runs, and in the pool
           it can't. Nor of a ChatGPT account, which is the one a pool of one's own is for. */}
       {pool.members.length === 1 && !shared && !login && !memberRefusal(only, refusals) && (
         <div className="pool-note">
-          With one account this pool is the same as using <b>{only.label}</b> on its own. Add another
-          so a session can move when this one runs out.
+          {renderSegments(segments('settings.poolOneAccountNote', { label: only.label }), { 0: (text) => <b>{text}</b> })}
         </div>
       )}
       {pool.members.map((member) =>
@@ -677,6 +700,7 @@ function PoolCard({
   keyActions?: KeyActions;
   loginActions?: LoginActions;
 }) {
+  const { t } = useLocale();
   // Folded cards have no member rows to refresh the catalogue when a pause ends.
   usePauseClock(pool.members.flatMap((member) => accountIsPaused(member.pausedUntil) ? [member.pausedUntil!] : []).sort()[0]);
   const { shared } = pool;
@@ -693,16 +717,16 @@ function PoolCard({
           </span>
           <PoolEngineMark pool={pool} />
           <span className="re-runner">{pool.label}</span>
-          {people && <span className="re-chip pool-shared-chip">Shared</span>}
+          {people && <span className="re-chip pool-shared-chip">{t('settings.poolChipShared')}</span>}
           {/* A Codex pool its owner keeps to themselves says so, with how many of its accounts are left to
               run on; shared, it wears SHARED and its people instead. Somebody they added reads whose it
               is and what they can run on there — the pool's ChatGPT accounts and its keys alike. */}
           {member ? (
             <span className="re-summary">
-              {poolOwner(shared!)?.name}’s · {pool.members.length} {memberNoun(pool, pool.members.length)}
+              {t('settings.poolWhose', { owner: poolOwner(shared!)?.name ?? '' })} · {pool.members.length} {memberNoun(pool, pool.members.length, t)}
             </span>
           ) : poolRunsCodex(pool) && !people ? (
-            <span className="re-summary">Just me · {availabilityOf(pool, refusals)}</span>
+            <span className="re-summary">{t('settings.poolJustMe')} · {availabilityOf(pool, refusals, t)}</span>
           ) : (
             <Availability pool={pool} refusals={refusals} />
           )}
@@ -712,9 +736,9 @@ function PoolCard({
         {/* Open, a pool of one account that can run has that account's row right under the head saying
             the same, so the head leaves its name and bar out; folded, the head is all there is to read,
             and why nothing can run, or when it frees up, is the head's to say. */}
-        {!member && (collapsed || pool.members.length !== 1 || poolHeadline(pool).kind !== 'next') && <PoolGauge pool={pool} />}
-        <Link className="re-manage" to={`/settings/providers/pools/${encodeId(pool.id)}`} aria-label={`Manage ${pool.label}`}>
-          <span className="pool-wide">Manage </span>→
+        {!member && (collapsed || pool.members.length !== 1 || poolHeadline(pool, t).kind !== 'next') && <PoolGauge pool={pool} />}
+        <Link className="re-manage" to={`/settings/providers/pools/${encodeId(pool.id)}`} aria-label={t('settings.poolManageLabel', { label: pool.label })}>
+          <span className="pool-wide">{t('settings.poolManage')} </span>→
         </Link>
       </div>
       {!collapsed && (
@@ -744,6 +768,7 @@ export function AccountPools({
   /** On the heading's right: Settings' pools page puts New pool there. */
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   const isMobile = useIsMobile();
   const [replacing, setReplacing] = useState<{ pool: SharedPool; key: SharedPoolKey } | null>(null);
   /** The dialog for one of these pools: adding an account, or putting back one OpenAI signed out. */
@@ -763,9 +788,9 @@ export function AccountPools({
   return (
     <div className="re-sec pool-sec">
       <div className="re-sec-head">
-        <h3>Account pools</h3>
+        <h3>{t('settings.providersAccountPools')}</h3>
         <span className="re-sec-sub">
-          Several accounts under one name.
+          {t('settings.providersAccountPoolsDetail')}
         </span>
         {action && <span className="pool-sec-action">{action}</span>}
       </div>
@@ -796,10 +821,10 @@ export function AccountPools({
 
 /** What a row of the account picker says about joining: the server's admission verdict, or why the
  *  question doesn't arise. */
-function admissionOf(row: ProviderRow, inPool: boolean): { ok: boolean; why: string } {
-  if (inPool) return { ok: false, why: 'Already in this pool' };
-  if (row.poolRefusal === null) return { ok: true, why: 'Claude subscription · reports a 5-hour window' };
-  return { ok: false, why: row.poolRefusal?.message ?? "Can't tell whether this key has a 5-hour window" };
+function admissionOf(row: ProviderRow, inPool: boolean, t: Translator['t']): { ok: boolean; why: string } {
+  if (inPool) return { ok: false, why: t('settings.poolAlreadyInPool') };
+  if (row.poolRefusal === null) return { ok: true, why: t('settings.poolAdmissionClaudeSub') };
+  return { ok: false, why: row.poolRefusal?.message ?? t('settings.poolAdmissionUnknown') };
 }
 
 /**
@@ -818,10 +843,11 @@ export function PoolAccountsModal({
   pool?: ProviderPool;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
-  const listed = accountPicks(rows, pool);
-  const [label, setLabel] = useState('Claude accounts');
+  const listed = accountPicks(rows, t, pool);
+  const [label, setLabel] = useState(() => t('settings.poolDefaultClaudeName'));
   // A new pool starts with every account that can join; adding to one starts from none.
   const [picked, setPicked] = useState<string[]>(() =>
     pool ? [] : listed.filter((entry) => entry.ok).map((entry) => entry.row.id),
@@ -839,13 +865,13 @@ export function PoolAccountsModal({
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      message.success(pool ? `Added to ${pool.label}` : 'Pool created');
+      message.success(pool ? t('settings.poolAddedTo', { label: pool.label }) : t('settings.poolCreated'));
       onClose();
     },
     onError: (e: Error) => {
       // A partial add still changed the pool.
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      message.error(pool ? "Couldn't add the account" : "Couldn't create the pool", e.message);
+      message.error(pool ? t('settings.poolAddAccountFailed') : t('settings.poolCreateFailed'), e.message);
     },
   });
 
@@ -853,25 +879,25 @@ export function PoolAccountsModal({
     <Dialog
       open
       className="pool-dialog"
-      title={pool ? `Add account to ${pool.label}` : 'Create an account pool'}
+      title={pool ? t('settings.poolAddAccountToTitle', { label: pool.label }) : t('settings.poolCreateTitle')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             disabled={picked.length === 0 || (!pool && !label.trim())}
             loading={save.isPending}
             onClick={() => save.mutate()}
           >
-            {pool ? 'Add' : 'Create pool'}
+            {pool ? t('settings.providersAdd') : t('settings.poolCreateButton')}
           </Button>
         </>
       }
     >
       {!pool && (
         <label className="pool-name">
-          <span>Name</span>
+          <span>{t('settings.name')}</span>
           <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
         </label>
       )}
@@ -882,14 +908,14 @@ export function PoolAccountsModal({
 
 /** Every key the user has, as a row of the account picker, with the server's verdict on it — joinable
  *  first, then the refusals the picker exists to explain, then what `pool` holds already. */
-function accountPicks(rows: ProviderRow[], pool?: ProviderPool) {
+function accountPicks(rows: ProviderRow[], t: Translator['t'], pool?: ProviderPool) {
   // Both lists carry public ids, but compared canonically: a pool member is a key row by identity.
   const members = new Set(pool?.members.map((member) => routeId(member.id)) ?? []);
   const rank = (entry: { ok: boolean; member: boolean }) => (entry.ok ? 0 : entry.member ? 2 : 1);
   return rows
     .map((row) => {
       const member = members.has(routeId(row.id));
-      return { row, member, ...admissionOf(row, member) };
+      return { row, member, ...admissionOf(row, member, t) };
     })
     .sort((a, b) => rank(a) - rank(b));
 }
@@ -934,6 +960,7 @@ function AccountPickList({
  * user's own Claude subscriptions, picked here the way "Create a pool" picks them.
  */
 export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: () => void }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -941,12 +968,12 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
   const [who, setWho] = useState<'me' | 'people'>('me');
   // Untouched, the name follows the engine and who it is for.
   const [label, setLabel] = useState<string | null>(null);
-  const name = label ?? (engine === 'claude' ? 'Claude accounts' : who === 'me' ? 'My Codex' : 'Codex keys');
+  const name = label ?? (engine === 'claude' ? t('settings.poolDefaultClaudeName') : who === 'me' ? t('settings.poolDefaultCodexMeName') : t('settings.poolDefaultCodexSharedName'));
   const [emails, setEmails] = useState<string[]>([]);
   // An address typed but not yet turned into a tag still counts.
   const [typing, setTyping] = useState('');
   const [canAdd, setCanAdd] = useState(true);
-  const listed = accountPicks(rows);
+  const listed = accountPicks(rows, t);
   const [picked, setPicked] = useState<string[]>(() =>
     listed.filter((entry) => entry.ok).map((entry) => entry.row.id),
   );
@@ -982,15 +1009,15 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
     },
     onSuccess: ({ id, missed, signIn }) => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      if (missed.length) message.warning(`Pool created — not added: ${missed.join(', ')}`);
-      else message.success('Pool created');
+      if (missed.length) message.warning(t('settings.poolCreatedMissed', { missed: missed.join(', ') }));
+      else message.success(t('settings.poolCreated'));
       onClose();
       // Where its first key goes in — or where its account is signed in, straight away.
       if (id) navigate(`/settings/providers/pools/${encodeId(id)}`, signIn ? { state: { signIn: true } } : undefined);
     },
     onError: (e: Error) => {
       void qc.invalidateQueries({ queryKey: ['providers'] });
-      message.error("Couldn't create the pool", e.message);
+      message.error(t('settings.poolCreateFailed'), e.message);
     },
   });
 
@@ -999,27 +1026,27 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
       open
       width={520}
       className="pool-dialog"
-      title="New account pool"
+      title={t('settings.poolNewTitle')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             disabled={!name.trim() || (engine === 'claude' && picked.length === 0)}
             loading={create.isPending}
             onClick={() => create.mutate()}
           >
-            Create pool
+            {t('settings.poolCreateButton')}
           </Button>
         </>
       }
     >
       <div className="np-field">
-        <span className="np-field-l">Engine</span>
+        <span className="np-field-l">{t('settings.poolEngineLabel')}</span>
         <Segmented<'claude' | 'codex'>
           className="np-engine"
-          aria-label="Engine"
+          aria-label={t('settings.poolEngineLabel')}
           value={engine}
           onValueChange={setEngine}
           options={[
@@ -1042,25 +1069,23 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
           ]}
         />
         <div className="np-field-h">
-          A Codex pool runs on your own ChatGPT account, or on OpenAI API keys when you share it. A
-          Claude pool is made of your Anthropic API keys.
+          {t('settings.poolEngineHint')}
         </div>
       </div>
       <label className="np-field">
-        <span className="np-field-l">Name</span>
+        <span className="np-field-l">{t('settings.name')}</span>
         <Input value={name} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
       </label>
       {engine === 'codex' ? (
         <div className="np-field">
-          <span className="np-field-l">Who can use it</span>
-          <RadioGroup<'me' | 'people'> name="new-pool-who" aria-label="Who can use it" value={who} onValueChange={setWho}>
-            <Radio value="me">Just me</Radio>
-            <Radio value="people">Me and people I add</Radio>
+          <span className="np-field-l">{t('settings.poolWhoCanUseIt')}</span>
+          <RadioGroup<'me' | 'people'> name="new-pool-who" aria-label={t('settings.poolWhoCanUseIt')} value={who} onValueChange={setWho}>
+            <Radio value="me">{t('settings.poolJustMe')}</Radio>
+            <Radio value="people">{t('settings.poolMeAndPeople')}</Radio>
           </RadioGroup>
           {who === 'me' && (
             <div className="np-field-h">
-              Sessions run on your own ChatGPT account — sign in with ChatGPT once the pool exists.
-              Nobody else sees it.
+              {t('settings.poolJustMeHint')}
             </div>
           )}
           {who === 'people' && (
@@ -1078,21 +1103,21 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
                 searchValue={typing}
                 tokenSeparators={[',', ' ']}
                 open={false}
-                placeholder="Emails of their Orbit accounts"
-                aria-label="People to add"
+                placeholder={t('settings.poolEmailsPlaceholder')}
+                aria-label={t('settings.poolPeopleToAddAria')}
               />
               <div className="np-field-h">
-                They see it under Account pools in their Settings and in the session picker, and can start sessions on it.
+                {t('settings.poolSharedNewHint')}
               </div>
               <Checkbox checked={canAdd} onCheckedChange={setCanAdd} className="np-can-add">
-                They can add their own keys
+                {t('settings.poolCanAddOwnKeysShort')}
               </Checkbox>
             </>
           )}
         </div>
       ) : (
         <div className="np-field">
-          <span className="np-field-l">Accounts</span>
+          <span className="np-field-l">{t('settings.poolAccountsHeader')}</span>
           <AccountPickList listed={listed} picked={picked} onPick={setPicked} />
         </div>
       )}
@@ -1102,15 +1127,15 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
 
 /** At the top of the keys list, while there is something to pool and no pool yet. */
 export function PoolHint({ rows, eligible }: { rows: ProviderRow[]; eligible: number }) {
+  const { t, segments } = useLocale();
   const [open, setOpen] = useState(false);
   return (
     <div className="pool-hint">
       <span>
-        <b>{eligible} of your keys are Claude subscriptions.</b> Pool them, and each session starts
-        on the one whose quota resets soonest, so none of it goes unused.
+        {renderSegments(segments('settings.poolHintEligible', { count: String(eligible) }), { 0: (text) => <b>{text}</b> })}
       </span>
       <Button size="small" variant="primary" onClick={() => setOpen(true)}>
-        Create a pool
+        {t('settings.poolCreateAPool')}
       </Button>
       {open && <PoolAccountsModal rows={rows} onClose={() => setOpen(false)} />}
     </div>

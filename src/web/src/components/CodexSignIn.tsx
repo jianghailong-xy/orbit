@@ -20,6 +20,7 @@ import {
   type CodexLoginAttempt,
   type CodexLoginPoll,
 } from '../lib/codexLogin';
+import { renderSegments, useLocale, type Translator } from '../lib/locale';
 import { formatResetTime, type ProviderPool } from '../lib/providerPools';
 import { ownsPool } from '../lib/sharedPools';
 import { ProviderTile } from './ProviderGallery';
@@ -60,7 +61,7 @@ const sentence = (reason: string) => {
 };
 
 /** The step a poll's answer moves the dialog to, or null while it is still waiting on the person. */
-function pollStep(poll: CodexLoginPoll): Step | null {
+function pollStep(poll: CodexLoginPoll, t: Translator['t']): Step | null {
   switch (poll.status) {
     case 'PENDING':
       return null;
@@ -69,15 +70,15 @@ function pollStep(poll: CodexLoginPoll): Step | null {
     case 'EXPIRED':
       return { kind: 'expired' };
     case 'CANCELLED':
-      return { kind: 'failed', reason: 'it was cancelled' };
+      return { kind: 'failed', reason: t('settings.codexSignInReasonCancelled') };
     case 'FAILED':
-      return { kind: 'failed', reason: poll.error ?? 'the codex CLI stopped without a sign-in' };
+      return { kind: 'failed', reason: poll.error ?? t('settings.codexSignInReasonCliStopped') };
     default:
       // Nothing in flight here any more (the server restarted, or another tab finished it): an account
       // that is in and running is the sign-in done; anything else has to start again.
       return poll.account?.state === 'ACTIVE'
         ? { kind: 'done', account: poll.account, logins: poll.logins ?? [poll.account] }
-        : { kind: 'failed', reason: 'the Orbit server has no sign-in in progress for this pool' };
+        : { kind: 'failed', reason: t('settings.codexSignInReasonNoSignIn') };
   }
 }
 
@@ -99,6 +100,7 @@ const COPIED_MS = 3000;
 /** The one-time code's copy mark: a link-coloured icon button that says what it does on hover, and
  *  turns into a check for a few seconds once the code is on the clipboard. */
 function CopyCode({ code }: { code: string }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -109,7 +111,7 @@ function CopyCode({ code }: { code: string }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), COPIED_MS);
     });
-  const label = copied ? 'Copied' : 'Copy code';
+  const label = copied ? t('settings.codexSignInCopied') : t('settings.codexSignInCopyCode');
   return (
     <Tooltip content={label}>
       <button type="button" className={`cx-code-copy${copied ? ' copied' : ''}`} aria-label={label} onClick={copy}>
@@ -130,6 +132,7 @@ export function CodexSignInModal({
   login?: CodexLogin | null;
   onClose: () => void;
 }) {
+  const { t, segments, resolved } = useLocale();
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>({ kind: 'consent' });
   const [starting, setStarting] = useState(false);
@@ -157,7 +160,7 @@ export function CodexSignInModal({
       live.current = true;
       setStep({ kind: 'code', url: attempt.verificationUrl, code: attempt.userCode, expiresAt: attempt.expiresAt });
     } catch (e) {
-      setStep({ kind: 'failed', reason: e instanceof Error && e.message ? e.message : 'Failed' });
+      setStep({ kind: 'failed', reason: e instanceof Error && e.message ? e.message : t('common.statusFailed') });
     } finally {
       setStarting(false);
     }
@@ -172,12 +175,12 @@ export function CodexSignInModal({
     const tick = async () => {
       let next: Step | null = null;
       try {
-        next = pollStep(await api<CodexLoginPoll>(path));
+        next = pollStep(await api<CodexLoginPoll>(path), t);
       } catch (e) {
         // A refusal is an answer; a dropped request is not — ask again.
         next = refusalStep(e);
         if (!next && e instanceof ApiError && e.status === 404) {
-          next = { kind: 'failed', reason: 'this pool no longer exists' };
+          next = { kind: 'failed', reason: t('settings.codexSignInReasonPoolGone') };
         }
       }
       if (stopped) return;
@@ -194,7 +197,7 @@ export function CodexSignInModal({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, path, qc]);
+  }, [waiting, path, qc, t]);
 
   // Leaving before it was approved gives the sign-in up — the code and the CLI waiting on it with it.
   const close = () => {
@@ -218,24 +221,24 @@ export function CodexSignInModal({
       // What this step's press is about: the one-time code to enter on OpenAI's page, which is what
       // comes next — not the sign-in itself, which is finished there (03-flows, the notice's press).
       <>
-        <Button onClick={close}>Cancel</Button>
+        <Button onClick={close}>{t('common.cancel')}</Button>
         <Button variant="primary" loading={starting} onClick={() => void start()}>
-          Get a code
+          {t('settings.codexSignInGetCode')}
         </Button>
       </>
     ) : step.kind === 'code' ? (
-      <Button onClick={close}>Cancel</Button>
+      <Button onClick={close}>{t('common.cancel')}</Button>
     ) : step.kind === 'done' ? (
       <Button variant="primary" onClick={close}>
-        Done
+        {t('common.done')}
       </Button>
     ) : (
       // Expired, stopped, or the same account signed in twice: the ways out are to close, and to start
       // over — with the same account or, after a duplicate, with a different one.
       <>
-        <Button onClick={close}>Close</Button>
+        <Button onClick={close}>{t('common.close')}</Button>
         <Button variant="primary" loading={starting} onClick={() => void start()}>
-          {step.kind === 'failed' ? 'Try again' : 'Get a new code'}
+          {step.kind === 'failed' ? t('settings.codexSignInTryAgain') : t('settings.codexSignInNewCode')}
         </Button>
       </>
     );
@@ -243,44 +246,38 @@ export function CodexSignInModal({
   // A press on the page behind does not close it: the sign-in happens in another tab, and a stray click on
   // the way back would throw away the code. Cancel and ✕ still do.
   return (
-    <Dialog open width={500} className="pool-dialog" title="Sign in with ChatGPT" footer={footer} onClose={close} closeOnOutsideClick={false}>
+    <Dialog open width={500} className="pool-dialog" title={t('settings.codexSignInTitle')} footer={footer} onClose={close} closeOnOutsideClick={false}>
       {/* Adding one more to a pool that already runs on an account of its own: the notice says what the
           pool runs on now, that everyone in the pool — once it is shared — runs on this account too, and
           what the pool does without it. */}
       {step.kind === 'consent' && !again && accounts > 0 && (
         <div className="pa-consent">
           <div className="pa-lead">
-            Sign in with another ChatGPT account of yours to add it to <b>{pool.label}</b>. It runs on{' '}
-            {accounts} account{accounts === 1 ? '' : 's'} now.
+            {renderSegments(segments('settings.codexSignInLeadAnother', { pool: pool.label, count: accounts }), {
+              0: (text) => <b>{text}</b>,
+            })}
           </div>
           <ul className="pa-facts">
             <li>
-              {mine ? (
-                <>
-                  <b>Everyone in the pool runs on it.</b> Once {pool.label} is shared, the people you add
-                  run their sessions on this account too — and see it, with its usage, on the pool’s page.
-                </>
-              ) : (
-                <>
-                  <b>Everyone in the pool runs on it.</b> Everyone here runs their sessions on this
-                  account too — you included — and sees it, with its usage, on the pool’s page.
-                </>
-              )}
+              <b>{t('settings.codexSignInAnotherEveryoneLead')}</b>
+              {mine
+                ? t('settings.codexSignInAnotherEveryoneMineRest', { pool: pool.label })
+                : t('settings.codexSignInAnotherEveryoneMemberRest')}
             </li>
             <li>
-              <b>The sign-in stays on the Orbit server.</b> It never goes to a runner. Runners get a
-              session token, not your login.
+              <b>{t('settings.codexSignInFactServerLead')}</b>
+              {t('settings.codexSignInAnotherServerRest')}
             </li>
             <li>
-              <b>Sign out any time.</b> {pool.label} keeps running on its other accounts.
+              <b>{t('settings.codexSignInFactSignOutLead')}</b>
+              {t('settings.codexSignInAnotherSignOutRest', { pool: pool.label })}
             </li>
           </ul>
           <div className="pa-risk">
             <WarningFilled />
             <span>
-              <b>Only your own accounts.</b> Signing in with someone else’s ChatGPT account is sharing it,
-              and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation,
-              and an account used that way can be suspended.
+              <b>{t('settings.codexSignInAnotherRiskLead')}</b>
+              {t('settings.codexSignInAnotherRiskRest')}
             </span>
           </div>
         </div>
@@ -288,45 +285,46 @@ export function CodexSignInModal({
       {step.kind === 'consent' && (again || accounts === 0) && (
         <div className="pa-consent">
           <div className="pa-lead">
-            {again ? (
-              <>
-                OpenAI signed {held?.email ?? 'this account'} out. Sign in with it again to put it back in{' '}
-                <b>{pool.label}</b>.
-              </>
-            ) : (
-              <>
-                Sign in with your own ChatGPT account to run <b>{pool.label}</b> on it.
-              </>
-            )}
+            {again
+              ? renderSegments(
+                  segments('settings.codexSignInLeadAgain', {
+                    account: held?.email ?? t('settings.codexSignInThisAccount'),
+                    pool: pool.label,
+                  }),
+                  { 0: (text) => <b>{text}</b> },
+                )
+              : renderSegments(segments('settings.codexSignInLeadFirst', { pool: pool.label }), {
+                  0: (text) => <b>{text}</b>,
+                })}
           </div>
           <ul className="pa-facts">
             <li>
               {mine ? (
                 <>
-                  <b>Yours, and whoever you add.</b> A pool that is just yours runs your sessions alone;
-                  add people and their sessions start on this account too.
+                  <b>{t('settings.codexSignInFactYoursLead')}</b>
+                  {t('settings.codexSignInFactYoursRest')}
                 </>
               ) : (
                 <>
-                  <b>Everyone in this pool runs on it.</b> Add it, and everyone here — you included —
-                  runs their sessions on this account.
+                  <b>{t('settings.codexSignInFactEveryoneThisLead')}</b>
+                  {t('settings.codexSignInFactEveryoneThisRest')}
                 </>
               )}
             </li>
             <li>
-              <b>The sign-in stays on the Orbit server.</b> It never goes to a runner — runners get a
-              session token, not your login — and nobody sees its tokens.
+              <b>{t('settings.codexSignInFactServerLead')}</b>
+              {t('settings.codexSignInFactServerRest')}
             </li>
             <li>
-              <b>Sign out any time.</b> Its usage, and when it resets, show on this pool’s page.
+              <b>{t('settings.codexSignInFactSignOutLead')}</b>
+              {t('settings.codexSignInFactSignOutRest')}
             </li>
           </ul>
           <div className="pa-risk">
             <WarningFilled />
             <span>
-              <b>{mine ? 'Adding people shares your account.' : 'Everyone here runs on your account.'}</b>{' '}
-              Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an
-              account used that way can be suspended.
+              <b>{mine ? t('settings.codexSignInRiskMineLead') : t('settings.codexSignInRiskMemberLead')}</b>
+              {t('settings.codexSignInRiskRest')}
             </span>
           </div>
         </div>
@@ -335,29 +333,27 @@ export function CodexSignInModal({
         <div className="cx-code-step">
           <div className="cx-open">
             <LinkButton variant="primary" icon={<ExportOutlined />} href={step.url} target="_blank" rel="noopener noreferrer">
-              Open the sign-in page
+              {t('settings.codexSignInOpenPage')}
             </LinkButton>
             <a className="cx-url" href={step.url} target="_blank" rel="noopener noreferrer">
               {step.url}
             </a>
           </div>
           <div className="cx-hint">
-            {again && held?.email ? (
-              <>
-                Sign in there as <b>{held.email}</b>, then enter this one-time code:
-              </>
-            ) : (
-              'Sign in there, then enter this one-time code:'
-            )}
+            {again && held?.email
+              ? renderSegments(segments('settings.codexSignInEnterCodeAs', { email: held.email }), {
+                  0: (text) => <b>{text}</b>,
+                })
+              : t('settings.codexSignInEnterCode')}
           </div>
           <div className="cx-code">
             <span className="cx-code-text">{step.code}</span>
             <CopyCode code={step.code} />
           </div>
           <div className="cx-wait">
-            <LoadingOutlined /> Waiting for you to approve it…
+            <LoadingOutlined /> {t('settings.codexSignInWaiting')}
           </div>
-          <div className="cx-expiry">The code works until {formatResetTime(step.expiresAt)}.</div>
+          <div className="cx-expiry">{t('settings.codexSignInExpiry', { time: formatResetTime(step.expiresAt, Date.now(), resolved, t) })}</div>
         </div>
       )}
       {step.kind === 'done' && (
@@ -366,11 +362,13 @@ export function CodexSignInModal({
             <CheckCircleFilled />
             <div>
               <div className="pa-done-t">
-                {step.account ? loginName(step.account) : 'Your ChatGPT account'} is in {pool.label}
+                {t('settings.codexSignInDoneTitle', {
+                  account: step.account ? loginName(step.account, t) : t('settings.codexSignInYourChatGptAccount'),
+                  pool: pool.label,
+                })}
               </div>
               <div className="pa-done-s">
-                {pool.label} has {step.logins.length} account{step.logins.length === 1 ? '' : 's'} now. A
-                session moves to this one when the account it’s on runs out.
+                {t('settings.codexSignInDoneDetail', { pool: pool.label, count: step.logins.length })}
               </div>
             </div>
           </div>
@@ -378,9 +376,9 @@ export function CodexSignInModal({
             <div className="pa-acct">
               <ProviderTile slug="openai" label="ChatGPT" size={28} />
               <div>
-                <div className="pa-acct-t">{loginName(step.account)}</div>
+                <div className="pa-acct-t">{loginName(step.account, t)}</div>
                 <div className="pa-acct-s">
-                  {loginLine(step.account)} · its sign-in stays on the Orbit server
+                  {t('settings.codexSignInDoneRow', { line: loginLine(step.account) })}
                 </div>
               </div>
             </div>
@@ -391,8 +389,8 @@ export function CodexSignInModal({
         <div className="pa-done pa-dup">
           <ExclamationCircleFilled />
           <div>
-            <div className="pa-done-t">The code expired</div>
-            <div className="pa-done-s">It wasn’t approved in time. Get a new code to try again.</div>
+            <div className="pa-done-t">{t('settings.codexSignInExpiredTitle')}</div>
+            <div className="pa-done-s">{t('settings.codexSignInExpiredDetail')}</div>
           </div>
         </div>
       )}
@@ -400,7 +398,7 @@ export function CodexSignInModal({
         <div className="pa-done pa-dup">
           <ExclamationCircleFilled />
           <div>
-            <div className="pa-done-t">The sign-in didn’t finish</div>
+            <div className="pa-done-t">{t('settings.codexSignInFailedTitle')}</div>
             <div className="pa-done-s">{sentence(step.reason)}</div>
           </div>
         </div>
@@ -409,11 +407,11 @@ export function CodexSignInModal({
         <div className="pa-done pa-dup">
           <ExclamationCircleFilled />
           <div>
-            <div className="pa-done-t">This ChatGPT account is already in {pool.label}</div>
+            <div className="pa-done-t">{t('settings.codexSignInDupTitle', { pool: pool.label })}</div>
             <div className="pa-done-s">
               {step.email
-                ? `${step.email} is one of its accounts, and signing it in twice adds no quota. Sign in with a different account.`
-                : 'It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account.'}
+                ? t('settings.codexSignInDupDetailEmail', { email: step.email })
+                : t('settings.codexSignInDupDetailGeneric')}
             </div>
           </div>
         </div>

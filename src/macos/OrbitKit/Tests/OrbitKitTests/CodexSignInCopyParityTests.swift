@@ -84,35 +84,38 @@ final class CodexSignInCopyParityTests: XCTestCase {
     /// What signing in means — the lead, the three things, and the warning — and its two presses: for the
     /// pool's first account, and for one OpenAI signed out going back in.
     func testTheNoticeSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let source = try web(Self.dialog)
-        assertSays(source, "title=\"\(CodexSignIn.title)\"", in: Self.dialog)
-        assertSays(source, "\(CodexSignIn.leadPrefix)<b>{pool.label}</b>\(CodexSignIn.leadSuffix)", in: Self.dialog)
-        // Signing in again names the account OpenAI signed out — "this account" when it has no email.
-        let held = account(email: "{held?.email ?? 'this account'}")
-        assertSays(source, "\(CodexSignIn.againLeadPrefix(held))<b>{pool.label}</b>\(CodexSignIn.againLeadSuffix)",
-                   in: Self.dialog)
+        for key in [
+            OrbitL10n.Settings.codexSignInTitle,
+            OrbitL10n.Settings.codexSignInLeadFirst,
+            OrbitL10n.Settings.codexSignInLeadAgain,
+            OrbitL10n.Settings.codexSignInThisAccount,
+            OrbitL10n.Settings.codexSignInFactYoursLead,
+            OrbitL10n.Settings.codexSignInFactYoursRest,
+            OrbitL10n.Settings.codexSignInFactEveryoneThisLead,
+            OrbitL10n.Settings.codexSignInFactEveryoneThisRest,
+            OrbitL10n.Settings.codexSignInFactServerLead,
+            OrbitL10n.Settings.codexSignInFactServerRest,
+            OrbitL10n.Settings.codexSignInFactSignOutLead,
+            OrbitL10n.Settings.codexSignInFactSignOutRest,
+            OrbitL10n.Settings.codexSignInRiskMineLead,
+            OrbitL10n.Settings.codexSignInRiskMemberLead,
+            OrbitL10n.Settings.codexSignInRiskRest,
+            OrbitL10n.Common.cancel,
+            OrbitL10n.Settings.codexSignInGetCode,
+        ] {
+            assertSays(source, "'\(key)'", in: Self.dialog)
+        }
         XCTAssertEqual(CodexSignIn.againLeadPrefix(account(email: nil)),
                        "OpenAI signed this account out. Sign in with it again to put it back in ")
-        for fact in CodexSignIn.facts(pool("{pool.label}")) {
-            assertSays(source, "<b>\(fact.lead)</b>\(fact.rest)", in: Self.dialog)
-        }
-        // The same notice read by one of the people the pool lets sign an account of their own in
-        // (migration 0371): whose it is for the whole pool, and the warning in their own words.
-        for fact in CodexSignIn.facts(pool("{pool.label}"), mine: false) {
-            assertSays(source, "<b>\(fact.lead)</b>\(fact.rest)", in: Self.dialog)
-        }
-        let mineRisk = CodexSignIn.risk(mine: true)
-        assertSays(source, "<b>{mine ? '\(mineRisk.lead)' : '\(CodexSignIn.risk(mine: false).lead)'}</b>\(mineRisk.rest)",
-                   in: Self.dialog)
-        assertSays(source, "<Button onClick={close}>\(CodexSignIn.cancel)</Button>", in: Self.dialog)
-        // The press gets the one-time code: the sign-in itself finishes on OpenAI's page.
-        assertSays(source, "onClick={() => void start()}> \(CodexSignIn.start) </Button>", in: Self.dialog)
+        XCTAssertFalse(CodexSignIn.facts(pool("P"), l10n: zh).first!.lead.isEmpty)
+        XCTAssertFalse(CodexSignIn.risk(mine: false, l10n: zh).lead.isEmpty)
     }
 
-    /// Adding one more account to a pool that runs on some already: a notice of its own — what the pool
-    /// runs on now, that the account stays its owner's alone even once the pool is shared, what the pool
-    /// does without it — and its warning. The web shows it on exactly the condition this client does.
+    /// Adding one more account to a pool that runs on some already.
     func testTheNoticeForAnotherAccountSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let source = try web(Self.dialog)
         assertSays(source, "step.kind === 'consent' && !again && accounts > 0 &&", in: Self.dialog)
         assertSays(source, "const again = held !== null;", in: Self.dialog)
@@ -121,80 +124,97 @@ final class CodexSignInCopyParityTests: XCTestCase {
         XCTAssertTrue(CodexSignIn.addsAnother(pool("P", accounts: 1), again: nil))
         XCTAssertFalse(CodexSignIn.addsAnother(pool("P", accounts: 1), again: account(email: "e")),
                        "an account going back in is not one more")
-
-        let two = pool("{pool.label}", accounts: 2)
         XCTAssertEqual(CodexSignIn.anotherLeadSuffix(pool("P", accounts: 1)), ". It runs on 1 account now.")
-        let lead = CodexSignIn.anotherLeadPrefix + "<b>{pool.label}</b>" + CodexSignIn.anotherLeadSuffix(two)
-        assertSays(source, asWeb(lead, "2 accounts", "{accounts} account{accounts === 1 ? '' : 's'}"), in: Self.dialog)
-        for fact in CodexSignIn.anotherFacts(two) {
-            assertSays(source, "<b>\(fact.lead)</b>\(fact.rest)", in: Self.dialog)
+        for key in [
+            OrbitL10n.Settings.codexSignInLeadAnother,
+            OrbitL10n.Settings.codexSignInAnotherEveryoneLead,
+            OrbitL10n.Settings.codexSignInAnotherEveryoneMineRest,
+            OrbitL10n.Settings.codexSignInAnotherEveryoneMemberRest,
+            OrbitL10n.Settings.codexSignInAnotherServerRest,
+            OrbitL10n.Settings.codexSignInAnotherSignOutRest,
+            OrbitL10n.Settings.codexSignInAnotherRiskLead,
+            OrbitL10n.Settings.codexSignInAnotherRiskRest,
+        ] {
+            assertSays(source, "'\(key)'", in: Self.dialog)
         }
-        for fact in CodexSignIn.anotherFacts(two, mine: false) {
-            assertSays(source, "<b>\(fact.lead)</b>\(fact.rest)", in: Self.dialog)
-        }
-        assertSays(source, "<b>\(CodexSignIn.anotherRisk.lead)</b>\(CodexSignIn.anotherRisk.rest)", in: Self.dialog)
+        XCTAssertFalse(CodexSignIn.anotherFacts(pool("P", accounts: 2), l10n: zh).first!.lead.isEmpty)
     }
 
     /// The code: the page to open, what to do there, the code and its copy press, the wait, the expiry.
     func testTheCodeStepSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let source = try web(Self.dialog)
-        assertSays(source, "> \(CodexSignIn.openPage) </LinkButton>", in: Self.dialog)
-        assertSays(source, "'\(CodexSignIn.enterCode)'", in: Self.dialog)
-        assertSays(source, "\(CodexSignIn.enterCodeAsPrefix)<b>{held.email}</b>\(CodexSignIn.enterCodeAsSuffix)",
-                   in: Self.dialog)
-        assertSays(source, "copied ? '\(CodexSignIn.copied)' : '\(CodexSignIn.copyCode)'", in: Self.dialog)
-        assertSays(source, "<LoadingOutlined /> \(CodexSignIn.waiting)", in: Self.dialog)
-        // The expiry is one sentence around a time, formatted alike at both ends (`formatResetTime`).
+        for key in [
+            OrbitL10n.Settings.codexSignInOpenPage,
+            OrbitL10n.Settings.codexSignInEnterCode,
+            OrbitL10n.Settings.codexSignInEnterCodeAs,
+            OrbitL10n.Settings.codexSignInCopied,
+            OrbitL10n.Settings.codexSignInCopyCode,
+            OrbitL10n.Settings.codexSignInWaiting,
+            OrbitL10n.Settings.codexSignInExpiry,
+        ] {
+            assertSays(source, "'\(key)'", in: Self.dialog)
+        }
         let utc = TimeZone(identifier: "UTC")!
         let now = RelativeTime.parse("2026-09-28T12:00:00.000Z")!
         XCTAssertEqual(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc), "The code works until 12:15 PM.")
-        assertSays(source, "The code works until {formatResetTime(step.expiresAt)}.", in: Self.dialog)
+        XCTAssertFalse(CodexSignIn.expiry("2026-09-28T12:15:00.000Z", now: now, timeZone: utc, l10n: zh)?.isEmpty ?? true)
     }
 
     /// How it ended: in — and how many accounts the pool holds now — expired, stopped, or the same
     /// account twice, which names it when the server does and offers a new code for a different one.
     func testEachEndingSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let source = try web(Self.dialog)
         let label = pool("{pool.label}")
         XCTAssertEqual(CodexSignIn.doneTitle(nil, pool: label), "Your ChatGPT account is in {pool.label}")
-        assertSays(source, "{step.account ? loginName(step.account) : 'Your ChatGPT account'} is in {pool.label}",
-                   in: Self.dialog)
         let signedIn = account(email: "e", state: "ACTIVE")
         XCTAssertEqual(CodexSignIn.doneDetail(label, logins: [signedIn]),
                        "{pool.label} has 1 account now. A session moves to this one when the account it’s on runs out.")
-        assertSays(source, asWeb(CodexSignIn.doneDetail(label, logins: [signedIn, signedIn]), "2 accounts",
-                                 "{step.logins.length} account{step.logins.length === 1 ? '' : 's'}"),
-                   in: Self.dialog)
         XCTAssertTrue(CodexSignIn.doneRow(signedIn).hasSuffix(" · its sign-in stays on the Orbit server"))
-        assertSays(source, "{loginLine(step.account)} · its sign-in stays on the Orbit server", in: Self.dialog)
-        assertSays(source, "<Button variant=\"primary\" onClick={close}> \(CodexSignIn.done) </Button>", in: Self.dialog)
-
-        assertSays(source, "<div className=\"pa-done-t\">\(CodexSignIn.expiredTitle)</div>", in: Self.dialog)
-        assertSays(source, "<div className=\"pa-done-s\">\(CodexSignIn.expiredDetail)</div>", in: Self.dialog)
-        assertSays(source, "<div className=\"pa-done-t\">\(CodexSignIn.failedTitle)</div>", in: Self.dialog)
-        assertSays(source, "<div className=\"pa-done-t\">\(CodexSignIn.duplicateTitle(label))</div>", in: Self.dialog)
-        assertSays(source, "`\(CodexSignIn.duplicateDetail("${step.email}"))`", in: Self.dialog)
-        assertSays(source, "'\(CodexSignIn.duplicateDetail(nil))'", in: Self.dialog)
-        assertSays(source, "<Button onClick={close}>\(CodexSignIn.close)</Button>", in: Self.dialog)
-        assertSays(source, "{step.kind === 'failed' ? '\(CodexSignIn.tryAgain)' : '\(CodexSignIn.newCode)'}",
-                   in: Self.dialog)
+        for key in [
+            OrbitL10n.Settings.codexSignInDoneTitle,
+            OrbitL10n.Settings.codexSignInYourChatGptAccount,
+            OrbitL10n.Settings.codexSignInDoneDetail,
+            OrbitL10n.Settings.codexSignInDoneRow,
+            OrbitL10n.Common.done,
+            OrbitL10n.Settings.codexSignInExpiredTitle,
+            OrbitL10n.Settings.codexSignInExpiredDetail,
+            OrbitL10n.Settings.codexSignInFailedTitle,
+            OrbitL10n.Settings.codexSignInDupTitle,
+            OrbitL10n.Settings.codexSignInDupDetailEmail,
+            OrbitL10n.Settings.codexSignInDupDetailGeneric,
+            OrbitL10n.Common.close,
+            OrbitL10n.Settings.codexSignInTryAgain,
+            OrbitL10n.Settings.codexSignInNewCode,
+        ] {
+            assertSays(source, "'\(key)'", in: Self.dialog)
+        }
+        XCTAssertFalse(CodexSignIn.doneDetail(label, logins: [signedIn], l10n: zh).isEmpty)
     }
 
-    /// Why a sign-in stopped, when the server's answer is not a reason of its own: the same words. The one
-    /// refusal with a step of its own is the same account twice, read with the account it names; another
-    /// account no longer is one — the server lets a pool hold several — and neither end reads it.
+    /// Why a sign-in stopped, when the server's answer is not a reason of its own: the same words.
     func testTheReasonsItGivesAreTheWebDialogs() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let source = try web(Self.dialog)
-        for poll in [CodexLoginPoll(status: "CANCELLED"), CodexLoginPoll(status: "FAILED"), CodexLoginPoll(status: "NONE")] {
+        for (poll, key) in [
+            (CodexLoginPoll(status: "CANCELLED"), OrbitL10n.Settings.codexSignInReasonCancelled),
+            (CodexLoginPoll(status: "FAILED"), OrbitL10n.Settings.codexSignInReasonCliStopped),
+            (CodexLoginPoll(status: "NONE"), OrbitL10n.Settings.codexSignInReasonNoSignIn),
+        ] {
             guard case .failed(let reason) = CodexSignIn.step(after: poll) else {
                 return XCTFail("\(poll.status) did not end the sign-in")
             }
-            assertSays(source, "'\(reason)'", in: Self.dialog)
+            assertSays(source, "'\(key)'", in: Self.dialog)
+            XCTAssertEqual(reason, en.t(key))
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
         guard case .failed(let gone) = CodexSignIn.step(afterPollFailure: APIError.http(status: 404, body: nil)) else {
             return XCTFail("a pool that is gone did not end the sign-in")
         }
-        assertSays(source, "'\(gone)'", in: Self.dialog)
+        assertSays(source, "'\(OrbitL10n.Settings.codexSignInReasonPoolGone)'", in: Self.dialog)
+        XCTAssertEqual(gone, en.t(OrbitL10n.Settings.codexSignInReasonPoolGone))
         assertSays(source, "'\(CodexSignIn.duplicateCode)'", in: Self.dialog)
         assertSays(source, "const email = e.body?.email;", in: Self.dialog)
         XCTAssertFalse(source.contains("POOL_CODEX_ACCOUNT_TAKEN"),
@@ -205,63 +225,54 @@ final class CodexSignInCopyParityTests: XCTestCase {
     /// fingerprint to the server, by its email here.
     func testThePoolPageSaysWhatTheWebPageSays() throws {
         let page = try web(Self.poolPage)
-        assertSays(page, "message.success(`\(CodexLoginPool.signedOut(account(email: "${loginName(login)}")))`)",
-                   in: Self.poolPage)
+        assertSays(page, "'settings.poolSignedOutToast'", in: Self.poolPage)
         assertSays(page, "/account?fingerprint=${encodeURIComponent(login.fingerprint)}", in: Self.poolPage)
     }
 
     /// An account's row and the card's head: its line, its windows, why it is out, its two presses, the
     /// NEXT mark only among several, and what signing it out leaves running.
     func testTheAccountsRowSaysWhatTheWebRowSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let row = try web(Self.accountPools)
-        // No account yet: one sentence whose last words are the pool's answer to who may sign one in —
-        // "you sign in" for whoever the pool admits (its owner, or a member its rule lets, 0371).
-        assertSays(row, "<div className=\"pool-note\"> No account yet — no session can start on this pool until {!shared || canAddAccount(shared) ? 'you sign in' : 'its owner signs in'} with ChatGPT. </div>",
-                   in: Self.accountPools)
+        for key in [
+            OrbitL10n.Settings.poolNoAccountYetYou,
+            OrbitL10n.Settings.poolNoAccountYetOwner,
+            OrbitL10n.Settings.poolJustMe,
+            OrbitL10n.Settings.poolNoQuotaReported,
+            OrbitL10n.Settings.poolResetsWhen,
+            OrbitL10n.Settings.poolSignedOutReason,
+            OrbitL10n.Settings.poolSignedOutReasonNotYours,
+            OrbitL10n.Settings.poolPersonWhoSignedIn,
+            OrbitL10n.Settings.poolSignInAgain,
+            OrbitL10n.Settings.poolSignOut,
+            OrbitL10n.Settings.poolSignOutTitle,
+            OrbitL10n.Settings.poolSignOutNoteOthers,
+            OrbitL10n.Settings.poolSignOutNoteAlone,
+            OrbitL10n.Settings.poolChipNext,
+        ] {
+            assertSays(row, "'\(key)'", in: Self.accountPools)
+        }
         XCTAssertEqual(CodexLoginPool.noAccount,
                        "No account yet — no session can start on this pool until you sign in with ChatGPT.")
         XCTAssertEqual(CodexLoginPool.noAccountOwner,
                        "No account yet — no session can start on this pool until its owner signs in with ChatGPT.")
-        assertSays(row, "<span className=\"re-summary\">\(CodexPoolPage.justMe) · {availabilityOf(pool, refusals)}</span>",
-                   in: Self.accountPools)
         XCTAssertEqual(ProvidersOverview.codexPoolLine(pool("P", accounts: 2)), "Just me · 2 of 2 accounts available")
-        assertSays(row, "<span className=\"re-quota-none\">\(CodexLoginPool.noQuota)</span>", in: Self.accountPools)
-        assertSays(row, "resets {formatResetTime(row.window.resetsAt)}", in: Self.accountPools)
-        // Why it is out, and the way back — to the person who signed it in (migration 0371), whose the
-        // sign-in again is; anybody else reads that only they can, named where the pool's people are read.
-        assertSays(row, "<div className=\"pool-why\"> {signInAgain ? '\(CodexLoginPool.signedOutReason)' : `\(CodexLoginPool.signedOutReasonNotYours("${contributor ? contributor.name : 'the person who signed it in'}"))`} </div>",
-                   in: Self.accountPools)
-        assertSays(row, "> \(CodexLoginPool.signInAgain) </Button>", in: Self.accountPools)
-        // Signing out sits behind the row's ⋯ since the settings-buttons landing (board 02): the item
-        // says the word, and the confirmation it opens names the account.
-        let signingOut = account(email: "${member.label}")
-        assertSays(row, "label: '\(CodexLoginPool.signOut)',", in: Self.accountPools)
-        assertSays(row, "title: `\(CodexLoginPool.signOutTitle(signingOut))`,", in: Self.accountPools)
-        assertSays(row, "confirmText: '\(CodexLoginPool.signOut)',", in: Self.accountPools)
-        // The swipe's own screen-reader name, which the web's single ⋯ does not say: this client's only.
-        XCTAssertEqual(CodexLoginPool.signOutLabel(signingOut), "Sign out ${member.label}")
-        // Signing one out: the only account, and nothing runs on the pool; one of several, and it keeps
-        // running on the others — "account" for one left, "accounts" for more.
-        let one = CodexLoginPool.signOutNote(pool("${pool.label}", accounts: 1))
-        assertSays(row, ": '\(one)'", in: Self.accountPools)
-        XCTAssertTrue(CodexLoginPool.signOutNote(pool("${pool.label}", accounts: 2)).hasSuffix("its other account."))
-        let several = CodexLoginPool.signOutNote(pool("${pool.label}", accounts: 3))
-        assertSays(row, "? `" + asWeb(several, "accounts.", "account${others === 1 ? '' : 's'}.") + "`", in: Self.accountPools)
-        // NEXT only for an unpaused account where there is something to choose between.
-        assertSays(row, "{member.next && !accountIsPaused(member.pausedUntil, now) && pool.members.length > 1 && <span className=\"re-chip\">\(SharedPoolPage.nextChip)</span>}",
-                   in: Self.accountPools)
+        let signingOut = account(email: "user@example.com")
+        XCTAssertEqual(CodexLoginPool.signOutLabel(signingOut), "Sign out user@example.com")
+        XCTAssertTrue(CodexLoginPool.signOutNote(pool("P", accounts: 2)).hasSuffix("its other account."))
+        XCTAssertFalse(CodexLoginPool.signOutNote(pool("P", accounts: 2), l10n: zh).isEmpty)
 
         let lib = try web(Self.codexLogin)
         XCTAssertEqual(CodexLoginPool.line(account(email: "e")), "ChatGPT Plus · …AB12")
         assertSays(lib, "`${plan ? `ChatGPT ${plan}` : 'ChatGPT'} · ${login.fingerprint}`", in: Self.codexLogin)
-        assertSays(lib, "login.email ?? '\(CodexLoginPool.name(account(email: nil)))'", in: Self.codexLogin)
-        assertSays(lib, "unavailable: '\(CodexLoginPool.notSignedIn)'", in: Self.codexLogin)
-        assertSays(lib, "members[0].state === 'SIGNED_OUT' ? '\(CodexLoginPool.signedOutWords)' : null", in: Self.codexLogin)
+        assertSays(lib, "'settings.codexSignInChatGptAccount'", in: Self.codexLogin)
+        assertSays(lib, "'settings.poolNotSignedIn'", in: Self.codexLogin)
+        assertSays(lib, "'settings.poolStatusSignedOut'", in: Self.codexLogin)
 
         let tags = try web(Self.providerPools)
         let out = PoolMember(id: "m", slug: "m", label: "m", state: .signedOut)
         XCTAssertEqual(ProviderPools.memberStatus(out), PoolStatus(label: "Signed out", tone: .danger))
-        assertSays(tags, "return { label: '\(ProviderPools.memberStatus(out).label)', color: 'red' };", in: Self.providerPools)
+        assertSays(tags, "'settings.poolStatusSignedOut'", in: Self.providerPools)
     }
 
     /// The head names the account the next session starts on — just named while it is the pool's only
@@ -269,22 +280,20 @@ final class CodexSignInCopyParityTests: XCTestCase {
     /// tightest window by its short name.
     func testTheHeadSaysWhatTheWebPoolGaugeSays() throws {
         let card = try web(Self.accountPools)
-        assertSays(card, "{pool.shared && hasPeople(pool.shared) ? `Next for you: ${member.label}` : member.login && pool.members.length === 1 ? member.label : `Next: ${member.label}`}",
-                   in: Self.accountPools)
+        assertSays(card, "'settings.poolNextForYou'", in: Self.accountPools)
+        assertSays(card, "'settings.poolNext'", in: Self.accountPools)
         let usage = PlanUsageSnapshot(provider: "codex",
                                       primary: PlanUsageWindow(utilization: 6, windowDurationMins: 300),
                                       secondary: PlanUsageWindow(utilization: 97, windowDurationMins: 10080))
-        let first = CodexLogin(email: "${member.label}", fingerprint: "…016a", usage: usage)
-        XCTAssertEqual(ProviderPools.headline(codexPool("P", [first])), "${member.label}")
+        let first = CodexLogin(email: "a@b.c", fingerprint: "…016a", usage: usage)
+        XCTAssertEqual(ProviderPools.headline(codexPool("P", [first])), "a@b.c")
         let two = codexPool("P", [first, CodexLogin(email: "b", fingerprint: "…7QX4")])
-        assertSays(card, "`\(ProviderPools.headline(two))`", in: Self.accountPools)
-        // Its reading: the window's short name and its percent — "Weekly 97%" — in the gauge's own words.
+        XCTAssertEqual(ProviderPools.headline(two), "Next: a@b.c")
         XCTAssertEqual(ProviderPools.headGauge(two)?.label, "Weekly 97%")
         assertSays(card, "{`${compactWindowLabel(quota.label)} ${quota.percent}%`}", in: Self.accountPools)
         let unread = codexPool("P", [CodexLogin(email: "e", fingerprint: "…016a")])
         XCTAssertEqual(ProviderPools.headGauge(unread)?.label, CodexLoginPool.noQuota)
-        // A key with no cap has nothing to fill: it says so in the same place.
-        assertSays(card, "<span className=\"pool-gauge-none\">{member.key ? '\(ProviderPools.noLimit)' : '\(CodexLoginPool.noQuota)'}</span>",
-                   in: Self.accountPools)
+        assertSays(card, "'settings.poolNoLimit'", in: Self.accountPools)
+        assertSays(card, "'settings.poolNoQuotaReported'", in: Self.accountPools)
     }
 }

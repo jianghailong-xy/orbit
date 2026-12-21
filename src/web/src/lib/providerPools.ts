@@ -1,13 +1,17 @@
 import { queryOptions } from '@tanstack/react-query';
-import { AgentProvider, type PlanUsageSnapshot } from '@orbit/shared';
+import { AgentProvider, formatUiDate, type PlanUsageSnapshot, type UiLanguage } from '@orbit/shared';
 import { api } from '../api';
 import { accountIsPaused, pauseResumeTime } from './accountPause';
 import { withLogin, type CodexLogin } from './codexLogin';
 import { routeId } from './idCodec';
+import { englishTranslator, type Translator } from './locale';
 import { planUsageRows, type PlanUsageDisplayRow } from './planUsage';
 import type { ProviderRow } from './providerAdmin';
 import { formatCapReset, type SharedPool, type SharedPoolKey } from './sharedPools';
 import type { ConfiguredProvider } from './workspaceDefaults';
+
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
+const resolveLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
 
 /**
  * Account pools as GET /providers/pools serves them (ProvidersService.poolViews): several of the
@@ -196,12 +200,16 @@ export function sessionPoolAccount(
 export function poolAccountHelp(
   pool: Pick<ProviderPool, 'label' | 'shared'>,
   account: { member: Pick<PoolMember, 'label'>; current: boolean },
+  t?: Translator['t'],
 ): string {
-  return account.current
-    ? `${pool.label} is running this session on ${account.member.label}`
-    : `A session on ${pool.label} starts on ${account.member.label} — ${
-        pool.shared ? 'the key it picks for you right now' : 'the account whose quota resets soonest'
-      }`;
+  const tr = resolveT(t);
+  if (account.current) {
+    return tr('settings.poolAccountHelpRunning', { pool: pool.label, member: account.member.label });
+  }
+  return tr(pool.shared ? 'settings.poolAccountHelpStartsKey' : 'settings.poolAccountHelpStartsAccount', {
+    pool: pool.label,
+    member: account.member.label,
+  });
 }
 
 /** The gauge a member row shows: the window that stopped a spent member, else the one closest to its
@@ -223,7 +231,12 @@ export function memberQuota(member: PoolMember): PlanUsageDisplayRow | null {
 /** When a window resets, on the phones' clock (RunnerPageFormat.resetsWhen on Apple, RunnerPage.resetsWhen
  *  on Android): `11:59 PM` today, `Thu, Dec 3 at 12:59 AM` on any other day — a weekly limit usually lands
  *  days out, and even tomorrow's bare time would read as today's, already past. */
-export function formatResetTime(iso: string, now: number = Date.now()): string {
+export function formatResetTime(
+  iso: string,
+  now: number = Date.now(),
+  locale?: UiLanguage,
+  t?: Translator['t'],
+): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
   const time = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
@@ -235,7 +248,8 @@ export function formatResetTime(iso: string, now: number = Date.now()): string {
   ) {
     return time;
   }
-  return `${at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${time}`;
+  const date = formatUiDate(at, resolveLocale(locale), { weekday: 'short', month: 'short', day: 'numeric' });
+  return resolveT(t)('settings.poolResetDateAtTime', { date, time });
 }
 
 /** A member's status tag: its words and its colour. `refusal` is why the pool would no longer admit it
@@ -244,16 +258,22 @@ export function memberStatus(
   member: PoolMember,
   now?: number,
   refusal?: string | null,
+  t?: Translator['t'],
+  locale?: UiLanguage,
 ): { label: string; color: string } {
+  const tr = resolveT(t);
+  const loc = resolveLocale(locale);
   // Out, however the view reads it. The refusal's own words go on a line of the row's: they run
   // longer than a status has room for.
-  if (accountIsPaused(member.pausedUntil, now)) return { label: `Paused until ${pauseResumeTime(member.pausedUntil!, now)}`, color: 'orange' };
-  if (refusal) return { label: 'Unavailable', color: 'red' };
+  if (accountIsPaused(member.pausedUntil, now)) {
+    return { label: tr('settings.poolStatusPausedUntil', { when: pauseResumeTime(member.pausedUntil!, now) }), color: 'orange' };
+  }
+  if (refusal) return { label: tr('common.unavailable'), color: 'red' };
   switch (member.state) {
     case 'RUNNING':
-      return { label: 'Running now', color: 'processing' };
+      return { label: tr('settings.poolStatusRunningNow'), color: 'processing' };
     case 'AVAILABLE':
-      return { label: 'Available', color: 'green' };
+      return { label: tr('settings.poolStatusAvailable'), color: 'green' };
     case 'SPENT':
       // A key is not spent but capped: what ran out is what its contributor lets the others spend on
       // it this month, and that comes back on the first of the next one. One OpenAI itself put out of
@@ -261,36 +281,40 @@ export function memberStatus(
       if (member.key) {
         if (member.key.spentUntil) {
           return {
-            label: `Out of budget · resets ${formatCapReset(member.key.spentUntil)}`,
+            label: tr('settings.poolStatusOutOfBudgetResets', { when: formatCapReset(member.key.spentUntil, loc) }),
             color: 'orange',
           };
         }
         return {
-          label: member.resetsAt ? `At cap · resets ${formatCapReset(member.resetsAt)}` : 'At cap',
+          label: member.resetsAt
+            ? tr('settings.poolStatusAtCapResets', { when: formatCapReset(member.resetsAt, loc) })
+            : tr('settings.poolStatusAtCap'),
           color: 'orange',
         };
       }
       return {
-        label: member.resetsAt ? `Spent · resets ${formatResetTime(member.resetsAt, now)}` : 'Spent',
+        label: member.resetsAt
+          ? tr('settings.poolStatusSpentResets', { when: formatResetTime(member.resetsAt, now, loc, tr) })
+          : tr('settings.poolStatusSpent'),
         color: 'orange',
       };
     case 'INVALID':
       // Why is a line of the row's own: "Rejected by OpenAI — …" runs past the status column.
-      return { label: 'Invalid', color: 'red' };
+      return { label: tr('settings.poolStatusInvalid'), color: 'red' };
     case 'SIGNED_OUT':
       // Its line says what brings it back: its owner's sign-in again.
-      return { label: 'Signed out', color: 'red' };
+      return { label: tr('settings.poolStatusSignedOut'), color: 'red' };
     case 'REFUSED':
-      return { label: 'Unavailable · key refused', color: 'red' };
+      return { label: tr('settings.poolStatusKeyRefused'), color: 'red' };
     case 'USAGE_UNKNOWN':
       // Not the refused key's words, and not its red: the endpoint would not report this credential's
       // quota, which says nothing about the credential. The account still runs — last in line.
-      return { label: 'Unavailable · usage unreadable', color: 'default' };
+      return { label: tr('settings.poolStatusUsageUnreadable'), color: 'default' };
     case 'DISABLED':
-      return { label: 'Disabled', color: 'default' };
+      return { label: tr('settings.providersDisabled'), color: 'default' };
     default:
       // Last in line, which is not the same as idle: nothing says how much of it is left.
-      return { label: 'No quota reported', color: 'default' };
+      return { label: tr('settings.poolNoQuotaReported'), color: 'default' };
   }
 }
 
@@ -305,7 +329,8 @@ export type PoolHeadline =
   | { kind: 'spent'; resetsAt: string | null }
   | { kind: 'none'; reason: string };
 
-export function poolHeadline(pool: ProviderPool): PoolHeadline {
+export function poolHeadline(pool: ProviderPool, t?: Translator['t']): PoolHeadline {
+  const tr = resolveT(t);
   const next = pool.members.find((m) => m.next && !accountIsPaused(m.pausedUntil));
   if (next) return { kind: 'next', member: next, quota: memberQuota(next) };
   // The server's word before any reading of the members: no reset will help this pool, even one a
@@ -313,12 +338,12 @@ export function poolHeadline(pool: ProviderPool): PoolHeadline {
   const paused = pool.members.filter((member) => accountIsPaused(member.pausedUntil));
   if (paused.length === pool.members.length && paused.length > 0) {
     const until = paused.map((member) => member.pausedUntil!).sort()[0];
-    return { kind: 'none', reason: `Paused until ${pauseResumeTime(until)}` };
+    return { kind: 'none', reason: tr('settings.poolStatusPausedUntil', { when: pauseResumeTime(until) }) };
   }
   if (pool.unavailable) return { kind: 'none', reason: pool.unavailable };
   if (pool.members.some((m) => m.state === 'SPENT')) return { kind: 'spent', resetsAt: pool.resetsAt };
   // A pool holding ChatGPT accounts is spent rather than capped: the accounts come back by the hour,
   // where keys spent to their caps come back with the month (AccountPools' PoolGauge reads the same).
   const keysOnly = !!pool.shared && !pool.members.some((member) => member.login);
-  return { kind: 'none', reason: keysOnly ? 'No key can run' : 'No account can run' };
+  return { kind: 'none', reason: tr(keysOnly ? 'settings.poolNoKeyCanRun' : 'settings.poolNoAccountCanRun') };
 }

@@ -60,9 +60,12 @@ public enum ProvidersOverview {
     /// A pool of Claude keys' value: why nothing in it can run, when that is so; otherwise how many of its
     /// accounts a session could start on now, in the words a phone gives the web card's head ("2 of 3
     /// available" — the web drops "accounts" at that width to keep the pool's name).
-    public static func poolSummary(_ pool: ProviderPool) -> String {
+    public static func poolSummary(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let unavailable = pool.unavailable { return unavailable }
-        return "\(ProviderPools.readyCount(pool)) of \(pool.members.count) available"
+        return l10n.t(OrbitL10n.Settings.poolAvailableCompact, [
+            "available": .number(ProviderPools.readyCount(pool)),
+            "total": .number(pool.members.count),
+        ])
     }
 
     // MARK: a Codex pool, by who reads it (web's `PoolCard` head, docs/mocks/account-pool-access/03-6)
@@ -77,13 +80,13 @@ public enum ProvidersOverview {
     /// can run on — its accounts and its gauge are on its page; a pool its owner keeps to themselves, "Just
     /// me" and how many of its accounts are left to run on; once shared, how many of them a session could
     /// start on now, beside Shared.
-    public static func codexPoolLine(_ pool: ProviderPool) -> String {
+    public static func codexPoolLine(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if ProviderPools.readByMember(pool) {
             let owner = pool.shared.flatMap(SharedPoolPage.owner)?.name ?? ""
-            return "\(CodexPoolPage.whose(owner)) · \(pool.members.count) \(ProviderPools.memberNoun(pool, pool.members.count))"
+            return "\(CodexPoolPage.whose(owner, l10n: l10n)) · \(pool.members.count) \(ProviderPools.memberNoun(pool, pool.members.count, l10n: l10n))"
         }
-        if isShared(pool) { return ProviderPools.availability(pool) }
-        return "\(CodexPoolPage.justMe) · \(ProviderPools.availability(pool))"
+        if isShared(pool) { return ProviderPools.availability(pool, l10n: l10n) }
+        return "\(CodexPoolPage.justMe(l10n)) · \(ProviderPools.availability(pool, l10n: l10n))"
     }
 
     /// A Codex pool's value at the row's end: its head's gauge (web's `PoolGauge`) less the account's name,
@@ -91,9 +94,9 @@ public enum ProvidersOverview {
     /// — or, with none to start on, when the first frees up or why. Nil to somebody its owner added: their
     /// gauge is on the pool's page.
     public static func codexPoolValue(_ pool: ProviderPool, now: Date = Date(),
-                                      timeZone: TimeZone = .current) -> PoolStatus? {
+                                      timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus? {
         guard !ProviderPools.readByMember(pool) else { return nil }
-        return ProviderPools.headGauge(pool)
-            ?? PoolStatus(label: ProviderPools.headline(pool, now: now, timeZone: timeZone), tone: .neutral)
+        return ProviderPools.headGauge(pool, l10n: l10n)
+            ?? PoolStatus(label: ProviderPools.headline(pool, now: now, timeZone: timeZone, l10n: l10n), tone: .neutral)
     }
 }

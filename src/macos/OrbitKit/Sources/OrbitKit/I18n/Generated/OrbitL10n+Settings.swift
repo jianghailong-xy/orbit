@@ -1044,6 +1044,373 @@ extension OrbitL10n {
         public static let claudeRegionAccountsCount = "settings.claudeRegionAccountsCount"
         public static let claudeRegionDetails = "settings.claudeRegionDetails"
         public static let claudeRegionCheckFailed = "settings.claudeRegionCheckFailed"
+        public static let poolAvailableAccounts = "settings.poolAvailableAccounts"
+        public static let poolAvailableKeysYouCanRunOn = "settings.poolAvailableKeysYouCanRunOn"
+        public static let poolAvailableAccountsYouCanRunOn = "settings.poolAvailableAccountsYouCanRunOn"
+        public static let poolAvailableAccountsAndKeysYouCanRunOn = "settings.poolAvailableAccountsAndKeysYouCanRunOn"
+        public static let poolAvailableCompact = "settings.poolAvailableCompact"
+        public static let poolNounAccounts = "settings.poolNounAccounts"
+        public static let poolNounKeysYouCanRunOn = "settings.poolNounKeysYouCanRunOn"
+        public static let poolNounAccountsYouCanRunOn = "settings.poolNounAccountsYouCanRunOn"
+        public static let poolNounAccountsAndKeysYouCanRunOn = "settings.poolNounAccountsAndKeysYouCanRunOn"
+        public static let poolCountAccounts = "settings.poolCountAccounts"
+        public static let poolCountKeys = "settings.poolCountKeys"
+        public static let poolCountPeople = "settings.poolCountPeople"
+        public static let poolCountSessions = "settings.poolCountSessions"
+        public static let poolNoKey = "settings.poolNoKey"
+        public static let poolNoKeyLower = "settings.poolNoKeyLower"
+        public static let poolAllSpent = "settings.poolAllSpent"
+        public static let poolAllOutOfBudget = "settings.poolAllOutOfBudget"
+        public static let poolAllAtCap = "settings.poolAllAtCap"
+        public static let poolSpentResets = "settings.poolSpentResets"
+        public static let poolResetsWhen = "settings.poolResetsWhen"
+        public static let poolNextSessionStartsOn = "settings.poolNextSessionStartsOn"
+        public static let poolNextForYou = "settings.poolNextForYou"
+        public static let poolNext = "settings.poolNext"
+        public static let poolNoLimit = "settings.poolNoLimit"
+        public static let poolNoQuotaReported = "settings.poolNoQuotaReported"
+        public static let poolChangeDuration = "settings.poolChangeDuration"
+        public static let poolPauseEllipsis = "settings.poolPauseEllipsis"
+        public static let poolResumeNow = "settings.poolResumeNow"
+        public static let poolChipNext = "settings.poolChipNext"
+        public static let poolChipShared = "settings.poolChipShared"
+        public static let poolChipSharedUpper = "settings.poolChipSharedUpper"
+        public static let poolChipOwner = "settings.poolChipOwner"
+        public static let poolChipAdmin = "settings.poolChipAdmin"
+        public static let poolYou = "settings.poolYou"
+        public static let poolYouCap = "settings.poolYouCap"
+        public static let poolSomeone = "settings.poolSomeone"
+        public static let poolSignedIn = "settings.poolSignedIn"
+        public static let poolReaddKey = "settings.poolReaddKey"
+        public static let poolRemoveFromPool = "settings.poolRemoveFromPool"
+        public static let poolRemove = "settings.poolRemove"
+        public static let poolEveryoneHere = "settings.poolEveryoneHere"
+        public static let poolOthers = "settings.poolOthers"
+        public static let poolOthersTooltip = "settings.poolOthersTooltip"
+        public static let poolOthersTooltipCap = "settings.poolOthersTooltipCap"
+        public static let poolSpentOfCap = "settings.poolSpentOfCap"
+        public static let poolReplaceKey = "settings.poolReplaceKey"
+        public static let poolDisable = "settings.poolDisable"
+        public static let poolEnable = "settings.poolEnable"
+        public static let poolRemoveKeyTitle = "settings.poolRemoveKeyTitle"
+        public static let poolRemoveKeyNote = "settings.poolRemoveKeyNote"
+        public static let poolKeyRejectedReplace = "settings.poolKeyRejectedReplace"
+        public static let poolKeyRejectedAdmins = "settings.poolKeyRejectedAdmins"
+        public static let poolSignInAgain = "settings.poolSignInAgain"
+        public static let poolSignOut = "settings.poolSignOut"
+        public static let poolSignOutTitle = "settings.poolSignOutTitle"
+        public static let poolSignOutLabel = "settings.poolSignOutLabel"
+        public static let poolSignOutNoteAlone = "settings.poolSignOutNoteAlone"
+        public static let poolSignOutNoteOthers = "settings.poolSignOutNoteOthers"
+        public static let poolSignedOutReason = "settings.poolSignedOutReason"
+        public static let poolSignedOutReasonNotYours = "settings.poolSignedOutReasonNotYours"
+        public static let poolSignedOutReasonNoRule = "settings.poolSignedOutReasonNoRule"
+        public static let poolPersonWhoSignedIn = "settings.poolPersonWhoSignedIn"
+        public static let poolNoAccountYetYou = "settings.poolNoAccountYetYou"
+        public static let poolNoAccountYetOwner = "settings.poolNoAccountYetOwner"
+        public static let poolNoKeysYet = "settings.poolNoKeysYet"
+        public static let poolNoAccountsYet = "settings.poolNoAccountsYet"
+        public static let poolOneAccountNote = "settings.poolOneAccountNote"
+        public static let poolWhose = "settings.poolWhose"
+        public static let poolJustMe = "settings.poolJustMe"
+        public static let poolManageLabel = "settings.poolManageLabel"
+        public static let poolManage = "settings.poolManage"
+        public static let poolAlreadyInPool = "settings.poolAlreadyInPool"
+        public static let poolAdmissionClaudeSub = "settings.poolAdmissionClaudeSub"
+        public static let poolAdmissionUnknown = "settings.poolAdmissionUnknown"
+        public static let poolDefaultClaudeName = "settings.poolDefaultClaudeName"
+        public static let poolDefaultCodexMeName = "settings.poolDefaultCodexMeName"
+        public static let poolDefaultCodexSharedName = "settings.poolDefaultCodexSharedName"
+        public static let poolAddedTo = "settings.poolAddedTo"
+        public static let poolCreated = "settings.poolCreated"
+        public static let poolCreatedMissed = "settings.poolCreatedMissed"
+        public static let poolAddAccountFailed = "settings.poolAddAccountFailed"
+        public static let poolCreateFailed = "settings.poolCreateFailed"
+        public static let poolAddAccountToTitle = "settings.poolAddAccountToTitle"
+        public static let poolCreateTitle = "settings.poolCreateTitle"
+        public static let poolCreateButton = "settings.poolCreateButton"
+        public static let poolNewTitle = "settings.poolNewTitle"
+        public static let poolEngineLabel = "settings.poolEngineLabel"
+        public static let poolEngineHint = "settings.poolEngineHint"
+        public static let poolWhoCanUseIt = "settings.poolWhoCanUseIt"
+        public static let poolMeAndPeople = "settings.poolMeAndPeople"
+        public static let poolJustMeHint = "settings.poolJustMeHint"
+        public static let poolEmailsPlaceholder = "settings.poolEmailsPlaceholder"
+        public static let poolPeopleToAddAria = "settings.poolPeopleToAddAria"
+        public static let poolSharedNewHint = "settings.poolSharedNewHint"
+        public static let poolCanAddOwnKeysShort = "settings.poolCanAddOwnKeysShort"
+        public static let poolAccountsHeader = "settings.poolAccountsHeader"
+        public static let poolHintEligible = "settings.poolHintEligible"
+        public static let poolCreateAPool = "settings.poolCreateAPool"
+        public static let poolBackAccountPools = "settings.poolBackAccountPools"
+        public static let poolAccountPoolTitle = "settings.poolAccountPoolTitle"
+        public static let poolCodexPoolTitle = "settings.poolCodexPoolTitle"
+        public static let poolAccountPoolSubtitle = "settings.poolAccountPoolSubtitle"
+        public static let poolAccountsFooter = "settings.poolAccountsFooter"
+        public static let poolPausedSkippedFooter = "settings.poolPausedSkippedFooter"
+        public static let poolLeftToast = "settings.poolLeftToast"
+        public static let poolRemoveAccountFailed = "settings.poolRemoveAccountFailed"
+        public static let poolDeletedToast = "settings.poolDeletedToast"
+        public static let poolDeleteFailed = "settings.poolDeleteFailed"
+        public static let poolLeaveFailed = "settings.poolLeaveFailed"
+        public static let poolLeftPoolToast = "settings.poolLeftPoolToast"
+        public static let poolAddAccount = "settings.poolAddAccount"
+        public static let poolAddAKey = "settings.poolAddAKey"
+        public static let poolDeletePool = "settings.poolDeletePool"
+        public static let poolLeavePool = "settings.poolLeavePool"
+        public static let poolLeave = "settings.poolLeave"
+        public static let poolDeleteTitle = "settings.poolDeleteTitle"
+        public static let poolLeaveTitle = "settings.poolLeaveTitle"
+        public static let poolDeleteAccountsStay = "settings.poolDeleteAccountsStay"
+        public static let poolSignedOutToast = "settings.poolSignedOutToast"
+        public static let poolSignOutFailed = "settings.poolSignOutFailed"
+        public static let poolEnableKeyFailed = "settings.poolEnableKeyFailed"
+        public static let poolDisableKeyFailed = "settings.poolDisableKeyFailed"
+        public static let poolRemovedKeyToast = "settings.poolRemovedKeyToast"
+        public static let poolRemoveKeyFailed = "settings.poolRemoveKeyFailed"
+        public static let poolLeaveNote = "settings.poolLeaveNote"
+        public static let poolDeleteNoteSignInAlone = "settings.poolDeleteNoteSignInAlone"
+        public static let poolDeleteNoteSignInShared = "settings.poolDeleteNoteSignInShared"
+        public static let poolDeleteNoteSignInsAlone = "settings.poolDeleteNoteSignInsAlone"
+        public static let poolDeleteNoteSignInsShared = "settings.poolDeleteNoteSignInsShared"
+        public static let poolDeleteNoteKeysAlone = "settings.poolDeleteNoteKeysAlone"
+        public static let poolDeleteNoteKeysShared = "settings.poolDeleteNoteKeysShared"
+        public static let poolDeleteNoteSignInAndKeysAlone = "settings.poolDeleteNoteSignInAndKeysAlone"
+        public static let poolDeleteNoteSignInAndKeysShared = "settings.poolDeleteNoteSignInAndKeysShared"
+        public static let poolDeleteNoteSignInsAndKeysAlone = "settings.poolDeleteNoteSignInsAndKeysAlone"
+        public static let poolDeleteNoteSignInsAndKeysShared = "settings.poolDeleteNoteSignInsAndKeysShared"
+        public static let poolExitBlockedAdmin = "settings.poolExitBlockedAdmin"
+        public static let poolExitBlockedUnread = "settings.poolExitBlockedUnread"
+        public static let poolRefreshFailed = "settings.poolRefreshFailed"
+        public static let poolMeAndOthers = "settings.poolMeAndOthers"
+        public static let poolHowMemberAccounts = "settings.poolHowMemberAccounts"
+        public static let poolHowMemberAccountsSentence = "settings.poolHowMemberAccountsSentence"
+        public static let poolHowMemberKeys = "settings.poolHowMemberKeys"
+        public static let poolHowMemberKeysSentence = "settings.poolHowMemberKeysSentence"
+        public static let poolHowMemberKeysOwnFirst = "settings.poolHowMemberKeysOwnFirst"
+        public static let poolHowMemberKeysOwnFirstSentence = "settings.poolHowMemberKeysOwnFirstSentence"
+        public static let poolHowKeys = "settings.poolHowKeys"
+        public static let poolHowKeysSentence = "settings.poolHowKeysSentence"
+        public static let poolHowShared = "settings.poolHowShared"
+        public static let poolHowSharedSentence = "settings.poolHowSharedSentence"
+        public static let poolHowJustMe = "settings.poolHowJustMe"
+        public static let poolHowJustMeSentence = "settings.poolHowJustMeSentence"
+        public static let poolAddAccountModalTitle = "settings.poolAddAccountModalTitle"
+        public static let poolWhatToAddAria = "settings.poolWhatToAddAria"
+        public static let poolContinue = "settings.poolContinue"
+        public static let poolKindChatGptFirst = "settings.poolKindChatGptFirst"
+        public static let poolKindChatGptAnother = "settings.poolKindChatGptAnother"
+        public static let poolKindChatGptBold = "settings.poolKindChatGptBold"
+        public static let poolKindChatGptMineRest = "settings.poolKindChatGptMineRest"
+        public static let poolKindChatGptMemberRest = "settings.poolKindChatGptMemberRest"
+        public static let poolKindKeyTitle = "settings.poolKindKeyTitle"
+        public static let poolKindKeyLead = "settings.poolKindKeyLead"
+        public static let poolKindKeyBold = "settings.poolKindKeyBold"
+        public static let poolKindKeyRest = "settings.poolKindKeyRest"
+        public static let poolChangeSettingFailed = "settings.poolChangeSettingFailed"
+        public static let poolKeepToSelfFailed = "settings.poolKeepToSelfFailed"
+        public static let poolChangeRoleFailed = "settings.poolChangeRoleFailed"
+        public static let poolRemovePersonFailed = "settings.poolRemovePersonFailed"
+        public static let poolJustMineTitle = "settings.poolJustMineTitle"
+        public static let poolJustMineConfirm = "settings.poolJustMineConfirm"
+        public static let poolShareNote = "settings.poolShareNote"
+        public static let poolSetByShareNote = "settings.poolSetByShareNote"
+        public static let poolAddPeople = "settings.poolAddPeople"
+        public static let poolTheySeeWeb = "settings.poolTheySeeWeb"
+        public static let poolTheySeeNative = "settings.poolTheySeeNative"
+        public static let poolNobodyElse = "settings.poolNobodyElse"
+        public static let poolRuleKeysTitle = "settings.poolRuleKeysTitle"
+        public static let poolRuleKeysHint = "settings.poolRuleKeysHint"
+        public static let poolRuleAccountsTitle = "settings.poolRuleAccountsTitle"
+        public static let poolRuleAccountsHint = "settings.poolRuleAccountsHint"
+        public static let poolWhoFootLead = "settings.poolWhoFootLead"
+        public static let poolWhoFootRest = "settings.poolWhoFootRest"
+        public static let poolWhoWarnLead = "settings.poolWhoWarnLead"
+        public static let poolWhoWarnNoKey = "settings.poolWhoWarnNoKey"
+        public static let poolWhoWarnNoKeyNoAccount = "settings.poolWhoWarnNoKeyNoAccount"
+        public static let poolAddApiKey = "settings.poolAddApiKey"
+        public static let poolRunsOnEverything = "settings.poolRunsOnEverything"
+        public static let poolRunsOnKeys = "settings.poolRunsOnKeys"
+        public static let poolMakeMember = "settings.poolMakeMember"
+        public static let poolMakeAdmin = "settings.poolMakeAdmin"
+        public static let poolRemovePersonTitle = "settings.poolRemovePersonTitle"
+        public static let poolRemovePersonNote = "settings.poolRemovePersonNote"
+        public static let poolJustMineLose = "settings.poolJustMineLose"
+        public static let poolJustMineLeaves = "settings.poolJustMineLeaves"
+        public static let poolJustMineLeavesBecause = "settings.poolJustMineLeavesBecause"
+        public static let poolJustMineYourAccounts = "settings.poolJustMineYourAccounts"
+        public static let poolJustMineStay = "settings.poolJustMineStay"
+        public static let poolShareTitle = "settings.poolShareTitle"
+        public static let poolShareNotAdded = "settings.poolShareNotAdded"
+        public static let poolShareFailed = "settings.poolShareFailed"
+        public static let poolShareAnyway = "settings.poolShareAnyway"
+        public static let poolAddApiKeyFirst = "settings.poolAddApiKeyFirst"
+        public static let poolShareAction = "settings.poolShareAction"
+        public static let poolShareRiskLead = "settings.poolShareRiskLead"
+        public static let poolShareRiskRest = "settings.poolShareRiskRest"
+        public static let poolShareRiskRestWithAccounts = "settings.poolShareRiskRestWithAccounts"
+        public static let poolShareFactSeeLead = "settings.poolShareFactSeeLead"
+        public static let poolShareFactSeeRestWeb = "settings.poolShareFactSeeRestWeb"
+        public static let poolShareFactSeeRestNative = "settings.poolShareFactSeeRestNative"
+        public static let poolShareFactStartAccountsLead = "settings.poolShareFactStartAccountsLead"
+        public static let poolShareFactStartAccountsWaitRest = "settings.poolShareFactStartAccountsWaitRest"
+        public static let poolShareFactStartAccountsFallRest = "settings.poolShareFactStartAccountsFallRest"
+        public static let poolShareFactRunKeysLead = "settings.poolShareFactRunKeysLead"
+        public static let poolShareFactRunKeysRest = "settings.poolShareFactRunKeysRest"
+        public static let poolShareFactAddAccountsLead = "settings.poolShareFactAddAccountsLead"
+        public static let poolShareFactAddAccountsRest = "settings.poolShareFactAddAccountsRest"
+        public static let poolShareFactShareLead = "settings.poolShareFactShareLead"
+        public static let poolShareFactShareRest = "settings.poolShareFactShareRest"
+        public static let poolAddKeyTitle = "settings.poolAddKeyTitle"
+        public static let poolAddKeyLeadWeb = "settings.poolAddKeyLeadWeb"
+        public static let poolAddKeyLeadNativePrefix = "settings.poolAddKeyLeadNativePrefix"
+        public static let poolAddKeyButton = "settings.poolAddKeyButton"
+        public static let poolAddAnotherKey = "settings.poolAddAnotherKey"
+        public static let poolAddKeyConsentNext = "settings.poolAddKeyConsentNext"
+        public static let poolAddKeyFormLead = "settings.poolAddKeyFormLead"
+        public static let poolAddKeyFactEveryoneLead = "settings.poolAddKeyFactEveryoneLead"
+        public static let poolAddKeyFactEveryoneRest = "settings.poolAddKeyFactEveryoneRest"
+        public static let poolAddKeyFactServerLead = "settings.poolAddKeyFactServerLead"
+        public static let poolAddKeyFactServerRest = "settings.poolAddKeyFactServerRest"
+        public static let poolAddKeyFactTakeOutLead = "settings.poolAddKeyFactTakeOutLead"
+        public static let poolAddKeyFactTakeOutRestWeb = "settings.poolAddKeyFactTakeOutRestWeb"
+        public static let poolAddKeyFactTakeOutRestNative = "settings.poolAddKeyFactTakeOutRestNative"
+        public static let poolAddKeyRiskLead = "settings.poolAddKeyRiskLead"
+        public static let poolAddKeyRiskRest = "settings.poolAddKeyRiskRest"
+        public static let poolKeyFieldHint = "settings.poolKeyFieldHint"
+        public static let poolKeyFieldHintPrefix = "settings.poolKeyFieldHintPrefix"
+        public static let poolKeyFieldHintSuffix = "settings.poolKeyFieldHintSuffix"
+        public static let poolLimitLabel = "settings.poolLimitLabel"
+        public static let poolLimitSuffix = "settings.poolLimitSuffix"
+        public static let poolLimitHint = "settings.poolLimitHint"
+        public static let poolAddKeyDoneTitle = "settings.poolAddKeyDoneTitle"
+        public static let poolAddKeyDoneDetail = "settings.poolAddKeyDoneDetail"
+        public static let poolAddKeyDoneRow = "settings.poolAddKeyDoneRow"
+        public static let poolAddKeyDupTitle = "settings.poolAddKeyDupTitle"
+        public static let poolAddKeyDupDetail = "settings.poolAddKeyDupDetail"
+        public static let poolReplaceKeyTitle = "settings.poolReplaceKeyTitle"
+        public static let poolReplaceKeyLead = "settings.poolReplaceKeyLead"
+        public static let poolReplaceKeyDone = "settings.poolReplaceKeyDone"
+        public static let poolReplaceKeyDup = "settings.poolReplaceKeyDup"
+        public static let poolStatusRunningNow = "settings.poolStatusRunningNow"
+        public static let poolStatusAvailable = "settings.poolStatusAvailable"
+        public static let poolStatusOutOfBudget = "settings.poolStatusOutOfBudget"
+        public static let poolStatusOutOfBudgetResets = "settings.poolStatusOutOfBudgetResets"
+        public static let poolStatusAtCap = "settings.poolStatusAtCap"
+        public static let poolStatusAtCapResets = "settings.poolStatusAtCapResets"
+        public static let poolStatusSpent = "settings.poolStatusSpent"
+        public static let poolStatusSpentResets = "settings.poolStatusSpentResets"
+        public static let poolStatusInvalid = "settings.poolStatusInvalid"
+        public static let poolStatusSignedOut = "settings.poolStatusSignedOut"
+        public static let poolStatusKeyRefused = "settings.poolStatusKeyRefused"
+        public static let poolStatusUsageUnreadable = "settings.poolStatusUsageUnreadable"
+        public static let poolStatusPausedUntil = "settings.poolStatusPausedUntil"
+        public static let poolStatusPausedCount = "settings.poolStatusPausedCount"
+        public static let poolNoKeyCanRun = "settings.poolNoKeyCanRun"
+        public static let poolNoAccountCanRun = "settings.poolNoAccountCanRun"
+        public static let poolNoKeysShort = "settings.poolNoKeysShort"
+        public static let poolNotSignedIn = "settings.poolNotSignedIn"
+        public static let poolAccountHelpRunning = "settings.poolAccountHelpRunning"
+        public static let poolAccountHelpStartsKey = "settings.poolAccountHelpStartsKey"
+        public static let poolAccountHelpStartsAccount = "settings.poolAccountHelpStartsAccount"
+        public static let poolResetDateAtTime = "settings.poolResetDateAtTime"
+        public static let codexSignInTitle = "settings.codexSignInTitle"
+        public static let codexSignInGetCode = "settings.codexSignInGetCode"
+        public static let codexSignInTryAgain = "settings.codexSignInTryAgain"
+        public static let codexSignInNewCode = "settings.codexSignInNewCode"
+        public static let codexSignInCopyCode = "settings.codexSignInCopyCode"
+        public static let codexSignInCopied = "settings.codexSignInCopied"
+        public static let codexSignInStarting = "settings.codexSignInStarting"
+        public static let codexSignInChatGptAccount = "settings.codexSignInChatGptAccount"
+        public static let codexSignInYourChatGptAccount = "settings.codexSignInYourChatGptAccount"
+        public static let codexSignInThisAccount = "settings.codexSignInThisAccount"
+        public static let codexSignInLeadFirst = "settings.codexSignInLeadFirst"
+        public static let codexSignInLeadFirstPrefix = "settings.codexSignInLeadFirstPrefix"
+        public static let codexSignInLeadFirstSuffix = "settings.codexSignInLeadFirstSuffix"
+        public static let codexSignInLeadAgain = "settings.codexSignInLeadAgain"
+        public static let codexSignInLeadAgainPrefix = "settings.codexSignInLeadAgainPrefix"
+        public static let codexSignInLeadAnother = "settings.codexSignInLeadAnother"
+        public static let codexSignInLeadAnotherPrefix = "settings.codexSignInLeadAnotherPrefix"
+        public static let codexSignInLeadAnotherSuffix = "settings.codexSignInLeadAnotherSuffix"
+        public static let codexSignInFactYoursLead = "settings.codexSignInFactYoursLead"
+        public static let codexSignInFactYoursRest = "settings.codexSignInFactYoursRest"
+        public static let codexSignInFactEveryoneThisLead = "settings.codexSignInFactEveryoneThisLead"
+        public static let codexSignInFactEveryoneThisRest = "settings.codexSignInFactEveryoneThisRest"
+        public static let codexSignInFactServerLead = "settings.codexSignInFactServerLead"
+        public static let codexSignInFactServerRest = "settings.codexSignInFactServerRest"
+        public static let codexSignInFactSignOutLead = "settings.codexSignInFactSignOutLead"
+        public static let codexSignInFactSignOutRest = "settings.codexSignInFactSignOutRest"
+        public static let codexSignInRiskMineLead = "settings.codexSignInRiskMineLead"
+        public static let codexSignInRiskMemberLead = "settings.codexSignInRiskMemberLead"
+        public static let codexSignInRiskRest = "settings.codexSignInRiskRest"
+        public static let codexSignInAnotherEveryoneLead = "settings.codexSignInAnotherEveryoneLead"
+        public static let codexSignInAnotherEveryoneMineRest = "settings.codexSignInAnotherEveryoneMineRest"
+        public static let codexSignInAnotherEveryoneMemberRest = "settings.codexSignInAnotherEveryoneMemberRest"
+        public static let codexSignInAnotherServerRest = "settings.codexSignInAnotherServerRest"
+        public static let codexSignInAnotherSignOutRest = "settings.codexSignInAnotherSignOutRest"
+        public static let codexSignInAnotherRiskLead = "settings.codexSignInAnotherRiskLead"
+        public static let codexSignInAnotherRiskRest = "settings.codexSignInAnotherRiskRest"
+        public static let codexSignInOpenPage = "settings.codexSignInOpenPage"
+        public static let codexSignInEnterCode = "settings.codexSignInEnterCode"
+        public static let codexSignInEnterCodeAs = "settings.codexSignInEnterCodeAs"
+        public static let codexSignInEnterCodeAsPrefix = "settings.codexSignInEnterCodeAsPrefix"
+        public static let codexSignInEnterCodeAsSuffix = "settings.codexSignInEnterCodeAsSuffix"
+        public static let codexSignInWaiting = "settings.codexSignInWaiting"
+        public static let codexSignInExpiry = "settings.codexSignInExpiry"
+        public static let codexSignInDoneTitle = "settings.codexSignInDoneTitle"
+        public static let codexSignInDoneDetail = "settings.codexSignInDoneDetail"
+        public static let codexSignInDoneRow = "settings.codexSignInDoneRow"
+        public static let codexSignInExpiredTitle = "settings.codexSignInExpiredTitle"
+        public static let codexSignInExpiredDetail = "settings.codexSignInExpiredDetail"
+        public static let codexSignInFailedTitle = "settings.codexSignInFailedTitle"
+        public static let codexSignInDupTitle = "settings.codexSignInDupTitle"
+        public static let codexSignInDupDetailEmail = "settings.codexSignInDupDetailEmail"
+        public static let codexSignInDupDetailGeneric = "settings.codexSignInDupDetailGeneric"
+        public static let codexSignInReasonCancelled = "settings.codexSignInReasonCancelled"
+        public static let codexSignInReasonCliStopped = "settings.codexSignInReasonCliStopped"
+        public static let codexSignInReasonNoSignIn = "settings.codexSignInReasonNoSignIn"
+        public static let codexSignInReasonPoolGone = "settings.codexSignInReasonPoolGone"
+        public static let machinesSubtitle = "settings.machinesSubtitle"
+        public static let machinesAddMachine = "settings.machinesAddMachine"
+        public static let machinesDetail = "settings.machinesDetail"
+        public static let machinesDetails = "settings.machinesDetails"
+        public static let machinesOfflineLine = "settings.machinesOfflineLine"
+        public static let machinesLastSeen = "settings.machinesLastSeen"
+        public static let machinesNeverCheckedIn = "settings.machinesNeverCheckedIn"
+        public static let machinesOfflineDetail = "settings.machinesOfflineDetail"
+        public static let machinesNoCliLine = "settings.machinesNoCliLine"
+        public static let machinesPoolLine = "settings.machinesPoolLine"
+        public static let machinesPoolDetail = "settings.machinesPoolDetail"
+        public static let machinesUpdatingLine = "settings.machinesUpdatingLine"
+        public static let machinesStoppingLine = "settings.machinesStoppingLine"
+        public static let machinesWaitingSessions = "settings.machinesWaitingSessions"
+        public static let machinesWaitingMessages = "settings.machinesWaitingMessages"
+        public static let machinesWaitingBoth = "settings.machinesWaitingBoth"
+        public static let machinesStoppingNow = "settings.machinesStoppingNow"
+        public static let machinesStoppingTurns = "settings.machinesStoppingTurns"
+        public static let machinesUpdatingTo = "settings.machinesUpdatingTo"
+        public static let machinesUpdating = "settings.machinesUpdating"
+        public static let machinesUpdatingRestarts = "settings.machinesUpdatingRestarts"
+        public static let machinesUpdatingTurns = "settings.machinesUpdatingTurns"
+        public static let machinesSlotsBusy = "settings.machinesSlotsBusy"
+        public static let machinesRunningSlots = "settings.machinesRunningSlots"
+        public static let machinesUpdateFailed = "settings.machinesUpdateFailed"
+        public static let machinesInstallFailed = "settings.machinesInstallFailed"
+        public static let machinesUpdatingEllipsis = "settings.machinesUpdatingEllipsis"
+        public static let machinesInstallingEllipsis = "settings.machinesInstallingEllipsis"
+        public static let machinesEnginesNotReported = "settings.machinesEnginesNotReported"
+        public static let machinesEnginesNotUpdating = "settings.machinesEnginesNotUpdating"
+        public static let machinesAllSignedIn = "settings.machinesAllSignedIn"
+        public static let machinesSignedInOf = "settings.machinesSignedInOf"
+        public static let machinesInstallEngine = "settings.machinesInstallEngine"
+        public static let machinesLoadFailed = "settings.machinesLoadFailed"
+        public static let keyFixReady = "settings.keyFixReady"
+        public static let keyFixUseIt = "settings.keyFixUseIt"
+        public static let keyNoModelsComposerNote = "settings.keyNoModelsComposerNote"
+        public static let keyNoModelsAddModel = "settings.keyNoModelsAddModel"
+        public static let keyNoModelsMenuNote = "settings.keyNoModelsMenuNote"
+        public static let keyNoModelsMenuAddModel = "settings.keyNoModelsMenuAddModel"
+        public static let keyNoModelsSendHint = "settings.keyNoModelsSendHint"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -2090,6 +2457,373 @@ extension OrbitL10n {
         "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
         "settings.claudeRegionDetails": [.text("Details")],
         "settings.claudeRegionCheckFailed": [.text("Couldn’t check again")],
+        "settings.poolAvailableAccounts": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" available")],
+        "settings.poolAvailableKeysYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on available")],
+        "settings.poolAvailableAccountsYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on available")],
+        "settings.poolAvailableAccountsAndKeysYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on available")],
+        "settings.poolAvailableCompact": [.arg("available"), .text(" of "), .arg("total"), .text(" available")],
+        "settings.poolNounAccounts": [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]])],
+        "settings.poolNounKeysYouCanRunOn": [.plural("count", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on")],
+        "settings.poolNounAccountsYouCanRunOn": [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on")],
+        "settings.poolNounAccountsAndKeysYouCanRunOn": [.plural("count", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on")],
+        "settings.poolCountAccounts": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
+        "settings.poolCountKeys": [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])],
+        "settings.poolCountPeople": [.plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])],
+        "settings.poolCountSessions": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
+        "settings.poolNoKey": [.text("No key")],
+        "settings.poolNoKeyLower": [.text("no key")],
+        "settings.poolAllSpent": [.text("All spent")],
+        "settings.poolAllOutOfBudget": [.text("All out of budget")],
+        "settings.poolAllAtCap": [.text("All at cap")],
+        "settings.poolSpentResets": [.arg("spent"), .text(" · resets "), .arg("when")],
+        "settings.poolResetsWhen": [.text("resets "), .arg("when")],
+        "settings.poolNextSessionStartsOn": [.text("The next session starts on "), .arg("label")],
+        "settings.poolNextForYou": [.text("Next for you: "), .arg("label")],
+        "settings.poolNext": [.text("Next: "), .arg("label")],
+        "settings.poolNoLimit": [.text("No limit")],
+        "settings.poolNoQuotaReported": [.text("No quota reported")],
+        "settings.poolChangeDuration": [.text("Change Duration")],
+        "settings.poolPauseEllipsis": [.text("Pause…")],
+        "settings.poolResumeNow": [.text("Resume Now")],
+        "settings.poolChipNext": [.text("NEXT")],
+        "settings.poolChipShared": [.text("Shared")],
+        "settings.poolChipSharedUpper": [.text("SHARED")],
+        "settings.poolChipOwner": [.text("OWNER")],
+        "settings.poolChipAdmin": [.text("ADMIN")],
+        "settings.poolYou": [.text("you")],
+        "settings.poolYouCap": [.text("You")],
+        "settings.poolSomeone": [.text("Someone")],
+        "settings.poolSignedIn": [.text("Signed in")],
+        "settings.poolReaddKey": [.text("Re-add key")],
+        "settings.poolRemoveFromPool": [.text("Remove from pool")],
+        "settings.poolRemove": [.text("Remove")],
+        "settings.poolEveryoneHere": [.text("Everyone here")],
+        "settings.poolOthers": [.text("Others")],
+        "settings.poolOthersTooltip": [.text("What the others spent on this key this month")],
+        "settings.poolOthersTooltipCap": [.text("What the others spent on this key this month, of the $"), .arg("cap"), .text(" its contributor allows")],
+        "settings.poolSpentOfCap": [.arg("spent"), .text(" of $"), .arg("cap")],
+        "settings.poolReplaceKey": [.text("Replace key")],
+        "settings.poolDisable": [.text("Disable")],
+        "settings.poolEnable": [.text("Enable")],
+        "settings.poolRemoveKeyTitle": [.text("Remove "), .arg("label"), .text("?")],
+        "settings.poolRemoveKeyNote": [.text("It is deleted from the Orbit server, and no session runs on it again.")],
+        "settings.poolKeyRejectedReplace": [.text("Rejected by OpenAI — replace it with a working key to put it back in the pool.")],
+        "settings.poolKeyRejectedAdmins": [.text("Rejected by OpenAI — only "), .arg("name"), .text(" or the pool’s admins can replace it.")],
+        "settings.poolSignInAgain": [.text("Sign in again")],
+        "settings.poolSignOut": [.text("Sign out")],
+        "settings.poolSignOutTitle": [.text("Sign out "), .arg("label"), .text("?")],
+        "settings.poolSignOutLabel": [.text("Sign out "), .arg("label")],
+        "settings.poolSignOutNoteAlone": [.text("Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again.")],
+        "settings.poolSignOutNoteOthers": [.text("Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — "), .arg("pool"), .text(" keeps running on its other "), .plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(".")],
+        "settings.poolSignedOutReason": [.text("OpenAI signed this account out — sign in again to put it back in the pool.")],
+        "settings.poolSignedOutReasonNotYours": [.text("OpenAI signed this account out — only "), .arg("name"), .text(" can sign it in again.")],
+        "settings.poolSignedOutReasonNoRule": [.text("OpenAI signed this account out — the pool doesn’t let members sign accounts in; one of its admins can turn that on.")],
+        "settings.poolPersonWhoSignedIn": [.text("the person who signed it in")],
+        "settings.poolNoAccountYetYou": [.text("No account yet — no session can start on this pool until you sign in with ChatGPT.")],
+        "settings.poolNoAccountYetOwner": [.text("No account yet — no session can start on this pool until its owner signs in with ChatGPT.")],
+        "settings.poolNoKeysYet": [.text("No keys yet — no session can start on this pool until one is added.")],
+        "settings.poolNoAccountsYet": [.text("No accounts yet — no session can start on this pool until one is added.")],
+        "settings.poolOneAccountNote": [.text("With one account this pool is the same as using "), .tag(0, [.arg("label")]), .text(" on its own. Add another so a session can move when this one runs out.")],
+        "settings.poolWhose": [.arg("owner"), .text("’s")],
+        "settings.poolJustMe": [.text("Just me")],
+        "settings.poolManageLabel": [.text("Manage "), .arg("label")],
+        "settings.poolManage": [.text("Manage")],
+        "settings.poolAlreadyInPool": [.text("Already in this pool")],
+        "settings.poolAdmissionClaudeSub": [.text("Claude subscription · reports a 5-hour window")],
+        "settings.poolAdmissionUnknown": [.text("Can't tell whether this key has a 5-hour window")],
+        "settings.poolDefaultClaudeName": [.text("Claude accounts")],
+        "settings.poolDefaultCodexMeName": [.text("My Codex")],
+        "settings.poolDefaultCodexSharedName": [.text("Codex keys")],
+        "settings.poolAddedTo": [.text("Added to "), .arg("label")],
+        "settings.poolCreated": [.text("Pool created")],
+        "settings.poolCreatedMissed": [.text("Pool created — not added: "), .arg("missed")],
+        "settings.poolAddAccountFailed": [.text("Couldn't add the account")],
+        "settings.poolCreateFailed": [.text("Couldn't create the pool")],
+        "settings.poolAddAccountToTitle": [.text("Add account to "), .arg("label")],
+        "settings.poolCreateTitle": [.text("Create an account pool")],
+        "settings.poolCreateButton": [.text("Create pool")],
+        "settings.poolNewTitle": [.text("New account pool")],
+        "settings.poolEngineLabel": [.text("Engine")],
+        "settings.poolEngineHint": [.text("A Codex pool runs on your own ChatGPT account, or on OpenAI API keys when you share it. A Claude pool is made of your Anthropic API keys.")],
+        "settings.poolWhoCanUseIt": [.text("Who can use it")],
+        "settings.poolMeAndPeople": [.text("Me and people I add")],
+        "settings.poolJustMeHint": [.text("Sessions run on your own ChatGPT account — sign in with ChatGPT once the pool exists. Nobody else sees it.")],
+        "settings.poolEmailsPlaceholder": [.text("Emails of their Orbit accounts")],
+        "settings.poolPeopleToAddAria": [.text("People to add")],
+        "settings.poolSharedNewHint": [.text("They see it under Account pools in their Settings and in the session picker, and can start sessions on it.")],
+        "settings.poolCanAddOwnKeysShort": [.text("They can add their own keys")],
+        "settings.poolAccountsHeader": [.text("Accounts")],
+        "settings.poolHintEligible": [.tag(0, [.arg("count"), .text(" of your keys are Claude subscriptions.")]), .text(" Pool them, and each session starts on the one whose quota resets soonest, so none of it goes unused.")],
+        "settings.poolCreateAPool": [.text("Create a pool")],
+        "settings.poolBackAccountPools": [.text("‹ Account pools")],
+        "settings.poolAccountPoolTitle": [.text("Account pool")],
+        "settings.poolCodexPoolTitle": [.text("Codex pool")],
+        "settings.poolAccountPoolSubtitle": [.text("Account pool · "), .arg("availability"), .text(" · each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")],
+        "settings.poolAccountsFooter": [.text("Each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")],
+        "settings.poolPausedSkippedFooter": [.text("Paused accounts are skipped for everyone in this pool.")],
+        "settings.poolLeftToast": [.arg("label"), .text(" left the pool")],
+        "settings.poolRemoveAccountFailed": [.text("Couldn't remove the account from the pool")],
+        "settings.poolDeletedToast": [.text("Pool deleted")],
+        "settings.poolDeleteFailed": [.text("Couldn't delete the pool")],
+        "settings.poolLeaveFailed": [.text("Couldn't leave the pool")],
+        "settings.poolLeftPoolToast": [.text("You left "), .arg("label")],
+        "settings.poolAddAccount": [.text("Add account")],
+        "settings.poolAddAKey": [.text("Add a key")],
+        "settings.poolDeletePool": [.text("Delete pool")],
+        "settings.poolLeavePool": [.text("Leave pool")],
+        "settings.poolLeave": [.text("Leave")],
+        "settings.poolDeleteTitle": [.text("Delete "), .arg("label"), .text("?")],
+        "settings.poolLeaveTitle": [.text("Leave "), .arg("label"), .text("?")],
+        "settings.poolDeleteAccountsStay": [.text("Its accounts stay as they are — only the pool goes.")],
+        "settings.poolSignedOutToast": [.arg("label"), .text(" is signed out")],
+        "settings.poolSignOutFailed": [.text("Couldn't sign out the account")],
+        "settings.poolEnableKeyFailed": [.text("Couldn't enable the key")],
+        "settings.poolDisableKeyFailed": [.text("Couldn't disable the key")],
+        "settings.poolRemovedKeyToast": [.arg("label"), .text(" is out of the pool")],
+        "settings.poolRemoveKeyFailed": [.text("Couldn't remove the key")],
+        "settings.poolLeaveNote": [.text("Your keys leave with you.")],
+        "settings.poolDeleteNoteSignInAlone": [.text("Its ChatGPT sign-in is deleted from the Orbit server with it.")],
+        "settings.poolDeleteNoteSignInShared": [.text("Its ChatGPT sign-in is deleted from the Orbit server, and nobody can run on it.")],
+        "settings.poolDeleteNoteSignInsAlone": [.text("Its ChatGPT sign-ins are deleted from the Orbit server with it.")],
+        "settings.poolDeleteNoteSignInsShared": [.text("Its ChatGPT sign-ins are deleted from the Orbit server, and nobody can run on it.")],
+        "settings.poolDeleteNoteKeysAlone": [.text("Its API keys are deleted from the Orbit server with it.")],
+        "settings.poolDeleteNoteKeysShared": [.text("Its API keys are deleted from the Orbit server, and nobody can run on it.")],
+        "settings.poolDeleteNoteSignInAndKeysAlone": [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server with it.")],
+        "settings.poolDeleteNoteSignInAndKeysShared": [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server, and nobody can run on it.")],
+        "settings.poolDeleteNoteSignInsAndKeysAlone": [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server with it.")],
+        "settings.poolDeleteNoteSignInsAndKeysShared": [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server, and nobody can run on it.")],
+        "settings.poolExitBlockedAdmin": [.text("An admin leaves by being made a member first — another admin can do that, or delete the pool.")],
+        "settings.poolExitBlockedUnread": [.text("Who can use this pool couldn’t be read, so deleting it is off until it is.")],
+        "settings.poolRefreshFailed": [.text("Couldn’t refresh this pool: "), .arg("reason")],
+        "settings.poolMeAndOthers": [.text("Me and "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])],
+        "settings.poolHowMemberAccounts": [.text("each session starts on its ChatGPT accounts; the API keys when none of them can run.")],
+        "settings.poolHowMemberAccountsSentence": [.text("Each session starts on its ChatGPT accounts; the API keys when none of them can run.")],
+        "settings.poolHowMemberKeys": [.text("your sessions run on the API keys.")],
+        "settings.poolHowMemberKeysSentence": [.text("Your sessions run on the API keys.")],
+        "settings.poolHowMemberKeysOwnFirst": [.text("your sessions run on the API keys, your own first.")],
+        "settings.poolHowMemberKeysOwnFirstSentence": [.text("Your sessions run on the API keys, your own first.")],
+        "settings.poolHowKeys": [.text("each session starts on the key with the most room, and stays on it until that one runs out.")],
+        "settings.poolHowKeysSentence": [.text("Each session starts on the key with the most room, and stays on it until that one runs out.")],
+        "settings.poolHowShared": [.text("each session starts on your ChatGPT accounts; the API keys when none of them can run.")],
+        "settings.poolHowSharedSentence": [.text("Each session starts on your ChatGPT accounts; the API keys when none of them can run.")],
+        "settings.poolHowJustMe": [.text("each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")],
+        "settings.poolHowJustMeSentence": [.text("Each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")],
+        "settings.poolAddAccountModalTitle": [.text("Add an account to "), .arg("label")],
+        "settings.poolWhatToAddAria": [.text("What to add")],
+        "settings.poolContinue": [.text("Continue")],
+        "settings.poolKindChatGptFirst": [.text("A ChatGPT account of yours.")],
+        "settings.poolKindChatGptAnother": [.text("Another ChatGPT account of yours.")],
+        "settings.poolKindChatGptBold": [.text("Everyone in the pool runs on it")],
+        "settings.poolKindChatGptMineRest": [.text(" once you share the pool — until then, your sessions alone.")],
+        "settings.poolKindChatGptMemberRest": [.text(", you included.")],
+        "settings.poolKindKeyTitle": [.text("Paste an OpenAI API key")],
+        "settings.poolKindKeyLead": [.text("An organization or project key.")],
+        "settings.poolKindKeyBold": [.text("Everyone who can use this pool runs on it")],
+        "settings.poolKindKeyRest": [.text(", up to a monthly limit you set.")],
+        "settings.poolChangeSettingFailed": [.text("Couldn't change the setting")],
+        "settings.poolKeepToSelfFailed": [.text("Couldn't make the pool just yours")],
+        "settings.poolChangeRoleFailed": [.text("Couldn't change the role")],
+        "settings.poolRemovePersonFailed": [.text("Couldn't remove the person from the pool")],
+        "settings.poolJustMineTitle": [.text("Make "), .arg("label"), .text(" just yours?")],
+        "settings.poolJustMineConfirm": [.text("Make it just mine")],
+        "settings.poolShareNote": [.text("Share of this month’s API key use")],
+        "settings.poolSetByShareNote": [.text("Set by "), .arg("owner"), .text(" · share of this month’s API key use")],
+        "settings.poolAddPeople": [.text("Add people")],
+        "settings.poolTheySeeWeb": [.text("They see "), .arg("label"), .text(" under Account pools in their Settings and in the session picker.")],
+        "settings.poolTheySeeNative": [.text("They see "), .arg("label"), .text(" on their Machines & models page and in the session picker.")],
+        "settings.poolNobodyElse": [.text("Nobody else in Orbit sees this pool or its accounts.")],
+        "settings.poolRuleKeysTitle": [.text("They can add their own API keys")],
+        "settings.poolRuleKeysHint": [.text("Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first.")],
+        "settings.poolRuleAccountsTitle": [.text("They can add their own ChatGPT accounts")],
+        "settings.poolRuleAccountsHint": [.text("Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions here too, and only they can sign it in again.")],
+        "settings.poolWhoFootLead": [.text("Your ChatGPT accounts run everyone’s sessions here.")],
+        "settings.poolWhoFootRest": [.text(" The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended.")],
+        "settings.poolWhoWarnLead": [.arg("names"), .text(" can’t start a session here yet.")],
+        "settings.poolWhoWarnNoKey": [.text(" "), .arg("label"), .text(" has no API key.")],
+        "settings.poolWhoWarnNoKeyNoAccount": [.text(" "), .arg("label"), .text(" has no API key and no ChatGPT account signed in.")],
+        "settings.poolAddApiKey": [.text("Add an API key")],
+        "settings.poolRunsOnEverything": [.text("Runs on everything — your ChatGPT accounts first")],
+        "settings.poolRunsOnKeys": [.text("Runs on the API keys")],
+        "settings.poolMakeMember": [.text("Make member")],
+        "settings.poolMakeAdmin": [.text("Make admin")],
+        "settings.poolRemovePersonTitle": [.text("Remove "), .arg("name"), .text(" from "), .arg("pool"), .text("?")],
+        "settings.poolRemovePersonNote": [.text("Their keys leave with them.")],
+        "settings.poolJustMineLose": [.arg("names"), .text(" "), .plural("count", ["one": [.text("loses")], "other": [.text("lose")]]), .text(" it at once, and their sessions on it stop.")],
+        "settings.poolJustMineLeaves": [.arg("keys"), .text(" "), .plural("count", ["one": [.text("leaves")], "other": [.text("leave")]]), .text(" with "), .arg("name")],
+        "settings.poolJustMineLeavesBecause": [.arg("clauses"), .text(", because a key goes with whoever added it.")],
+        "settings.poolJustMineYourAccounts": [.plural("count", ["one": [.text("Your ChatGPT account")], "other": [.text("Your ChatGPT accounts")]])],
+        "settings.poolJustMineStay": [.arg("items"), .text(" "), .plural("count", ["one": [.text("stays")], "other": [.text("stay")]]), .text(".")],
+        "settings.poolShareTitle": [.text("Share "), .arg("label")],
+        "settings.poolShareNotAdded": [.text("Not added: "), .arg("missed")],
+        "settings.poolShareFailed": [.text("Couldn't share the pool")],
+        "settings.poolShareAnyway": [.text("Share anyway")],
+        "settings.poolAddApiKeyFirst": [.text("Add an API key first")],
+        "settings.poolShareAction": [.text("Share")],
+        "settings.poolShareRiskLead": [.arg("label"), .text(" has no API key yet.")],
+        "settings.poolShareRiskRest": [.text(" They’ll see it but can’t start a session until it has one.")],
+        "settings.poolShareRiskRestWithAccounts": [.text(" They’ll see it but can’t start a session until it has one, and no ChatGPT account is signed in either.")],
+        "settings.poolShareFactSeeLead": [.text("They see "), .arg("label")],
+        "settings.poolShareFactSeeRestWeb": [.text(" under Account pools in their Settings and in the session picker, and can start sessions on it.")],
+        "settings.poolShareFactSeeRestNative": [.text(" on their Machines & models page and in the session picker, and can start sessions on it.")],
+        "settings.poolShareFactStartAccountsLead": [.text("Their sessions start on your ChatGPT accounts")],
+        "settings.poolShareFactStartAccountsWaitRest": [.text(", and wait when none of them can run — the pool has no API key to fall to yet.")],
+        "settings.poolShareFactStartAccountsFallRest": [.text(", and fall to the pool’s API keys — "), .arg("keys"), .text(" — when none of them can run.")],
+        "settings.poolShareFactRunKeysLead": [.text("Their sessions run on the pool’s API keys")],
+        "settings.poolShareFactRunKeysRest": [.text(", which "), .plural("count", ["one": [.text("is")], "other": [.text("are")]]), .text(" "), .arg("keys"), .text(" now.")],
+        "settings.poolShareFactAddAccountsLead": [.text("They can sign in ChatGPT accounts of their own")],
+        "settings.poolShareFactAddAccountsRest": [.text(", which then run everyone’s sessions here too — theirs and yours — until they take them out again.")],
+        "settings.poolShareFactShareLead": [.text("Everyone sees each person’s share")],
+        "settings.poolShareFactShareRest": [.text(" of this month’s API key use.")],
+        "settings.poolAddKeyTitle": [.text("Add a key to "), .arg("label")],
+        "settings.poolAddKeyLeadWeb": [.text("Paste an OpenAI API key to put in this pool.")],
+        "settings.poolAddKeyLeadNativePrefix": [.text("Paste an OpenAI API key to put in ")],
+        "settings.poolAddKeyButton": [.text("Add key")],
+        "settings.poolAddAnotherKey": [.text("Add another key")],
+        "settings.poolAddKeyConsentNext": [.text("Next: name it, paste it, and set what the others may spend on it.")],
+        "settings.poolAddKeyFormLead": [.text("Name it, paste it, and set what the others may spend on it.")],
+        "settings.poolAddKeyFactEveryoneLead": [.text("Everyone in "), .arg("label"), .text(" can run sessions on it")],
+        "settings.poolAddKeyFactEveryoneRest": [.text(" — "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]]), .text(". Their sessions spend this key’s budget.")],
+        "settings.poolAddKeyFactServerLead": [.text("The key stays on the Orbit server.")],
+        "settings.poolAddKeyFactServerRest": [.text(" It never goes to a runner — runners get a session token, not the key — and nobody in the pool sees it or its full value.")],
+        "settings.poolAddKeyFactTakeOutLead": [.text("Take it out, or replace it, any time.")],
+        "settings.poolAddKeyFactTakeOutRestWeb": [.text(" Its usage shows on this page for everyone in the pool.")],
+        "settings.poolAddKeyFactTakeOutRestNative": [.text(" Its usage shows on the pool’s page for everyone in it.")],
+        "settings.poolAddKeyRiskLead": [.text("Keys can’t be resold.")],
+        "settings.poolAddKeyRiskRest": [.text(" Everything run with this key is billed to its account, and the person who adds it is responsible for it.")],
+        "settings.poolKeyFieldHint": [.text("Checked once, then only its fingerprint ("), .tag(0, [.arg("fingerprint")]), .text(") is shown — the key itself stays on the Orbit server.")],
+        "settings.poolKeyFieldHintPrefix": [.text("Checked once, then only its fingerprint (")],
+        "settings.poolKeyFieldHintSuffix": [.text(") is shown — the key itself stays on the Orbit server.")],
+        "settings.poolLimitLabel": [.text("Limit")],
+        "settings.poolLimitSuffix": [.text("a month")],
+        "settings.poolLimitHint": [.text("Others in "), .arg("label"), .text(" can spend up to this on the key each month. Your own sessions aren’t limited by it.")],
+        "settings.poolAddKeyDoneTitle": [.arg("label"), .text(" is in "), .arg("pool")],
+        "settings.poolAddKeyDoneDetail": [.text(" · ready for the next session. Only you and the pool’s admins can replace it.")],
+        "settings.poolAddKeyDoneRow": [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · only its fingerprint is ever shown")],
+        "settings.poolAddKeyDupTitle": [.text("This key is already in "), .arg("pool")],
+        "settings.poolAddKeyDupDetail": [.arg("who"), .text(" added it. The same key twice doesn’t add budget — add a different one.")],
+        "settings.poolReplaceKeyTitle": [.text("Replace "), .arg("label")],
+        "settings.poolReplaceKeyLead": [.text("OpenAI rejected "), .arg("fingerprint"), .text(". Paste a working key to put "), .arg("label"), .text(" back in the pool.")],
+        "settings.poolReplaceKeyDone": [.arg("label"), .text(" is back in "), .arg("pool")],
+        "settings.poolReplaceKeyDup": [.text("This key is already in "), .arg("pool"), .text(" — "), .arg("who"), .text(" added it.")],
+        "settings.poolStatusRunningNow": [.text("Running now")],
+        "settings.poolStatusAvailable": [.text("Available")],
+        "settings.poolStatusOutOfBudget": [.text("Out of budget")],
+        "settings.poolStatusOutOfBudgetResets": [.text("Out of budget · resets "), .arg("when")],
+        "settings.poolStatusAtCap": [.text("At cap")],
+        "settings.poolStatusAtCapResets": [.text("At cap · resets "), .arg("when")],
+        "settings.poolStatusSpent": [.text("Spent")],
+        "settings.poolStatusSpentResets": [.text("Spent · resets "), .arg("when")],
+        "settings.poolStatusInvalid": [.text("Invalid")],
+        "settings.poolStatusSignedOut": [.text("Signed out")],
+        "settings.poolStatusKeyRefused": [.text("Unavailable · key refused")],
+        "settings.poolStatusUsageUnreadable": [.text("Unavailable · usage unreadable")],
+        "settings.poolStatusPausedUntil": [.text("Paused until "), .arg("when")],
+        "settings.poolStatusPausedCount": [.arg("count"), .text(" paused")],
+        "settings.poolNoKeyCanRun": [.text("No key can run")],
+        "settings.poolNoAccountCanRun": [.text("No account can run")],
+        "settings.poolNoKeysShort": [.text("No keys")],
+        "settings.poolNotSignedIn": [.text("Not signed in")],
+        "settings.poolAccountHelpRunning": [.arg("pool"), .text(" is running this session on "), .arg("member")],
+        "settings.poolAccountHelpStartsKey": [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the key it picks for you right now")],
+        "settings.poolAccountHelpStartsAccount": [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the account whose quota resets soonest")],
+        "settings.poolResetDateAtTime": [.arg("date"), .text(" at "), .arg("time")],
+        "settings.codexSignInTitle": [.text("Sign in with ChatGPT")],
+        "settings.codexSignInGetCode": [.text("Get a code")],
+        "settings.codexSignInTryAgain": [.text("Try again")],
+        "settings.codexSignInNewCode": [.text("Get a new code")],
+        "settings.codexSignInCopyCode": [.text("Copy code")],
+        "settings.codexSignInCopied": [.text("Copied")],
+        "settings.codexSignInStarting": [.text("Starting…")],
+        "settings.codexSignInChatGptAccount": [.text("ChatGPT account")],
+        "settings.codexSignInYourChatGptAccount": [.text("Your ChatGPT account")],
+        "settings.codexSignInThisAccount": [.text("this account")],
+        "settings.codexSignInLeadFirst": [.text("Sign in with your own ChatGPT account to run "), .tag(0, [.arg("pool")]), .text(" on it.")],
+        "settings.codexSignInLeadFirstPrefix": [.text("Sign in with your own ChatGPT account to run ")],
+        "settings.codexSignInLeadFirstSuffix": [.text(" on it.")],
+        "settings.codexSignInLeadAgain": [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in "), .tag(0, [.arg("pool")]), .text(".")],
+        "settings.codexSignInLeadAgainPrefix": [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in ")],
+        "settings.codexSignInLeadAnother": [.text("Sign in with another ChatGPT account of yours to add it to "), .tag(0, [.arg("pool")]), .text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")],
+        "settings.codexSignInLeadAnotherPrefix": [.text("Sign in with another ChatGPT account of yours to add it to ")],
+        "settings.codexSignInLeadAnotherSuffix": [.text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")],
+        "settings.codexSignInFactYoursLead": [.text("Yours, and whoever you add.")],
+        "settings.codexSignInFactYoursRest": [.text(" A pool that is just yours runs your sessions alone; add people and their sessions start on this account too.")],
+        "settings.codexSignInFactEveryoneThisLead": [.text("Everyone in this pool runs on it.")],
+        "settings.codexSignInFactEveryoneThisRest": [.text(" Add it, and everyone here — you included — runs their sessions on this account.")],
+        "settings.codexSignInFactServerLead": [.text("The sign-in stays on the Orbit server.")],
+        "settings.codexSignInFactServerRest": [.text(" It never goes to a runner — runners get a session token, not your login — and nobody sees its tokens.")],
+        "settings.codexSignInFactSignOutLead": [.text("Sign out any time.")],
+        "settings.codexSignInFactSignOutRest": [.text(" Its usage, and when it resets, show on this pool’s page.")],
+        "settings.codexSignInRiskMineLead": [.text("Adding people shares your account.")],
+        "settings.codexSignInRiskMemberLead": [.text("Everyone here runs on your account.")],
+        "settings.codexSignInRiskRest": [.text(" Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an account used that way can be suspended.")],
+        "settings.codexSignInAnotherEveryoneLead": [.text("Everyone in the pool runs on it.")],
+        "settings.codexSignInAnotherEveryoneMineRest": [.text(" Once "), .arg("pool"), .text(" is shared, the people you add run their sessions on this account too — and see it, with its usage, on the pool’s page.")],
+        "settings.codexSignInAnotherEveryoneMemberRest": [.text(" Everyone here runs their sessions on this account too — you included — and sees it, with its usage, on the pool’s page.")],
+        "settings.codexSignInAnotherServerRest": [.text(" It never goes to a runner. Runners get a session token, not your login.")],
+        "settings.codexSignInAnotherSignOutRest": [.text(" "), .arg("pool"), .text(" keeps running on its other accounts.")],
+        "settings.codexSignInAnotherRiskLead": [.text("Only your own accounts.")],
+        "settings.codexSignInAnotherRiskRest": [.text(" Signing in with someone else’s ChatGPT account is sharing it, and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation, and an account used that way can be suspended.")],
+        "settings.codexSignInOpenPage": [.text("Open the sign-in page")],
+        "settings.codexSignInEnterCode": [.text("Sign in there, then enter this one-time code:")],
+        "settings.codexSignInEnterCodeAs": [.text("Sign in there as "), .tag(0, [.arg("email")]), .text(", then enter this one-time code:")],
+        "settings.codexSignInEnterCodeAsPrefix": [.text("Sign in there as ")],
+        "settings.codexSignInEnterCodeAsSuffix": [.text(", then enter this one-time code:")],
+        "settings.codexSignInWaiting": [.text("Waiting for you to approve it…")],
+        "settings.codexSignInExpiry": [.text("The code works until "), .arg("time"), .text(".")],
+        "settings.codexSignInDoneTitle": [.arg("account"), .text(" is in "), .arg("pool")],
+        "settings.codexSignInDoneDetail": [.arg("pool"), .text(" has "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now. A session moves to this one when the account it’s on runs out.")],
+        "settings.codexSignInDoneRow": [.arg("line"), .text(" · its sign-in stays on the Orbit server")],
+        "settings.codexSignInExpiredTitle": [.text("The code expired")],
+        "settings.codexSignInExpiredDetail": [.text("It wasn’t approved in time. Get a new code to try again.")],
+        "settings.codexSignInFailedTitle": [.text("The sign-in didn’t finish")],
+        "settings.codexSignInDupTitle": [.text("This ChatGPT account is already in "), .arg("pool")],
+        "settings.codexSignInDupDetailEmail": [.arg("email"), .text(" is one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")],
+        "settings.codexSignInDupDetailGeneric": [.text("It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")],
+        "settings.codexSignInReasonCancelled": [.text("it was cancelled")],
+        "settings.codexSignInReasonCliStopped": [.text("the codex CLI stopped without a sign-in")],
+        "settings.codexSignInReasonNoSignIn": [.text("the Orbit server has no sign-in in progress for this pool")],
+        "settings.codexSignInReasonPoolGone": [.text("this pool no longer exists")],
+        "settings.machinesSubtitle": [.text("Where your agents run, and whose model quota they spend.")],
+        "settings.machinesAddMachine": [.text("Add a machine")],
+        "settings.machinesDetail": [.text("Subscriptions signed in here are spent only by sessions on that machine.")],
+        "settings.machinesDetails": [.text("Details")],
+        "settings.machinesOfflineLine": [.arg("machine"), .text(" is offline")],
+        "settings.machinesLastSeen": [.text("Last seen "), .arg("ago")],
+        "settings.machinesNeverCheckedIn": [.text("Never checked in")],
+        "settings.machinesOfflineDetail": [.arg("seen"), .text(" · its subscriptions are unavailable until it’s back")],
+        "settings.machinesNoCliLine": [.arg("machine"), .text(" has no coding CLI signed in")],
+        "settings.machinesPoolLine": [.arg("pool"), .text(" is unavailable")],
+        "settings.machinesPoolDetail": [.arg("reason"), .text(" · no session can start on it")],
+        "settings.machinesUpdatingLine": [.arg("machine"), .text(" is updating — "), .arg("waiting"), .text(" waiting")],
+        "settings.machinesStoppingLine": [.arg("machine"), .text(" is stopping — "), .arg("waiting"), .text(" waiting")],
+        "settings.machinesWaitingSessions": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
+        "settings.machinesWaitingMessages": [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])],
+        "settings.machinesWaitingBoth": [.arg("sessions"), .text(" and "), .arg("messages")],
+        "settings.machinesStoppingNow": [.text("Not taking new work · it stops now")],
+        "settings.machinesStoppingTurns": [.text("Not taking new work · it stops once "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
+        "settings.machinesUpdatingTo": [.text("Updating to "), .arg("version")],
+        "settings.machinesUpdating": [.text("Updating")],
+        "settings.machinesUpdatingRestarts": [.arg("updating"), .text(" · it restarts once nothing is running")],
+        "settings.machinesUpdatingTurns": [.arg("updating"), .text(" · it starts no new work until "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
+        "settings.machinesSlotsBusy": [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" slots busy")],
+        "settings.machinesRunningSlots": [.arg("active"), .text(" / "), .arg("max"), .text(" running")],
+        "settings.machinesUpdateFailed": [.text("Update failed")],
+        "settings.machinesInstallFailed": [.text("Install failed")],
+        "settings.machinesUpdatingEllipsis": [.text("Updating…")],
+        "settings.machinesInstallingEllipsis": [.text("Installing…")],
+        "settings.machinesEnginesNotReported": [.text("Engines not reported")],
+        "settings.machinesEnginesNotUpdating": [.plural("count", ["one": [.text("1 engine not updating")], "other": [.arg("count"), .text(" engines not updating")]])],
+        "settings.machinesAllSignedIn": [.text("All signed in")],
+        "settings.machinesSignedInOf": [.arg("ready"), .text(" of "), .arg("total"), .text(" signed in")],
+        "settings.machinesInstallEngine": [.text("Install "), .arg("engine")],
+        "settings.machinesLoadFailed": [.text("Machines couldn't be loaded")],
+        "settings.keyFixReady": [.text("A message to fix “"), .arg("label"), .text("” is ready.")],
+        "settings.keyFixUseIt": [.text("Use it")],
+        "settings.keyNoModelsComposerNote": [.text("“"), .arg("label"), .text("” has no models configured, so a session can't start on it.")],
+        "settings.keyNoModelsAddModel": [.text("Add a model →")],
+        "settings.keyNoModelsMenuNote": [.text("No models configured on this key. Sessions on it need at least one.")],
+        "settings.keyNoModelsMenuAddModel": [.text("Add a model in Settings →")],
+        "settings.keyNoModelsSendHint": [.text("Add a model to “"), .arg("label"), .text("” first")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -3136,5 +3870,372 @@ extension OrbitL10n {
         "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
         "settings.claudeRegionDetails": [.text("详情")],
         "settings.claudeRegionCheckFailed": [.text("无法重新检查")],
+        "settings.poolAvailableAccounts": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("可用")],
+        "settings.poolAvailableKeysYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]]), .text("就绪")],
+        "settings.poolAvailableAccountsYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]]), .text("就绪")],
+        "settings.poolAvailableAccountsAndKeysYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]]), .text("就绪")],
+        "settings.poolAvailableCompact": [.arg("available"), .text(" / "), .arg("total"), .text(" 可用")],
+        "settings.poolNounAccounts": [.plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]])],
+        "settings.poolNounKeysYouCanRunOn": [.plural("count", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]])],
+        "settings.poolNounAccountsYouCanRunOn": [.plural("count", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]])],
+        "settings.poolNounAccountsAndKeysYouCanRunOn": [.plural("count", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]])],
+        "settings.poolCountAccounts": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
+        "settings.poolCountKeys": [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
+        "settings.poolCountPeople": [.plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])],
+        "settings.poolCountSessions": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
+        "settings.poolNoKey": [.text("无密钥")],
+        "settings.poolNoKeyLower": [.text("无密钥")],
+        "settings.poolAllSpent": [.text("已全部用尽")],
+        "settings.poolAllOutOfBudget": [.text("已全部超出预算")],
+        "settings.poolAllAtCap": [.text("已全部达到上限")],
+        "settings.poolSpentResets": [.arg("spent"), .text(" · "), .arg("when"), .text(" 重置")],
+        "settings.poolResetsWhen": [.arg("when"), .text(" 重置")],
+        "settings.poolNextSessionStartsOn": [.text("下一个会话将从 "), .arg("label"), .text(" 启动")],
+        "settings.poolNextForYou": [.text("您的下一个："), .arg("label")],
+        "settings.poolNext": [.text("下一个："), .arg("label")],
+        "settings.poolNoLimit": [.text("无上限")],
+        "settings.poolNoQuotaReported": [.text("未上报配额")],
+        "settings.poolChangeDuration": [.text("更改时长")],
+        "settings.poolPauseEllipsis": [.text("暂停…")],
+        "settings.poolResumeNow": [.text("立即恢复")],
+        "settings.poolChipNext": [.text("下一个")],
+        "settings.poolChipShared": [.text("已共享")],
+        "settings.poolChipSharedUpper": [.text("已共享")],
+        "settings.poolChipOwner": [.text("所有者")],
+        "settings.poolChipAdmin": [.text("管理员")],
+        "settings.poolYou": [.text("你")],
+        "settings.poolYouCap": [.text("您")],
+        "settings.poolSomeone": [.text("某人")],
+        "settings.poolSignedIn": [.text("已登录")],
+        "settings.poolReaddKey": [.text("重新添加密钥")],
+        "settings.poolRemoveFromPool": [.text("从池中移除")],
+        "settings.poolRemove": [.text("移除")],
+        "settings.poolEveryoneHere": [.text("池中所有人")],
+        "settings.poolOthers": [.text("其他成员")],
+        "settings.poolOthersTooltip": [.text("其他成员本月在此密钥上的花费")],
+        "settings.poolOthersTooltipCap": [.text("其他成员本月在此密钥上的花费，贡献者设定的上限为 $"), .arg("cap")],
+        "settings.poolSpentOfCap": [.arg("spent"), .text(" / $"), .arg("cap")],
+        "settings.poolReplaceKey": [.text("替换密钥")],
+        "settings.poolDisable": [.text("禁用")],
+        "settings.poolEnable": [.text("启用")],
+        "settings.poolRemoveKeyTitle": [.text("移除 "), .arg("label"), .text("？")],
+        "settings.poolRemoveKeyNote": [.text("该密钥将从 Orbit 服务器删除，之后不会再有会话使用它。")],
+        "settings.poolKeyRejectedReplace": [.text("被 OpenAI 拒绝——请替换为有效密钥以重新加入池中。")],
+        "settings.poolKeyRejectedAdmins": [.text("被 OpenAI 拒绝——仅 "), .arg("name"), .text(" 或池管理员可以替换它。")],
+        "settings.poolSignInAgain": [.text("重新登录")],
+        "settings.poolSignOut": [.text("退出登录")],
+        "settings.poolSignOutTitle": [.text("退出 "), .arg("label"), .text("？")],
+        "settings.poolSignOutLabel": [.text("退出 "), .arg("label")],
+        "settings.poolSignOutNoteAlone": [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前此池无法运行任何会话。")],
+        "settings.poolSignOutNoteOthers": [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前无法运行会话——"), .arg("pool"), .text(" 将继续使用其他 "), .plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("运行。")],
+        "settings.poolSignedOutReason": [.text("OpenAI 已退出此账号登录——请重新登录以放回池中。")],
+        "settings.poolSignedOutReasonNotYours": [.text("OpenAI 已退出此账号登录——仅 "), .arg("name"), .text(" 可重新登录。")],
+        "settings.poolSignedOutReasonNoRule": [.text("OpenAI 已退出此账号登录——此池不允许成员添加账号；管理员可以开启该权限。")],
+        "settings.poolPersonWhoSignedIn": [.text("登录该账号的人")],
+        "settings.poolNoAccountYetYou": [.text("尚无账号——在您使用 ChatGPT 登录前，此池无法启动会话。")],
+        "settings.poolNoAccountYetOwner": [.text("尚无账号——在所有者使用 ChatGPT 登录前，此池无法启动会话。")],
+        "settings.poolNoKeysYet": [.text("尚无密钥——在添加密钥前，此池无法启动会话。")],
+        "settings.poolNoAccountsYet": [.text("尚无账号——在添加账号前，此池无法启动会话。")],
+        "settings.poolOneAccountNote": [.text("只有一个账号时，使用此池与单独使用 "), .tag(0, [.arg("label")]), .text(" 相同。再添加一个账号后，当前账号耗尽时会话即可自动切换。")],
+        "settings.poolWhose": [.arg("owner"), .text(" 的")],
+        "settings.poolJustMe": [.text("仅我本人")],
+        "settings.poolManageLabel": [.text("管理 "), .arg("label")],
+        "settings.poolManage": [.text("管理")],
+        "settings.poolAlreadyInPool": [.text("已在此池中")],
+        "settings.poolAdmissionClaudeSub": [.text("Claude 订阅 · 上报 5 小时配额窗口")],
+        "settings.poolAdmissionUnknown": [.text("无法判断此密钥是否具有 5 小时配额窗口")],
+        "settings.poolDefaultClaudeName": [.text("Claude 账号池")],
+        "settings.poolDefaultCodexMeName": [.text("我的 Codex")],
+        "settings.poolDefaultCodexSharedName": [.text("Codex 密钥池")],
+        "settings.poolAddedTo": [.text("已添加到 "), .arg("label")],
+        "settings.poolCreated": [.text("已创建账号池")],
+        "settings.poolCreatedMissed": [.text("已创建账号池——未添加："), .arg("missed")],
+        "settings.poolAddAccountFailed": [.text("无法添加账号")],
+        "settings.poolCreateFailed": [.text("无法创建账号池")],
+        "settings.poolAddAccountToTitle": [.text("向 "), .arg("label"), .text(" 添加账号")],
+        "settings.poolCreateTitle": [.text("创建账号池")],
+        "settings.poolCreateButton": [.text("创建账号池")],
+        "settings.poolNewTitle": [.text("新建账号池")],
+        "settings.poolEngineLabel": [.text("引擎")],
+        "settings.poolEngineHint": [.text("Codex 账号池使用您自己的 ChatGPT 账号，共享时也可使用 OpenAI API 密钥。Claude 账号池由您的 Anthropic API 密钥组成。")],
+        "settings.poolWhoCanUseIt": [.text("谁可以使用")],
+        "settings.poolMeAndPeople": [.text("我和我添加的成员")],
+        "settings.poolJustMeHint": [.text("会话将使用您自己的 ChatGPT 账号——创建池后请使用 ChatGPT 登录。其他人无法看到此池。")],
+        "settings.poolEmailsPlaceholder": [.text("其 Orbit 账号邮箱")],
+        "settings.poolPeopleToAddAria": [.text("要添加的成员")],
+        "settings.poolSharedNewHint": [.text("他们将在设置的「账号池」和会话选择器中看到此池，并可在其上启动会话。")],
+        "settings.poolCanAddOwnKeysShort": [.text("允许他们添加自己的密钥")],
+        "settings.poolAccountsHeader": [.text("账号")],
+        "settings.poolHintEligible": [.tag(0, [.text("您的 "), .arg("count"), .text(" 个密钥属于 Claude 订阅。")]), .text("将它们组成账号池后，每个会话将优先使用配额最快重置的账号，避免配额浪费。")],
+        "settings.poolCreateAPool": [.text("创建账号池")],
+        "settings.poolBackAccountPools": [.text("‹ 账号池")],
+        "settings.poolAccountPoolTitle": [.text("账号池")],
+        "settings.poolCodexPoolTitle": [.text("Codex 账号池")],
+        "settings.poolAccountPoolSubtitle": [.text("账号池 · "), .arg("availability"), .text(" · 每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")],
+        "settings.poolAccountsFooter": [.text("每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")],
+        "settings.poolPausedSkippedFooter": [.text("已暂停的账号将对此池中的所有人跳过。")],
+        "settings.poolLeftToast": [.arg("label"), .text(" 已移出账号池")],
+        "settings.poolRemoveAccountFailed": [.text("无法从池中移除该账号")],
+        "settings.poolDeletedToast": [.text("已删除账号池")],
+        "settings.poolDeleteFailed": [.text("无法删除账号池")],
+        "settings.poolLeaveFailed": [.text("无法退出账号池")],
+        "settings.poolLeftPoolToast": [.text("您已退出 "), .arg("label")],
+        "settings.poolAddAccount": [.text("添加账号")],
+        "settings.poolAddAKey": [.text("添加密钥")],
+        "settings.poolDeletePool": [.text("删除账号池")],
+        "settings.poolLeavePool": [.text("退出账号池")],
+        "settings.poolLeave": [.text("退出")],
+        "settings.poolDeleteTitle": [.text("删除 "), .arg("label"), .text("？")],
+        "settings.poolLeaveTitle": [.text("退出 "), .arg("label"), .text("？")],
+        "settings.poolDeleteAccountsStay": [.text("其中的账号将保持不变，仅删除此账号池。")],
+        "settings.poolSignedOutToast": [.arg("label"), .text(" 已退出登录")],
+        "settings.poolSignOutFailed": [.text("无法退出该账号")],
+        "settings.poolEnableKeyFailed": [.text("无法启用该密钥")],
+        "settings.poolDisableKeyFailed": [.text("无法禁用该密钥")],
+        "settings.poolRemovedKeyToast": [.arg("label"), .text(" 已移出账号池")],
+        "settings.poolRemoveKeyFailed": [.text("无法移除该密钥")],
+        "settings.poolLeaveNote": [.text("您添加的密钥将随您一同移除。")],
+        "settings.poolDeleteNoteSignInAlone": [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")],
+        "settings.poolDeleteNoteSignInShared": [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")],
+        "settings.poolDeleteNoteSignInsAlone": [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")],
+        "settings.poolDeleteNoteSignInsShared": [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")],
+        "settings.poolDeleteNoteKeysAlone": [.text("其中的 API 密钥将随之从 Orbit 服务器删除。")],
+        "settings.poolDeleteNoteKeysShared": [.text("其中的 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
+        "settings.poolDeleteNoteSignInAndKeysAlone": [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")],
+        "settings.poolDeleteNoteSignInAndKeysShared": [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
+        "settings.poolDeleteNoteSignInsAndKeysAlone": [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")],
+        "settings.poolDeleteNoteSignInsAndKeysShared": [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
+        "settings.poolExitBlockedAdmin": [.text("管理员需先转为普通成员才能退出——另一位管理员可以更改角色或删除此池。")],
+        "settings.poolExitBlockedUnread": [.text("无法读取此池的访问成员信息，在读取成功前无法删除。")],
+        "settings.poolRefreshFailed": [.text("无法刷新此池："), .arg("reason")],
+        "settings.poolMeAndOthers": [.text("我和另外 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])],
+        "settings.poolHowMemberAccounts": [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
+        "settings.poolHowMemberAccountsSentence": [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
+        "settings.poolHowMemberKeys": [.text("您的会话将使用其中的 API 密钥。")],
+        "settings.poolHowMemberKeysSentence": [.text("您的会话将使用其中的 API 密钥。")],
+        "settings.poolHowMemberKeysOwnFirst": [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")],
+        "settings.poolHowMemberKeysOwnFirstSentence": [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")],
+        "settings.poolHowKeys": [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")],
+        "settings.poolHowKeysSentence": [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")],
+        "settings.poolHowShared": [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
+        "settings.poolHowSharedSentence": [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
+        "settings.poolHowJustMe": [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")],
+        "settings.poolHowJustMeSentence": [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")],
+        "settings.poolAddAccountModalTitle": [.text("向 "), .arg("label"), .text(" 添加账号")],
+        "settings.poolWhatToAddAria": [.text("添加类型")],
+        "settings.poolContinue": [.text("继续")],
+        "settings.poolKindChatGptFirst": [.text("您自己的 ChatGPT 账号。")],
+        "settings.poolKindChatGptAnother": [.text("您的另一个 ChatGPT 账号。")],
+        "settings.poolKindChatGptBold": [.text("池中所有人都会使用它")],
+        "settings.poolKindChatGptMineRest": [.text("（共享后生效；在此之前仅运行您的会话）。")],
+        "settings.poolKindChatGptMemberRest": [.text("（包括您自己）。")],
+        "settings.poolKindKeyTitle": [.text("粘贴 OpenAI API 密钥")],
+        "settings.poolKindKeyLead": [.text("组织或项目密钥。")],
+        "settings.poolKindKeyBold": [.text("所有有权使用此池的人都会使用它")],
+        "settings.poolKindKeyRest": [.text("，受您设定的每月上限约束。")],
+        "settings.poolChangeSettingFailed": [.text("无法更改设置")],
+        "settings.poolKeepToSelfFailed": [.text("无法设为仅自己可用")],
+        "settings.poolChangeRoleFailed": [.text("无法更改角色")],
+        "settings.poolRemovePersonFailed": [.text("无法从池中移除该成员")],
+        "settings.poolJustMineTitle": [.text("将 "), .arg("label"), .text(" 设为仅自己可用？")],
+        "settings.poolJustMineConfirm": [.text("设为仅我可用")],
+        "settings.poolShareNote": [.text("本月 API 密钥用量占比")],
+        "settings.poolSetByShareNote": [.text("由 "), .arg("owner"), .text(" 设置 · 本月 API 密钥用量占比")],
+        "settings.poolAddPeople": [.text("添加成员")],
+        "settings.poolTheySeeWeb": [.text("他们将在设置的「账号池」和会话选择器中看到 "), .arg("label"), .text("。")],
+        "settings.poolTheySeeNative": [.text("他们将在「机器与模型」页面和会话选择器中看到 "), .arg("label"), .text("。")],
+        "settings.poolNobodyElse": [.text("Orbit 中的其他人都看不到此池或其账号。")],
+        "settings.poolRuleKeysTitle": [.text("允许他们添加自己的 API 密钥")],
+        "settings.poolRuleKeysHint": [.text("关闭后仅您可放入密钥。他们添加的密钥可供池中所有人使用，优先供其本人使用。")],
+        "settings.poolRuleAccountsTitle": [.text("允许他们添加自己的 ChatGPT 账号")],
+        "settings.poolRuleAccountsHint": [.text("关闭后仅您可登录 ChatGPT 账号。他们登录的账号同样可供池中所有人使用，且仅他们本人可重新登录。")],
+        "settings.poolWhoFootLead": [.text("您的 ChatGPT 账号会运行池中所有人的会话。")],
+        "settings.poolWhoFootRest": [.text(" 您添加的成员将优先使用这些账号，全部不可用时回退到 API 密钥。OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")],
+        "settings.poolWhoWarnLead": [.arg("names"), .text(" 尚无法在此启动会话。")],
+        "settings.poolWhoWarnNoKey": [.text(" "), .arg("label"), .text(" 还没有 API 密钥。")],
+        "settings.poolWhoWarnNoKeyNoAccount": [.text(" "), .arg("label"), .text(" 还没有 API 密钥，也未登录 ChatGPT 账号。")],
+        "settings.poolAddApiKey": [.text("添加 API 密钥")],
+        "settings.poolRunsOnEverything": [.text("使用全部凭据——优先使用您的 ChatGPT 账号")],
+        "settings.poolRunsOnKeys": [.text("使用 API 密钥")],
+        "settings.poolMakeMember": [.text("设为成员")],
+        "settings.poolMakeAdmin": [.text("设为管理员")],
+        "settings.poolRemovePersonTitle": [.text("将 "), .arg("name"), .text(" 移出 "), .arg("pool"), .text("？")],
+        "settings.poolRemovePersonNote": [.text("他们添加的密钥将随之一同移除。")],
+        "settings.poolJustMineLose": [.arg("names"), .text(" "), .plural("count", ["one": [.text("将立即失去访问权限")], "other": [.text("将立即失去访问权限")]]), .text("，其正在此池上运行的会话也将停止。")],
+        "settings.poolJustMineLeaves": [.arg("keys"), .text(" "), .plural("count", ["one": [.text("将随")], "other": [.text("将随")]]), .text(" "), .arg("name"), .text(" 一同移除")],
+        "settings.poolJustMineLeavesBecause": [.arg("clauses"), .text("，因为密钥归属其添加者。")],
+        "settings.poolJustMineYourAccounts": [.plural("count", ["one": [.text("您的 ChatGPT 账号")], "other": [.text("您的 ChatGPT 账号")]])],
+        "settings.poolJustMineStay": [.arg("items"), .text(" "), .plural("count", ["one": [.text("将保留")], "other": [.text("将保留")]]), .text("。")],
+        "settings.poolShareTitle": [.text("共享 "), .arg("label")],
+        "settings.poolShareNotAdded": [.text("未添加："), .arg("missed")],
+        "settings.poolShareFailed": [.text("无法共享此池")],
+        "settings.poolShareAnyway": [.text("仍要共享")],
+        "settings.poolAddApiKeyFirst": [.text("先添加 API 密钥")],
+        "settings.poolShareAction": [.text("共享")],
+        "settings.poolShareRiskLead": [.arg("label"), .text(" 尚无 API 密钥。")],
+        "settings.poolShareRiskRest": [.text(" 他们能看到此池，但在添加密钥前无法启动会话。")],
+        "settings.poolShareRiskRestWithAccounts": [.text(" 他们能看到此池，但在添加密钥前无法启动会话，且目前也未登录 ChatGPT 账号。")],
+        "settings.poolShareFactSeeLead": [.text("他们将看到 "), .arg("label")],
+        "settings.poolShareFactSeeRestWeb": [.text("（位于设置的「账号池」与会话选择器中），并可在其上启动会话。")],
+        "settings.poolShareFactSeeRestNative": [.text("（位于「机器与模型」页面与会话选择器中），并可在其上启动会话。")],
+        "settings.poolShareFactStartAccountsLead": [.text("他们的会话将优先使用您的 ChatGPT 账号")],
+        "settings.poolShareFactStartAccountsWaitRest": [.text("，当全部账号不可用时等待——此池尚无可供回退的 API 密钥。")],
+        "settings.poolShareFactStartAccountsFallRest": [.text("，当全部账号不可用时回退到此池的 API 密钥（"), .arg("keys"), .text("）。")],
+        "settings.poolShareFactRunKeysLead": [.text("他们的会话将使用此池的 API 密钥")],
+        "settings.poolShareFactRunKeysRest": [.text("（当前"), .plural("count", ["one": [.text("为")], "other": [.text("包括")]]), .text(" "), .arg("keys"), .text("）。")],
+        "settings.poolShareFactAddAccountsLead": [.text("他们可以登录自己的 ChatGPT 账号")],
+        "settings.poolShareFactAddAccountsRest": [.text("，登录后同样可供池中所有人（包括您和他们自己）运行会话，直到他们将其移出。")],
+        "settings.poolShareFactShareLead": [.text("所有人都能看到每位成员的占比")],
+        "settings.poolShareFactShareRest": [.text("（本月 API 密钥用量）。")],
+        "settings.poolAddKeyTitle": [.text("向 "), .arg("label"), .text(" 添加密钥")],
+        "settings.poolAddKeyLeadWeb": [.text("粘贴一个 OpenAI API 密钥以放入此池。")],
+        "settings.poolAddKeyLeadNativePrefix": [.text("粘贴一个 OpenAI API 密钥以放入 ")],
+        "settings.poolAddKeyButton": [.text("添加密钥")],
+        "settings.poolAddAnotherKey": [.text("添加另一个密钥")],
+        "settings.poolAddKeyConsentNext": [.text("下一步：命名、粘贴密钥，并设置其他成员的每月花费上限。")],
+        "settings.poolAddKeyFormLead": [.text("命名、粘贴密钥，并设置其他成员的每月花费上限。")],
+        "settings.poolAddKeyFactEveryoneLead": [.arg("label"), .text(" 中的所有人都能在其上运行会话")],
+        "settings.poolAddKeyFactEveryoneRest": [.text("——共 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]]), .text("。他们的会话将消耗此密钥的预算。")],
+        "settings.poolAddKeyFactServerLead": [.text("密钥保存在 Orbit 服务器上。")],
+        "settings.poolAddKeyFactServerRest": [.text(" 密钥永远不会发送到 Runner——Runner 只获取会话令牌，池中任何人都看不到完整密钥。")],
+        "settings.poolAddKeyFactTakeOutLead": [.text("随时可移除或替换。")],
+        "settings.poolAddKeyFactTakeOutRestWeb": [.text(" 其用量会在此页面向池中所有人展示。")],
+        "settings.poolAddKeyFactTakeOutRestNative": [.text(" 其用量会在此池页面向池中所有人展示。")],
+        "settings.poolAddKeyRiskLead": [.text("密钥不可转售。")],
+        "settings.poolAddKeyRiskRest": [.text(" 使用此密钥运行的所有内容都将计入对应账号账单，添加者需对其负责。")],
+        "settings.poolKeyFieldHint": [.text("仅校验一次，之后只显示其指纹（"), .tag(0, [.arg("fingerprint")]), .text("）——密钥本身保存在 Orbit 服务器上。")],
+        "settings.poolKeyFieldHintPrefix": [.text("仅校验一次，之后只显示其指纹（")],
+        "settings.poolKeyFieldHintSuffix": [.text("）——密钥本身保存在 Orbit 服务器上。")],
+        "settings.poolLimitLabel": [.text("上限")],
+        "settings.poolLimitSuffix": [.text("每月")],
+        "settings.poolLimitHint": [.arg("label"), .text(" 中的其他成员每月最多可在此密钥上花费该金额。您自己的会话不受此上限限制。")],
+        "settings.poolAddKeyDoneTitle": [.arg("label"), .text(" 已加入 "), .arg("pool")],
+        "settings.poolAddKeyDoneDetail": [.text(" · 已可用于下一个会话。仅您和池管理员可以替换它。")],
+        "settings.poolAddKeyDoneRow": [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · 仅显示指纹")],
+        "settings.poolAddKeyDupTitle": [.text("此密钥已在 "), .arg("pool"), .text(" 中")],
+        "settings.poolAddKeyDupDetail": [.arg("who"), .text(" 已添加过该密钥。重复添加同一密钥不会增加预算——请添加其他密钥。")],
+        "settings.poolReplaceKeyTitle": [.text("替换 "), .arg("label")],
+        "settings.poolReplaceKeyLead": [.text("OpenAI 拒绝了 "), .arg("fingerprint"), .text("。请粘贴有效密钥以将 "), .arg("label"), .text(" 放回池中。")],
+        "settings.poolReplaceKeyDone": [.arg("label"), .text(" 已回到 "), .arg("pool")],
+        "settings.poolReplaceKeyDup": [.text("此密钥已在 "), .arg("pool"), .text(" 中——"), .arg("who"), .text(" 添加了它。")],
+        "settings.poolStatusRunningNow": [.text("正在运行")],
+        "settings.poolStatusAvailable": [.text("可用")],
+        "settings.poolStatusOutOfBudget": [.text("超出预算")],
+        "settings.poolStatusOutOfBudgetResets": [.text("超出预算 · "), .arg("when"), .text(" 重置")],
+        "settings.poolStatusAtCap": [.text("已达上限")],
+        "settings.poolStatusAtCapResets": [.text("已达上限 · "), .arg("when"), .text(" 重置")],
+        "settings.poolStatusSpent": [.text("已用尽")],
+        "settings.poolStatusSpentResets": [.text("已用尽 · "), .arg("when"), .text(" 重置")],
+        "settings.poolStatusInvalid": [.text("无效")],
+        "settings.poolStatusSignedOut": [.text("已退出登录")],
+        "settings.poolStatusKeyRefused": [.text("不可用 · 密钥被拒绝")],
+        "settings.poolStatusUsageUnreadable": [.text("不可用 · 无法读取用量")],
+        "settings.poolStatusPausedUntil": [.text("已暂停至 "), .arg("when")],
+        "settings.poolStatusPausedCount": [.arg("count"), .text(" 个已暂停")],
+        "settings.poolNoKeyCanRun": [.text("没有可用的密钥")],
+        "settings.poolNoAccountCanRun": [.text("没有可用的账号")],
+        "settings.poolNoKeysShort": [.text("无密钥")],
+        "settings.poolNotSignedIn": [.text("未登录")],
+        "settings.poolAccountHelpRunning": [.arg("pool"), .text(" 正在使用 "), .arg("member"), .text(" 运行此会话")],
+        "settings.poolAccountHelpStartsKey": [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——当前为您选择的密钥")],
+        "settings.poolAccountHelpStartsAccount": [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——配额最快重置的账号")],
+        "settings.poolResetDateAtTime": [.arg("date"), .text(" "), .arg("time")],
+        "settings.codexSignInTitle": [.text("使用 ChatGPT 登录")],
+        "settings.codexSignInGetCode": [.text("获取验证码")],
+        "settings.codexSignInTryAgain": [.text("重试")],
+        "settings.codexSignInNewCode": [.text("获取新验证码")],
+        "settings.codexSignInCopyCode": [.text("复制验证码")],
+        "settings.codexSignInCopied": [.text("已复制")],
+        "settings.codexSignInStarting": [.text("正在启动…")],
+        "settings.codexSignInChatGptAccount": [.text("ChatGPT 账号")],
+        "settings.codexSignInYourChatGptAccount": [.text("您的 ChatGPT 账号")],
+        "settings.codexSignInThisAccount": [.text("此账号")],
+        "settings.codexSignInLeadFirst": [.text("使用您自己的 ChatGPT 账号登录，以供 "), .tag(0, [.arg("pool")]), .text(" 运行。")],
+        "settings.codexSignInLeadFirstPrefix": [.text("使用您自己的 ChatGPT 账号登录，以供 ")],
+        "settings.codexSignInLeadFirstSuffix": [.text(" 运行。")],
+        "settings.codexSignInLeadAgain": [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 "), .tag(0, [.arg("pool")]), .text("。")],
+        "settings.codexSignInLeadAgainPrefix": [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 ")],
+        "settings.codexSignInLeadAnother": [.text("使用您的另一个 ChatGPT 账号登录并添加到 "), .tag(0, [.arg("pool")]), .text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")],
+        "settings.codexSignInLeadAnotherPrefix": [.text("使用您的另一个 ChatGPT 账号登录并添加到 ")],
+        "settings.codexSignInLeadAnotherSuffix": [.text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")],
+        "settings.codexSignInFactYoursLead": [.text("归您所有，也供您添加的成员使用。")],
+        "settings.codexSignInFactYoursRest": [.text(" 仅自己可用的池只运行您的会话；添加成员后，他们的会话也会优先使用此账号。")],
+        "settings.codexSignInFactEveryoneThisLead": [.text("此池中的所有人都会使用它。")],
+        "settings.codexSignInFactEveryoneThisRest": [.text(" 添加后，包括您在内的所有池成员都会在此账号上运行会话。")],
+        "settings.codexSignInFactServerLead": [.text("登录状态保存在 Orbit 服务器上。")],
+        "settings.codexSignInFactServerRest": [.text(" 永远不会发送到 Runner——Runner 只获取会话令牌，任何人都看不到其令牌。")],
+        "settings.codexSignInFactSignOutLead": [.text("随时可退出登录。")],
+        "settings.codexSignInFactSignOutRest": [.text(" 其用量及重置时间会显示在此池页面上。")],
+        "settings.codexSignInRiskMineLead": [.text("添加成员会共享您的账号。")],
+        "settings.codexSignInRiskMemberLead": [.text("池中所有人都会使用您的账号。")],
+        "settings.codexSignInRiskRest": [.text(" 他们的会话会在该账号上运行——OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")],
+        "settings.codexSignInAnotherEveryoneLead": [.text("池中所有人都会使用它。")],
+        "settings.codexSignInAnotherEveryoneMineRest": [.text(" 一旦共享 "), .arg("pool"), .text("，您添加的成员也会在此账号上运行会话，并在池页面上看到它及其实时用量。")],
+        "settings.codexSignInAnotherEveryoneMemberRest": [.text(" 包括您在内的所有池成员都会在此账号上运行会话，并在池页面上看到它及其实时用量。")],
+        "settings.codexSignInAnotherServerRest": [.text(" 永远不会发送到 Runner。Runner 只获取会话令牌，而非您的登录凭据。")],
+        "settings.codexSignInAnotherSignOutRest": [.text(" "), .arg("pool"), .text(" 将继续使用其他账号运行。")],
+        "settings.codexSignInAnotherRiskLead": [.text("仅限您本人的账号。")],
+        "settings.codexSignInAnotherRiskRest": [.text(" 使用他人的 ChatGPT 账号登录属于共享账号，将自己的账号放入他人共用的池中也是如此：OpenAI 条款将两者都视为违规行为，以此方式使用的账号可能会被封禁。")],
+        "settings.codexSignInOpenPage": [.text("打开登录页面")],
+        "settings.codexSignInEnterCode": [.text("在页面中登录，然后输入以下一次性验证码：")],
+        "settings.codexSignInEnterCodeAs": [.text("在页面中以 "), .tag(0, [.arg("email")]), .text(" 登录，然后输入以下一次性验证码：")],
+        "settings.codexSignInEnterCodeAsPrefix": [.text("在页面中以 ")],
+        "settings.codexSignInEnterCodeAsSuffix": [.text(" 登录，然后输入以下一次性验证码：")],
+        "settings.codexSignInWaiting": [.text("正在等待您批准…")],
+        "settings.codexSignInExpiry": [.text("验证码有效期至 "), .arg("time"), .text("。")],
+        "settings.codexSignInDoneTitle": [.arg("account"), .text(" 已加入 "), .arg("pool")],
+        "settings.codexSignInDoneDetail": [.arg("pool"), .text(" 现有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。当前账号耗尽时，会话将自动切换到此账号。")],
+        "settings.codexSignInDoneRow": [.arg("line"), .text(" · 登录状态保存在 Orbit 服务器上")],
+        "settings.codexSignInExpiredTitle": [.text("验证码已过期")],
+        "settings.codexSignInExpiredDetail": [.text("未能在有效期内批准。请获取新验证码后重试。")],
+        "settings.codexSignInFailedTitle": [.text("登录未完成")],
+        "settings.codexSignInDupTitle": [.text("此 ChatGPT 账号已在 "), .arg("pool"), .text(" 中")],
+        "settings.codexSignInDupDetailEmail": [.arg("email"), .text(" 已经是此池的账号，重复登录不会增加配额。请改用其他账号登录。")],
+        "settings.codexSignInDupDetailGeneric": [.text("该账号已经在此池中，重复登录不会增加配额。请改用其他账号登录。")],
+        "settings.codexSignInReasonCancelled": [.text("登录已取消")],
+        "settings.codexSignInReasonCliStopped": [.text("codex CLI 在未完成登录的情况下退出")],
+        "settings.codexSignInReasonNoSignIn": [.text("Orbit 服务器当前没有进行中的该池登录流程")],
+        "settings.codexSignInReasonPoolGone": [.text("此账号池已不存在")],
+        "settings.machinesSubtitle": [.text("您的 Agent 运行的位置，以及消耗谁的模型配额。")],
+        "settings.machinesAddMachine": [.text("添加机器")],
+        "settings.machinesDetail": [.text("在此登录的订阅仅由该机器上的会话消耗。")],
+        "settings.machinesDetails": [.text("详情")],
+        "settings.machinesOfflineLine": [.arg("machine"), .text(" 已离线")],
+        "settings.machinesLastSeen": [.text("上次在线 "), .arg("ago")],
+        "settings.machinesNeverCheckedIn": [.text("从未上线")],
+        "settings.machinesOfflineDetail": [.arg("seen"), .text(" · 恢复在线前其订阅不可用")],
+        "settings.machinesNoCliLine": [.arg("machine"), .text(" 未登录任何编码 CLI")],
+        "settings.machinesPoolLine": [.arg("pool"), .text(" 不可用")],
+        "settings.machinesPoolDetail": [.arg("reason"), .text(" · 无法在其上启动会话")],
+        "settings.machinesUpdatingLine": [.arg("machine"), .text(" 正在更新——"), .arg("waiting"), .text("等待中")],
+        "settings.machinesStoppingLine": [.arg("machine"), .text(" 正在停止——"), .arg("waiting"), .text("等待中")],
+        "settings.machinesWaitingSessions": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
+        "settings.machinesWaitingMessages": [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])],
+        "settings.machinesWaitingBoth": [.arg("sessions"), .text("和"), .arg("messages")],
+        "settings.machinesStoppingNow": [.text("不再接收新任务 · 立即停止")],
+        "settings.machinesStoppingTurns": [.text("不再接收新任务 · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后停止")],
+        "settings.machinesUpdatingTo": [.text("正在更新至 "), .arg("version")],
+        "settings.machinesUpdating": [.text("正在更新")],
+        "settings.machinesUpdatingRestarts": [.arg("updating"), .text(" · 空闲后自动重启")],
+        "settings.machinesUpdatingTurns": [.arg("updating"), .text(" · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后再接收新任务")],
+        "settings.machinesSlotsBusy": [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" 个槽位繁忙")],
+        "settings.machinesRunningSlots": [.arg("active"), .text(" / "), .arg("max"), .text(" 运行中")],
+        "settings.machinesUpdateFailed": [.text("更新失败")],
+        "settings.machinesInstallFailed": [.text("安装失败")],
+        "settings.machinesUpdatingEllipsis": [.text("正在更新…")],
+        "settings.machinesInstallingEllipsis": [.text("正在安装…")],
+        "settings.machinesEnginesNotReported": [.text("未上报引擎")],
+        "settings.machinesEnginesNotUpdating": [.plural("count", ["one": [.text("1 个引擎未更新")], "other": [.arg("count"), .text(" 个引擎未更新")]])],
+        "settings.machinesAllSignedIn": [.text("全部已登录")],
+        "settings.machinesSignedInOf": [.arg("ready"), .text(" / "), .arg("total"), .text(" 已登录")],
+        "settings.machinesInstallEngine": [.text("安装 "), .arg("engine")],
+        "settings.machinesLoadFailed": [.text("无法加载机器列表")],
+        "settings.keyFixReady": [.text("已准备好用于修复“"), .arg("label"), .text("”的消息。")],
+        "settings.keyFixUseIt": [.text("使用此消息")],
+        "settings.keyNoModelsComposerNote": [.text("“"), .arg("label"), .text("”未配置模型，无法在其上启动会话。")],
+        "settings.keyNoModelsAddModel": [.text("添加模型 →")],
+        "settings.keyNoModelsMenuNote": [.text("此密钥未配置模型。使用它运行会话至少需要一个模型。")],
+        "settings.keyNoModelsMenuAddModel": [.text("前往设置添加模型 →")],
+        "settings.keyNoModelsSendHint": [.text("请先为“"), .arg("label"), .text("”添加模型")],
     ]
 }

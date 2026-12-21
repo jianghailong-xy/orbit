@@ -2581,6 +2581,7 @@ struct NewSessionView: View {
     let workspaceTitleInBar: Bool
     @State private var draft: ConsoleModel
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var showEnginePicker = false
     #if os(macOS)
     @State private var hoveringEngineHero = false
@@ -3037,16 +3038,16 @@ struct NewSessionView: View {
     /// over a draft already typed, which it replaces only when asked to.
     private func keyFixStrip(_ fix: KeyFixHandoff) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(KeyFix.ready(fix.label))
+            Text(KeyFix.ready(fix.label, l10n: l10n))
                 .fixedSize(horizontal: false, vertical: true)
-            Button(KeyFix.useIt) {
+            Button(KeyFix.useIt(l10n)) {
                 draft.composerText = fix.text
                 app.keyFixHandoff = nil
             }
             .buttonStyle(.plain)
             .underline()
             Text("·")
-            Button(KeyFix.dismiss) { app.keyFixHandoff = nil }
+            Button(KeyFix.dismiss(l10n)) { app.keyFixHandoff = nil }
                 .buttonStyle(.plain)
                 .underline()
             Spacer(minLength: 0)
