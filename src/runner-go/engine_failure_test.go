@@ -248,7 +248,8 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 					t.Errorf("%s %s: %q no longer reads as a sign-in failure", engine, sample.where, got.Text)
 				}
 			case failureCapacity:
-				if !isCodexCapacityError(got.Text) {
+				// The marker is Codex's own sentence; agy's unknown model id never read as it.
+				if engine != providerAntigravity && !isCodexCapacityError(got.Text) {
 					t.Errorf("%s %s: %q no longer reads as capacity", engine, sample.where, got.Text)
 				}
 			default:
