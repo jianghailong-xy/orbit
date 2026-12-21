@@ -26,12 +26,12 @@ export class FeishuAdminController {
   /** Switch it; answered with what GET answers. */
   @Put('integrations/feishu')
   setAllowed(@CurrentUser() admin: AuthUser, @Body() dto: SetFeishuAdminDto) {
-    return this.apps.setAllowed(admin.userId, dto.allowed);
+    return this.apps.setAllowed(admin.actorId, dto.allowed);
   }
 
   /** Remove an account's app. */
   @Delete('users/:id/feishu')
   removeApp(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.apps.removeByAdmin(admin.userId, id);
+    return this.apps.removeByAdmin(admin.actorId, id);
   }
 }

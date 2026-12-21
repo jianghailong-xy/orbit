@@ -39,7 +39,7 @@ export class FeishuSetupSessionsController {
   @Get(':userCode')
   lookup(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
-    return this.setup.lookup(user.userId, userCode, visitorAddress(req) || null);
+    return this.setup.lookup(user.ownerId, userCode, visitorAddress(req) || null);
   }
 
   /** Signed-in owner supplies App Secret and approves connecting the staged Feishu app. */
@@ -54,7 +54,7 @@ export class FeishuSetupSessionsController {
     @Req() req: Request,
   ) {
     refuseSetupActingSession(req);
-    return this.setup.approve(user.userId, userCode, dto);
+    return this.setup.approve(user.ownerId, userCode, dto);
   }
 
   /** Signed-in owner declines a staged Feishu setup request. */
@@ -64,7 +64,7 @@ export class FeishuSetupSessionsController {
   @HttpCode(200)
   deny(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
-    return this.setup.deny(user.userId, userCode);
+    return this.setup.deny(user.ownerId, userCode);
   }
 }
 
