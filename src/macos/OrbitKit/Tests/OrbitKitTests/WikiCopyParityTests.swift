@@ -333,7 +333,7 @@ final class WikiCopyParityTests: XCTestCase {
     /// The row sits right after Projects, draws the book, and its amber number is what waits on the owner
     /// across every space — each space's proposals, the things its plan waits for and its chat rewrites that wait
     /// (`wikiWaiting`) — nothing at zero, and "3 waiting on you" as its accessible name, the Projects row's own words. The
-    /// head's Activity badge uses the same counting rule for the current space.
+    /// head's Activity badge counts the current space (`wikiWaitingIn`).
     func testTheDrawerRowCountsWhatTheWebSidebarCounts() throws {
         let web = try source(Self.sidebar)
         assertOrder(web, ["key: 'projects'", "{ key: 'wiki', icon: <SidebarNavIcon name=\"wiki\" />, label: 'Wiki' }"],

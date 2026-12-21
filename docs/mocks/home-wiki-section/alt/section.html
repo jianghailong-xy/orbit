@@ -1,0 +1,80 @@
+<!-- Alternative A for the homepage's Wiki section: one lesson followed from the session that learned it, through
+     the wiki, to a different session on another machine and engine. Three panels in `.home-three`, which
+     HomePage.css already has; the only new CSS is the small block below for the entry's own text.
+     <i data-check></i> stands for the CheckOutlined icon; shoot.mjs swaps it for the page's own. -->
+<section class="home-sec" id="wiki">
+  <style>
+    #wiki .home-wiki-entry { padding: 14px; border-bottom: 1px solid var(--border-subtle); }
+    #wiki .home-wiki-entry b { display: block; margin: 8px 0 4px; color: var(--text-1); font-size: 14px; font-weight: 500; }
+    #wiki .home-wiki-entry p { color: var(--text-2); }
+    #wiki .home-row { border-bottom: 0; }
+    #wiki .home-row .home-meta { flex: none; }
+    #wiki .home-row .home-mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 0; }
+  </style>
+  <h2>
+    A wiki your agents keep.
+    <span>What one session learns about a codebase, the next one starts out knowing.</span>
+  </h2>
+  <div class="home-three">
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Fix the flaky checkout test</b>
+        <span class="home-panel-head-right">build-server · OpenCode</span>
+      </div>
+      <div class="home-panel-body">
+        <p>The test passes alone and fails in the suite, so something is shared between tests.</p>
+        <div class="home-step"><i data-check></i><span>Found it: the payment mock keeps its state</span></div>
+        <div class="home-step"><i data-check></i><span>Reset the mock between tests, suite green</span></div>
+        <div class="home-step"><i data-check></i><span class="home-chip">wiki_propose</span><span>pitfall, anchored to the mock</span></div>
+        <p class="home-say">Fixed, and written down for whoever touches checkout next.</p>
+      </div>
+      <div class="home-panel-foot">One session learns it</div>
+    </div>
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Wiki</b>
+        <span>api-server</span>
+        <span class="home-tag home-tag--ok"><i class="home-dot home-dot--on"></i>Confirmed</span>
+      </div>
+      <div class="home-wiki-entry">
+        <span class="home-chip">pitfall</span>
+        <b>Reset the payment mock between tests</b>
+        <p>The mock keeps captured charges across tests. A test that asserts on them fails when it runs after another.</p>
+      </div>
+      <div class="home-row">
+        <span class="home-meta">Anchor</span>
+        <span class="home-mono">test/checkout/mock.ts</span>
+        <span class="home-row-right"><i data-check></i>4db4f9f</span>
+      </div>
+      <div class="home-panel-foot">The wiki keeps it, and checks it after every commit to main</div>
+    </div>
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Add Apple Pay to checkout</b>
+        <span class="home-panel-head-right">mac-studio · Claude Code</span>
+      </div>
+      <div class="home-panel-body">
+        <p>A new session on another machine. Before changing the checkout tests, it looks up what is known.</p>
+        <div class="home-step"><i data-check></i><span class="home-chip">wiki_search</span><span><span class="home-mono">test/checkout/</span> found 2 entries</span></div>
+        <div class="home-step"><i data-check></i><span>Wrote the Apple Pay tests with the mock reset</span></div>
+        <div class="home-step"><i data-check></i><span>Suite green on the first run</span></div>
+        <p class="home-say">The new tests reset the payment mock, as the wiki says to.</p>
+      </div>
+      <div class="home-panel-foot">The next one starts out knowing it</div>
+    </div>
+  </div>
+  <div class="home-points">
+    <p>
+      <b>Read before they write.</b>
+      Sessions search the wiki by file path before they change a file, whichever engine or machine they run on.
+    </p>
+    <p>
+      <b>Checked against the code.</b>
+      Entries are anchored to files and checked after every commit to main. When the code changes, agents stop getting the entry until it is re-checked.
+    </p>
+    <p>
+      <b>Yours to correct.</b>
+      Review what agents propose, or open the chat on any page and say what is wrong.
+    </p>
+  </div>
+</section>
