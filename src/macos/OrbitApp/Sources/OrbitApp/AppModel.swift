@@ -2521,7 +2521,7 @@ final class AppModel {
         if notify, let prev = lastSnapshot {
             post(SessionDelta.diff(previous: prev, current: list,
                                    focusedSessionID: focusedConsoleSessionID, filed: filedSessions,
-                                   finishedDepartures: finishedDepartures))
+                                   finishedDepartures: finishedDepartures, l10n: l10n))
         }
         // A filing has done its silencing once a snapshot without the row lands: `lastSnapshot` no
         // longer holds it either, so nothing later can read its absence as a finish. Releasing here
@@ -2612,7 +2612,7 @@ final class AppModel {
         let old = sessions[index]
         // Every other row is unchanged, so this row's diff is the whole list's.
         post(SessionDelta.diff(previous: [old], current: [row],
-                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions, l10n: l10n))
         // Drop `lastSnapshot`'s shared CoW reference before mutating `sessions` in place, and
         // signal `sessions.didSet` to take the O(1) single-row patch path.
         lastSnapshot = nil
