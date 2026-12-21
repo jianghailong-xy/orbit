@@ -76,6 +76,11 @@ sed -e "s/__KUBE_APISERVER_ADDRESS__/$address/" -e "s/__KUBE_APISERVER_PORT__/$p
 kubectl apply -f network-policy.yaml
 ```
 
+**Before the API server moves to another address**, allow the new address beside the old one: the plugin stops
+reading credentials the moment the endpoint changes to an address the policy refuses. The template renders only the
+current endpoint, so add the new one to the live policy's API server rule as a second `ipBlock` (same port), which
+keeps the named exceptions the template does not have. Take the old address out after the move.
+
 **With an internal route** (the profile's `runner.hostAliases`,
 [docs/self-hosting.md](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)), the
 daemons take it too: uncomment `hostAliases` in daemonset.yaml with the profile's address and name, and give this

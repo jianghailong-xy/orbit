@@ -904,6 +904,15 @@ arriving from `10.66.0.3`. The region check answered `unknown` to a request carr
 
 **Not yet moved:** runner Pods started before 15:48 keep the CDN route until their next start.
 
+### The API server's next address (2026-12-21)
+
+The k3s server is to move from `.3` to `hpc`. At 15:56 UTC the API server rule of `drive-csi-egress` gained
+`192.168.1.12/32` and `10.66.0.2/32` on TCP 6443, beside `192.168.1.11/32` (annotation `orbit.dev/api-server-move`),
+applied from `orbit-ws03` with a manifest made from the live policy. `192.168.1.11/32` stays until the cleanup after
+the move. No other NetworkPolicy in the cluster names an API server address. The Drive plugin's Pods kept their
+containers, and both nodes' rule sets hold the three addresses. Nothing listened on 6443 at the new addresses yet,
+so a connection to them was not proven.
+
 ## Monitoring (2026-12-03)
 
 Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
