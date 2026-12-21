@@ -14,13 +14,21 @@ import {
 } from './coordinator-judgment-opening';
 import { completionEvidenceRevisedFact } from './completion-input';
 import {
+  COORDINATOR_WAKE_EVENTS,
   WakeFact,
   attemptBudgetSpentFact,
   attemptEndedUnsettledFact,
   criterionReadyFact,
+  criterionUnlandedFact,
+  dependentReadyFact,
+  landingCandidateDeclinedFact,
+  landingWorkReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
+  projectMergedIntoUpstreamFact,
+  projectSettledUnmergedFact,
   projectTasksSettledFact,
+  taskDispatchRefusedFact,
   taskRunStoppedFact,
 } from './coordinator-wake';
 import {
@@ -110,24 +118,124 @@ test('the opening carries no project state beyond the title and the fact', () =>
 });
 
 test('every wake event has a sentence of its own', () => {
-  const budget = attemptBudgetSpentFact({
-    projectId: PROJECT, taskId: TASK, sessionId: SESSION, dimension: 'COORDINATOR_STEERS',
-  });
-  const settled = projectTasksSettledFact(PROJECT, [
-    { taskId: TASK, status: 'DONE' },
-    { taskId: randomUUID(), status: 'CANCELLED' },
-  ])!;
-  const criterion = criterionReadyFact(PROJECT, 'ab12', [{ taskId: TASK, status: 'DONE' }])!;
+  const blockerId = randomUUID();
+  const candidateId = randomUUID();
+  const facts: Record<(typeof COORDINATOR_WAKE_EVENTS)[number], WakeFact> = {
+    ATTEMPT_ENDED_UNSETTLED: ENDED,
+    ATTEMPT_BUDGET_SPENT: attemptBudgetSpentFact({
+      projectId: PROJECT, taskId: TASK, sessionId: SESSION, dimension: 'COORDINATOR_STEERS',
+    }),
+    PROJECT_TASKS_SETTLED: projectTasksSettledFact(PROJECT, [
+      { taskId: TASK, status: 'DONE' },
+      { taskId: randomUUID(), status: 'CANCELLED' },
+    ])!,
+    PROJECT_ACCEPTANCE_LANDED: projectAcceptanceLandedFact(
+      PROJECT,
+      [{ taskId: TASK, status: 'DONE' }],
+      [{ key: 'ab12', text: 'criterion ab12', satisfied: true, landing: 'LANDED', serving: [] }],
+    )!,
+    CRITERION_READY: criterionReadyFact(PROJECT, 'ab12', [{ taskId: TASK, status: 'DONE' }])!,
+    CRITERION_UNLANDED: criterionUnlandedFact(
+      PROJECT, 'ab12', [{ taskId: TASK, status: 'DONE' }], 'ON_INTEGRATION_LINE',
+    )!,
+    COMPLETION_EVIDENCE_REVISED: completionEvidenceRevisedFact({
+      projectId: PROJECT, taskId: TASK, revision: '2', criterionRevision: 'a'.repeat(64), evidenceDigest: 'b'.repeat(64),
+    }),
+    COMPLETION_ACK_STALE: {
+      event: 'COMPLETION_ACK_STALE',
+      projectId: PROJECT,
+      subjectType: 'TASK',
+      subjectId: TASK,
+      subjectVersion: 'v1',
+      detail: { turnId: 'turn-1', obligationId: 'ob-1', obligationRevision: '1', reason: 'ack timeout' },
+    },
+    CRITERIA_DECISION_PENDING: {
+      event: 'CRITERIA_DECISION_PENDING',
+      projectId: PROJECT,
+      subjectType: 'PROJECT',
+      subjectId: PROJECT,
+      subjectVersion: 'intent-1',
+      detail: { intentId: 'intent-1', actionDigest: 'c'.repeat(64) },
+    },
+    TASK_DISPATCH_REFUSED: taskDispatchRefusedFact({
+      projectId: PROJECT,
+      taskId: TASK,
+      taskTitle: 'Pinned task',
+      refusal: {
+        sessionId: SESSION,
+        refusedAt: '2026-12-21T00:00:00.000Z',
+        code: 'BASE_MISSING_COMMIT',
+        fixAction: 'REBASE',
+        baseSha: 'a'.repeat(40),
+        ref: 'refs/heads/main',
+        missing: [],
+        reason: 'missing commit',
+      } as never,
+    }),
+    DEPENDENT_READY: dependentReadyFact({
+      projectId: PROJECT, taskId: TASK, title: 'Downstream task', dispatchEpoch: 1,
+    }),
+    PROJECT_SETTLED_UNMERGED: projectSettledUnmergedFact(PROJECT, [
+      { taskId: TASK, title: 'Leftover work', sha: 'd'.repeat(40) },
+    ])!,
+    PROJECT_BLOCKER_RAISED: projectBlockerRaisedFact({
+      projectId: PROJECT,
+      blockerId,
+      taskId: TASK,
+      detail: { blockerId, blockerKind: 'SCOPE', taskTitle: 'Blocked task' },
+    }),
+    TASK_RUN_STOPPED: taskRunStoppedFact({
+      projectId: PROJECT, taskId: TASK, taskTitle: 'Stopped task', sessionId: SESSION, stopKey: 'turn-1', lastWords: null,
+    }),
+    PROJECT_MERGED_INTO_UPSTREAM: projectMergedIntoUpstreamFact({
+      projectId: PROJECT, promotionId: randomUUID(), upstreamRef: 'refs/heads/main', mergedSha: 'e'.repeat(40),
+      taskCount: 1, automatic: true,
+    }),
+    LANDING_WORK_READY: landingWorkReadyFact(PROJECT, [
+      { taskId: TASK, title: 'Staged task', sha: 'f'.repeat(40), targetRef: 'refs/heads/project/demo' },
+    ])!,
+    LANDING_CANDIDATE_DECLINED: landingCandidateDeclinedFact({
+      projectId: PROJECT,
+      candidateId: candidateId,
+      upstreamRef: 'refs/heads/main',
+      gateVerdict: 'FAIL',
+      gateSummary: 'checks failed',
+      taskCount: 1,
+      declineReason: null,
+      declineReasonKind: 'NEEDS_CHANGES',
+    }),
+  };
+
+  for (const event of COORDINATOR_WAKE_EVENTS) {
+    const text = describeWakeFact(facts[event]);
+    assert.doesNotMatch(
+      text,
+      /happened; its subject is/,
+      `${event} fell through to describeWakeFact's silent default branch`,
+    );
+    assert.doesNotMatch(
+      describeWakeFact(facts[event], { policySealed: true }),
+      /happened; its subject is/,
+      `${event} (sealed) fell through to describeWakeFact's silent default branch`,
+    );
+  }
 
   assert.match(describeWakeFact(ENDED), /A session of task \w+ ended/);
-  assert.match(describeWakeFact(budget), /COORDINATOR_STEERS/);
-  assert.match(describeWakeFact(settled), /All 2 tasks in this project have reached a terminal state/);
-  assert.match(describeWakeFact(criterion), /ab12/);
+  assert.match(describeWakeFact(facts.ATTEMPT_BUDGET_SPENT), /COORDINATOR_STEERS/);
+  assert.match(describeWakeFact(facts.PROJECT_TASKS_SETTLED), /All 2 tasks in this project have reached a terminal state/);
+  assert.match(describeWakeFact(facts.CRITERION_READY), /ab12/);
+  assert.match(describeWakeFact(facts.CRITERION_UNLANDED), /no merge receipt proves/);
+  assert.match(describeWakeFact(facts.CRITERION_UNLANDED, { policySealed: true }), /through a landing candidate/);
+  assert.doesNotMatch(describeWakeFact(facts.CRITERION_UNLANDED, { policySealed: true }), /merge receipt/);
+  assert.match(describeWakeFact(facts.PROJECT_SETTLED_UNMERGED), /no promotion candidate ever named them/);
+  assert.match(describeWakeFact(facts.PROJECT_SETTLED_UNMERGED, { policySealed: true }), /No landing candidate has landed them/);
+  assert.doesNotMatch(describeWakeFact(facts.PROJECT_SETTLED_UNMERGED, { policySealed: true }), /promotion candidate/);
 
-  // A fifth event added without a sentence here opens its session saying so, rather than saying
+  // An unknown event added without a sentence here opens its session saying so, rather than saying
   // nothing at all about why it exists.
   const unknown = { ...ENDED, event: 'SOMETHING_NEW' } as unknown as WakeFact;
   assert.match(describeWakeFact(unknown), /SOMETHING_NEW/);
+  assert.match(describeWakeFact(unknown), /happened; its subject is/);
 });
 
 test('a blocker notification gives the coordinator the human handoff and the existing decision door', () => {
@@ -514,8 +622,126 @@ test('a project that looks finished is told why it is not done, and the two thin
   assert.match(message, /Request done: [^\n]*project_request_done/);
   assert.match(message, /Go and do the work: [^\n]*do not give it a criterionKey/);
   assert.match(message, /Do not patch a receipt onto a zero-commit task with merge_receipt/);
+  // Unsealed names candidate jobs alongside v1 jobs.
+  assert.match(message, /LAND_TASK, STAGE_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE/);
   // And what happens when it does neither.
   assert.match(message, /exceptionEscalationSeconds \(currently 7200 seconds\) pass after this message with no request to close/);
   assert.match(message, /Record as done… appears in the account owner’s Needs you/);
   assert.match(message, /PROJECT_STATUS_NOT_SESSION_WRITABLE/);
+});
+
+const SEALED_BANNED_PATTERNS = [
+  /manual merge/i,
+  /merge by hand/i,
+  /merge_receipt/,
+  /merge receipt/i,
+  /project_merge_evidence/,
+  /CHECK_PROMOTION/,
+  /LAND_PROMOTION/,
+  /promotion/i,
+  /PASS/,
+  /you should|you need to|please first|next, you/i,
+];
+
+function assertNoSealedBannedCopy(text: string, label: string): void {
+  for (const pattern of SEALED_BANNED_PATTERNS) {
+    assert.doesNotMatch(text, pattern, `${label} must not match ${pattern}`);
+  }
+}
+
+test('sealed landing wake texts name landing_submit_candidate and omit manual merge, receipts, and v1 promotion', () => {
+  const secondTask = randomUUID();
+  const stagedFact = landingWorkReadyFact(PROJECT, [
+    { taskId: TASK, title: 'First staged task', sha: '1'.repeat(40), targetRef: 'refs/heads/project/sealed' },
+    { taskId: secondTask, title: 'Second staged task', sha: '2'.repeat(40), targetRef: 'refs/heads/project/sealed' },
+  ])!;
+  const readyMessage = buildCoordinatorDeliveryMessage(stagedFact, 'Sealed', null, { policySealed: true });
+  assert.match(readyMessage, /landing_submit_candidate is the only route to main|landing_submit_candidate \(projectId: [0-9A-Za-z]+\) is the only route to main/);
+  assert.ok(readyMessage.includes(uuidToBase62(TASK)), 'lists first Base62 task id');
+  assert.ok(readyMessage.includes(uuidToBase62(secondTask)), 'lists second Base62 task id');
+  assert.equal(readyMessage.includes(TASK), false, 'does not emit raw UUID');
+  assert.match(readyMessage, /ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes/);
+  assert.match(readyMessage, /project_landing_get/);
+  assertNoSealedBannedCopy(readyMessage, 'LANDING_WORK_READY');
+
+  const unlandedFact = criterionUnlandedFact(
+    PROJECT, 'crit1', [{ taskId: TASK, status: 'DONE' }], 'ON_INTEGRATION_LINE',
+  )!;
+  const sealedUnlanded = buildCoordinatorDeliveryMessage(unlandedFact, 'Sealed', null, { policySealed: true });
+  assert.match(sealedUnlanded, /landing_submit_candidate/);
+  assert.match(sealedUnlanded, /only route to main/);
+  assert.match(sealedUnlanded, /ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes/);
+  assert.match(sealedUnlanded, /project_landing_get/);
+  assertNoSealedBannedCopy(sealedUnlanded, 'CRITERION_UNLANDED (sealed)');
+
+  const unsealedUnlanded = buildCoordinatorDeliveryMessage(unlandedFact, 'Unsealed');
+  assert.match(unsealedUnlanded, /no merge receipt proves/);
+  assert.match(unsealedUnlanded, /project_merge_evidence/);
+
+  const settledUnmerged = projectSettledUnmergedFact(PROJECT, [
+    { taskId: TASK, title: 'Leftover task', sha: '3'.repeat(40) },
+  ])!;
+  const sealedSettledUnmerged = buildCoordinatorDeliveryMessage(settledUnmerged, 'Sealed', null, { policySealed: true });
+  assert.match(sealedSettledUnmerged, /landing_submit_candidate/);
+  assert.match(sealedSettledUnmerged, /only route to main/);
+  assert.match(sealedSettledUnmerged, new RegExp('3'.repeat(40)));
+  assert.ok(sealedSettledUnmerged.includes(uuidToBase62(TASK)));
+  assert.match(sealedSettledUnmerged, /project_request_reopen/);
+  assert.match(sealedSettledUnmerged, /ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes/);
+  assertNoSealedBannedCopy(sealedSettledUnmerged, 'PROJECT_SETTLED_UNMERGED (sealed)');
+
+  const unsealedSettledUnmerged = buildCoordinatorDeliveryMessage(settledUnmerged, 'Unsealed');
+  assert.match(unsealedSettledUnmerged, /promotion candidate/);
+  assert.match(unsealedSettledUnmerged, /merge_receipt/);
+});
+
+test('looks-finished ON_PROJECT_BRANCH and job list differ cleanly between sealed and unsealed projects', () => {
+  const ON_BRANCH_DEF = randomUUID();
+  const settled = projectTasksSettledFact(PROJECT, [{ taskId: TASK, status: 'DONE' }], [
+    {
+      key: criterionKeyOf(ON_BRANCH_DEF),
+      text: 'Branch criterion',
+      satisfied: true,
+      landing: 'ON_INTEGRATION_LINE',
+      serving: [],
+    },
+  ])!;
+  const standing = standardSetConfirmationStanding(VERSION, CONFIRMATION);
+  const reading: DerivedProjectDoneReading = {
+    standing,
+    derived: deriveProjectDone([{
+      definitionId: ON_BRANCH_DEF,
+      satisfied: true,
+      landing: 'ON_INTEGRATION_LINE',
+      independence: 'INDEPENDENT',
+      conflicts: [],
+      remedy: null,
+      landingReason: 'ON_PROJECT_BRANCH',
+    }], standing.state),
+    satisfaction: [],
+    inFlight: [],
+  };
+
+  const sealed = buildCoordinatorDeliveryMessage(settled, 'Sealed', reading, {
+    escalationSeconds: 3600,
+    policySealed: true,
+  });
+  assert.match(sealed, /ON_PROJECT_BRANCH — [^.\n]*landing_submit_candidate/);
+  assert.match(sealed, /STAGE_TASK, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE/);
+  assert.match(sealed, /ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes/);
+  assertNoSealedBannedCopy(sealed, 'buildLooksFinishedMessage (sealed)');
+
+  const unsealed = buildCoordinatorDeliveryMessage(settled, 'Unsealed', reading, {
+    escalationSeconds: 3600,
+    policySealed: false,
+  });
+  assert.match(
+    unsealed,
+    /ON_PROJECT_BRANCH — the work is on the project branch with commits of its own, but no job is merging it into main/,
+  );
+  assert.match(
+    unsealed,
+    /LAND_TASK, STAGE_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE/,
+  );
+  assert.match(unsealed, /Do not patch a receipt onto a zero-commit task with merge_receipt/);
 });

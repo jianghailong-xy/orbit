@@ -63,7 +63,10 @@ export function judgmentSessionTitle(projectTitle: string): string {
  * member added without a sentence here should open its session saying so rather than saying
  * nothing.
  */
-export function describeWakeFact(fact: WakeFact): string {
+export function describeWakeFact(
+  fact: WakeFact,
+  options: { policySealed?: boolean } = {},
+): string {
   const detail = (fact.detail ?? {}) as Record<string, unknown>;
   switch (fact.event) {
     case 'ATTEMPT_ENDED_UNSETTLED':
@@ -93,6 +96,13 @@ export function describeWakeFact(fact: WakeFact): string {
         `${String(detail.criterionKey ?? fact.subjectId)} are DONE.`
       );
     case 'CRITERION_UNLANDED':
+      if (options.policySealed) {
+        return (
+          `All ${String(detail.taskCount ?? 'the')} tasks serving acceptance criterion ` +
+          `${String(detail.criterionKey ?? fact.subjectId)} are DONE, but their work has not yet landed ` +
+          `on the default branch through a landing candidate (landing: ${String(detail.landing ?? 'unknown')}).`
+        );
+      }
       return (
         `All ${String(detail.taskCount ?? 'the')} tasks serving acceptance criterion ` +
         `${String(detail.criterionKey ?? fact.subjectId)} are DONE, but no merge receipt proves that their ` +
@@ -230,6 +240,15 @@ export function describeWakeFact(fact: WakeFact): string {
     case 'PROJECT_SETTLED_UNMERGED': {
       const commits = unmergedCommitsOf(fact);
       const short = commits.map((sha) => sha.slice(0, 10));
+      if (options.policySealed) {
+        return (
+          `This project has settled (DONE), but ${String(detail.taskCount ?? 'some')} pieces of work on its `
+          + 'integration line have not been landed into the default branch: '
+          + `${short.length > 0 ? short.join(', ') : '(the commit list is below)'}. `
+          + 'No landing candidate has landed them on the default branch, and after settlement no write will '
+          + 'come along to rediscover them.'
+        );
+      }
       return (
         `This project has settled (DONE), but ${String(detail.taskCount ?? 'some')} pieces of work on its `
         + 'integration line have not been merged back into the default branch: '
@@ -302,6 +321,20 @@ function landingGateBlock(detail: Record<string, unknown>): string {
 function unmergedCommitsOf(fact: WakeFact): string[] {
   const detail = (fact.detail ?? {}) as Record<string, unknown>;
   return Array.isArray(detail.commits) ? detail.commits.map((sha) => String(sha)) : [];
+}
+
+/** The tasks a `LANDING_WORK_READY` or `PROJECT_SETTLED_UNMERGED` fact names in `detail.tasks`. */
+function factTasksOf(fact: WakeFact): Array<{ taskId: string; title: string | null; sha: string | null }> {
+  const detail = (fact.detail ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(detail.tasks)) return [];
+  return detail.tasks
+    .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+    .map((entry) => ({
+      taskId: typeof entry.taskId === 'string' ? entry.taskId : '',
+      title: typeof entry.title === 'string' && entry.title.trim() !== '' ? entry.title.trim() : null,
+      sha: typeof entry.sha === 'string' && entry.sha.trim() !== '' ? entry.sha.trim() : null,
+    }))
+    .filter((entry) => entry.taskId.length > 0);
 }
 
 /**
@@ -583,13 +616,20 @@ export function buildCoordinatorDeliveryMessage(
   /** The projection and the standing it was folded from. Only `PROJECT_ACCEPTANCE_LANDED` and
    *  `PROJECT_TASKS_SETTLED` read it, and absent reads as not confirmed. */
   reading?: DerivedProjectDoneReading | null,
-  /** The project's `exceptionEscalationSeconds`, which `PROJECT_TASKS_SETTLED` quotes; and when the
-   *  account owner pressed Reopen, while that press still stands. */
-  options: { escalationSeconds?: number; reopenedAt?: Date | null } = {},
+  /** The project's `exceptionEscalationSeconds`, which `PROJECT_TASKS_SETTLED` quotes; when the
+   *  account owner pressed Reopen, while that press still stands; and whether the project has a
+   *  sealed `ProjectLandingPolicy`. */
+  options: { escalationSeconds?: number; reopenedAt?: Date | null; policySealed?: boolean } = {},
 ): string {
   const projectId = uuidToBase62(fact.projectId);
   if (fact.event === 'PROJECT_TASKS_SETTLED' && reading) {
-    return buildLooksFinishedMessage(fact, projectTitle, reading, options.escalationSeconds);
+    return buildLooksFinishedMessage(
+      fact,
+      projectTitle,
+      reading,
+      options.escalationSeconds,
+      options.policySealed === true,
+    );
   }
   if (fact.event === 'PROJECT_ACCEPTANCE_LANDED') {
     const standing = reading?.standing;
@@ -897,13 +937,32 @@ export function buildCoordinatorDeliveryMessage(
     );
   }
   if (fact.event === 'LANDING_WORK_READY') {
+    const staged = factTasksOf(fact);
+    const taskIds = staged.map((entry) => uuidToBase62(entry.taskId));
+    const stagedBlock = staged.length > 0
+      ? `Staged tasks to submit (taskIds: [${taskIds.join(', ')}]):\n`
+        + staged.map((entry) => {
+          const id = uuidToBase62(entry.taskId);
+          const title = entry.title ? ` “${entry.title}”` : '';
+          const shortSha = entry.sha ? ` (${entry.sha.slice(0, 10)})` : '';
+          return `- ${id}${title}${shortSha}`;
+        }).join('\n')
+        + '\n\n'
+      : '';
     return (
       `From Orbit · staged code work is ready to land for project “${projectTitle}”\n\n`
-      + `${describeWakeFact(fact)}\n\n`
-      + 'Check task_list and project_get to see whether parallel sibling tasks are still in flight or whether '
-      + 'this work is ready to submit as a Landing Candidate (landing_submit_candidate).\n\n'
+      + `${describeWakeFact(fact, { policySealed: true })}\n\n`
+      + stagedBlock
+      + `On this sealed-policy project, landing_submit_candidate (projectId: ${projectId}) is the only `
+      + 'route to main: Orbit will not land staged commits on its own, and work must go through a '
+      + 'Landing Candidate and the Policy Gate rather than being merged directly into main. Under '
+      + 'ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes; under '
+      + 'AUTOMATIC, Orbit lands the candidate onto main once the Policy Gate passes.\n\n'
+      + 'Check task_list and project_get to see whether parallel sibling tasks are still in flight or '
+      + 'whether to submit these task IDs now with landing_submit_candidate.\n\n'
       + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
-      + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `state: project_landing_get (projectId: ${projectId}) reads its landing candidates and policy, `
+      + `project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
       + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
       + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
       + 'you are reading it only after that turn ended, so go by the state you have just read from the '
@@ -954,6 +1013,36 @@ export function buildCoordinatorDeliveryMessage(
   }
   if (fact.event === 'PROJECT_SETTLED_UNMERGED') {
     const commits = unmergedCommitsOf(fact);
+    if (options.policySealed) {
+      const tasks = factTasksOf(fact);
+      const taskIds = tasks.map((entry) => uuidToBase62(entry.taskId));
+      return (
+        `From Orbit · project “${projectTitle}” has settled, and work is still sitting on its integration `
+        + 'line, not in main\n\n'
+        + `${describeWakeFact(fact, { policySealed: true })}\n\n`
+        + (commits.length > 0
+          ? `Commits to land: ${commits.map((sha) => `\`${sha}\``).join(', ')}\n\n`
+          : '')
+        + (taskIds.length > 0
+          ? `Tasks to land (taskIds: [${taskIds.join(', ')}])\n\n`
+          : '')
+        + `On this sealed-policy project, landing_submit_candidate (projectId: ${projectId}) is the only `
+        + 'route to main: Orbit will not land these commits on its own, and work must not be merged into '
+        + 'main directly. Because this project is currently settled (DONE), first read the goal with '
+        + 'project_get, the landing state with project_landing_get, and each task’s status with task_list, '
+        + 'and inspect those commits yourself; if these commits belong on main, request reopen with '
+        + `project_request_reopen (projectId: ${projectId}) if needed and submit them through `
+        + `landing_submit_candidate (projectId: ${projectId}) so they clear the Policy Gate (under ASK_OWNER, `
+        + 'the account owner’s merge card appears only after the Policy Gate passes).\n\n'
+        + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+        + `state: project_landing_get (projectId: ${projectId}) reads its landing candidates and policy, `
+        + `project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+        + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+        + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+        + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+        + 'database yourself.'
+      );
+    }
     return (
       `From Orbit · project “${projectTitle}” has settled, and work is still sitting on its integration `
       + 'line, not in main\n\n'
@@ -973,6 +1062,26 @@ export function buildCoordinatorDeliveryMessage(
       + 'the shas in this message alone.\n\n'
       + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
       + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+      + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+      + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+      + 'database yourself.'
+    );
+  }
+  if (options.policySealed) {
+    return (
+      `From Orbit · project “${projectTitle}” has finished work that has not landed on main\n\n`
+      + `${describeWakeFact(fact, { policySealed: true })}\n\n`
+      + `On this sealed-policy project, landing_submit_candidate (projectId: ${projectId}) is the only `
+      + 'route to main: Orbit will not land staged commits on its own, and work must go through a Landing '
+      + 'Candidate and the Policy Gate rather than being merged directly into main. Under ASK_OWNER, the '
+      + 'account owner’s merge card appears only after the Policy Gate passes. Check task_list and '
+      + 'project_landing_get to confirm the serving tasks are staged and submit them with '
+      + 'landing_submit_candidate; if staging failed or a task has no staged branch, inspect the task and '
+      + 'resolve that before submitting.\n\n'
+      + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+      + `state: project_landing_get (projectId: ${projectId}) reads its landing candidates and policy, `
+      + `project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
       + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
       + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
       + 'you are reading it only after that turn ended, so go by the state you have just read from the '
@@ -1049,6 +1158,15 @@ const LANDING_REASON_SENTENCES: Readonly<Record<CriterionLandingReason, string>>
   CODELESS: 'its tasks worked in another repository, so nothing of it lands here',
 };
 
+const SEALED_ON_PROJECT_BRANCH_SENTENCE =
+  'the work is on the project branch with commits of its own, and no landing candidate is moving it to main '
+  + '— submit a landing candidate with landing_submit_candidate';
+
+function landingReasonSentence(reason: CriterionLandingReason, policySealed: boolean): string {
+  if (policySealed && reason === 'ON_PROJECT_BRANCH') return SEALED_ON_PROJECT_BRANCH_SENTENCE;
+  return LANDING_REASON_SENTENCES[reason];
+}
+
 /** The counts line, from the projection's own counts: the one place they are added up. */
 function renderLandingCounts(reading: DerivedProjectDoneReading): string {
   const { counts } = reading.derived;
@@ -1081,6 +1199,7 @@ function buildLooksFinishedMessage(
   projectTitle: string,
   reading: DerivedProjectDoneReading,
   escalationSeconds: number | undefined,
+  policySealed = false,
 ): string {
   const projectId = uuidToBase62(fact.projectId);
   const texts = new Map(settledCriteriaOf(fact).map((criterion) => [criterion.key, criterion.text]));
@@ -1093,17 +1212,26 @@ function buildLooksFinishedMessage(
       const text = texts.get(key);
       const reason = criterion.landingReason ?? 'NO_RECEIPT';
       return (
-        `- ${text ? `“${text}” (key ${key})` : `key ${key}`}: ${reason} — ${LANDING_REASON_SENTENCES[reason]}`
+        `- ${text ? `“${text}” (key ${key})` : `key ${key}`}: ${reason} — ${landingReasonSentence(reason, policySealed)}`
       );
     })
     .join('\n');
   const window = escalationSeconds !== undefined ? ` (currently ${escalationSeconds} seconds)` : '';
+  const inFlightJobsText = policySealed
+    ? 'no landing or candidate job is in flight (STAGE_TASK, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE). '
+    : 'no landing or merge-into-main job is in flight '
+      + '(LAND_TASK, STAGE_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE). ';
+  const zeroCommitNote = policySealed
+    ? 'On this sealed-policy project, landing_submit_candidate is the only route to main (under ASK_OWNER, '
+      + 'the account owner’s merge card appears only after the Policy Gate passes); do not try to bypass the '
+      + 'Policy Gate for a zero-commit task.\n\n'
+    : 'Do not patch a receipt onto a zero-commit task with merge_receipt: a receipt records only a merge that '
+      + 'really happened.\n\n';
   return (
     `From Orbit · project “${projectTitle}” looks finished, but Orbit cannot record it Done by itself\n\n`
-    + `${describeWakeFact(fact)}\n\n`
+    + `${describeWakeFact(fact, { policySealed })}\n\n`
     + 'What Orbit has checked: every acceptance criterion is satisfied by the tasks serving it; no task is '
-    + 'running or queued; no open item is left unhandled; no landing or merge-into-main job is in flight '
-    + '(LAND_TASK, CHECK_PROMOTION, LAND_PROMOTION). '
+    + `running or queued; no open item is left unhandled; ${inFlightJobsText}`
     + `But the derivation still holds Done back (${reading.derived.withheld.join(', ')}). `
     + 'The acceptance criteria below do not count as landed yet — Orbit cannot prove their work is on main — '
     + 'with the reason for each:\n'
@@ -1121,8 +1249,7 @@ function buildLooksFinishedMessage(
     + 'of asking the owner to accept unmerged code. A task whose '
     + 'only purpose is getting work into main serves no acceptance criterion; do not give it a criterionKey — '
     + 'hanging it on a satisfied criterion makes that criterion unsatisfied again. '
-    + 'Do not patch a receipt onto a zero-commit task with merge_receipt: a receipt records only a merge that '
-    + 'really happened.\n\n'
+    + zeroCommitNote
     + `If you do neither, and this project’s exceptionEscalationSeconds${window} pass after this message with `
     + 'no request to close, Record as done… appears in the account owner’s Needs you, and the account owner '
     + 'decides for themselves.\n\n'

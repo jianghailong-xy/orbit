@@ -4,6 +4,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
+  buildCoordinatorDeliveryMessage,
+  describeWakeFact,
+} from './coordinator-judgment-opening';
+import {
   COORDINATOR_WAKE_EVENTS,
   COORDINATOR_WAKE_STATUSES,
   RETIRED_COORDINATOR_WAKE_EVENTS,
@@ -17,16 +21,22 @@ import {
   deliveryVersion,
   dependentReadyFact,
   isSettledTaskStatus,
+  landingCandidateDeclinedFact,
   landingWorkReadyFact,
   landingWorkReadyVersion,
   projectAcceptanceLandedFact,
+  projectBlockerRaisedFact,
+  projectMergedIntoUpstreamFact,
   projectSettledUnmergedFact,
   projectTasksSettledFact,
   settlementVersion,
+  taskDispatchRefusedFact,
   taskRunStoppedFact,
   unmergedLineVersion,
   wakeIdempotencyKey,
 } from './coordinator-wake';
+import { criterionKeyOf, standardSetConfirmationStanding } from './project-acceptance';
+import { deriveProjectDone, type DerivedProjectDoneReading } from './project-done-derived';
 
 /**
  * Unit T2's pure half: what a wake fact IS, and what makes two deliveries of one the same.
@@ -576,4 +586,158 @@ test('the wake fact reducer owns no timer', () => {
       );
     }
   }
+});
+
+test('every wake event has a non-default describeWakeFact rendering and sealed landing wakes forbid v1 copy', () => {
+  const blockerId = '00000000-0000-7000-8000-0000000000d1';
+  const defId = '00000000-0000-7000-8000-0000000000d2';
+  const facts: Record<(typeof COORDINATOR_WAKE_EVENTS)[number], ReturnType<typeof attemptBudgetSpentFact>> = {
+    ATTEMPT_ENDED_UNSETTLED: attemptEndedUnsettledFact({
+      projectId: PROJECT, taskId: TASK, taskStatus: 'FAILED', sessionId: SESSION_ONE,
+    })!,
+    ATTEMPT_BUDGET_SPENT: attemptBudgetSpentFact({
+      projectId: PROJECT, taskId: TASK, sessionId: SESSION_ONE, dimension: 'WALL_CLOCK',
+    }),
+    PROJECT_TASKS_SETTLED: projectTasksSettledFact(PROJECT, [{ taskId: TASK, status: 'DONE' }], [
+      { key: criterionKeyOf(defId), text: 'Branch work', satisfied: true, landing: 'ON_INTEGRATION_LINE', serving: [] },
+    ])!,
+    PROJECT_ACCEPTANCE_LANDED: projectAcceptanceLandedFact(
+      PROJECT,
+      [{ taskId: TASK, status: 'DONE' }],
+      [{ key: criterionKeyOf(defId), text: 'Branch work', satisfied: true, landing: 'LANDED', serving: [] }],
+    )!,
+    CRITERION_READY: criterionReadyFact(PROJECT, 'k1', [{ taskId: TASK, status: 'DONE' }])!,
+    CRITERION_UNLANDED: criterionUnlandedFact(
+      PROJECT, 'k1', [{ taskId: TASK, status: 'DONE' }], 'ON_INTEGRATION_LINE',
+    )!,
+    COMPLETION_EVIDENCE_REVISED: {
+      event: 'COMPLETION_EVIDENCE_REVISED',
+      projectId: PROJECT,
+      subjectType: 'TASK',
+      subjectId: TASK,
+      subjectVersion: '1',
+      detail: { evidenceRevision: '1' },
+    },
+    COMPLETION_ACK_STALE: {
+      event: 'COMPLETION_ACK_STALE',
+      projectId: PROJECT,
+      subjectType: 'TASK',
+      subjectId: TASK,
+      subjectVersion: '1',
+      detail: { reason: 'stale' },
+    },
+    CRITERIA_DECISION_PENDING: {
+      event: 'CRITERIA_DECISION_PENDING',
+      projectId: PROJECT,
+      subjectType: 'PROJECT',
+      subjectId: PROJECT,
+      subjectVersion: 'intent-1',
+      detail: { intentId: 'intent-1', actionDigest: 'a'.repeat(64) },
+    },
+    TASK_DISPATCH_REFUSED: taskDispatchRefusedFact({
+      projectId: PROJECT,
+      taskId: TASK,
+      taskTitle: 'Pinned',
+      refusal: {
+        sessionId: SESSION_ONE,
+        refusedAt: '2026-12-21T00:00:00.000Z',
+        code: 'BASE_MISSING_COMMIT',
+        fixAction: 'REBASE',
+        baseSha: sha('a'),
+        ref: 'refs/heads/main',
+        missing: [],
+        reason: 'missing',
+      } as never,
+    }),
+    DEPENDENT_READY: dependentReadyFact({
+      projectId: PROJECT, taskId: TASK, title: 'Downstream', dispatchEpoch: 1,
+    }),
+    PROJECT_SETTLED_UNMERGED: projectSettledUnmergedFact(PROJECT, [
+      { taskId: TASK, title: 'Leftover', sha: sha('b') },
+    ])!,
+    PROJECT_BLOCKER_RAISED: projectBlockerRaisedFact({
+      projectId: PROJECT, blockerId, taskId: TASK, detail: { blockerId, blockerKind: 'SCOPE', taskTitle: 'Blocked' },
+    }),
+    TASK_RUN_STOPPED: taskRunStoppedFact({
+      projectId: PROJECT, taskId: TASK, taskTitle: 'Stopped', sessionId: SESSION_ONE, stopKey: 'turn', lastWords: null,
+    }),
+    PROJECT_MERGED_INTO_UPSTREAM: projectMergedIntoUpstreamFact({
+      projectId: PROJECT, promotionId: SESSION_TWO, upstreamRef: 'refs/heads/main', mergedSha: sha('c'),
+      taskCount: 1, automatic: true,
+    }),
+    LANDING_WORK_READY: landingWorkReadyFact(PROJECT, [
+      { taskId: TASK, title: 'Staged', sha: sha('d'), targetRef: 'refs/heads/project/demo' },
+    ])!,
+    LANDING_CANDIDATE_DECLINED: landingCandidateDeclinedFact({
+      projectId: PROJECT,
+      candidateId: SESSION_TWO,
+      upstreamRef: 'refs/heads/main',
+      gateVerdict: 'FAIL',
+      gateSummary: 'failed',
+      taskCount: 1,
+      declineReason: null,
+      declineReasonKind: 'NEEDS_CHANGES',
+    }),
+  };
+
+  for (const event of COORDINATOR_WAKE_EVENTS) {
+    assert.doesNotMatch(describeWakeFact(facts[event]), /happened; its subject is/, event);
+    assert.doesNotMatch(describeWakeFact(facts[event], { policySealed: true }), /happened; its subject is/, event);
+  }
+
+  const standing = standardSetConfirmationStanding(
+    { digest: 'a'.repeat(64), material: [] },
+    {
+      criteriaDigest: 'a'.repeat(64),
+      criteriaMaterial: [],
+      confirmedAt: new Date('2026-12-21T00:00:00.000Z'),
+      confirmedById: blockerId,
+    },
+  );
+  const reading: DerivedProjectDoneReading = {
+    standing,
+    derived: deriveProjectDone([{
+      definitionId: defId,
+      satisfied: true,
+      landing: 'ON_INTEGRATION_LINE',
+      independence: 'INDEPENDENT',
+      conflicts: [],
+      remedy: null,
+      landingReason: 'ON_PROJECT_BRANCH',
+    }], standing.state),
+    satisfaction: [],
+    inFlight: [],
+  };
+
+  const sealedMessages = [
+    ['LANDING_WORK_READY', buildCoordinatorDeliveryMessage(facts.LANDING_WORK_READY, 'Demo', null, { policySealed: true })],
+    ['CRITERION_UNLANDED', buildCoordinatorDeliveryMessage(facts.CRITERION_UNLANDED, 'Demo', null, { policySealed: true })],
+    ['PROJECT_SETTLED_UNMERGED', buildCoordinatorDeliveryMessage(facts.PROJECT_SETTLED_UNMERGED, 'Demo', null, { policySealed: true })],
+    ['ON_PROJECT_BRANCH / looks-finished', buildCoordinatorDeliveryMessage(facts.PROJECT_TASKS_SETTLED, 'Demo', reading, { policySealed: true })],
+  ] as const;
+
+  for (const [name, message] of sealedMessages) {
+    assert.match(message, /landing_submit_candidate/, `${name} must name landing_submit_candidate`);
+    for (const forbidden of [
+      /manual merge/i,
+      /merge by hand/i,
+      /merge_receipt/,
+      /merge receipt/i,
+      /project_merge_evidence/,
+      /CHECK_PROMOTION/,
+      /LAND_PROMOTION/,
+      /promotion/i,
+    ]) {
+      assert.doesNotMatch(message, forbidden, `${name} must not match ${forbidden}`);
+    }
+  }
+
+  const unsealedSettled = buildCoordinatorDeliveryMessage(facts.PROJECT_SETTLED_UNMERGED, 'Demo');
+  assert.match(unsealedSettled, /promotion candidate/);
+  assert.match(unsealedSettled, /merge_receipt/);
+  const unsealedUnlanded = buildCoordinatorDeliveryMessage(facts.CRITERION_UNLANDED, 'Demo');
+  assert.match(unsealedUnlanded, /project_merge_evidence/);
+  const unsealedLooks = buildCoordinatorDeliveryMessage(facts.PROJECT_TASKS_SETTLED, 'Demo', reading);
+  assert.match(unsealedLooks, /LAND_TASK, STAGE_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE/);
+  assert.match(unsealedLooks, /the work is on the project branch with commits of its own, but no job is merging it into main/);
 });
