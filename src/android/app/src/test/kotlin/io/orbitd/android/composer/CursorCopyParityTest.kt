@@ -3,6 +3,7 @@ package io.orbitd.android.composer
 import io.orbitd.android.composer.CursorRuntime.RunnerState
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.management.CursorCopy
@@ -60,21 +61,33 @@ class CursorCopyParityTest {
     }
 
     @Test fun theSignInLinkAndTheUsageSayWhatTheWebSays() {
-        val words = listOf(CursorCopy.signInLead(adding = true, again = false), CursorCopy.signInLead(adding = false, again = true),
-            CursorCopy.signInLead(adding = false, again = false), CursorCopy.OPEN_SITE, CursorCopy.WAITING, CursorCopy.expiry(0),
-            CursorCopy.USAGE_UNAVAILABLE)
-        words.forEach { assertTrue("the web says \"$it\"", web.contains(it)) }
+        // The link's words are the web's catalog keys, and this app's lines are theirs in either language.
+        assertShared("components/RunnerSignIn.tsx", "management/CursorEngine.kt", Projects.runnerSignInCursorAdding,
+            Projects.runnerSignInCursorAgain, Projects.runnerSignInCursorThis, Projects.runnerSignInOpenCursor,
+            Projects.runnerSignInWaitingYou, Projects.runnerSignInLinkExpires, Projects.runnerSignInLinkExpired)
+        assertTrue("the web says \"${CursorCopy.USAGE_UNAVAILABLE}\"", web.contains(CursorCopy.USAGE_UNAVAILABLE))
+        assertEquals("Sign in on cursor.com with the account you are adding:", CursorCopy.signInLead(adding = true, again = false))
+        assertEquals("使用你要添加的账号登录 cursor.com：", CursorCopy.signInLead(adding = true, again = false, l10n = zh))
+        assertEquals("Open cursor.com", CursorCopy.OPEN_SITE)
+        assertEquals("打开 cursor.com", CursorCopy.openSite(zh))
+        assertEquals("Waiting for you to sign in…", CursorCopy.WAITING)
+        assertEquals("正在等待你登录…", CursorCopy.waiting(zh))
         assertEquals("link expires in 26 min", CursorCopy.expiry(26))
-        assertTrue(web.contains("link expires in \${left} min"))
+        assertEquals("链接将在 26 分钟后过期", CursorCopy.expiry(26, zh))
+        assertTrue(web.contains("t('projects.runnerSignInLinkExpires', { minutes: String(left) })"))
         // The quota card's line on Cursor's answer, and its way to another account around that account's name.
         assertShared("components/Transcript.tsx", "reader/AutoRetryLogic.kt", Sessions.transcriptCursorAnswered, Sessions.transcriptCursorElsewhere)
         assertEquals("Cursor answered “Upgrade your plan to continue”.",
             AutoRetryLogic.cursorLine(AutoRetryLogic.CursorQuota("Default"), "Upgrade your plan to continue"))
         assertEquals("This conversation can’t move to Team yet — " to "start a new session on Team.", AutoRetryLogic.cursorElsewhere("Team"))
         // The link's buttons are the web's words in the board's title case (iOS 3).
-        listOf(CursorCopy.COPY_LINK, CursorCopy.LINK_COPIED, CursorCopy.GET_A_NEW_LINK).forEach {
-            assertTrue("the web says \"$it\"", web.contains("'$it'", ignoreCase = true))
+        val en = OrbitL10n(UiLanguage.EN)
+        listOf(Projects.runnerSignInCopyLink to CursorCopy.COPY_LINK, Projects.runnerSignInLinkCopied to CursorCopy.LINK_COPIED,
+            Projects.runnerSignInNewLink to CursorCopy.GET_A_NEW_LINK).forEach { (key, words) ->
+            assertTrue("the web says $key", web.contains("t('$key')"))
+            assertTrue("\"$words\" is the web's \"${en.t(key)}\"", en.t(key).equals(words, ignoreCase = true))
         }
+        assertEquals("获取新链接", CursorCopy.getANewLink(zh))
     }
 
     /** "Usage unavailable — …" as the board's iOS 2 ③ draws it, which Android follows, and as the catalog words OrbitKit's

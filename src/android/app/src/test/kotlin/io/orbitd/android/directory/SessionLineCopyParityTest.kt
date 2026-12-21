@@ -24,8 +24,13 @@ class SessionLineCopyParityTest {
     private val header = swift("SessionHeader.swift")
     private val zh = OrbitL10n(UiLanguage.ZH_HANS)
 
-    private fun assertDeclares(source: String, file: String, name: String, value: String) =
-        assertTrue("$file no longer declares $name as \"$value\"", source.contains("static let $name = \"$value\""))
+    /** The Swift word `name` is the catalog's `projects.key` (its `Words` property renders that key), and this client says the same. */
+    private fun assertDeclares(source: String, file: String, name: String, key: String, value: String) {
+        assertTrue("$file no longer renders $name from OrbitL10n.Projects.$key",
+            Regex("var $name: String \\{ \\w+(\\.t)?\\(OrbitL10n\\.Projects\\.$key\\) \\}").containsMatchIn(source))
+        assertEquals(name, OrbitL10n(UiLanguage.EN).t("projects.$key"), value)
+        assertTrue(name, zh.t("projects.$key") != value)
+    }
 
     @Test fun everyWordIsASwiftWord() {
         val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/directory/SessionLine.kt").readText()
@@ -61,11 +66,12 @@ class SessionLineCopyParityTest {
 
     /** Who has a report under review: OwnerConfirmationReview.swift's `underReviewLine`, over the review bar's words. */
     @Test fun theReviewLineIsItsOwnersSwift() {
-        val template = SessionLineCopy.underReviewLine("§").replace(OwnerReview.underReview, "\\(underReview)").replace("§", "\\(reviewerName(reviewerTitle))")
+        val template = SessionLineCopy.underReviewLine("§").replace(OwnerReview.underReview, "\\(Words(l10n).underReview)")
+            .replace("§", "\\(reviewerName(reviewerTitle, l10n: l10n))")
         assertTrue("OwnerConfirmationReview.swift no longer contains \"$template\"", swift("OwnerConfirmationReview.swift").contains("\"$template\""))
         val confirmation = swift("OwnerConfirmation.swift")
-        assertDeclares(confirmation, "OwnerConfirmation.swift", "underReview", OwnerReview.underReview)
-        assertDeclares(confirmation, "OwnerConfirmation.swift", "reviewerFallback", OwnerReview.reviewerFallback)
+        assertDeclares(confirmation, "OwnerConfirmation.swift", "underReview", "confirmReviewUnder", OwnerReview.underReview)
+        assertDeclares(confirmation, "OwnerConfirmation.swift", "reviewerFallback", "confirmReviewer", OwnerReview.reviewerFallback)
     }
 
     /** What waits on you, in its owners' words: `SessionHeader.waitingWord`'s every kind, and the words each kind borrows. */
@@ -73,11 +79,11 @@ class SessionLineCopyParityTest {
         mapOf("ownerConfirmation" to "OwnerConfirmations.waitingForConfirmation", "ownerItem" to "NeedsYouLogic.oldestItemWord(s.ownerItems, l10n: l10n) ?? unnamedWord",
             "startRequest" to "StartProject.readyToStart", "doneRequest" to "ProjectDone.readyToClose", "recordAsDone" to "ProjectDone.recordAsDoneRow",
         ).forEach { (kind, word) -> assertTrue("SessionHeader.waitingWord no longer says $word for .$kind", Regex("case \\.$kind:\\s+return ${Regex.escape(word)}\n").containsMatchIn(header)) }
-        assertDeclares(swift("OwnerConfirmation.swift"), "OwnerConfirmation.swift", "waitingForConfirmation", OwnerConfirmationCopy.waitingForConfirmation)
-        assertDeclares(swift("StartProject.swift"), "StartProject.swift", "readyToStart", StartProjectCopy.readyToStart)
+        assertDeclares(swift("OwnerConfirmation.swift"), "OwnerConfirmation.swift", "waitingForConfirmation", "confirmTaskWaiting", OwnerConfirmationCopy.waitingForConfirmation)
+        assertDeclares(swift("StartProject.swift"), "StartProject.swift", "readyToStart", "startReadyToStart", StartProjectCopy.readyToStart)
         val done = swift("ProjectDone.swift")
-        assertDeclares(done, "ProjectDone.swift", "readyToClose", ProjectDone.readyToClose)
-        assertDeclares(done, "ProjectDone.swift", "recordAsDoneRow", ProjectDone.recordAsDoneRow)
+        assertDeclares(done, "ProjectDone.swift", "readyToClose", "doneReadyToClose", ProjectDone.readyToClose)
+        assertDeclares(done, "ProjectDone.swift", "recordAsDoneRow", "doneProjectRecordAsDoneRow", ProjectDone.recordAsDoneRow)
         val swiftNeedsYou = swift("NeedsYou.swift")
         val kotlinNeedsYou = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/cards/NeedsYou.kt").readText()
         mapOf("coordinatorQuestion" to "COORDINATOR_QUESTION", "escalated" to "ESCALATED", "fusePaused" to "FUSE_PAUSED").forEach { (case, kind) ->
@@ -97,7 +103,8 @@ class SessionLineCopyParityTest {
 
     /** Orbit first on both lines that show a pending message, then the outsider, then the sender: OrbitKit's order. */
     @Test fun orbitIsAskedFirstOnBothLines() {
-        assertDeclares(line, "SessionLine.swift", "orbit", SessionLineCopy.orbit)
+        // Orbit is the product's name, the same word in both languages, so neither client keeps it in the catalog.
+        assertTrue("SessionLine.swift no longer names Orbit", line.contains("static let orbit = \"${SessionLineCopy.orbit}\""))
         assertTrue("SessionLine.swift no longer says a notification's own sentence",
             line.contains("mark.coordinatorDelivery.map(CoordinatorDeliveryCard.sentence)"))
         assertEquals("SessionLine.swift no longer asks Orbit first on both lines that show a pending message", 2,

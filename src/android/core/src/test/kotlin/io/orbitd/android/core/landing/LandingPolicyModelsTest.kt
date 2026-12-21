@@ -1,5 +1,9 @@
 package io.orbitd.android.core.landing
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
@@ -255,5 +259,45 @@ class LandingPolicyModelsTest {
         assertTrue(LandingPolicyCopy.reasonFolds("a\nb\nc\nd\ne"))
         assertEquals("Show more", LandingPolicyCopy.changeShowMore)
         assertEquals("Show less", LandingPolicyCopy.changeShowLess)
+    }
+
+    /** Every word set renders in Chinese from the catalog, while the English objects keep the English the tests above hold. */
+    @Test fun theWordSetsRenderInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val policy = LandingPolicyWords(zh)
+        val review = LandingOwnerReviewWords(zh)
+        val card = LandingCandidateWords(zh)
+        assertEquals(zh.t(Projects.landingSettingsSection), policy.sectionTitle)
+        assertEquals(zh.t(Projects.landingIntoBranch, mapOf("branch" to "main")), policy.intoTarget("main"))
+        assertEquals(zh.t(Projects.landingSettingsHardGuardrailsCount, mapOf("count" to 3)), policy.guardrailSummary(3, false))
+        assertEquals(zh.t(Projects.landingSettingsOneLegacy), policy.guardrailSummary(1, true))
+        assertEquals(zh.t(Projects.startBarConfirmsPolicy, mapOf("count" to 3)), policy.startFooterCriteriaAndPolicy(3))
+        assertEquals(zh.t(Projects.landingChangePrimary), policy.changePrimary)
+        assertEquals(zh.t(Projects.landingReviewChecksDone, mapOf("count" to 2, "sha" to "abc1234")), review.checksDone(2, "abc1234"))
+        assertEquals(zh.t(Projects.landingReviewFailsSameOnMainShaDetail, mapOf("sha" to "abc1234", "detail" to "x")), review.failsSameOnMain("abc1234", "x"))
+        assertEquals(zh.t(Projects.landingReviewDeclineReason, mapOf("reason" to zh.t(Projects.landingReviewDeclineNeedsChanges), "note" to "Wait")),
+            review.recordedReason(LandingDeclineKind.NEEDS_CHANGES.reason("Wait")))
+        assertEquals("Needs changes: Wait", LandingDeclineKind.NEEDS_CHANGES.reason("Wait"))
+        assertEquals("Needs changes: Wait", LandingOwnerReviewCopy.recordedReason("Needs changes: Wait"))
+        assertEquals(zh.t(Projects.landingCardLandingInto, mapOf("branch" to "main", "count" to 1)), card.landingInto("main", 1))
+        assertEquals(zh.t(Projects.landingCardLandedIntoBranchSha, mapOf("branch" to "main", "sha" to "abc1234")), card.landedInto("main", "abc1234", 0))
+        assertEquals(zh.t(Projects.landingStateVerifying), card.statePill(LandingCandidateStates.VERIFYING))
+        assertEquals("landing_submit_candidate", card.toolLabel)
+        for ((english, chinese) in listOf(LandingPolicyCopy.sectionTitle to policy.sectionTitle, LandingOwnerReviewCopy.declineTitle to review.declineTitle,
+                LandingCandidateCopy.gatePassed to card.gatePassed, LandingCandidateCopy.landedInto("main", null, 0) to card.landedInto("main", null, 0))) {
+            assertNotEquals(english, chinese)
+        }
+        // The English objects: what the English UI drew before.
+        assertEquals("Landed into main", LandingCandidateCopy.landedInto("main", null, 0))
+        assertEquals("Landed into main · abc1234", LandingCandidateCopy.landedInto("main", "abc1234", 0))
+        assertEquals("Landing into main", LandingCandidateCopy.landingInto("main", 0))
+        assertEquals("1 legacy", LandingPolicyCopy.guardrailSummary(1, true))
+        assertEquals("Superseded", LandingCandidateCopy.statePill(LandingCandidateStates.SUPERSEDED))
+        assertEquals("Exit 2 on this tree · checking whether main fails the same way…", LandingOwnerReviewCopy.checkingMain(2))
+        assertEquals("Fixing “lint”, then submits a new landing · 2 checks still to run", LandingOwnerReviewCopy.agentsFixingLine("lint", 2))
+        assertEquals("Smart Catch-Up: main advanced during verification (cycle 2 of 3). Rebased onto the new tip and ran an incremental delta plan.",
+            LandingCandidateCopy.catchUpBanner(2, "main"))
+        assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
+        assertEquals("2 CPU", LandingCandidateCopy.sandboxCpu(2.0))
     }
 }

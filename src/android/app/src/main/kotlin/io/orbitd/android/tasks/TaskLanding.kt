@@ -1,16 +1,24 @@
 package io.orbitd.android.tasks
 
-import io.orbitd.android.core.cards.LandingCheckCopy
-
+import io.orbitd.android.core.cards.LandingCheckWords
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatTime
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.taskprojects.SharePanelCopy
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.max
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,26 +30,50 @@ import kotlinx.serialization.json.longOrNull
 // waiting, running or stopped is not on its branch yet. Read-only by design: no retry, merge or
 // release door lives here; the one press is the way into its landing session (A-1).
 
-/** The section's words, every one of them already declared by OrbitKit's `TaskLanding.swift` (or the
- * `LandingSessionPage.swift` that names the entrance), held there by `TaskCopyParityTest`. */
-object TaskLandingCopy {
-    const val landingSection = "Landing"
+/** The section's words, the web's `LandTaskStatus` catalog keys: [TaskLandingWords] in the reader's language, [TaskLandingCopy]
+ * in English. */
+open class TaskLandingWords(val l10n: OrbitL10n) {
+    val landingSection get() = l10n.t(Sessions.projectJobLanding)
 
-    /** What each state of a landing attempt is called, wherever one is shown (web `LANDING_LABELS`). */
-    val labels = mapOf(
-        "QUEUED" to "Waiting to land",
-        "RUNNING" to "Landing",
-        "LANDED" to "Landed",
-        "ALREADY_LANDED" to "Already landed",
-        "NOTHING_TO_LAND" to "Nothing to land",
-        "READY" to "Ready to merge",
-        "CONFLICT" to "Landing conflict",
-        "CHECK_FAILED" to "Landing checks failed",
-        "ERROR" to "Landing error",
-        "CANCELLED" to "Landing cancelled",
-        "SUPERSEDED" to "Landing superseded",
-    )
+    /** What each state of a landing attempt is called, wherever one is shown (web `landingTask…`, once `LANDING_LABELS`). */
+    val labels get() = LABEL_KEYS.mapValues { (_, key) -> l10n.t(key) }
 
+    /** `generation 3` beside the section's title. */
+    fun generation(number: String) = l10n.t(Projects.landingTaskGeneration, mapOf("number" to number))
+    fun stoppedWhile(step: String) = l10n.t(Projects.landingTaskStoppedWhile, mapOf("step" to step))
+    fun on(main: String) = l10n.t(Projects.landingTaskOn, mapOf("main" to main))
+    val waitingNotQueued get() = l10n.t(Projects.landingTaskNotQueued)
+
+    /** The two receipt sentences: a receipt says where the work IS, and no attempt after it takes that back. */
+    fun receiptOn(main: String): String = l10n.t(Projects.landingTaskReceipt, mapOf("branch" to main))
+    val receiptOnBranch get() = l10n.t(Projects.landingTaskReceiptProject)
+
+    /** The fact rows under the badge, in the web's order. */
+    val targetLabel get() = l10n.t(Projects.landingTaskTarget)
+    val queueWaitLabel get() = l10n.t(Projects.landingTaskQueueWait)
+    val queuedLabel get() = l10n.t(Projects.landingTaskQueuedAt)
+    val startedLabel get() = l10n.t(Projects.landingTaskStartedAt)
+    val heartbeatLabel get() = l10n.t(Projects.landingTaskHeartbeat)
+    val finishedLabel get() = l10n.t(Projects.landingTaskFinishedAt)
+
+    private companion object {
+        val LABEL_KEYS = mapOf(
+            "QUEUED" to Projects.landingTaskQueued,
+            "RUNNING" to Projects.landingTaskRunning,
+            "LANDED" to Projects.landingTaskLanded,
+            "ALREADY_LANDED" to Projects.landingTaskAlreadyLanded,
+            "NOTHING_TO_LAND" to Projects.landingTaskNothingToLand,
+            "READY" to Projects.landingTaskReady,
+            "CONFLICT" to Projects.landingTaskConflict,
+            "CHECK_FAILED" to Projects.landingTaskCheckFailed,
+            "ERROR" to Projects.landingTaskError,
+            "CANCELLED" to Projects.landingTaskCancelled,
+            "SUPERSEDED" to Projects.landingTaskSuperseded,
+        )
+    }
+}
+
+object TaskLandingCopy : TaskLandingWords(OrbitL10n(UiLanguage.EN)) {
     /** The badge's ink per state: amber, blue, green, muted or red. */
     val tones = mapOf(
         "QUEUED" to "amber",
@@ -56,24 +88,6 @@ object TaskLandingCopy {
         "CANCELLED" to "muted",
         "SUPERSEDED" to "muted",
     )
-
-    const val generation = "generation"
-    const val stoppedWhile = "stopped while"
-    const val onPrefix = "On "
-    const val waitingNotQueued = "Waiting to land: the landing has not been queued yet"
-
-    /** The two receipt sentences: a receipt says where the work IS, and no attempt after it takes that back. */
-    fun receiptOn(main: String): String = "Its work is on $main by an existing receipt."
-    const val receiptOnBranch = "Its work is on the project branch by an existing receipt."
-
-    /** The fact rows under the badge, in the web's order. */
-    const val targetLabel = "Target"
-    const val queueWaitLabel = "Queue wait"
-    const val queuedLabel = "Queued"
-    const val startedLabel = "Started"
-    const val heartbeatLabel = "Heartbeat"
-    const val finishedLabel = "Finished"
-
 }
 
 /** One task's newest LAND_TASK generation, as the read model's own row says it (§2.7a). */
@@ -150,27 +164,29 @@ internal object TaskLandingLogic {
 
     /** The badge a task's page puts beside its status: the newest attempt when there is one, otherwise
      * where the receipts say the work is. Null when the task has no landing to speak of. */
-    fun badge(integration: TaskIntegrationView, main: String = "main"): TaskLandingStatus.Badge? {
+    fun badge(integration: TaskIntegrationView, main: String = "main", l10n: OrbitL10n = TaskLandingCopy.l10n): TaskLandingStatus.Badge? {
+        val words = TaskLandingWords(l10n)
         val job = integration.landTask
         if (job != null) return TaskLandingStatus.Badge(
-            TaskLandingCopy.labels[job.state] ?: job.state,
+            words.labels[job.state] ?: job.state,
             TaskLandingCopy.tones[job.state] ?: "muted")
         return when (integration.state) {
             // Done code work on a line whose landing has not been queued yet (§2.3 J-T1d).
-            "QUEUED" -> TaskLandingStatus.Badge(TaskLandingCopy.labels.getValue("QUEUED"), TaskLandingCopy.tones.getValue("QUEUED"))
-            "ON_INTEGRATION_LINE" -> TaskLandingStatus.Badge(TaskLandingCopy.labels.getValue("LANDED"), TaskLandingCopy.tones.getValue("LANDED"))
-            "ON_UPSTREAM" -> TaskLandingStatus.Badge("${TaskLandingCopy.onPrefix}$main", "green")
+            "QUEUED" -> TaskLandingStatus.Badge(words.labels.getValue("QUEUED"), TaskLandingCopy.tones.getValue("QUEUED"))
+            "ON_INTEGRATION_LINE" -> TaskLandingStatus.Badge(words.labels.getValue("LANDED"), TaskLandingCopy.tones.getValue("LANDED"))
+            "ON_UPSTREAM" -> TaskLandingStatus.Badge(words.on(main), "green")
             else -> null
         }
     }
 
     /** The section, or null for a task with no landing to speak of. */
     fun status(integration: TaskIntegrationView?, now: Instant = Instant.now(),
-        zone: ZoneId = ZoneId.systemDefault(), main: String = "main"): TaskLandingStatus? {
+        zone: ZoneId = ZoneId.systemDefault(), main: String = "main", l10n: OrbitL10n = TaskLandingCopy.l10n): TaskLandingStatus? {
         if (integration == null) return null
-        val badge = badge(integration, main) ?: return null
+        val words = TaskLandingWords(l10n)
+        val badge = badge(integration, main, l10n) ?: return null
         val job = integration.landTask
-        val step = job?.phase?.takeIf { job.state == "RUNNING" || job.state in stopped }?.let { ProjectPage.phaseWords(main)[it] }
+        val step = job?.phase?.takeIf { job.state == "RUNNING" || job.state in stopped }?.let { ProjectPage.phaseWords(main, l10n)[it] }
         val receipt = integration.state == "ON_INTEGRATION_LINE" || integration.state == "ON_UPSTREAM"
         // A claimed job whose runner has gone quiet: no report at all, or none since the claim lease
         // the project page uses. A silent runner is neither a stop nor a timeout — the job's own
@@ -181,41 +197,46 @@ internal object TaskLandingLogic {
         val silent = job?.state == "RUNNING" && (heartbeat == null || now.toEpochMilli() - heartbeat.toEpochMilli() > CLAIM_STALE_MS)
         val noReport = when {
             !silent -> null
-            reported -> ProjectPage.landingNoReportFor(minutes)
-            else -> ProjectPage.landingNoReportYet
+            reported -> ProjectPage.landingNoReportFor(minutes, l10n)
+            else -> l10n.t(Projects.landingTaskNoReportYet)
         }
         val receiptLine = if (receipt && job != null && job.state != "LANDED" && job.state != "ALREADY_LANDED") {
-            if (integration.state == "ON_UPSTREAM") TaskLandingCopy.receiptOn(main) else TaskLandingCopy.receiptOnBranch
+            if (integration.state == "ON_UPSTREAM") words.receiptOn(main) else words.receiptOnBranch
         } else null
         // A task on a line whose landing has not been queued yet says so, as the web does.
+        val check = LandingCheckWords(l10n)
         val reason = if (job?.blockingCode == "WAITING_BASELINE") listOf(
-            LandingCheckCopy.waiting, job.blockingReason.orEmpty(), LandingCheckCopy.resumes).joinToString("\n") else job?.blockingReason
-            ?: if (job == null && integration.state == "QUEUED") TaskLandingCopy.waitingNotQueued else null
+            check.waiting, job.blockingReason.orEmpty(), check.resumes).joinToString("\n") else job?.blockingReason
+            ?: if (job == null && integration.state == "QUEUED") words.waitingNotQueued else null
         return TaskLandingStatus(
             badge = badge,
             generation = job?.generation,
-            step = step?.let { word -> if (job?.state == "RUNNING") word else "${TaskLandingCopy.stoppedWhile} $word" },
+            step = step?.let { word -> if (job?.state == "RUNNING") word else words.stoppedWhile(word) },
             noReport = noReport,
             reason = reason,
             receipt = receiptLine,
-            facts = facts(job, zone),
+            facts = facts(job, zone, l10n),
             pullRequest = job?.pullRequest,
             targetRef = job?.targetRef,
         )
     }
 
     /** The six rows under the badge, from the job row's own columns. */
-    fun facts(job: LandTaskView?, zone: ZoneId = ZoneId.systemDefault()): List<TaskLandingStatus.Fact> {
+    fun facts(job: LandTaskView?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = TaskLandingCopy.l10n): List<TaskLandingStatus.Fact> {
         if (job == null) return emptyList()
-        fun time(iso: String?) = ProjectTime.parse(iso)?.let { instant.withZone(zone).format(it) } ?: "—"
-        val wait = job.waitMs?.let { if (it < 1_000) "0s" else SharePanelCopy.span(it / 1_000.0) } ?: "0s"
+        val words = TaskLandingWords(l10n)
+        fun time(iso: String?) = ProjectTime.parse(iso)?.let {
+            if (l10n.language == UiLanguage.EN) instant.withZone(zone).format(it)
+            else "${l10n.formatDate(Date.from(it), TimeZone.getTimeZone(zone))} ${l10n.formatTime(Date.from(it), TimeZone.getTimeZone(zone))}"
+        } ?: "—"
+        val wait = SpanWords.span(job.waitMs?.let { if (it < 1_000) "0s" else SharePanelCopy.span(it / 1_000.0) } ?: "0s", l10n)
         return listOf(
-            TaskLandingStatus.Fact(TaskLandingCopy.targetLabel, branch(job.targetRef)),
-            TaskLandingStatus.Fact(TaskLandingCopy.queueWaitLabel, wait),
-            TaskLandingStatus.Fact(TaskLandingCopy.queuedLabel, time(job.queuedAt)),
-            TaskLandingStatus.Fact(TaskLandingCopy.startedLabel, time(job.startedAt)),
-            TaskLandingStatus.Fact(TaskLandingCopy.heartbeatLabel, time(job.heartbeatAt)),
-            TaskLandingStatus.Fact(TaskLandingCopy.finishedLabel, time(job.finishedAt)),
+            TaskLandingStatus.Fact(words.targetLabel, branch(job.targetRef)),
+            TaskLandingStatus.Fact(words.queueWaitLabel, wait),
+            TaskLandingStatus.Fact(words.queuedLabel, time(job.queuedAt)),
+            TaskLandingStatus.Fact(words.startedLabel, time(job.startedAt)),
+            TaskLandingStatus.Fact(words.heartbeatLabel, time(job.heartbeatAt)),
+            TaskLandingStatus.Fact(words.finishedLabel, time(job.finishedAt)),
         )
     }
 

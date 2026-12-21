@@ -92,8 +92,8 @@ object CardPreviews {
             }
             CardFamily.BLOCKER -> CardPreview(l10n.t(Sessions.approvalBlockerResolveTitle), input.obj("blocker")?.text("requiredAction").orEmpty(), PreviewTone.ORANGE, gone)
             CardFamily.OWNER_CONFIRMATION -> when (card.context.text("ownerCard")) {
-                "question" -> CardPreview(OwnerReview.heading, ownerSummary(card), PreviewTone.BLUE, gone || card.actions.isEmpty())
-                "returned" -> CardPreview(OwnerReview.heading, ownerSummary(card), PreviewTone.BLUE, dimmed = true)
+                "question" -> CardPreview(OwnerReviewWords(l10n).heading, ownerSummary(card), PreviewTone.BLUE, gone || card.actions.isEmpty())
+                "returned" -> CardPreview(OwnerReviewWords(l10n).heading, ownerSummary(card), PreviewTone.BLUE, dimmed = true)
                 else -> null
             }
             CardFamily.CRITERIA_CHANGE -> CardPreview(l10n.t(Sessions.approvalCriteriaWeaken), changeSummary(card.source.obj("diff"), l10n), PreviewTone.ORANGE,

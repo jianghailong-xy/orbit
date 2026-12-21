@@ -261,8 +261,9 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
             // Saved at once, as on the web's Sessions section and the runner page's workspace rows.
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(io.orbitd.android.reader.MainCheckout.ISO_LABEL)
-                    Text("Each session runs in its own git worktree.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                    val l10n = io.orbitd.android.i18n.LocalOrbitL10n.current
+                    Text(l10n.t(io.orbitd.android.core.i18n.generated.Projects.worktreeIsolationSwitch))
+                    Text(l10n.t(io.orbitd.android.core.i18n.generated.Projects.worktreeIsolationShortDetail), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 }
                 WorktreeIsolationSwitch(api, live ?: saved, reload = { live = api.get("workspaces/$id").jsonObject; changed() },
                     failed = { failure = it })

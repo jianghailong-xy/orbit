@@ -4,6 +4,9 @@ import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.*
 import kotlinx.serialization.json.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -161,7 +164,8 @@ class CardContractTest {
         assertEquals("Sent to the coordinator", sent.title)
         val web = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .map { File(it, "src/web/src/components/EvidenceDecisionCard.tsx") }.first { it.isFile }.readText()
-        assertTrue(web.contains("export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = '${CoordinatorQueue.sent}';"))
+        assertTrue(web.contains("export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = englishT('projects.evidenceDecisionSentToCoordinator');"))
+        assertEquals(OrbitL10n(UiLanguage.EN).t(Projects.evidenceDecisionSentToCoordinator), CoordinatorQueue.sent)
         assertEquals("Sent to the coordinator · 20:05", CoordinatorQueue.sentLine("20:05"))
     }
 

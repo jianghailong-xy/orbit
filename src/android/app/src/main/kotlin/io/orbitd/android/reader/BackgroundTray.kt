@@ -312,7 +312,7 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, g
             Icon(if (expanded) WatchIcons.chevronDown else WatchIcons.chevronRight, null, Modifier.size(12.dp), tint = secondary.copy(alpha = 0.6f))
         }
         // Where a running workflow is, or what a running agent is on — the row's second line (iOS `BackgroundRow`).
-        if (isTask && status == "running") progress?.let(TaskProgressCopy::trayLine)?.let { line ->
+        if (isTask && status == "running") progress?.let { TaskProgressCopy.trayLine(it, l10n) }?.let { line ->
             Text(line, Modifier.padding(start = 38.dp, end = 12.dp, bottom = 5.dp),
                 style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

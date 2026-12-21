@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,7 +24,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.ProjectMergeCard
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
@@ -31,10 +36,11 @@ import kotlinx.serialization.json.JsonObject
 // The merge into main where the conversation and the project's sessions page share it (iOS 6b4bef713): the conversation's one line
 // per moment, the review both open, and the receipt a merge leaves.
 
-/** The words a press opening the review or the receipt is read with. */
-internal object PromotionHints {
-    const val review = "Opens the merge review"
-    const val receipt = "Opens the merge's receipt"
+/** The merge's words in the reader's language ([PromotionWords]), made once per language. */
+@Composable
+internal fun rememberPromotionWords(): PromotionWords {
+    val l10n = LocalOrbitL10n.current
+    return remember(l10n.language) { PromotionWords(l10n) }
 }
 
 /** The tone's ink: orange while it waits on the reader or cannot merge, the brand blue while it merges, grey for a record. */
@@ -50,7 +56,8 @@ internal fun PromotionTone.ink(): Color = when (this) {
  * server no longer publishes ([view] null) says it is no longer on offer. [lineTag] names the press. */
 @Composable
 internal fun PromotionEventLine(view: JsonObject?, lineTag: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
-    val (text, tone) = PromotionCards.eventLine(view)
+    val words = rememberPromotionWords()
+    val (text, tone) = words.eventLine(view)
     val ink = tone.ink()
     val icon = when (tone) {
         PromotionTone.WORKING -> R.drawable.ic_sync
@@ -59,13 +66,13 @@ internal fun PromotionEventLine(view: JsonObject?, lineTag: String, modifier: Mo
     }
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.background(ink.copy(alpha = if (tone == PromotionTone.QUIET) 0.1f else 0.13f), RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClickLabel = PromotionHints.review, onClick = onOpen).heightIn(min = 36.dp)
+            .clickable(role = Role.Button, onClickLabel = words.l10n.t(Sessions.approvalMergeOpensReview), onClick = onOpen).heightIn(min = 36.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp).testTag(lineTag),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(icon), null, Modifier.size(14.dp), tint = ink)
             Text(text, Modifier.weight(1f, fill = false), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge, fontWeight = if (tone == PromotionTone.QUIET) FontWeight.Normal else FontWeight.SemiBold)
-            if (tone == PromotionTone.NEEDS_YOU) Text("· ${PromotionCards.review}", color = MaterialTheme.colorScheme.primary,
+            if (tone == PromotionTone.NEEDS_YOU) Text("· ${words.review}", color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp),
                 tint = if (tone == PromotionTone.NEEDS_YOU) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,12 +85,13 @@ internal fun PromotionEventLine(view: JsonObject?, lineTag: String, modifier: Mo
 @Composable
 internal fun PromotionReceiptLine(promotion: JsonObject, lineTag: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val words = rememberPromotionWords()
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.background(muted.copy(alpha = 0.1f), RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClickLabel = PromotionHints.receipt, onClick = onOpen).heightIn(min = 36.dp)
+            .clickable(role = Role.Button, onClickLabel = words.l10n.t(Sessions.approvalMergeOpensReceipt), onClick = onOpen).heightIn(min = 36.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp).testTag(lineTag),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(PromotionCards.receiptLine(promotion), Modifier.weight(1f, fill = false), color = muted, maxLines = 2,
+            Text(words.receiptLine(promotion), Modifier.weight(1f, fill = false), color = muted, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp), tint = muted)
         }
@@ -94,19 +102,21 @@ internal fun PromotionReceiptLine(promotion: JsonObject, lineTag: String, modifi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PromotionReceiptSheet(promotion: JsonObject, close: () -> Unit) {
+    val words = rememberPromotionWords()
+    val l10n = words.l10n
     ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("promotion-receipt")) {
-        SheetHead(PromotionCards.title(promotion), "promotion-receipt", close)
+        SheetHead(words.title(promotion), "promotion-receipt", close)
         HorizontalDivider()
         SelectionContainer {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Provenance()
-                PromotionRow("Commit", PromotionCards.mergedLine(promotion))
-                PromotionTasksRow(PromotionCards.nowOn(PromotionCards.mainBranch(promotion)), PromotionCards.nowOnMainLine(promotion), PromotionCards.allTaskTitles(promotion))
-                PromotionRow("Checks", PromotionCards.checksLine(promotion))
-                PromotionRow("Landed", PromotionCards.landsLine(promotion))
-                PromotionCards.changesLine(promotion)?.let { PromotionRow("Changes", it) }
-                PromotionCards.revertLine(promotion)?.let { PromotionRow("Undo", it) }
+                PromotionRow(l10n.t(Sessions.approvalMergeCommit), words.mergedLine(promotion))
+                PromotionTasksRow(words.nowOn(words.mainBranch(promotion)), words.nowOnMainLine(promotion), words.allTaskTitles(promotion))
+                PromotionRow(l10n.t(Sessions.approvalMergeChecks), words.checksLine(promotion))
+                PromotionRow(l10n.t(Sessions.approvalMergeLanded), words.landsLine(promotion))
+                words.changesLine(promotion)?.let { PromotionRow(l10n.t(Sessions.approvalMergeChanges), it) }
+                words.revertLine(promotion)?.let { PromotionRow(l10n.t(Common.undo), it) }
             }
         }
     }
@@ -134,48 +144,51 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
     tag: String, confirm: () -> Unit, decline: () -> Unit, cancel: () -> Unit, enabled: Boolean = true, now: Instant = Instant.now(),
     blockedBy: String? = null) {
     val pressable = enabled && !acting
-    val stage = PromotionCards.stage(view)
+    val words = rememberPromotionWords()
+    val l10n = words.l10n
+    val stage = words.stage(view)
     Column(Modifier.fillMaxSize().testTag("promotion-review")) {
         SelectionContainer(Modifier.weight(1f)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Provenance()
-                if (view == null || stage == null) Text(PromotionCards.superseded, Modifier.testTag("$tag:superseded"),
+                if (view == null || stage == null) Text(words.superseded, Modifier.testTag("$tag:superseded"),
                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
-                    if (stage != PromotionStage.ASKING_YOU) PromotionRow("Branch", PromotionCards.shortRef(view.text("sourceRef").orEmpty()))
+                    val branchLabel = l10n.t(Sessions.approvalMergeBranch)
+                    if (stage != PromotionStage.ASKING_YOU) PromotionRow(branchLabel, words.shortRef(view.text("sourceRef").orEmpty()))
                     when (stage) {
                         PromotionStage.ASKING_YOU -> {
-                            PromotionRow("Branch", PromotionCards.branchLine(view))
-                            PromotionTasksRow("Tasks", PromotionCards.tasksLine(view), PromotionCards.allTaskTitles(view))
-                            PromotionRow("Checks", PromotionCards.checksLine(view))
-                            PromotionRow(PromotionCards.shortRef(view.text("upstreamRef") ?: "main"), PromotionCards.upstreamLine(view))
-                            criteriaMet?.let { (met, total) -> PromotionCards.criteriaLine(met, total) }?.let { PromotionRow("Criteria", it) }
-                            PromotionRow("Lands", PromotionCards.landsLine(view))
+                            PromotionRow(branchLabel, words.branchLine(view))
+                            PromotionTasksRow(l10n.t(Projects.projectTasks), words.tasksLine(view), words.allTaskTitles(view))
+                            PromotionRow(l10n.t(Sessions.approvalMergeChecks), words.checksLine(view))
+                            PromotionRow(words.shortRef(view.text("upstreamRef") ?: "main"), words.upstreamLine(view))
+                            criteriaMet?.let { (met, total) -> words.criteriaLine(met, total) }?.let { PromotionRow(l10n.t(Sessions.approvalMergeCriteria), it) }
+                            PromotionRow(l10n.t(Sessions.approvalMergeLands), words.landsLine(view))
                             // A count rather than a button: this client has no diff view.
-                            view.number("filesChanged")?.let { PromotionRow("Changes", "$it file${if (it == 1) "" else "s"}") }
-                            PromotionCards.askedLine(view, now)?.let {
+                            view.number("filesChanged")?.let { PromotionRow(l10n.t(Sessions.approvalMergeChanges), l10n.t(Projects.checkoutFiles, mapOf("count" to it))) }
+                            words.askedLine(view, now)?.let {
                                 Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         PromotionStage.MERGING -> {
-                            PromotionRow("Status", PromotionCards.mergingStatusLine(view))
-                            PromotionRow("You", PromotionCards.nothingToDo)
+                            PromotionRow(l10n.t(Sessions.approvalMergeStatus), words.mergingStatusLine(view))
+                            PromotionRow(l10n.t(Projects.projectWhoYou), words.nothingToDo)
                         }
                         PromotionStage.MERGED -> {
-                            PromotionRow("Commit", PromotionCards.mergedLine(view, now))
-                            PromotionTasksRow(PromotionCards.nowOn(PromotionCards.mainBranch(view)), PromotionCards.nowOnMainLine(view), PromotionCards.allTaskTitles(view))
-                            PromotionCards.revertLine(view)?.let { PromotionRow("Undo", it) }
+                            PromotionRow(l10n.t(Sessions.approvalMergeCommit), words.mergedLine(view, now))
+                            PromotionTasksRow(words.nowOn(words.mainBranch(view)), words.nowOnMainLine(view), words.allTaskTitles(view))
+                            words.revertLine(view)?.let { PromotionRow(l10n.t(Common.undo), it) }
                         }
                         PromotionStage.BLOCKED -> {
-                            PromotionRow("Why", PromotionCards.blockedLine(view))
-                            blockedBy?.let { PromotionRow(ProjectMergeCard.blockedByLabel, it, Modifier.testTag("$tag:blocked-by")) }
+                            PromotionRow(l10n.t(Sessions.subagentWhy), words.blockedLine(view))
+                            blockedBy?.let { PromotionRow(ProjectMergeCard.blockedByLabel(l10n), it, Modifier.testTag("$tag:blocked-by")) }
                         }
                     }
                 }
             }
         }
-        val resolving = if (stage == PromotionStage.BLOCKED) PromotionCards.resolvingLine(holder, now) else null
+        val resolving = if (stage == PromotionStage.BLOCKED) words.resolvingLine(holder, now) else null
         if (acting || error != null || stage == PromotionStage.ASKING_YOU || stage == PromotionStage.MERGING || resolving != null) {
             HorizontalDivider()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -183,28 +196,28 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
                 if (acting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("Working…", style = MaterialTheme.typography.labelLarge)
+                    Text(l10n.t(Sessions.transcriptWorking), style = MaterialTheme.typography.labelLarge)
                 }
                 when (stage) {
                     PromotionStage.ASKING_YOU -> {
-                        Button(onClick = confirm, enabled = pressable && PromotionCards.confirmable(view),
+                        Button(onClick = confirm, enabled = pressable && words.confirmable(view),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:CONFIRM_MERGE")) {
-                            Text(view?.let { PromotionCards.mergeTo(PromotionCards.mainBranch(it)) } ?: PromotionCards.mergeToMain) }
+                            Text(view?.let { words.mergeTo(words.mainBranch(it)) } ?: words.mergeToMain) }
                         OutlinedButton(onClick = decline, enabled = pressable,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:DECLINE_MERGE")) { Text(PromotionCards.notNow) }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:DECLINE_MERGE")) { Text(words.notNow) }
                     }
                     // Its dead press says how far its job got, beside the Cancel it still offers until the push.
                     PromotionStage.MERGING -> view?.let { merging ->
                         Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:merging")) {
-                            Text(PromotionCards.mergingActionLabel(merging))
+                            Text(words.mergingActionLabel(merging))
                         }
-                        OutlinedButton(onClick = cancel, enabled = pressable && PromotionCards.cancellable(merging),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:CANCEL_MERGE")) { Text(PromotionCards.cancel) }
+                        OutlinedButton(onClick = cancel, enabled = pressable && words.cancellable(merging),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:CANCEL_MERGE")) { Text(words.cancel) }
                     }
                     // The press reads rather than acts: who has the branch and for how long. Nobody holding it draws none.
                     PromotionStage.BLOCKED -> resolving?.let { line ->
                         Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:resolving")) {
-                            if (PromotionCards.resolvingSpins(holder)) {
+                            if (words.resolvingSpins(holder)) {
                                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(6.dp))
                             }
                             Text(line)
@@ -219,7 +232,7 @@ internal fun PromotionReview(view: JsonObject?, criteriaMet: Pair<Int, Int>?, ho
 
 /** §7.5's provenance mark, at the head of the review and the receipt. */
 @Composable
-private fun Provenance() = Text(PromotionCards.provenance, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Provenance() = Text(rememberPromotionWords().provenance, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** One row of the review or the receipt: its label over its value (iOS `CardRow`). */
 @Composable

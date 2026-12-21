@@ -5,8 +5,11 @@ import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
-import io.orbitd.android.core.landing.LandingOwnerReviewCopy as ReviewCopy
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import java.time.Duration
@@ -331,18 +334,19 @@ object InlineLandingCalls {
      * Build the 5-stage progress strip (`Prepare → Plan → Verify → Judge → Land` or `Approve`)
      * for one candidate (§11.3, mockup `05-coordinator-chat-inline-landing.png`).
      */
-    fun stages(candidate: ProjectLandingCandidate): List<LandingStageChip> {
+    fun stages(candidate: ProjectLandingCandidate, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<LandingStageChip> {
+        val card = LandingCandidateWords(l10n)
         val steps = candidate.currentSteps
         val passedCount = steps.count { it.isPassed || it.isPreexisting }
         val totalSteps = steps.size
-        val verifyLabel = if (totalSteps > 0) "${LandingCandidateCopy.stageVerify} $passedCount/$totalSteps" else LandingCandidateCopy.stageVerify
+        val verifyLabel = if (totalSteps > 0) "${card.stageVerify} $passedCount/$totalSteps" else card.stageVerify
         val judgeLabel = when (candidate.gateVerdict) {
-            "PASS" -> "${LandingCandidateCopy.stageJudge} PASS"
-            "FAIL" -> "${LandingCandidateCopy.stageJudge} FAIL"
-            "NEEDS_OWNER" -> "${LandingCandidateCopy.stageJudge} REVIEW"
-            else -> LandingCandidateCopy.stageJudge
+            "PASS" -> "${card.stageJudge} PASS"
+            "FAIL" -> "${card.stageJudge} FAIL"
+            "NEEDS_OWNER" -> "${card.stageJudge} REVIEW"
+            else -> card.stageJudge
         }
-        val finalLabel = if (candidate.isAwaitingOwner && !candidate.approvalQueued) LandingCandidateCopy.stageApprove else LandingCandidateCopy.stageLand
+        val finalLabel = if (candidate.isAwaitingOwner && !candidate.approvalQueued) card.stageApprove else card.stageLand
 
         fun stage(index: Int, activeIndex: Int, failedAt: Int? = null): LandingStageState = when {
             failedAt != null && index == failedAt -> LandingStageState.FAILED
@@ -381,8 +385,8 @@ object InlineLandingCalls {
         }
 
         return listOf(
-            LandingStageChip("prepare", LandingCandidateCopy.stagePrepare, stage(0, activeIndex, failedAt)),
-            LandingStageChip("plan", LandingCandidateCopy.stagePlan, stage(1, activeIndex, failedAt)),
+            LandingStageChip("prepare", card.stagePrepare, stage(0, activeIndex, failedAt)),
+            LandingStageChip("plan", card.stagePlan, stage(1, activeIndex, failedAt)),
             LandingStageChip("verify", verifyLabel, stage(2, activeIndex, failedAt)),
             LandingStageChip("judge", judgeLabel, stage(3, activeIndex, failedAt)),
             LandingStageChip(
@@ -398,20 +402,21 @@ object InlineLandingCalls {
      * receipt's summary line), so a phone fits it on one line;
      * a blocked landing says which kind of check stopped it, as web does, not the raw failure code.
      */
-    fun compactTitle(candidate: ProjectLandingCandidate): String {
+    fun compactTitle(candidate: ProjectLandingCandidate, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val card = LandingCandidateWords(l10n)
         val branch = candidate.targetBranch
         val failed = candidate.plan?.steps.orEmpty().filter { it.isFailed }
         return when {
-            candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(branch, candidate.shortLandedSha, 0)}"
-            candidate.isAwaitingOwner -> "◆ ${LandingCandidateCopy.readyToMergeInto(branch)}"
+            candidate.isLanded -> "✓ ${card.landedInto(branch, candidate.shortLandedSha, 0)}"
+            candidate.isAwaitingOwner -> "◆ ${card.readyToMergeInto(branch)}"
             candidate.isFailed -> "✕ " + when {
-                candidate.state == LandingCandidateStates.CONFLICT -> LandingCandidateCopy.landingBlockedConflict
-                candidate.failureCode == "STEP_SANDBOX_FAILED" -> LandingCandidateCopy.landingBlockedSandbox
-                failed.any { it.kind == LandingPlanStepKinds.AGENT_CHECK } -> LandingCandidateCopy.landingBlockedAgent
-                failed.any { it.kind == LandingPlanStepKinds.SHELL } -> LandingCandidateCopy.landingBlockedShell
-                else -> LandingCandidateCopy.landingBlockedBase
+                candidate.state == LandingCandidateStates.CONFLICT -> card.landingBlockedConflict
+                candidate.failureCode == "STEP_SANDBOX_FAILED" -> card.landingBlockedSandbox
+                failed.any { it.kind == LandingPlanStepKinds.AGENT_CHECK } -> card.landingBlockedAgent
+                failed.any { it.kind == LandingPlanStepKinds.SHELL } -> card.landingBlockedShell
+                else -> card.landingBlockedBase
             }
-            else -> "↻ ${LandingCandidateCopy.landingInto(branch, 0)}"
+            else -> "↻ ${card.landingInto(branch, 0)}"
         }
     }
 
@@ -419,33 +424,34 @@ object InlineLandingCalls {
      * The one line the conversation's compact card keeps under its stage chips (board
      * docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
      */
-    fun chatLine(candidate: ProjectLandingCandidate, now: Instant = Instant.now()): LandingChatLine {
+    fun chatLine(candidate: ProjectLandingCandidate, now: Instant = Instant.now(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): LandingChatLine {
+        val card = LandingCandidateWords(l10n)
         val steps = candidate.plan?.steps.orEmpty()
         val tree = candidate.shortTreeSha
         return when {
-            candidate.isLanded -> compactReceiptSummary(candidate).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
-                ?: tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedEqualsLanded(it)) }
-                ?: LandingChatLine.Plain(LandingCandidateCopy.gatePassed)
-            candidate.isAwaitingOwner -> treeSeal(candidate)?.let { LandingChatLine.Verified(it) }
-                ?: LandingChatLine.Plain(LandingCandidateCopy.awaitingYourApproval)
+            candidate.isLanded -> compactReceiptSummary(candidate, l10n).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
+                ?: tree?.let { LandingChatLine.Verified(card.verifiedEqualsLanded(it)) }
+                ?: LandingChatLine.Plain(card.gatePassed)
+            candidate.isAwaitingOwner -> treeSeal(candidate, l10n)?.let { LandingChatLine.Verified(it) }
+                ?: LandingChatLine.Plain(card.awaitingYourApproval)
             candidate.isFailed -> steps.firstOrNull { it.isFailed }?.let { step ->
                 val first = step.summary?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 LandingChatLine.Failed("✕ ${step.name}${first?.let { " — $it" } ?: ""}")
             } ?: LandingChatLine.Plain(
-                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                listOfNotNull(tree?.let(card::candidateTree), card.nothingPushedTo(candidate.targetBranch))
                     .joinToString(" · "),
             )
             candidate.isTerminal -> LandingChatLine.Plain(
-                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                listOfNotNull(tree?.let(card::candidateTree), card.nothingPushedTo(candidate.targetBranch))
                     .joinToString(" · "),
             )
-            candidate.isQuiet -> LandingChatLine.Quiet(LandingCandidateCopy.quietNoOutputFor(((candidate.quietSeconds ?: 900) / 60)))
+            candidate.isQuiet -> LandingChatLine.Quiet(card.quietNoOutputFor(((candidate.quietSeconds ?: 900) / 60)))
             else -> {
                 val running = steps.filter { it.isRunning }
                 running.firstOrNull()?.let { step ->
-                    LandingChatLine.Running(step.name, durationLabel(step.startedAt, null, now), running.size - 1)
+                    LandingChatLine.Running(step.name, durationLabel(step.startedAt, null, now, l10n), running.size - 1)
                 } ?: LandingChatLine.Plain(
-                    listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.livenessHealthyCompact)
+                    listOfNotNull(tree?.let(card::candidateTree), card.livenessHealthyCompact)
                         .joinToString(" · "),
                 )
             }
@@ -456,36 +462,40 @@ object InlineLandingCalls {
      * The tree seal (web `treeSeal`, design §3.4), without its ✓: only once every check is done, naming the reds already on main;
      * null with no tree or unfinished checks. An older server sends no verification and keeps "verified tree".
      */
-    fun treeSeal(candidate: ProjectLandingCandidate): String? {
+    fun treeSeal(candidate: ProjectLandingCandidate, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
+        val card = LandingCandidateWords(l10n)
+        val review = LandingOwnerReviewWords(l10n)
         val tree = candidate.shortTreeSha ?: return null
         val verification = candidate.verification
         if (verification != null && verification != LandingVerification.COMPLETE) return null
         val steps = candidate.currentSteps
-        if (verification == null || steps.isEmpty()) return LandingCandidateCopy.verifiedTree(tree)
+        if (verification == null || steps.isEmpty()) return card.verifiedTree(tree)
         val preexisting = steps.count { it.isPreexisting }
-        return ReviewCopy.checksDone(steps.size, tree) + if (preexisting > 0) " · ${ReviewCopy.alreadyOnMain(preexisting)}" else ""
+        return review.checksDone(steps.size, tree) + if (preexisting > 0) " · ${review.alreadyOnMain(preexisting)}" else ""
     }
 
-    internal fun reviewStages(candidate: ProjectLandingCandidate, mode: OwnerReviewMode?): List<LandingStageChip> {
-        val stages = stages(candidate)
+    internal fun reviewStages(candidate: ProjectLandingCandidate, mode: OwnerReviewMode?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<LandingStageChip> {
+        val card = LandingCandidateWords(l10n)
+        val review = LandingOwnerReviewWords(l10n)
+        val stages = stages(candidate, l10n)
         if (mode == null) return stages
         // A signed PASS that waits on the owner's approval (N1) keeps "✓ Judge PASS → Approve".
         if (mode == OwnerReviewMode.OWNER_REVIEW && candidate.gateVerdict == "PASS") return stages
-        return stages.take(3) + LandingStageChip("judge", LandingCandidateCopy.stageJudge, LandingStageState.DECISION) +
+        return stages.take(3) + LandingStageChip("judge", card.stageJudge, LandingStageState.DECISION) +
             if (candidate.approvalQueued) {
-                LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
+                LandingStageChip("land", card.stageLand, LandingStageState.PENDING)
             } else {
                 when (mode) {
-                    OwnerReviewMode.COORDINATOR -> LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
-                    OwnerReviewMode.QUESTION -> LandingStageChip("land", ReviewCopy.yourAnswerStage, LandingStageState.DECISION)
-                    OwnerReviewMode.OWNER_REVIEW -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION)
-                    OwnerReviewMode.UNTRUSTED -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION_URGENT)
+                    OwnerReviewMode.COORDINATOR -> LandingStageChip("land", card.stageLand, LandingStageState.PENDING)
+                    OwnerReviewMode.QUESTION -> LandingStageChip("land", review.yourAnswerStage, LandingStageState.DECISION)
+                    OwnerReviewMode.OWNER_REVIEW -> LandingStageChip("land", review.yourDecisionStage, LandingStageState.DECISION)
+                    OwnerReviewMode.UNTRUSTED -> LandingStageChip("land", review.yourDecisionStage, LandingStageState.DECISION_URGENT)
                 }
             }
     }
 
     /** Compact step & evidence tally line shown on the Approval and Settled cards. */
-    fun compactReceiptSummary(candidate: ProjectLandingCandidate): String {
+    fun compactReceiptSummary(candidate: ProjectLandingCandidate, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         val steps = candidate.currentSteps
         val shells = steps.filter { it.isShell }
         val agents = steps.filter { it.isAgentCheck }
@@ -494,30 +504,32 @@ object InlineLandingCalls {
         return buildList {
             if (shells.isNotEmpty()) {
                 val mark = if (shells.all { it.isPassed }) "✓ " else ""
-                add("$mark${shells.size} Shell")
+                add(mark + l10n.t(Projects.landingCardShellCount, mapOf("count" to shells.size.toString())))
             }
             if (agents.isNotEmpty()) {
                 val mark = if (agents.all { it.isPassed }) "✓ " else ""
-                val shots = if (screenshotCount > 0) " (${LandingCandidateCopy.screenshotsCount(screenshotCount)})" else ""
-                add("$mark${agents.size} Agent$shots")
+                add(mark + if (screenshotCount > 0) {
+                    l10n.t(Projects.landingCardAgentCountScreenshots, mapOf("agents" to agents.size.toString(), "count" to screenshotCount))
+                } else l10n.t(Projects.landingCardAgentCount, mapOf("count" to agents.size.toString())))
             }
             if (skipped.isNotEmpty()) {
-                add("Skipped: ${skipped.joinToString(", ") { it.checkName }}")
+                add(l10n.t(Projects.landingCardSkippedChecks,
+                    mapOf("checks" to skipped.joinToString(l10n.t(Sessions.ownerRequestListSeparator)) { it.checkName })))
             } else if (candidate.gateVerdict == "PASS") {
-                add("Policy Agent signed PASS")
+                add(l10n.t(Projects.landingCardPolicySigned, mapOf("verdict" to "PASS")))
             }
         }.joinToString(" · ")
     }
 
     /** Format elapsed duration between two ISO timestamps (or start -> now), e.g. `34s`, `2m 14s`. */
-    fun durationLabel(startedAt: String?, finishedAt: String?, now: Instant = Instant.now()): String? {
+    fun durationLabel(startedAt: String?, finishedAt: String?, now: Instant = Instant.now(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val start = startedAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
         val end = finishedAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: now
         val secs = Duration.between(start, end).seconds.coerceAtLeast(0)
         return when {
-            secs < 60 -> "${secs}s"
-            secs < 3_600 -> "${secs / 60}m ${secs % 60}s"
-            else -> "${secs / 3_600}h ${(secs % 3_600) / 60}m"
+            secs < 60 -> l10n.t(Sessions.ownerRequestSpanSeconds, mapOf("count" to secs.toString()))
+            secs < 3_600 -> l10n.t(Sessions.transcriptSpanMinutesSeconds, mapOf("minutes" to (secs / 60).toString(), "seconds" to (secs % 60).toString()))
+            else -> l10n.t(Sessions.ownerRequestSpanHoursMinutes, mapOf("hours" to (secs / 3_600).toString(), "minutes" to ((secs % 3_600) / 60).toString()))
         }
     }
 

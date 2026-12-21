@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.composer.ComposerWords
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,11 +76,12 @@ internal fun Gauge(fraction: Float, tint: Color, modifier: Modifier = Modifier, 
  * used, full and red once spent), and when it resets. A runner page's row ([withGroup]) names the window's group above it (RunnerWindowRow). */
 @Composable
 internal fun UsageWindowRow(row: UsageRow, resets: String?, withGroup: Boolean = false) {
+    val words = ComposerWords(LocalOrbitL10n.current)
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (withGroup) row.groupLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+        if (withGroup) row.groupLabel?.let { Text(words.windowGroup(it), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-            Text(row.reading, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+            Text(words.window(row.label), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(words.reading(row), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
         Gauge(row.gaugeFraction, if (row.spent) Ink.red else if (row.nearLimit) Ink.amber else MaterialTheme.colorScheme.primary)
         resets?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = if (row.nearLimit) Ink.amber else Ink.muted) }

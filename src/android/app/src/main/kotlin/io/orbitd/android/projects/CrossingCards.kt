@@ -1,6 +1,10 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.navigation.ObjectId
 import java.time.Instant
 import java.time.ZoneId
@@ -41,22 +45,192 @@ data class CrossingReceipt(val head: String?, val outcome: String, val verdict: 
  * ([ProjectCrossings]); this groups them into cards and words each card. Held to the shared spec of task 34vT0PEhdlq1lILqsg2WG, which
  * the web and iOS cards follow too.
  */
-object CrossingCards {
+open class CrossingCardsWords(val l10n: OrbitL10n) {
+    private fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
+    private val crossings get() = ProjectCrossingsWords(l10n)
+
+    /** Who wrote the card, not where the tasks come from: the From/To lines under it say that. */
+    val fromOrbit get() = t(Projects.crossingProvenance)
+    val decisionRecorded get() = t(Sessions.approvalDecisionRecorded)
+    val approve get() = t(Sessions.approvalApprove)
+    val refuse get() = t(Projects.criteriaDecisionRefuse)
+    val batchMoveConsequence get() = t(Projects.crossingMovesApprove)
+    /** [ProjectCrossings.moveOutApproveConsequence], said of more than one task. */
+    val batchMoveOutConsequence get() = t(Projects.crossingOutManyApprove)
+
+    private fun many(batch: CrossingBatch) = batch.rows.size != 1
+    private fun count(batch: CrossingBatch) = batch.rows.size
+
+    /** The project the batch goes into, by name: what the asking session's card says where the target's conversation says "this project". */
+    fun targetTitle(batch: CrossingBatch) = batch.first.obj("toProject")?.text("title")?.takeIf { it.isNotBlank() } ?: crossings.unnamedProject
+    /** "this project" in the target's conversation; the target's name in the asking session; "No project" for a move out. */
+    fun toText(batch: CrossingBatch) = if (batch.out) noProject else if (batch.inTarget) thisProject else targetTitle(batch)
+    val thisProject get() = t(Projects.crossingThisProject)
+    val noProject get() = t(Projects.crossingNoProjectEnd)
+
+    /** The heading: the question while it asks, what happened once it is answered. */
+    fun title(batch: CrossingBatch): String = batch.verdict?.let { answeredTitle(batch, it) } ?: when {
+        batch.out -> t(Projects.crossingAskOut, "count" to count(batch))
+        else -> question(batch)
+    }
+
+    /** An answered card's heading, in the past tense; a mixed answer says only that. */
+    fun answeredTitle(batch: CrossingBatch, verdict: CrossingCards.Verdict): String {
+        val n = "count" to count(batch)
+        val depend = batch.kind == "DEPEND_ON_TASK"
+        val move = batch.kind == ProjectCrossings.MOVE_KIND
+        return when (verdict) {
+            CrossingCards.Verdict.MIXED -> t(Projects.crossingAnswered, n)
+            CrossingCards.Verdict.REFUSED -> when {
+                batch.out -> t(Projects.crossingKept, n)
+                move -> t(Projects.crossingMoveRefused, n)
+                depend -> t(Projects.crossingDependRefused, n)
+                else -> t(Projects.crossingFilingRefused, n)
+            }
+            CrossingCards.Verdict.APPROVED -> when {
+                batch.out -> t(Projects.crossingTakenOut, n)
+                move -> if (batch.inTarget) t(Projects.crossingMoved, n) else t(Projects.crossingMovedInto, n, "target" to targetTitle(batch))
+                depend -> t(Projects.crossingDependAllowed, n)
+                else -> t(Projects.crossingFiled, n)
+            }
+        }
+    }
+
+    private fun question(batch: CrossingBatch) = if (batch.kind == ProjectCrossings.MOVE_KIND && !batch.inTarget)
+        t(Projects.crossingAskMoveInto, "count" to count(batch), "target" to targetTitle(batch))
+    else when (batch.kind) {
+        ProjectCrossings.MOVE_KIND -> t(Projects.crossingAskMove, "count" to count(batch))
+        "DEPEND_ON_TASK" -> t(Projects.crossingAskDepend, "count" to count(batch))
+        else -> t(Projects.crossingAskFile, "count" to count(batch))
+    }
+
+    fun badge(batch: CrossingBatch): String = t(when (batch.verdict) {
+        null -> when (batch.kind) { ProjectCrossings.MOVE_KIND -> Projects.crossingBadgeMove; "DEPEND_ON_TASK" -> Projects.crossingBadgeDepend; else -> Projects.crossingBadgeFile }
+        CrossingCards.Verdict.APPROVED -> if (batch.out) Projects.crossingBadgeTakenOut else if (batch.kind == ProjectCrossings.MOVE_KIND) Projects.crossingBadgeMoved else Projects.crossingBadgeApproved
+        CrossingCards.Verdict.REFUSED -> Projects.crossingBadgeRefused
+        CrossingCards.Verdict.MIXED -> Projects.crossingBadgeAnswered
+    })
+
+    fun listHead(batch: CrossingBatch) = t(if (batch.out) Projects.crossingListOut else when (batch.kind) {
+        ProjectCrossings.MOVE_KIND -> Projects.crossingListMove
+        "DEPEND_ON_TASK" -> Projects.crossingListDepend
+        else -> Projects.crossingListFile
+    })
+
+    fun sourceTitle(batch: CrossingBatch) = batch.first.obj("fromProject")?.text("title")?.takeIf { it.isNotBlank() } ?: crossings.unnamedProject
+
+    /** A criterion's 1-based position in its project's list, as the server numbers it; null from an older server or once it is gone. */
+    private fun ordinal(criterion: JsonObject) = (criterion["ordinal"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+
+    /** What a person calls a criterion: "Criterion 4", or its words when the server sends no number. Never its key, which is an
+     *  opaque id. Null when it has neither (deleted). */
+    fun criterionName(criterion: JsonObject): String? =
+        ordinal(criterion)?.let { t(Projects.crossingCriterionName, "ordinal" to "$it") } ?: criterion.text("text")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** "4–11" when the numbers are a run, else "4, 6, 9". */
+    fun criteriaRange(ordinals: Collection<Int>): String {
+        val sorted = ordinals.distinct().sorted()
+        return if (sorted.size > 1 && sorted.zipWithNext().all { (a, b) -> b == a + 1 }) "${sorted.first()}–${sorted.last()}"
+        else sorted.joinToString(t(Sessions.ownerRequestListSeparator))
+    }
+
+    /** "for criteria 4–11", "for criteria 4, 6, 9", "for criterion 4" — by number, falling back to a criterion's words where the
+     *  number is missing — or null when no row asks for a criterion it can name. */
+    fun criteria(batch: CrossingBatch): String? {
+        val criteria = batch.rows.mapNotNull { it.obj("requestedCriterion") }.distinctBy { it.text("key") }
+        val ordinals = criteria.mapNotNull(::ordinal).distinct()
+        val words = criteria.filter { ordinal(it) == null }.mapNotNull { it.text("text")?.trim()?.takeIf(String::isNotEmpty) }.map { "“$it”" }
+        val named = ordinals.size + words.size
+        if (named == 0) return null
+        val parts = listOfNotNull(ordinals.takeIf { it.isNotEmpty() }?.let(::criteriaRange)) + words
+        return t(Projects.crossingForCriteria, "count" to named, "criteria" to parts.joinToString(t(Sessions.ownerRequestListSeparator)))
+    }
+
+    /** "8 tasks from Runner v1 · for criteria 4–11"; a move out says what it takes out of where, then what became of them. */
+    fun summary(batch: CrossingBatch): String {
+        val n = "count" to count(batch)
+        val source = "source" to sourceTitle(batch)
+        if (batch.out) return when (batch.verdict) {
+            null -> t(Projects.crossingCountToTakeOut, n, source)
+            CrossingCards.Verdict.APPROVED -> t(Projects.crossingCountTakenOut, n, source)
+            CrossingCards.Verdict.REFUSED -> t(Projects.crossingCountKept, n, source)
+            CrossingCards.Verdict.MIXED -> t(Projects.crossingCountTasks, n, source)
+        }
+        val head = t(if (batch.kind == "DEPEND_ON_TASK") Projects.crossingCountDependencies else Projects.crossingCountTasks, n, source)
+        return listOfNotNull(head, criteria(batch)).joinToString(" · ")
+    }
+
+    /** The two buttons, in the words of what they do: a move out takes its tasks out or keeps them here. */
+    fun approveLabel(batch: CrossingBatch) = if (!batch.out) approve else t(Projects.crossingTakeOut, "count" to count(batch))
+    fun refuseLabel(batch: CrossingBatch) = if (!batch.out) refuse else t(Projects.crossingKeepHere, "count" to count(batch))
+
+    fun link(batch: CrossingBatch) = t(if (batch.live) Sessions.approvalViewAndAct else Sessions.approvalCoordinatorViewDetails)
+
+    /** "move · 8 waiting", under the review's title while it asks. */
+    fun waitingLine(batch: CrossingBatch) = "${badge(batch)} · ${crossings.waiting(batch.pending.size)}"
+
+    /** The lines under a row's subject: the criteria it asks for and serves now, and where it stands once answered — unless every
+     *  row of its batch went the same way ([showState] false), which the receipt says once. */
+    fun rowNotes(row: JsonObject, showState: Boolean = true): List<String> = buildList {
+        row.obj("requestedCriterion")?.let { criterion ->
+            add(t(Projects.crossingLabelled, "label" to crossings.moveRequestedCriterionLabel, "value" to (criterionName(criterion) ?: crossings.moveCriterionGone)))
+        }
+        row.obj("withdrawnCriterion")?.let(::criterionName)?.let { add(t(Projects.crossingLabelled, "label" to crossings.moveWithdrawnCriterionLabel, "value" to it)) }
+        if (showState) row.text("state")?.takeUnless(ProjectCrossings::isAnswerable)?.let { add(crossings.label(it)) }
+    }
+
+    /** "That answer was not recorded CODE", the door's sentence under it. */
+    fun refusalHead(refusal: ProjectCrossings.Refusal) = crossings.notRecorded + (refusal.code?.let { " $it" } ?: "")
+
+    /** The label over the quoted reasons: they are the agent's words, under a card Orbit wrote. */
+    fun reasonsHead(count: Int) = t(Projects.crossingReasonsHead, "count" to count)
+
+    fun consequence(batch: CrossingBatch) = when {
+        batch.out -> if (many(batch)) batchMoveOutConsequence else crossings.moveOutApproveConsequence
+        batch.kind != ProjectCrossings.MOVE_KIND -> crossings.fileApproveConsequence
+        many(batch) -> batchMoveConsequence
+        else -> crossings.moveApproveConsequence
+    }
+
+    /** "Show 5 more" past the first three rows. */
+    fun showMore(batch: CrossingBatch) = (batch.rows.size - CrossingCards.shownRows).takeIf { it > 0 }?.let { t(Projects.startStartedShowMore, "count" to "$it") }
+
+    /** "1 answer was not recorded", "3 answers were not recorded". */
+    fun notRecorded(count: Int) = t(Projects.crossingAnswersNotRecorded, "count" to count)
+
+    /** The receipt under an answered card, or null while it still asks. The time is the batch's latest answer, the press's otherwise. */
+    fun receipt(batch: CrossingBatch, answerer: CrossingCards.Answerer, pressedAt: Instant? = null, now: Instant = Instant.now(),
+        zone: ZoneId = ZoneId.systemDefault()): CrossingReceipt? {
+        val verdict = batch.verdict ?: return null
+        if (answerer == CrossingCards.Answerer.ELSEWHERE) return CrossingReceipt(null, t(when (verdict) {
+            CrossingCards.Verdict.APPROVED -> Projects.crossingApprovedElsewhere
+            CrossingCards.Verdict.REFUSED -> Projects.crossingRefusedElsewhere
+            CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredElsewhere
+        }), verdict)
+        val time = listOfNotNull(batch.decidedAt, pressedAt?.toString()).firstNotNullOfOrNull { OwnerReview.receiptTime(it, now, zone) }
+        val outcome = if (time != null) t(when (verdict) {
+            CrossingCards.Verdict.APPROVED -> Projects.criteriaDecisionApprovedByYou
+            CrossingCards.Verdict.REFUSED -> Projects.criteriaDecisionRefusedByYou
+            CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredByYou
+        }, "time" to time) else t(when (verdict) {
+            CrossingCards.Verdict.APPROVED -> Projects.crossingApprovedByYouUntimed
+            CrossingCards.Verdict.REFUSED -> Projects.crossingRefusedByYouUntimed
+            CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredByYouUntimed
+        })
+        return CrossingReceipt(decisionRecorded, outcome, verdict)
+    }
+}
+
+/**
+ * [CrossingCardsWords] in English, and the rules with no words in them: Cross-project requests (moves, filings, dependencies) as a
+ * decision card in the conversation that coordinates their target project, the same family as the criteria decision ("Weaken this
+ * ruler?": compact card → review → receipt). The rows are the project page's ([ProjectCrossings]); this groups them into cards. Held
+ * to the shared spec of task 34vT0PEhdlq1lILqsg2WG, which the web and iOS cards follow too.
+ */
+object CrossingCards : CrossingCardsWords(OrbitL10n(UiLanguage.EN)) {
     enum class Verdict { APPROVED, REFUSED, MIXED }
     /** Who answered a batch, as this process knows it. */
     enum class Answerer { HERE, ELSEWHERE }
-
-    /** Who wrote the card, not where the tasks come from: the From/To lines under it say that. */
-    const val fromOrbit = "Written by Orbit — not the requesting agent."
-    const val toThisProject = "To this project"
-    const val decisionRecorded = "Decision recorded"
-    const val approve = "Approve"
-    const val refuse = "Refuse"
-    const val batchMoveConsequence =
-        "Confirming is the move: the tasks join the target project as soon as you answer, and nobody has to send the request again."
-    /** [ProjectCrossings.moveOutApproveConsequence], said of more than one task. */
-    const val batchMoveOutConsequence =
-        "Confirming takes the tasks out of this project as soon as you answer; no project's acceptance counts them any more."
 
     /** ISO instants by time where they parse, as strings where they don't. */
     internal val byTime = Comparator<String> { a, b ->
@@ -105,153 +279,17 @@ object CrossingCards {
         return (project + extra).sortedWith(compareBy(byTime) { it.moment.orEmpty() })
     }
 
-    private fun many(batch: CrossingBatch) = batch.rows.size != 1
-
-    /** The project the batch goes into, by name: what the asking session's card says where the target's conversation says "this project". */
-    fun targetTitle(batch: CrossingBatch) = batch.first.obj("toProject")?.text("title")?.takeIf { it.isNotBlank() } ?: ProjectCrossings.unnamedProject
-    /** "this project" in the target's conversation; the target's name in the asking session; "No project" for a move out. */
-    fun toText(batch: CrossingBatch) = if (batch.out) noProject else if (batch.inTarget) thisProject else targetTitle(batch)
-    const val thisProject = "this project"
-    const val noProject = "No project"
-
-    /** The heading: the question while it asks, what happened once it is answered. */
-    fun title(batch: CrossingBatch): String = batch.verdict?.let { answeredTitle(batch, it) } ?: when {
-        batch.out -> if (many(batch)) "Take these tasks out of the project?" else "Take this task out of the project?"
-        else -> question(batch)
-    }
-
-    /** An answered card's heading, in the past tense; a mixed answer says only that. */
-    fun answeredTitle(batch: CrossingBatch, verdict: Verdict): String {
-        val noun = if (batch.kind == "DEPEND_ON_TASK") (if (many(batch)) "Dependencies" else "Dependency") else if (many(batch)) "Tasks" else "Task"
-        return when (verdict) {
-            Verdict.MIXED -> if (many(batch)) "Requests answered" else "Request answered"
-            Verdict.REFUSED -> when {
-                batch.out -> "$noun kept in the project"
-                batch.kind == ProjectCrossings.moveKind -> if (many(batch)) "Moves refused" else "Move refused"
-                batch.kind == "DEPEND_ON_TASK" -> "$noun refused"
-                else -> if (many(batch)) "Filings refused" else "Filing refused"
-            }
-            Verdict.APPROVED -> when {
-                batch.out -> "$noun taken out of the project"
-                batch.kind == ProjectCrossings.moveKind -> if (batch.inTarget) "$noun moved here" else "$noun moved into ${targetTitle(batch)}"
-                batch.kind == "DEPEND_ON_TASK" -> "$noun allowed"
-                else -> "$noun filed here"
-            }
-        }
-    }
-
-    private fun question(batch: CrossingBatch) = if (batch.kind == ProjectCrossings.moveKind && !batch.inTarget)
-        (if (many(batch)) "Move these tasks into ${targetTitle(batch)}?" else "Move this task into ${targetTitle(batch)}?")
-    else when (batch.kind) {
-        ProjectCrossings.moveKind -> if (many(batch)) "Move these tasks here?" else "Move this task here?"
-        "DEPEND_ON_TASK" -> if (many(batch)) "Allow these dependencies?" else "Allow this dependency?"
-        else -> if (many(batch)) "File these tasks here?" else "File this task here?"
-    }
-
-    fun badge(batch: CrossingBatch): String = when (batch.verdict) {
-        null -> when (batch.kind) { ProjectCrossings.moveKind -> "move"; "DEPEND_ON_TASK" -> "depend"; else -> "file" }
-        Verdict.APPROVED -> if (batch.out) "taken out" else if (batch.kind == ProjectCrossings.moveKind) "moved" else "approved"
-        Verdict.REFUSED -> "refused"
-        Verdict.MIXED -> "answered"
-    }
-
-    fun noun(batch: CrossingBatch) =
-        if (batch.kind == "DEPEND_ON_TASK") (if (many(batch)) "dependencies" else "dependency") else if (many(batch)) "tasks" else "task"
-
-    fun listHead(batch: CrossingBatch) = if (batch.out) "Tasks to take out" else when (batch.kind) {
-        ProjectCrossings.moveKind -> "Tasks to move"
-        "DEPEND_ON_TASK" -> "Tasks waited on"
-        else -> "Tasks to file"
-    }
-
-    fun sourceTitle(batch: CrossingBatch) = batch.first.obj("fromProject")?.text("title")?.takeIf { it.isNotBlank() } ?: ProjectCrossings.unnamedProject
-
-    /** A criterion's 1-based position in its project's list, as the server numbers it; null from an older server or once it is gone. */
-    private fun ordinal(criterion: JsonObject) = (criterion["ordinal"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
-
-    /** What a person calls a criterion: "Criterion 4", or its words when the server sends no number. Never its key, which is an
-     *  opaque id. Null when it has neither (deleted). */
-    fun criterionName(criterion: JsonObject): String? =
-        ordinal(criterion)?.let { "Criterion $it" } ?: criterion.text("text")?.trim()?.takeIf { it.isNotEmpty() }
-
-    /** "4–11" when the numbers are a run, else "4, 6, 9". */
-    fun criteriaRange(ordinals: Collection<Int>): String {
-        val sorted = ordinals.distinct().sorted()
-        return if (sorted.size > 1 && sorted.zipWithNext().all { (a, b) -> b == a + 1 }) "${sorted.first()}–${sorted.last()}"
-        else sorted.joinToString(", ")
-    }
-
-    /** "for criteria 4–11", "for criteria 4, 6, 9", "for criterion 4" — by number, falling back to a criterion's words where the
-     *  number is missing — or null when no row asks for a criterion it can name. */
-    fun criteria(batch: CrossingBatch): String? {
-        val criteria = batch.rows.mapNotNull { it.obj("requestedCriterion") }.distinctBy { it.text("key") }
-        val ordinals = criteria.mapNotNull(::ordinal).distinct()
-        val words = criteria.filter { ordinal(it) == null }.mapNotNull { it.text("text")?.trim()?.takeIf(String::isNotEmpty) }.map { "“$it”" }
-        val named = ordinals.size + words.size
-        if (named == 0) return null
-        val parts = listOfNotNull(ordinals.takeIf { it.isNotEmpty() }?.let(::criteriaRange)) + words
-        return "for ${if (named == 1) "criterion" else "criteria"} ${parts.joinToString(", ")}"
-    }
-
-    /** "8 tasks from Runner v1 · for criteria 4–11"; a move out says what it takes out of where, then what became of them. */
-    fun summary(batch: CrossingBatch): String {
-        val what = "${batch.rows.size} ${noun(batch)}"
-        if (batch.out) return when (batch.verdict) {
-            null -> "$what to take out of ${sourceTitle(batch)}"
-            Verdict.APPROVED -> "$what taken out of ${sourceTitle(batch)}"
-            Verdict.REFUSED -> "$what kept in ${sourceTitle(batch)}"
-            Verdict.MIXED -> "$what from ${sourceTitle(batch)}"
-        }
-        return listOfNotNull("$what from ${sourceTitle(batch)}", criteria(batch)).joinToString(" · ")
-    }
-
-    /** The two buttons, in the words of what they do: a move out takes its tasks out or keeps them here. */
-    fun approveLabel(batch: CrossingBatch) = if (!batch.out) approve else if (many(batch)) "Take them out" else "Take it out"
-    fun refuseLabel(batch: CrossingBatch) = if (!batch.out) refuse else if (many(batch)) "Keep them here" else "Keep it here"
-
-    fun link(batch: CrossingBatch) = if (batch.live) CardPreviews.viewDetailsAndAct else CardPreviews.viewDetails
-
-    /** "move · 8 waiting", under the review's title while it asks. */
-    fun waitingLine(batch: CrossingBatch) = "${badge(batch)} · ${ProjectCrossings.waiting(batch.pending.size)}"
-
     /** The subject a row names: a move's or a dependency's task as it reads now, a filing's title. */
     fun subject(row: JsonObject) = if (row.text("kind") == "FILE_TASK") row.text("title").orEmpty() else ProjectCrossings.subjectTitle(row)
-
-    /** The lines under a row's subject: the criteria it asks for and serves now, and where it stands once answered — unless every
-     *  row of its batch went the same way ([showState] false), which the receipt says once. */
-    fun rowNotes(row: JsonObject, showState: Boolean = true): List<String> = buildList {
-        row.obj("requestedCriterion")?.let { criterion ->
-            add("${ProjectCrossings.moveRequestedCriterionLabel}: ${criterionName(criterion) ?: ProjectCrossings.moveCriterionGone}")
-        }
-        row.obj("withdrawnCriterion")?.let(::criterionName)?.let { add("${ProjectCrossings.moveWithdrawnCriterionLabel}: $it") }
-        if (showState) row.text("state")?.takeUnless(ProjectCrossings::isAnswerable)?.let { add(ProjectCrossings.label(it)) }
-    }
-
-    /** "That answer was not recorded CODE", the door's sentence under it. */
-    fun refusalHead(refusal: ProjectCrossings.Refusal) = ProjectCrossings.notRecorded + (refusal.code?.let { " $it" } ?: "")
 
     /** Whether a batch's rows name their own state: while it asks, or once it was answered both ways. */
     fun showsRowStates(batch: CrossingBatch) = batch.verdict == null || batch.verdict == Verdict.MIXED
 
-    /** The label over the quoted reasons: they are the agent's words, under a card Orbit wrote. */
-    fun reasonsHead(count: Int) = if (count == 1) "Reason given by the requesting agent" else "Reasons given by the requesting agent"
-
     /** Each distinct reason once, quoted. */
     fun reasons(batch: CrossingBatch) = batch.rows.mapNotNull { it.text("reason")?.trim()?.takeIf(String::isNotEmpty) }.distinct().map { "“$it”" }
 
-    fun consequence(batch: CrossingBatch) = when {
-        batch.out -> if (many(batch)) batchMoveOutConsequence else ProjectCrossings.moveOutApproveConsequence
-        batch.kind != ProjectCrossings.moveKind -> ProjectCrossings.fileApproveConsequence
-        many(batch) -> batchMoveConsequence
-        else -> ProjectCrossings.moveApproveConsequence
-    }
-
     /** "Show 5 more" past the first three rows. */
     const val shownRows = 3
-    fun showMore(batch: CrossingBatch) = (batch.rows.size - shownRows).takeIf { it > 0 }?.let { "Show $it more" }
-
-    /** "1 answer was not recorded", "3 answers were not recorded". */
-    fun notRecorded(count: Int) = if (count == 1) "1 answer was not recorded" else "$count answers were not recorded"
 
     /** The ONE body a move batch's Approve or Refuse sends to `POST /sessions/:id/task-moves/decision`: every move still waiting, each
      * with the crossing key the card read. The server writes nothing if any key names another crossing. */
@@ -268,16 +306,6 @@ object CrossingCards {
     /** Who answered: this process when it pressed; another end when it saw the batch waiting and did not press; otherwise the owner,
      * who alone can answer — read back as history. */
     fun answerer(seenLive: Boolean, pressed: Boolean) = if (seenLive && !pressed) Answerer.ELSEWHERE else Answerer.HERE
-
-    /** The receipt under an answered card, or null while it still asks. The time is the batch's latest answer, the press's otherwise. */
-    fun receipt(batch: CrossingBatch, answerer: Answerer, pressedAt: Instant? = null, now: Instant = Instant.now(),
-        zone: ZoneId = ZoneId.systemDefault()): CrossingReceipt? {
-        val verdict = batch.verdict ?: return null
-        val verb = when (verdict) { Verdict.APPROVED -> "Approved"; Verdict.REFUSED -> "Refused"; Verdict.MIXED -> "Answered" }
-        if (answerer == Answerer.ELSEWHERE) return CrossingReceipt(null, "$verb at another end", verdict)
-        val time = listOfNotNull(batch.decidedAt, pressedAt?.toString()).firstNotNullOfOrNull { OwnerReview.receiptTime(it, now, zone) }
-        return CrossingReceipt(decisionRecorded, "✓ $verb by you" + (time?.let { " at $it" } ?: ""), verdict)
-    }
 
     /** Where each card goes in a conversation, as its owner requests do (`OwnerRequests.place`): after the last row stamped at or before
      * the batch's moment, or -1 ahead of every row. */

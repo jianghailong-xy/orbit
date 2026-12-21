@@ -1,5 +1,9 @@
 package io.orbitd.android.core.landing
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+
 /**
  * What a `LANDING_POLICY_CHANGE` proposal changes, word by word (docs/mocks/landing-policy-diff).
  *
@@ -122,34 +126,38 @@ sealed interface LandingPolicyDiff {
         }
 
         /** `a`, `a and b`, `a, b and c`. */
-        private fun listed(parts: List<String>): String =
-            if (parts.size == 1) parts[0] else "${parts.dropLast(1).joinToString(", ")} and ${parts.last()}"
+        private fun listed(parts: List<String>, l10n: OrbitL10n): String =
+            if (parts.size == 1) parts[0]
+            else l10n.t(Projects.landingDiffAnd, mapOf("first" to parts.dropLast(1).joinToString(l10n.t(Projects.landingDiffComma)), "last" to parts.last()))
 
-        private fun summary(hunks: List<List<Op>>, labels: List<String?>, hasMarkers: Boolean, places: List<Place>): String {
+        private fun summary(hunks: List<List<Op>>, labels: List<String?>, hasMarkers: Boolean, places: List<Place>, l10n: OrbitL10n): String {
+            val comma = l10n.t(Projects.landingDiffComma)
             val what = if (hunks.size == 1) {
                 val ops = hunks[0]
-                when {
-                    Op.INSERTED in ops && Op.REMOVED in ops -> "1 replacement"
-                    Op.INSERTED in ops -> "1 insertion"
-                    else -> "1 removal"
-                }
-            } else "${hunks.size} changes"
+                l10n.t(when {
+                    Op.INSERTED in ops && Op.REMOVED in ops -> Projects.landingDiffReplacement
+                    Op.INSERTED in ops -> Projects.landingDiffInsertion
+                    else -> Projects.landingDiffRemoval
+                })
+            } else l10n.t(Projects.landingDiffChanges, mapOf("count" to hunks.size.toString()))
             if (!hasMarkers) {
                 if (places.isEmpty()) return what
-                val headings = places.filterIsInstance<Place.Heading>().map { "\u201C${it.text}\u201D" }.distinct()
+                val headings = places.filterIsInstance<Place.Heading>().map { l10n.t(Projects.landingDiffHeading, mapOf("heading" to it.text)) }.distinct()
                 val lines = places.filterIsInstance<Place.Line>().map { it.number }.distinct()
                 val parts = if (lines.isEmpty()) headings
-                else headings + "${if (lines.size == 1) "line" else "lines"} ${lines.joinToString(", ")}"
-                return "$what in ${listed(parts)}"
+                else headings + l10n.t(if (lines.size == 1) Projects.landingDiffLine else Projects.landingDiffLines, mapOf("list" to lines.joinToString(comma)))
+                return l10n.t(Projects.landingDiffIn, mapOf("what" to what, "where" to listed(parts, l10n)))
             }
             val parts = mutableListOf<String>()
-            if (null in labels) parts += "the opening"
+            if (null in labels) parts += l10n.t(Projects.landingDiffOpening)
             val numbered = labels.filterNotNull()
-            if (numbered.isNotEmpty()) parts += "${if (numbered.size == 1) "clause" else "clauses"} ${numbered.joinToString(", ")}"
-            return "$what in ${parts.joinToString(" and ")}"
+            if (numbered.isNotEmpty()) parts += l10n.t(if (numbered.size == 1) Projects.landingDiffClause else Projects.landingDiffClauses,
+                mapOf("list" to numbered.joinToString(comma)))
+            return l10n.t(Projects.landingDiffIn, mapOf("what" to what, "where" to listed(parts, l10n)))
         }
 
-        fun of(previous: String, proposed: String): LandingPolicyDiff {
+        /** [l10n] words the summary; the clauses are the policy's own text. */
+        fun of(previous: String, proposed: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): LandingPolicyDiff {
             if (previous.all(::isBlank)) return First
             val steps = script(tokenize(previous), tokenize(proposed))
 
@@ -206,7 +214,7 @@ sealed interface LandingPolicyDiff {
                 if (tailText.isEmpty()) runs.removeAt(runs.lastIndex)
                 Clause(clause.label, runs.map { (op, text) -> Run(op, text.toString()) })
             }
-            return Changed(summary(hunks, changed.map { it.label }, hasMarkers, places), shown)
+            return Changed(summary(hunks, changed.map { it.label }, hasMarkers, places, l10n), shown)
         }
 
         private class ClauseSteps(val label: String?, val lead: Int) { val steps = mutableListOf<Step>() }

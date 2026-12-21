@@ -110,7 +110,14 @@ class WelcomeCopyParityTest {
         fun says(key: String, words: String) = web.contains(words) || web.contains("'$key'")
         assertTrue("Use an API key instead moved in RunnerSignIn.tsx", says(Sessions.welcomeUseApiKey, WelcomeSignInCopy.USE_API_KEY_INSTEAD))
         assertTrue("the key hint moved in RunnerSignIn.tsx", says(Sessions.welcomeKeyHint, WelcomeSignInCopy.KEY_HINT))
-        assertTrue("Sign in to <engine> moved in RunnerSignIn.tsx", web.contains("`Sign in to \${ENGINE_NAME[engine]}`"))
+        assertTrue("Sign in to <engine> moved in RunnerSignIn.tsx",
+            web.contains("t('${Sessions.composerSignInTo}', { account: ENGINE_NAME[engine] })"))
+        // The shared sign-in card this one draws says it with the same key.
+        val card = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/management/RunnerScreens.kt").readText()
+        assertTrue("the shared sign-in card lost Sign in to <engine>",
+            card.contains("l10n.t(Sessions.composerSignInTo, mapOf(\"account\" to cli))"))
+        assertEquals("Sign in to Claude Code", OrbitL10n(UiLanguage.EN).t(Sessions.composerSignInTo, mapOf("account" to "Claude Code")))
+        assertEquals("登录 Claude Code", OrbitL10n(UiLanguage.ZH_HANS).t(Sessions.composerSignInTo, mapOf("account" to "Claude Code")))
     }
 
     private companion object {

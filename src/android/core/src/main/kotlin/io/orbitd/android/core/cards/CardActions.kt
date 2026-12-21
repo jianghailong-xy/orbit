@@ -82,7 +82,7 @@ class CardActions(private val auth: AuthSession, private val store: RealtimeStor
                     "EXPIRED" -> l10n.t(Sessions.approvalPressExpired)
                     else -> l10n.t(Sessions.approvalPressAnswered)
                 }
-                verb == CardVerb.RESTART_TASK -> EvidenceRestart.started
+                verb == CardVerb.RESTART_TASK -> EvidenceRestartWords(l10n).started
                 verb == CardVerb.OWNER_ANSWER -> l10n.t(if (objectBody?.obj("delivery") != null) Sessions.approvalPressAnswerDelivered
                     else Sessions.approvalPressAnswerWaiting)
                 else -> l10n.t(Sessions.approvalPressRefreshing)
@@ -112,8 +112,8 @@ class CardActions(private val auth: AuthSession, private val store: RealtimeStor
                 // The confirmation door's refusals in its own words (OrbitKit `OwnerConfirmations.refusalTitle`): an out-of-date
                 // card says so, whatever else refused it says "Not recorded".
                 error is ApiError && card.family == CardFamily.OWNER_CONFIRMATION && verb in setOf(CardVerb.CONFIRM_OWNER, CardVerb.SEND_BACK) ->
-                    refused(OwnerReview.refusalTitle(error.code))
-                error is ApiError && verb == CardVerb.RESTART_TASK -> refused(EvidenceRestart.refusalTitle(error.code))
+                    refused(OwnerReviewWords(l10n).refusalTitle(error.code))
+                error is ApiError && verb == CardVerb.RESTART_TASK -> refused(EvidenceRestartWords(l10n).refusalTitle(error.code))
                 error is ApiError && verb == CardVerb.REOPEN_TASK -> refused(l10n.t(Sessions.approvalPressStatusUnchanged))
                 // An exception card's doors say which one refused, in the browser's headline (`ExceptionCards`).
                 error is ApiError && card.family == CardFamily.EXCEPTION && ExceptionCards.refusalHeadline(verb) != null ->

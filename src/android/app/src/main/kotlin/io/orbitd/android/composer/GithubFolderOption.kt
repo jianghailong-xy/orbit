@@ -87,8 +87,8 @@ internal fun GithubFolderOption(
     onOpenSettings: () -> Unit,
 ) {
     val runnerId = runner.text("id").orEmpty()
-    val machine = RunnerPage.displayName(runner)
     val l10n = LocalOrbitL10n.current
+    val machine = RunnerPage.displayName(runner, l10n = l10n)
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var connecting by remember(runnerId) { mutableStateOf(false) }
@@ -411,6 +411,7 @@ private fun RepoMark(repo: GithubRepository) {
 /** `orbit-labs/` dimmed, then `orbit-web`, and when it was pushed. */
 @Composable
 private fun RepositoryRow(repo: GithubRepository, enabled: Boolean, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(
         Modifier
             .fillMaxWidth()

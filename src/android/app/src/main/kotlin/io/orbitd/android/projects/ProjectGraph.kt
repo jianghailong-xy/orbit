@@ -38,6 +38,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -63,15 +68,17 @@ fun ProjectGraph(graph: JsonObject, openTask: (String) -> Unit) {
         if (mark.kind == MarkKind.TASK) openTask(mark.taskId ?: mark.id)
         else if (ProjectGraphLayout.canOpen(mark)) expanded = expanded + mark.id
     }
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().testTag("project-graph"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Text(ProjectGraphLayout.summary(parsed.taskCount, marks), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+            Text(ProjectGraphLayout.summary(parsed.taskCount, marks, l10n), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { fullscreen = true }, modifier = Modifier.semantics { contentDescription = "Show the task graph full screen" }) { Text("Expand graph") }
+            TextButton(onClick = { fullscreen = true }, modifier = Modifier.semantics { contentDescription = l10n.t(Projects.projectNativeGraphFullScreen) }) {
+                Text(l10n.t(Projects.projectNativeExpandGraph)) }
         }
         GraphViewport(marks, edges, maxInlineHeight = 520f, minScale = 0.5f, focusId = null, press = ::press)
         if (parsed.truncated) {
-            val (title, detail) = ProjectGraphLayout.truncatedNotice(parsed.maxTasks)
+            val (title, detail) = ProjectGraphLayout.truncatedNotice(parsed.maxTasks, l10n)
             Text("⚠ $title $detail", style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
         }
     }
@@ -88,12 +95,13 @@ internal fun TaskGraphFullScreen(marks: List<GraphMark>, edges: List<GraphEdge>,
         Surface(Modifier.fillMaxSize().testTag("project-graph-fullscreen")) {
             var zoom by rememberSaveable { mutableFloatStateOf(1f) }
             var pan by remember { mutableStateOf(Offset.Zero) }
+            val l10n = LocalOrbitL10n.current
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Task graph", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { zoom = (zoom / 1.25f).coerceIn(0.2f, 3f) }) { Text("Zoom out") }
-                    TextButton(onClick = { zoom = (zoom * 1.25f).coerceIn(0.2f, 3f) }) { Text("Zoom in") }
-                    TextButton(onClick = close) { Text("Done") }
+                    Text(l10n.t(Projects.projectTaskGraph), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { zoom = (zoom / 1.25f).coerceIn(0.2f, 3f) }) { Text(l10n.t(Settings.zoomOut)) }
+                    TextButton(onClick = { zoom = (zoom * 1.25f).coerceIn(0.2f, 3f) }) { Text(l10n.t(Settings.zoomIn)) }
+                    TextButton(onClick = close) { Text(l10n.t(Common.done)) }
                 }
                 FullGraph(marks, edges, zoom, pan, { z, p -> zoom = z; pan = p }, press)
             }
@@ -152,8 +160,9 @@ internal fun PannablePlanGraph(layout: ProjectGraphLayout.Layout, edges: List<Gr
         OpenGraphControl(Modifier.align(Alignment.TopEnd).padding(8.dp), "$tag-open", open)
         Column(Modifier.align(Alignment.BottomStart).padding(8.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
             .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(6.dp))) {
-            listOf(Triple("+", "Zoom in") { zoomTo(zoom * 1.25f) }, Triple("−", "Zoom out") { zoomTo(zoom / 1.25f) },
-                Triple("⤡", "Fit the whole plan") {
+            val l10n = LocalOrbitL10n.current
+            listOf(Triple("+", l10n.t(Settings.zoomIn)) { zoomTo(zoom * 1.25f) }, Triple("−", l10n.t(Settings.zoomOut)) { zoomTo(zoom / 1.25f) },
+                Triple("⤡", l10n.t(Sessions.approvalPlanFit)) {
                     val fit = layout.fit(width.toDouble()).toFloat()
                     zoom = fit; moved = Offset(((width - layout.width * fit) / 2).toFloat(), 0f)
                 }).forEachIndexed { index, (glyph, label, act) ->
@@ -316,7 +325,7 @@ private fun MarkCard(mark: GraphMark, waitingOn: Int, focus: Boolean, colors: Gr
             Column(Modifier.padding(horizontal = 8.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 Text(mark.title, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (complete) FontWeight.Normal else FontWeight.SemiBold, color = if (complete) muted else MaterialTheme.colorScheme.onSurface)
-                Text(ProjectGraphLayout.meta(mark, waitingOn), fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(ProjectGraphLayout.meta(mark, waitingOn, LocalOrbitL10n.current), fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (loud) FontWeight.SemiBold else FontWeight.Normal,
                     color = when (tone) { ProjectGraphLayout.Tone.READY, ProjectGraphLayout.Tone.ACTIVE -> colors.accent; ProjectGraphLayout.Tone.FAILED -> colors.failed; else -> muted })
             }
@@ -332,7 +341,7 @@ private fun MarkCard(mark: GraphMark, waitingOn: Int, focus: Boolean, colors: Gr
             .clickable(enabled = ProjectGraphLayout.canOpen(mark), role = Role.Button, onClick = press).padding(horizontal = 9.dp).testTag("graph-mark:${mark.id}"),
             verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(ProjectGraphLayout.foldTitle(mark), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                Text(ProjectGraphLayout.foldTitle(mark, LocalOrbitL10n.current), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     color = if (settled) muted else MaterialTheme.colorScheme.onSurface)
                 if (!settled) Text("×${ProjectGraphLayout.number(mark.taskCount)}", fontSize = 10.sp, color = muted)
             }
@@ -341,7 +350,7 @@ private fun MarkCard(mark: GraphMark, waitingOn: Int, focus: Boolean, colors: Gr
             Row(Modifier.fillMaxWidth().height(5.dp).background(muted.copy(alpha = 0.15f), RoundedCornerShape(50)), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 segments.forEach { (status, count) -> Box(Modifier.weight(count.toFloat() / total).fillMaxHeight().background(colors.segment(status))) }
             }
-            Text(ProjectGraphLayout.foldLegend(mark), fontSize = 10.sp, lineHeight = 12.sp, color = muted, maxLines = 2)
+            Text(ProjectGraphLayout.foldLegend(mark, LocalOrbitL10n.current), fontSize = 10.sp, lineHeight = 12.sp, color = muted, maxLines = 2)
         }
     }
 }

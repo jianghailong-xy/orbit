@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.LocalOrbitColors
@@ -45,7 +46,9 @@ private const val TIP_KEY = "fasterTipHidden"
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LandingPullRequestCard(pullRequest: JsonObject, main: String = "main", modifier: Modifier = Modifier) {
-    val model = LandingPullRequest.card(pullRequest, main)
+    val l10n = LocalOrbitL10n.current
+    val model = LandingPullRequest.card(pullRequest, main, l10n)
+    val words = remember(l10n.language) { PullRequestText(l10n) }
     val env = LocalLandingPullRequest.current
     val uri = LocalUriHandler.current
     val prefs = LocalContext.current.getSharedPreferences(TIP_PREFS, Context.MODE_PRIVATE)
@@ -85,11 +88,11 @@ internal fun LandingPullRequestCard(pullRequest: JsonObject, main: String = "mai
         }
         if (tip) Row(Modifier.fillMaxWidth().testTag("pull-request:tip"), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(PullRequestWords.TIP, style = MaterialTheme.typography.labelMedium, color = muted)
-                Text(PullRequestWords.TIP_LINK, Modifier.clickable(role = Role.Button) { env.open(landingSettingsRoute(workspaceId)) }.padding(vertical = 6.dp)
+                Text(words.TIP, style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(words.TIP_LINK, Modifier.clickable(role = Role.Button) { env.open(landingSettingsRoute(workspaceId)) }.padding(vertical = 6.dp)
                     .testTag("pull-request:tip-link"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             }
-            IconButton(onClick = { prefs.edit().putBoolean(TIP_KEY, true).apply(); hidden = true }, modifier = Modifier.size(32.dp).semantics { contentDescription = PullRequestWords.DISMISS }.testTag("pull-request:tip-dismiss")) {
+            IconButton(onClick = { prefs.edit().putBoolean(TIP_KEY, true).apply(); hidden = true }, modifier = Modifier.size(32.dp).semantics { contentDescription = words.DISMISS }.testTag("pull-request:tip-dismiss")) {
                 Text("×", color = muted)
             }
         }

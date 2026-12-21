@@ -2,11 +2,16 @@ package io.orbitd.android.directory
 
 import io.orbitd.android.composer.CloneHeard
 import io.orbitd.android.composer.CloneState
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import java.io.File
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,11 +80,24 @@ class QueuedCloneTest {
     @Test fun theWordsAreTheWebs() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/lib/runnerSlots.ts").isFile }
         val copy = File(root, "src/web/src/lib/runnerSlots.ts").readText()
-        assertTrue(copy.contains("export const CLONE_WAIT_TITLE = '${QueuedClone.TITLE}';"))
-        assertTrue(copy.contains("export const CLONE_FAILED_TITLE = '${QueuedClone.FAILED_TITLE}';"))
-        assertTrue(copy.contains("export const CLONE_FAILED_WAIT = '${QueuedClone.FAILED_WAIT}';"))
-        assertTrue(copy.contains("export const CLONE_WAIT_STARTS = '${QueuedClone.STARTS}';"))
-        assertTrue(copy.contains("`\${state === 'CLONING' ? 'Cloning' : 'Waiting to clone'} \${repository}`"))
-        assertTrue(copy.contains("`Cloning · \${progress}%`"))
+        // The web draws these from the catalog: each word here is that key's English, and the key has its own Chinese.
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        for ((name, key, value) in listOf(
+            Triple("CLONE_WAIT_TITLE", Projects.runnerCloneWaitTitle, QueuedClone.TITLE),
+            Triple("CLONE_FAILED_TITLE", Sessions.pickerMachineCloneFailed, QueuedClone.FAILED_TITLE),
+            Triple("CLONE_FAILED_WAIT", Projects.runnerCloneFailedWait, QueuedClone.FAILED_WAIT),
+            Triple("CLONE_WAIT_STARTS", Projects.runnerCloneStarts, QueuedClone.STARTS),
+        )) {
+            assertTrue("runnerSlots.ts lost $name", copy.contains("export const $name = englishT('$key');"))
+            assertEquals(value, en.t(key))
+            assertNotEquals("$key has no Chinese of its own", value, zh.t(key))
+        }
+        assertTrue(copy.contains("t(state === 'CLONING' ? '${Projects.runnerCloneCloningRepository}' : '${Projects.runnerCloneWaitingRepository}', { repository })"))
+        assertEquals(QueuedClone.waitTitle(CloneState.CLONING, "a/b"), en.t(Projects.runnerCloneCloningRepository, mapOf("repository" to "a/b")))
+        assertEquals(QueuedClone.waitTitle(CloneState.PENDING, "a/b"), en.t(Projects.runnerCloneWaitingRepository, mapOf("repository" to "a/b")))
+        assertTrue(copy.contains("return t('${Projects.runnerCloneProgress}', { progress: String(progress) });"))
+        assertEquals(QueuedClone.rowLabel(42), en.t(Projects.runnerCloneProgress, mapOf("progress" to "42")))
+        assertEquals("正在克隆 · 42%", zh.t(Projects.runnerCloneProgress, mapOf("progress" to "42")))
     }
 }

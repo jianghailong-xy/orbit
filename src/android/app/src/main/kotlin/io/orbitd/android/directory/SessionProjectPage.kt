@@ -41,6 +41,7 @@ import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.CodexSignInText
@@ -56,6 +57,8 @@ import io.orbitd.android.projects.ProjectPageState
 import io.orbitd.android.projects.ProjectSettledCard
 import io.orbitd.android.projects.RequestedStartSheet
 import io.orbitd.android.projects.StartProjectCopy
+import io.orbitd.android.projects.StartProjectWords
+import io.orbitd.android.projects.ProjectDoneWords
 import io.orbitd.android.projects.StartSheetLoad
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.reader.InlineLandingCandidateCard
@@ -699,7 +702,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 app.realtime.refreshDirectory()
                                 null
                             } catch (cancel: CancellationException) { throw cancel }
-                            catch (failure: Exception) { "${ProjectDone.notReopened} — ${failureReason(failure)}" }
+                            catch (failure: Exception) { "${ProjectDoneWords(l10n).notReopened} — ${failureReason(failure)}" }
                         })
                     }
                 } else ProgressCard(project, members, state, openStart = { startSheet = it })
@@ -717,9 +720,9 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                     // The round's own job, for the timed-out card's two doors and its detail (J-T9, J-T10).
                     val mergeJob = ProjectMergeCard.mergeJob(integration)
                     ProjectMergeCardView(merge, shape,
-                        landing = integration?.let { ProjectMergeCard.mergeLandingLine(it, now, state.integrationReadAt, state.integrationReadFailed) },
+                        landing = integration?.let { ProjectMergeCard.mergeLandingLine(it, now, state.integrationReadAt, state.integrationReadFailed, l10n) },
                         // Who is in front of a blocked candidate, off the page's own landing read.
-                        blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration) },
+                        blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration, l10n) },
                         now = now,
                         mergeJob = mergeJob,
                         mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed) }
@@ -732,11 +735,11 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         onCoordinator = coordinator?.let { c -> { pick(OrbitRoute(Destination.SESSION, c.id, route.workspaceId, origin = Origin.LIST)) } },
                         // Why it asks, off the line read; Let the agent push instead… opens the project's page, whose How it runs has
                         // Delivery.
-                        asksReason = PromotionCards.askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode")),
+                        asksReason = PromotionWords(l10n).askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode")),
                         onLetAgentPush = ::openProject)
                 }
             }
-            val staleRequest = io.orbitd.android.projects.ProjectDone.staleRequest(state.openItems)
+            val staleRequest = ProjectDoneWords(l10n).staleRequest(state.openItems)
             if (staleRequest != null) {
                 item(key = "done-request-stale") { io.orbitd.android.projects.ProjectStaleDoneRow(staleRequest) }
             } else if (state.openItems?.obj("doneRequest") == null) {
@@ -800,7 +803,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     val startWrite: suspend (JsonObject) -> String? = { body ->
         try { projects.start(projectId, body); app.realtime.refreshDirectory(); null }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { "${StartProjectCopy.notRecorded} — ${failureReason(failure)}." }
+        catch (failure: Exception) { "${StartProjectWords(l10n).notRecorded} — ${failureReason(failure)}." }
     }
     // "View tasks ›" on the card: the project's page, where its task list is.
     val viewTasks = { startSheet = null; openProject() }
@@ -817,7 +820,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                 while (page.document == null || page.integration == null) {
                     var documentFailed: String? = null
                     coroutineScope {
-                        launch { if (page.document == null) StartSheetLoad.read({ documentFailed = it }) { projects.document(projectId) }?.let { page.document = it } }
+                        launch { if (page.document == null) StartSheetLoad.read({ documentFailed = it }, l10n.t(Projects.startNoAnswer)) { projects.document(projectId) }?.let { page.document = it } }
                         launch { if (page.graph == null) StartSheetLoad.read { projects.graph(projectId) }?.let { page.graph = it } }
                         launch { if (page.integration == null) StartSheetLoad.read { projects.integration(projectId) }.let { page.integration = it; page.integrationReadFailed = it == null } }
                     }
@@ -832,7 +835,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     }
     // The review's "Blocked by" row is the card's, off the same landing read (iOS reads it again for the sheet; this page reads it every 4 s).
     promotionReview?.let { id ->
-        ProjectMergeReviewSheet(merge, id, merge.standing(id)?.let { ProjectMergeCard.blockedByLine(it, state.integration) }) { promotionReview = null }
+        ProjectMergeReviewSheet(merge, id, merge.standing(id)?.let { ProjectMergeCard.blockedByLine(it, state.integration, l10n) }) { promotionReview = null }
     }
 }
 
@@ -872,7 +875,7 @@ private fun StartLine(row: StartProjectCopy.PageRow, integration: JsonObject?, o
                 Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(8.dp).background(LocalOrbitColors.current.needsYou, CircleShape))
-                        Text(StartProjectCopy.readyToStart, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(StartProjectWords(l10n).readyToStart, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         row.row.text("waitingSince")?.let { WikiDate.relative(it, Instant.now()) }?.let {
                             Text(SessionProjectCopy.startAsked(it, l10n), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
                         }
@@ -895,7 +898,7 @@ private fun StartLine(row: StartProjectCopy.PageRow, integration: JsonObject?, o
                 }
                 OutlinedButton(onClick = { openStart(StartSheet.OWN) }, modifier = Modifier.fillMaxWidth().testTag("project-sessions-start-own")
                     .semantics { onClick(label = SessionProjectCopy.startHint(l10n)) { openStart(StartSheet.OWN); true } }) {
-                    Text(StartProjectCopy.rowOwn, fontWeight = FontWeight.SemiBold)
+                    Text(StartProjectWords(l10n).rowOwn, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

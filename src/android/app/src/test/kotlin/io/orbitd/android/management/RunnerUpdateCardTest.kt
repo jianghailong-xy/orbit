@@ -149,7 +149,7 @@ class RunnerUpdateCardTest {
             if (screens.isEmpty() && candidate.isFile) screens = candidate.readText()
             dir = dir?.parentFile
         }
-        assertTrue(screens.contains("RunnerPage.updateCard(runner, now)?.let { card ->"))
+        assertTrue(screens.contains("RunnerPage.updateCard(runner, now, l10n = l10n)?.let { card ->"))
         assertTrue(screens.contains("UpdateCardView(card, laterActions) { session -> open(OrbitRoute(Destination.SESSION, session, origin = Origin.LINK)) }"))
     }
 }

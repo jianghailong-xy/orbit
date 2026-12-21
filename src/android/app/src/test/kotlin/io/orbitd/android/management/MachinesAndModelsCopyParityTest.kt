@@ -4,6 +4,7 @@ import io.orbitd.android.core.cards.AntigravityRepair
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -117,7 +118,10 @@ class MachinesAndModelsCopyParityTest {
         listOf(AntigravityRepair.NEEDS_KEY.body("wikova", "0.1.230"), AntigravityRepair.NOT_INSTALLED.body("wikova", null)).forEach {
             assertTrue("\"$it\" is not in EngineAuth.swift", engineAuth.contains("\"$it\""))
         }
-        assertTrue("the card's way to the engine page", read("${views}RunnerSignInView.swift").contains("Button(\"Open in Machines & models\")"))
+        assertTrue("the card's way to the engine page",
+            read("${views}RunnerSignInView.swift").contains("Button(l10n.t(OrbitL10n.Sessions.transcriptOpenInMachines))"))
+        assertEquals("Open in Machines & models", en.t(Sessions.transcriptOpenInMachines))
+        assertNotEquals(en.t(Sessions.transcriptOpenInMachines), zh.t(Sessions.transcriptOpenInMachines))
     }
 
     @Test fun aSharedPoolsPeopleSeeItOnTheirMachinesAndModelsPage() {

@@ -1,6 +1,11 @@
 package io.orbitd.android.core.landing
 
 import io.orbitd.android.core.cards.OwnerRequest
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -13,9 +18,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Agent-First Landing DTOs, constants, and English UI copy (docs/design/agent-first-landing.md
- * §6, §7, §10.1–10.3, §11.1–11.4). Locked byte-for-byte against Web (`landingPolicy.ts`) and
- * OrbitKit (`LandingPolicyCopy.swift`) by `LandingSessionCopyParityTest`.
+ * Agent-First Landing DTOs, constants, and UI copy (docs/design/agent-first-landing.md §6, §7, §10.1–10.3, §11.1–11.4). The copy is
+ * the catalog's `projects.landing…` keys, the ones Web (`landingPolicy.ts`) and OrbitKit (`LandingPolicyCopy.swift`) draw, held
+ * together by `LandingSessionCopyParityTest`.
  */
 
 object LandingAuthorities {
@@ -438,32 +443,33 @@ object LandingNoResult {
      * candidate verifies in a project with a coordinator, "No result from the verifier yet"; once the coordinator holds the review,
      * that the coordinator is handling it. The owner holding it, or a project with no coordinator, gets null.
      */
-    fun line(candidate: ProjectLandingCandidate, step: ProjectLandingPlanStep, hasCoordinator: Boolean): String? {
+    fun line(candidate: ProjectLandingCandidate, step: ProjectLandingPlanStep, hasCoordinator: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         if (candidate.isTerminal || !step.isLeftWithoutResult) return null
+        val copy = LandingCandidateWords(l10n)
         if (candidate.isAwaitingOwner) {
-            return if (candidate.reviewHolder == LandingReviewHolders.COORDINATOR) LandingCandidateCopy.noResultCoordinatorHandles else null
+            return if (candidate.reviewHolder == LandingReviewHolders.COORDINATOR) copy.noResultCoordinatorHandles else null
         }
-        return if (hasCoordinator) LandingCandidateCopy.noResultYet else null
+        return if (hasCoordinator) copy.noResultYet else null
     }
 
     /**
      * The evidence tiles of a candidate's steps: one per step and text, so entries of one step that carry the same text draw once.
      * A step left to the coordinator ([line] not null) draws none: its verifier note is not evidence for the owner.
      */
-    fun evidence(candidate: ProjectLandingCandidate, hasCoordinator: Boolean): List<LandingEvidenceTile> =
+    fun evidence(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<LandingEvidenceTile> =
         candidate.plan?.steps.orEmpty().mapNotNull { step ->
             if (step.evidenceFileIds.isEmpty() || line(candidate, step, hasCoordinator) != null) return@mapNotNull null
             val failed = step.status == LandingPlanStepStatuses.FAILED || step.status == LandingPlanStepStatuses.INCONCLUSIVE
             val caption = step.summary?.takeIf { it.isNotBlank() }
-                ?: if (failed) LandingCandidateCopy.evidenceFailingElement else LandingCandidateCopy.evidenceVerified
+                ?: if (failed) LandingCandidateWords(l10n).evidenceFailingElement else LandingCandidateWords(l10n).evidenceVerified
             LandingEvidenceTile(step.id, step.evidenceFileIds.filter { it.isNotBlank() }.distinct(), caption, failed)
         }.filter { it.fileIds.isNotEmpty() }
 
     /** A tile's name: its first picture's stored name, and "+N" for the others behind it (web `EvidenceThumbnailStrip`). */
-    fun tileLabel(names: List<String>): String? = when {
+    fun tileLabel(names: List<String>, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
         names.isEmpty() -> null
         names.size == 1 -> names[0].trim().ifEmpty { null }
-        else -> "${names[0].trim().ifEmpty { LandingCandidateCopy.screenshot }} +${names.size - 1}"
+        else -> "${names[0].trim().ifEmpty { LandingCandidateWords(l10n).screenshot }} +${names.size - 1}"
     }
 }
 
@@ -594,101 +600,104 @@ data class LandingPolicyChangeFacts(
     }
 }
 
-/** English copy for Project Settings → LANDING, Start Card landing policy, and LANDING_POLICY_CHANGE (§11.1–11.2). */
-object LandingPolicyCopy {
+/**
+ * Copy for Project Settings → LANDING, Start Card landing policy, and LANDING_POLICY_CHANGE (§11.1–11.2), in [l10n]'s language: the
+ * catalog's `projects.landingSettings…` / `landingStart…` / `landingChange…` keys the web's `landingPolicy.ts` draws too.
+ * [LandingPolicyCopy] is the English one.
+ */
+open class LandingPolicyWords(val l10n: OrbitL10n) {
+    private fun t(key: String, params: Map<String, Any> = emptyMap()) = l10n.t(key, params)
+
     // Settings -> LANDING
-    const val sectionTitle = "LANDING"
-    const val targetLabel = "Target"
-    const val transportDirectPrFallback = "Direct push · PR fallback"
-    const val transportGithubPr = "GitHub PR"
-    const val transportPushAsMe = "Push as me"
-    const val topologyHint = "Staging topology is fluid — the coordinator may batch tasks, use a staging branch, or land directly."
+    val sectionTitle get() = t(Projects.landingSettingsSection)
+    val targetLabel get() = t(Projects.landingSettingsTarget)
+    val transportDirectPrFallback get() = t(Projects.landingSettingsTransportDirectPr)
+    val transportGithubPr get() = t(Projects.landingSettingsTransportGithubPr)
+    val transportPushAsMe get() = t(Projects.landingSettingsTransportPushAsMe)
+    val topologyHint get() = t(Projects.landingSettingsTargetHint)
 
-    fun intoTarget(branch: String) = "Into $branch"
-    const val automatic = "Automatic"
-    const val askMe = "Ask me"
-    const val automaticHint = "Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below."
-    const val askMeHint = "Waits for your approval once an independent Policy Agent verifies the candidate tree against your policy below."
+    fun intoTarget(branch: String) = t(Projects.landingIntoBranch, mapOf("branch" to branch))
+    val automatic get() = t(Projects.landingSettingsAuthorityAutomatic)
+    val askMe get() = t(Projects.landingSettingsAuthorityAskOwner)
+    val automaticHint get() = t(Projects.landingSettingsAuthorityAutomaticHint)
+    val askMeHint get() = t(Projects.landingSettingsAuthorityAskOwnerHint)
 
-    const val landingPolicyLabel = "Landing policy"
-    const val yourPolicyBadge = "Your policy"
-    const val confirmedAtStart = "Confirmed at start"
-    const val confirmed = "Confirmed"
-    const val notConfirmedYet = "Not confirmed yet"
-    const val editPolicy = "Edit policy"
-    const val doneEditing = "Done"
-    const val savePolicy = "Save policy"
-    const val cancel = "Cancel"
-    const val policyPlaceholder = "Describe verification expectations, staging cadence, and high-risk paths…"
-    const val policyEmpty = "No landing policy written yet. Add rules so the independent Policy Agent knows what to verify before landing."
-    const val policyWikiHint = "Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation."
-    const val notSaved = "Landing policy was not saved"
+    val landingPolicyLabel get() = t(Projects.landingSettingsPolicyLabel)
+    val yourPolicyBadge get() = t(Projects.landingSettingsYourPolicy)
+    val confirmedAtStart get() = t(Projects.landingSettingsConfirmedAtStart)
+    val confirmed get() = t(Sessions.ownerRequestConfirmed)
+    val notConfirmedYet get() = t(Projects.landingSettingsUnconfirmedDraft)
+    val editPolicy get() = t(Projects.landingSettingsEditPolicy)
+    val doneEditing get() = t(Common.done)
+    val savePolicy get() = t(Projects.landingSettingsSavePolicy)
+    val cancel get() = t(Common.cancel)
+    val policyPlaceholder get() = t(Projects.landingSettingsPolicyPlaceholder)
+    val policyEmpty get() = t(Projects.landingSettingsPolicyEmpty)
+    val policyWikiHint get() = t(Projects.landingSettingsPolicyHint)
+    val notSaved get() = t(Projects.landingSettingsNotSaved)
 
     // Hard guardrails (D1)
-    const val hardGuardrailsLabel = "Hard guardrails"
-    const val hardGuardrailsSub = "Optional floor (e.g. GitHub PR checks or mandatory command)"
-    const val none = "None"
-    const val requireGithubPrLabel = "Require GitHub PR checks"
-    const val requireGithubPrHint = "Always open a GitHub pull request instead of pushing directly."
-    const val addShellGuardrail = "Add mandatory command"
-    const val guardrailNameLabel = "Check name"
-    const val guardrailNamePlaceholder = "Guardrail name (e.g. Migration dry-run)"
-    const val guardrailCommandLabel = "Shell command"
-    const val guardrailCommandPlaceholder = "Command (e.g. npm run test:migrations)"
-    const val removeGuardrail = "Remove"
-    const val legacyGuardrailBadge = "Legacy merge check"
-    const val legacyGuardrailNote = "Legacy merge check guardrail is active until you seal a landing policy."
-    const val saveGuardrails = "Save guardrails"
+    val hardGuardrailsLabel get() = t(Projects.landingSettingsHardGuardrails)
+    val hardGuardrailsSub get() = t(Projects.landingSettingsHardGuardrailsHint)
+    val none get() = t(Common.none)
+    val requireGithubPrLabel get() = t(Projects.landingSettingsGuardrailRequirePr)
+    val requireGithubPrHint get() = t(Projects.landingSettingsGuardrailRequirePrHint)
+    val addShellGuardrail get() = t(Projects.landingSettingsGuardrailAddCommand)
+    val guardrailNameLabel get() = t(Projects.landingSettingsGuardrailCheckName)
+    val guardrailNamePlaceholder get() = t(Projects.landingSettingsGuardrailNamePlaceholder)
+    val guardrailCommandLabel get() = t(Projects.landingSettingsGuardrailShellCommand)
+    val guardrailCommandPlaceholder get() = t(Projects.landingSettingsGuardrailCommandPlaceholder)
+    val removeGuardrail get() = t(Projects.landingSettingsGuardrailRemove)
+    val legacyGuardrailBadge get() = t(Projects.landingSettingsLegacyMergeCheck)
+    val legacyGuardrailNote get() = t(Projects.landingSettingsLegacyMergeCheckNote)
+    val saveGuardrails get() = t(Projects.landingSettingsSaveGuardrails)
     fun guardrailSummary(count: Int, hasLegacy: Boolean): String = when {
         count == 0 -> none
-        hasLegacy && count == 1 -> "1 legacy"
-        count == 1 -> "1 guardrail"
-        else -> "$count guardrails"
+        hasLegacy && count == 1 -> t(Projects.landingSettingsOneLegacy)
+        else -> t(Projects.landingSettingsHardGuardrailsCount, mapOf("count" to count))
     }
 
     // Start Card (§11.2, docs/design/start-card-system.md §5)
-    const val startComesToYou = "Policy edits, coordinator stalls, and anything the Policy Agent flags as needing human judgment."
-    const val startLandsInto = "Lands into"
-    const val startAutomaticWhenPolicyPasses = "Automatic when policy passes"
-    const val startAskMeBeforeMerging = "Ask me before merging"
-    const val startPolicyProposed = "Proposed"
-    const val startPolicyCustom = "Custom"
-    const val startPolicyEditorHint = "Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler."
-    const val startPolicyPlaceholder = "Describe verification rules and staging cadence for this project…"
-    const val startSealsLandingPolicy = "& landing policy"
-    fun groundedInWikiGuides(count: Int) = "Grounded in $count verified Repo Wiki ${if (count == 1) "guide" else "guides"}"
-    fun startFooterCriteriaAndPolicy(criteriaCount: Int): String =
-        if (criteriaCount == 1) "confirms this criterion & landing policy"
-        else "confirms these $criteriaCount criteria & landing policy"
+    val startComesToYou get() = t(Projects.landingStartComesToYouPolicy)
+    val startLandsInto get() = t(Projects.landingStartLandsInto)
+    val startAutomaticWhenPolicyPasses get() = t(Projects.landingStartAuthorityAutomaticValue)
+    val startAskMeBeforeMerging get() = t(Projects.landingStartAuthorityAskOwnerValue)
+    val startPolicyProposed get() = t(Projects.landingStartPolicyProposed)
+    val startPolicyCustom get() = t(Projects.landingStartPolicyCustom)
+    val startPolicyEditorHint get() = t(Projects.landingStartPolicyEditorHint)
+    val startPolicyPlaceholder get() = t(Projects.landingStartPolicyPlaceholder)
+    val startSealsLandingPolicy get() = t(Projects.landingStartSealsLandingPolicy)
+    fun groundedInWikiGuides(count: Int) = t(Projects.landingStartGroundedInWiki, mapOf("count" to count))
+    fun startFooterCriteriaAndPolicy(criteriaCount: Int): String = t(Projects.startBarConfirmsPolicy, mapOf("count" to criteriaCount))
 
     // LANDING_POLICY_CHANGE owner request card
-    const val changeTag = "LANDING POLICY"
-    const val changePrimary = "Confirm policy update"
-    const val changeDecline = "Decline"
-    const val changeKeep = "Keep it"
-    const val changeChat = "Chat about this"
-    const val changeDeclinePlaceholder = "Why? The coordinator reads this."
-    const val changeProposedLabel = "Proposed policy"
-    const val changeViewChanges = "Changes"
-    const val changeViewProposed = "Proposed"
-    const val changeViewPrevious = "Previous"
-    const val changeTextUnchanged = "Policy text unchanged"
-    const val changeReasonLead = "Coordinator says"
-    const val changeAuthorityLabel = "Proposed merge setting for main"
-    const val changeGuardrailsLabel = "Hard guardrails"
-    const val changeNoPreviousPolicy = "No policy sealed yet."
-    const val changeFoot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
-    const val changeAppliedOutcome = "Landing policy updated"
-    const val changeDeclinedOutcome = "Declined landing policy change"
-    const val changeStaleNote = "The landing policy changed since this proposal was filed."
-    const val changeNone = "None"
-    const val changeShowMore = "Show more"
-    const val changeShowLess = "Show less"
+    val changeTag get() = t(Sessions.ownerRequestTagLandingPolicy)
+    val changePrimary get() = t(Projects.landingChangePrimary)
+    val changeDecline get() = t(Projects.landingChangeDecline)
+    val changeKeep get() = t(Projects.landingChangeKeep)
+    val changeChat get() = t(Projects.landingChangeChat)
+    val changeDeclinePlaceholder get() = t(Projects.landingChangeDeclinePlaceholder)
+    val changeProposedLabel get() = t(Projects.landingChangeProposedPolicy)
+    val changeViewChanges get() = t(Projects.landingChangeViewChanges)
+    val changeViewProposed get() = t(Projects.landingChangeViewProposed)
+    val changeViewPrevious get() = t(Projects.landingChangeViewPrevious)
+    val changeTextUnchanged get() = t(Projects.landingChangeTextUnchanged)
+    val changeReasonLead get() = t(Projects.landingChangeReasonLead)
+    val changeAuthorityLabel get() = t(Projects.landingChangeProposedAuthority)
+    val changeGuardrailsLabel get() = t(Projects.landingChangeProposedGuardrails)
+    val changeNoPreviousPolicy get() = t(Projects.landingChangeNoPreviousPolicy)
+    val changeFoot get() = t(Projects.landingChangeFoot)
+    val changeAppliedOutcome get() = t(Projects.landingChangeApplied)
+    val changeDeclinedOutcome get() = t(Projects.landingChangeDeclined)
+    val changeStaleNote get() = t(Projects.landingChangeStale)
+    val changeNone get() = t(Common.none)
+    val changeShowMore get() = t(Projects.landingChangeShowMore)
+    val changeShowLess get() = t(Common.showLess)
     fun authorityLabel(authority: String) = if (authority == LandingAuthorities.AUTOMATIC) automatic else askMe
 
     /** Lines a folded policy text and a folded reason keep. */
-    const val foldedPolicyLines = 6
-    const val foldedReasonLines = 4
+    val foldedPolicyLines = 6
+    val foldedReasonLines = 4
 
     /**
      * Whether the card folds a whole policy text (Proposed / Previous) under Show more, so its buttons stay near
@@ -701,87 +710,116 @@ object LandingPolicyCopy {
         text.length > characters || text.split('\n').size > lines
 }
 
-/** Web OWNER_REVIEW_LANDING_COPY, shared by the Android review and decline states. */
-object LandingOwnerReviewCopy {
-    const val coordinatorSorting = "Coordinator is sorting out one check"
-    const val coordinatorHandling = "Coordinator handling"
-    const val whyItStopped = "Why it stopped:"
-    const val coordinator = "Coordinator"
-    const val coordinatorWorking = "Reading the reviewer's report · will fix the plan or ask you one question"
-    const val openConversation = "Open conversation"
-    const val nothingToDoYet = "Nothing for you to do yet"
-    const val decideMyself = "Decide myself"
-    const val waitsForCheckAbove = "Waits for the check above"
-    const val show = "Show"
-    const val hide = "Hide"
-    const val reviewerPlanAndSignOff = "Reviewer's plan and sign-off"
-    const val needsYou = "Needs you"
-    const val coordinatorAsks = "Coordinator asks"
-    const val recommended = "Recommended"
-    const val answer = "Answer"
-    const val yourAnswerStage = "Your answer"
-    const val yourDecisionStage = "Your decision"
-    const val untrustedTitle = "The diff tried to steer the reviewer"
-    const val untrustedLead = "The diff tried to steer the reviewer."
-    const val untrustedTail = "Agents don't handle this one; only you decide."
-    const val declineEllipsis = "Decline…"
-    const val declineTitle = "Decline this landing?"
-    const val declineNeedsChanges = "Needs changes"
-    const val declineNeedsChangesHint = "The coordinator revises it and submits a new landing."
-    const val declineDoNotLand = "Don't land this work"
-    const val declineDoNotLandHint = "The coordinator stops and won't resubmit."
-    const val declineNote = "Add a note (optional)"
-    const val decline = "Decline"
-    const val youDeclined = "You declined this landing"
-    const val declined = "Declined"
-    const val coordinatorStopped = "Coordinator stopped."
-    const val coordinatorStoppedTail = "It won't resubmit this work."
-    const val coordinatorRevising = "Coordinator is revising"
-    const val coordinatorRevisingTail = "the plan after your “Needs changes”."
-    const val newLanding = "New landing"
-    const val coordinatorNotified = "Coordinator notified."
-    const val coordinatorNotifiedTail = "It has your reason and decides what to do next."
-    const val showChecks = "Show checks"
-    const val hideChecks = "Hide checks"
-    // docs/landing-agent-first-design.md §3.4 (board docs/mocks/landing-agent-first).
-    const val whatChangesForYou = "What changes for you"
-    const val onMainBadge = "On main"
-    const val alreadyFailingOnMain = "Already failing on main"
-    const val cantMergeYet = "so this tree can't be merged yet."
-    const val didntRun = "Didn't run"
-    const val didntRunYet = "Didn't run yet · runs on the fixed landing"
-    const val letAgentsContinue = "It's safe · let agents continue"
-    const val agentsFixingTitle = "Agents are fixing a check before this can land"
-    const val agentsFixing = "Agents fixing"
-    const val agents = "Agents"
-    const val nothingForYouNotInNeedsYou = "Nothing for you to do · not in Needs you"
-    // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
-    const val approved = "Approved"
-    const val approvedWaitsForLine = "Approved · lands after the landing ahead"
-    const val movedOn = "This landing moved on"
-    const val movedOnLine = "A newer landing of this work took its place."
-    const val newerLanding = "Newer landing"
-    const val replacedByReviewer = "Replaced by the reviewer"
+/** The English [LandingPolicyWords]. */
+object LandingPolicyCopy : LandingPolicyWords(OrbitL10n(UiLanguage.EN))
 
-    fun shellChecksPassed(count: Int) = "$count shell ${if (count == 1) "check" else "checks"} passed"
-    fun oneQuestionBeforeLanding(branch: String) = "One question before landing into $branch"
-    fun appliesToTree(sha7: String) = "Applies to tree $sha7 only"
-    fun declineLead(branch: String) = "Nothing is pushed to $branch. The coordinator is told your reason."
-    fun treeNothingPushed(sha7: String, branch: String) = "tree $sha7 · nothing pushed to $branch"
-    fun failsSameOnMain(sha7: String?, detail: String?) =
-        "Fails the same way on main${sha7?.let { " ($it)" } ?: ""}${detail?.let { ": $it" } ?: ""} · not caused by this change"
+/** Web `ownerReviewLandingCopy(t)` (`projects.landingReview…`), shared by the Android review and decline states. */
+open class LandingOwnerReviewWords(val l10n: OrbitL10n) {
+    private fun t(key: String, params: Map<String, Any> = emptyMap()) = l10n.t(key, params)
+
+    val coordinatorSorting get() = t(Projects.landingReviewCoordinatorSorting)
+    val coordinatorHandling get() = t(Projects.landingReviewCoordinatorHandling)
+    val whyItStopped get() = t(Projects.landingReviewWhyItStopped)
+    val coordinator get() = t(Projects.landingReviewCoordinator)
+    val coordinatorWorking get() = t(Projects.landingReviewCoordinatorWorking)
+    val openConversation get() = t(Projects.landingReviewOpenConversation)
+    val nothingToDoYet get() = t(Projects.landingReviewNothingToDoYet)
+    val decideMyself get() = t(Projects.landingReviewDecideMyself)
+    val waitsForCheckAbove get() = t(Projects.landingReviewWaitsForCheckAbove)
+    val show get() = t(Projects.landingReviewShow)
+    val hide get() = t(Projects.landingReviewHide)
+    val reviewerPlanAndSignOff get() = t(Projects.landingReviewReviewerPlanAndSignOff)
+    val needsYou get() = t(Common.needsYou)
+    val coordinatorAsks get() = t(Projects.landingReviewCoordinatorAsks)
+    val recommended get() = t(Projects.landingReviewRecommended)
+    val answer get() = t(Projects.landingReviewAnswer)
+    val yourAnswerStage get() = t(Projects.landingReviewYourAnswerStage)
+    val yourDecisionStage get() = t(Projects.landingReviewYourDecisionStage)
+    val untrustedTitle get() = t(Projects.landingReviewUntrustedTitle)
+    val untrustedLead get() = t(Projects.landingReviewUntrustedLead)
+    val untrustedTail get() = t(Projects.landingReviewUntrustedTail)
+    val declineEllipsis get() = t(Projects.landingReviewDeclineEllipsis)
+    val declineTitle get() = t(Projects.landingReviewDeclineTitle)
+    val declineNeedsChanges get() = t(Projects.landingReviewDeclineNeedsChanges)
+    val declineNeedsChangesHint get() = t(Projects.landingReviewDeclineNeedsChangesHint)
+    val declineDoNotLand get() = t(Projects.landingReviewDeclineDoNotLand)
+    val declineDoNotLandHint get() = t(Projects.landingReviewDeclineDoNotLandHint)
+    val declineNote get() = t(Projects.landingReviewDeclineNote)
+    val decline get() = t(Projects.landingReviewDecline)
+    val youDeclined get() = t(Projects.landingReviewYouDeclined)
+    val declined get() = t(Projects.landingReviewDeclined)
+    val coordinatorStopped get() = t(Projects.landingReviewCoordinatorStopped)
+    val coordinatorStoppedTail get() = t(Projects.landingReviewCoordinatorStoppedTail)
+    val coordinatorRevising get() = t(Projects.landingReviewCoordinatorRevising)
+    val coordinatorRevisingTail get() = t(Projects.landingReviewCoordinatorRevisingTail)
+    val newLanding get() = t(Projects.landingReviewNewLanding)
+    val coordinatorNotified get() = t(Projects.landingReviewCoordinatorNotified)
+    val coordinatorNotifiedTail get() = t(Projects.landingReviewCoordinatorNotifiedTail)
+    val showChecks get() = t(Projects.landingReviewShowChecks)
+    val hideChecks get() = t(Projects.landingReviewHideChecks)
+    // docs/landing-agent-first-design.md §3.4 (board docs/mocks/landing-agent-first).
+    val whatChangesForYou get() = t(Projects.landingReviewWhatChangesForYou)
+    val onMainBadge get() = t(Projects.landingReviewOnMainBadge)
+    val alreadyFailingOnMain get() = t(Projects.landingReviewAlreadyFailingOnMain)
+    val cantMergeYet get() = t(Projects.landingReviewCantMergeYet)
+    val didntRun get() = t(Projects.landingReviewDidntRun)
+    val didntRunYet get() = t(Projects.landingReviewDidntRunYet)
+    val letAgentsContinue get() = t(Projects.landingReviewLetAgentsContinue)
+    val agentsFixingTitle get() = t(Projects.landingReviewAgentsFixingTitle)
+    val agentsFixing get() = t(Projects.landingReviewAgentsFixing)
+    val agents get() = t(Projects.landingReviewAgents)
+    val nothingForYouNotInNeedsYou get() = t(Projects.landingReviewNothingForYouNotInNeedsYou)
+    // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+    val approved get() = t(Projects.landingReviewApproved)
+    val approvedWaitsForLine get() = t(Projects.landingReviewApprovedWaitsForLine)
+    val movedOn get() = t(Projects.landingReviewMovedOn)
+    val movedOnLine get() = t(Projects.landingReviewMovedOnLine)
+    val newerLanding get() = t(Projects.landingReviewNewerLanding)
+    val replacedByReviewer get() = t(Projects.landingReviewReplacedByReviewer)
+
+    fun shellChecksPassed(count: Int) = t(Projects.landingReviewShellChecksPassed, mapOf("count" to count))
+    fun oneQuestionBeforeLanding(branch: String) = t(Projects.landingReviewOneQuestionBeforeLanding, mapOf("branch" to branch))
+    fun appliesToTree(sha7: String) = t(Projects.landingReviewAppliesToTree, mapOf("sha" to sha7))
+    fun declineLead(branch: String) = t(Projects.landingReviewDeclineLead, mapOf("branch" to branch))
+    fun treeNothingPushed(sha7: String, branch: String) = t(Projects.landingReviewTreeNothingPushed, mapOf("sha" to sha7, "branch" to branch))
+    fun failsSameOnMain(sha7: String?, detail: String?) = when {
+        sha7 != null && detail != null -> t(Projects.landingReviewFailsSameOnMainShaDetail, mapOf("sha" to sha7, "detail" to detail))
+        sha7 != null -> t(Projects.landingReviewFailsSameOnMainSha, mapOf("sha" to sha7))
+        detail != null -> t(Projects.landingReviewFailsSameOnMainDetail, mapOf("detail" to detail))
+        else -> t(Projects.landingReviewFailsSameOnMain)
+    }
     fun checkingMain(exitCode: Int?) =
-        "${if (exitCode != null) "Exit $exitCode on this tree" else "Failed on this tree"} · checking whether main fails the same way…"
-    fun checksDone(count: Int, sha7: String) = "$count ${if (count == 1) "check" else "checks"} done on tree $sha7"
-    fun alreadyOnMain(count: Int) = "$count already failing on main"
-    fun checksDidntRun(count: Int) = "$count ${if (count == 1) "check didn't" else "checks didn't"} run"
+        if (exitCode != null) t(Projects.landingReviewCheckingMainExit, mapOf("code" to exitCode.toString())) else t(Projects.landingReviewCheckingMain)
+    fun checksDone(count: Int, sha7: String) = t(Projects.landingReviewChecksDone, mapOf("count" to count, "sha" to sha7))
+    fun alreadyOnMain(count: Int) = t(Projects.landingReviewAlreadyOnMain, mapOf("count" to count.toString()))
+    fun checksDidntRun(count: Int) = t(Projects.landingReviewChecksDidntRun, mapOf("count" to count))
     fun agentsFixingLine(stepName: String?, toRun: Int) = listOfNotNull(
-        if (stepName != null) "Fixing “$stepName”, then submits a new landing" else "Fixing the checks, then submits a new landing",
-        if (toRun > 0) "$toRun ${if (toRun == 1) "check" else "checks"} still to run" else null,
+        if (stepName != null) t(Projects.landingReviewFixingStep, mapOf("step" to stepName)) else t(Projects.landingReviewFixingChecks),
+        if (toRun > 0) t(Projects.landingReviewStillToRun, mapOf("count" to toRun)) else null,
     ).joinToString(" · ")
-    fun replacedByStep(stepName: String) = "Replaced by the reviewer with “$stepName”"
+    fun replacedByStep(stepName: String) = t(Projects.landingReviewReplacedByStep, mapOf("step" to stepName))
+    /** A recorded decline reason ([LandingDeclineKind.reason]) as the receipt shows it: the choice in this language, the note as written. */
+    fun recordedReason(reason: String): String {
+        for (kind in LandingDeclineKind.entries) {
+            val label = declineKind(kind).first
+            if (reason == kind.label) return label
+            if (reason.startsWith("${kind.label}: ")) {
+                return t(Projects.landingReviewDeclineReason, mapOf("reason" to label, "note" to reason.removePrefix("${kind.label}: ")))
+            }
+        }
+        return reason
+    }
+    /** The decline dialog's choice in this language; the reason it records stays [LandingDeclineKind.reason]. */
+    fun declineKind(kind: LandingDeclineKind) = when (kind) {
+        LandingDeclineKind.NEEDS_CHANGES -> declineNeedsChanges to declineNeedsChangesHint
+        LandingDeclineKind.DO_NOT_LAND -> declineDoNotLand to declineDoNotLandHint
+    }
 }
 
+/** The English [LandingOwnerReviewWords]. */
+object LandingOwnerReviewCopy : LandingOwnerReviewWords(OrbitL10n(UiLanguage.EN))
+
+/** [label] and [hint] are English: [reason] is what the coordinator reads. The dialog draws [LandingOwnerReviewWords.declineKind]. */
 enum class LandingDeclineKind(val label: String, val hint: String) {
     NEEDS_CHANGES(LandingOwnerReviewCopy.declineNeedsChanges, LandingOwnerReviewCopy.declineNeedsChangesHint),
     DO_NOT_LAND(LandingOwnerReviewCopy.declineDoNotLand, LandingOwnerReviewCopy.declineDoNotLandHint);
@@ -789,130 +827,140 @@ enum class LandingDeclineKind(val label: String, val hint: String) {
     fun reason(note: String): String = note.trim().takeIf { it.isNotEmpty() }?.let { "$label: $it" } ?: label
 }
 
-/** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */
-object LandingCandidateCopy {
-    const val toolLabel = "landing_submit_candidate"
-    const val transcript = "Transcript"
-    const val log = "Log"
-    const val watch = "Watch"
-    const val report = "Report"
-    const val notes = "Notes"
-    const val screenshot = "Screenshot"
-    const val pr = "PR"
-    const val viewDiff = "View diff"
-    const val cancel = "Cancel"
-    const val cancelLanding = "Cancel landing"
-    const val notNow = "Not now"
-    const val expand = "Expand"
-    const val collapse = "Collapse"
-    const val details = "Details"
-    const val landingDetails = "Landing details"
-    const val openTaskSession = "Open task session"
+/**
+ * Copy for the Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4), in [l10n]'s language:
+ * web `inlineLandingCopy(t)` (`projects.landingCard…`). [LandingCandidateCopy] is the English one.
+ */
+open class LandingCandidateWords(val l10n: OrbitL10n) {
+    private fun t(key: String, params: Map<String, Any> = emptyMap()) = l10n.t(key, params)
 
-    const val stagePrepare = "Prepare"
-    const val stagePlan = "Plan"
-    const val stageVerify = "Verify"
-    const val stageJudge = "Judge"
-    const val stageLand = "Land"
-    const val stageApprove = "Approve"
+    /** The tool's own name: never translated. */
+    val toolLabel = "landing_submit_candidate"
+    val transcript get() = t(Projects.landingCardTranscript)
+    val log get() = t(Projects.landingCardLog)
+    val watch get() = t(Projects.landingCardWatch)
+    val report get() = t(Projects.landingCardReport)
+    val notes get() = t(Projects.landingCardNotes)
+    val screenshot get() = t(Projects.landingCardScreenshot)
+    val pr get() = t(Projects.landingCardPr)
+    val viewDiff get() = t(Projects.landingCardViewDiff)
+    val cancel get() = t(Common.cancel)
+    val cancelLanding get() = t(Projects.landingCardCancelLanding)
+    val notNow get() = t(Projects.landingCardNotNow)
+    val expand get() = t(Projects.landingCardExpand)
+    val collapse get() = t(Projects.landingCardCollapse)
+    val details get() = t(Projects.landingCardDetails)
+    val landingDetails get() = t(Projects.landingCardLandingDetails)
+    val openTaskSession get() = t(Projects.landingCardOpenTaskSession)
 
-    const val badgeShell = "SHELL"
-    const val badgeAgent = "AGENT"
-    const val badgeGithub = "GITHUB"
-    const val badgeReused = "REUSED"
-    const val badgeSandbox = "Sandbox"
-    const val sandboxTitleDefault = "Runs in a fresh Orbit sandbox (default image)."
-    const val badgeQuiet = "QUIET"
+    val stagePrepare get() = t(Projects.landingCardPrepare)
+    val stagePlan get() = t(Projects.landingCardPlan)
+    val stageVerify get() = t(Projects.landingCardVerify)
+    val stageJudge get() = t(Projects.landingCardJudge)
+    val stageLand get() = t(Projects.landingCardLand)
+    val stageApprove get() = t(Projects.landingCardApprove)
 
-    const val landingBlockedBase = "Landing blocked"
-    const val landingBlockedAgent = "Landing blocked · Agent check failed"
-    const val landingBlockedShell = "Landing blocked · Shell check failed"
-    const val landingBlockedSandbox = "Landing blocked · Sandbox couldn't run a check"
-    const val landingBlockedConflict = "Landing blocked · Conflict"
+    val badgeShell get() = t(Projects.landingCardShellBadge)
+    val badgeAgent get() = t(Projects.landingCardAgentBadge)
+    val badgeGithub get() = t(Projects.landingCardGithubBadge)
+    val badgeReused get() = t(Projects.landingCardReusedBadge)
+    val badgeSandbox get() = t(Projects.landingCardSandboxBadge)
+    val sandboxTitleDefault get() = t(Projects.landingCardSandboxTitleDefault)
+    val badgeQuiet get() = t(Projects.landingCardQuietBadge)
 
-    const val policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"
-    const val policyAgentEscalatedDepth = "POLICY AGENT · ESCALATED DEPTH"
-    const val policyAgentTurn1 = "POLICY AGENT · TURN 1 PLAN"
-    const val policyAgentTurn2 = "POLICY AGENT · TURN 2 SIGN-OFF"
-    const val wikiTrapMatched = "Wiki trap matched"
-    const val highRiskDiff = "High-risk diff"
-    const val gatePassed = "Gate Passed"
-    const val awaitingYourApproval = "Awaiting your approval"
-    const val fixingInAuthorSession = "Fixing in author session"
+    val landingBlockedBase get() = t(Projects.landingCardLandingBlocked)
+    val landingBlockedAgent get() = t(Projects.landingCardLandingBlockedAgent)
+    val landingBlockedShell get() = t(Projects.landingCardLandingBlockedShell)
+    val landingBlockedSandbox get() = t(Projects.landingCardLandingBlockedSandbox)
+    val landingBlockedConflict get() = t(Projects.landingCardLandingBlockedConflict)
 
-    const val intentionallySkippedHead = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
-    const val smartCatchUpPrefix = "Smart Catch-Up"
-    const val noActiveJob = "No active job"
-    const val verificationPending = "Verification pending"
-    const val awaitingJobResult = "Waiting for job result to be applied"
-    const val livenessHealthy = "Liveness healthy · no static timeout"
-    const val livenessHealthyCompact = "liveness healthy"
-    const val readOnlyVerifierLive = "Read-only verifier · live"
+    val policyAgentIndependentGate get() = t(Projects.landingCardPolicyAgentIndependent)
+    val policyAgentEscalatedDepth get() = t(Projects.landingCardPolicyAgentEscalated)
+    val policyAgentTurn1 get() = t(Projects.landingCardPolicyAgentTurn1)
+    val policyAgentTurn2 get() = t(Projects.landingCardPolicyAgentTurn2)
+    val wikiTrapMatched get() = t(Projects.landingCardWikiTrapMatched)
+    val highRiskDiff get() = t(Projects.landingCardHighRiskDiff)
+    val gatePassed get() = t(Projects.landingCardGatePassed)
+    val awaitingYourApproval get() = t(Projects.landingCardAwaitingApproval)
+    val fixingInAuthorSession get() = t(Projects.landingCardFixingInAuthor)
+
+    val intentionallySkippedHead get() = t(Projects.landingCardIntentionallySkipped)
+    val smartCatchUpPrefix get() = t(Projects.landingCardSmartCatchUp)
+    val noActiveJob get() = t(Projects.landingCardNoActiveJob)
+    val verificationPending get() = t(Projects.landingCardVerificationPending)
+    val awaitingJobResult get() = t(Projects.landingCardAwaitingJobResult)
+    val livenessHealthy get() = t(Projects.landingCardLivenessHealthyFull)
+    val livenessHealthyCompact get() = t(Projects.landingCardLivenessHealthy)
+    val readOnlyVerifierLive get() = t(Projects.landingCardVerifierLive)
 
     // A check the verifier left without a result (web OWNER_REVIEW_LANDING_COPY).
-    const val noResult = "No result"
-    const val noResultYet = "No result from the verifier yet"
-    const val noResultCoordinatorHandles = "No result from the verifier · the coordinator is handling it"
-    const val verifierNote = "Verifier's note"
-    const val needsADecision = "Needs a decision"
+    val noResult get() = t(Projects.landingReviewNoResult)
+    val noResultYet get() = t(Projects.landingReviewNoResultYet)
+    val noResultCoordinatorHandles get() = t(Projects.landingReviewNoResultCoordinatorHandles)
+    val verifierNote get() = t(Projects.landingReviewVerifierNote)
+    val needsADecision get() = t(Projects.landingReviewNeedsADecision)
     // An evidence tile's text when its step has no summary (web `candidateEvidenceItems`).
-    const val evidenceFailingElement = "Annotated failing element"
-    const val evidenceVerified = "Verified evidence"
+    val evidenceFailingElement get() = t(Projects.landingCardFailingElement)
+    val evidenceVerified get() = t(Projects.landingCardVerifiedEvidence)
 
     fun landingInto(branch: String, taskCount: Int, batched: Boolean = taskCount > 1): String = when {
-        taskCount <= 0 -> "Landing into $branch"
-        taskCount == 1 -> "Landing into $branch · 1 task"
-        batched -> "Landing into $branch · $taskCount tasks batched"
-        else -> "Landing into $branch · $taskCount tasks"
+        taskCount <= 0 -> t(Projects.landingCardLandingIntoBranch, mapOf("branch" to branch))
+        batched && taskCount > 1 -> t(Projects.landingCardLandingIntoBatched, mapOf("branch" to branch, "count" to taskCount))
+        else -> t(Projects.landingCardLandingInto, mapOf("branch" to branch, "count" to taskCount))
     }
 
-    fun landedInto(branch: String, sha7: String?, taskCount: Int): String = buildList {
-        add("Landed into $branch")
-        sha7?.let(::add)
-        if (taskCount > 0) add("$taskCount ${if (taskCount == 1) "task" else "tasks"}")
-    }.joinToString(" · ")
+    fun landedInto(branch: String, sha7: String?, taskCount: Int): String = when {
+        taskCount > 0 && sha7 != null -> t(Projects.landingCardLandedIntoSha, mapOf("branch" to branch, "sha" to sha7, "count" to taskCount))
+        taskCount > 0 -> t(Projects.landingCardLandedInto, mapOf("branch" to branch, "count" to taskCount))
+        sha7 != null -> t(Projects.landingCardLandedIntoBranchSha, mapOf("branch" to branch, "sha" to sha7))
+        else -> t(Projects.landingCardLandedIntoBranch, mapOf("branch" to branch))
+    }
 
     fun readyToMerge(branch: String, taskCount: Int): String =
-        if (taskCount > 0) "${readyToMergeInto(branch)} · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
+        if (taskCount > 0) t(Projects.landingCardReadyToMerge, mapOf("branch" to branch, "count" to taskCount))
         else readyForApproval(branch)
-    fun readyToMergeInto(branch: String) = "Ready to merge into $branch"
+    fun readyToMergeInto(branch: String) = t(Projects.mergeRecoveryReadyToMerge, mapOf("branch" to branch))
 
-    fun readyForApproval(branch: String) = "Ready for your approval · $branch"
-    fun mergeInto(branch: String) = "Merge into $branch"
-    fun candidateTree(sha7: String) = "candidate tree $sha7"
-    fun verifiedTree(sha7: String) = "verified tree $sha7"
-    fun verifiedEqualsLanded(tree7: String) = "verified tree $tree7 == landed tree $tree7"
-    fun allChecksVerified(count: Int, sha7: String) = "All $count ${if (count == 1) "check" else "checks"} verified on tree $sha7"
-    fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
+    fun readyForApproval(branch: String) = t(Projects.landingCardReadyForApproval, mapOf("branch" to branch))
+    fun mergeInto(branch: String) = t(Projects.landingCardMergeInto, mapOf("branch" to branch))
+    fun candidateTree(sha7: String) = t(Projects.landingCardCandidateTree, mapOf("sha" to sha7))
+    fun verifiedTree(sha7: String) = t(Projects.landingCardVerifiedTree, mapOf("sha" to sha7))
+    fun verifiedEqualsLanded(tree7: String) = t(Projects.landingCardVerifiedEqualsLanded, mapOf("tree" to tree7, "landed" to tree7))
+    fun allChecksVerified(count: Int, sha7: String) = t(Projects.landingCardAllChecksVerified, mapOf("count" to count, "sha" to sha7))
+    fun quietFor(minutes: Int) = t(Projects.landingCardQuietFor, mapOf("minutes" to minutes.coerceAtLeast(1).toString()))
     /** The compact card's quiet badge (board landing-card-compact-popup, H3). */
-    fun quietNoOutputFor(minutes: Int) = "Quiet · no output for ${minutes.coerceAtLeast(1)}m"
-    fun moreRunning(count: Int) = "+ $count more running"
-    fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
+    fun quietNoOutputFor(minutes: Int) = t(Projects.landingCompactQuietNoOutput, mapOf("minutes" to minutes.coerceAtLeast(1).toString()))
+    fun moreRunning(count: Int) = t(Projects.landingCardMoreRunning, mapOf("count" to count.toString()))
+    fun nothingPushedTo(branch: String) = t(Projects.landingCardNothingPushed, mapOf("branch" to branch))
     /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */
-    fun sandboxCpu(cpu: Double) = if (cpu % 1.0 == 0.0) "${cpu.toLong()} CPU" else "$cpu CPU"
+    fun sandboxCpu(cpu: Double) = t(Projects.landingCardSandboxCpu, mapOf("count" to if (cpu % 1.0 == 0.0) cpu.toLong().toString() else cpu.toString()))
     /** The Sandbox badge's detail: a custom image's last path segment and a set cpu; null for the defaults. */
     fun sandboxDetail(sandbox: ShellStepSandboxSpec): String? =
         listOfNotNull(sandbox.image?.substringAfterLast('/'), sandbox.cpu?.let { sandboxCpu(it) })
             .joinToString(" · ").ifEmpty { null }
+    /** Drawn by no view: kept English. */
     fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."
-    fun screenshotsCount(count: Int) = "$count ${if (count == 1) "screenshot" else "screenshots"}"
+    fun screenshotsCount(count: Int) = t(Projects.criteriaScreenshots, mapOf("count" to count))
     fun catchUpBanner(attempt: Int, branch: String) =
-        "$smartCatchUpPrefix: $branch advanced during verification (cycle $attempt of 3). Rebased onto the new tip and ran an incremental delta plan."
+        t(Projects.landingCardCatchUpBanner, mapOf("branch" to branch, "attempt" to attempt.toString()))
 
     fun statePill(state: String): String = when (state) {
-        LandingCandidateStates.PREPARING -> "Preparing"
-        LandingCandidateStates.PLANNING -> "Planning"
-        LandingCandidateStates.VERIFYING -> "Verifying"
-        LandingCandidateStates.JUDGING -> "Judging"
+        LandingCandidateStates.PREPARING -> t(Projects.landingStatePreparing)
+        LandingCandidateStates.PLANNING -> t(Projects.landingStatePlanning)
+        LandingCandidateStates.VERIFYING -> t(Projects.landingStateVerifying)
+        LandingCandidateStates.JUDGING -> t(Projects.landingStateJudging)
         LandingCandidateStates.AWAITING_OWNER -> awaitingYourApproval
-        LandingCandidateStates.LANDING -> "Landing"
-        LandingCandidateStates.PULL_REQUEST -> "Pull request"
+        LandingCandidateStates.LANDING -> t(Projects.landingStateLanding)
+        LandingCandidateStates.PULL_REQUEST -> t(Projects.landingStatePullRequest)
         LandingCandidateStates.LANDED -> gatePassed
-        LandingCandidateStates.CONFLICT -> "Conflict"
-        LandingCandidateStates.FAILED -> "Failed"
-        LandingCandidateStates.DECLINED -> "Declined"
-        LandingCandidateStates.CANCELLED -> "Cancelled"
-        LandingCandidateStates.SUPERSEDED -> "Superseded"
+        LandingCandidateStates.CONFLICT -> t(Projects.landingFixConflict)
+        LandingCandidateStates.FAILED -> t(Common.statusFailed)
+        LandingCandidateStates.DECLINED -> t(Projects.landingReviewDeclined)
+        LandingCandidateStates.CANCELLED -> t(Common.statusCancelled)
+        LandingCandidateStates.SUPERSEDED -> t(Projects.projectTagSuperseded)
         else -> state
     }
 }
+
+/** The English [LandingCandidateWords]. */
+object LandingCandidateCopy : LandingCandidateWords(OrbitL10n(UiLanguage.EN))

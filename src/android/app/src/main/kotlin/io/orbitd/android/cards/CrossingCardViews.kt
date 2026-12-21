@@ -27,6 +27,10 @@ import io.orbitd.android.core.cards.OwnerCardTranslation
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.projects.CrossingBatch
 import io.orbitd.android.projects.CrossingCards
+import io.orbitd.android.projects.CrossingCardsWords
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.CrossingReceipt
 import io.orbitd.android.projects.ProjectCrossings
 import io.orbitd.android.translation.CardTranslationFoot
@@ -40,8 +44,10 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun CrossingCardView(batch: CrossingBatch, state: CrossingCardStore.State, onOpen: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     val tone = LocalOrbitColors.current.needsYou
-    val receipt = state.receipt(batch)
+    val receipt = state.receipt(batch, l10n)
     val refused = state.refused(batch).size
     Column(Modifier.fillMaxWidth().testTag(batch.id), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().alpha(if (batch.live) 1f else 0.72f)
@@ -52,19 +58,19 @@ fun CrossingCardView(batch: CrossingBatch, state: CrossingCardStore.State, onOpe
                 Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_swap), null, Modifier.size(14.dp), tint = tone)
                 }
-                Text(CrossingCards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                Text(cards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(CrossingCards.badge(batch), Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)
+                Text(cards.badge(batch), Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)
                     .testTag("${batch.id}:badge"), style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
             }
-            Text(CrossingCards.summary(batch), Modifier.testTag("${batch.id}:summary"), style = MaterialTheme.typography.bodySmall,
+            Text(cards.summary(batch), Modifier.testTag("${batch.id}:summary"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (batch.live && refused > 0) Text(CrossingCards.notRecorded(refused), Modifier.testTag("${batch.id}:not-recorded"),
+            if (batch.live && refused > 0) Text(cards.notRecorded(refused), Modifier.testTag("${batch.id}:not-recorded"),
                 style = MaterialTheme.typography.bodySmall, color = tone)
             if (batch.live) state.batchRefusals[batch.id]?.let { BatchRefusal(it, "${batch.id}:refused") }
             HorizontalDivider(color = tone.copy(alpha = 0.28f))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(CrossingCards.link(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                Text(cards.link(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary)
                 Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
             }
@@ -77,9 +83,11 @@ fun CrossingCardView(batch: CrossingBatch, state: CrossingCardStore.State, onOpe
  * longer matched. Nothing was written, so the card still asks. */
 @Composable
 private fun BatchRefusal(refusal: ProjectCrossings.Refusal, tag: String) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(8.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(CrossingCards.refusalHead(refusal), Modifier.testTag("$tag:head"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+        Text(cards.refusalHead(refusal), Modifier.testTag("$tag:head"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.error)
         Text(refusal.message, style = MaterialTheme.typography.bodySmall)
     }
@@ -123,6 +131,8 @@ fun CrossingReviewSheet(store: CrossingCardStore, projectId: String?, sessionId:
  */
 @Composable
 fun CrossingReview(asked: CrossingBatch, state: CrossingCardStore.State, close: () -> Unit, answer: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     // Each crossing's title and reason in the owner's language (Settings › Translation), the whole review flipped to the agent's
     // words by one foot; the answer goes by the rows' ids, which a translation does not change.
     var showOriginal by remember(asked.id) { mutableStateOf(false) }
@@ -136,20 +146,20 @@ fun CrossingReview(asked: CrossingBatch, state: CrossingCardStore.State, close: 
     val tag = "${batch.id}:review"
     // The sheet hugs what it says, a few lines for most batches; a long one scrolls with the answer still in reach.
     Column(Modifier.fillMaxWidth().testTag(tag)) {
-        SheetHead(CrossingCards.title(batch), tag, close)
+        SheetHead(cards.title(batch), tag, close)
         HorizontalDivider()
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (batch.live) Text(CrossingCards.waitingLine(batch), Modifier.testTag("$tag:waiting"),
+            if (batch.live) Text(cards.waitingLine(batch), Modifier.testTag("$tag:waiting"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = tone)
-            Text(CrossingCards.fromOrbit, style = MaterialTheme.typography.labelLarge, color = secondary)
+            Text(cards.fromOrbit, style = MaterialTheme.typography.labelLarge, color = secondary)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("From ") }; append(CrossingCards.sourceTitle(batch)) },
+                Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("${l10n.t(Sessions.messageFrom)} ") }; append(cards.sourceTitle(batch)) },
                     Modifier.testTag("$tag:from"), style = MaterialTheme.typography.bodyMedium)
-                Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("To ") }; append(CrossingCards.toText(batch)) },
+                Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("${l10n.t(Projects.criteriaMoveTo)} ") }; append(cards.toText(batch)) },
                     Modifier.testTag("$tag:to"), style = MaterialTheme.typography.bodyMedium)
             }
-            Text(CrossingCards.listHead(batch), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
+            Text(cards.listHead(batch), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     val shown = if (all) batch.rows else batch.rows.take(CrossingCards.shownRows)
@@ -158,7 +168,7 @@ fun CrossingReview(asked: CrossingBatch, state: CrossingCardStore.State, close: 
                         CrossingRow(row, state.refusals[ProjectCrossings.doorId(row)].takeIf { ProjectCrossings.isAnswerable(row.text("state")) },
                             "$tag:row:${ProjectCrossings.doorId(row)}", CrossingCards.showsRowStates(batch))
                     }
-                    if (!all) CrossingCards.showMore(batch)?.let { more ->
+                    if (!all) cards.showMore(batch)?.let { more ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(more, Modifier.fillMaxWidth().clickable(role = Role.Button) { all = true }.padding(vertical = 10.dp).testTag("$tag:more"),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -166,26 +176,26 @@ fun CrossingReview(asked: CrossingBatch, state: CrossingCardStore.State, close: 
                 }
             }
             val reasons = CrossingCards.reasons(batch)
-            if (reasons.isNotEmpty()) Text(CrossingCards.reasonsHead(reasons.size), Modifier.testTag("$tag:reasons-head"),
+            if (reasons.isNotEmpty()) Text(cards.reasonsHead(reasons.size), Modifier.testTag("$tag:reasons-head"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
             reasons.forEach { reason ->
                 Text(reason, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
             }
             // What a yes does, only while there is a yes to give.
-            if (batch.live) Text(CrossingCards.consequence(batch), Modifier.testTag("$tag:consequence"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            if (batch.live) Text(cards.consequence(batch), Modifier.testTag("$tag:consequence"), style = MaterialTheme.typography.bodySmall, color = secondary)
             if (batch.live) state.batchRefusals[batch.id]?.let { BatchRefusal(it, "$tag:refused") }
             if (translated.any { it != null }) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val receipt = state.receipt(batch)
+            val receipt = state.receipt(batch, l10n)
             if (receipt != null) ReceiptLine(receipt, Modifier.align(Alignment.CenterHorizontally).testTag("$tag:receipt"))
             else {
                 Button(onClick = { answer(true) }, enabled = batch.live && !sending,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:approve")) { Text(CrossingCards.approveLabel(batch)) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:approve")) { Text(cards.approveLabel(batch)) }
                 OutlinedButton(onClick = { answer(false) }, enabled = batch.live && !sending,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:refuse")) { Text(CrossingCards.refuseLabel(batch)) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag:refuse")) { Text(cards.refuseLabel(batch)) }
             }
         }
     }
@@ -194,12 +204,14 @@ fun CrossingReview(asked: CrossingBatch, state: CrossingCardStore.State, close: 
 /** One crossing in the review's list: its subject, the criteria lines, its state once answered, and the door's refusal. */
 @Composable
 private fun CrossingRow(row: kotlinx.serialization.json.JsonObject, refusal: ProjectCrossings.Refusal?, tag: String, showState: Boolean) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(CrossingCards.subject(row), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        CrossingCards.rowNotes(row, showState).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
+        cards.rowNotes(row, showState).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
         refusal?.let {
-            Text(CrossingCards.refusalHead(it), Modifier.testTag("$tag:refused"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            Text(cards.refusalHead(it), Modifier.testTag("$tag:refused"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.error)
             Text(it.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }

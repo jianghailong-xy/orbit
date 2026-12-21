@@ -1,5 +1,7 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import kotlinx.serialization.json.JsonObject
 internal fun RunnerResourcesSection(api: ManagementApi, runner: JsonObject, workspaces: List<JsonObject>, now: Long, online: Boolean, resumed: Boolean,
                                     /** The account's managed runner says its state (Asleep, Waking up…) where another machine says Offline. */
                                     awayLabel: String? = null) {
+    val l10n = LocalOrbitL10n.current
     val id = runner.text("id")
     val reports = RunnerResources.reports(runner)
     var answer by remember(id) { mutableStateOf(RunnerResources.answerOf(null)) }
@@ -47,9 +50,9 @@ internal fun RunnerResourcesSection(api: ManagementApi, runner: JsonObject, work
             delay(RunnerResources.POLL_MS)
         }
     }
-    val tiles = RunnerResources.tiles(runner, answer, RunnerPage.runnerDisk(workspaces), online)
+    val tiles = RunnerResources.tiles(runner, answer, RunnerPage.runnerDisk(workspaces), online, l10n)
     val endMs = RunnerResources.endMs(answer, online, now)
-    FormSection(RunnerCopy.RESOURCES, (if (!online) awayLabel else null) ?: RunnerResources.header(runner, answer, online, now).first) {
+    FormSection(l10n.t(Settings.runnerResources), (if (!online) awayLabel else null) ?: RunnerResources.header(runner, answer, online, now, l10n).first) {
         tiles.forEachIndexed { index, tile ->
             if (index > 0) HorizontalDivider()
             ResourceTileRow(tile, if (reports) RunnerResources.runs(answer.samples, tile.figure, endMs) else null, online)
@@ -59,6 +62,7 @@ internal fun RunnerResourcesSection(api: ManagementApi, runner: JsonObject, work
 
 @Composable
 private fun ResourceTileRow(tile: RunnerResources.Tile, runs: List<List<Pair<Float, Float>>>?, online: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val ink = when {
         !online -> Ink.muted
         tile.warn -> Ink.amber
@@ -68,7 +72,7 @@ private fun ResourceTileRow(tile: RunnerResources.Tile, runs: List<List<Pair<Flo
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(tile.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-            if (tile.update != null) Text(RunnerCopy.RESOURCES_UPDATE, style = MaterialTheme.typography.labelMedium, color = Ink.amber)
+            if (tile.update != null) Text(l10n.t(Settings.runnerResourcesUpdate), style = MaterialTheme.typography.labelMedium, color = Ink.amber)
             else Text(tile.percent?.let { "$it%" } ?: "—", fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
                 color = when { !online -> Ink.muted; tile.warn -> Ink.amber; else -> MaterialTheme.colorScheme.onSurface })
         }

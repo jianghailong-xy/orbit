@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.io.File
 import java.time.Instant
 import kotlinx.serialization.json.*
@@ -258,26 +261,53 @@ class ProjectMergeCopyTest {
 
     // MARK: the cancelling card (§3.3 M-T10)
 
-    /** The six words the merging card wears once the owner asked it to stop are OrbitKit's and the web's, byte for byte and each
-     * under its own name there (iOS 262153779: `PromotionCards` in OwnerItemCards.swift; web `src/web/src/lib/projectMerge.ts`). */
+    /** The six words the merging card wears once the owner asked it to stop are one catalog key each, the same key OrbitKit and the
+     * web draw (iOS 262153779: `PromotionCards` in OwnerItemCards.swift; web `src/web/src/lib/projectMerge.ts`), rendered in English
+     * and in Chinese. A key either client no longer draws is a failure. */
     @Test fun theCancellingWordsAreOrbitKitsAndTheWebsOwn() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/web/src/lib/projectMerge.ts").isFile }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
         val web = File(root, "src/web/src/lib/projectMerge.ts").readText()
+        val android = File(root, "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/PromotionCards.kt").readText()
+        val zh = PromotionWords(OrbitL10n(UiLanguage.ZH_HANS))
         listOf(
-            Triple("cancellingTheMerge", "CANCELLING_THE_MERGE", PromotionCards.cancellingTheMerge),
-            Triple("cancelStopsSoon", "CANCEL_STOPS_SOON", PromotionCards.cancelStopsSoon),
-            Triple("tooLateToCancel", "TOO_LATE_TO_CANCEL", PromotionCards.tooLateToCancel),
-            Triple("cancelMayStillMerge", "CANCEL_MAY_STILL_MERGE", PromotionCards.cancelMayStillMerge),
-            Triple("cancelRequestedLabel", "CANCEL_REQUESTED", PromotionCards.cancelRequestedLabel),
-            Triple("stopRequestedClause", "STOP_REQUESTED", PromotionCards.stopRequestedClause),
-        ).forEach { (swiftName, webName, word) ->
-            assertTrue("OwnerItemCards.swift no longer declares $swiftName as \"$word\"",
-                Regex("public static let $swiftName =\\s*\"${Regex.escape(word)}\"").containsMatchIn(swift))
-            assertTrue("projectMerge.ts no longer declares $webName as '$word'",
-                Regex("export const $webName =\\s*'${Regex.escape(word)}';").containsMatchIn(web))
+            Triple(Projects.mergeCancelling, "Cancelling the merge…", PromotionWords::cancellingTheMerge),
+            Triple(Projects.mergeCancelStopsSoon, "Stops at the runner’s next report, within 30 s · nothing has been pushed", PromotionWords::cancelStopsSoon),
+            Triple(Projects.mergeTooLateToCancel, "Too late to cancel — the push has started", PromotionWords::tooLateToCancel),
+            Triple(Projects.mergeCancelMayStillMerge, "If the push starts before it stops, the merge goes through and this card says so.", PromotionWords::cancelMayStillMerge),
+            Triple(Projects.mergeCancelRequested, "Cancel requested", PromotionWords::cancelRequestedLabel),
+            Triple(Projects.mergeStopRequested, "stop requested", PromotionWords::stopRequestedClause),
+        ).forEach { (key, english, word) ->
+            val name = key.removePrefix("projects.")
+            assertTrue("PromotionCards.kt no longer draws Projects.$name", android.contains("Projects.$name)"))
+            assertTrue("projectMerge.ts no longer draws '$key'", web.contains("'$key'"))
+            assertTrue("OwnerItemCards.swift no longer draws OrbitL10n.Projects.$name",
+                swift.contains("OrbitL10n.Projects.$name") || swift.contains("(P.$name)"))
+            assertEquals(english, word(PromotionCards))
+            assertEquals(OrbitL10n(UiLanguage.ZH_HANS).t(key), word(zh))
+            assertNotEquals(english, word(zh))
         }
+    }
+
+    /** The merge card in Chinese: every sentence is the catalog's, the branch and the files as they are. */
+    @Test fun theMergeCardSpeaksTheReadersLanguage() {
+        val zhL10n = OrbitL10n(UiLanguage.ZH_HANS)
+        val zh = PromotionWords(zhL10n)
+        val ready = candidate("READY")
+        assertEquals(zhL10n.t(Projects.mergePageAsk, mapOf("branch" to "main")), zh.pageTitle(ready))
+        assertNotEquals(PromotionCards.pageTitle(ready), zh.pageTitle(ready))
+        assertEquals("${zhL10n.t(Projects.mergeTaskCount, mapOf("count" to 2))} · ${zhL10n.t(Projects.checkoutFiles, mapOf("count" to 10))}",
+            zh.pageCounts(ready))
+        assertEquals(zhL10n.t(Projects.mergeWaitingForYou, mapOf("branch" to "main")), zh.eventLine(ready).first)
+        val blocked = candidate("BLOCKED", conflicts = listOf("a.go", "b.go", "c.go", "d.go"))
+        assertEquals(zhL10n.t(Projects.mergeFilesConflictMore, mapOf("count" to 4, "branch" to "main", "files" to listOf("a.go", "b.go", "c.go").joinToString(zhL10n.t(Projects.checkoutPathsSeparator)), "more" to 1)),
+            zh.blockedLine(blocked))
+        assertEquals(zhL10n.t(Projects.mergeReasonConflict, mapOf("count" to 4)), zh.blockedReason(blocked))
+        assertEquals(zhL10n.t(Projects.mergeStatusWaiting), zh.mergingStatusLine(candidate("CONFIRMED")))
+        assertEquals(zhL10n.t(Projects.mergeNoLongerOnOffer), zh.previewTitle(null))
+        assertTrue(zh.branchLine(ready).startsWith("project/34ZurCP3bv9yLXGVyUGnx · "))
+        assertNotEquals(PromotionCards.branchLine(ready), zh.branchLine(ready))
     }
 
     /** M-T10 on the merging card: the server's `cancelRequested` turns it into the cancelling card, and `pushBoundaryPassed` decides

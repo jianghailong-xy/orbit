@@ -67,7 +67,7 @@ internal object MachinesAndModels {
     fun noCliLine(machine: String, l10n: OrbitL10n = en) = l10n.t(Settings.machinesNoCliLine, mapOf("machine" to machine))
     /** "Last seen 1d ago · its subscriptions are unavailable until it’s back". */
     fun offlineDetail(lastHeartbeatAt: String?, nowMs: Long, l10n: OrbitL10n = en): String {
-        val seen = lastHeartbeatAt?.let { l10n.t(Settings.machinesLastSeen, mapOf("ago" to RunnerPage.ago(it, nowMs))) }
+        val seen = lastHeartbeatAt?.let { l10n.t(Settings.machinesLastSeen, mapOf("ago" to RunnerPage.ago(it, nowMs, l10n))) }
             ?: l10n.t(Settings.machinesNeverCheckedIn)
         return l10n.t(Settings.machinesOfflineDetail, mapOf("seen" to seen))
     }
@@ -155,14 +155,14 @@ internal object MachinesAndModels {
                   nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = en): List<Attention> {
         // The account's managed runner says where it stands by its own row's label (asleep is not offline), never as a machine away.
         val offline = runners.filter { it.bool("online") != true && !ObjectId.same(it.text("id"), managedRunnerId) }.map { runner ->
-            val machine = RunnerPage.displayName(runner)
+            val machine = RunnerPage.displayName(runner, l10n = l10n)
             Attention(Kind.Offline(runner.text("id")), offlineLine(machine, l10n), listOf(machine), offlineDetail(runner.str("lastHeartbeatAt"), nowMs, l10n))
         }
         val noCli = runners.filter { it.bool("online") == true }.mapNotNull { runner ->
             val engines = RunnerPage.noCliSignedIn(runner, workspaces.filter { ObjectId.same(it.text("runnerId"), runner.text("id")) })
                 ?: return@mapNotNull null
-            val machine = RunnerPage.displayName(runner)
-            Attention(Kind.NoCliSignedIn(runner.text("id")), noCliLine(machine, l10n), listOf(machine), RunnerPage.noCliSignedInDetail(engines))
+            val machine = RunnerPage.displayName(runner, l10n = l10n)
+            Attention(Kind.NoCliSignedIn(runner.text("id")), noCliLine(machine, l10n), listOf(machine), RunnerPage.noCliSignedInDetail(engines, l10n))
         }
         // Draining for its update while something of the reader's waits on it: GET /runners sends drainWaiting only then (D3).
         val updating = runners.filter { it.bool("online") == true }.mapNotNull { runner ->
@@ -170,7 +170,7 @@ internal object MachinesAndModels {
             val sessions = waiting.int("sessions") ?: 0
             val messages = waiting.int("messages") ?: 0
             if (sessions + messages <= 0) return@mapNotNull null
-            val machine = RunnerPage.displayName(runner)
+            val machine = RunnerPage.displayName(runner, l10n = l10n)
             val report = runner.obj("selfUpdate")
             val turns = report?.int("turnsInFlight") ?: runner.list("updateTurns").size
             val stopping = waiting.bool("stopping") == true
@@ -219,10 +219,10 @@ internal object MachinesAndModels {
     data class AttentionLine(val lead: String, val attention: String, val more: String?)
 
     fun attentionLine(runner: JsonObject, items: List<AttentionItem>, l10n: OrbitL10n = en): AttentionLine? {
-        if (RunnerPage.listAttentionLine(items) == null) return null
+        if (RunnerPage.listAttentionLine(items, l10n) == null) return null
         val first = items.firstOrNull() ?: return null
         val max = runner.int("maxConcurrent")
-        val lead = if (runner.bool("online") == true && max != null && max > 0) running(runner.int("activeSessions") ?: 0, max, l10n) + RunnerCopy.SEP else ""
+        val lead = if (runner.bool("online") == true && max != null && max > 0) running(runner.int("activeSessions") ?: 0, max, l10n) + l10n.t(Settings.runnerLineSeparator) else ""
         return AttentionLine(lead, first.short, if (items.size > 1) "+${items.size - 1}" else null)
     }
 
@@ -233,7 +233,7 @@ internal object MachinesAndModels {
         val max = runner.int("maxConcurrent")
         if (runner.bool("online") == true && max != null && max > 0) parts += running(runner.int("activeSessions") ?: 0, max, l10n)
         parts += summary(runner, nowMs, l10n)
-        return parts.joinToString(RunnerCopy.SEP)
+        return parts.joinToString(l10n.t(Settings.runnerLineSeparator))
     }
 
     /** A machine's engines in a few words (web's folded card, summaryOf): an install or update under way or failed, the engines not

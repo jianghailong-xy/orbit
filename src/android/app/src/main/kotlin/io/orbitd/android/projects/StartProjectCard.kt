@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.cards.CardPreviewView
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonElement
@@ -88,6 +90,7 @@ internal fun StartProjectCard(
     /** The coordinator's words in the owner's language (Settings › Translation): the card's "Translated · Show original" foot. */
     translationFoot: (@Composable () -> Unit)? = null,
 ) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val editable = enabled && standing == StartProjectCopy.Standing.LIVE && !starting
     val startEnabled = enabled && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
     val focus = remember { FocusRequester() }
@@ -107,7 +110,7 @@ internal fun StartProjectCard(
             // Zone A: what is to start, and who asked when.
             Column(Modifier.fillMaxWidth().padding(horizontal = StartReviewPadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(projectTitle, Modifier.testTag("$tag-project"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (asked) StartProjectCopy.askedLine(askedAgo) else StartProjectCopy.nobodyAskedLine(hasCoordinator), Modifier.testTag("$tag-asked"),
+                Text(if (asked) startWords.askedLine(askedAgo) else startWords.nobodyAskedLine(hasCoordinator), Modifier.testTag("$tag-asked"),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (wide) HorizontalDivider()
@@ -136,9 +139,9 @@ internal fun StartProjectCard(
             }
             // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
             val footerCaption = if (draft.landingPolicy != null) {
-                StartLandingPolicy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+                StartLandingPolicy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, startWords.shortSeal(request.criteriaDigest), startWords.l10n)
             } else {
-                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+                startWords.barCaption(!hasCoordinator, plan.startsNow, criteria.size, startWords.shortSeal(request.criteriaDigest))
             }
             if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
                 footerCaption)
@@ -152,11 +155,12 @@ private val StartReviewPadding = 16.dp
 /** The review's one heading: its title with FROM ORBIT beside it, and Close — a phone sheet's word for it (section 1.2). */
 @Composable
 internal fun StartReviewTitleBar(close: (() -> Unit)?, closeTag: String, closeEnabled: Boolean = true) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val accent = MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = StartReviewPadding, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(StartProjectCopy.title, Modifier.testTag("start-review-title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(StartProjectCopy.fromOrbit, Modifier.border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+        Text(startWords.title, Modifier.testTag("start-review-title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(startWords.fromOrbit, Modifier.border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
             .testTag("start-review-badge"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 0.6.sp)
         Spacer(Modifier.weight(1f))
         close?.let { TextButton(onClick = it, enabled = closeEnabled, modifier = Modifier.testTag(closeTag)) { Text(CardPreviews.close) } }
@@ -183,11 +187,12 @@ internal fun StartReviewSheet(tag: String, dismissible: Boolean, close: () -> Un
 @Composable
 private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: StartProjectCopy.Standing, error: String?, startEnabled: Boolean,
     onStart: () -> Unit, onChatAbout: (() -> Unit)?, chatEnabled: Boolean, tag: String, startTag: String, caption: String) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val compact = layout == StartProjectCopy.ReviewLayout.COMPACT
     HorizontalDivider()
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding()
         .padding(horizontal = StartReviewPadding, vertical = 10.dp).testTag("$tag-footer"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StartProjectCopy.staleExplanation(standing)?.let {
+        startWords.staleExplanation(standing)?.let {
             Text(it, Modifier.fillMaxWidth().testTag("$tag-stale"), style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
         }
         error?.let { Text(it, Modifier.fillMaxWidth().testTag("$tag-error"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
@@ -197,7 +202,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
                 OutlinedButton(onClick = chat, stretch.heightIn(min = 44.dp).testTag("$tag-chat"), enabled = chatEnabled) { Text(CardVerb.CHAT.label, maxLines = 1) }
             }
             Button(onClick = onStart, stretch.heightIn(min = 44.dp).testTag(startTag), enabled = startEnabled) {
-                Text(StartProjectCopy.action, maxLines = 1)
+                Text(startWords.action, maxLines = 1)
                 if (!compact) Text("  ${StartProjectCopy.enterHint}", Modifier.alpha(0.7f).clearAndSetSemantics {})
             }
         }
@@ -212,6 +217,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
     plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, escalationSeconds: Int, draft: StartProjectCopy.Draft,
     onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, recorded: Boolean, tag: String, branches: ProjectMainBranch.Branches?,
     lastChoice: ProjectMainBranch.LastChoice?, translationFoot: (@Composable () -> Unit)?) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     var criteriaOpen by remember { mutableStateOf(false) }
     var whyOpen by remember { mutableStateOf(false) }
     // Whether the clamps hide anything, as each text's own layout says (iOS `ClampedText`): More and Read all are drawn only while
@@ -222,21 +228,21 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     if (asked && request.why.isNotEmpty()) {
-        StartCardHead(StartProjectCopy.coordinator)
+        StartCardHead(startWords.coordinator)
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(request.why, Modifier.testTag("$tag-why-text"), style = MaterialTheme.typography.bodySmall, maxLines = if (whyOpen) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis, onTextLayout = { whyCut = it.didOverflowHeight })
-            if (whyOpen || whyCut) Text(if (whyOpen) StartProjectCopy.less else StartProjectCopy.more,
+            if (whyOpen || whyCut) Text(if (whyOpen) startWords.less else startWords.more,
                 Modifier.clickable(role = Role.Button) { whyOpen = !whyOpen }.testTag("$tag-why"), style = MaterialTheme.typography.labelMedium, color = accent)
             translationFoot?.invoke()
         }
     }
 
     // How much is delegated: one row per setting, each opening its editor where it is. A record says what it started with, in one line.
-    StartCardHead(StartProjectCopy.howItRuns)
+    StartCardHead(startWords.howItRuns)
     if (recorded) StartCardPanel {
-        Text(StartProjectCopy.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
+        Text(startWords.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
             Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
     } else {
         if (draft.landingPolicy != null) {
@@ -244,22 +250,22 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         } else {
             StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
         }
-        Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
+        Text(startWords.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
     }
 
     // What done is: the criteria a press confirms, open, each clamped to two lines until the toggle — which is there while a clamp
     // hides anything: a folded list is an invitation to sign unread.
-    StartCardHead(StartProjectCopy.doneWhenHead(criteria.size))
+    StartCardHead(startWords.doneWhenHead(criteria.size))
     criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
             textAlign = TextAlign.End)
         Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
     } }
-    if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
+    if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) startWords.showLess else startWords.readAll(criteria.size),
         Modifier.clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"), style = MaterialTheme.typography.labelMedium, color = accent)
-    if (!recorded) Text(StartProjectCopy.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
+    if (!recorded) Text(startWords.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
 }
 
 /** How it runs (section 5): one row per setting — its name, its value and › — and a press opens that setting's editor where the row
@@ -269,6 +275,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
 private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
     escalationSeconds: Int, draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
     branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val main = draft.main
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -283,14 +290,14 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                         Modifier.testTag("$tag-says"), style = MaterialTheme.typography.bodySmall, color = muted)
                     if (!hasCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = muted)
-                        Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(startWords.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
-                    ComesToYou(StartProjectCopy.comesToYou(draft.line, plan.ownerConfirmed, escalationSeconds, main,
+                    ComesToYou(startWords.comesToYou(draft.line, plan.ownerConfirmed, escalationSeconds, main,
                         RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
                 }
                 StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(tag)
                 else -> {
-                    val (name, value) = StartProjectCopy.settingRow(row, draft) ?: return@forEachIndexed
+                    val (name, value) = startWords.settingRow(row, draft) ?: return@forEachIndexed
                     val key = row.name
                     val rowTag = "$tag-${rowTags.getValue(row)}"
                     SettingRowView(name, value, open == key, editable, rowTag, monospace = row == StartProjectCopy.SettingRow.MAIN_BRANCH,
@@ -375,13 +382,14 @@ private fun Hint(text: String, tag: String? = null) = Text(text, if (tag == null
 @Composable
 private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: StartProjectCopy.PlanView, graph: DependencyGraph?, starting: Boolean,
     tag: String, onViewTasks: () -> Unit, fill: Boolean) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     var graphOpen by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     val levels = outcome == StartProjectCopy.PlanOutcome.Levels
     // A task in a drawn picture opens the way View tasks opens the plan's tasks; in the preview, a press anywhere opens the graph.
     val pressTask = { mark: GraphMark -> if (mark.kind == MarkKind.TASK && !starting) onViewTasks() }
-    StartCardHead(StartProjectCopy.planHead(plan.count, if (levels) plan.levels?.size ?: 1 else 1))
+    StartCardHead(startWords.planHead(plan.count, if (levels) plan.levels?.size ?: 1 else 1))
     when (outcome) {
         is StartProjectCopy.PlanOutcome.Fitted -> Box(Modifier.fillMaxWidth().background(surface, RoundedCornerShape(10.dp)).padding(top = 32.dp, bottom = 8.dp)
             .testTag("$tag-plan-fitted")) {
@@ -390,7 +398,7 @@ private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: S
             OpenGraphControl(Modifier.align(Alignment.TopEnd).offset(y = (-26).dp).padding(end = 6.dp), "$tag-plan-open") { graphOpen = true }
         }
         is StartProjectCopy.PlanOutcome.Preview -> Box(Modifier.fillMaxWidth().height(StartProjectCopy.planPreviewHeight.dp).clip(RoundedCornerShape(10.dp))
-            .background(surface).clickable(role = Role.Button, onClickLabel = StartProjectCopy.openGraphLabel) { graphOpen = true }
+            .background(surface).clickable(role = Role.Button, onClickLabel = startWords.openGraphLabel) { graphOpen = true }
             .testTag("$tag-plan-preview")) {
             // Not pannable inside: it scrolls with the sheet, and a drag in it would fight the sheet's scroll.
             PlanGraphWindow(outcome.layout, outcome.edges, StartProjectCopy.planGraphReadableScale.toFloat(),
@@ -398,21 +406,21 @@ private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: S
             OpenGraphControl(Modifier.align(Alignment.TopEnd).padding(6.dp), "$tag-plan-open") { graphOpen = true }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(46.dp)
                 .background(Brush.verticalGradient(0f to Color.Transparent, 0.7f to MaterialTheme.colorScheme.surfaceVariant)), contentAlignment = Alignment.BottomCenter) {
-                Text(StartProjectCopy.openWholeGraph, Modifier.padding(bottom = 8.dp).testTag("$tag-plan-tap"), style = MaterialTheme.typography.labelLarge,
+                Text(startWords.openWholeGraph, Modifier.padding(bottom = 8.dp).testTag("$tag-plan-tap"), style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold, color = accent)
             }
         }
         is StartProjectCopy.PlanOutcome.Pannable -> PannablePlanGraph(outcome.layout, outcome.edges, StartProjectCopy.planGraphReadableScale.toFloat(),
-            Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), graph?.let { "${ProjectGraphLayout.summary(it.taskCount, outcome.layout.placements.map { p -> p.mark })} · ${StartProjectCopy.zoomOutForWholePlan}" }.orEmpty(),
+            Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), graph?.let { "${ProjectGraphLayout.summary(it.taskCount, outcome.layout.placements.map { p -> p.mark })} · ${startWords.zoomOutForWholePlan}" }.orEmpty(),
             (if (fill) Modifier.weight(1f) else Modifier.height(StartProjectCopy.planPreviewHeight.dp)).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(surface)
                 .testTag("$tag-plan-pannable"), "$tag-plan", open = { graphOpen = true }, press = pressTask)
         StartProjectCopy.PlanOutcome.Levels -> plan.levels?.forEachIndexed { at, level -> PlanLevel(at + 1, level, tag) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // Not while the start is out: leaving then would lose the server's answer to it.
-        Text(StartProjectCopy.viewTasks, Modifier.clickable(enabled = !starting, role = Role.Button, onClick = onViewTasks).testTag("$tag-view-tasks"),
+        Text(startWords.viewTasks, Modifier.clickable(enabled = !starting, role = Role.Button, onClick = onViewTasks).testTag("$tag-view-tasks"),
             style = MaterialTheme.typography.bodySmall, color = accent)
-        if (levels && graph != null) Text("${StartProjectCopy.taskGraph} ${StartProjectCopy.openGraph}", Modifier.clickable(role = Role.Button) { graphOpen = true }
+        if (levels && graph != null) Text("${startWords.taskGraph} ${StartProjectCopy.openGraph}", Modifier.clickable(role = Role.Button) { graphOpen = true }
             .testTag("$tag-task-graph"), style = MaterialTheme.typography.bodySmall, color = accent)
     }
     if (graphOpen && graph != null) {
@@ -427,12 +435,14 @@ private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: S
 
 /** ⤢: the full-screen graph. */
 @Composable
-internal fun OpenGraphControl(modifier: Modifier, tag: String, open: () -> Unit) =
+internal fun OpenGraphControl(modifier: Modifier, tag: String, open: () -> Unit) {
+    val label = StartProjectWords(LocalOrbitL10n.current).openGraphLabel
     Box(modifier.size(28.dp).shadow(1.dp, RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
-        .clickable(role = Role.Button, onClickLabel = StartProjectCopy.openGraphLabel, onClick = open).semantics { contentDescription = StartProjectCopy.openGraphLabel }
+        .clickable(role = Role.Button, onClickLabel = label, onClick = open).semantics { contentDescription = label }
         .testTag(tag), contentAlignment = Alignment.Center) {
         Text(StartProjectCopy.openGraph, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
     }
+}
 
 /** The coordinator's request in its conversation (ApprovalCards.swift `StartProjectCardView`): the review its preview opens, drawn
  * from the open `START_REQUEST` the session read carries, its standing re-derived from that read on every render, and pressed at the
@@ -442,6 +452,7 @@ internal fun OpenGraphControl(modifier: Modifier, tag: String, open: () -> Unit)
 @Composable
 fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>, fresh: Boolean, result: CardActionState,
     open: (String) -> Unit, discuss: ((String) -> Unit)?, recorded: CardInput? = null, close: (() -> Unit)? = null, submit: (CardVerb, CardInput) -> Unit) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val doc = card.context
     // The coordinator's why in the owner's language (Settings › Translation), flipped whole to its own words by the foot.
     var showOriginal by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -462,7 +473,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
         if (request == null) {
             // Nothing left to draw from: said, rather than drawn blank.
             StartReviewTitleBar(close, "${card.key}-close")
-            Text(StartProjectCopy.requestGone, Modifier.padding(StartReviewPadding).testTag(card.key), style = MaterialTheme.typography.bodyMedium,
+            Text(startWords.requestGone, Modifier.padding(StartReviewPadding).testTag(card.key), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             val pressed = result.busy || result.settled
@@ -472,7 +483,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
             val error = when {
                 message == null || pressed -> null
                 result.uncertain -> message
-                else -> "${StartProjectCopy.notRecorded} — $message"
+                else -> "${startWords.notRecorded} — $message"
             }
             val graph = (doc["plan"] as? JsonObject)?.let(DependencyGraph::of)
             val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
@@ -506,12 +517,13 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
  * in one line and only opens to be read. */
 @Composable
 fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen: () -> Unit) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val preview = CardPreviews.preview(card) ?: return
     val request = StartProjectCopy.request(card.source)
     val started = ProjectDoc.started(card.context)
     val gone = started != true && (request == null || StartProjectCopy.standing(card.objectId, request, reads["openItems"] as? JsonObject,
         reads["acceptanceConfirmation"] as? JsonObject, started) == StartProjectCopy.Standing.GONE)
-    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null,
+    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) startWords.requestGone else null,
         onOpen = onOpen)
 }
 
@@ -532,11 +544,12 @@ private val draftSaver = Saver<StartProjectCopy.Draft?, List<Any?>>(
 /** What still comes to the owner once the project starts with these settings, on one tint. */
 @Composable
 private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
         .testTag("$tag-comes-to-you"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(StartProjectCopy.comesToYou.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = accent)
+        Text(startWords.comesToYou.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = accent)
         items.forEach { item -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("•", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = accent)
             Text(buildAnnotatedString {
@@ -549,7 +562,7 @@ private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String
 
 /** How it runs on a request with no line: the one sentence, on the tint the board gives it, and nothing to press. */
 @Composable
-private fun NoLineRow(tag: String) = Text(StartProjectCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
+private fun NoLineRow(tag: String) = Text(StartProjectWords(LocalOrbitL10n.current).landsWhenATaskCommits, Modifier.fillMaxWidth()
     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp).testTag("$tag-no-line"))
 
 /** A main branch as a row shows it: the name, monospaced, and the › that opens the picker. */
@@ -572,7 +585,7 @@ internal fun MainBranchPicker(value: String, branches: ProjectMainBranch.Branche
         Column(Modifier.padding(16.dp).heightIn(max = 520.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(RunSettings.mainBranch, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = close, modifier = Modifier.testTag("$tag-picker-cancel")) { Text("Cancel") }
+                TextButton(onClick = close, modifier = Modifier.testTag("$tag-picker-cancel")) { Text(LocalOrbitL10n.current.t(Common.cancel)) }
             }
             MainBranchChoices(value, branches, remembered, "$tag-picker", inline = false, pick = pick)
         }
@@ -621,6 +634,7 @@ internal fun ColumnScope.MainBranchChoices(value: String, branches: ProjectMainB
 /** One level of the plan: its number, then the one task by label with Now / You, or several side by side. */
 @Composable
 private fun PlanLevel(number: Int, level: List<StartProjectCopy.LevelTask>, tag: String) {
+    val startWords = StartProjectWords(LocalOrbitL10n.current)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("$tag-level:$number"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -632,11 +646,11 @@ private fun PlanLevel(number: Int, level: List<StartProjectCopy.LevelTask>, tag:
             Text(only.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             Text(StartProjectCopy.planTaskRest(only.title, only.label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            if (only.now) StartPill(StartProjectCopy.now, LocalOrbitColors.current.success)
-            if (only.you) StartPill(StartProjectCopy.you, MaterialTheme.colorScheme.primary)
+            if (only.now) StartPill(startWords.now, LocalOrbitColors.current.success)
+            if (only.you) StartPill(startWords.you, MaterialTheme.colorScheme.primary)
         } else {
             Text(level.joinToString(" · ") { it.label }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Text(StartProjectCopy.inParallel(level.size), style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(startWords.inParallel(level.size), style = MaterialTheme.typography.labelMedium, color = muted)
         }
     }
 }

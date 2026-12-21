@@ -268,9 +268,9 @@ class ExceptionCardsTest {
         assertTrue("a repair in flight asks nothing of the reader", quiet.all { it.tier == ExceptionCards.PressTier.LINK && it.consequence.isEmpty() })
         assertTrue(ExceptionCards.presses(live).any { it.tier != ExceptionCards.PressTier.LINK && it.consequence.isNotEmpty() })
         val web = File(root(), "src/web/src/components/ProjectProgressStatus.tsx").readText()
-        assertTrue(web.contains("export const FIXING_TAG = '${ExceptionCards.fixingTag}';"))
-        assertTrue(web.contains("export const BEING_FIXED_IN = '${ExceptionCards.beingFixedIn}';"))
-        assertTrue(web.contains("export const FIXING_NOTHING_FOR_YOU = '${ExceptionCards.fixingNothingForYou}';"))
+        assertTrue(webDeclares(web, "FIXING_TAG", ExceptionCards.fixingTag))
+        assertTrue(webDeclares(web, "BEING_FIXED_IN", ExceptionCards.beingFixedIn))
+        assertTrue(webDeclares(web, "FIXING_NOTHING_FOR_YOU", ExceptionCards.fixingNothingForYou))
         assertTrue(web.contains("row.handledBy ?? []).filter((task) => task.state !== 'DONE' && task.state !== 'CANCELLED')"))
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
         assertTrue(swift.contains("public static let fixingTag = \"${ExceptionCards.fixingTag}\""))
@@ -294,7 +294,7 @@ class ExceptionCardsTest {
         assertEquals("Now yours — the coordinator didn’t get to it", ExceptionCards.headingLine(row(coordinatorUnreachable = false), now))
         assertEquals("Now yours — the coordinator didn’t get to it", ExceptionCards.headingLine(row(), now))
         val web = File(root(), "src/web/src/components/ProjectProgressStatus.tsx").readText()
-        assertTrue(web.contains("'${ExceptionCards.escalatedUnreachableHeading}'"))
+        assertTrue(webDeclares(web, "ESCALATED_UNREACHABLE_HEADING", ExceptionCards.escalatedUnreachableHeading))
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
         assertTrue(swift.contains("\"${ExceptionCards.escalatedUnreachableHeading}\""))
         val push = File(root(), "src/apiserver/src/push/owner-item-alert.ts").readText()
@@ -587,6 +587,24 @@ class ExceptionCardsTest {
         assertEquals(listOf("48s", "6m 12s", "1h 4m", "2h", "0s"), listOf(48_000.0, 372_000.0, 3_840_000.0, 7_200_000.0, -5.0).map(ExceptionCards::checkDuration))
     }
 
+    /** The shared catalog's English, `ns.key` → words: the web draws most of its copy as keys now (`t('projects.x')`, `englishT(...)`). */
+    private val catalog: Map<String, String> by lazy {
+        File(root(), "src/shared/locales/en").listFiles()!!.filter { it.extension == "json" }.flatMap { file ->
+            Wire.json.parseToJsonElement(file.readText()).jsonObject.map { (key, value) -> "${file.nameWithoutExtension}.$key" to value.jsonPrimitive.content }
+        }.toMap()
+    }
+    /** The web says [english]: as a literal, or as a catalog key whose English it is. */
+    private fun webSays(web: String, english: String) = web.contains("'$english'") || web.contains("\"$english\"") ||
+        catalog.any { (key, value) -> value == english && web.contains("'$key'") }
+    /** `export const NAME = englishT('ns.key');` whose key's English is [english]. */
+    private fun webDeclares(web: String, name: String, english: String): Boolean {
+        val key = Regex("export const $name =\\s*englishT\\('([a-z]+\\.\\w+)'\\);").find(web)?.groupValues?.get(1) ?: return false
+        return catalog[key] == english
+    }
+    /** A key table entry `NAME: 'ns.key',` whose key's English is [english]. */
+    private fun webEntry(web: String, name: String, english: String) =
+        Regex("\\b$name: '([a-z]+\\.\\w+)',").findAll(web).any { catalog[it.groupValues[1]] == english }
+
     // MARK: the words are iOS's
 
     @Test fun everyWordIsOrbitKits() {
@@ -602,11 +620,15 @@ class ExceptionCardsTest {
             ExceptionCards.landingFactLabel, ExceptionCards.runnerFactLabel, ExceptionCards.stepFactLabel, ExceptionCards.generationWord,
             ExceptionCards.lastReportWord, ExceptionCards.leaseExpiredWord, ExceptionCards.theRunnerWord,
             "Open the landing: every attempt, step by step.", "Ends this attempt. Nothing was pushed, and nothing is queued again.",
-            ExceptionCards.CheckTail.less, "Review", "Answer", "Open coordinator", "Cancel task", "Ask the coordinator again",
+            ExceptionCards.CheckTail.less, "Answer", "Open coordinator", "Cancel task", "Ask the coordinator again",
             "Open the current merge card.", "Record your answer on the coordinator question.", "The coordinator resumes and held work can continue.",
             "Open the coordinator conversation.", "Open the task session to repair the branch.", "A new integration attempt is queued with your reason.",
             "The task is cancelled and its open item closes.", "It goes back to the coordinator with a fresh escalation clock.",
         ).forEach { assertTrue("OwnerItemCards.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
+        // Review is the merge card's own word, which OrbitKit draws from the catalog.
+        assertTrue(swift.contains(".review: PromotionCards.review,"))
+        assertTrue(swift.contains("public var review: String { l10n.t(P.mergeReview) }"))
+        assertEquals("Review", catalog["projects.mergeReview"])
         listOf("Now yours — the coordinator conversation ended", "Now yours — the 3rd failure in this chain",
             "Now yours — the coordinator handed it over", "Now yours — the coordinator can’t take messages",
             "The coordinator is fixing this in \\(\$0.title).", "attempt \\(attempt) of \\(limit) in this chain", "Show \\(hidden) more lines",
@@ -810,7 +832,9 @@ class ExceptionCardsTest {
         val disabled = part6().single { it.cause == ExceptionCards.CoordinatorCause.WORKSPACE_DISABLED }
         assertEquals(ExceptionCards.askAgainOnceBack, ExceptionCards.coordinatorRowNote(disabled.row, disabled.reading, 7200))
         val web = File(root(), "src/web/src/components/ProjectProgressStatus.tsx").readText()
-        assertTrue(web.contains("It goes back to the coordinator with a fresh \${formatSpan(escalationSeconds * 1000)} clock."))
+        assertTrue(web.contains("t('projects.projectAskAgainClock', { span: spanWords(formatSpan(escalationSeconds * 1000), t) })"))
+        assertEquals("It goes back to the coordinator with a fresh 2h clock.",
+            io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t("projects.projectAskAgainClock", mapOf("span" to "2h")))
         assertTrue(web.contains("exceptionEscalationSeconds"))
     }
 
@@ -907,21 +931,35 @@ class ExceptionCardsTest {
             ExceptionCards.detailsLabel, ExceptionCards.escalatedUnreachableHeading, ExceptionCards.escalatedReachableHeading,
             ExceptionCards.coordinatorEndedHeading, ExceptionCards.handedOverHeading, ExceptionCards.noCoordinatorHeading,
             ExceptionCards.cameToYouLabel, "Kept the judgment method Orbit questioned", "Changed files it didn’t declare", "Git refused to merge it",
-        ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says '$it'", web.contains("'$it'") || web.contains("\"$it\"")) }
-        ExceptionCards.whoFixesKind.forEach { (kind, word) -> assertTrue("WHO_FIXES_KIND.$kind", web.contains("$kind: '$word'")) }
-        ExceptionCards.fixItMyselfConsequence.forEach { (kind, line) -> assertTrue("FIX_IT_MYSELF_CONSEQUENCE.$kind", web.contains("$kind: '$line'")) }
+        ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says '$it'", webSays(web, it)) }
+        val kinds = web.substringAfter("export const WHO_FIXES_KIND").substringBefore("\n};")
+        ExceptionCards.whoFixesKind.forEach { (kind, word) -> assertTrue("WHO_FIXES_KIND.$kind", webEntry(kinds, kind, word)) }
+        val myself = web.substringAfter("export const FIX_IT_MYSELF_CONSEQUENCE").substringBefore("\n};")
+        ExceptionCards.fixItMyselfConsequence.forEach { (kind, line) -> assertTrue("FIX_IT_MYSELF_CONSEQUENCE.$kind", webEntry(myself, kind, line)) }
         assertTrue(web.contains("export const DETAIL_FILES_SHOWN = ${ExceptionCards.detailFilesShown};"))
-        listOf("is disabled, so it can’t take messages.`", "is in Trash, so it can’t take messages.`", "isn’t bound to a runner.`",
-            "`Reachable. It had this for \${waitedBeforeEscalation(row)} and didn’t get to it.`", "`after \${waitedBeforeEscalation(row)} with the coordinator`",
-            "`waiting \${formatSpan(waitedMs(row, now))}`", "`\${folded.projectName}’s branch `", "` and \${facts.files.length - DETAIL_FILES_SHOWN} more`",
-            "`\${name.slice(0, 16)}…`", "Its workspace \${reading.workspaceName}",
-        ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says $it", web.contains(it)) }
+        // The composed sentences are catalog messages the web draws by key: each key named, and its English.
+        mapOf("projects.projectWhoDisabled" to "Its workspace {workspace} is disabled, so it can’t take messages.",
+            "projects.projectWhoTrashed" to "Its workspace {workspace} is in Trash, so it can’t take messages.",
+            "projects.projectWhoUnbound" to "Its workspace {workspace} isn’t bound to a runner.",
+            "projects.projectWhoEscalated" to "Reachable. It had this for {span} and didn’t get to it.",
+            "projects.projectCameToYou" to "after {span} with the coordinator", "projects.projectWaited" to "waiting {span}",
+            "projects.projectFactProjectBranch" to "{project}’s branch", "projects.projectFactFilesMore" to "and {count} more",
+        ).forEach { (key, english) ->
+            assertTrue("ProjectProgressStatus.tsx no longer draws $key", web.contains("'$key'"))
+            assertEquals(key, english, catalog[key])
+        }
+        assertTrue(web.contains("`\${name.slice(0, 16)}…`"))
         val workspace = File(root(), "src/web/src/lib/coordinatorWorkspace.ts").readText()
-        assertTrue(workspace.contains("button: '${ExceptionCards.changeWorkspace}'"))
+        assertTrue(workspace.contains("button: t('projects.projectChangeButton'),"))
+        assertEquals(ExceptionCards.changeWorkspace, catalog["projects.projectChangeButton"])
         assertEquals("Enable mac-mini", ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_DISABLED, "mac-mini"))
-        listOf("WORKSPACE_DISABLED: (workspace: string) => `Enable \${workspace}`", "WORKSPACE_TRASHED: (workspace: string) => `Restore \${workspace}`",
-            "WORKSPACE_UNBOUND: (workspace: string) => `Bind \${workspace} to a runner`",
+        listOf("WORKSPACE_DISABLED: (workspace: string) => t('projects.projectFixEnable', { workspace }),",
+            "WORKSPACE_TRASHED: (workspace: string) => t('projects.projectFixRestore', { workspace }),",
+            "WORKSPACE_UNBOUND: (workspace: string) => t('projects.projectFixBind', { workspace }),",
         ).forEach { assertTrue("coordinatorWorkspace.ts no longer says $it", workspace.contains(it)) }
+        assertEquals("Enable {workspace}", catalog["projects.projectFixEnable"])
+        assertEquals("Restore {workspace}", catalog["projects.projectFixRestore"])
+        assertEquals("Bind {workspace} to a runner", catalog["projects.projectFixBind"])
         assertEquals("Restore x", ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_TRASHED, "x"))
         assertEquals("Bind x to a runner", ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_UNBOUND, "x"))
         assertNull(ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.RUNNER_DOWN, "x"))

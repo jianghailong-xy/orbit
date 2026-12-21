@@ -789,7 +789,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         OrbitToasts.dismiss(toast.id)
                         if (session != null && conflict != null) {
                             openSession(session)
-                            WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
+                            WorktreeModel(api, session, app.processScope).also { it.l10n = app.l10nStore.l10n }
+                                .resolveInSession(conflict.branch, conflict.target)
                         }
                     }, modifier = Modifier.align(Alignment.TopCenter)
                         .windowInsetsPadding(if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -832,7 +833,7 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData, l10n: io.orbitd.a
     Destination.DRIVE_STORAGE -> l10n.t(SettingsKeys.pageStorage)
     Destination.SETTINGS -> if (route.id == "workspace") data.workspaces.firstOrNull { ObjectId.same(it.id, route.workspaceId) }?.name
         ?.let { l10n.t(SettingsKeys.workspaceNamedSettings, mapOf("name" to it)) } ?: settingsTitle(route.id, l10n = l10n) else settingsTitle(route.id, route.recordId, l10n)
-    Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) })
+    Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed, l10n = l10n) }, l10n)
     Destination.BUILD -> l10n.t(SettingsKeys.buildInformation)
     else -> route.destination.name.lowercase().replaceFirstChar(Char::uppercase)
 }

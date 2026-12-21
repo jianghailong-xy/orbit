@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.tasks.TaskReopenCopy
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.ui.LocalOrbitColors
@@ -35,7 +37,8 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun ReviewBarView(review: JsonObject, place: OwnerReview.Place, answers: (@Composable () -> Unit)? = null,
     reopen: (() -> Unit)? = null) {
-    val bar = OwnerReview.bar(review, place) { OwnerReview.receiptTime(it) }
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
+    val bar = reviewWords.bar(review, place) { OwnerReview.receiptTime(it) }
     val items = remember(review) { OwnerReview.itemsByKey(review) }
     var oldOpen by rememberSaveable(review.text("reviewId")) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("review-bar").background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
@@ -43,7 +46,7 @@ internal fun ReviewBarView(review: JsonObject, place: OwnerReview.Place, answers
         ReviewBarHead(bar)
         bar.lines.forEach { ReviewBarLine(it, items, answers) }
         if (bar.folded.isNotEmpty()) {
-            Disclosure(OwnerReview.showOldReview, oldOpen, "review-bar:old") { oldOpen = !oldOpen }
+            Disclosure(reviewWords.showOldReview, oldOpen, "review-bar:old") { oldOpen = !oldOpen }
             if (oldOpen) bar.folded.forEach { ReviewBarLine(it, items, null) }
         }
         if (bar.reopen && reopen != null) OutlinedButton(onClick = reopen, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("review-bar:reopen")) {
@@ -56,11 +59,12 @@ internal fun ReviewBarView(review: JsonObject, place: OwnerReview.Place, answers
  * struck through once the record no longer describes what is waiting. */
 @Composable
 private fun ReviewBarHead(bar: OwnerReview.Bar) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     val style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
     val tone = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f)) {
-            Text("${OwnerReview.reviewHeading} · ", style = style, color = tone, maxLines = 1)
+            Text("${reviewWords.reviewHeading} · ", style = style, color = tone, maxLines = 1)
             Text(bar.reviewer, Modifier.weight(1f, fill = false), style = style, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
             bar.time?.let { Text(" · $it", style = style, color = tone, maxLines = 1) }
         }
@@ -141,6 +145,7 @@ internal fun Disclosure(label: String, open: Boolean, tag: String, toggle: () ->
 @Composable
 internal fun ReviewAnswerBlocks(questions: List<JsonObject>, choices: List<OwnerAnswer>, enabled: Boolean, choose: (OwnerAnswer) -> Unit,
     recorded: Boolean = false) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         questions.forEachIndexed { index, question ->
             val id = question.text("key") ?: return@forEachIndexed
@@ -151,7 +156,7 @@ internal fun ReviewAnswerBlocks(questions: List<JsonObject>, choices: List<Owner
                     val refs = question.strings("evidenceRefs")
                     if (refs.isNotEmpty()) {
                         var open by rememberSaveable(id) { mutableStateOf(false) }
-                        Disclosure(OwnerReview.reviewEvidence, open, "owner-question:$id:evidence") { open = !open }
+                        Disclosure(reviewWords.reviewEvidence, open, "owner-question:$id:evidence") { open = !open }
                         if (open) refs.forEach {
                             Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -161,14 +166,14 @@ internal fun ReviewAnswerBlocks(questions: List<JsonObject>, choices: List<Owner
                             ReplayOption("owner-question:$id:option:$option", choice.text("label").orEmpty(), choice.text("description"),
                                 recommended = false, chosen = chosen.option == option, words = null, wordsLabel = null)
                         }
-                        if (chosen.option == null) ReplayOption("owner-question:$id:other", OwnerReview.otherOwnWords, null, recommended = false,
+                        if (chosen.option == null) ReplayOption("owner-question:$id:other", reviewWords.otherOwnWords, null, recommended = false,
                             chosen = true, words = chosen.text, wordsLabel = null)
                     } else {
                         question.objects("options").forEachIndexed { option, choice ->
                             ReviewChoiceRow(choice.text("label").orEmpty(), choice.text("description"), chosen.option == option, enabled,
                                 recommended = option == question.number("recommendedOption")) { choose(OwnerAnswer(id, option)) }
                         }
-                        ReviewChoiceRow(OwnerReview.otherOwnWords, null, chosen.option == null, enabled) {
+                        ReviewChoiceRow(reviewWords.otherOwnWords, null, chosen.option == null, enabled) {
                             if (chosen.option != null) choose(OwnerAnswer(id, text = ""))
                         }
                         if (chosen.option == null) OutlinedTextField(chosen.text.orEmpty(), { choose(OwnerAnswer(id, text = it)) },
@@ -178,19 +183,20 @@ internal fun ReviewAnswerBlocks(questions: List<JsonObject>, choices: List<Owner
                 }
             }
         }
-        if (!recorded) Text(OwnerReview.answersSentWithConfirm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!recorded) Text(reviewWords.answersSentWithConfirm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun ReviewChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean, recommended: Boolean = false, choose: () -> Unit) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled, role = Role.RadioButton, onClick = choose).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RadioButton(selected, null, enabled = enabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge)
-                if (recommended) Text(OwnerReview.recommended, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                if (recommended) Text(reviewWords.recommended, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -204,24 +210,25 @@ internal fun ReviewChoiceRow(label: String, description: String?, selected: Bool
  */
 @Composable
 internal fun OwnerDecisionReceiptBody(decided: JsonObject, view: JsonObject, open: (String) -> Unit, reopen: (() -> Unit)?) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     val confirmed = decided.text("decision") == "CONFIRM"
     var settledOpen by rememberSaveable(decided.text("id")) { mutableStateOf(false) }
     Text(view.text("title").orEmpty(), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
-    Text(OwnerReview.receiptLine(decided, decided.text("decidedAt")?.let { OwnerReview.receiptTime(it) }), Modifier.testTag("owner-receipt:line"),
+    Text(reviewWords.receiptLine(decided, decided.text("decidedAt")?.let { OwnerReview.receiptTime(it) }), Modifier.testTag("owner-receipt:line"),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (OwnerReview.cameInAfter(decided)) Text(OwnerReview.beforeReview, style = MaterialTheme.typography.bodySmall,
+    if (OwnerReview.cameInAfter(decided)) Text(reviewWords.beforeReview, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     OwnerReview.readable(decided["review"])?.let { review -> ReviewBarView(review, OwnerReview.Place.RECEIPT, reopen = reopen) }
     val answers = OwnerReview.answerLines(decided)
     if (answers.isNotEmpty()) Column(Modifier.testTag("owner-receipt:answers"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(OwnerReview.yourAnswers, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+        Text(reviewWords.yourAnswers, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
         answers.forEach { (line, notShown) ->
             Text(line, style = MaterialTheme.typography.bodySmall)
-            if (notShown) Text(OwnerReview.answerNotShown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (notShown) Text(reviewWords.answerNotShown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (confirmed) {
-        Disclosure(if (settledOpen) "${OwnerReview.hideWhatSettledIt} ▴" else "${OwnerReview.showWhatSettledIt} ▾", settledOpen, "owner-receipt:settled") {
+        Disclosure(if (settledOpen) "${reviewWords.hideWhatSettledIt} ▴" else "${reviewWords.showWhatSettledIt} ▾", settledOpen, "owner-receipt:settled") {
             settledOpen = !settledOpen
         }
         if (settledOpen) {
@@ -242,6 +249,7 @@ internal class OwnerForm(val choices: List<OwnerAnswer>, val enabled: Boolean, v
  */
 @Composable
 internal fun OwnerCardBody(card: InteractionCard, open: (String) -> Unit, owner: OwnerForm?, reopen: (() -> Unit)?, recorded: Boolean = false) {
+    val l10n = LocalOrbitL10n.current
     val view = card.context.obj("view") ?: card.source
     when (card.context.text("ownerCard")) {
         "receipt" -> OwnerDecisionReceiptBody(card.source, view, open, reopen)
@@ -251,9 +259,9 @@ internal fun OwnerCardBody(card: InteractionCard, open: (String) -> Unit, owner:
         }
         else -> {
             Text(view.text("title").orEmpty(), style = MaterialTheme.typography.titleSmall)
-            Field("Done when", view["acceptanceCriteria"], open)
+            Field(l10n.t(Projects.doneCardDoneWhen), view["acceptanceCriteria"], open)
             val waiting = view.obj("waiting")
-            Field("The run's report", waiting?.obj("report")?.get("text"), open)
+            Field(l10n.t(Projects.confirmCardRunReport), waiting?.obj("report")?.get("text"), open)
             // The reviewer's box, between what the agent said and what confirming sets off (contract §6 H1).
             OwnerReview.readable(waiting?.get("review"))?.let { review ->
                 val questions = OwnerReview.questions(review)
@@ -261,7 +269,7 @@ internal fun OwnerCardBody(card: InteractionCard, open: (String) -> Unit, owner:
                     { ReviewAnswerBlocks(questions, owner.choices, owner.enabled, owner.choose, recorded) }
                 })
             }
-            if (!recorded) Field("If confirmed", view["ifConfirmed"], open)
+            if (!recorded) Field(l10n.t(Projects.confirmCardIfConfirmed), view["ifConfirmed"], open)
         }
     }
 }
@@ -270,6 +278,7 @@ internal fun OwnerCardBody(card: InteractionCard, open: (String) -> Unit, owner:
  * is asked to review ("Review requested"), and the run's conversation is told what came back ("Sent back by the reviewer"). */
 @Composable
 internal fun ReviewTurnCard(card: InteractionCard, ts: String?, open: (String) -> Unit) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     val source = card.source
     val requested = card.key.endsWith(":confirmationReviewRequest")
     val tone = if (requested) MaterialTheme.colorScheme.primary else LocalOrbitColors.current.needsYou
@@ -278,7 +287,7 @@ internal fun ReviewTurnCard(card: InteractionCard, ts: String?, open: (String) -
         .border1(tone.copy(alpha = 0.30f)).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(if (requested) R.drawable.ic_task else R.drawable.ic_back), null, Modifier.size(16.dp), tint = tone)
-            Text(if (requested) OwnerReview.reviewRequested else OwnerReview.sentBackByReviewer, Modifier.weight(1f),
+            Text(if (requested) reviewWords.reviewRequested else reviewWords.sentBackByReviewer, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
             if (!requested) ts?.let { OwnerReview.receiptTime(it) }?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -290,20 +299,20 @@ internal fun ReviewTurnCard(card: InteractionCard, ts: String?, open: (String) -
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = if (task != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             source.text("dueAt")?.let { OwnerReview.receiptTime(it) }?.let {
-                Text("Due $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(reviewWords.l10n.t(Projects.confirmReviewDue, mapOf("time" to it)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             source.text("runSessionId")?.let { run ->
-                OutlinedButton(onClick = { open("orbit-session:$run") }, Modifier.heightIn(min = 48.dp)) { Text(OwnerReview.openTaskSession) }
+                OutlinedButton(onClick = { open("orbit-session:$run") }, Modifier.heightIn(min = 48.dp)) { Text(reviewWords.openTaskSession) }
             }
         } else {
-            val reviewer = OwnerReview.reviewerName(source.text("reviewerTitle"))
+            val reviewer = reviewWords.reviewerName(source.text("reviewerTitle"))
             val session = source.text("reviewerSessionId")
             Text(reviewer, Modifier.then(if (session != null) Modifier.clickable(role = Role.Button) { open("orbit-session:$session") } else Modifier),
                 style = MaterialTheme.typography.bodyMedium, color = if (session != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             source.text("reason")?.takeIf { it.isNotBlank() }?.let { Text("“$it”", style = MaterialTheme.typography.bodyLarge) }
             source.objects("problems").forEach { problem ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(OwnerReview.reviewProblem, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
+                    Text(reviewWords.reviewProblem, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
                     Text(problem.text("text").orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -316,6 +325,7 @@ internal fun ReviewTurnCard(card: InteractionCard, ts: String?, open: (String) -
  * reader's bubble. */
 @Composable
 internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.core.realtime.RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
+    val reviewWords = OwnerReviewWords(LocalOrbitL10n.current)
     val source = card.source
     val tone = LocalOrbitColors.current.success
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -324,7 +334,7 @@ internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.co
         .border1(tone.copy(alpha = 0.30f)).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp), tint = tone)
-            Text(OwnerReview.youConfirmed, Modifier.weight(1f),
+            Text(reviewWords.youConfirmed, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tone)
             source.text("decidedAt")?.let { OwnerReview.receiptTime(it) }?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = secondary)
@@ -334,16 +344,16 @@ internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.co
         Text(source.text("title").orEmpty(), Modifier.then(if (task != null) Modifier.clickable(role = Role.Button) { open("orbit-task:$task") } else Modifier),
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (task != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        Text(OwnerReview.answersSentToReviewer, style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(reviewWords.answersSentToReviewer, style = MaterialTheme.typography.labelSmall, color = secondary)
         OwnerReview.confirmationAnswers(source).forEach { answer ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(answer.question, style = MaterialTheme.typography.bodySmall, color = secondary)
                 Text(answer.answer, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                if (answer.notShown) Text(OwnerReview.answerNotShown, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+                if (answer.notShown) Text(reviewWords.answerNotShown, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
             }
         }
         if (undelivered) Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
-        event?.let { ToldFold("${card.key}:told", it, OwnerReview.reviewerWasTold) }
+        event?.let { ToldFold("${card.key}:told", it, reviewWords.reviewerWasTold) }
     }
 }
 

@@ -8,11 +8,11 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.cards.OwnerRequests
-import io.orbitd.android.core.cards.OwnerReview
-import io.orbitd.android.projects.ProjectDone
+import io.orbitd.android.core.cards.OwnerReviewWords
+import io.orbitd.android.projects.ProjectDoneWords
 import io.orbitd.android.projects.ProjectTime
-import io.orbitd.android.projects.StartProjectCopy
-import io.orbitd.android.tasks.OwnerConfirmationCopy
+import io.orbitd.android.projects.StartProjectWords
+import io.orbitd.android.tasks.OwnerConfirmationWords
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.watch.WatchSessionSummary
 import java.time.Instant
@@ -63,7 +63,7 @@ data class SessionLine(val text: String, val tone: Tone) {
             // decision is held open by no turn, so it sits on a parked conversation.
             if (live && s.pendingApprovals > 0) return SessionLine(SessionHeader.waitingWord(s, l10n), Tone.APPROVAL)
             // A run whose report is still with its reviewer: who has it, in the quiet tone.
-            if (live && s.confirmationUnderReview != null) return SessionLine(SessionLineCopy.underReviewLine(s.reviewerTitle), Tone.REVIEW)
+            if (live && s.confirmationUnderReview != null) return SessionLine(SessionLineCopy.underReviewLine(s.reviewerTitle, l10n), Tone.REVIEW)
             if (live && s.isGenerating) {
                 // A sub-agent launch still in flight (a synchronous Agent, a foreground delegate) names the sub-agent's work.
                 if (s.lastToolUse?.let { fmtTool(it) in SUBAGENT_LAUNCH_TOOLS } == true && (s.runningSubagentCount ?: 0) > 0)
@@ -180,7 +180,8 @@ internal object SessionLineCopy {
     /** The same as the row's line says it, still under way. */
     fun bgRunningLine(n: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.lineBackgroundEllipsis, mapOf("count" to maxOf(1, n)))
     /** Who has a report under review: the review bar's word and its reviewer (`OwnerConfirmations.underReviewLine`). */
-    fun underReviewLine(reviewerTitle: String?) = "${OwnerReview.underReview} · ${OwnerReview.reviewerName(reviewerTitle)}"
+    fun underReviewLine(reviewerTitle: String?, l10n: OrbitL10n = en) =
+        OwnerReviewWords(l10n).let { "${it.underReview} · ${it.reviewerName(reviewerTitle)}" }
 
     // The run's own word (`SessionHeader.statusWord`), when there is nothing to preview.
     val stateRunning: String get() = stateRunning(en)
@@ -220,7 +221,7 @@ internal object SessionHeader {
         l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         SessionDisplay.state(s.displayFacts)?.let { return it.localizedWord(l10n) }
         if (s.pendingApprovals > 0) return waitingWord(s, l10n)
-        if (s.confirmationUnderReview != null) return OwnerReview.underReview
+        if (s.confirmationUnderReview != null) return OwnerReviewWords(l10n).underReview
         return when (s.displayRunState) {
             RunState.QUEUED -> if (RunnerUpdating.isRunnerUpdating(s.queuedGate)) RunnerUpdating.runnerUpdatingTitle(s.queuedGate, l10n)
                 else if (QueuedCapacity.isCapacityHeld(s.queuedGate)) QueuedCapacity.title(s.queuedGate, l10n)
@@ -255,11 +256,11 @@ internal object SessionHeader {
     /** The same words from the wire's own fields, for a reader holding the raw row (the needs-you notice). */
     fun waitingWord(waitingKind: String?, ownerItems: List<OwnerItem>, ownerRequests: JsonArray? = null,
         taskMoves: JsonArray? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (waitingKind) {
-        "OWNER_CONFIRMATION" -> OwnerConfirmationCopy.waitingForConfirmation
+        "OWNER_CONFIRMATION" -> OwnerConfirmationWords(l10n).waitingForConfirmation
         "OWNER_ITEM" -> NeedsYouLogic.oldestItemWord(ownerItems, l10n) ?: SessionLineCopy.unnamedWord(l10n)
-        "START_REQUEST" -> StartProjectCopy.readyToStart
-        "DONE_REQUEST" -> ProjectDone.readyToClose
-        "RECORD_AS_DONE" -> ProjectDone.recordAsDoneRow
+        "START_REQUEST" -> StartProjectWords(l10n).readyToStart
+        "DONE_REQUEST" -> ProjectDoneWords(l10n).readyToClose
+        "RECORD_AS_DONE" -> ProjectDoneWords(l10n).recordAsDoneRow
         "OWNER_REQUEST", "MOVE_REQUEST" -> OwnerRequestRowWords.word(waitingKind, ownerRequests, taskMoves, l10n) ?: SessionLineCopy.unnamedWord(l10n)
         else -> SessionLineCopy.unnamedWord(l10n)
     }

@@ -23,7 +23,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.landing.UpdateProjectLandingPolicyBody
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.management.CodexSignInText
 import io.orbitd.android.translation.CardTranslationFoot
@@ -47,22 +50,23 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
     integration: (JsonObject?) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
     mergeLive: suspend () -> Boolean = { false },
     updateLandingPolicy: suspend (UpdateProjectLandingPolicyBody) -> String? = { null }) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("project-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val policy = state.landingPolicy
         if (policy != null) {
             LandingPolicySettingsSection(policy, state.integration, now, enabled, updateLandingPolicy)
             HorizontalDivider()
-            SectionHead(StartProjectCopy.howItRuns, RunSettings.appliesFromNextTask)
+            SectionHead(l10n.t(Projects.startHowItRuns), l10n.t(Projects.startRunAppliesFromNextTask))
             AtMostSetting(state, doc, enabled, stepConcurrency)
             HorizontalDivider()
             val paused = doc.text("pausedAt") != null
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
-                    contentPadding = PaddingValues(0.dp)) { Text(if (paused) RunSettings.resume else RunSettings.pause) }
-                Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, policy.targetBranch))
+                    contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
+                Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, policy.targetBranch, l10n))
             }
         } else {
-            SectionHead(StartProjectCopy.howItRuns, RunSettings.appliesFromNextTask)
+            SectionHead(l10n.t(Projects.startHowItRuns), l10n.t(Projects.startRunAppliesFromNextTask))
             val view = state.integration
             when {
                 view != null -> {
@@ -83,11 +87,11 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                     val paused = doc.text("pausedAt") != null
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
-                            contentPadding = PaddingValues(0.dp)) { Text(if (paused) RunSettings.resume else RunSettings.pause) }
-                        Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, main))
+                            contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
+                        Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, main, l10n))
                     }
                 }
-                state.integrationReadFailed -> Text(RunSettings.notLoaded, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                state.integrationReadFailed -> Text(l10n.t(Projects.projectRunSettingsLoadFailed), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                 else -> CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally))
             }
         }
@@ -102,21 +106,23 @@ private fun Note(text: String, color: androidx.compose.ui.graphics.Color = Mater
  * instead when the project has that row ([hasMainBranch]), since the two lock together. */
 @Composable
 private fun LineSetting(view: JsonObject, doc: JsonObject, now: Instant, enabled: Boolean, hasMainBranch: Boolean, main: String, write: (JsonObject?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val id = doc.text("id").orEmpty()
     val branch = if (view.text("line") == "PROJECT_BRANCH") view.text("ref") ?: (view.text("defaultProjectBranch") ?: "project/$id") else view.text("defaultProjectBranch") ?: "project/$id"
     if (view.flag("locked")) Column(Modifier.testTag("project-line-locked"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.tasksLandOn); Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-            Text("🔒 ${if (view.text("line") == "MAIN") RunSettings.lineMain(main) else RunSettings.shortBranch(branch)}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(l10n.t(Projects.startRunTasksLandOn)); Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+            Text("🔒 ${if (view.text("line") == "MAIN") RunSettings.lineMain(main, l10n) else RunSettings.shortBranch(branch)}", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (!hasMainBranch) Note(RunSettings.lineLocked(view.text("startedAt")?.let { ProjectTime.ago(it, now) }))
+        if (!hasMainBranch) Note(RunSettings.lineLocked(view.text("startedAt")?.let { ProjectTime.ago(it, now, l10n) }, l10n))
     } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(RunSettings.tasksLandOn)
-        LineOption(view, "PROJECT_BRANCH", RunSettings.lineProjectBranch, RunSettings.shortBranch(branch), RunSettings.lineProjectBranchHint, enabled, write)
+        Text(l10n.t(Projects.startRunTasksLandOn))
+        LineOption(view, "PROJECT_BRANCH", l10n.t(Projects.startRunLineProjectBranch), RunSettings.shortBranch(branch),
+            l10n.t(Projects.startRunLineProjectBranchHint), enabled, write)
         // While the agent pushes, no merge into main asks anybody (§10.5 O-L2): its own words.
-        LineOption(view, "MAIN", RunSettings.lineMain(main), null, if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH")
-            RunSettings.lineMainHintAgentPush(main) else RunSettings.lineMainHint(main), enabled, write)
+        LineOption(view, "MAIN", RunSettings.lineMain(main, l10n), null, if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH")
+            RunSettings.lineMainHintAgentPush(main, l10n) else RunSettings.lineMainHint(main, l10n), enabled, write)
     }
 }
 
@@ -126,20 +132,21 @@ private fun LineSetting(view: JsonObject, doc: JsonObject, now: Instant, enabled
 @Composable
 private fun MainBranchSetting(view: JsonObject, main: String, now: Instant, enabled: Boolean, write: (JsonObject?) -> Unit) {
     val repository = ProjectMainBranch.repository(view) ?: return
+    val l10n = LocalOrbitL10n.current
     if (view.flag("locked")) Column(Modifier.testTag("project-main-branch-locked"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.mainBranch); Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+            Text(l10n.t(Projects.startRunMainBranch)); Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
             Text("🔒 $main", fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Note(RunSettings.mainBranchLocked(view.text("startedAt")?.let { ProjectTime.ago(it, now) }, main))
+        Note(RunSettings.mainBranchLocked(view.text("startedAt")?.let { ProjectTime.ago(it, now, l10n) }, main, l10n))
     } else {
         var picking by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(RunSettings.mainBranch, Modifier.weight(1f))
+                Text(l10n.t(Projects.startRunMainBranch), Modifier.weight(1f))
                 MainBranchValue(main, enabled, "project-main-branch") { picking = true }
             }
-            Note("${RunSettings.mainBranchHint} ${RunSettings.mainBranchRemembers(repository)}")
+            Note("${l10n.t(Projects.startRunMainBranchHint)} ${RunSettings.mainBranchRemembers(repository, l10n)}")
         }
         if (picking) MainBranchPicker(main, ProjectMainBranch.branches(view), ProjectMainBranch.lastChoice(view)?.branch, "project-main-branch",
             close = { picking = false }) { picking = false; write(RunSettings.mainBranchWrite(view, it)) }
@@ -171,22 +178,23 @@ private fun DeliverySetting(view: JsonObject, enabled: Boolean, main: String, wr
     val chosen = RunSettings.delivery(view.text("line"), view.text("deliveryMode"))
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf<JsonObject?>(null) }
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("project-delivery"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(RunSettings.delivery)
-        DeliveryOption(chosen == "PLATFORM", RunSettings.deliveryPlatform, RunSettings.deliveryPlatformHint(main), enabled, offered = true,
+        Text(l10n.t(Projects.startRunDelivery))
+        DeliveryOption(chosen == "PLATFORM", l10n.t(Projects.startRunDeliveryPlatform), RunSettings.deliveryPlatformHint(main, l10n), enabled, offered = true,
             "project-delivery:PLATFORM") { write(RunSettings.deliveryWrite(view, "PLATFORM")) }
-        DeliveryOption(chosen == "AGENT_PUSH", RunSettings.deliveryAgentPush,
-            if (mainLine) RunSettings.deliveryAgentPushHint(main) else RunSettings.deliveryNeedsMainLine(main), enabled, offered = mainLine,
+        DeliveryOption(chosen == "AGENT_PUSH", l10n.t(Projects.startRunDeliveryAgentPush),
+            if (mainLine) RunSettings.deliveryAgentPushHint(main, l10n) else RunSettings.deliveryNeedsMainLine(main, l10n), enabled, offered = mainLine,
             "project-delivery:AGENT_PUSH") {
             RunSettings.deliveryWrite(view, "AGENT_PUSH")?.let { body -> scope.launch { if (mergeLive()) asking = body else write(body) } }
         }
     }
     asking?.let { body ->
         AlertDialog(onDismissRequest = { asking = null }, modifier = Modifier.testTag("project-delivery-confirm"),
-            title = { Text(RunSettings.agentPushConfirmTitle(main)) }, text = { Text(RunSettings.agentPushConfirmBody(main)) },
+            title = { Text(RunSettings.agentPushConfirmTitle(main, l10n)) }, text = { Text(RunSettings.agentPushConfirmBody(main, l10n)) },
             confirmButton = { TextButton(onClick = { asking = null; write(body) }, modifier = Modifier.testTag("project-delivery-confirm:yes")) {
-                Text(RunSettings.agentPushConfirm) } },
-            dismissButton = { TextButton(onClick = { asking = null }, modifier = Modifier.testTag("project-delivery-confirm:cancel")) { Text("Cancel") } })
+                Text(l10n.t(Projects.startRunAgentPushConfirm)) } },
+            dismissButton = { TextButton(onClick = { asking = null }, modifier = Modifier.testTag("project-delivery-confirm:cancel")) { Text(l10n.t(Common.cancel)) } })
     }
 }
 
@@ -207,11 +215,12 @@ private fun DeliveryOption(chosen: Boolean, title: String, hint: String, enabled
  * docs/mocks/all-projects-automatic ①: the row the switch was in, its sentence unchanged). */
 @Composable
 private fun CoordinatorSetting(view: JsonObject, main: String) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("project-coordinator"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(RunSettings.coordinator)
+        Text(l10n.t(Projects.startRunCoordinator))
         // What the coordinator does with a merge into main depends on the line, and on who delivers the work.
-        Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.automaticHintAgentPush(main)
-            else RunSettings.automaticHint(if (view.text("line") == "MAIN") "MAIN" else "PROJECT_BRANCH", main, view.text("deliveryMode") != null))
+        Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.automaticHintAgentPush(main, l10n)
+            else RunSettings.automaticHint(if (view.text("line") == "MAIN") "MAIN" else "PROJECT_BRANCH", main, view.text("deliveryMode") != null, l10n))
     }
 }
 
@@ -220,10 +229,11 @@ private fun CoordinatorSetting(view: JsonObject, main: String) {
 private fun AtMostSetting(state: ProjectPageState, doc: JsonObject, enabled: Boolean, step: (Int) -> Unit) {
     val count = state.pendingConcurrency ?: doc.number("maxConcurrentTasks") ?: 1
     val known = doc.number("maxConcurrentTasks") != null && doc.text("configRevision") != null
+    val l10n = LocalOrbitL10n.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(RunSettings.atMost)
+        Text(l10n.t(Projects.startRunAtMost))
         Spacer(Modifier.weight(1f))
-        Text("$count ${RunSettings.tasksAtATime(count)}", Modifier.testTag("project-at-most"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(l10n.t(Projects.startRunCountAtATime, mapOf("count" to count)), Modifier.testTag("project-at-most"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Stepper(count, 1..StartProjectCopy.maxConcurrentTasks, enabled && known, "project-at-most", step)
     }
 }
@@ -231,11 +241,13 @@ private fun AtMostSetting(state: ProjectPageState, doc: JsonObject, enabled: Boo
 /** The platform stepper's two presses, bounded. */
 @Composable
 internal fun Stepper(value: Int, range: IntRange, enabled: Boolean, tag: String, change: (Int) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val atMost = mapOf("label" to l10n.t(Projects.startRunAtMost))
     Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
         TextButton(onClick = { change(value - 1) }, enabled = enabled && value > range.first, modifier = Modifier.testTag("$tag-minus")
-            .semantics { contentDescription = "${RunSettings.atMost}: fewer" }) { Text("−") }
+            .semantics { contentDescription = l10n.t(Projects.projectNativeStepperFewer, atMost) }) { Text("−") }
         TextButton(onClick = { change(value + 1) }, enabled = enabled && value < range.last, modifier = Modifier.testTag("$tag-plus")
-            .semantics { contentDescription = "${RunSettings.atMost}: more" }) { Text("+") }
+            .semantics { contentDescription = l10n.t(Projects.projectNativeStepperMore, atMost) }) { Text("+") }
     }
 }
 
@@ -246,11 +258,13 @@ internal object StartSheetLoad {
      * queue of five per host, and a queued call has none: against a silent server, five of ten calls at once failed after 10 s and the
      * other five after 20 s. */
     const val timeoutMs = 15_000L
-    const val couldNotLoad = "Couldn't load the start card"
-    const val noAnswer = "The server didn't answer in time."
+    private val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+    val couldNotLoad get() = en.t(Projects.startCouldNotLoad)
+    val noAnswer get() = en.t(Projects.startNoAnswer)
 
-    /** [block]'s answer, or null when it failed or did not answer within [timeoutMs], with why handed to [failed]. */
-    suspend fun <T : Any> read(failed: (String) -> Unit = {}, block: suspend () -> T): T? = try {
+    /** [block]'s answer, or null when it failed or did not answer within [timeoutMs], with why handed to [failed] — a read with no
+     * answer in [noAnswer]'s words. */
+    suspend fun <T : Any> read(failed: (String) -> Unit = {}, noAnswer: String = this.noAnswer, block: suspend () -> T): T? = try {
         withTimeoutOrNull(timeoutMs) { block() }.also { if (it == null) failed(noAnswer) }
     } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { failed(CodexSignInText.sentence(failureReason(error))); null }
 }
@@ -261,6 +275,7 @@ internal object StartSheetLoad {
 @Composable
 internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageState, enabled: Boolean, viewTasks: () -> Unit, close: () -> Unit,
     failure: String? = null, retry: () -> Unit = {}, start: suspend (JsonObject) -> String?) {
+    val l10n = LocalOrbitL10n.current
     var confirmation by remember { mutableStateOf<JsonObject?>(null) }
     var unread by remember { mutableStateOf(false) }
     // While the start is being sent the sheet cannot be cancelled away from it (iOS keeps its card up).
@@ -280,8 +295,8 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
             StartReviewTitleBar(close, "project-start-cancel", closeEnabled = !starting)
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
-                    doc == null && failure != null -> StatusMessage(StartSheetLoad.couldNotLoad, failure, retry)
-                    unread || state.integrationReadFailed -> Note(StartProjectCopy.unreadSeal)
+                    doc == null && failure != null -> StatusMessage(l10n.t(Projects.startCouldNotLoad), failure, retry)
+                    unread || state.integrationReadFailed -> Note(StartProjectWords(l10n).unreadSeal)
                     else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 }
             }
@@ -338,6 +353,8 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
 @Composable
 internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, viewTasks: () -> Unit, close: () -> Unit,
     start: suspend (JsonObject) -> String?) {
+    val l10n = LocalOrbitL10n.current
+    val noAnswer = l10n.t(Projects.startNoAnswer)
     var document by remember { mutableStateOf<JsonObject?>(null) }
     var confirmation by remember { mutableStateOf<JsonObject?>(null) }
     var openItems by remember { mutableStateOf<JsonObject?>(null) }
@@ -364,8 +381,8 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
         while (document == null || openItems == null || confirmation == null) {
             coroutineScope {
                 var documentFailed: String? = null; var itemsFailed: String? = null
-                val doc = async { document ?: StartSheetLoad.read({ documentFailed = it }) { api.document(id) } }
-                val items = async { openItems ?: StartSheetLoad.read({ itemsFailed = it }) { api.openItems(id) } }
+                val doc = async { document ?: StartSheetLoad.read({ documentFailed = it }, noAnswer) { api.document(id) } }
+                val items = async { openItems ?: StartSheetLoad.read({ itemsFailed = it }, noAnswer) { api.openItems(id) } }
                 val plan = async { graph ?: StartSheetLoad.read { api.graph(id) } }; val seal = async { confirmation ?: StartSheetLoad.read { api.confirmation(id) } }
                 val line = async { if (integrationAnswered) integration else StartSheetLoad.read { api.integration(id) } }
                 document = doc.await(); openItems = items.await(); graph = plan.await(); confirmation = seal.await()
@@ -411,9 +428,9 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             StartReviewTitleBar(close, "project-start-request-cancel", closeEnabled = !starting)
             val failed = failure
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { when {
-                doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectCopy.requestGone)
-                failed != null -> StatusMessage(StartSheetLoad.couldNotLoad, failed) { retries++ }
-                unread -> Note(StartProjectCopy.unreadSeal)
+                doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectWords(l10n).requestGone)
+                failed != null -> StatusMessage(l10n.t(Projects.startCouldNotLoad), failed) { retries++ }
+                unread -> Note(StartProjectWords(l10n).unreadSeal)
                 else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             } }
         }
@@ -428,6 +445,8 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
 internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageState, now: Instant, enabled: Boolean, close: () -> Unit,
     actions: CriteriaActions? = null, write: suspend (String, suspend () -> Unit) -> String?) {
     val doc = state.document ?: return
+    val l10n = LocalOrbitL10n.current
+    val done = ProjectDoneWords(l10n)
     val row = ProjectDone.live(state.openItems, ProjectDoc.status(doc))
     var doneCheck by remember { mutableStateOf<JsonObject?>(null) }
     var confirmation by remember { mutableStateOf<JsonObject?>(null) }
@@ -456,13 +475,13 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
     var notTranslated by remember { mutableStateOf(false) }
     var notTranslatedWhy by remember { mutableStateOf<Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>?>(null) }
     val notYet: (suspend (String, Boolean) -> Boolean)? = if (itemId == null && !escalated) null else { note, asWritten ->
-        press("${ProjectDone.notDeclined} — ") {
+        press("${done.notDeclined} — ") {
             try { api.declineDone(id, itemId, note, asWritten); notTranslated = false }
             catch (failure: Exception) { notTranslated = Translation.refused(failure); notTranslatedWhy = Translation.refusalReason(failure); throw failure }
         }.also { if (it) close() else if (notTranslated) error = null }
     }
     val askToLand: (suspend () -> Boolean)? = if (!hasCoordinator) null else suspend {
-        press("${ProjectDone.notDeclined} — ") { api.declineDone(id, itemId, "", false) }.also { if (it) close() }
+        press("${done.notDeclined} — ") { api.declineDone(id, itemId, "", false) }.also { if (it) close() }
     }
     Dialog(onDismissRequest = { if (!writing) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.94f).testTag("project-done-sheet"), shape = MaterialTheme.shapes.large) {
@@ -473,15 +492,15 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
                     onRecord = {
                         val body = ProjectDone.body(doc, itemId, row?.obj("doneRequest"), digest)
                         var answer: JsonObject? = null
-                        if (body != null && press("${ProjectDone.notRecorded} — ") { answer = api.done(id, body) }) record = answer ?: buildJsonObject { put("status", "DONE") }
+                        if (body != null && press("${done.notRecorded} — ") { answer = api.done(id, body) }) record = answer ?: buildJsonObject { put("status", "DONE") }
                     },
                     onNotYet = notYet, notTranslated = notTranslated, notTranslatedWhy = notTranslatedWhy,
-                    onReopen = { if (press("${ProjectDone.notReopened} — ") { api.setStatus(id, "OPEN", "reopen:${doc.text("updatedAt")}") }) { record = null; close() } },
+                    onReopen = { if (press("${done.notReopened} — ") { api.setStatus(id, "OPEN", "reopen:${doc.text("updatedAt")}") }) { record = null; close() } },
                     trailing = { TextButton(onClick = close, enabled = !writing, modifier = Modifier.testTag("project-done-cancel")) {
-                        Text(if (record == null) "Cancel" else "Done") } },
+                        Text(l10n.t(if (record == null) Common.cancel else Common.done)) } },
                     escalated = escalated, ownerInitiated = row == null, coordinatorEnded = !hasCoordinator,
                     onAskCoordinatorToLand = askToLand, onCancel = close)
-                if (unread && row == null) Note(StartProjectCopy.unreadSeal)
+                if (unread && row == null) Note(StartProjectWords(l10n).unreadSeal)
             }
         }
     }

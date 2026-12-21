@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -9,13 +12,12 @@ import kotlinx.serialization.json.JsonObject
  * The record an answered revision of a task's evidence leaves in the conversation where it was decided
  * (OrbitKit `EvidenceDecisions` / `EvidenceDecisionReceiptCard`, web `EvidenceDecisionReceipt`).
  */
-object EvidenceDecisionReceipt {
-    const val recordedHeading = "Decision recorded"
-    const val agentRecordedHeading = "An agent recorded a decision"
-    const val confirmAction = "Confirm done"
-    const val sendBackAction = "Send back"
-    const val receiptNoteLabel = "Note"
-    const val receiptReasonLabel = "the reason it was sent back"
+/** The receipt's words in [l10n]'s language; [EvidenceDecisionReceipt] is the English set. */
+open class EvidenceDecisionReceiptWords(val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
+    val recordedHeading get() = l10n.t(Projects.evidenceDecisionRecordedHeading)
+    val agentRecordedHeading get() = l10n.t(Projects.evidenceDecisionAgentRecorded)
+    val confirmAction get() = l10n.t(Projects.evidenceDecisionConfirm)
+    val sendBackAction get() = l10n.t(Projects.evidenceDecisionSendBack)
 
     fun recordedByAgent(decided: JsonObject): Boolean = decided.text("decidedByType") == "AGENT"
 
@@ -28,15 +30,18 @@ object EvidenceDecisionReceipt {
         val revision = decided.text("evidenceRevision").orEmpty()
         val at = decided.text("decidedAt").orEmpty()
         val time = OwnerReview.receiptTime(at, now, zone, locale) ?: at
-        return "$action · rev $revision · $time"
+        return "$action · ${l10n.t(Projects.evidenceDecisionRev, mapOf("revision" to revision))} · $time"
     }
 
     fun note(decided: JsonObject): String? = decided.text("note")?.takeIf { it.isNotEmpty() }
 
-    fun noteLabel(decided: JsonObject): String = if (decided.text("decision") == "CONFIRM") receiptNoteLabel else receiptReasonLabel
+    fun noteToggle(decided: JsonObject, open: Boolean): String = l10n.t(if (decided.text("decision") == "CONFIRM") {
+        if (open) Projects.evidenceReceiptHideNote else Projects.evidenceReceiptShowNote
+    } else if (open) Projects.evidenceReceiptHideReason else Projects.evidenceReceiptShowReason)
 
-    fun noteToggle(decided: JsonObject, open: Boolean): String =
-        "${if (open) "Hide" else "Show"} the ${if (decided.text("decision") == "CONFIRM") "note" else "reason"}"
-
-    fun noteLine(decided: JsonObject, note: String): String = "${noteLabel(decided)}：$note"
+    /** `Note：…` under a confirmation, `the reason it was sent back：…` under a send-back. */
+    fun noteLine(decided: JsonObject, note: String): String =
+        l10n.t(if (decided.text("decision") == "CONFIRM") Projects.evidenceReceiptNote else Projects.evidenceReceiptReason, mapOf("note" to note))
 }
+
+object EvidenceDecisionReceipt : EvidenceDecisionReceiptWords()

@@ -24,6 +24,7 @@ import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
@@ -199,7 +200,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                         MachineRows(machines, now, ::runner, managedStatus) { removing = it }
                     }
                 }
-                FormSection(footer = RunnerCopy.ADD_FOOTER) { TextButton(onClick = { adding = true }) { Text(RunnerCopy.ADD) } }
+                FormSection(footer = l10n.t(Settings.runnerAddFooter)) { TextButton(onClick = { adding = true }) { Text(l10n.t(Settings.runnerAdd)) } }
             }
             if (providersHalf) {
                 PoolsSection(model.memberPools(now, l10n), model.ownPools(now, l10n), now, ::page)
@@ -219,11 +220,11 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
         notice.Host(Modifier.align(Alignment.BottomCenter))
     }
     removing?.let { runner ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove “${RunnerPage.displayName(runner)}”?") },
-            text = { Text(RunnerCopy.REMOVE_FOOTER) }, confirmButton = {
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to RunnerPage.displayName(runner, l10n = l10n)))) },
+            text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
                 TextButton(onClick = { removing = null; scope.launch {
                     machines.press { api.delete("runners/${runner.text("id")}") }?.let { machines.error = it; notice.show(it) }
-                } }) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
             }, dismissButton = { TextButton(onClick = { removing = null }) { Text(l10n.t(Common.cancel)) } })
     }
     if (confirmingSetup) ManagedRunnerSetupConfirm(onDismiss = { confirmingSetup = false }) { confirmingSetup = false; setUp() }

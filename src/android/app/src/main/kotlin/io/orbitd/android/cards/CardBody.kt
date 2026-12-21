@@ -1,5 +1,7 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.cards.EvidenceFileWords
+import io.orbitd.android.core.cards.EvidenceRestartWords
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -25,6 +27,7 @@ import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -48,7 +51,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         // the latest is ever a card. Read when it is pressed: a receipt rides every read of the conversation, and reads nothing itself.
         if (card.family == CardFamily.EVIDENCE && row.flag("citesFiles")) LocalEvidenceFiles.current?.let { files ->
             OutlinedButton(onClick = { files.open(card.key) }, Modifier.testTag("${card.key}:files")) {
-                Text(EvidenceFiles.title)
+                Text(EvidenceFileWords(l10n).title)
                 Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.padding(start = 4.dp).size(14.dp))
             }
         }
@@ -114,7 +117,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         }
         CardFamily.EVIDENCE -> {
             Text(row.text("title") ?: "", style = MaterialTheme.typography.titleSmall)
-            Text(EvidenceDecisionLine.revisionLine(row), style = MaterialTheme.typography.labelMedium)
+            Text(EvidenceDecisionLine.revisionLine(row, l10n = l10n), style = MaterialTheme.typography.labelMedium)
             Field(l10n.t(Sessions.approvalEvidenceCriterion), row.obj("criterion")?.get("text"), open)
             // What the evidence is, right under what it is measured against, and only when this version cites a file (§2.6).
             EvidenceFilesArea(card)
@@ -133,7 +136,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
                 CardFields(it, if (restart) listOf("refusal") else listOf("refusal", "requiredAction"), open)
             }
             row.obj("independence")?.takeIf { !it.flag("independent") }?.let { CardFields(it, listOf("disqualification", "requiredAction"), open) }
-            if (restart) Text(EvidenceRestart.explanation, Modifier.testTag("evidence-restart-explanation"))
+            if (restart) Text(EvidenceRestartWords(l10n).explanation, Modifier.testTag("evidence-restart-explanation"))
         }
         CardFamily.OWNER_CONFIRMATION -> OwnerCardBody(card, open, owner, reopen, recorded)
         CardFamily.CRITERIA_CHANGE -> {
@@ -300,14 +303,16 @@ private fun ProviderWriteCardBody(write: ProviderWriteCard) {
 private fun SkipMergeCheckCardBody(skip: SkipMergeCheckCard, open: (String) -> Unit) {
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(skip.taskLine, style = MaterialTheme.typography.titleSmall)
-    skip.projectLine?.let { Text(it, style = small, color = muted) }
-    Text(SkipMergeCheckCards.commandCaption, style = small, color = muted)
+    val l10n = LocalOrbitL10n.current
+    val words = remember(l10n.language) { SkipMergeCheckWords(l10n) }
+    Text(skip.taskLine(l10n), style = MaterialTheme.typography.titleSmall)
+    skip.projectLine(l10n)?.let { Text(it, style = small, color = muted) }
+    Text(words.commandCaption, style = small, color = muted)
     SelectionContainer { Text(skip.checkCommand, style = small, fontFamily = FontFamily.Monospace) }
     if (skip.failure.isNotEmpty()) Text(skip.failure, style = small, color = muted)
-    Text(SkipMergeCheckCards.reasonCaption, style = small, color = muted)
+    Text(words.reasonCaption, style = small, color = muted)
     if (skip.reason.isNotEmpty()) MarkdownText(skip.reason, open = open)
-    Text(skip.note, style = small, color = muted)
+    Text(skip.note(l10n), style = small, color = muted)
 }
 
 @Composable
@@ -398,14 +403,14 @@ private fun IntegrationCheckBody(input: JsonObject) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf("landing", "merge").forEach { layer ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (layer == "landing") LandingCheckCopy.label else l10n.t(Sessions.approvalMergeCheck), style = MaterialTheme.typography.titleSmall)
+                Text(if (layer == "landing") l10n.t(Projects.landingCheckLabel) else l10n.t(Sessions.approvalMergeCheck), style = MaterialTheme.typography.titleSmall)
                 listOf(false, true).forEach { after ->
                     Text(l10n.t(if (after) Sessions.approvalMergeCheckAfter else Sessions.approvalMergeCheckNow), style = MaterialTheme.typography.labelMedium)
-                    CodeText(IntegrationCheckProposal.command(input, layer, after), "sh")
-                    IntegrationCheckProposal.timeout(input, layer, after)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                    CodeText(IntegrationCheckProposal.command(input, layer, after, l10n), "sh")
+                    IntegrationCheckProposal.timeout(input, layer, after, l10n)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }
-        Text(LandingCheckCopy.applies, style = MaterialTheme.typography.labelMedium)
+        Text(l10n.t(Projects.landingCheckApplies), style = MaterialTheme.typography.labelMedium)
     }
 }

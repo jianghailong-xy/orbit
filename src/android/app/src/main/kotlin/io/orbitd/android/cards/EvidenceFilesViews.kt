@@ -1,5 +1,7 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.cards.EvidenceFileWords
+import io.orbitd.android.i18n.LocalOrbitL10n
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -142,7 +144,7 @@ class EvidenceFilesStore internal constructor(private val auth: AuthSession, pri
      * Press a file's pin, either way. A file can be cited by several versions of its task, so the answer goes into every list read of that
      * task. Told its bytes have gone since the list was read, the file stops offering a pin. [refused] says what a press that did not go through says.
      */
-    internal fun pressPin(task: String, file: EvidenceFile, refused: (String) -> Unit) {
+    internal fun pressPin(task: String, file: EvidenceFile, fileWords: EvidenceFileWords = EvidenceFiles, refused: (String) -> Unit) {
         if (!pinning.add(file.id)) return
         val pin = !EvidenceFiles.isPinned(file)
         fun change(update: (EvidenceFile) -> EvidenceFile) =
@@ -154,7 +156,7 @@ class EvidenceFilesStore internal constructor(private val auth: AuthSession, pri
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
                 if (EvidenceFiles.isExpiredRead(failure)) change { it.copy(pinnable = false) }
-                refused(if (pin) EvidenceFiles.pinFailed else EvidenceFiles.unpinFailed)
+                refused(if (pin) fileWords.pinFailed else fileWords.unpinFailed)
             } finally { pinning -= file.id }
         }
     }
@@ -269,7 +271,8 @@ private fun Tile(modifier: Modifier, dashed: Boolean = false, square: Boolean = 
 /** What a file whose bytes have gone leaves in a conversation: a card's expired tile, at the size [modifier] gives it. No date from a server that does not say when. */
 @Composable
 internal fun ExpiredAttachmentFace(at: String?, modifier: Modifier = Modifier) = Tile(modifier, dashed = true, square = false) {
-    TileWords(listOfNotNull(EvidenceFiles.expired, at?.let { EvidenceFiles.expiryDate(it) }).joinToString("\n"))
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
+    TileWords(listOfNotNull(fileWords.expired, at?.let { fileWords.expiryDate(it) }).joinToString("\n"))
 }
 
 @Composable
@@ -280,9 +283,10 @@ private fun TileWords(words: String, weight: FontWeight? = null) = Text(words, M
  * with it. */
 @Composable
 private fun TileFace(file: EvidenceFile, pictures: EvidencePictures) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     when {
-        EvidenceFiles.isGone(file) -> TileWords(listOfNotNull(EvidenceFiles.expired, file.expiredAt?.let { EvidenceFiles.expiryDate(it) }).joinToString("\n"))
-        !EvidenceFiles.isPicture(file) || file.id in pictures.failed -> TileWords(EvidenceFiles.kind(file), FontWeight.SemiBold)
+        EvidenceFiles.isGone(file) -> TileWords(listOfNotNull(fileWords.expired, file.expiredAt?.let { fileWords.expiryDate(it) }).joinToString("\n"))
+        !EvidenceFiles.isPicture(file) || file.id in pictures.failed -> TileWords(fileWords.kind(file), FontWeight.SemiBold)
         else -> {
             val bitmap by producePicture(pictures.held(file.id), file.id) { if (value == null) value = pictures.thumbnail(file.id) }
             bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().testTag("evidence-files:picture:${file.id}"), contentScale = ContentScale.Crop) }
@@ -303,6 +307,7 @@ private fun ReportMark(report: EvidenceTestReport, quiet: Boolean) {
 /** The report's line on the card, with the failed cases it can name. The page has the rest. */
 @Composable
 private fun ReportLine(report: EvidenceTestReport, quiet: Boolean, tag: String) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val names = report.failedNames.take(EvidenceFiles.reportNamesShown)
     val rest = report.failed - names.size
     val small = MaterialTheme.typography.bodySmall
@@ -313,11 +318,11 @@ private fun ReportLine(report: EvidenceTestReport, quiet: Boolean, tag: String) 
             ReportMark(report, quiet)
             Text(buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = strong)) { append(EvidenceFiles.reportFormat(report)) }
-                append(" · ${EvidenceFiles.reportCounts(report)}")
+                append(" · ${fileWords.reportCounts(report)}")
             }, Modifier.testTag(tag), style = small, color = muted)
         }
         names.forEach { Text(it, Modifier.padding(start = 22.dp), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        if (names.isNotEmpty() && rest > 0) Text(EvidenceFiles.reportNamesMore(rest), Modifier.padding(start = 22.dp), style = small, color = muted)
+        if (names.isNotEmpty() && rest > 0) Text(fileWords.reportNamesMore(rest), Modifier.padding(start = 22.dp), style = small, color = muted)
     }
 }
 
@@ -328,6 +333,7 @@ private fun ReportLine(report: EvidenceTestReport, quiet: Boolean, tag: String) 
  */
 @Composable
 internal fun EvidenceFilesArea(card: InteractionCard) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val store = LocalEvidenceFiles.current ?: return
     val resources = LocalReaderResources.current ?: return
     val citations = card.source.objects("citations")
@@ -343,13 +349,13 @@ internal fun EvidenceFilesArea(card: InteractionCard) {
     val quiet = list != null && EvidenceFiles.allGone(list)
     Column(Modifier.fillMaxWidth().clip(tileShape).clickable(role = Role.Button) { store.open(card.key) }.testTag("${card.key}:files"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(list?.let { EvidenceFiles.headline(it) } ?: EvidenceFiles.heading, Modifier.testTag("${card.key}:files-head"),
+        Text(list?.let { fileWords.headline(it) } ?: fileWords.heading, Modifier.testTag("${card.key}:files-head"),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // The board's 56, and five of them with their gaps on any phone.
             val side = min(56.dp, (maxWidth - 8.dp * EvidenceFiles.shown) / (EvidenceFiles.shown + 1))
             if (list == null) Box(Modifier.height(side), contentAlignment = Alignment.CenterStart) {
-                Text(if (version.unread) EvidenceFiles.unread else EvidenceFiles.loading, style = MaterialTheme.typography.bodySmall,
+                Text(if (version.unread) fileWords.unread else fileWords.loading, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val onCard = remember(list) { EvidenceFiles.onCard(list) }
@@ -373,6 +379,7 @@ internal fun EvidenceFilesArea(card: InteractionCard) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EvidenceFilesSheet(cards: SessionCardsModel) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val store = cards.evidenceFiles
     val key = store.openCard ?: return
     val (_, session) = cardSession() ?: return
@@ -392,7 +399,7 @@ fun EvidenceFilesSheet(cards: SessionCardsModel) {
         dragHandle = { BottomSheetDefaults.DragHandle() }) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().testTag("evidence-files")) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(EvidenceFiles.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(fileWords.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { store.close() }, Modifier.testTag("evidence-files:close")) {
                     Icon(painterResource(R.drawable.ic_close), CardPreviews.close)
                 }
@@ -418,7 +425,8 @@ private const val ANY_BYTES = "application/octet-stream"
 
 /** The two things a file with bytes can be handed to, and what the last one said. The page takes a door out of reach while one is busy. */
 @Stable
-private class FileDoors(private val pictures: EvidencePictures, private val context: Context, private val page: CoroutineScope, private val conversation: CoroutineScope) {
+private class FileDoors(private val pictures: EvidencePictures, private val context: Context, private val page: CoroutineScope, private val conversation: CoroutineScope,
+    private val fileWords: EvidenceFileWords) {
     var busy by mutableStateOf(false); private set
     var notice by mutableStateOf<String?>(null); private set
     var refused by mutableStateOf(false); private set
@@ -437,7 +445,7 @@ private class FileDoors(private val pictures: EvidencePictures, private val cont
         }
     }
 
-    fun share(file: EvidenceFile) = hand(page, file.id, null, EvidenceFiles.shareFailed) { data ->
+    fun share(file: EvidenceFile) = hand(page, file.id, null, fileWords.shareFailed) { data ->
         handOffFile(context, EvidenceFiles.saveName(file), file.mimeType ?: ANY_BYTES, data, Intent.ACTION_SEND)
     }
 
@@ -445,7 +453,7 @@ private class FileDoors(private val pictures: EvidencePictures, private val cont
      * could not be written is not left behind empty either. */
     fun write(id: String, to: Uri) {
         val files = context.applicationContext.contentResolver
-        hand(conversation, id, EvidenceFiles.saved, EvidenceFiles.downloadFailed, undo = { runCatching { DocumentsContract.deleteDocument(files, to) } }) { data ->
+        hand(conversation, id, fileWords.saved, fileWords.downloadFailed, undo = { runCatching { DocumentsContract.deleteDocument(files, to) } }) { data ->
             withContext(Dispatchers.IO) { files.openOutputStream(to)?.use { it.write(data) } ?: error("Unavailable destination") }
         }
     }
@@ -462,17 +470,19 @@ private fun DoorsNotice(doors: FileDoors) {
 /** The two things only: Download and Share. Neither opens the file. */
 @Composable
 private fun FileDoorsMenu(expanded: Boolean, enabled: Boolean, dismiss: () -> Unit, save: () -> Unit, share: () -> Unit) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     OrbitDropdownMenu(expanded, dismiss) {
-        DropdownMenuItem(text = { Text(EvidenceFiles.download) }, onClick = { dismiss(); save() }, modifier = Modifier.testTag("evidence-files:download"), enabled = enabled)
-        DropdownMenuItem(text = { Text(EvidenceFiles.share) }, onClick = { dismiss(); share() }, modifier = Modifier.testTag("evidence-files:share"), enabled = enabled)
+        DropdownMenuItem(text = { Text(fileWords.download) }, onClick = { dismiss(); save() }, modifier = Modifier.testTag("evidence-files:download"), enabled = enabled)
+        DropdownMenuItem(text = { Text(fileWords.share) }, onClick = { dismiss(); share() }, modifier = Modifier.testTag("evidence-files:share"), enabled = enabled)
     }
 }
 
 @Composable
 private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision: String, version: EvidenceFileVersion, reports: List<EvidenceTestReport>, pictures: EvidencePictures, conversation: CoroutineScope) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val doors = remember(pictures, context, scope) { FileDoors(pictures, context, scope, conversation) }
+    val doors = remember(pictures, context, scope, fileWords.l10n) { FileDoors(pictures, context, scope, conversation, fileWords) }
     // The file the system's save screen is up for, and the picture the viewer is on: both outlive the Activity being recreated.
     var saving by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -485,9 +495,9 @@ private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision:
         saving = file.id
         saveTo.launch(SaveFileRequest(EvidenceFiles.saveName(file), file.mimeType ?: ANY_BYTES))
     }
-    val pin = { file: EvidenceFile -> store.pressPin(task, file, doors::refuse) }
+    val pin = { file: EvidenceFile -> store.pressPin(task, file, fileWords, doors::refuse) }
     val list = version.list
-    val groups = remember(list) { EvidenceFiles.groups(list?.files.orEmpty()) }
+    val groups = remember(list, fileWords.l10n) { fileWords.groups(list?.files.orEmpty()) }
     val quiet = list != null && EvidenceFiles.allGone(list)
     val paged = remember(groups, pictures.failed.size) { groups.flatMap { it.files }.filter { EvidenceFiles.isPicture(it) && it.id !in pictures.failed } }
     val shown = paged.firstOrNull { it.id == viewing }
@@ -501,12 +511,12 @@ private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision:
         LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize().testTag("evidence-files:grid"), contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                FitsAcross(listOfNotNull(EvidenceFiles.revisionLine(revision) + (list?.let { OwnerReview.receiptTime(it.submittedAt) }?.let { " · $it" } ?: ""),
-                    list?.let { EvidenceFiles.count(it) }), "evidence-files:version")
+                FitsAcross(listOfNotNull(fileWords.revisionLine(revision) + (list?.let { OwnerReview.receiptTime(it.submittedAt) }?.let { " · $it" } ?: ""),
+                    list?.let { fileWords.count(it) }), "evidence-files:version")
             }
             items(reports.size, span = { GridItemSpan(maxLineSpan) }) { ReportBlock(reports[it], quiet, "evidence-files:report:$it") }
             if (list == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(if (version.unread) EvidenceFiles.unread else EvidenceFiles.loading, Modifier.testTag("evidence-files:quiet"), style = small, color = muted)
+                Text(if (version.unread) fileWords.unread else fileWords.loading, Modifier.testTag("evidence-files:quiet"), style = small, color = muted)
             }
             groups.forEach { group ->
                 item("group:${group.name}", span = { GridItemSpan(maxLineSpan) }) {
@@ -521,8 +531,8 @@ private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision:
             }
             if (list?.nextOffset != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(EvidenceFiles.showing(list.files.size, list.fileCount), Modifier.weight(1f).testTag("evidence-files:showing"), style = small, color = muted)
-                    OutlinedButton(onClick = { version.more() }, Modifier.testTag("evidence-files:more"), enabled = !version.readingMore) { Text(EvidenceFiles.showMore) }
+                    Text(fileWords.showing(list.files.size, list.fileCount), Modifier.weight(1f).testTag("evidence-files:showing"), style = small, color = muted)
+                    OutlinedButton(onClick = { version.more() }, Modifier.testTag("evidence-files:more"), enabled = !version.readingMore) { Text(fileWords.showMore) }
                 }
             }
         }
@@ -543,8 +553,9 @@ private fun FitsAcross(lines: List<String>, tag: String) {
  * is the whole of it. */
 @Composable
 private fun ReportBlock(report: EvidenceTestReport, quiet: Boolean, tag: String) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     var open by rememberSaveable { mutableStateOf(false) }
-    val lists = listOf(Triple(EvidenceFiles.reportFailed, report.failed, report.failedNames), Triple(EvidenceFiles.reportSkipped, report.skipped, report.skippedNames))
+    val lists = listOf(Triple(fileWords.reportFailed, report.failed, report.failedNames), Triple(fileWords.reportSkipped, report.skipped, report.skippedNames))
         .filter { it.second > 0 }
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -553,15 +564,15 @@ private fun ReportBlock(report: EvidenceTestReport, quiet: Boolean, tag: String)
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ReportMark(report, quiet)
-            Text(EvidenceFiles.reportTitle(report), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(fileWords.reportTitle(report), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             if (lists.isNotEmpty()) Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp).rotate(if (open) 90f else 0f), tint = muted)
         }
-        Text(EvidenceFiles.reportFacts(report), Modifier.padding(start = 22.dp), style = small, color = muted)
+        Text(fileWords.reportFacts(report), Modifier.padding(start = 22.dp), style = small, color = muted)
         if (open) lists.forEach { (word, count, names) ->
             Column(Modifier.padding(start = 22.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(EvidenceFiles.reportList(word, count), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted)
                 names.forEach { Text(it, style = small) }
-                if (count > names.size) Text(EvidenceFiles.reportNamesMore(count - names.size), style = small, color = muted)
+                if (count > names.size) Text(fileWords.reportNamesMore(count - names.size), style = small, color = muted)
             }
         }
     }
@@ -583,6 +594,7 @@ private fun PinFace(pinned: Boolean, modifier: Modifier = Modifier) {
  * A picture is pinned from the viewer, so here it only says that it is. Everything else has no viewer: its pin is on the tile, as long as the server offers one. */
 @Composable
 private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boolean, pinning: Boolean, view: () -> Unit, save: () -> Unit, share: () -> Unit, pin: () -> Unit) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val gone = EvidenceFiles.isGone(file)
     val picture = EvidenceFiles.isPicture(file) && file.id !in pictures.failed
     val name = EvidenceFiles.name(file)
@@ -593,15 +605,15 @@ private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boole
             val press = when {
                 gone -> Modifier
                 picture -> Modifier.clickable(role = Role.Button, onClick = view).semantics { contentDescription = name }
-                else -> Modifier.clickable(role = Role.Button) { doors = true }.semantics { contentDescription = EvidenceFiles.downloadName(name) }
+                else -> Modifier.clickable(role = Role.Button) { doors = true }.semantics { contentDescription = fileWords.downloadName(name) }
             }
             Tile(Modifier.fillMaxWidth().clip(tileShape).then(press).testTag(tag), dashed = gone) { TileFace(file, pictures) }
             if (!gone && !picture) FileDoorsMenu(doors, !busy, { doors = false }, save, share)
             val pinned = EvidenceFiles.isPinned(file)
             if (picture) {
-                if (pinned) PinFace(true, Modifier.align(Alignment.TopEnd).padding(6.dp).testTag("$tag:pinned").semantics { contentDescription = EvidenceFiles.pinned })
+                if (pinned) PinFace(true, Modifier.align(Alignment.TopEnd).padding(6.dp).testTag("$tag:pinned").semantics { contentDescription = fileWords.pinned })
             } else if (file.pinnable) {
-                val word = if (pinned) EvidenceFiles.unpin else EvidenceFiles.pin
+                val word = if (pinned) fileWords.unpin else fileWords.pin
                 Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(enabled = !pinning, role = Role.Button, onClick = pin).testTag("$tag:pin")
                     .semantics { contentDescription = word }, contentAlignment = Alignment.TopEnd) { PinFace(pinned, Modifier.padding(6.dp)) }
             }
@@ -609,7 +621,7 @@ private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boole
         if (!picture) Column {
             Text(EvidenceFiles.saveName(file), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(EvidenceFiles.facts(file), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            EvidenceFiles.keep(file)?.let { Text(it, Modifier.testTag("$tag:keep"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            fileWords.keep(file)?.let { Text(it, Modifier.testTag("$tag:keep"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -634,6 +646,7 @@ private fun decodeViewerImage(data: ByteArray): ViewerImage {
 @Composable
 private fun EvidenceFileViewer(paged: List<EvidenceFile>, shown: EvidenceFile, pictures: EvidencePictures, doors: FileDoors, store: EvidenceFilesStore, view: (String) -> Unit, close: () -> Unit,
     save: (EvidenceFile) -> Unit, pin: (EvidenceFile) -> Unit) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { OrbitTheme(darkTheme = true) {
         // Black to the screen's edge, so the status bar's icons are the light ones whatever the theme.
         val root = LocalView.current
@@ -647,8 +660,8 @@ private fun EvidenceFileViewer(paged: List<EvidenceFile>, shown: EvidenceFile, p
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().testTag("evidence-viewer")) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                TextButton(onClick = close, Modifier.align(Alignment.CenterStart).testTag("evidence-viewer:done")) { Text(EvidenceFiles.done) }
-                Text(EvidenceFiles.position(pager.currentPage + 1, paged.size), Modifier.testTag("evidence-viewer:position"),
+                TextButton(onClick = close, Modifier.align(Alignment.CenterStart).testTag("evidence-viewer:done")) { Text(fileWords.done) }
+                Text(fileWords.position(pager.currentPage + 1, paged.size), Modifier.testTag("evidence-viewer:position"),
                     style = MaterialTheme.typography.titleMedium, color = light)
             }
             // Clipped: a picture pinched larger stays under the row above it, whose Done is how out.
@@ -669,19 +682,19 @@ private fun EvidenceFileViewer(paged: List<EvidenceFile>, shown: EvidenceFile, p
                         fontFamily = FontFamily.Monospace, color = light, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(EvidenceFiles.facts(current, size?.first, size?.second), Modifier.testTag("evidence-viewer:facts"),
                         style = MaterialTheme.typography.bodySmall, color = quiet)
-                    EvidenceFiles.keep(current)?.let { Text(it, Modifier.testTag("evidence-viewer:keep"), style = MaterialTheme.typography.bodySmall, color = quiet) }
+                    fileWords.keep(current)?.let { Text(it, Modifier.testTag("evidence-viewer:keep"), style = MaterialTheme.typography.bodySmall, color = quiet) }
                 }
                 if (current.pinnable) {
                     val pinned = EvidenceFiles.isPinned(current)
                     IconButton(onClick = { pin(current) }, Modifier.testTag("evidence-viewer:pin"), enabled = current.id !in store.pinning) {
                         Icon(painterResource(if (pinned) R.drawable.ic_pin_filled else R.drawable.ic_pin),
-                            if (pinned) EvidenceFiles.unpin else EvidenceFiles.pin, tint = if (pinned) MaterialTheme.colorScheme.primary else light)
+                            if (pinned) fileWords.unpin else fileWords.pin, tint = if (pinned) MaterialTheme.colorScheme.primary else light)
                     }
                 }
                 var open by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { open = true }, Modifier.testTag("evidence-viewer:doors")) {
-                        Icon(painterResource(R.drawable.ic_share), EvidenceFiles.saveOrShare, tint = light)
+                        Icon(painterResource(R.drawable.ic_share), fileWords.saveOrShare, tint = light)
                     }
                     FileDoorsMenu(open, !doors.busy, { open = false }, { save(current) }, { doors.share(current) })
                 }

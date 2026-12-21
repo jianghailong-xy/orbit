@@ -292,7 +292,7 @@ internal fun ToolCardView(
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else if (taskRunning) {
-                    progress?.let(TaskProgressCopy::trayLine)?.let { tray ->
+                    progress?.let { TaskProgressCopy.trayLine(it, l10n) }?.let { tray ->
                         Text(
                             tray,
                             Modifier.padding(start = 18.dp),

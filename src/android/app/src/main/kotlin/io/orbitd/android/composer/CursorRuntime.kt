@@ -71,7 +71,7 @@ internal object CursorRuntime {
     // A runner
 
     /** Why a runner can't start Cursor CLI, most fundamental first, or [READY] — with the words a picker row or a machine's row says. */
-    enum class RunnerState(key: String?) {
+    enum class RunnerState(private val key: String?) {
         READY(null),
         UPDATE_RUNNER(Settings.runnerResourcesUpdate),
         UNSUPPORTED_PLATFORM(Sessions.pickerCursorNotSupported),
@@ -79,6 +79,7 @@ internal object CursorRuntime {
         NOT_INSTALLED(Settings.runnerEngineNotInstalled);
 
         val label: String? = key?.let { ENGLISH.t(it) }
+        fun label(l10n: OrbitL10n): String? = key?.let { l10n.t(it) }
 
         /** A state nothing signed in or read can change: the row's whole story ([NOT_INSTALLED] is every engine's missing CLI). */
         val blocksRow get() = this == UPDATE_RUNNER || this == UNSUPPORTED_PLATFORM || this == UNSUPPORTED_VERSION

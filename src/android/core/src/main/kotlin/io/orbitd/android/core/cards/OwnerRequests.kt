@@ -468,7 +468,7 @@ object OwnerRequests {
 
     /** The summary's second line: what came of it. */
     fun outcomeLine(request: OwnerRequest, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
-        if (request.kind == PROJECT_REOPEN) return ProjectReopenCopy.outcomeLine(request)
+        if (request.kind == PROJECT_REOPEN) return ProjectReopenWords(l10n).outcomeLine(request)
         val note = request.resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
         return when (request.state) {
             "DECLINED" -> if (request.kind == BROWSER_SIGN_IN) l10n.t(Sessions.ownerRequestNotNow)

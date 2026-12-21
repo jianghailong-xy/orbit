@@ -153,7 +153,7 @@ internal object ManagedRunnerUpdateLogic {
         val turns = busy.turns.map { turn ->
             val shown = turn.title?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Settings.runnerUpdateUntitledTurn)
             val started = isoMs(turn.startedAt) ?: return@map shown
-            shown + RunnerCopy.SEP + RunnerCopy.updateTurnRunning(ran(maxOf(0L, (nowMs - started) / 60_000).toInt(), l10n), l10n)
+            shown + l10n.t(Settings.runnerLineSeparator) + RunnerCopy.updateTurnRunning(ran(maxOf(0L, (nowMs - started) / 60_000).toInt(), l10n), l10n)
         }
         val count = busy.turns.size
         return Confirmation(ManagedRunnerCopy.nowTitle(l10n.t(Settings.managedRunnerLabel), l10n), ManagedRunnerCopy.nowBody(count, buildName(build, zone, l10n), l10n),

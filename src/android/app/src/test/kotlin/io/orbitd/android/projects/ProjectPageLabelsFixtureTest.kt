@@ -90,9 +90,17 @@ class ProjectPageLabelsFixtureTest {
         assertEquals("Work in progress", ProjectPage.queueRowState(Json.parseToJsonElement("""{"taskId":"t","runState":"RUNNING"}""").jsonObject))
         // An older server sends no autoRunWhenReady: that is no claim either way.
         assertEquals("Blocked", ProjectPage.workTag(Json.parseToJsonElement("""{"workState":"BLOCKED"}""").jsonObject)?.text)
-        // Web's words for the same two labels.
-        assertEquals(true, File(root, "src/web/src/lib/projectDependencyGraph.ts").readText().contains("export const RUN_STALLED = '${ProjectPage.runStalled}';"))
-        assertEquals(true, File(root, "src/web/src/lib/projectStart.ts").readText().contains("export const PROJECT_TASK_STARTS_BY_HAND = '${ProjectPage.startsByHand}';"))
+        // Web's words for the same two labels: the same catalog keys, said in English here.
+        assertEquals(true, File(root, "src/web/src/lib/projectDependencyGraph.ts").readText().contains("t('projects.projectRunStalled')"))
+        assertEquals("no output 10+ min", ProjectPage.runStalled)
+        val page = File(root, "src/web/src/pages/ProjectsPage.tsx").readText()
+        assertEquals(true, page.contains("t('projects.projectWorkReadyByHand') : t('projects.projectWorkBlockedByHand')"))
+        assertEquals("set to start by hand", ProjectPage.startsByHand)
+        assertEquals("Ready · ${ProjectPage.startsByHand}", ProjectPage.workTag(Json.parseToJsonElement(
+            """{"workState":"READY","autoRunWhenReady":false}""").jsonObject)?.text)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.projectWorkReadyByHand), ProjectPage.workTag(Json.parseToJsonElement(
+            """{"workState":"READY","autoRunWhenReady":false}""").jsonObject, zh)?.text)
     }
 
     @Test fun theDoneTalliesAndTheRecordAsDoneConfirmationCountUnmetCriteriaApart() {

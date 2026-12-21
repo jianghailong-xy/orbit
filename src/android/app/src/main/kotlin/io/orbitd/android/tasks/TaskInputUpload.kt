@@ -1,5 +1,7 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +33,7 @@ import java.io.ByteArrayOutputStream
 @Composable
 internal fun TaskInputUpload(app: OrbitApplication, handle: SessionHandle, taskId: String, enabled: Boolean, done: (String?) -> Unit) {
     val context = LocalContext.current
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var uploading by remember { mutableStateOf(false) }
     val finished by rememberUpdatedState(done)
@@ -54,25 +57,25 @@ internal fun TaskInputUpload(app: OrbitApplication, handle: SessionHandle, taskI
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                require(output.size() + count <= AttachmentLimits.MAX_FILE) { "$name: File exceeds the 25MB limit" }
+                                require(output.size() + count <= AttachmentLimits.MAX_FILE) { "$name: ${l10n.t(Sessions.composerAttachFileTooLarge)}" }
                                 output.write(buffer, 0, count)
                             }
                             output.toByteArray()
-                        } ?: error("$name: File permission expired. Select the file again.")
-                        require(bytes.isNotEmpty()) { "$name: File is empty" }
+                        } ?: error("$name: ${l10n.t(Sessions.attachmentImportPermission)}")
+                        require(bytes.isNotEmpty()) { "$name: ${l10n.t(Sessions.attachmentImportEmpty)}" }
                         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType())).build()
                         val encoded = Buffer().apply { body.writeTo(this) }.readByteArray()
                         app.session.request(handle, ApiRequest(listOf("attachments"), HttpMethod.POST, query = listOf("taskId" to taskId),
                             body = encoded, contentType = body.contentType().toString()))
                     }
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (failure: Exception) { failures += if (failure is IllegalArgumentException || failure is IllegalStateException) failure.message.orEmpty() else taskError(failure) }
+                catch (failure: Exception) { failures += if (failure is IllegalArgumentException || failure is IllegalStateException) failure.message.orEmpty() else taskError(failure, l10n) }
             }
             uploading = false
             finished(failures.takeIf { it.isNotEmpty() }?.joinToString("\n"))
         }
     }
     TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled && !uploading, modifier = Modifier.testTag("task-add-file")) {
-        Text(if (uploading) "Uploading…" else "📎 ${TaskDetailCopy.addFile}")
+        Text(if (uploading) l10n.t(Sessions.composerUploading) else "📎 ${TaskDetailWords(l10n).addFile}")
     }
 }

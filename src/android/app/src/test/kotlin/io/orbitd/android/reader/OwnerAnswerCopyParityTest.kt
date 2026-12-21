@@ -41,7 +41,7 @@ class OwnerAnswerCopyParityTest {
             assertHas(kit, "OwnerAnswer.swift", "OrbitL10n.Sessions.$key")
             assertHas(android, "OwnerAnswerLine.kt", "Sessions.$key")
         }
-        assertHas(webLine, "OwnerAnswerLine.tsx", "t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt) })")
+        assertHas(webLine, "OwnerAnswerLine.tsx", "t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt, undefined, dateLocales(resolved)) })")
     }
 
     @Test fun theEnglishIsUnchangedAndTheChineseIsTheCatalogs() {

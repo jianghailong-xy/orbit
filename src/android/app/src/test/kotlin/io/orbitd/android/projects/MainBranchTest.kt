@@ -280,7 +280,7 @@ class MainBranchTest {
         assertEquals("2 criteria · 1 on main · 1 on the project branch", ProjectDone.whyNotDoneTally(doc("main")))
         assertEquals("Orbit cannot prove this criterion is on master: On the project branch.", ProjectDone.syntheticGaps(doc("master")).single().text("whyNotProven"))
         assertEquals("Orbit cannot prove this criterion is on main: On the project branch.", ProjectDone.syntheticGaps(doc("main")).single().text("whyNotProven"))
-        assertEquals(ProjectDone.onMain to ProjectDone.landedOnMain, ProjectDone.on("main") to ProjectDone.landedOn("main"))
+        assertEquals("on main" to "landed on main", ProjectDone.on("main") to ProjectDone.landedOn("main"))
     }
 
     /** The merge into the project's main branch: the press, both receipt headings, the receipt's row and the card's title. */

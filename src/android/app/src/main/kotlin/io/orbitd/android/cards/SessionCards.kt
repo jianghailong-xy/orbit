@@ -44,7 +44,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
-import io.orbitd.android.core.landing.LandingCandidateCopy
+import io.orbitd.android.core.landing.LandingCandidateWords
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.core.realtime.SessionState
@@ -466,16 +466,17 @@ internal fun LandingApprovalRevealCard(
             Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val landingCopy = LandingCandidateWords(LocalOrbitL10n.current)
             Text(
-                LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount),
+                landingCopy.readyToMerge(candidate.targetBranch, candidate.taskCount),
                 Modifier.testTag("$tag:title"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val subtitle = listOfNotNull(
-                LandingCandidateCopy.awaitingYourApproval,
-                candidate.shortTreeSha?.let { LandingCandidateCopy.verifiedTree(it) },
+                landingCopy.awaitingYourApproval,
+                candidate.shortTreeSha?.let { landingCopy.verifiedTree(it) },
             ).joinToString(" · ")
             Text(
                 subtitle,
@@ -694,7 +695,7 @@ private fun PromotionCardReview(cards: SessionCardsModel, session: SessionState,
         acting = result.busy, error = result.message?.takeIf { !result.busy && !result.settled }, tag = card.key,
         enabled = fresh && !result.uncertain && !result.settled,
         confirm = { press(CardVerb.CONFIRM_MERGE) }, decline = { press(CardVerb.DECLINE_MERGE) }, cancel = { press(CardVerb.CANCEL_MERGE) },
-        blockedBy = view?.let { ProjectMergeCard.blockedByLine(it, standing["integration"] as? JsonObject) })
+        blockedBy = view?.let { ProjectMergeCard.blockedByLine(it, standing["integration"] as? JsonObject, LocalOrbitL10n.current) })
 }
 
 /** The receipt a merge's line in this conversation opens (A11-9), hosted beside the review so the rail's rows cannot dismiss it. */

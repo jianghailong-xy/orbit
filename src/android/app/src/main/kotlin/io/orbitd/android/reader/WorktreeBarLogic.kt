@@ -4,6 +4,11 @@ import io.orbitd.android.core.cards.LandingPullRequest
 import io.orbitd.android.core.cards.PullRequestStage
 import io.orbitd.android.core.cards.PullRequestTone
 import io.orbitd.android.core.protocol.SessionFacts
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 
 /** One changed file of a session's worktree, as `SessionDetail.changedFiles` carries it; binary when its counts are negative. */
@@ -23,6 +28,8 @@ internal data class ChangedFile(val path: String, val additions: Int, val deleti
  * view hands in the session's git state and lifecycle and draws whatever comes back.
  */
 internal object WorktreeBarLogic {
+    private val EN = OrbitL10n(UiLanguage.EN)
+
     enum class Mode { HIDDEN, NOT_ISOLATED, WORKTREE }
 
     /** No isolation → hidden; `shared-nogit` → the nudge; a worktree with a branch and a change (or an outcome to report) → the bar. */
@@ -106,8 +113,8 @@ internal object WorktreeBarLogic {
      */
     data class MergePullRequestLine(val label: String, val detail: String, val url: String?, val tone: PullRequestTone)
 
-    fun mergePullRequestLine(pr: JsonObject?, target: String): MergePullRequestLine {
-        pr ?: return MergePullRequestLine("Pull request open", pullRequestFallback(target), null, PullRequestTone.BLUE)
+    fun mergePullRequestLine(pr: JsonObject?, target: String, l10n: OrbitL10n = EN): MergePullRequestLine {
+        pr ?: return MergePullRequestLine(l10n.t(Sessions.consoleMergePrOpen), pullRequestFallback(target, l10n), null, PullRequestTone.BLUE)
         val card = LandingPullRequest.card(pr, target)
         val number = if (card.stage == PullRequestStage.MERGED) "" else (pr["number"] as? JsonPrimitive)?.intOrNull?.let { " #$it" }.orEmpty()
         return MergePullRequestLine(card.head + number + card.right?.let { " · $it" }.orEmpty(), card.detail,
@@ -115,33 +122,33 @@ internal object WorktreeBarLogic {
     }
 
     /** The notice a merge that opened a pull request reports: its headline and detail (web's merge-result notice). */
-    fun mergePullRequestNotice(pr: JsonObject?, target: String): Pair<String, String> =
-        ((pr?.get("number") as? JsonPrimitive)?.intOrNull?.let { "Opened pull request #$it into $target" } ?: "Opened a pull request into $target") to
-            (pr?.let { LandingPullRequest.card(it, target).detail } ?: pullRequestFallback(target))
+    fun mergePullRequestNotice(pr: JsonObject?, target: String, l10n: OrbitL10n = EN): Pair<String, String> =
+        ((pr?.get("number") as? JsonPrimitive)?.intOrNull?.let { l10n.t(Sessions.consoleOpenedPrNumber, mapOf("number" to it.toString(), "target" to target)) }
+            ?: l10n.t(Sessions.consoleOpenedPr, mapOf("target" to target))) to
+            (pr?.let { LandingPullRequest.card(it, target).detail } ?: pullRequestFallback(target, l10n))
 
-    private fun pullRequestFallback(target: String) = "$target requires a pull request. Orbit merges it once the branch's rules pass."
+    private fun pullRequestFallback(target: String, l10n: OrbitL10n) = l10n.t(Sessions.consolePrRequired, mapOf("target" to target))
 
     /** The failed commit or merge in words, keeping the runner's raw git output (a phone has no hover tooltip). */
-    fun failureMessage(mergeStatus: String?, mergeError: String?, commitStatus: String?, commitError: String?): String? = when {
-        commitStatus == "error" -> trimmed(commitError) ?: "Commit failed — try again."
-        mergeStatus == "conflict" -> trimmed(mergeError)?.let { "Merge conflict — aborted, working tree left clean.\n$it" }
-            ?: "Merge conflict — aborted, working tree left clean."
-        mergeStatus == "error" -> trimmed(mergeError) ?: "Merge failed — try again."
+    fun failureMessage(mergeStatus: String?, mergeError: String?, commitStatus: String?, commitError: String?, l10n: OrbitL10n = EN): String? = when {
+        commitStatus == "error" -> trimmed(commitError) ?: l10n.t(Projects.worktreeCommitFailedTryAgain)
+        mergeStatus == "conflict" -> l10n.t(Projects.worktreeMergeConflictAborted) + (trimmed(mergeError)?.let { "\n$it" } ?: "")
+        mergeStatus == "error" -> trimmed(mergeError) ?: l10n.t(Projects.worktreeMergeFailedTryAgain)
         else -> null
     }
 
     data class CommitFailure(val headline: String, val why: String, val gitOutput: String?)
 
     /** A failed commit as the person who pressed Commit needs it: what, why (the runner's own sentence first), and git's words. */
-    fun commitFailure(commitStatus: String?, commitError: String?, commitResultMessage: String?): CommitFailure? {
+    fun commitFailure(commitStatus: String?, commitError: String?, commitResultMessage: String?, l10n: OrbitL10n = EN): CommitFailure? {
         if (commitStatus != "error") return null
         val raw = trimmed(commitError).orEmpty()
         val lockBusy = raw.contains("index.lock")
         val firstLine = raw.split("\n").map { it.trim() }.firstOrNull { it.isNotEmpty() }
         val why = trimmed(commitResultMessage)
-            ?: (if (lockBusy) "Another git process holds this worktree's index lock. Retry once it finishes, or hand it to the session." else null)
-            ?: firstLine ?: "Commit failed — try again."
-        return CommitFailure(if (lockBusy) "Couldn't commit — git is busy in this worktree" else "Couldn't commit", why,
+            ?: (if (lockBusy) l10n.t(Projects.worktreeIndexLockBusy) else null)
+            ?: firstLine ?: l10n.t(Projects.worktreeCommitFailedTryAgain)
+        return CommitFailure(l10n.t(if (lockBusy) Projects.worktreeCommitBusy else Sessions.consoleCommitFailed), why,
             raw.takeIf { it.isNotEmpty() && it != why })
     }
 
@@ -172,13 +179,14 @@ internal object WorktreeBarLogic {
         data class Step(val place: String, val command: String)
     }
 
-    fun mergeConflict(mergeStatus: String?, mergeError: String?, mergeTarget: String?, branch: String): MergeConflict? {
+    fun mergeConflict(mergeStatus: String?, mergeError: String?, mergeTarget: String?, branch: String, l10n: OrbitL10n = EN): MergeConflict? {
         if (mergeStatus != "conflict") return null
         val target = trimmed(mergeTarget) ?: "main"
-        return MergeConflict("Merge conflict with $target",
-            "The merge was aborted and nothing changed. Use Resolve in session, or resolve it by hand:",
-            listOf(MergeConflict.Step("In the session’s worktree", "git rebase $target"),
-                MergeConflict.Step("Then in the repo", "git merge --ff-only $branch")),
+        return MergeConflict(l10n.t(Sessions.consoleMergeConflictWith, mapOf("target" to target)),
+            l10n.t(Sessions.consoleMergeConflictAborted) + " " +
+                l10n.t(Sessions.consoleMergeConflictUse, mapOf("action" to l10n.t(Common.resolveInSession))),
+            listOf(MergeConflict.Step(l10n.t(Sessions.consoleMergeConflictInWorktree), "git rebase $target"),
+                MergeConflict.Step(l10n.t(Sessions.consoleMergeConflictInRepo), "git merge --ff-only $branch")),
             trimmed(mergeError))
     }
 
@@ -223,62 +231,79 @@ internal object WorktreeBarLogic {
  * `SharedFolderNotice` and `InitializeGitSteps`, and `WorkspaceView`'s `askEnableIsolation`, `enableIsoMut` and `keepSharedMut`,
  * word for word (SharedFolderCopyParityTest).
  */
-internal object SharedFolderCopy {
+internal open class SharedFolderWords(val l10n: OrbitL10n) {
     /** The headline either side of its folder, which the view sets in monospace; an unknown folder is said in words. */
-    fun headline(notice: WorktreeBarLogic.SharedFolder, path: String?): Triple<String, String, String> =
-        if (notice == WorktreeBarLogic.SharedFolder.NO_BRANCH) Triple("⚠ No branch for this session: it edits ", path ?: "the folder", " directly")
-        else Triple("⚠ ", path ?: "This folder", " isn’t a git repository")
+    fun headline(notice: WorktreeBarLogic.SharedFolder, path: String?): Triple<String, String, String> {
+        val noBranch = notice == WorktreeBarLogic.SharedFolder.NO_BRANCH
+        if (path == null) return Triple("", l10n.t(if (noBranch) Sessions.consoleSharedFolderNoBranchHere else Sessions.consoleSharedFolderNotGitHere), "")
+        val parts = l10n.segments(if (noBranch) Sessions.consoleSharedFolderNoBranch else Sessions.consoleSharedFolderNotGit, mapOf("folder" to path))
+        val at = parts.indexOfFirst { it is io.orbitd.android.core.i18n.Segment.Tag }.takeIf { it >= 0 }
+            ?: return Triple(parts.joinToString("") { it.plainText() }, "", "")
+        return Triple(parts.take(at).joinToString("") { it.plainText() }, parts[at].plainText(), parts.drop(at + 1).joinToString("") { it.plainText() })
+    }
 
-    const val NOT_GIT_DETAIL = "Sessions here edit the folder directly: no branch or diff to review, and sessions running at the same time" +
-        " can overwrite each other’s changes."
-    const val NO_BRANCH_DETAIL = "The folder is a git repository, but git couldn’t add a worktree for this session. A repository with no" +
-        " commits has nothing to branch from."
-    const val INITIALIZE = "Initialize git…"
+    val NOT_GIT_DETAIL get() = l10n.t(Sessions.consoleSharedFolderNotGitDetail)
+    val NO_BRANCH_DETAIL get() = l10n.t(Sessions.consoleSharedFolderNoBranchDetail)
+    val INITIALIZE get() = l10n.t(Sessions.consoleSharedFolderInitialize)
     /** The ✕ aloud: on a folder that is not a repository it turns worktree isolation off for the workspace; on a repository, it only hides. */
-    const val KEEP_PLAIN = "Keep it as a plain folder"
-    const val HIDE_HERE = "Hide for this session"
+    val KEEP_PLAIN get() = l10n.t(Sessions.consoleSharedFolderKeep)
+    val HIDE_HERE get() = l10n.t(Sessions.consoleSharedFolderHide)
 
-    const val CONFIRM_TITLE = "Initialize git in this folder?"
-    const val CONFIRM = "Initialize git"
-    fun confirmLead(workspace: String?) = "When the next session starts in ${workspace?.let { "“$it”" } ?: "this workspace"}, Orbit will:"
+    val CONFIRM_TITLE get() = l10n.t(Sessions.consoleSharedFolderConfirmTitle)
+    val CONFIRM get() = l10n.t(Sessions.consoleSharedFolderConfirm)
+    fun confirmLead(workspace: String?) =
+        workspace?.let { l10n.t(Sessions.consoleSharedFolderWillIn, mapOf("workspace" to it)) } ?: l10n.t(Sessions.consoleSharedFolderWillHere)
     /** The runner's `initGitRepo`, step by step. */
-    val confirmSteps = listOf("run git init", "add a .gitignore for dependencies, build output and .env files, unless the folder has one",
-        "commit the existing files as “orbit: baseline”. Nothing is pushed anywhere.")
-    const val CONFIRM_AFTER = "Each new session then works on its own branch, with a diff you review and merge. This session keeps editing" +
-        " the folder directly."
+    val confirmSteps get() = listOf(Sessions.consoleSharedFolderStepInit, Sessions.consoleSharedFolderStepIgnore, Sessions.consoleSharedFolderStepCommit)
+        .map { l10n.t(it) }
+    val CONFIRM_AFTER get() = l10n.t(Sessions.consoleSharedFolderAfter)
 
-    const val GIT_QUEUED = "Git will be set up when the next session starts"
-    const val GIT_FAILED = "Couldn't turn on git setup"
-    fun isolationOff(workspace: String?) = "Worktree isolation is off for ${workspace?.let { "“$it”" } ?: "this workspace"}"
-    const val ISOLATION_OFF_DETAIL = "Its sessions keep editing the folder directly, without this notice. Turn it back on in the workspace’s settings."
-    const val UNDO = "Turn worktree isolation back on"
-    const val OFF_FAILED = "Couldn't turn off worktree isolation"
-    const val ON_FAILED = "Couldn't turn worktree isolation back on"
+    val GIT_QUEUED get() = l10n.t(Sessions.consoleSharedFolderGitQueued)
+    val GIT_FAILED get() = l10n.t(Sessions.consoleSharedFolderGitFailed)
+    fun isolationOff(workspace: String?) =
+        workspace?.let { l10n.t(Sessions.consoleSharedFolderIsolationOff, mapOf("workspace" to it)) } ?: l10n.t(Sessions.consoleSharedFolderIsolationOffHere)
+    val ISOLATION_OFF_DETAIL get() = l10n.t(Sessions.consoleSharedFolderIsolationOffDetail)
+    val UNDO get() = l10n.t(Sessions.consoleSharedFolderUndoLabel)
+    val OFF_FAILED get() = l10n.t(Sessions.consoleSharedFolderOffFailed)
+    val ON_FAILED get() = l10n.t(Sessions.consoleSharedFolderOnFailed)
 }
+
+/**
+ * The words of the notice for a session without a worktree, of its Initialize git… confirmation and of its actions' toasts: web's
+ * `SharedFolderNotice` and `InitializeGitSteps`, and `WorkspaceView`'s `askEnableIsolation`, `enableIsoMut` and `keepSharedMut`,
+ * word for word (SharedFolderCopyParityTest) — in English here, and in the reader's language through [SharedFolderWords].
+ */
+internal object SharedFolderCopy : SharedFolderWords(OrbitL10n(UiLanguage.EN))
 
 /** Why a current-worktree file can't be shown, and whether trying again can help (OrbitKit `WorktreeFileFailure`). */
 internal data class WorktreeFileFailure(val title: String, val detail: String, val canRetry: Boolean) {
     companion object {
-        val deleted = WorktreeFileFailure("File deleted", "This file is no longer in the current worktree.", false)
-        val invalidImage = WorktreeFileFailure("Couldn't preview image", "The image may be incomplete or damaged. Try reading the file again.", true)
-        private val timedOut = WorktreeFileFailure("File request timed out", "The runner did not return this file in time. Try again.", true)
+        private val EN = OrbitL10n(UiLanguage.EN)
+        private fun of(title: String, detail: String, canRetry: Boolean, l10n: OrbitL10n) = WorktreeFileFailure(l10n.t(title), l10n.t(detail), canRetry)
 
-        fun from(error: Throwable): WorktreeFileFailure = when ((error as? io.orbitd.android.core.net.ApiError)?.status) {
-            404 -> WorktreeFileFailure("File not found", "The file may have moved or been removed from the current worktree.", true)
-            413 -> WorktreeFileFailure("File too large", "This file exceeds the download limit. Open it on the runner instead.", false)
-            503 -> WorktreeFileFailure("Runner unavailable", "The runner is offline or cannot read this file right now. Try again when it is connected.", true)
-            504 -> timedOut
-            400, 403 -> WorktreeFileFailure("File unavailable", failureReason(error), false)
-            else -> if (error is java.net.SocketTimeoutException || error.cause is java.net.SocketTimeoutException) timedOut
-                else WorktreeFileFailure("Couldn't load file", failureReason(error), true)
+        val deleted get() = deleted(EN)
+        fun deleted(l10n: OrbitL10n) = of(Projects.worktreeFileDeleted, Projects.worktreeFileDeletedDetail, false, l10n)
+        val invalidImage get() = invalidImage(EN)
+        fun invalidImage(l10n: OrbitL10n) = of(Projects.worktreeFileImageUnreadable, Projects.worktreeFileImageUnreadableDetail, true, l10n)
+        private fun timedOut(l10n: OrbitL10n) = of(Projects.worktreeFileTimedOut, Projects.worktreeFileTimedOutDetail, true, l10n)
+
+        fun from(error: Throwable, l10n: OrbitL10n = EN): WorktreeFileFailure = when ((error as? io.orbitd.android.core.net.ApiError)?.status) {
+            404 -> of(Projects.worktreeFileNotFound, Projects.worktreeFileNotFoundDetail, true, l10n)
+            413 -> of(Projects.worktreeFileTooLarge, Projects.worktreeFileTooLargeDetail, false, l10n)
+            503 -> of(Projects.worktreeFileRunnerUnavailable, Projects.worktreeFileRunnerUnavailableDetail, true, l10n)
+            504 -> timedOut(l10n)
+            400, 403 -> WorktreeFileFailure(l10n.t(Projects.worktreeFileUnavailable), failureReason(error, l10n), false)
+            else -> if (error is java.net.SocketTimeoutException || error.cause is java.net.SocketTimeoutException) timedOut(l10n)
+                else WorktreeFileFailure(l10n.t(Projects.worktreeFileCouldntLoad), failureReason(error, l10n), true)
         }
 
         /** The server's own words when it gave some, else what kind of failure it was (iOS `APIClient.failureReason`). */
-        fun failureReason(error: Throwable): String = when (error) {
+        fun failureReason(error: Throwable, l10n: OrbitL10n = EN): String = when (error) {
             is io.orbitd.android.core.net.ApiError -> error.messages.joinToString("\n").ifEmpty { null }
-                ?: if (error.status == 401) "you're signed out" else "the server returned ${error.status}"
-            is io.orbitd.android.core.net.NetworkException -> "the connection dropped"
-            else -> "the server's reply couldn't be read"
+                ?: if (error.status == 401) l10n.t(Projects.worktreeFileSignedOut)
+                else l10n.t(Sessions.approvalPressServerReturned, mapOf("status" to error.status))
+            is io.orbitd.android.core.net.NetworkException -> l10n.t(Sessions.composerConnectionDropped)
+            else -> l10n.t(Sessions.composerReplyUnreadable)
         }
     }
 }

@@ -16,6 +16,12 @@ import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.LandingAuthorities
 import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
+import androidx.compose.runtime.CompositionLocalProvider
 import io.orbitd.android.core.landing.ProjectLandingPolicyInput
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.JsonObject
@@ -154,5 +160,45 @@ class StartCardLandingPolicyTest {
         assertEquals("ASK_OWNER", lp.text("authority"))
         assertEquals("Custom strict policy for main.", lp.text("policyText"))
         assertEquals("refs/heads/main", lp.text("upstreamRef"))
+    }
+
+    /** The panel in Chinese: the landing words are the catalog's `projects.landingStart…`, the shared rows `startRun…`, and the
+     * footer the web's `startBarCaption` with the policy. */
+    @Test fun thePanelReadsInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val settings = StartProjectCopy.Settings(line = null, projectBranchName = null, maxConcurrentTasks = 3, mergeCheckCommand = null,
+            upstreamRef = "refs/heads/main", landingPolicy = ProjectLandingPolicyInput(upstreamRef = "refs/heads/main",
+                authority = LandingAuthorities.AUTOMATIC, policyText = "• Verify."), verifiedWikiGuideCount = 2)
+        val draft = StartProjectCopy.Draft.of(settings)
+        val policy = draft.landingPolicy!!
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalOrbitL10n provides zh) {
+                    OrbitTheme(darkTheme = false) {
+                        Box(Modifier.fillMaxSize()) {
+                            StartLandingPolicySettings(policy, plan, hasCoordinator = false, draft = draft, onDraft = {}, editable = true,
+                                tag = tag, branches = null, lastChoice = null)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag-comes-to-you-text").assertTextEquals(zh.t(Projects.landingStartComesToYouPolicy))
+        compose.onNodeWithTag("$tag-opens").assertTextEquals(zh.t(Projects.startOpensCoordinator))
+        compose.onNodeWithTag("$tag-into-main-value", useUnmergedTree = true).assertTextEquals(zh.t(Projects.landingStartAuthorityAutomaticValue))
+        compose.onNodeWithTag("$tag-landing-policy-value", useUnmergedTree = true).assertTextEquals(zh.t(Projects.landingStartPolicyProposed))
+        compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).assertTextEquals(zh.t(Projects.startRunCountAtATime, mapOf("count" to 3)))
+        compose.onNodeWithText(zh.t(Projects.landingIntoBranch, mapOf("branch" to "main"))).assertExists()
+        assertNotEquals(LandingPolicyCopy.startComesToYou, zh.t(Projects.landingStartComesToYouPolicy))
+
+        assertEquals("Starts T1 and T2 now · confirms these 2 criteria & landing policy · seal abc",
+            StartLandingPolicy.barCaption(false, listOf("T1", "T2"), 2, "abc"))
+        assertEquals("Opens a coordinator · confirms this criterion & landing policy", StartLandingPolicy.barCaption(true, emptyList(), 1, "abc"))
+        assertEquals(listOf(zh.t(Projects.startBarStartsNow, mapOf("tasks" to "T1" + zh.t(Sessions.ownerRequestListLast) + "T2")),
+            zh.t(Projects.startBarConfirmsPolicy, mapOf("count" to 2)), zh.t(Projects.startBarSeal, mapOf("seal" to "abc"))).joinToString(" · "),
+            StartLandingPolicy.barCaption(false, listOf("T1", "T2"), 2, "abc", zh))
+        assertEquals(zh.t(Projects.landingStartLandingPolicy) to zh.t(Projects.landingStartPolicyProposed),
+            StartLandingPolicy.rowLabelAndValue(StartLandingPolicy.Row.LANDING_POLICY, draft, policy, zh))
     }
 }

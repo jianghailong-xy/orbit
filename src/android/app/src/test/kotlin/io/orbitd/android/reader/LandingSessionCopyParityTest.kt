@@ -1,5 +1,8 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.landing.LandingCandidateCopy
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import java.io.File
@@ -52,7 +55,10 @@ class LandingSessionCopyParityTest {
         assertEquals("+2 jobs queued", LandingSessionCopy.moreJobsQueued(3))
         assertNull(LandingSessionCopy.moreJobsQueued(1))
         assertTrue("projectMerge.ts no longer builds the queued-jobs line",
-            web.contains("return `+\${others} job\${others === 1 ? '' : 's'} queued`;"))
+            web.contains("return t('projects.mergeMoreJobsQueued', { count: others });"))
+        assertEquals(en.t(Projects.mergeMoreJobsQueued, mapOf("count" to 1)), LandingSessionCopy.moreJobsQueued(2))
+        assertEquals(en.t(Projects.mergeMoreJobsQueued, mapOf("count" to 2)), LandingSessionCopy.moreJobsQueued(3))
+        assertTrue(zh.t(Projects.mergeMoreJobsQueued, mapOf("count" to 2)) != LandingSessionCopy.moreJobsQueued(3))
     }
 
     /** The page's files are gone from the Swift, and the page's model from Android: what is left decodes a landing, nothing draws it. */
@@ -75,9 +81,18 @@ class LandingSessionCopyParityTest {
     private fun swiftPolicySource(): String = File(root, "${kit}LandingPolicyCopy.swift").readText()
         .replace(Regex("""\"\s*\+\s*\""""), "")
 
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+
+    /** The web draws [webKey] from one catalog key (`WEB_KEY: t('ns.key'),`), the Swift draws the same key, and this end's [kotlinValue]
+     * is that key's English. A name two of the web's copy objects both use (`POLICY_PLACEHOLDER`) passes on the one that says it. */
     private fun assertThreeClientParity(web: String, swift: String, webKey: String, kotlinValue: String) {
-        assertTrue("Web landingPolicy.ts drifted on $webKey: expected '$kotlinValue'", web.contains("$webKey: '$kotlinValue',"))
-        assertTrue("Swift LandingPolicyCopy.swift drifted on $webKey: expected \"$kotlinValue\"", swift.contains("\"$kotlinValue\""))
+        val keys = Regex("""\b$webKey: t\('([a-z]+)\.([A-Za-z0-9]+)'\),""").findAll(web).map { it.destructured }.toList()
+        assertTrue("Web landingPolicy.ts drifted on $webKey: it no longer draws a catalog key", keys.isNotEmpty())
+        val said = keys.filter { (namespace, name) -> en.t("$namespace.$name") == kotlinValue }
+        assertTrue("Web landingPolicy.ts drifted on $webKey: no key it draws says '$kotlinValue'", said.isNotEmpty())
+        assertTrue("Swift LandingPolicyCopy.swift drifted on $webKey: it no longer draws ${said.map { "${it.component1()}.${it.component2()}" }}",
+            said.any { (_, name) -> Regex("""\.$name\b""").containsMatchIn(swift) })
     }
 
     @Test fun agentFirstLandingSettingsCopyMatchesWebAndSwiftByteForByte() {
@@ -113,6 +128,7 @@ class LandingSessionCopyParityTest {
             "LEGACY_MERGE_CHECK_NOTE" to LandingPolicyCopy.legacyGuardrailNote,
         ).forEach { (key, value) -> assertThreeClientParity(web, swift, key, value) }
 
+        assertTrue(zh.t(Projects.landingSettingsSection) != LandingPolicyCopy.sectionTitle)
         assertEquals("Into main", LandingPolicyCopy.intoTarget("main"))
         assertEquals("None", LandingPolicyCopy.guardrailSummary(0, false))
         assertEquals("1 guardrail", LandingPolicyCopy.guardrailSummary(1, false))
