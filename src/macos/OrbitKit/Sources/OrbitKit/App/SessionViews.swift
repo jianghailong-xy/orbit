@@ -86,7 +86,8 @@ public enum SessionListPresentation: Equatable, Sendable {
 /// them has been at it for forty minutes. `currentTurnStartedAt` is that clock, and an older
 /// control plane that doesn't send it leaves the row bare exactly as before.
 public enum SessionListTime {
-    public static func format(for session: Session, now: Date = Date()) -> String? {
+    public static func format(for session: Session, now: Date = Date(),
+                              calendar: Calendar = .current) -> String? {
         if case .spinner = SessionStatusGlyph.make(for: session, now: now).shape {
             guard let started = session.currentTurnStartedAt else { return nil }
             return RelativeTime.elapsed(started, now: now)
@@ -94,7 +95,30 @@ public enum SessionListTime {
         // When the row was listed, so the time agrees with where it sits (owner 2026-11-26): since a
         // reply moves `listedAt`, what `lastTurnAt` alone still says is liveness, not news.
         guard let timestamp = session.listedAt ?? session.createdAt else { return nil }
-        return RelativeTime.format(timestamp, now: now)
+        return listed(timestamp, now: now, calendar: calendar)
+    }
+
+    /// The settled row's label, counted the way its recency heading (`SessionTimeGrouping`) counts:
+    /// by calendar day, with the same calendar and day cuts. `RelativeTime.format` counts elapsed
+    /// 24-hour periods, so something listed at 20:00 two days ago read "1d ago" at 10:00 under
+    /// "2–7 days ago". Per heading:
+    /// - Today: minutes and hours, as `RelativeTime.format` says them.
+    /// - Yesterday: hours under 24 h (`RelativeTime.format`), else "1d ago" — never "2d", even
+    ///   across a 25-hour daylight-saving day.
+    /// - 2–7 days ago: calendar days, "2d ago" … "7d ago".
+    /// - 8–30 days ago: whole weeks of calendar days, "1w ago" … "4w ago" (8–13 days → 1w,
+    ///   28–30 → 4w), where elapsed time would have turned to a month/day date from 28 days.
+    /// - Older: `RelativeTime.format`'s month/day date (at least 30 elapsed days by then).
+    static func listed(_ iso: String, now: Date, calendar: Calendar) -> String? {
+        guard let date = RelativeTime.parse(iso) else { return nil }
+        let cuts = SessionTimeGrouping.DayCuts(now: now, calendar: calendar)
+        let days = { calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: cuts.today).day ?? 0 }
+        switch SessionTimeGrouping.bucketIndex(at: iso, cuts: cuts) {
+        case 1 where now.timeIntervalSince(date) >= 86_400: return "1d ago"
+        case 2: return "\(days())d ago"
+        case 3: return "\(days() / 7)w ago"
+        default: return RelativeTime.format(iso, now: now)
+        }
     }
 }
 

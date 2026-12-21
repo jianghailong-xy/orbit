@@ -503,10 +503,7 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     const folder = [...mounted().querySelectorAll<HTMLElement>('.session-folder-row')].find((el) => el.textContent?.includes(FOLDER.name))!;
     // The folder row draws no count of what it holds; its page lists the project once.
     expect(folder.querySelector('.session-folder-count')).toBeNull();
-    // Its page, from the row's ⋯: a click on the row opens the folder in place.
-    await click(folder.querySelector('.session-folder-more'), 'the coordinator folder ⋯');
-    await until(() => expect(menuItem('Open Folder Page')).toBeTruthy());
-    await click(menuItem('Open Folder Page'), 'Open Folder Page');
+    await click(folder, 'the coordinator folder');
     await until(() => expect(titles()).toEqual(['Project Alpha']));
     expect(projectRows()).toHaveLength(1);
     expect(mounted().querySelector('.session-search')).not.toBeNull();

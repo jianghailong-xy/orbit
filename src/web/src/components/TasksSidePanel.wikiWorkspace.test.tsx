@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from '../lib/idCodec';
 import { ThemeProvider } from '../lib/theme';
@@ -26,6 +26,12 @@ const COORDINATOR_WORKSPACE = encodeId('0196d000-0000-7000-8000-0000000000a2');
 const PROJECT = encodeId('0196d000-0000-7000-8000-0000000000b1');
 
 let root: Root | null = null;
+let currentPath = '';
+
+function Where() {
+  currentPath = useLocation().pathname;
+  return null;
+}
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -59,6 +65,7 @@ function mount(path: string): void {
       <QueryClientProvider client={client}>
         <ThemeProvider>
           <MemoryRouter initialEntries={[path]}>
+            <Where />
             <TasksSidePanel />
           </MemoryRouter>
         </ThemeProvider>
@@ -93,5 +100,16 @@ describe('the workspace the Wiki opens the space of', () => {
     sessionStorage.setItem(WIKI_FROM_WORKSPACE_KEY, WORKSPACE);
     mount('/wiki/orbit/activity');
     expect(sessionStorage.getItem(WIKI_FROM_WORKSPACE_KEY)).toBe(WORKSPACE);
+  });
+
+  it('returns to the /wiki directory when clicking Wiki in the sidebar from inside a wiki space', () => {
+    mount('/wiki/orbit');
+    expect(currentPath).toBe('/wiki/orbit');
+    const wikiLink = [...document.querySelectorAll('.tp-section [role="link"]')].find(
+      (node) => node.textContent?.trim() === 'Wiki',
+    ) as HTMLElement | undefined;
+    expect(wikiLink).toBeTruthy();
+    act(() => wikiLink!.click());
+    expect(currentPath).toBe('/wiki');
   });
 });
