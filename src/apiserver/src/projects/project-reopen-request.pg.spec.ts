@@ -140,7 +140,7 @@ test('project reopen requests: an agent asks, the owner answers once, and the pr
   });
   const workspaceId = randomUUID();
   await prisma.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'project-reopen-request', enabled: true } });
-  const auth = { userId: ownerId } as unknown as AuthUser;
+  const auth = { userId: ownerId, ownerId: ownerId, actorId: ownerId } as unknown as AuthUser;
   const LOGIN = { kind: 'LOGIN' } as unknown as AuthCredential;
 
   // ── the fixture's vocabulary ──────────────────────────────────────────────────────────────────

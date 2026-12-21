@@ -114,7 +114,7 @@ test('the user door routes a body with a workspaceId to createInWorkspace, and o
     {} as never,
     {} as never,
   );
-  const user = { userId: OWNER_ID } as never;
+  const user = { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never;
 
   await controller.create(user, { title: 'Crawl', workspaceId: WORKSPACE_ID });
   await controller.create(user, { title: 'Nightly sweep' });

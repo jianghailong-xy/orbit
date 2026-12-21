@@ -728,7 +728,7 @@ test('(8) §10.7 O-X1: IE:observe is not closed by hand while a task waits to be
       const asCoordinator = (itemId: string, note: string) => stack.runnerDoor.resolveOpenItem(
         runnerOf(w), w.coordinatorSessionId, w.projectId, itemId, { note });
       const asOwner = (itemId: string, note: string) => ownerResolveDoor.resolveOpenItem(
-        { userId: w.ownerId } as never, w.projectId, itemId, { note });
+        { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId } as never, w.projectId, itemId, { note });
       const before = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: first } });
 
       for (const [label, press] of [['the coordinator\'s runner door', asCoordinator], ['the owner\'s user door', asOwner]] as const) {
