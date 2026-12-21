@@ -1295,25 +1295,31 @@ def failed_start(label, break_it, mend_it):
     status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": before["revision"]}, token=t)
     until("SLEEPING", lambda: mapping(state)["management_state"] == "SLEEPING", 600, 3)
     break_it()
-    boots = on("vm", "journalctl --list-boots --no-pager | tail -1").strip()
-    word = label.replace("-", "")
-    run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'"), word, wait=False)
-    gen = until("a generation whose start failed", lambda: next(
-        (g for g in range(before["generation"] + 1, before["generation"] + 6)
-         if (r := record(before["runner_id"], g)) and r.get("stop")), None), 900, 5)
-    rec = record(before["runner_id"], gen)
-    print(json.dumps({"start": {k: (rec.get("start") or {}).get(k) for k in ("rbdOpen", "daemon")}, "stop": rec.get("stop")}, indent=1))
-    stop = rec["stop"]
-    check(f"{label}: generation {gen}'s record sealed STOPPED with proof BEFORE_RBD_OPEN",
-          stop.get("verdict") == "STOPPED" and "BEFORE_RBD_OPEN" in json.dumps(stop) and rec["immutable"], stop)
-    receipts = kubectl("-n", RUNNERS, "get", "configmaps", "-o", "name", ok=False)
-    check(f"{label}: no fencing receipt was written, the node was not powered off",
-          "mr-fence-" not in receipts and on("vm", "journalctl --list-boots --no-pager | tail -1").strip() == boots, receipts)
-    m = mapping(state)
-    print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
-    plugin_log = kubectl("-n", SYSTEM, "logs", "daemonset/orbit-blk-csi", "-c", "plugin", "--tail=300", ok=False)
-    print("\n".join(l for l in plugin_log.splitlines() if before["runner_id"] in l)[-3000:])
-    mend_it()
+    try:
+        boots = on("vm", "journalctl --list-boots --no-pager | tail -1 | awk '{print $2}'").strip()
+        word = label.replace("-", "")
+        run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'"), word, wait=False)
+        gen = until("a generation whose start failed", lambda: next(
+            (g for g in range(before["generation"] + 1, before["generation"] + 6)
+             if (r := record(before["runner_id"], g)) and r.get("stop")), None), 900, 5)
+        rec = record(before["runner_id"], gen)
+        print(json.dumps({"start": {k: (rec.get("start") or {}).get(k) for k in ("rbdOpen", "daemon")}, "stop": rec.get("stop")}, indent=1))
+        stop = rec["stop"]
+        check(f"{label}: generation {gen}'s record sealed STOPPED with proof BEFORE_RBD_OPEN",
+              stop.get("verdict") == "STOPPED" and "BEFORE_RBD_OPEN" in json.dumps(stop) and rec["immutable"], stop)
+        receipts = kubectl("-n", RUNNERS, "get", "configmaps", "-o", "name", ok=False)
+        check(f"{label}: no fencing receipt was written, the node was not powered off",
+              "mr-fence-" not in receipts and on("vm", "journalctl --list-boots --no-pager | tail -1 | awk '{print $2}'").strip() == boots, receipts)
+        m = mapping(state)
+        print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
+        plugin_log = kubectl("-n", SYSTEM, "logs", "daemonset/orbit-blk-csi", "-c", "plugin", "--tail=300", ok=False)
+        print("\n".join(l for l in plugin_log.splitlines() if before["runner_id"] in l)[-3000:])
+    finally:
+        mend_it()
+    if mapping(state)["management_state"] == "FAILED":
+        status, answer = http("POST", "/managed-runner/retry", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(state)["revision"]}, token=token(state))
+        check(f"{label}: FAILED while broken; a retry once mended: {status}", status in (200, 202), answer)
+        until("off FAILED", lambda: mapping(state)["management_state"] != "FAILED", 60, 1)
     m = wait_ready(state, m, 1200, above=gen)
     check(f"{label}: once mended, a new generation ({m['generation']}) starts and answers", m["generation"] > gen)
     rows = until("the answer", lambda: sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
@@ -1330,11 +1336,12 @@ def walk_wrong_key():
 
 
 def walk_monitor_away():
-    rule = "inet orbit-vmlab-monitors"
+    # On the lab VM node, which reaches the monitors through the lab host's NAT: its own packets to them are dropped.
+    chain = "ORBIT-VMLAB-MONITORS"
     def break_it():
-        on("vm", f"nft add table {rule}; nft add chain {rule} out '{{ type filter hook output priority 0; }}'; "
-                 f"nft add rule {rule} out ip daddr {{ {CEPH_MONITORS} }} tcp dport {{ 3300, 6789 }} drop; nft list table {rule}")
-    failed_start("monitor-away", break_it, lambda: on("vm", f"nft delete table {rule}"))
+        on("vm", f"iptables -N {chain} && iptables -A {chain} -p tcp -d {CEPH_MONITORS} -m multiport --dports 3300,6789 -j DROP && "
+                 f"iptables -I OUTPUT 1 -j {chain} && iptables -S {chain}")
+    failed_start("monitor-away", break_it, lambda: on("vm", f"iptables -D OUTPUT -j {chain}; iptables -F {chain}; iptables -X {chain}"))
 
 
 WALK = {"first-wake": walk_first_wake, "session": walk_session, "drive": walk_drive, "sleep": walk_sleep, "wake": walk_wake,
