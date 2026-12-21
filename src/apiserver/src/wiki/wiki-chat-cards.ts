@@ -314,14 +314,16 @@ export function sectionViews(plan: PlanRow | null, sections: readonly WikiChatSe
 }
 
 /**
- * A plan card's sections (contract `chat.drafts.kinds.plan`; C17): each as the confirmed plan numbers it when it has it —
- * the version a press confirmed, or the one a changed section stands in before the press — else where the change puts
- * it, under the number its document has in the change (`3.5 §1` for a section of a new document, or one moved into it).
+ * A plan card's sections (contract `chat.drafts.kinds.plan`; C17): before the press, while the confirmed plan is still the
+ * version the card was drafted on, each where the change puts it, under the number its document has in the change (`3.1
+ * §13` for a section the change moves down, `3.5 §1` for one of a new document); once a later version is confirmed — the
+ * press's, or another — as that version numbers it, and where the change put it for a section it no longer has.
  */
 export function planCardSectionViews(plan: PlanRow | null, change: WikiChatPlanChangeView, sections: readonly WikiChatSectionRef[]): WikiChatDraftSectionView[] {
+  const pending = plan !== null && plan.version === change.baseVersion;
   return sections.map((section) => {
     const [confirmed] = sectionViews(plan, [section]);
-    if (confirmed!.title !== null) return confirmed!;
+    if (!pending && confirmed!.title !== null) return confirmed!;
     const doc = change.docs.find((one) => one.slug === section.doc);
     const one = doc?.sections.find((s) => s.key === section.key && s.edit !== 'removed');
     const moved = change.moves.find((move) => move.to.doc === section.doc && move.to.key === section.key);
