@@ -30,6 +30,7 @@ Every result cites the Orbit background job that ran it (`bgj_…`). The lab is 
 | 1.6 plugin and manager checks | pass on the second run, see finding 4 | bgj_5ba8eb59e614, bgj_499863ddaac6 |
 | 1.7 `verify.sh` | pass | bgj_499863ddaac6, bgj_5c8db2530026 |
 | Server with the VM profile, admission webhook refuses a wrong Pod | pass | bgj_91127c7c3679, bgj_5c8db2530026 |
+| 2 upgrade the plugin (to the fix of defect 1), and the apiserver (to the fix of defect 2) | pass: the DaemonSet rolls out on the new digest, and the Pod the old plugin could not take down leaves the node at once | bgj_2c28dd1f5663, bgj_0c8b6382b553 |
 
 ## The walk
 
@@ -43,7 +44,7 @@ Every result cites the Orbit background job that ran it (`bgj_…`). The lab is 
 | 6 | A stop during writes | pass: the Pod deleted while the guest wrote and fsynced; the record STOPPED (NODE_AND_CEPH) 106 s later, the next generation READY 15 s after that, the interrupted call recorded, 324 lines read back with no torn line and every fsynced line present | bgj_51295cb2f8d8 |
 | 7 | A daemon kill | pass: after `SIGKILL`, the record reads NOT_STOPPED while Ceph still lists the dead watch, then STOPPED (NODE_AND_CEPH) 2 s later; the next daemon starts 16 s after that verdict, never beside it, and the data is intact | bgj_357a1fd3155d |
 | 8 | A volume that grew | pass: a resize to 4 cores grew the claim, the PV and the RBD image from 4 to 8 GiB; the guest's XFS is 8.5 GB with 4 CPUs and the data intact | bgj_ad45c2dcac7f |
-| 9 | A wake while the old daemon still runs | **defects 1 and 2**: fencing held (nothing ran on the volume beside the old daemon, one watcher, the record STOPPED once the plugin was back, the next daemon started after that verdict), but every next generation then failed to boot on generation 8's credential | bgj_7103e490fda5, diagnosis bgj_67d467ac4e29 |
+| 9 | A wake while the old daemon still runs | pass after defects 1 and 2 landed: for 90 s the runner stays DRAINING with the old daemon active and its one watcher, and no new Pod runs; with the plugin back the record seals STOPPED (NODE_AND_CEPH), the next daemon starts 1.7 s after that verdict, the runner is READY 12 s later and the waiting message is answered. The first run found defects 1 and 2 | bgj_0c8b6382b553 (first run bgj_7103e490fda5, diagnosis bgj_67d467ac4e29) |
 | 10 | A move to runc | pass: READY as runc on the k3s node in 46 s, the same claim (`/dev/nbd0`, XFS), the data intact, no daemon record | bgj_1e45e95597cf |
 | 11 | And back to the VM | pass: READY as a VM in 37 s, the same claim, the data intact, and the file the runc runner wrote is there | bgj_1e45e95597cf |
 | 12 | A failed daemon start with a wrong key | pass, with defect 3's missing reason: the plugin's own Ceph check refuses the start before any record or daemon; no receipt, no power-off; once mended the same generation starts and answers | bgj_58ae1da2bcda (first run bgj_8fc70c081cca) |
@@ -52,7 +53,7 @@ Every result cites the Orbit background job that ran it (`bgj_…`). The lab is 
 Steps 6 to 9 and 11 to 13 were each run more than once while the lab script was made to check them right; the jobs
 above are the runs the results come from, and the earlier ones are named in their rows where they add something.
 
-### Step 9: what happened
+### Step 9: what the first run found
 
 The plugin DaemonSet was moved off the VM node, then the runner was put to sleep, so nothing stopped generation 8's
 daemon. A message then asked for a wake. For 90 s the runner stayed DRAINING with `STORAGE_DAEMON_NOT_STOPPED`, the
@@ -68,6 +69,9 @@ Secret `mr-boot-<runner>` held the right generation each time. Two defects meet 
 2. The bootstrap Secret is immutable under a fixed name. The kubelet stops watching an immutable object once read and
    kept serving generation 8's copy to every later Pod. Restarting the VM node's k3s agent, with nothing else changed,
    brought generation 16 up READY in 9 s (bgj_67d467ac4e29). That is the lab's way out, not a fix.
+
+Both landed on the project's line (3cd1715015 and 566ce77b83, 7c1d328e36 and c2ccc263f0). With them the step passes,
+and each generation's bootstrap Secret is named `mr-boot-<runner>-<generation>`.
 
 ### Steps 12 and 13: what happened
 
@@ -94,8 +98,8 @@ record sealed with no receipt and no power-off, and a new generation on the next
 
 | # | Defect | Task |
 | --- | --- | --- |
-| 1 | `NodeUnpublishVolume` never succeeds for a target whose record was pruned, so the old Pod stays on the node for good | [35IfbtCSmI8DLcYEGhfAR](orbit-task:35IfbtCSmI8DLcYEGhfAR) |
-| 2 | A new generation reads the previous generation's bootstrap credential from the kubelet's cache of the immutable, fixed-name Secret | [35IfbtFC1HZySaw16RxZt](orbit-task:35IfbtFC1HZySaw16RxZt) |
+| 1 | `NodeUnpublishVolume` never succeeds for a target whose record was pruned, so the old Pod stays on the node for good | [35IfbtCSmI8DLcYEGhfAR](orbit-task:35IfbtCSmI8DLcYEGhfAR), landed; step 9 run again |
+| 2 | A new generation reads the previous generation's bootstrap credential from the kubelet's cache of the immutable, fixed-name Secret | [35IfbtFC1HZySaw16RxZt](orbit-task:35IfbtFC1HZySaw16RxZt), landed; step 9 run again |
 | 3 | After a failed daemon start the manager waits on the same Pod forever, the plugin answers its retries with HTTP 409, and a mount failure's reason is never shown | [35IhVpJCUswbMbjxBIrc1](orbit-task:35IhVpJCUswbMbjxBIrc1) |
 
 ## Where the runbook is wrong
