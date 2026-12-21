@@ -216,4 +216,92 @@ class OwnerRequestsTest {
         assertNull(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
         assertNull(OwnerRequests.resolutionTurnRequestId(null))
     }
+
+    @Test fun localizedDisplayTitleForSystemKinds() {
+        val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+
+        val settingsOne = OwnerRequest(
+            id = "1", kind = OwnerRequests.SETTINGS_CHANGE, state = "PENDING", title = "Change 1 setting?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("changes", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("theme")) })
+                })
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Change 1 setting?", OwnerRequests.displayTitle(settingsOne, en))
+        assertEquals("更改 1 项设置？", OwnerRequests.displayTitle(settingsOne, zh))
+
+        val settingsMany = settingsOne.copy(
+            id = "2", title = "Change 2 settings?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("changes", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("theme")) })
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("recaps")) })
+                })
+            },
+        )
+        assertEquals("Change 2 settings?", OwnerRequests.displayTitle(settingsMany, en))
+        assertEquals("更改 2 项设置？", OwnerRequests.displayTitle(settingsMany, zh))
+
+        val signIn = OwnerRequest(
+            id = "3", kind = OwnerRequests.BROWSER_SIGN_IN, state = "PENDING", title = "Sign in to github.com",
+            browserSite = "github.com", createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Sign in to github.com", OwnerRequests.displayTitle(signIn, en))
+        assertEquals("登录 github.com", OwnerRequests.displayTitle(signIn, zh))
+
+        val wiki = OwnerRequest(
+            id = "4", kind = OwnerRequests.WIKI_CREATE, state = "PENDING", title = "Create a wiki for lfs-builder?",
+            repoUrlNorm = "github.com/acme/lfs-builder", createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Create a wiki for lfs-builder?", OwnerRequests.displayTitle(wiki, en))
+        assertEquals("要为 lfs-builder 创建 Wiki 吗？", OwnerRequests.displayTitle(wiki, zh))
+
+        val git = OwnerRequest(
+            id = "5", kind = OwnerRequests.GIT_IDENTITY, state = "PENDING", title = "Git on build-box needs a name and email for orbit",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("runnerName", kotlinx.serialization.json.JsonPrimitive("build-box"))
+                put("root", kotlinx.serialization.json.JsonPrimitive("/root/orbit"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Git on build-box needs a name and email for orbit", OwnerRequests.displayTitle(git, en))
+        assertEquals("build-box 上的 Git 需要为 orbit 设置姓名和邮箱", OwnerRequests.displayTitle(git, zh))
+
+        val reopen = OwnerRequest(
+            id = "6", kind = OwnerRequests.PROJECT_REOPEN, state = "PENDING", title = "Reopen project “Language switching”?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("projectId", kotlinx.serialization.json.JsonPrimitive("p1"))
+                put("projectTitle", kotlinx.serialization.json.JsonPrimitive("Language switching"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Reopen project “Language switching”?", OwnerRequests.displayTitle(reopen, en))
+        assertEquals("要重新打开项目“Language switching”吗？", OwnerRequests.displayTitle(reopen, zh))
+
+        val reopenLegacy = reopen.copy(
+            id = "6b", title = "Reopen project “Legacy”?",
+            payload = kotlinx.serialization.json.buildJsonObject { put("projectId", kotlinx.serialization.json.JsonPrimitive("p1")) },
+        )
+        assertEquals("要重新打开项目“Legacy”吗？", OwnerRequests.displayTitle(reopenLegacy, zh))
+
+        val landing = OwnerRequest(
+            id = "7", kind = OwnerRequests.LANDING_POLICY_CHANGE, state = "PENDING", title = "Update landing policy for “Language switching”?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("projectId", kotlinx.serialization.json.JsonPrimitive("p1"))
+                put("projectTitle", kotlinx.serialization.json.JsonPrimitive("Language switching"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Update landing policy for “Language switching”?", OwnerRequests.displayTitle(landing, en))
+        assertEquals("要更新“Language switching”的合入策略吗？", OwnerRequests.displayTitle(landing, zh))
+
+        val decision = OwnerRequest(
+            id = "8", kind = OwnerRequests.DECISION, state = "PENDING", title = "Pick a database",
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Pick a database", OwnerRequests.displayTitle(decision, zh))
+    }
 }

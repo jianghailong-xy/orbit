@@ -2,13 +2,628 @@
 extension OrbitL10n {
     public enum Server {
         public static let notFound = "server.notFound"
+        public static let ownerRequestTitleSettingsChange = "server.ownerRequestTitleSettingsChange"
+        public static let ownerRequestTitleBrowserSignIn = "server.ownerRequestTitleBrowserSignIn"
+        public static let ownerRequestTitleWikiCreate = "server.ownerRequestTitleWikiCreate"
+        public static let ownerRequestTitleGitIdentity = "server.ownerRequestTitleGitIdentity"
+        public static let ownerRequestTitleProjectReopen = "server.ownerRequestTitleProjectReopen"
+        public static let ownerRequestTitleLandingPolicyChange = "server.ownerRequestTitleLandingPolicyChange"
+        public static let helpCategoryGetStarted = "server.helpCategoryGetStarted"
+        public static let helpCategoryWorkspacesAndSessions = "server.helpCategoryWorkspacesAndSessions"
+        public static let helpCategoryProjectsAndTasks = "server.helpCategoryProjectsAndTasks"
+        public static let helpCategoryWiki = "server.helpCategoryWiki"
+        public static let helpCategoryMachinesAndEngines = "server.helpCategoryMachinesAndEngines"
+        public static let helpCategoryModelsKeysAndAccounts = "server.helpCategoryModelsKeysAndAccounts"
+        public static let helpCategoryPhoneAndDesktopApps = "server.helpCategoryPhoneAndDesktopApps"
+        public static let helpCategoryIntegrationsAndApi = "server.helpCategoryIntegrationsAndApi"
+        public static let helpCategoryAdminAndSelfHosting = "server.helpCategoryAdminAndSelfHosting"
+        public static let helpAskSourcesHeader = "server.helpAskSourcesHeader"
+        public static let helpAskNoKey = "server.helpAskNoKey"
+        public static let helpAskUnreachable = "server.helpAskUnreachable"
+        public static let helpAskBadStatus = "server.helpAskBadStatus"
+        public static let helpAskEmptyAnswer = "server.helpAskEmptyAnswer"
+        public static let helpAskGenericFailed = "server.helpAskGenericFailed"
+        public static let helpAskStaleError = "server.helpAskStaleError"
+        public static let errHelpUnknownLanguage = "server.errHelpUnknownLanguage"
+        public static let errHelpArticleNotFound = "server.errHelpArticleNotFound"
+        public static let errHelpAskContentEmpty = "server.errHelpAskContentEmpty"
+        public static let errHelpAskContentTooLong = "server.errHelpAskContentTooLong"
+        public static let errHelpAskNoKey = "server.errHelpAskNoKey"
+        public static let errHelpAskFull = "server.errHelpAskFull"
+        public static let errHelpAskWorking = "server.errHelpAskWorking"
+        public static let errHelpAskNotFound = "server.errHelpAskNotFound"
+        public static let errHelpAskNoAdmin = "server.errHelpAskNoAdmin"
+        public static let errFeishuOpenWorkspaceRequired = "server.errFeishuOpenWorkspaceRequired"
+        public static let errFeishuAppTaken = "server.errFeishuAppTaken"
+        public static let errFeishuNotAllowed = "server.errFeishuNotAllowed"
+        public static let errFeishuNoApp = "server.errFeishuNoApp"
+        public static let errFeishuNoOwner = "server.errFeishuNoOwner"
+        public static let errFeishuAppOff = "server.errFeishuAppOff"
+        public static let errFeishuSecretUnreadable = "server.errFeishuSecretUnreadable"
+        public static let errFeishuSendFailed = "server.errFeishuSendFailed"
+        public static let errFeishuCredentialsEmpty = "server.errFeishuCredentialsEmpty"
+        public static let errFeishuCredentialsRejected = "server.errFeishuCredentialsRejected"
+        public static let errFeishuUnreachable = "server.errFeishuUnreachable"
+        public static let errFeishuChatTicketInvalid = "server.errFeishuChatTicketInvalid"
+        public static let errFeishuChatBotRemoved = "server.errFeishuChatBotRemoved"
+        public static let errFeishuChatUsesAppSettings = "server.errFeishuChatUsesAppSettings"
+        public static let errFeishuChatNotFound = "server.errFeishuChatNotFound"
+        public static let errWorkspaceNotFound = "server.errWorkspaceNotFound"
+        public static let errSessionEnded = "server.errSessionEnded"
+        public static let errSessionInTrash = "server.errSessionInTrash"
+        public static let errSessionNoRunner = "server.errSessionNoRunner"
+        public static let errWorkspaceDisabled = "server.errWorkspaceDisabled"
+        public static let errTranslationFailed = "server.errTranslationFailed"
+        public static let feishuOpenInOrbit = "server.feishuOpenInOrbit"
+        public static let feishuDetailsHidden = "server.feishuDetailsHidden"
+        public static let feishuCutNote = "server.feishuCutNote"
+        public static let feishuTooLongNote = "server.feishuTooLongNote"
+        public static let feishuReplyHint = "server.feishuReplyHint"
+        public static let feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
+        public static let feishuUntitledSession = "server.feishuUntitledSession"
+        public static let feishuStartedBySomeone = "server.feishuStartedBySomeone"
+        public static let feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
+        public static let feishuStartedByDirect = "server.feishuStartedByDirect"
+        public static let feishuStartedByGroup = "server.feishuStartedByGroup"
+        public static let feishuApprovalsNeedReply = "server.feishuApprovalsNeedReply"
+        public static let feishuApprovalsCount = "server.feishuApprovalsCount"
+        public static let feishuStatusFinished = "server.feishuStatusFinished"
+        public static let feishuStatusFailed = "server.feishuStatusFailed"
+        public static let feishuAgentSentMessage = "server.feishuAgentSentMessage"
+        public static let feishuNeedsYourReplyTool = "server.feishuNeedsYourReplyTool"
+        public static let feishuAgentAskedQuestion = "server.feishuAgentAskedQuestion"
+        public static let feishuConfirmPrefix = "server.feishuConfirmPrefix"
+        public static let feishuAllowOnce = "server.feishuAllowOnce"
+        public static let feishuDeny = "server.feishuDeny"
+        public static let feishuSubmit = "server.feishuSubmit"
+        public static let feishuChooseOne = "server.feishuChooseOne"
+        public static let feishuChooseOneOrMore = "server.feishuChooseOneOrMore"
+        public static let feishuOrTypeOwnAnswer = "server.feishuOrTypeOwnAnswer"
+        public static let feishuProjectCreateBind = "server.feishuProjectCreateBind"
+        public static let feishuProjectCreateNew = "server.feishuProjectCreateNew"
+        public static let feishuProjectCreateNewInWorkspace = "server.feishuProjectCreateNewInWorkspace"
+        public static let feishuProjectCreateNewWithCurrent = "server.feishuProjectCreateNewWithCurrent"
+        public static let feishuProjectCreateNewWithCurrentInWorkspace = "server.feishuProjectCreateNewWithCurrentInWorkspace"
+        public static let feishuOwnerItemApproveMerge = "server.feishuOwnerItemApproveMerge"
+        public static let feishuOwnerItemCoordinatorQuestion = "server.feishuOwnerItemCoordinatorQuestion"
+        public static let feishuOwnerItemEscalated = "server.feishuOwnerItemEscalated"
+        public static let feishuOwnerItemFusePaused = "server.feishuOwnerItemFusePaused"
+        public static let feishuOwnerItemLandedWithoutConfirmation = "server.feishuOwnerItemLandedWithoutConfirmation"
+        public static let feishuOrbitCardTaskCreate = "server.feishuOrbitCardTaskCreate"
+        public static let feishuOrbitCardTaskBatch = "server.feishuOrbitCardTaskBatch"
+        public static let feishuOrbitCardProjectCreate = "server.feishuOrbitCardProjectCreate"
+        public static let feishuOrbitCardAgentCreate = "server.feishuOrbitCardAgentCreate"
+        public static let feishuOrbitCardAgentUpdate = "server.feishuOrbitCardAgentUpdate"
+        public static let feishuOrbitCardAgentDelete = "server.feishuOrbitCardAgentDelete"
+        public static let feishuOrbitCardRunnerDelete = "server.feishuOrbitCardRunnerDelete"
+        public static let feishuOrbitCardBrowserClearLogins = "server.feishuOrbitCardBrowserClearLogins"
+        public static let feishuOrbitCardDagChange = "server.feishuOrbitCardDagChange"
+        public static let feishuOrbitCardBlockerResolve = "server.feishuOrbitCardBlockerResolve"
+        public static let feishuOrbitCardSkipMergeCheck = "server.feishuOrbitCardSkipMergeCheck"
+        public static let feishuOrbitCardUpdateIntegration = "server.feishuOrbitCardUpdateIntegration"
+        public static let feishuOrbitCardProviderCreate = "server.feishuOrbitCardProviderCreate"
+        public static let feishuOrbitCardProviderUpdate = "server.feishuOrbitCardProviderUpdate"
+        public static let feishuOrbitCardProviderDelete = "server.feishuOrbitCardProviderDelete"
+        public static let feishuOrbitCardFallback = "server.feishuOrbitCardFallback"
+        public static let feishuConnectGroupTitle = "server.feishuConnectGroupTitle"
+        public static let feishuConnectGroupNamedTitle = "server.feishuConnectGroupNamedTitle"
+        public static let feishuConnectGroupButton = "server.feishuConnectGroupButton"
+        public static let feishuConnectGroupBody = "server.feishuConnectGroupBody"
+        public static let feishuConnectGroupExpiry = "server.feishuConnectGroupExpiry"
+        public static let feishuPickerTitle = "server.feishuPickerTitle"
+        public static let feishuPickerBody = "server.feishuPickerBody"
+        public static let feishuPickerChosenTitle = "server.feishuPickerChosenTitle"
+        public static let feishuPickerChosenBody = "server.feishuPickerChosenBody"
+        public static let feishuStatusEmptyTitle = "server.feishuStatusEmptyTitle"
+        public static let feishuStatusEmptyBody = "server.feishuStatusEmptyBody"
+        public static let feishuStatusWaitingTitle = "server.feishuStatusWaitingTitle"
+        public static let feishuStatusMore = "server.feishuStatusMore"
+        public static let feishuReplyCutNote = "server.feishuReplyCutNote"
+        public static let feishuReplyCutNoteGroup = "server.feishuReplyCutNoteGroup"
+        public static let feishuOutcomeNoLongerWaiting = "server.feishuOutcomeNoLongerWaiting"
+        public static let feishuOutcomeAllowedInFeishu = "server.feishuOutcomeAllowedInFeishu"
+        public static let feishuOutcomeAllowedInOrbit = "server.feishuOutcomeAllowedInOrbit"
+        public static let feishuOutcomeAllowed = "server.feishuOutcomeAllowed"
+        public static let feishuOutcomeDeniedInFeishu = "server.feishuOutcomeDeniedInFeishu"
+        public static let feishuOutcomeDeniedInOrbit = "server.feishuOutcomeDeniedInOrbit"
+        public static let feishuOutcomeDenied = "server.feishuOutcomeDenied"
+        public static let feishuOutcomeAnsweredInFeishu = "server.feishuOutcomeAnsweredInFeishu"
+        public static let feishuOutcomeAnsweredInOrbit = "server.feishuOutcomeAnsweredInOrbit"
+        public static let feishuOutcomeAnswered = "server.feishuOutcomeAnswered"
+        public static let feishuOutcomeResolvedInOrbit = "server.feishuOutcomeResolvedInOrbit"
+        public static let feishuCoordinatorFallbackPrefix = "server.feishuCoordinatorFallbackPrefix"
+        public static let feishuCardWorking = "server.feishuCardWorking"
+        public static let feishuCardAllowed = "server.feishuCardAllowed"
+        public static let feishuCardDenied = "server.feishuCardDenied"
+        public static let feishuCardAnswered = "server.feishuCardAnswered"
+        public static let feishuCardIncomplete = "server.feishuCardIncomplete"
+        public static let feishuCardQuestionHidden = "server.feishuCardQuestionHidden"
+        public static let feishuCardStale = "server.feishuCardStale"
+        public static let feishuCardOff = "server.feishuCardOff"
+        public static let feishuCardRemember = "server.feishuCardRemember"
+        public static let feishuCardOpenInOrbit = "server.feishuCardOpenInOrbit"
+        public static let feishuOwnerConnected = "server.feishuOwnerConnected"
+        public static let feishuOwnerExpired = "server.feishuOwnerExpired"
+        public static let feishuOwnerInvalid = "server.feishuOwnerInvalid"
+        public static let feishuOwnerGroup = "server.feishuOwnerGroup"
+        public static let feishuOwnerDisconnected = "server.feishuOwnerDisconnected"
+        public static let feishuOwnerTest = "server.feishuOwnerTest"
+        public static let feishuOwnerStranger = "server.feishuOwnerStranger"
+        public static let feishuOwnerNoOwner = "server.feishuOwnerNoOwner"
+        public static let feishuOwnerStrangerCard = "server.feishuOwnerStrangerCard"
+        public static let feishuDirectNonText = "server.feishuDirectNonText"
+        public static let feishuDirectHelp = "server.feishuDirectHelp"
+        public static let feishuDirectNotLinked = "server.feishuDirectNotLinked"
+        public static let feishuDirectNoWorkspace = "server.feishuDirectNoWorkspace"
+        public static let feishuDirectStarted = "server.feishuDirectStarted"
+        public static let feishuDirectNotStarted = "server.feishuDirectNotStarted"
+        public static let feishuDirectNotSent = "server.feishuDirectNotSent"
+        public static let feishuDirectWorkspaceGone = "server.feishuDirectWorkspaceGone"
+        public static let feishuDirectWorkspaceChosen = "server.feishuDirectWorkspaceChosen"
+        public static let feishuOpenDirectStarted = "server.feishuOpenDirectStarted"
+        public static let feishuOpenDirectNotLinked = "server.feishuOpenDirectNotLinked"
+        public static let feishuOpenDirectNotStarted = "server.feishuOpenDirectNotStarted"
+        public static let feishuOpenDirectNotSent = "server.feishuOpenDirectNotSent"
+        public static let feishuOpenNotAvailable = "server.feishuOpenNotAvailable"
+        public static let feishuOpenPersonRunning = "server.feishuOpenPersonRunning"
+        public static let feishuOpenPersonDaily = "server.feishuOpenPersonDaily"
+        public static let feishuOpenTotalRunning = "server.feishuOpenTotalRunning"
+        public static let feishuOpenTotalDaily = "server.feishuOpenTotalDaily"
+        public static let feishuOpenSwitchedOff = "server.feishuOpenSwitchedOff"
+        public static let feishuGroupConnectSent = "server.feishuGroupConnectSent"
+        public static let feishuGroupStrangerConnect = "server.feishuGroupStrangerConnect"
+        public static let feishuGroupExternal = "server.feishuGroupExternal"
+        public static let feishuGroupUnreadable = "server.feishuGroupUnreadable"
+        public static let feishuGroupNotConnected = "server.feishuGroupNotConnected"
+        public static let feishuGroupSwitchedOff = "server.feishuGroupSwitchedOff"
+        public static let feishuGroupNotAllowed = "server.feishuGroupNotAllowed"
+        public static let feishuGroupEmpty = "server.feishuGroupEmpty"
+        public static let feishuGroupNotLinked = "server.feishuGroupNotLinked"
+        public static let feishuGroupRequestWord = "server.feishuGroupRequestWord"
+        public static let feishuGroupBusy = "server.feishuGroupBusy"
+        public static let feishuGroupDailyLimit = "server.feishuGroupDailyLimit"
+        public static let feishuGroupGone = "server.feishuGroupGone"
+        public static let feishuGroupNeutralReason = "server.feishuGroupNeutralReason"
+        public static let feishuEventEngineSignedOut = "server.feishuEventEngineSignedOut"
+        public static let feishuEventAccountNeedsAction = "server.feishuEventAccountNeedsAction"
+        public static let feishuEventClaudeRegionBlocked = "server.feishuEventClaudeRegionBlocked"
+        public static let feishuEventRunnerUpdating = "server.feishuEventRunnerUpdating"
+        public static let feishuEventRunnerOffline = "server.feishuEventRunnerOffline"
+        public static let feishuEventRunnerOnline = "server.feishuEventRunnerOnline"
+        public static let feishuEventConfirmationRaised = "server.feishuEventConfirmationRaised"
+        public static let feishuEventConfirmationProblems = "server.feishuEventConfirmationProblems"
+        public static let feishuEventOwnerRequest = "server.feishuEventOwnerRequest"
+        public static let feishuEventCrossingRequest = "server.feishuEventCrossingRequest"
+        public static let feishuEventDecisionCard = "server.feishuEventDecisionCard"
+        public static let feishuEventWatchMatched = "server.feishuEventWatchMatched"
+        public static let feishuEventLoopMissed = "server.feishuEventLoopMissed"
+        public static let feishuEventWakeupDropped = "server.feishuEventWakeupDropped"
+        public static let feishuEventWikiManual = "server.feishuEventWikiManual"
+        public static let feishuEventWikiTiered = "server.feishuEventWikiTiered"
+        public static let feishuEventWikiMaintenance = "server.feishuEventWikiMaintenance"
+        public static let feishuEventProjectOrphan = "server.feishuEventProjectOrphan"
+        public static let feishuEventHeldMessage = "server.feishuEventHeldMessage"
+        public static let feishuEventLandingAwaitingOwner = "server.feishuEventLandingAwaitingOwner"
+        public static let feishuEventSchedule = "server.feishuEventSchedule"
+        public static let feishuEventCondition = "server.feishuEventCondition"
+        public static let feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
     }
 
     static let serverEn: [String: [Node]] = [
         "server.notFound": [.text("Not found")],
+        "server.ownerRequestTitleSettingsChange": [.plural("count", ["one": [.text("Change "), .arg("count"), .text(" setting?")], "other": [.text("Change "), .arg("count"), .text(" settings?")]])],
+        "server.ownerRequestTitleBrowserSignIn": [.text("Sign in to "), .arg("site")],
+        "server.ownerRequestTitleWikiCreate": [.text("Create a wiki for "), .arg("repository"), .text("?")],
+        "server.ownerRequestTitleGitIdentity": [.text("Git on "), .arg("runner"), .text(" needs a name and email for "), .arg("repository")],
+        "server.ownerRequestTitleProjectReopen": [.text("Reopen project “"), .arg("project"), .text("”?")],
+        "server.ownerRequestTitleLandingPolicyChange": [.text("Update landing policy for “"), .arg("project"), .text("”?")],
+        "server.helpCategoryGetStarted": [.text("Get started")],
+        "server.helpCategoryWorkspacesAndSessions": [.text("Workspaces & sessions")],
+        "server.helpCategoryProjectsAndTasks": [.text("Projects & tasks")],
+        "server.helpCategoryWiki": [.text("Wiki")],
+        "server.helpCategoryMachinesAndEngines": [.text("Machines & engines")],
+        "server.helpCategoryModelsKeysAndAccounts": [.text("Models, keys & accounts")],
+        "server.helpCategoryPhoneAndDesktopApps": [.text("Phone & desktop apps")],
+        "server.helpCategoryIntegrationsAndApi": [.text("Integrations & API")],
+        "server.helpCategoryAdminAndSelfHosting": [.text("Admin & self-hosting")],
+        "server.helpAskSourcesHeader": [.text("Sources:")],
+        "server.helpAskNoKey": [.text("This Orbit server has no DeepSeek key, so Ask cannot answer.")],
+        "server.helpAskUnreachable": [.text("DeepSeek could not be reached, or took too long. Ask again.")],
+        "server.helpAskBadStatus": [.text("DeepSeek answered "), .arg("status"), .text(". Ask again in a moment.")],
+        "server.helpAskEmptyAnswer": [.text("DeepSeek returned no answer. Ask again.")],
+        "server.helpAskGenericFailed": [.text("Orbit could not answer this one. Ask again.")],
+        "server.helpAskStaleError": [.text("The answer did not arrive. Ask again.")],
+        "server.errHelpUnknownLanguage": [.text("unknown help language: "), .arg("language")],
+        "server.errHelpArticleNotFound": [.text("no such help article")],
+        "server.errHelpAskContentEmpty": [.text("content is the question, and it has to say something")],
+        "server.errHelpAskContentTooLong": [.text("content must be at most "), .arg("max"), .text(" characters")],
+        "server.errHelpAskNoKey": [.text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.")],
+        "server.errHelpAskFull": [.text("This Ask is as long as one can be. Start a new question.")],
+        "server.errHelpAskWorking": [.text("The last question is still being answered.")],
+        "server.errHelpAskNotFound": [.text("no such question")],
+        "server.errHelpAskNoAdmin": [.text("There is no other admin on this Orbit to send the question to.")],
+        "server.errFeishuOpenWorkspaceRequired": [.text("Choose the workspace that sessions other people start open in before opening the bot to them.")],
+        "server.errFeishuAppTaken": [.text("This Feishu app is already connected to another Orbit account.")],
+        "server.errFeishuNotAllowed": [.text("An administrator has turned off Feishu bots on this Orbit server.")],
+        "server.errFeishuNoApp": [.text("No Feishu app is connected to this account.")],
+        "server.errFeishuNoOwner": [.text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")],
+        "server.errFeishuAppOff": [.text("This Feishu app is switched off. Switch it on to send a test message.")],
+        "server.errFeishuSecretUnreadable": [.text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")],
+        "server.errFeishuSendFailed": [.text("Feishu did not deliver the test message ("), .arg("reason"), .text(").")],
+        "server.errFeishuCredentialsEmpty": [.text("Enter both the App ID and the App Secret.")],
+        "server.errFeishuCredentialsRejected": [.text("Feishu did not accept this App ID and App Secret: "), .arg("reason"), .text(" (code "), .arg("code"), .text("). Nothing was saved.")],
+        "server.errFeishuUnreachable": [.text("Orbit could not check these credentials with "), .arg("host"), .text(" ("), .arg("reason"), .text("). Nothing was saved; try again.")],
+        "server.errFeishuChatTicketInvalid": [.text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")],
+        "server.errFeishuChatBotRemoved": [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")],
+        "server.errFeishuChatUsesAppSettings": [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")],
+        "server.errFeishuChatNotFound": [.text("No such connected group.")],
+        "server.errWorkspaceNotFound": [.text("No such workspace.")],
+        "server.errSessionEnded": [.text("the session has ended")],
+        "server.errSessionInTrash": [.text("the session is in Trash")],
+        "server.errSessionNoRunner": [.text("This workspace has no runner attached yet.")],
+        "server.errWorkspaceDisabled": [.text("This workspace is disabled.")],
+        "server.errTranslationFailed": [.text("Your message couldn't be translated.")],
+        "server.feishuOpenInOrbit": [.text("Open in Orbit")],
+        "server.feishuDetailsHidden": [.text("Details hidden by your settings")],
+        "server.feishuCutNote": [.text("(Cut to fit a Feishu card. The rest is in Orbit.)")],
+        "server.feishuTooLongNote": [.text("This alert is too long for a Feishu card. Open it in Orbit to see it.")],
+        "server.feishuReplyHint": [.text("Reply to this message to reply to the session.")],
+        "server.feishuAnswerInOrbit": [.text("Answer this in Orbit.")],
+        "server.feishuUntitledSession": [.text("Untitled session")],
+        "server.feishuStartedBySomeone": [.text("a Feishu user")],
+        "server.feishuStartedBySomeGroup": [.text("a group")],
+        "server.feishuStartedByDirect": [.text("Started by "), .arg("who"), .text(" in a direct message")],
+        "server.feishuStartedByGroup": [.text("Started by "), .arg("who"), .text(" in "), .arg("group")],
+        "server.feishuApprovalsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])],
+        "server.feishuApprovalsCount": [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])],
+        "server.feishuStatusFinished": [.text("Finished")],
+        "server.feishuStatusFailed": [.text("Failed")],
+        "server.feishuAgentSentMessage": [.text("The agent sent you a message")],
+        "server.feishuNeedsYourReplyTool": [.text("Needs your reply · "), .arg("tool")],
+        "server.feishuAgentAskedQuestion": [.text("The agent asked you a question")],
+        "server.feishuConfirmPrefix": [.text("Confirm: "), .arg("kind")],
+        "server.feishuAllowOnce": [.text("Allow once")],
+        "server.feishuDeny": [.text("Deny")],
+        "server.feishuSubmit": [.text("Submit")],
+        "server.feishuChooseOne": [.text("Choose one")],
+        "server.feishuChooseOneOrMore": [.text("Choose one or more")],
+        "server.feishuOrTypeOwnAnswer": [.text("Or type your own answer")],
+        "server.feishuProjectCreateBind": [.text("This session becomes this project's coordinator.")],
+        "server.feishuProjectCreateNew": [.text("A new coordinator session opens.")],
+        "server.feishuProjectCreateNewInWorkspace": [.text("A new coordinator session opens in "), .arg("workspace"), .text(".")],
+        "server.feishuProjectCreateNewWithCurrent": [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens.")],
+        "server.feishuProjectCreateNewWithCurrentInWorkspace": [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens in "), .arg("workspace"), .text(".")],
+        "server.feishuOwnerItemApproveMerge": [.text("Merge to main needs your approval")],
+        "server.feishuOwnerItemCoordinatorQuestion": [.text("The coordinator has a question")],
+        "server.feishuOwnerItemEscalated": [.text("Escalated to you")],
+        "server.feishuOwnerItemFusePaused": [.text("The coordinator paused itself")],
+        "server.feishuOwnerItemLandedWithoutConfirmation": [.text("Landed without your confirmation")],
+        "server.feishuOrbitCardTaskCreate": [.text("Create a task")],
+        "server.feishuOrbitCardTaskBatch": [.text("Create tasks")],
+        "server.feishuOrbitCardProjectCreate": [.text("Create a project")],
+        "server.feishuOrbitCardAgentCreate": [.text("Create a workspace")],
+        "server.feishuOrbitCardAgentUpdate": [.text("Change a workspace")],
+        "server.feishuOrbitCardAgentDelete": [.text("Delete a workspace")],
+        "server.feishuOrbitCardRunnerDelete": [.text("Delete a runner")],
+        "server.feishuOrbitCardBrowserClearLogins": [.text("Clear saved logins")],
+        "server.feishuOrbitCardDagChange": [.text("Restructure dependencies")],
+        "server.feishuOrbitCardBlockerResolve": [.text("Resolve a blocker")],
+        "server.feishuOrbitCardSkipMergeCheck": [.text("Land without the merge check")],
+        "server.feishuOrbitCardUpdateIntegration": [.text("Change the merge check")],
+        "server.feishuOrbitCardProviderCreate": [.text("Add a provider")],
+        "server.feishuOrbitCardProviderUpdate": [.text("Change a provider")],
+        "server.feishuOrbitCardProviderDelete": [.text("Remove a provider")],
+        "server.feishuOrbitCardFallback": [.text("Orbit confirmation")],
+        "server.feishuConnectGroupTitle": [.text("Connect this group")],
+        "server.feishuConnectGroupNamedTitle": [.text("Connect "), .arg("chatName")],
+        "server.feishuConnectGroupButton": [.text("Choose settings")],
+        "server.feishuConnectGroupBody": [.text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")],
+        "server.feishuConnectGroupExpiry": [.plural("minutes", ["one": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minute.")], "other": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minutes.")]])],
+        "server.feishuPickerTitle": [.text("Choose a default workspace")],
+        "server.feishuPickerBody": [.text("New messages here start a session in your default workspace. Choose one, then send your message again.")],
+        "server.feishuPickerChosenTitle": [.text("Default workspace set")],
+        "server.feishuPickerChosenBody": [.text("New messages here start a session in "), .arg("name"), .text(". Send your message again to start one.")],
+        "server.feishuStatusEmptyTitle": [.text("Nothing is waiting on you")],
+        "server.feishuStatusEmptyBody": [.text("Nothing in Orbit is waiting on you right now.")],
+        "server.feishuStatusWaitingTitle": [.text("Waiting on you · "), .arg("count")],
+        "server.feishuStatusMore": [.text("And "), .arg("count"), .text(" more in Orbit.")],
+        "server.feishuReplyCutNote": [.text("(Cut to fit a Feishu message. The rest is in Orbit.)")],
+        "server.feishuReplyCutNoteGroup": [.text("(Cut to fit a Feishu message.)")],
+        "server.feishuOutcomeNoLongerWaiting": [.text("No longer waiting in Orbit · "), .arg("time")],
+        "server.feishuOutcomeAllowedInFeishu": [.text("Allowed in Feishu · "), .arg("time")],
+        "server.feishuOutcomeAllowedInOrbit": [.text("Allowed in Orbit · "), .arg("time")],
+        "server.feishuOutcomeAllowed": [.text("Allowed · "), .arg("time")],
+        "server.feishuOutcomeDeniedInFeishu": [.text("Denied in Feishu · "), .arg("time")],
+        "server.feishuOutcomeDeniedInOrbit": [.text("Denied in Orbit · "), .arg("time")],
+        "server.feishuOutcomeDenied": [.text("Denied · "), .arg("time")],
+        "server.feishuOutcomeAnsweredInFeishu": [.text("Answered in Feishu · "), .arg("time")],
+        "server.feishuOutcomeAnsweredInOrbit": [.text("Answered in Orbit · "), .arg("time")],
+        "server.feishuOutcomeAnswered": [.text("Answered · "), .arg("time")],
+        "server.feishuOutcomeResolvedInOrbit": [.text("Resolved in Orbit · "), .arg("time")],
+        "server.feishuCoordinatorFallbackPrefix": [.text("Not reviewed by the coordinator · ")],
+        "server.feishuCardWorking": [.text("Working…")],
+        "server.feishuCardAllowed": [.text("Allowed.")],
+        "server.feishuCardDenied": [.text("Denied.")],
+        "server.feishuCardAnswered": [.text("Answer sent.")],
+        "server.feishuCardIncomplete": [.text("Answer every question, then submit.")],
+        "server.feishuCardQuestionHidden": [.text("This question is answered in Orbit. Open it in Orbit to answer.")],
+        "server.feishuCardStale": [.text("Already answered in Orbit.")],
+        "server.feishuCardOff": [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")],
+        "server.feishuCardRemember": [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")],
+        "server.feishuCardOpenInOrbit": [.text("Answer this in Orbit.")],
+        "server.feishuOwnerConnected": [.text("You're connected as the owner of this Orbit bot.")],
+        "server.feishuOwnerExpired": [.text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.")],
+        "server.feishuOwnerInvalid": [.text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).")],
+        "server.feishuOwnerGroup": [.text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.")],
+        "server.feishuOwnerDisconnected": [.text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.")],
+        "server.feishuOwnerTest": [.text("This is a test message from Orbit. Your alerts will arrive here.")],
+        "server.feishuOwnerStranger": [.text("This bot only takes direct messages from its owner.")],
+        "server.feishuOwnerNoOwner": [.text("This bot isn't set up yet.")],
+        "server.feishuOwnerStrangerCard": [.text("Only the owner of this bot can answer this card.")],
+        "server.feishuDirectNonText": [.text("Only text messages are supported for now.")],
+        "server.feishuDirectHelp": [.text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")],
+        "server.feishuDirectNotLinked": [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")],
+        "server.feishuDirectNoWorkspace": [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")],
+        "server.feishuDirectStarted": [.text("Started · "), .arg("title"), .text(" · "), .arg("workspace")],
+        "server.feishuDirectNotStarted": [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")],
+        "server.feishuDirectNotSent": [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")],
+        "server.feishuDirectWorkspaceGone": [.text("That workspace is no longer in Orbit. Send a new message to choose another.")],
+        "server.feishuDirectWorkspaceChosen": [.text("Default workspace: "), .arg("name")],
+        "server.feishuOpenDirectStarted": [.text("Started · "), .arg("title")],
+        "server.feishuOpenDirectNotLinked": [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")],
+        "server.feishuOpenDirectNotStarted": [.text("Nothing was started: "), .arg("reason"), .text(".")],
+        "server.feishuOpenDirectNotSent": [.text("This wasn't sent to the session: "), .arg("reason"), .text(".")],
+        "server.feishuOpenNotAvailable": [.text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")],
+        "server.feishuOpenPersonRunning": [.plural("count", ["one": [.text("You already have a session running. Wait for it to finish, then send this again.")], "other": [.text("You already have "), .arg("count"), .text(" sessions running. Wait for one to finish, then send this again.")]])],
+        "server.feishuOpenPersonDaily": [.plural("count", ["one": [.text("You've started "), .arg("count"), .text(" session today, the most this bot allows one person. Try again after midnight UTC.")], "other": [.text("You've started "), .arg("count"), .text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")]])],
+        "server.feishuOpenTotalRunning": [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])],
+        "server.feishuOpenTotalDaily": [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])],
+        "server.feishuOpenSwitchedOff": [.text("The owner has switched this bot off in this group, so nothing was started.")],
+        "server.feishuGroupConnectSent": [.text("I've sent you a link in our direct chat to finish connecting this group.")],
+        "server.feishuGroupStrangerConnect": [.text("Only the owner of this bot can connect this group.")],
+        "server.feishuGroupExternal": [.text("This bot works only in groups inside your organization. This group has members from other organizations.")],
+        "server.feishuGroupUnreadable": [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")],
+        "server.feishuGroupNotConnected": [.text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), .arg("bot"), .text(" connect\" here.")],
+        "server.feishuGroupSwitchedOff": [.text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")],
+        "server.feishuGroupNotAllowed": [.text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")],
+        "server.feishuGroupEmpty": [.text("Say what you want done after @"), .arg("bot"), .text(", for example: @"), .arg("bot"), .text(" fix the failing test.")],
+        "server.feishuGroupNotLinked": [.text("This topic isn't linked to a session. To start one, send \"@"), .arg("bot"), .text(" "), .arg("example"), .text("\" in the group, not in a topic.")],
+        "server.feishuGroupRequestWord": [.text("request")],
+        "server.feishuGroupBusy": [.plural("limit", ["one": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" session running, the most its connection allows at a time. Try again when one finishes.")], "other": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" sessions running, the most its connection allows at a time. Try again when one finishes.")]])],
+        "server.feishuGroupDailyLimit": [.plural("limit", ["one": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" session today, the most its connection allows in a day. Try again after midnight UTC.")], "other": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")]])],
+        "server.feishuGroupGone": [.text("Nothing was started: this group is no longer connected.")],
+        "server.feishuGroupNeutralReason": [.text("the bot's owner needs to look into it")],
+        "server.feishuEventEngineSignedOut": [.text("Engine signed out")],
+        "server.feishuEventAccountNeedsAction": [.text("Account needs action")],
+        "server.feishuEventClaudeRegionBlocked": [.text("Claude is not available on this runner")],
+        "server.feishuEventRunnerUpdating": [.text("Runner updating")],
+        "server.feishuEventRunnerOffline": [.text("Runner offline")],
+        "server.feishuEventRunnerOnline": [.text("Runner back online")],
+        "server.feishuEventConfirmationRaised": [.text("Coordinator raised this for your decision")],
+        "server.feishuEventConfirmationProblems": [.text("Problems found after you confirmed")],
+        "server.feishuEventOwnerRequest": [.text("Request for you")],
+        "server.feishuEventCrossingRequest": [.text("Cross-project request")],
+        "server.feishuEventDecisionCard": [.text("Decision for you")],
+        "server.feishuEventWatchMatched": [.text("Watch matched")],
+        "server.feishuEventLoopMissed": [.text("Wakeup loop missed")],
+        "server.feishuEventWakeupDropped": [.text("Scheduled wakeup dropped")],
+        "server.feishuEventWikiManual": [.text("Wiki switched to Manual")],
+        "server.feishuEventWikiTiered": [.text("Wiki extraction paused for cooldown")],
+        "server.feishuEventWikiMaintenance": [.text("Wiki maintenance needs attention")],
+        "server.feishuEventProjectOrphan": [.text("Nobody has this")],
+        "server.feishuEventHeldMessage": [.text("Message not sent")],
+        "server.feishuEventLandingAwaitingOwner": [.text("Merge approval needed")],
+        "server.feishuEventSchedule": [.text("Scheduled task")],
+        "server.feishuEventCondition": [.text("Condition")],
+        "server.feishuEventOrbitAlert": [.text("Orbit alert")],
     ]
 
     static let serverZhHans: [String: [Node]] = [
         "server.notFound": [.text("未找到")],
+        "server.ownerRequestTitleSettingsChange": [.plural("count", ["one": [.text("更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("更改 "), .arg("count"), .text(" 项设置？")]])],
+        "server.ownerRequestTitleBrowserSignIn": [.text("登录 "), .arg("site")],
+        "server.ownerRequestTitleWikiCreate": [.text("要为 "), .arg("repository"), .text(" 创建 Wiki 吗？")],
+        "server.ownerRequestTitleGitIdentity": [.arg("runner"), .text(" 上的 Git 需要为 "), .arg("repository"), .text(" 设置姓名和邮箱")],
+        "server.ownerRequestTitleProjectReopen": [.text("要重新打开项目“"), .arg("project"), .text("”吗？")],
+        "server.ownerRequestTitleLandingPolicyChange": [.text("要更新“"), .arg("project"), .text("”的合入策略吗？")],
+        "server.helpCategoryGetStarted": [.text("快速开始")],
+        "server.helpCategoryWorkspacesAndSessions": [.text("工作区与会话")],
+        "server.helpCategoryProjectsAndTasks": [.text("项目与任务")],
+        "server.helpCategoryWiki": [.text("Wiki")],
+        "server.helpCategoryMachinesAndEngines": [.text("机器与引擎")],
+        "server.helpCategoryModelsKeysAndAccounts": [.text("模型、密钥与账号")],
+        "server.helpCategoryPhoneAndDesktopApps": [.text("手机与桌面应用")],
+        "server.helpCategoryIntegrationsAndApi": [.text("集成与 API")],
+        "server.helpCategoryAdminAndSelfHosting": [.text("管理与自托管")],
+        "server.helpAskSourcesHeader": [.text("参考来源：")],
+        "server.helpAskNoKey": [.text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。")],
+        "server.helpAskUnreachable": [.text("无法连接 DeepSeek 或请求超时，请重试。")],
+        "server.helpAskBadStatus": [.text("DeepSeek 返回状态码 "), .arg("status"), .text("，请稍后重试。")],
+        "server.helpAskEmptyAnswer": [.text("DeepSeek 未返回回答，请重试。")],
+        "server.helpAskGenericFailed": [.text("Orbit 暂时无法回答此问题，请重试。")],
+        "server.helpAskStaleError": [.text("未收到回答，请重试。")],
+        "server.errHelpUnknownLanguage": [.text("未知的帮助语言："), .arg("language")],
+        "server.errHelpArticleNotFound": [.text("未找到该帮助文章")],
+        "server.errHelpAskContentEmpty": [.text("请输入问题内容。")],
+        "server.errHelpAskContentTooLong": [.text("问题内容不能超过 "), .arg("max"), .text(" 个字符。")],
+        "server.errHelpAskNoKey": [.text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。")],
+        "server.errHelpAskFull": [.text("此提问已达到消息上限，请发起新问题。")],
+        "server.errHelpAskWorking": [.text("上一个问题仍在回答中，请稍候。")],
+        "server.errHelpAskNotFound": [.text("未找到该提问")],
+        "server.errHelpAskNoAdmin": [.text("此 Orbit 实例上没有其他管理员可接收该问题。")],
+        "server.errFeishuOpenWorkspaceRequired": [.text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。")],
+        "server.errFeishuAppTaken": [.text("此飞书应用已连接到另一个 Orbit 账号。")],
+        "server.errFeishuNotAllowed": [.text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")],
+        "server.errFeishuNoApp": [.text("此账号尚未连接飞书应用。")],
+        "server.errFeishuNoOwner": [.text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")],
+        "server.errFeishuAppOff": [.text("此飞书应用已关闭，请先开启后再发送测试消息。")],
+        "server.errFeishuSecretUnreadable": [.text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")],
+        "server.errFeishuSendFailed": [.text("飞书未能送达测试消息（"), .arg("reason"), .text("）。")],
+        "server.errFeishuCredentialsEmpty": [.text("请同时填写 App ID 和 App Secret。")],
+        "server.errFeishuCredentialsRejected": [.text("飞书拒绝了此 App ID 和 App Secret："), .arg("reason"), .text("（错误码 "), .arg("code"), .text("）。未保存任何更改。")],
+        "server.errFeishuUnreachable": [.text("Orbit 无法向 "), .arg("host"), .text(" 验证这些凭据（"), .arg("reason"), .text("）。未保存任何更改，请重试。")],
+        "server.errFeishuChatTicketInvalid": [.text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")],
+        "server.errFeishuChatBotRemoved": [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")],
+        "server.errFeishuChatUsesAppSettings": [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")],
+        "server.errFeishuChatNotFound": [.text("未找到该已连接的群聊。")],
+        "server.errWorkspaceNotFound": [.text("未找到该工作区。")],
+        "server.errSessionEnded": [.text("会话已结束")],
+        "server.errSessionInTrash": [.text("会话已在回收站中")],
+        "server.errSessionNoRunner": [.text("此工作区尚未绑定运行节点。")],
+        "server.errWorkspaceDisabled": [.text("此工作区已禁用。")],
+        "server.errTranslationFailed": [.text("消息翻译失败。")],
+        "server.feishuOpenInOrbit": [.text("在 Orbit 中打开")],
+        "server.feishuDetailsHidden": [.text("已根据你的设置隐藏详情")],
+        "server.feishuCutNote": [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")],
+        "server.feishuTooLongNote": [.text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。")],
+        "server.feishuReplyHint": [.text("直接回复此消息即可向会话发送回复。")],
+        "server.feishuAnswerInOrbit": [.text("请在 Orbit 中处理。")],
+        "server.feishuUntitledSession": [.text("未命名会话")],
+        "server.feishuStartedBySomeone": [.text("一位飞书用户")],
+        "server.feishuStartedBySomeGroup": [.text("某个群聊")],
+        "server.feishuStartedByDirect": [.text("由 "), .arg("who"), .text(" 在私聊中发起")],
+        "server.feishuStartedByGroup": [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")],
+        "server.feishuApprovalsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])],
+        "server.feishuApprovalsCount": [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])],
+        "server.feishuStatusFinished": [.text("已完成")],
+        "server.feishuStatusFailed": [.text("已失败")],
+        "server.feishuAgentSentMessage": [.text("智能体给你发来一条消息")],
+        "server.feishuNeedsYourReplyTool": [.text("等待你的回复 · "), .arg("tool")],
+        "server.feishuAgentAskedQuestion": [.text("智能体向你提出了一个问题")],
+        "server.feishuConfirmPrefix": [.text("待确认："), .arg("kind")],
+        "server.feishuAllowOnce": [.text("允许一次")],
+        "server.feishuDeny": [.text("拒绝")],
+        "server.feishuSubmit": [.text("提交")],
+        "server.feishuChooseOne": [.text("选择一项")],
+        "server.feishuChooseOneOrMore": [.text("选择一项或多项")],
+        "server.feishuOrTypeOwnAnswer": [.text("或输入你的回答")],
+        "server.feishuProjectCreateBind": [.text("此会话将成为该项目的协调者。")],
+        "server.feishuProjectCreateNew": [.text("将开启新的协调者会话。")],
+        "server.feishuProjectCreateNewInWorkspace": [.text("将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")],
+        "server.feishuProjectCreateNewWithCurrent": [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将开启新的协调者会话。")],
+        "server.feishuProjectCreateNewWithCurrentInWorkspace": [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")],
+        "server.feishuOwnerItemApproveMerge": [.text("合并到主分支需要你的批准")],
+        "server.feishuOwnerItemCoordinatorQuestion": [.text("协调者有一个问题")],
+        "server.feishuOwnerItemEscalated": [.text("已升级交由你处理")],
+        "server.feishuOwnerItemFusePaused": [.text("协调者已自动暂停")],
+        "server.feishuOwnerItemLandedWithoutConfirmation": [.text("未经你确认已合入")],
+        "server.feishuOrbitCardTaskCreate": [.text("创建任务")],
+        "server.feishuOrbitCardTaskBatch": [.text("批量创建任务")],
+        "server.feishuOrbitCardProjectCreate": [.text("创建项目")],
+        "server.feishuOrbitCardAgentCreate": [.text("创建工作区")],
+        "server.feishuOrbitCardAgentUpdate": [.text("修改工作区")],
+        "server.feishuOrbitCardAgentDelete": [.text("删除工作区")],
+        "server.feishuOrbitCardRunnerDelete": [.text("删除运行节点")],
+        "server.feishuOrbitCardBrowserClearLogins": [.text("清除已保存的登录状态")],
+        "server.feishuOrbitCardDagChange": [.text("调整依赖关系")],
+        "server.feishuOrbitCardBlockerResolve": [.text("解决阻塞项")],
+        "server.feishuOrbitCardSkipMergeCheck": [.text("跳过合并检查直接合入")],
+        "server.feishuOrbitCardUpdateIntegration": [.text("修改合并检查")],
+        "server.feishuOrbitCardProviderCreate": [.text("添加提供商")],
+        "server.feishuOrbitCardProviderUpdate": [.text("修改提供商")],
+        "server.feishuOrbitCardProviderDelete": [.text("移除提供商")],
+        "server.feishuOrbitCardFallback": [.text("Orbit 确认")],
+        "server.feishuConnectGroupTitle": [.text("连接此群聊")],
+        "server.feishuConnectGroupNamedTitle": [.text("连接群聊 "), .arg("chatName")],
+        "server.feishuConnectGroupButton": [.text("选择设置")],
+        "server.feishuConnectGroupBody": [.text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")],
+        "server.feishuConnectGroupExpiry": [.plural("minutes", ["one": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")], "other": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")]])],
+        "server.feishuPickerTitle": [.text("选择默认工作区")],
+        "server.feishuPickerBody": [.text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")],
+        "server.feishuPickerChosenTitle": [.text("已设置默认工作区")],
+        "server.feishuPickerChosenBody": [.text("在此发送新消息将在 "), .arg("name"), .text(" 中开启会话。重新发送消息即可开始。")],
+        "server.feishuStatusEmptyTitle": [.text("暂无待办事项")],
+        "server.feishuStatusEmptyBody": [.text("Orbit 中目前没有等待你处理的事项。")],
+        "server.feishuStatusWaitingTitle": [.text("等待你处理 · "), .arg("count")],
+        "server.feishuStatusMore": [.text("Orbit 中还有 "), .arg("count"), .text(" 项。")],
+        "server.feishuReplyCutNote": [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")],
+        "server.feishuReplyCutNoteGroup": [.text("（内容过长已截断。）")],
+        "server.feishuOutcomeNoLongerWaiting": [.text("Orbit 中已无需等待 · "), .arg("time")],
+        "server.feishuOutcomeAllowedInFeishu": [.text("已在飞书中允许 · "), .arg("time")],
+        "server.feishuOutcomeAllowedInOrbit": [.text("已在 Orbit 中允许 · "), .arg("time")],
+        "server.feishuOutcomeAllowed": [.text("已允许 · "), .arg("time")],
+        "server.feishuOutcomeDeniedInFeishu": [.text("已在飞书中拒绝 · "), .arg("time")],
+        "server.feishuOutcomeDeniedInOrbit": [.text("已在 Orbit 中拒绝 · "), .arg("time")],
+        "server.feishuOutcomeDenied": [.text("已拒绝 · "), .arg("time")],
+        "server.feishuOutcomeAnsweredInFeishu": [.text("已在飞书中回复 · "), .arg("time")],
+        "server.feishuOutcomeAnsweredInOrbit": [.text("已在 Orbit 中回复 · "), .arg("time")],
+        "server.feishuOutcomeAnswered": [.text("已回复 · "), .arg("time")],
+        "server.feishuOutcomeResolvedInOrbit": [.text("已在 Orbit 中解决 · "), .arg("time")],
+        "server.feishuCoordinatorFallbackPrefix": [.text("未经协调者审核 · ")],
+        "server.feishuCardWorking": [.text("处理中…")],
+        "server.feishuCardAllowed": [.text("已允许。")],
+        "server.feishuCardDenied": [.text("已拒绝。")],
+        "server.feishuCardAnswered": [.text("回答已发送。")],
+        "server.feishuCardIncomplete": [.text("请回答所有问题后再提交。")],
+        "server.feishuCardQuestionHidden": [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")],
+        "server.feishuCardStale": [.text("已在 Orbit 中处理。")],
+        "server.feishuCardOff": [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")],
+        "server.feishuCardRemember": [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")],
+        "server.feishuCardOpenInOrbit": [.text("请在 Orbit 中处理。")],
+        "server.feishuOwnerConnected": [.text("你已绑定为此 Orbit 机器人的所有者。")],
+        "server.feishuOwnerExpired": [.text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。")],
+        "server.feishuOwnerInvalid": [.text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。")],
+        "server.feishuOwnerGroup": [.text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。")],
+        "server.feishuOwnerDisconnected": [.text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。")],
+        "server.feishuOwnerTest": [.text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。")],
+        "server.feishuOwnerStranger": [.text("此机器人仅接收所有者的私聊消息。")],
+        "server.feishuOwnerNoOwner": [.text("此机器人尚未完成设置。")],
+        "server.feishuOwnerStrangerCard": [.text("只有此机器人的所有者才能操作此卡片。")],
+        "server.feishuDirectNonText": [.text("目前仅支持文本消息。")],
+        "server.feishuDirectHelp": [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")],
+        "server.feishuDirectNotLinked": [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")],
+        "server.feishuDirectNoWorkspace": [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")],
+        "server.feishuDirectStarted": [.text("已启动 · "), .arg("title"), .text(" · "), .arg("workspace")],
+        "server.feishuDirectNotStarted": [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")],
+        "server.feishuDirectNotSent": [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")],
+        "server.feishuDirectWorkspaceGone": [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")],
+        "server.feishuDirectWorkspaceChosen": [.text("默认工作区："), .arg("name")],
+        "server.feishuOpenDirectStarted": [.text("已启动 · "), .arg("title")],
+        "server.feishuOpenDirectNotLinked": [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")],
+        "server.feishuOpenDirectNotStarted": [.text("未能启动会话："), .arg("reason"), .text("。")],
+        "server.feishuOpenDirectNotSent": [.text("未能将此消息发送到会话："), .arg("reason"), .text("。")],
+        "server.feishuOpenNotAvailable": [.text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")],
+        "server.feishuOpenPersonRunning": [.plural("count", ["one": [.text("你已有 1 个会话正在运行，请等待其完成后再试。")], "other": [.text("你已有 "), .arg("count"), .text(" 个会话正在运行，请等待其中一个完成后再试。")]])],
+        "server.feishuOpenPersonDaily": [.plural("count", ["one": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")], "other": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")]])],
+        "server.feishuOpenTotalRunning": [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])],
+        "server.feishuOpenTotalDaily": [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])],
+        "server.feishuOpenSwitchedOff": [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")],
+        "server.feishuGroupConnectSent": [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")],
+        "server.feishuGroupStrangerConnect": [.text("只有此机器人的所有者才能连接此群聊。")],
+        "server.feishuGroupExternal": [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")],
+        "server.feishuGroupUnreadable": [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")],
+        "server.feishuGroupNotConnected": [.text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), .arg("bot"), .text(" connect”进行连接。")],
+        "server.feishuGroupSwitchedOff": [.text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")],
+        "server.feishuGroupNotAllowed": [.text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")],
+        "server.feishuGroupEmpty": [.text("请在 @"), .arg("bot"), .text(" 后说明你的需求，例如：@"), .arg("bot"), .text(" 修复失败的测试。")],
+        "server.feishuGroupNotLinked": [.text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), .arg("bot"), .text(" "), .arg("example"), .text("”，而非在话题内发送。")],
+        "server.feishuGroupRequestWord": [.text("需求")],
+        "server.feishuGroupBusy": [.plural("limit", ["one": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")], "other": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。")]])],
+        "server.feishuGroupDailyLimit": [.plural("limit", ["one": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")], "other": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")]])],
+        "server.feishuGroupGone": [.text("未能启动会话：此群聊已断开连接。")],
+        "server.feishuGroupNeutralReason": [.text("需要由机器人所有者处理")],
+        "server.feishuEventEngineSignedOut": [.text("引擎已退出登录")],
+        "server.feishuEventAccountNeedsAction": [.text("账号需要处理")],
+        "server.feishuEventClaudeRegionBlocked": [.text("此运行节点不可用 Claude")],
+        "server.feishuEventRunnerUpdating": [.text("运行节点正在更新")],
+        "server.feishuEventRunnerOffline": [.text("运行节点已离线")],
+        "server.feishuEventRunnerOnline": [.text("运行节点已恢复在线")],
+        "server.feishuEventConfirmationRaised": [.text("协调者提交此项待你决策")],
+        "server.feishuEventConfirmationProblems": [.text("确认后发现问题")],
+        "server.feishuEventOwnerRequest": [.text("待你处理的请求")],
+        "server.feishuEventCrossingRequest": [.text("跨项目请求")],
+        "server.feishuEventDecisionCard": [.text("待你决策")],
+        "server.feishuEventWatchMatched": [.text("监控条件已触发")],
+        "server.feishuEventLoopMissed": [.text("定时唤醒已错过")],
+        "server.feishuEventWakeupDropped": [.text("计划唤醒已丢弃")],
+        "server.feishuEventWikiManual": [.text("Wiki 已切换为手动模式")],
+        "server.feishuEventWikiTiered": [.text("Wiki 提取已暂停冷却")],
+        "server.feishuEventWikiMaintenance": [.text("Wiki 维护需要关注")],
+        "server.feishuEventProjectOrphan": [.text("当前无人负责")],
+        "server.feishuEventHeldMessage": [.text("消息未发送")],
+        "server.feishuEventLandingAwaitingOwner": [.text("需要批准合入")],
+        "server.feishuEventSchedule": [.text("定时任务")],
+        "server.feishuEventCondition": [.text("条件触发")],
+        "server.feishuEventOrbitAlert": [.text("Orbit 提醒")],
     ]
 }

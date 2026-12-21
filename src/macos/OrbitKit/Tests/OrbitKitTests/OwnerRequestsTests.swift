@@ -538,4 +538,76 @@ final class OwnerRequestsTests: XCTestCase {
         XCTAssertEqual(OwnerRequests.resolutionTurnRequestId(done), "34uabc")
         XCTAssertNil(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
     }
+
+    func testLocalizedDisplayTitleForSystemKinds() {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+
+        let settingsOne = OwnerRequest(
+            id: "1", kind: .settingsChange, title: "Change 1 setting?", why: "w", askedBySessionId: "s",
+            createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["changes": .array([.object(["key": .string("theme")])])])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(settingsOne, l10n: en), "Change 1 setting?")
+        XCTAssertEqual(OwnerRequests.displayTitle(settingsOne, l10n: zh), "更改 1 项设置？")
+
+        let settingsMany = OwnerRequest(
+            id: "2", kind: .settingsChange, title: "Change 2 settings?", why: "w", askedBySessionId: "s",
+            createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["changes": .array([.object(["key": .string("theme")]), .object(["key": .string("recaps")])])])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(settingsMany, l10n: en), "Change 2 settings?")
+        XCTAssertEqual(OwnerRequests.displayTitle(settingsMany, l10n: zh), "更改 2 项设置？")
+
+        let signIn = OwnerRequest(
+            id: "3", kind: .browserSignIn, title: "Sign in to github.com", why: "w",
+            browserSite: "github.com", askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z"
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(signIn, l10n: en), "Sign in to github.com")
+        XCTAssertEqual(OwnerRequests.displayTitle(signIn, l10n: zh), "登录 github.com")
+
+        let wiki = OwnerRequest(
+            id: "4", kind: .wikiCreate, title: "Create a wiki for lfs-builder?", why: "w",
+            repoUrlNorm: "github.com/acme/lfs-builder", askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z"
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(wiki, l10n: en), "Create a wiki for lfs-builder?")
+        XCTAssertEqual(OwnerRequests.displayTitle(wiki, l10n: zh), "要为 lfs-builder 创建 Wiki 吗？")
+
+        let git = OwnerRequest(
+            id: "5", kind: .gitIdentity, title: "Git on build-box needs a name and email for orbit", why: "w",
+            askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["runnerName": .string("build-box"), "root": .string("/root/orbit")])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(git, l10n: en), "Git on build-box needs a name and email for orbit")
+        XCTAssertEqual(OwnerRequests.displayTitle(git, l10n: zh), "build-box 上的 Git 需要为 orbit 设置姓名和邮箱")
+
+        let reopen = OwnerRequest(
+            id: "6", kind: .projectReopen, title: "Reopen project “Language switching”?", why: "w",
+            askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["projectId": .string("p1"), "projectTitle": .string("Language switching")])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(reopen, l10n: en), "Reopen project “Language switching”?")
+        XCTAssertEqual(OwnerRequests.displayTitle(reopen, l10n: zh), "要重新打开项目“Language switching”吗？")
+
+        let reopenLegacy = OwnerRequest(
+            id: "6b", kind: .projectReopen, title: "Reopen project “Legacy”?", why: "w",
+            askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["projectId": .string("p1")])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(reopenLegacy, l10n: zh), "要重新打开项目“Legacy”吗？")
+
+        let landing = OwnerRequest(
+            id: "7", kind: .landingPolicyChange, title: "Update landing policy for “Language switching”?", why: "w",
+            askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z",
+            payload: .object(["projectId": .string("p1"), "projectTitle": .string("Language switching")])
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(landing, l10n: en), "Update landing policy for “Language switching”?")
+        XCTAssertEqual(OwnerRequests.displayTitle(landing, l10n: zh), "要更新“Language switching”的合入策略吗？")
+
+        let decision = OwnerRequest(
+            id: "8", kind: .decision, title: "Pick a database", why: "w",
+            askedBySessionId: "s", createdAt: "2026-12-21T00:00:00Z"
+        )
+        XCTAssertEqual(OwnerRequests.displayTitle(decision, l10n: zh), "Pick a database")
+    }
 }

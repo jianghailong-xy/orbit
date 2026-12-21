@@ -722,6 +722,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           why: text.why,
           payload: newProjectReopenPayload({
             projectId,
+            projectTitle: project.title,
             statusAtAsk: project.status as ProjectReopenSettledStatus,
             settledAt: projectSettledAt(project),
             plannedWork: text.plannedWork,
@@ -905,6 +906,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
       const payload = newLandingPolicyChangePayload({
         projectId,
+        projectTitle: project.title,
         basePolicyRevision: currentPolicy?.policyRevision ?? 0,
         previousPolicyText: currentPolicy?.policyText ?? '',
         proposedPolicyText: text.policyText,
