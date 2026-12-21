@@ -19,6 +19,7 @@ import { sessionEngine } from '../providers/session-engine';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { heldFilter } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
+import { declareHoldLease } from '../sessions/lost-runner-run';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { TURN_STATE_SELECT, turnStateFilter, turnStateOf, type TurnState } from '../sessions/session-turn-state';
 import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
@@ -1440,10 +1441,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         },
       });
       const arm = new Date();
-      // The reserved lease is written on a held row, which the engine acquisition guard (migration 0414,
-      // common/session-scheduling.ts) exempts only on a revive: this replica reads session engines, and says so first.
-      if (opts.holdForRunner === true && opts.armRetry === true) {
-        await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
+      // The reserved lease is written on a held row, which the engine acquisition guards (common/session-scheduling.ts)
+      // exempt only on a revive, so what they ask is declared first. The runner's row in somebody else's hands: the
+      // guards would drop the hold, and the run is left for the next sweep rather than ended.
+      if (opts.holdForRunner === true && opts.armRetry === true && !(await declareHoldLease(tx, sessionId))) {
+        return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
       }
       const held = opts.holdForRunner === true && opts.armRetry === true && (await holdSession(arm)).count > 0;
       let res = held ? { count: 1 } : opts.armRetry ? await endSession(arm) : { count: 0 };
