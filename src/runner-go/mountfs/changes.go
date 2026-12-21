@@ -625,52 +625,48 @@ func (s *Server) takeDirty() ([]string, map[string]int) {
 	return keys, dirty
 }
 
-// refreshAll reads every path again and sends what it finds, holding the view a chunk of paths
-// at a time so that requests are not held behind a burst. It returns the paths it left for later
-// because the stream stopped taking what is queued.
-func (s *Server) refreshAll(keys []string, flags map[string]int) []string {
-	budget := s.tune.inline
-	for len(keys) > 0 {
-		s.mu.Lock()
-		room := s.cur != nil && s.controlRoomLocked()
-		s.mu.Unlock()
-		if !room {
-			return keys
+// refreshPass publishes one chunk of watcher changes and returns the unprocessed suffix.
+func (s *Server) refreshPass(keys []string, flags map[string]int, budget *int) []string {
+	start := time.Now()
+	defer func() { s.stats.sample(&s.stats.refreshPass, time.Since(start)) }()
+	s.mu.Lock()
+	room := s.cur != nil && s.controlRoomLocked()
+	s.mu.Unlock()
+	if !room {
+		return keys
+	}
+	n := min(len(keys), refreshChunk)
+	s.lockChangeView()
+	b := &batch{s: s}
+	var held *dir
+	heldKey := "\x00"
+	for _, key := range keys[:n] {
+		comps := splitKey(key)
+		if len(comps) == 0 {
+			s.refreshRoot(b)
+			continue
 		}
-		n := min(len(keys), refreshChunk)
-		s.viewMu.Lock()
-		b := &batch{s: s}
-		var held *dir
-		heldKey := "\x00"
-		for _, key := range keys[:n] {
-			comps := splitKey(key)
-			if len(comps) == 0 {
-				s.refreshRoot(b)
-				continue
-			}
-			pkey := keyOf(comps[:len(comps)-1])
-			if pkey != heldKey {
-				if held != nil {
-					held.close()
-				}
-				held, heldKey = nil, pkey
-				if d, e := s.root.walk(comps[:len(comps)-1]); e == OK {
-					held = d
-				}
-			}
+		pkey := keyOf(comps[:len(comps)-1])
+		if pkey != heldKey {
 			if held != nil {
-				s.refresh(held, pkey, comps, flags[key], b, &budget)
+				held.close()
 			}
-			s.yieldView(b)
+			held, heldKey = nil, pkey
+			if d, e := s.root.walk(comps[:len(comps)-1]); e == OK {
+				held = d
+			}
 		}
 		if held != nil {
-			held.close()
+			s.refresh(held, pkey, comps, flags[key], b, budget)
 		}
-		b.flush()
-		s.viewMu.Unlock()
-		keys = keys[n:]
+		s.yieldView(b)
 	}
-	return nil
+	if held != nil {
+		held.close()
+	}
+	b.flush()
+	s.viewMu.Unlock()
+	return keys[n:]
 }
 
 // refreshRoot sends the root's own attributes, which move when an entry is made or removed in it.
@@ -812,7 +808,7 @@ func (s *Server) expandWaiting() {
 		return // gone, with its mark, before its turn came
 	}
 	comps := splitKey(key)
-	s.viewMu.Lock()
+	s.lockChangeView()
 	defer s.viewMu.Unlock()
 	b := &batch{s: s}
 	budget := s.tune.inline
@@ -880,7 +876,7 @@ func (s *Server) scanStep() {
 		return
 	}
 	comps := splitKey(key)
-	s.viewMu.Lock()
+	s.lockChangeView()
 	defer s.viewMu.Unlock()
 	d, e := s.root.walk(comps)
 	if e != OK {
@@ -976,7 +972,7 @@ func (s *Server) noteUnsettledLocked(key string, ctime int64) {
 }
 
 // settleTake pops the items of one queue whose time has come.
-func (s *Server) settleTake(q *[]settleItem, now int64, keys *[]string, next *time.Time) {
+func (s *Server) settleTake(q *[]settleItem, now int64, keys *[]string) {
 	for len(*q) > 0 {
 		head := (*q)[0]
 		if s.settleDue[head.key] != head.due {
@@ -984,9 +980,6 @@ func (s *Server) settleTake(q *[]settleItem, now int64, keys *[]string, next *ti
 			continue
 		}
 		if head.due > now {
-			if at := time.Unix(0, head.due); next.IsZero() || at.Before(*next) {
-				*next = at
-			}
 			return
 		}
 		*q = (*q)[1:]
@@ -995,19 +988,30 @@ func (s *Server) settleTake(q *[]settleItem, now int64, keys *[]string, next *ti
 	}
 }
 
-// settleDueNow reads again the files whose time has come, and reports when the next is due.
-func (s *Server) settleDueNow() (next time.Time) {
+func (s *Server) nextSettleLocked() (next time.Time) {
+	for _, q := range [][]settleItem{s.settleQ, s.settleSlowQ} {
+		if len(q) > 0 {
+			if at := time.Unix(0, q[0].due); next.IsZero() || at.Before(next) {
+				next = at
+			}
+		}
+	}
+	return next
+}
+
+// settleDueNow reads again the files whose time has come.
+func (s *Server) settleDueNow() {
 	now := s.clk.now().UnixNano()
 	var keys []string
 	s.mu.Lock()
-	s.settleTake(&s.settleQ, now, &keys, &next)
-	s.settleTake(&s.settleSlowQ, now, &keys, &next)
+	s.settleTake(&s.settleQ, now, &keys)
+	s.settleTake(&s.settleSlowQ, now, &keys)
 	s.mu.Unlock()
 	if len(keys) == 0 {
-		return next
+		return
 	}
 	sort.Strings(keys)
-	s.viewMu.Lock()
+	s.lockChangeView()
 	b := &batch{s: s}
 	for _, key := range keys {
 		comps := splitKey(key)
@@ -1041,7 +1045,12 @@ func (s *Server) settleDueNow() (next time.Time) {
 	}
 	b.flush()
 	s.viewMu.Unlock()
-	return next
+}
+
+func (s *Server) lockChangeView() {
+	start := time.Now()
+	s.viewMu.Lock()
+	s.stats.sample(&s.stats.viewWait, time.Since(start))
 }
 
 // yieldView lets requests waiting for the view in between two paths of one of the change loop's
@@ -1054,5 +1063,5 @@ func (s *Server) yieldView(b *batch) {
 	}
 	b.flush()
 	s.viewMu.Unlock()
-	s.viewMu.Lock()
+	s.lockChangeView()
 }
