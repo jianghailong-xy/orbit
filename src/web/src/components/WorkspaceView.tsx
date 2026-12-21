@@ -1,6 +1,6 @@
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
-import { usePicturesInFlight } from '../lib/picturesInFlight';
+import { useLoadsInFlight } from '../lib/loadsInFlight';
 import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
 import { useRevealHeld } from '../lib/useRevealHeld';
 import { PanelResizer } from './ui/PanelResizer';
@@ -7966,16 +7966,16 @@ export function WorkspaceView({
   // A cold open shows its conversation once, whole (useRevealHeld): its rows are laid out hidden
   // behind the skeleton until the window has settled and what draws around it has come — every card
   // a first read is still coming for (the Tasks strip, schedule cards, a coordinator's open items,
-  // landing and decision cards), and the pictures in its rows.
+  // landing and decision cards), the composer band's rows, and the pictures in its rows.
   const firstReadsInFlight = useFirstReadsInFlight();
-  const picturesInFlight = usePicturesInFlight();
+  const loadsInFlight = useLoadsInFlight();
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
   const revealHeld = useRevealHeld({
     sessionId: selectedId ?? null,
     seeding: !!selectedId && eventsSessionId === selectedId && seeding,
     landed: transcriptLanded,
     eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
-    pending: settling || createdTasks.isLoading || firstReadsInFlight || picturesInFlight,
+    pending: settling || createdTasks.isLoading || firstReadsInFlight || loadsInFlight,
   });
   // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
   useReportChatOnScreen(transcriptLanded && !revealHeld);
