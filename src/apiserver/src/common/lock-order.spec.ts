@@ -19,7 +19,11 @@ const workspacesService = read('src/workspaces/workspaces.service.ts');
 const dispatchBoundary = read('prisma/migrations/0122_project_dispatch_boundary/migration.sql');
 const acceptanceRun = read('prisma/migrations/0127_project_acceptance_run/migration.sql');
 const acceptanceOnly = read('prisma/migrations/0182_project_done_gate_acceptance_only/migration.sql');
-const dependencyRevision = read('prisma/migrations/0132_task_dependency_revision/migration.sql');
+// 0132 is where `task_dependency_dispatch_touch` was dropped; found by number, because the rest of
+// what that migration installed went with 2341.
+const touchRemoval = read(`prisma/migrations/${readdirSync(path.resolve(__dirname, '../../prisma/migrations'))
+  .find((name) => name.startsWith('0132_'))}/migration.sql`);
+const dispatchEpoch = read('prisma/migrations/0137_task_run_request_receipt/migration.sql');
 
 /**
  * Every statement in this repo that writes a `task` or `task_dependency` row, and what each one
@@ -165,22 +169,22 @@ const TASK_WRITE_SOURCES: ReadonlyArray<{
     note:
       'Rank 10 and nothing else since 0132. A restructure writes only edges, and an edge write no ' +
       'longer re-writes its dependent Task, so there is no second write of a task row to ' +
-      're-check task_creator_session_id_fkey against and no creator Session to pre-lock. The ' +
-      'dispatch boundary it used to buy is task_dependency_revision, advanced at rank 70.',
+      're-check task_creator_session_id_fkey against and no creator Session to pre-lock. Its ' +
+      'statement triggers advance the dependents\' task_dispatch_epoch rows, at rank 70.',
   },
   {
     file: 'tasks.service.ts',
     method: 'addDependency',
     statements: ['taskDependency.create'],
     holds: ['await this.lockDependencyGraph(tx, ownerId);'],
-    note: 'Rank 10 for the cycle check. The INSERT itself advances the revision at rank 70.',
+    note: 'Rank 10 for the cycle check. The INSERT itself advances the dispatch epoch at rank 70.',
   },
   {
     file: 'tasks.service.ts',
     method: 'removeDependency',
     statements: ['taskDependency.deleteMany'],
     holds: ['await this.lockDependencyGraph(tx, ownerId);'],
-    note: 'The DELETE advances the same revision row as the INSERT, so it takes the same locks.',
+    note: 'The DELETE advances the same dispatch epoch row as the INSERT, so it takes the same locks.',
   },
   {
     file: 'tasks.service.ts',
@@ -467,26 +471,23 @@ test('the compatibility arguments still describe the code they are about', () =>
 });
 
 test('the triggers the order is derived from are still declared the way it assumes', () => {
-  // Rank 70 is a relation of its own because an edge write advances it and the dispatch decision
-  // reads the edge set under it — and because 0132 REMOVED the touch that used to serve as the
-  // boundary, which is what took rank 30 off the pure edge paths.
-  assert.equal(/CREATE TRIGGER "task_dependency_dispatch_touch"/.test(dependencyRevision), false);
-  assert.match(dependencyRevision, /DROP TRIGGER "task_dependency_dispatch_touch" ON "task_dependency"/);
+  // Rank 70 is last because an edge write advances it from a statement trigger, after the edge
+  // (60) — and because 0132 REMOVED the touch that used to re-write the dependent Task, which is
+  // what took rank 30 off the pure edge paths.
+  assert.equal(/CREATE TRIGGER "task_dependency_dispatch_touch"/.test(touchRemoval), false);
+  assert.match(touchRemoval, /DROP TRIGGER "task_dependency_dispatch_touch" ON "task_dependency"/);
   for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
     assert.match(
-      dependencyRevision,
-      new RegExp(`CREATE TRIGGER "task_dependency_revision_${event.toLowerCase()}"\\s+AFTER ${event} ON "task_dependency"`),
-      `the ${event} half of the revision boundary is not declared the way rank 70 assumes`,
+      dispatchEpoch,
+      new RegExp(`CREATE TRIGGER "task_dispatch_epoch_edges_${event.toLowerCase()}"\\s+AFTER ${event} ON "task_dependency"`),
+      `the ${event} half of the edge epoch advance is not declared the way rank 70 assumes`,
     );
   }
   // Statement-level with a transition table, which is what "once per Task per batch" means.
-  assert.equal(/FOR EACH ROW EXECUTE FUNCTION "task_dependency_revision/.test(dependencyRevision), false);
-  assert.match(dependencyRevision, /REFERENCING NEW TABLE AS new_edges/);
+  assert.equal(/FOR EACH ROW EXECUTE FUNCTION "task_dispatch_epoch/.test(dispatchEpoch), false);
+  assert.match(dispatchEpoch, /AFTER INSERT ON "task_dependency" REFERENCING NEW TABLE AS new_edges/);
   // Sorted acquisition, in one statement, above the UPDATE that advances them.
-  assert.match(dependencyRevision, /ORDER BY r\."task_id" FOR NO KEY UPDATE/);
-  // Every Task has a row, or the empty edge set would have nothing to lock again.
-  assert.match(dependencyRevision, /AFTER INSERT ON "task" REFERENCING NEW TABLE AS new_tasks/);
-  assert.match(dependencyRevision, /INSERT INTO "task_dependency_revision" \("task_id"\) SELECT "id" FROM "task"/);
+  assert.match(dispatchEpoch, /ORDER BY e\."task_id" FOR NO KEY UPDATE/);
   // Rank 40 is below `session` because the capacity fence is a BEFORE trigger on a Session write,
   // and it is narrowed to the three columns that can move the live-claim set — which is what keeps
   // it out of a telemetry batch entirely.

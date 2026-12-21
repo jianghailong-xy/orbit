@@ -414,22 +414,6 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     class: 'guard',
     purpose: 'Refuses any update of a convergence decision with `CONVERGENCE_DECISION_IMMUTABLE`.',
   },
-  task_dependency_revision_bump_delete: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task that lost a dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_bump_insert: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task that gained a dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_bump_update: {
-    class: 'derived',
-    purpose: 'Once per statement, advances `task_dependency_revision` for each task on either side of a changed dependency edge; no application code reads that counter.',
-  },
-  task_dependency_revision_seed: {
-    class: 'derived',
-    purpose: 'Once per statement, inserts a `task_dependency_revision` row for each new task; no application code reads that counter.',
-  },
   task_dispatch_epoch_bump_edges_delete: {
     class: 'derived',
     purpose: 'Once per statement, advances `task_dispatch_epoch` for each task that lost a dependency edge, so a run request made before the change no longer matches.',

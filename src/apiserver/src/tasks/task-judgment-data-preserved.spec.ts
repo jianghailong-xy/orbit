@@ -4062,7 +4062,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2331_session_non_live_trigger_fast_path',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2335_attachment_image_size'],
+      '2335_attachment_image_size',
+      // 2341 drops 0132's dependency revision: its table, the seed trigger on `task`, the three advance triggers on
+      // `task_dependency` and their five functions, after refusing if anything else depends on them. Catalog changes
+      // only: no row of `task`, `task_dependency` or a ledger table is written, and no preserved relation, trigger,
+      // function or DONE fence is named.
+      '2341_retire_task_dependency_revision'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

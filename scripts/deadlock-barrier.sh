@@ -9,7 +9,7 @@
 #   scripts/deadlock-barrier.sh task-retry     # a real deadlock victim re-running a Task create
 #   scripts/deadlock-barrier.sh session-scope  # the 0133 Session event-source scope regression
 #   scripts/deadlock-barrier.sh lock-order     # the canonical lock order, from both arrival orders
-#   scripts/deadlock-barrier.sh dependency-revision  # the 0132 dispatch boundary, both commit orders
+#   scripts/deadlock-barrier.sh dispatch-dependency-check  # 0132's commit-time prerequisite check
 #   scripts/deadlock-barrier.sh dispatch-epoch # the 0137 two-pass advance vs 0154's one batch
 #   scripts/deadlock-barrier.sh evidence       # N10 completion evidence against real PostgreSQL
 #   scripts/deadlock-barrier.sh judgment       # N11/N12 request, signoff and delivery lifecycle
@@ -50,8 +50,8 @@ TARGET="baseline"; KEEP=0
 for arg in "$@"; do
   case "$arg" in
     --keep) KEEP=1 ;;
-    baseline|three-party|spec|retry|boundary|task-retry|session-scope|lock-order|dependency-revision|dispatch-epoch|reorder|evidence|judgment|completion-input|status-derived-e2e|all) TARGET="$arg" ;;
-    *) echo "usage: $(basename "$0") [baseline|three-party|spec|retry|boundary|task-retry|session-scope|lock-order|dependency-revision|dispatch-epoch|reorder|evidence|judgment|completion-input|status-derived-e2e|all] [--keep]" >&2; exit 2 ;;
+    baseline|three-party|spec|retry|boundary|task-retry|session-scope|lock-order|dispatch-dependency-check|dispatch-epoch|reorder|evidence|judgment|completion-input|status-derived-e2e|all) TARGET="$arg" ;;
+    *) echo "usage: $(basename "$0") [baseline|three-party|spec|retry|boundary|task-retry|session-scope|lock-order|dispatch-dependency-check|dispatch-epoch|reorder|evidence|judgment|completion-input|status-derived-e2e|all] [--keep]" >&2; exit 2 ;;
   esac
 done
 
@@ -104,7 +104,7 @@ URL="postgresql://$ADMIN:$PASSWORD@127.0.0.1:$PORT/$DB"
 case "$TARGET" in
   # session-scope runs LAST because it rebuilds the pre-0133 trigger mid-test: an interrupted
   # run must never be able to leave a baseline executing against a schema it did not intend.
-  all) TARGETS=(spec retry boundary baseline three-party lock-order task-retry reorder dependency-revision dispatch-epoch evidence judgment completion-input status-derived-e2e session-scope) ;;
+  all) TARGETS=(spec retry boundary baseline three-party lock-order task-retry reorder dispatch-dependency-check dispatch-epoch evidence judgment completion-input status-derived-e2e session-scope) ;;
   *)   TARGETS=("$TARGET") ;;
 esac
 
@@ -126,19 +126,20 @@ run_target() {
     # committing. It runs AFTER the baselines so a run that stops early has still proven the
     # cycles it is the answer to, and BEFORE session-scope, which rebuilds a trigger mid-test.
     lock-order)  CMD=("$NODE" --test --test-concurrency=1 build/deadlock/lock-order.pg.spec.js) ;;
-    # 0132's own gate. It runs AFTER the baselines, which rebuild the pre-0132 touch for their
-    # replay, because its first assertion is that the touch is not installed — so a baseline that
-    # died before its teardown fails here loudly instead of quietly skewing everything after it.
-    # Like session-scope it rebuilds schema (the rollback case), so it does not run beside them.
-    dependency-revision)
-      CMD=("$NODE" --test --test-concurrency=1 build/deadlock/dependency-revision.pg.spec.js) ;;
+    # What 0132 left in force: the commit-time prerequisite check, and an edge write that writes no
+    # Task. It runs AFTER the baselines, which rebuild the pre-0132 touch for their replay, because
+    # its first assertion is that the touch is not installed — so a baseline that died before its
+    # teardown fails here loudly instead of quietly skewing everything after it. (Until 2341 this
+    # target was `dependency-revision` and also proved 0132's revision table, dropped since.)
+    dispatch-dependency-check)
+      CMD=("$NODE" --test --test-concurrency=1 build/deadlock/dispatch-dependency-check.pg.spec.js) ;;
     # The multi-row write whose lock order the CALLER chooses. It runs its own control first — the
     # pre-fix statement sequence, asserted to still deadlock — so a green ordered case cannot mean
     # "the two transactions never met". Its rows are its own owner's, so it does not disturb the
     # baselines and does not rebuild any schema.
     reorder)     CMD=("$NODE" --test --test-concurrency=1 build/deadlock/reorder.pg.spec.js) ;;
-    # 0137's two-pass epoch advance against 0154's single canonical batch. Like session-scope and
-    # dependency-revision it REBUILDS a live function body mid-test — its control round installs
+    # 0137's two-pass epoch advance against 0154's single canonical batch. Like session-scope it
+    # REBUILDS a live function body mid-test — its control round installs
     # 0137's advance to prove the plan really does deadlock — so it does not run beside the
     # baselines, and it re-installs 0154 before it returns. Its rows are its own owner's and carry
     # no Project, so nothing else here sees them.
