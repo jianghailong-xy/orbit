@@ -193,7 +193,7 @@ class SettingsChangeCardTest {
         assertEquals("translationEnabled", route.recordId)
         assertEquals(null, OrbitLinks.parse("orbit-settings:theme")!!.id)
         // The routing switches open Providers → Model routing at their row.
-        listOf("modelRouting", "optimizeFor").forEach {
+        listOf("modelRouting", "optimizeFor", "relaxBlockedPins", "subagentBlockedProviders").forEach {
             assertEquals(OrbitRoute(Destination.SETTINGS, "model-routing", recordId = it, origin = Origin.LINK), OrbitLinks.parse("orbit-settings:$it"))
         }
         assertNull(OrbitLinks.parse("orbit-settings:nothing"))
@@ -240,16 +240,16 @@ class SettingsChangeCardTest {
             Column {
                 MarkdownText("[Nothing](orbit-settings:nothing)", Modifier, open)
                 MarkdownText("See [Default model](orbit-settings:defaultModel) later", Modifier, open)
-                MarkdownText("[SubAgent providers](orbit-settings:subagentBlockedProviders)", Modifier, open)
+                MarkdownText("[Coordinator liveness window](orbit-settings:coordinatorLivenessWindowSeconds)", Modifier, open)
                 MarkdownText("Try **[it](orbit-settings:nothing)** now", Modifier, open)
             }
         } }
         compose.onNodeWithText("Nothing", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("See Default model later", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("SubAgent providers", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Coordinator liveness window", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Try it now", useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText(SettingsChangeCopy.openInSettings, useUnmergedTree = true).assertCountEquals(0)
-        listOf("Nothing", "See Default model later", "SubAgent providers", "Try it now").forEach { label ->
+        listOf("Nothing", "See Default model later", "Coordinator liveness window", "Try it now").forEach { label ->
             assertEquals("$label has no tappable settings link", emptyList<String>(), linkTags(label))
             compose.onNodeWithText(label, useUnmergedTree = true).performTouchInput { click() }
         }
