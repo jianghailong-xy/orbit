@@ -197,7 +197,6 @@ object Server {
     const val pushScheduleDateToday = "server.pushScheduleDateToday"
     const val pushScheduleDateTomorrow = "server.pushScheduleDateTomorrow"
     const val pushScheduleDateYesterday = "server.pushScheduleDateYesterday"
-    const val pushScheduleDateAt = "server.pushScheduleDateAt"
     const val pushConditionAgeMinutes = "server.pushConditionAgeMinutes"
     const val pushConditionAgeHours = "server.pushConditionAgeHours"
     const val pushConditionAgeDays = "server.pushConditionAgeDays"
@@ -640,17 +639,16 @@ private fun putServerEn1(m: MutableMap<String, List<Node>>) {
     m["server.pushScheduleDateToday"] = listOf(Node.Text("today"))
     m["server.pushScheduleDateTomorrow"] = listOf(Node.Text("tomorrow"))
     m["server.pushScheduleDateYesterday"] = listOf(Node.Text("yesterday"))
-    m["server.pushScheduleDateAt"] = listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time"))
     m["server.pushConditionAgeMinutes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes")))))
     m["server.pushConditionAgeHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours")))))
     m["server.pushConditionAgeDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days")))))
     m["server.pushConditionReasonTimeout"] = listOf(Node.Text("The check timed out "), Node.Arg("count"), Node.Text(" times in a row."))
     m["server.pushConditionReasonError"] = listOf(Node.Text("The check failed "), Node.Arg("count"), Node.Text(" times in a row."))
     m["server.pushConditionReasonRunnerOffline"] = listOf(Node.Text("No reading has arrived for "), Node.Arg("age"), Node.Text(": its runner may be offline."))
+    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("Its runner is asleep, so nothing is checking it."))
 }
 
 private fun putServerEn2(m: MutableMap<String, List<Node>>) {
-    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("Its runner is asleep, so nothing is checking it."))
     m["server.pushConditionLastReading"] = listOf(Node.Text("The last reading was "), Node.Arg("reading"), Node.Text(", "), Node.Arg("age"), Node.Text(" ago."))
     m["server.pushConditionNeverRead"] = listOf(Node.Text("It has not been read yet."))
     m["server.pushConditionUnknownTitle"] = listOf(Node.Text("Can't read: "), Node.Arg("text"))
@@ -750,10 +748,10 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
     m["server.feishuStatusFinished"] = listOf(Node.Text("Finished"))
     m["server.feishuStatusFailed"] = listOf(Node.Text("Failed"))
     m["server.feishuAgentSentMessage"] = listOf(Node.Text("The agent sent you a message"))
+    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("Needs your reply · "), Node.Arg("tool"))
 }
 
 private fun putServerEn3(m: MutableMap<String, List<Node>>) {
-    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("Needs your reply · "), Node.Arg("tool"))
     m["server.feishuAgentAskedQuestion"] = listOf(Node.Text("The agent asked you a question"))
     m["server.feishuConfirmPrefix"] = listOf(Node.Text("Confirm: "), Node.Arg("kind"))
     m["server.feishuAllowOnce"] = listOf(Node.Text("Allow once"))
@@ -853,10 +851,10 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes.")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC.")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
 }
 
 private fun putServerEn4(m: MutableMap<String, List<Node>>) {
-    m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("Only the owner of this bot can connect this group."))
     m["server.feishuGroupExternal"] = listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations."))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission."))
@@ -895,7 +893,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit alert"))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(437) {
+internal val serverEn: Map<String, List<Node>> = buildMap(436) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1100,17 +1098,16 @@ private fun putServerZhHans1(m: MutableMap<String, List<Node>>) {
     m["server.pushScheduleDateToday"] = listOf(Node.Text("今天"))
     m["server.pushScheduleDateTomorrow"] = listOf(Node.Text("明天"))
     m["server.pushScheduleDateYesterday"] = listOf(Node.Text("昨天"))
-    m["server.pushScheduleDateAt"] = listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time"))
     m["server.pushConditionAgeMinutes"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟")))))
     m["server.pushConditionAgeHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时")))))
     m["server.pushConditionAgeDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天")))))
     m["server.pushConditionReasonTimeout"] = listOf(Node.Text("检查已连续超时 "), Node.Arg("count"), Node.Text(" 次。"))
     m["server.pushConditionReasonError"] = listOf(Node.Text("检查已连续失败 "), Node.Arg("count"), Node.Text(" 次。"))
     m["server.pushConditionReasonRunnerOffline"] = listOf(Node.Text("已 "), Node.Arg("age"), Node.Text(" 未收到读数：其运行器可能已离线。"))
+    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("其运行器正在休眠，当前未执行检查。"))
 }
 
 private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
-    m["server.pushConditionReasonRunnerAsleep"] = listOf(Node.Text("其运行器正在休眠，当前未执行检查。"))
     m["server.pushConditionLastReading"] = listOf(Node.Text("上次读数为 "), Node.Arg("reading"), Node.Text("（"), Node.Arg("age"), Node.Text("前）。"))
     m["server.pushConditionNeverRead"] = listOf(Node.Text("尚未读取到任何数值。"))
     m["server.pushConditionUnknownTitle"] = listOf(Node.Text("无法读取："), Node.Arg("text"))
@@ -1210,10 +1207,10 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
     m["server.feishuStatusFinished"] = listOf(Node.Text("已完成"))
     m["server.feishuStatusFailed"] = listOf(Node.Text("已失败"))
     m["server.feishuAgentSentMessage"] = listOf(Node.Text("智能体给你发来一条消息"))
+    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("等待你的回复 · "), Node.Arg("tool"))
 }
 
 private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
-    m["server.feishuNeedsYourReplyTool"] = listOf(Node.Text("等待你的回复 · "), Node.Arg("tool"))
     m["server.feishuAgentAskedQuestion"] = listOf(Node.Text("智能体向你提出了一个问题"))
     m["server.feishuConfirmPrefix"] = listOf(Node.Text("待确认："), Node.Arg("kind"))
     m["server.feishuAllowOnce"] = listOf(Node.Text("允许一次"))
@@ -1313,10 +1310,10 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalRunning"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。")))))
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
+    m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
 }
 
 private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
-    m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("只有此机器人的所有者才能连接此群聊。"))
     m["server.feishuGroupExternal"] = listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。"))
@@ -1355,7 +1352,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit 提醒"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(437) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(436) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

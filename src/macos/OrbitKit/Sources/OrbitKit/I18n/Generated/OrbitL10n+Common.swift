@@ -221,445 +221,473 @@ extension OrbitL10n {
         public static let languageZhShort = "common.languageZhShort"
     }
 
-    static let commonEn: [String: [Node]] = [
-        "common.cancel": [.text("Cancel")],
-        "common.save": [.text("Save")],
-        "common.done": [.text("Done")],
-        "common.close": [.text("Close")],
-        "common.back": [.text("Back")],
-        "common.retry": [.text("Retry")],
-        "common.reload": [.text("Reload")],
-        "common.loading": [.text("Loading…")],
-        "common.bootLoading": [.text("Loading your workspace…")],
-        "common.somethingWentWrong": [.text("Something went wrong")],
-        "common.bootError": [.text("Orbit hit an error and can't show this page. Reload to try again.")],
-        "common.search": [.text("Search")],
-        "common.delete": [.text("Delete")],
-        "common.confirm": [.text("Confirm")],
-        "common.ok": [.text("OK")],
-        "common.undo": [.text("Undo")],
-        "common.dismiss": [.text("Dismiss")],
-        "common.copyError": [.text("Copy error")],
-        "common.resolveInSession": [.text("Resolve in session")],
-        "common.showsWholeMessage": [.text("Shows the whole message")],
-        "common.opensSession": [.text("Opens the session")],
-        "common.showLess": [.text("Show less")],
-        "common.moreCount": [.text("+"), .arg("count"), .text(" more")],
-        "common.couldNotCompleteAction": [.text("Could not complete this action. Please try again.")],
-        "common.noResults": [.text("No results")],
-        "common.none": [.text("None")],
-        "common.on": [.text("On")],
-        "common.off": [.text("Off")],
-        "common.online": [.text("Online")],
-        "common.offline": [.text("Offline")],
-        "common.needsYou": [.text("Needs you")],
-        "common.running": [.text("Running")],
-        "common.preview": [.text("Preview")],
-        "common.actions": [.text("Actions")],
-        "common.itemActions": [.arg("name"), .text(" actions")],
-        "common.dragToReorder": [.text("Drag to reorder")],
-        "common.reorderItem": [.text("Reorder "), .arg("name")],
-        "common.selectedCount": [.plural("count", ["=0": [.text("None selected")], "one": [.arg("count"), .text(" selected")], "other": [.arg("count"), .text(" selected")]])],
-        "common.secondAgo": [.plural("count", ["one": [.arg("count"), .text(" second ago")], "other": [.arg("count"), .text(" seconds ago")]])],
-        "common.secondFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" second")], "other": [.text("in "), .arg("count"), .text(" seconds")]])],
-        "common.minuteAgo": [.plural("count", ["one": [.arg("count"), .text(" minute ago")], "other": [.arg("count"), .text(" minutes ago")]])],
-        "common.minuteFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" minute")], "other": [.text("in "), .arg("count"), .text(" minutes")]])],
-        "common.hourAgo": [.plural("count", ["one": [.arg("count"), .text(" hour ago")], "other": [.arg("count"), .text(" hours ago")]])],
-        "common.hourFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" hour")], "other": [.text("in "), .arg("count"), .text(" hours")]])],
-        "common.dayAgo": [.plural("count", ["one": [.arg("count"), .text(" day ago")], "other": [.arg("count"), .text(" days ago")]])],
-        "common.dayFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" day")], "other": [.text("in "), .arg("count"), .text(" days")]])],
-        "common.weekAgo": [.plural("count", ["one": [.arg("count"), .text(" week ago")], "other": [.arg("count"), .text(" weeks ago")]])],
-        "common.weekFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" week")], "other": [.text("in "), .arg("count"), .text(" weeks")]])],
-        "common.monthAgo": [.plural("count", ["one": [.arg("count"), .text(" month ago")], "other": [.arg("count"), .text(" months ago")]])],
-        "common.monthFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" month")], "other": [.text("in "), .arg("count"), .text(" months")]])],
-        "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" year ago")], "other": [.arg("count"), .text(" years ago")]])],
-        "common.yearFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" year")], "other": [.text("in "), .arg("count"), .text(" years")]])],
-        "common.navProjects": [.text("Projects")],
-        "common.navTasks": [.text("Tasks")],
-        "common.navScheduled": [.text("Scheduled")],
-        "common.navWiki": [.text("Wiki")],
-        "common.navDrive": [.text("Drive")],
-        "common.navSkills": [.text("Skills")],
-        "common.navWorkspaces": [.text("Workspaces")],
-        "common.navAdmin": [.text("Admin")],
-        "common.navHelpCenter": [.text("Help center")],
-        "common.navDownloadApps": [.text("Download apps")],
-        "common.newSession": [.text("New session")],
-        "common.searchSessions": [.text("Search sessions")],
-        "common.openMenu": [.text("Open menu")],
-        "common.openNavigation": [.text("Open navigation")],
-        "common.closeNavigation": [.text("Close navigation")],
-        "common.workspaceActions": [.text("Workspace actions")],
-        "common.account": [.text("Account")],
-        "common.workspace": [.text("Workspace")],
-        "common.project": [.text("Project")],
-        "common.disabled": [.text("Disabled")],
-        "common.unavailable": [.text("Unavailable")],
-        "common.folderUnavailable": [.text("Folder unavailable")],
-        "common.noWorkspaces": [.text("No workspaces")],
-        "common.couldNotLoadWorkspaces": [.text("Couldn't load workspaces")],
-        "common.couldNotLoadProjects": [.text("Couldn't load projects")],
-        "common.newSessionsNeedConnection": [.text("New sessions need a connection to Orbit.")],
-        "common.runningCount": [.arg("count"), .text(" running")],
-        "common.resizeNavigation": [.text("Resize navigation")],
-        "common.expandSidebar": [.text("Expand sidebar")],
-        "common.collapseSidebar": [.text("Collapse sidebar")],
-        "common.openItemShortcut": [.text("Open "), .arg("label"), .text(" with "), .arg("shortcut")],
-        "common.refreshDirectory": [.text("Refresh directory")],
-        "common.logOut": [.text("Log out")],
-        "common.viewProfile": [.text("View profile")],
-        "common.accountMenu": [.text("Account menu, "), .arg("name")],
-        "common.openWorkspaceShortcut": [.text("Open workspace with "), .arg("shortcut")],
-        "common.workInFlight": [.text("Work in flight")],
-        "common.waitingOnYou": [.arg("count"), .text(" waiting on you")],
-        "common.waitingForYou": [.arg("count"), .text(" waiting for you")],
-        "common.sessionsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" session needs your reply")], "other": [.arg("count"), .text(" sessions need your reply")]])],
-        "common.runnerOffline": [.text("Runner offline")],
-        "common.runnerIsOffline": [.arg("name"), .text(" is offline")],
-        "common.sessionRunning": [.text("Session running")],
-        "common.workspaceHasRunningSession": [.text("Workspace has a running session")],
-        "common.scheduledRunRunning": [.text("A scheduled run is running")],
-        "common.allOnline": [.text("All online")],
-        "common.onlineOfTotal": [.arg("online"), .text(" of "), .arg("total"), .text(" online")],
-        "common.activeCount": [.arg("count"), .text(" active")],
-        "common.machinesCount": [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]])],
-        "common.needsYouCount": [.plural("count", ["one": [.arg("count"), .text(" needs you")], "other": [.arg("count"), .text(" need you")]])],
-        "common.wakeMachine": [.text("Wake Machine")],
-        "common.wakeMachineAction": [.text("Wake machine")],
-        "common.addMachineEllipsis": [.text("Add Machine…")],
-        "common.addMachineAction": [.text("Add machine…")],
-        "common.quitOrbitd": [.text("Quit Orbitd")],
-        "common.openOrbitd": [.text("Open Orbitd")],
-        "common.menuBarSignedOutHint": [.text("Sign in to monitor your agents and control this Mac's runner.")],
-        "common.menuBarNeedYou": [.text("Need you")],
-        "common.menuBarAllClear": [.text("All clear")],
-        "common.menuBarJumpToOldest": [.text("Jump to oldest")],
-        "common.menuBarWaitingOnYou": [.text("waiting on you")],
-        "common.menuBarNeedYouA11y": [.arg("count"), .text(" need you, jump to oldest")],
-        "common.menuBarAllClearA11y": [.text("All clear, 0 waiting on you")],
-        "common.menuBarQueuedCount": [.text("· "), .arg("count"), .text(" queued")],
-        "common.menuBarIdle": [.text("idle")],
-        "common.menuBarRunningA11y": [.arg("running"), .text(" running, "), .arg("queued"), .text(" queued")],
-        "common.menuBarManage": [.text("Manage")],
-        "common.menuBarRestart": [.text("Restart")],
-        "common.menuBarStop": [.text("Stop")],
-        "common.menuBarStarting": [.text("Starting…")],
-        "common.menuBarConnecting": [.text("Connecting…")],
-        "common.menuBarStart": [.text("Start")],
-        "common.menuBarConnectThisMac": [.text("Connect this Mac")],
-        "common.menuBarConnected": [.text("Connected")],
-        "common.menuBarStopped": [.text("Stopped")],
-        "common.menuBarNotInstalled": [.text("Not installed")],
-        "common.pageNotFound": [.text("Page not found")],
-        "common.pageNotFoundDetail": [.text("This page doesn't exist or has moved.")],
-        "common.goHome": [.text("Go home")],
-        "common.impersonationRegion": [.text("Viewing Orbit as another user")],
-        "common.impersonationPrefix": [.text("Viewing as ")],
-        "common.impersonationReadOnlyLeft": [.text(" · read-only · "), .arg("time"), .text(" left")],
-        "common.impersonationExit": [.text("Exit")],
-        "common.addToOrbit": [.text("Add to Orbit")],
-        "common.shareAddToSession": [.text("Add to session")],
-        "common.shareWorkspace": [.text("Workspace")],
-        "common.shareRecent": [.text("Recent")],
-        "common.shareAllWorkspaces": [.text("All workspaces")],
-        "common.shareYouSentRecently": [.text("You sent recently")],
-        "common.shareOtherOpenSessions": [.text("Other open sessions")],
-        "common.shareOffline": [.text("Offline")],
-        "common.shareNoMatches": [.text("No sessions match")],
-        "common.shareNoMatchingSessions": [.text("No matching sessions")],
-        "common.shareNoOpenSessions": [.text("No open sessions")],
-        "common.shareNoWorkspacesMatch": [.text("No workspaces match")],
-        "common.shareNoWorkspaces": [.text("Add a workspace in Orbit first.")],
-        "common.shareNoWorkspaceAndroid": [.text("No workspace to start a session in")],
-        "common.shareChooseWorkspace": [.text("Choose workspace")],
-        "common.shareSignInFirst": [.text("Sign in to Orbit first")],
-        "common.shareSignInDetail": [.text("Open Orbit and sign in, then share again.")],
-        "common.shareUnsupported": [.text("Not supported")],
-        "common.shareNothingToAdd": [.text("Nothing here can be added to Orbit.")],
-        "common.shareNothingShared": [.text("Nothing to add: the app shared no files or text.")],
-        "common.shareAddFailed": [.text("Couldn't add these items. Try again.")],
-        "common.shareOpenToSend": [.text("Open Orbit to write your message and send.")],
-        "common.shareOpenToFinish": [.text("Open Orbit to finish")],
-        "common.shareTooLarge": [.text("Too large (max "), .arg("mb"), .text(" MB)")],
-        "common.shareFilesCount": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
-        "common.shareAddedTo": [.text("Added to “"), .arg("title"), .text("”")],
-        "common.shareInWorkspace": [.text("In "), .arg("name")],
-        "common.shareAllSessionsIn": [.text("All sessions in "), .arg("name")],
-        "common.shareSearchSessionsIn": [.text("Search sessions in "), .arg("name")],
-        "common.shareSearchSessions": [.text("Search sessions")],
-        "common.shareYouSentAgo": [.text("you sent "), .arg("ago")],
-        "common.shareActiveAgo": [.text("active "), .arg("ago")],
-        "common.shareSearchWorkspaces": [.text("Search "), .arg("count"), .text(" workspaces")],
-        "common.shareNewSessionIn": [.text("New session in "), .arg("workspace")],
-        "common.shareFilesAdded": [.plural("count", ["one": [.arg("count"), .text(" shared file added")], "other": [.arg("count"), .text(" shared files added")]])],
-        "common.shareTextAdded": [.text("Shared text added")],
-        "common.shareTargetGone": [.text("That session is gone, so the shared items are in a new session")],
-        "common.shareSessionGone": [.text("That session has ended")],
-        "common.shareSessionGoneDetail": [.text("Your shared items are in a new session draft instead.")],
-        "common.shareTextItem": [.text("Text")],
-        "common.shareLinkItem": [.text("Link")],
-        "common.shareFileItem": [.text("File")],
-        "common.unknown": [.text("unknown")],
-        "common.statusOpen": [.text("Open")],
-        "common.statusInProgress": [.text("In progress")],
-        "common.statusDone": [.text("Done")],
-        "common.statusCompleted": [.text("Completed")],
-        "common.statusFailed": [.text("Failed")],
-        "common.statusCancelled": [.text("Cancelled")],
-        "common.statusTrash": [.text("Trash")],
-        "common.edit": [.text("Edit")],
-        "common.clear": [.text("Clear")],
-        "common.languageEn": [.text("English")],
-        "common.languageZhHans": [.text("Chinese (Simplified)")],
-        "common.languageZhHant": [.text("Chinese (Traditional)")],
-        "common.languageJa": [.text("Japanese")],
-        "common.languageKo": [.text("Korean")],
-        "common.languageEs": [.text("Spanish")],
-        "common.languageFr": [.text("French")],
-        "common.languageDe": [.text("German")],
-        "common.languageRu": [.text("Russian")],
-        "common.languagePt": [.text("Portuguese")],
-        "common.languageIt": [.text("Italian")],
-        "common.languageNl": [.text("Dutch")],
-        "common.languageAr": [.text("Arabic")],
-        "common.languageHi": [.text("Hindi")],
-        "common.languageTr": [.text("Turkish")],
-        "common.languageVi": [.text("Vietnamese")],
-        "common.languageTh": [.text("Thai")],
-        "common.languageId": [.text("Indonesian")],
-        "common.languagePl": [.text("Polish")],
-        "common.languageUk": [.text("Ukrainian")],
-        "common.languageHe": [.text("Hebrew")],
-        "common.languageSv": [.text("Swedish")],
-        "common.languageCs": [.text("Czech")],
-        "common.languageDa": [.text("Danish")],
-        "common.languageFi": [.text("Finnish")],
-        "common.languageEl": [.text("Greek")],
-        "common.languageHu": [.text("Hungarian")],
-        "common.languageRo": [.text("Romanian")],
-        "common.languageMs": [.text("Malay")],
-        "common.languageBn": [.text("Bengali")],
-        "common.languageZhShort": [.text("Chinese")],
-    ]
+    static let commonEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 218)
+        fillCommonEn0(&m)
+        fillCommonEn1(&m)
+        fillCommonEn2(&m)
+        return m
+    }()
 
-    static let commonZhHans: [String: [Node]] = [
-        "common.cancel": [.text("取消")],
-        "common.save": [.text("保存")],
-        "common.done": [.text("完成")],
-        "common.close": [.text("关闭")],
-        "common.back": [.text("返回")],
-        "common.retry": [.text("重试")],
-        "common.reload": [.text("重新加载")],
-        "common.loading": [.text("正在加载…")],
-        "common.bootLoading": [.text("正在加载工作区…")],
-        "common.somethingWentWrong": [.text("出现了问题")],
-        "common.bootError": [.text("Orbit 遇到错误，无法显示此页面。请重新加载。")],
-        "common.search": [.text("搜索")],
-        "common.delete": [.text("删除")],
-        "common.confirm": [.text("确认")],
-        "common.ok": [.text("确定")],
-        "common.undo": [.text("撤销")],
-        "common.dismiss": [.text("关闭")],
-        "common.copyError": [.text("复制错误")],
-        "common.resolveInSession": [.text("在会话中处理")],
-        "common.showsWholeMessage": [.text("显示完整消息")],
-        "common.opensSession": [.text("打开会话")],
-        "common.showLess": [.text("收起")],
-        "common.moreCount": [.text("还有 "), .arg("count"), .text(" 条")],
-        "common.couldNotCompleteAction": [.text("无法完成此操作，请重试。")],
-        "common.noResults": [.text("无结果")],
-        "common.none": [.text("无")],
-        "common.on": [.text("开启")],
-        "common.off": [.text("关闭")],
-        "common.online": [.text("在线")],
-        "common.offline": [.text("离线")],
-        "common.needsYou": [.text("待你处理")],
-        "common.running": [.text("运行中")],
-        "common.preview": [.text("预览")],
-        "common.actions": [.text("操作")],
-        "common.itemActions": [.arg("name"), .text(" 操作")],
-        "common.dragToReorder": [.text("拖动以重新排序")],
-        "common.reorderItem": [.text("调整 "), .arg("name"), .text(" 排序")],
-        "common.selectedCount": [.plural("count", ["=0": [.text("未选择")], "one": [.text("已选择 "), .arg("count"), .text(" 项")], "other": [.text("已选择 "), .arg("count"), .text(" 项")]])],
-        "common.secondAgo": [.plural("count", ["one": [.arg("count"), .text(" 秒前")], "other": [.arg("count"), .text(" 秒前")]])],
-        "common.secondFromNow": [.plural("count", ["one": [.arg("count"), .text(" 秒后")], "other": [.arg("count"), .text(" 秒后")]])],
-        "common.minuteAgo": [.plural("count", ["one": [.arg("count"), .text(" 分钟前")], "other": [.arg("count"), .text(" 分钟前")]])],
-        "common.minuteFromNow": [.plural("count", ["one": [.arg("count"), .text(" 分钟后")], "other": [.arg("count"), .text(" 分钟后")]])],
-        "common.hourAgo": [.plural("count", ["one": [.arg("count"), .text(" 小时前")], "other": [.arg("count"), .text(" 小时前")]])],
-        "common.hourFromNow": [.plural("count", ["one": [.arg("count"), .text(" 小时后")], "other": [.arg("count"), .text(" 小时后")]])],
-        "common.dayAgo": [.plural("count", ["one": [.arg("count"), .text(" 天前")], "other": [.arg("count"), .text(" 天前")]])],
-        "common.dayFromNow": [.plural("count", ["one": [.arg("count"), .text(" 天后")], "other": [.arg("count"), .text(" 天后")]])],
-        "common.weekAgo": [.plural("count", ["one": [.arg("count"), .text(" 周前")], "other": [.arg("count"), .text(" 周前")]])],
-        "common.weekFromNow": [.plural("count", ["one": [.arg("count"), .text(" 周后")], "other": [.arg("count"), .text(" 周后")]])],
-        "common.monthAgo": [.plural("count", ["one": [.arg("count"), .text(" 个月前")], "other": [.arg("count"), .text(" 个月前")]])],
-        "common.monthFromNow": [.plural("count", ["one": [.arg("count"), .text(" 个月后")], "other": [.arg("count"), .text(" 个月后")]])],
-        "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" 年前")], "other": [.arg("count"), .text(" 年前")]])],
-        "common.yearFromNow": [.plural("count", ["one": [.arg("count"), .text(" 年后")], "other": [.arg("count"), .text(" 年后")]])],
-        "common.navProjects": [.text("项目")],
-        "common.navTasks": [.text("任务")],
-        "common.navScheduled": [.text("定时任务")],
-        "common.navWiki": [.text("知识库")],
-        "common.navDrive": [.text("网盘")],
-        "common.navSkills": [.text("技能")],
-        "common.navWorkspaces": [.text("工作区")],
-        "common.navAdmin": [.text("管理")],
-        "common.navHelpCenter": [.text("帮助中心")],
-        "common.navDownloadApps": [.text("下载客户端")],
-        "common.newSession": [.text("新建会话")],
-        "common.searchSessions": [.text("搜索会话")],
-        "common.openMenu": [.text("打开菜单")],
-        "common.openNavigation": [.text("打开导航")],
-        "common.closeNavigation": [.text("关闭导航")],
-        "common.workspaceActions": [.text("工作区操作")],
-        "common.account": [.text("账号")],
-        "common.workspace": [.text("工作区")],
-        "common.project": [.text("项目")],
-        "common.disabled": [.text("已停用")],
-        "common.unavailable": [.text("不可用")],
-        "common.folderUnavailable": [.text("文件夹不可用")],
-        "common.noWorkspaces": [.text("暂无工作区")],
-        "common.couldNotLoadWorkspaces": [.text("无法加载工作区")],
-        "common.couldNotLoadProjects": [.text("无法加载项目")],
-        "common.newSessionsNeedConnection": [.text("新建会话需要连接到 Orbit。")],
-        "common.runningCount": [.arg("count"), .text(" 个运行中")],
-        "common.resizeNavigation": [.text("调整导航宽度")],
-        "common.expandSidebar": [.text("展开侧边栏")],
-        "common.collapseSidebar": [.text("收起侧边栏")],
-        "common.openItemShortcut": [.text("使用 "), .arg("shortcut"), .text(" 打开"), .arg("label")],
-        "common.refreshDirectory": [.text("刷新目录")],
-        "common.logOut": [.text("退出登录")],
-        "common.viewProfile": [.text("查看个人资料")],
-        "common.accountMenu": [.text("账号菜单，"), .arg("name")],
-        "common.openWorkspaceShortcut": [.text("使用 "), .arg("shortcut"), .text(" 打开工作区")],
-        "common.workInFlight": [.text("进行中")],
-        "common.waitingOnYou": [.arg("count"), .text(" 项待你处理")],
-        "common.waitingForYou": [.arg("count"), .text(" 项等待你处理")],
-        "common.sessionsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" 个会话需要你回复")], "other": [.arg("count"), .text(" 个会话需要你回复")]])],
-        "common.runnerOffline": [.text("运行器离线")],
-        "common.runnerIsOffline": [.arg("name"), .text(" 已离线")],
-        "common.sessionRunning": [.text("会话运行中")],
-        "common.workspaceHasRunningSession": [.text("工作区有运行中的会话")],
-        "common.scheduledRunRunning": [.text("有定时任务正在运行")],
-        "common.allOnline": [.text("全部在线")],
-        "common.onlineOfTotal": [.arg("online"), .text(" / "), .arg("total"), .text(" 在线")],
-        "common.activeCount": [.arg("count"), .text(" 个活跃")],
-        "common.machinesCount": [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]])],
-        "common.needsYouCount": [.plural("count", ["one": [.arg("count"), .text(" 项待你处理")], "other": [.arg("count"), .text(" 项待你处理")]])],
-        "common.wakeMachine": [.text("唤醒机器")],
-        "common.wakeMachineAction": [.text("唤醒机器")],
-        "common.addMachineEllipsis": [.text("添加机器…")],
-        "common.addMachineAction": [.text("添加机器…")],
-        "common.quitOrbitd": [.text("退出 Orbitd")],
-        "common.openOrbitd": [.text("打开 Orbitd")],
-        "common.menuBarSignedOutHint": [.text("登录以监控你的 Agent 并控制此 Mac 上的运行器。")],
-        "common.menuBarNeedYou": [.text("待你处理")],
-        "common.menuBarAllClear": [.text("全部就绪")],
-        "common.menuBarJumpToOldest": [.text("跳转最早一项")],
-        "common.menuBarWaitingOnYou": [.text("待你处理")],
-        "common.menuBarNeedYouA11y": [.arg("count"), .text(" 项待你处理，跳转到最早一项")],
-        "common.menuBarAllClearA11y": [.text("全部就绪，0 项待你处理")],
-        "common.menuBarQueuedCount": [.text("· "), .arg("count"), .text(" 个排队中")],
-        "common.menuBarIdle": [.text("空闲")],
-        "common.menuBarRunningA11y": [.arg("running"), .text(" 个运行中，"), .arg("queued"), .text(" 个排队中")],
-        "common.menuBarManage": [.text("管理")],
-        "common.menuBarRestart": [.text("重启")],
-        "common.menuBarStop": [.text("停止")],
-        "common.menuBarStarting": [.text("正在启动…")],
-        "common.menuBarConnecting": [.text("正在连接…")],
-        "common.menuBarStart": [.text("启动")],
-        "common.menuBarConnectThisMac": [.text("连接此 Mac")],
-        "common.menuBarConnected": [.text("已连接")],
-        "common.menuBarStopped": [.text("已停止")],
-        "common.menuBarNotInstalled": [.text("未安装")],
-        "common.pageNotFound": [.text("页面未找到")],
-        "common.pageNotFoundDetail": [.text("此页面不存在或已移动。")],
-        "common.goHome": [.text("返回首页")],
-        "common.impersonationRegion": [.text("正在以其他用户身份查看 Orbit")],
-        "common.impersonationPrefix": [.text("正在查看 ")],
-        "common.impersonationReadOnlyLeft": [.text(" · 只读 · 剩余 "), .arg("time")],
-        "common.impersonationExit": [.text("退出")],
-        "common.addToOrbit": [.text("添加到 Orbit")],
-        "common.shareAddToSession": [.text("添加到会话")],
-        "common.shareWorkspace": [.text("工作区")],
-        "common.shareRecent": [.text("最近")],
-        "common.shareAllWorkspaces": [.text("所有工作区")],
-        "common.shareYouSentRecently": [.text("你最近发送的")],
-        "common.shareOtherOpenSessions": [.text("其他打开的会话")],
-        "common.shareOffline": [.text("离线")],
-        "common.shareNoMatches": [.text("没有匹配的会话")],
-        "common.shareNoMatchingSessions": [.text("没有匹配的会话")],
-        "common.shareNoOpenSessions": [.text("没有打开的会话")],
-        "common.shareNoWorkspacesMatch": [.text("没有匹配的工作区")],
-        "common.shareNoWorkspaces": [.text("请先在 Orbit 中添加一个工作区。")],
-        "common.shareNoWorkspaceAndroid": [.text("没有可用于新建会话的工作区")],
-        "common.shareChooseWorkspace": [.text("选择工作区")],
-        "common.shareSignInFirst": [.text("请先登录 Orbit")],
-        "common.shareSignInDetail": [.text("打开 Orbit 并登录，然后再重新分享。")],
-        "common.shareUnsupported": [.text("不支持")],
-        "common.shareNothingToAdd": [.text("这里没有可添加到 Orbit 的内容。")],
-        "common.shareNothingShared": [.text("没有可添加的内容：该应用未分享文件或文本。")],
-        "common.shareAddFailed": [.text("无法添加这些项目，请重试。")],
-        "common.shareOpenToSend": [.text("打开 Orbit 编写消息并发送。")],
-        "common.shareOpenToFinish": [.text("打开 Orbit 完成操作")],
-        "common.shareTooLarge": [.text("文件过大（最大 "), .arg("mb"), .text(" MB）")],
-        "common.shareFilesCount": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
-        "common.shareAddedTo": [.text("已添加到“"), .arg("title"), .text("”")],
-        "common.shareInWorkspace": [.text("在 "), .arg("name"), .text(" 中")],
-        "common.shareAllSessionsIn": [.arg("name"), .text(" 中的全部会话")],
-        "common.shareSearchSessionsIn": [.text("搜索 "), .arg("name"), .text(" 中的会话")],
-        "common.shareSearchSessions": [.text("搜索会话")],
-        "common.shareYouSentAgo": [.text("你发送于 "), .arg("ago")],
-        "common.shareActiveAgo": [.text("活跃于 "), .arg("ago")],
-        "common.shareSearchWorkspaces": [.text("搜索 "), .arg("count"), .text(" 个工作区")],
-        "common.shareNewSessionIn": [.text("在 "), .arg("workspace"), .text(" 中新建会话")],
-        "common.shareFilesAdded": [.plural("count", ["one": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")], "other": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")]])],
-        "common.shareTextAdded": [.text("已添加分享的文本")],
-        "common.shareTargetGone": [.text("该会话已不存在，已将分享内容放入新会话")],
-        "common.shareSessionGone": [.text("该会话已结束")],
-        "common.shareSessionGoneDetail": [.text("你分享的内容已放入新的会话草稿中。")],
-        "common.shareTextItem": [.text("文本")],
-        "common.shareLinkItem": [.text("链接")],
-        "common.shareFileItem": [.text("文件")],
-        "common.unknown": [.text("未知")],
-        "common.statusOpen": [.text("开启")],
-        "common.statusInProgress": [.text("进行中")],
-        "common.statusDone": [.text("已完成")],
-        "common.statusCompleted": [.text("已完成")],
-        "common.statusFailed": [.text("失败")],
-        "common.statusCancelled": [.text("已取消")],
-        "common.statusTrash": [.text("废纸篓")],
-        "common.edit": [.text("编辑")],
-        "common.clear": [.text("清除")],
-        "common.languageEn": [.text("英语")],
-        "common.languageZhHans": [.text("中文（简体）")],
-        "common.languageZhHant": [.text("中文（繁体）")],
-        "common.languageJa": [.text("日语")],
-        "common.languageKo": [.text("韩语")],
-        "common.languageEs": [.text("西班牙语")],
-        "common.languageFr": [.text("法语")],
-        "common.languageDe": [.text("德语")],
-        "common.languageRu": [.text("俄语")],
-        "common.languagePt": [.text("葡萄牙语")],
-        "common.languageIt": [.text("意大利语")],
-        "common.languageNl": [.text("荷兰语")],
-        "common.languageAr": [.text("阿拉伯语")],
-        "common.languageHi": [.text("印地语")],
-        "common.languageTr": [.text("土耳其语")],
-        "common.languageVi": [.text("越南语")],
-        "common.languageTh": [.text("泰语")],
-        "common.languageId": [.text("印度尼西亚语")],
-        "common.languagePl": [.text("波兰语")],
-        "common.languageUk": [.text("乌克兰语")],
-        "common.languageHe": [.text("希伯来语")],
-        "common.languageSv": [.text("瑞典语")],
-        "common.languageCs": [.text("捷克语")],
-        "common.languageDa": [.text("丹麦语")],
-        "common.languageFi": [.text("芬兰语")],
-        "common.languageEl": [.text("希腊语")],
-        "common.languageHu": [.text("匈牙利语")],
-        "common.languageRo": [.text("罗马尼亚语")],
-        "common.languageMs": [.text("马来语")],
-        "common.languageBn": [.text("孟加拉语")],
-        "common.languageZhShort": [.text("中文")],
-    ]
+    private static func fillCommonEn0(_ m: inout [String: [Node]]) {
+        m["common.cancel"] = [.text("Cancel")]
+        m["common.save"] = [.text("Save")]
+        m["common.done"] = [.text("Done")]
+        m["common.close"] = [.text("Close")]
+        m["common.back"] = [.text("Back")]
+        m["common.retry"] = [.text("Retry")]
+        m["common.reload"] = [.text("Reload")]
+        m["common.loading"] = [.text("Loading…")]
+        m["common.bootLoading"] = [.text("Loading your workspace…")]
+        m["common.somethingWentWrong"] = [.text("Something went wrong")]
+        m["common.bootError"] = [.text("Orbit hit an error and can't show this page. Reload to try again.")]
+        m["common.search"] = [.text("Search")]
+        m["common.delete"] = [.text("Delete")]
+        m["common.confirm"] = [.text("Confirm")]
+        m["common.ok"] = [.text("OK")]
+        m["common.undo"] = [.text("Undo")]
+        m["common.dismiss"] = [.text("Dismiss")]
+        m["common.copyError"] = [.text("Copy error")]
+        m["common.resolveInSession"] = [.text("Resolve in session")]
+        m["common.showsWholeMessage"] = [.text("Shows the whole message")]
+        m["common.opensSession"] = [.text("Opens the session")]
+        m["common.showLess"] = [.text("Show less")]
+        m["common.moreCount"] = [.text("+"), .arg("count"), .text(" more")]
+        m["common.couldNotCompleteAction"] = [.text("Could not complete this action. Please try again.")]
+        m["common.noResults"] = [.text("No results")]
+        m["common.none"] = [.text("None")]
+        m["common.on"] = [.text("On")]
+        m["common.off"] = [.text("Off")]
+        m["common.online"] = [.text("Online")]
+        m["common.offline"] = [.text("Offline")]
+        m["common.needsYou"] = [.text("Needs you")]
+        m["common.running"] = [.text("Running")]
+        m["common.preview"] = [.text("Preview")]
+        m["common.actions"] = [.text("Actions")]
+        m["common.itemActions"] = [.arg("name"), .text(" actions")]
+        m["common.dragToReorder"] = [.text("Drag to reorder")]
+        m["common.reorderItem"] = [.text("Reorder "), .arg("name")]
+        m["common.selectedCount"] = [.plural("count", ["=0": [.text("None selected")], "one": [.arg("count"), .text(" selected")], "other": [.arg("count"), .text(" selected")]])]
+        m["common.secondAgo"] = [.plural("count", ["one": [.arg("count"), .text(" second ago")], "other": [.arg("count"), .text(" seconds ago")]])]
+        m["common.secondFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" second")], "other": [.text("in "), .arg("count"), .text(" seconds")]])]
+        m["common.minuteAgo"] = [.plural("count", ["one": [.arg("count"), .text(" minute ago")], "other": [.arg("count"), .text(" minutes ago")]])]
+        m["common.minuteFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" minute")], "other": [.text("in "), .arg("count"), .text(" minutes")]])]
+        m["common.hourAgo"] = [.plural("count", ["one": [.arg("count"), .text(" hour ago")], "other": [.arg("count"), .text(" hours ago")]])]
+        m["common.hourFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" hour")], "other": [.text("in "), .arg("count"), .text(" hours")]])]
+        m["common.dayAgo"] = [.plural("count", ["one": [.arg("count"), .text(" day ago")], "other": [.arg("count"), .text(" days ago")]])]
+        m["common.dayFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" day")], "other": [.text("in "), .arg("count"), .text(" days")]])]
+        m["common.weekAgo"] = [.plural("count", ["one": [.arg("count"), .text(" week ago")], "other": [.arg("count"), .text(" weeks ago")]])]
+        m["common.weekFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" week")], "other": [.text("in "), .arg("count"), .text(" weeks")]])]
+        m["common.monthAgo"] = [.plural("count", ["one": [.arg("count"), .text(" month ago")], "other": [.arg("count"), .text(" months ago")]])]
+        m["common.monthFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" month")], "other": [.text("in "), .arg("count"), .text(" months")]])]
+        m["common.yearAgo"] = [.plural("count", ["one": [.arg("count"), .text(" year ago")], "other": [.arg("count"), .text(" years ago")]])]
+        m["common.yearFromNow"] = [.plural("count", ["one": [.text("in "), .arg("count"), .text(" year")], "other": [.text("in "), .arg("count"), .text(" years")]])]
+        m["common.navProjects"] = [.text("Projects")]
+        m["common.navTasks"] = [.text("Tasks")]
+        m["common.navScheduled"] = [.text("Scheduled")]
+        m["common.navWiki"] = [.text("Wiki")]
+        m["common.navDrive"] = [.text("Drive")]
+        m["common.navSkills"] = [.text("Skills")]
+        m["common.navWorkspaces"] = [.text("Workspaces")]
+        m["common.navAdmin"] = [.text("Admin")]
+        m["common.navHelpCenter"] = [.text("Help center")]
+        m["common.navDownloadApps"] = [.text("Download apps")]
+        m["common.newSession"] = [.text("New session")]
+        m["common.searchSessions"] = [.text("Search sessions")]
+        m["common.openMenu"] = [.text("Open menu")]
+        m["common.openNavigation"] = [.text("Open navigation")]
+        m["common.closeNavigation"] = [.text("Close navigation")]
+        m["common.workspaceActions"] = [.text("Workspace actions")]
+        m["common.account"] = [.text("Account")]
+        m["common.workspace"] = [.text("Workspace")]
+        m["common.project"] = [.text("Project")]
+        m["common.disabled"] = [.text("Disabled")]
+        m["common.unavailable"] = [.text("Unavailable")]
+        m["common.folderUnavailable"] = [.text("Folder unavailable")]
+        m["common.noWorkspaces"] = [.text("No workspaces")]
+        m["common.couldNotLoadWorkspaces"] = [.text("Couldn't load workspaces")]
+        m["common.couldNotLoadProjects"] = [.text("Couldn't load projects")]
+        m["common.newSessionsNeedConnection"] = [.text("New sessions need a connection to Orbit.")]
+        m["common.runningCount"] = [.arg("count"), .text(" running")]
+        m["common.resizeNavigation"] = [.text("Resize navigation")]
+        m["common.expandSidebar"] = [.text("Expand sidebar")]
+        m["common.collapseSidebar"] = [.text("Collapse sidebar")]
+        m["common.openItemShortcut"] = [.text("Open "), .arg("label"), .text(" with "), .arg("shortcut")]
+        m["common.refreshDirectory"] = [.text("Refresh directory")]
+        m["common.logOut"] = [.text("Log out")]
+        m["common.viewProfile"] = [.text("View profile")]
+        m["common.accountMenu"] = [.text("Account menu, "), .arg("name")]
+        m["common.openWorkspaceShortcut"] = [.text("Open workspace with "), .arg("shortcut")]
+        m["common.workInFlight"] = [.text("Work in flight")]
+        m["common.waitingOnYou"] = [.arg("count"), .text(" waiting on you")]
+        m["common.waitingForYou"] = [.arg("count"), .text(" waiting for you")]
+        m["common.sessionsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" session needs your reply")], "other": [.arg("count"), .text(" sessions need your reply")]])]
+        m["common.runnerOffline"] = [.text("Runner offline")]
+        m["common.runnerIsOffline"] = [.arg("name"), .text(" is offline")]
+        m["common.sessionRunning"] = [.text("Session running")]
+        m["common.workspaceHasRunningSession"] = [.text("Workspace has a running session")]
+        m["common.scheduledRunRunning"] = [.text("A scheduled run is running")]
+        m["common.allOnline"] = [.text("All online")]
+        m["common.onlineOfTotal"] = [.arg("online"), .text(" of "), .arg("total"), .text(" online")]
+        m["common.activeCount"] = [.arg("count"), .text(" active")]
+    }
+
+    private static func fillCommonEn1(_ m: inout [String: [Node]]) {
+        m["common.machinesCount"] = [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]])]
+        m["common.needsYouCount"] = [.plural("count", ["one": [.arg("count"), .text(" needs you")], "other": [.arg("count"), .text(" need you")]])]
+        m["common.wakeMachine"] = [.text("Wake Machine")]
+        m["common.wakeMachineAction"] = [.text("Wake machine")]
+        m["common.addMachineEllipsis"] = [.text("Add Machine…")]
+        m["common.addMachineAction"] = [.text("Add machine…")]
+        m["common.quitOrbitd"] = [.text("Quit Orbitd")]
+        m["common.openOrbitd"] = [.text("Open Orbitd")]
+        m["common.menuBarSignedOutHint"] = [.text("Sign in to monitor your agents and control this Mac's runner.")]
+        m["common.menuBarNeedYou"] = [.text("Need you")]
+        m["common.menuBarAllClear"] = [.text("All clear")]
+        m["common.menuBarJumpToOldest"] = [.text("Jump to oldest")]
+        m["common.menuBarWaitingOnYou"] = [.text("waiting on you")]
+        m["common.menuBarNeedYouA11y"] = [.arg("count"), .text(" need you, jump to oldest")]
+        m["common.menuBarAllClearA11y"] = [.text("All clear, 0 waiting on you")]
+        m["common.menuBarQueuedCount"] = [.text("· "), .arg("count"), .text(" queued")]
+        m["common.menuBarIdle"] = [.text("idle")]
+        m["common.menuBarRunningA11y"] = [.arg("running"), .text(" running, "), .arg("queued"), .text(" queued")]
+        m["common.menuBarManage"] = [.text("Manage")]
+        m["common.menuBarRestart"] = [.text("Restart")]
+        m["common.menuBarStop"] = [.text("Stop")]
+        m["common.menuBarStarting"] = [.text("Starting…")]
+        m["common.menuBarConnecting"] = [.text("Connecting…")]
+        m["common.menuBarStart"] = [.text("Start")]
+        m["common.menuBarConnectThisMac"] = [.text("Connect this Mac")]
+        m["common.menuBarConnected"] = [.text("Connected")]
+        m["common.menuBarStopped"] = [.text("Stopped")]
+        m["common.menuBarNotInstalled"] = [.text("Not installed")]
+        m["common.pageNotFound"] = [.text("Page not found")]
+        m["common.pageNotFoundDetail"] = [.text("This page doesn't exist or has moved.")]
+        m["common.goHome"] = [.text("Go home")]
+        m["common.impersonationRegion"] = [.text("Viewing Orbit as another user")]
+        m["common.impersonationPrefix"] = [.text("Viewing as ")]
+        m["common.impersonationReadOnlyLeft"] = [.text(" · read-only · "), .arg("time"), .text(" left")]
+        m["common.impersonationExit"] = [.text("Exit")]
+        m["common.addToOrbit"] = [.text("Add to Orbit")]
+        m["common.shareAddToSession"] = [.text("Add to session")]
+        m["common.shareWorkspace"] = [.text("Workspace")]
+        m["common.shareRecent"] = [.text("Recent")]
+        m["common.shareAllWorkspaces"] = [.text("All workspaces")]
+        m["common.shareYouSentRecently"] = [.text("You sent recently")]
+        m["common.shareOtherOpenSessions"] = [.text("Other open sessions")]
+        m["common.shareOffline"] = [.text("Offline")]
+        m["common.shareNoMatches"] = [.text("No sessions match")]
+        m["common.shareNoMatchingSessions"] = [.text("No matching sessions")]
+        m["common.shareNoOpenSessions"] = [.text("No open sessions")]
+        m["common.shareNoWorkspacesMatch"] = [.text("No workspaces match")]
+        m["common.shareNoWorkspaces"] = [.text("Add a workspace in Orbit first.")]
+        m["common.shareNoWorkspaceAndroid"] = [.text("No workspace to start a session in")]
+        m["common.shareChooseWorkspace"] = [.text("Choose workspace")]
+        m["common.shareSignInFirst"] = [.text("Sign in to Orbit first")]
+        m["common.shareSignInDetail"] = [.text("Open Orbit and sign in, then share again.")]
+        m["common.shareUnsupported"] = [.text("Not supported")]
+        m["common.shareNothingToAdd"] = [.text("Nothing here can be added to Orbit.")]
+        m["common.shareNothingShared"] = [.text("Nothing to add: the app shared no files or text.")]
+        m["common.shareAddFailed"] = [.text("Couldn't add these items. Try again.")]
+        m["common.shareOpenToSend"] = [.text("Open Orbit to write your message and send.")]
+        m["common.shareOpenToFinish"] = [.text("Open Orbit to finish")]
+        m["common.shareTooLarge"] = [.text("Too large (max "), .arg("mb"), .text(" MB)")]
+        m["common.shareFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])]
+        m["common.shareAddedTo"] = [.text("Added to “"), .arg("title"), .text("”")]
+        m["common.shareInWorkspace"] = [.text("In "), .arg("name")]
+        m["common.shareAllSessionsIn"] = [.text("All sessions in "), .arg("name")]
+        m["common.shareSearchSessionsIn"] = [.text("Search sessions in "), .arg("name")]
+        m["common.shareSearchSessions"] = [.text("Search sessions")]
+        m["common.shareYouSentAgo"] = [.text("you sent "), .arg("ago")]
+        m["common.shareActiveAgo"] = [.text("active "), .arg("ago")]
+        m["common.shareSearchWorkspaces"] = [.text("Search "), .arg("count"), .text(" workspaces")]
+        m["common.shareNewSessionIn"] = [.text("New session in "), .arg("workspace")]
+        m["common.shareFilesAdded"] = [.plural("count", ["one": [.arg("count"), .text(" shared file added")], "other": [.arg("count"), .text(" shared files added")]])]
+        m["common.shareTextAdded"] = [.text("Shared text added")]
+        m["common.shareTargetGone"] = [.text("That session is gone, so the shared items are in a new session")]
+        m["common.shareSessionGone"] = [.text("That session has ended")]
+        m["common.shareSessionGoneDetail"] = [.text("Your shared items are in a new session draft instead.")]
+        m["common.shareTextItem"] = [.text("Text")]
+        m["common.shareLinkItem"] = [.text("Link")]
+        m["common.shareFileItem"] = [.text("File")]
+        m["common.unknown"] = [.text("unknown")]
+        m["common.statusOpen"] = [.text("Open")]
+        m["common.statusInProgress"] = [.text("In progress")]
+        m["common.statusDone"] = [.text("Done")]
+        m["common.statusCompleted"] = [.text("Completed")]
+        m["common.statusFailed"] = [.text("Failed")]
+        m["common.statusCancelled"] = [.text("Cancelled")]
+        m["common.statusTrash"] = [.text("Trash")]
+        m["common.edit"] = [.text("Edit")]
+        m["common.clear"] = [.text("Clear")]
+        m["common.languageEn"] = [.text("English")]
+        m["common.languageZhHans"] = [.text("Chinese (Simplified)")]
+        m["common.languageZhHant"] = [.text("Chinese (Traditional)")]
+        m["common.languageJa"] = [.text("Japanese")]
+        m["common.languageKo"] = [.text("Korean")]
+        m["common.languageEs"] = [.text("Spanish")]
+        m["common.languageFr"] = [.text("French")]
+        m["common.languageDe"] = [.text("German")]
+        m["common.languageRu"] = [.text("Russian")]
+        m["common.languagePt"] = [.text("Portuguese")]
+        m["common.languageIt"] = [.text("Italian")]
+        m["common.languageNl"] = [.text("Dutch")]
+        m["common.languageAr"] = [.text("Arabic")]
+    }
+
+    private static func fillCommonEn2(_ m: inout [String: [Node]]) {
+        m["common.languageHi"] = [.text("Hindi")]
+        m["common.languageTr"] = [.text("Turkish")]
+        m["common.languageVi"] = [.text("Vietnamese")]
+        m["common.languageTh"] = [.text("Thai")]
+        m["common.languageId"] = [.text("Indonesian")]
+        m["common.languagePl"] = [.text("Polish")]
+        m["common.languageUk"] = [.text("Ukrainian")]
+        m["common.languageHe"] = [.text("Hebrew")]
+        m["common.languageSv"] = [.text("Swedish")]
+        m["common.languageCs"] = [.text("Czech")]
+        m["common.languageDa"] = [.text("Danish")]
+        m["common.languageFi"] = [.text("Finnish")]
+        m["common.languageEl"] = [.text("Greek")]
+        m["common.languageHu"] = [.text("Hungarian")]
+        m["common.languageRo"] = [.text("Romanian")]
+        m["common.languageMs"] = [.text("Malay")]
+        m["common.languageBn"] = [.text("Bengali")]
+        m["common.languageZhShort"] = [.text("Chinese")]
+    }
+
+    static let commonZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 218)
+        fillCommonZhHans0(&m)
+        fillCommonZhHans1(&m)
+        fillCommonZhHans2(&m)
+        return m
+    }()
+
+    private static func fillCommonZhHans0(_ m: inout [String: [Node]]) {
+        m["common.cancel"] = [.text("取消")]
+        m["common.save"] = [.text("保存")]
+        m["common.done"] = [.text("完成")]
+        m["common.close"] = [.text("关闭")]
+        m["common.back"] = [.text("返回")]
+        m["common.retry"] = [.text("重试")]
+        m["common.reload"] = [.text("重新加载")]
+        m["common.loading"] = [.text("正在加载…")]
+        m["common.bootLoading"] = [.text("正在加载工作区…")]
+        m["common.somethingWentWrong"] = [.text("出现了问题")]
+        m["common.bootError"] = [.text("Orbit 遇到错误，无法显示此页面。请重新加载。")]
+        m["common.search"] = [.text("搜索")]
+        m["common.delete"] = [.text("删除")]
+        m["common.confirm"] = [.text("确认")]
+        m["common.ok"] = [.text("确定")]
+        m["common.undo"] = [.text("撤销")]
+        m["common.dismiss"] = [.text("关闭")]
+        m["common.copyError"] = [.text("复制错误")]
+        m["common.resolveInSession"] = [.text("在会话中处理")]
+        m["common.showsWholeMessage"] = [.text("显示完整消息")]
+        m["common.opensSession"] = [.text("打开会话")]
+        m["common.showLess"] = [.text("收起")]
+        m["common.moreCount"] = [.text("还有 "), .arg("count"), .text(" 条")]
+        m["common.couldNotCompleteAction"] = [.text("无法完成此操作，请重试。")]
+        m["common.noResults"] = [.text("无结果")]
+        m["common.none"] = [.text("无")]
+        m["common.on"] = [.text("开启")]
+        m["common.off"] = [.text("关闭")]
+        m["common.online"] = [.text("在线")]
+        m["common.offline"] = [.text("离线")]
+        m["common.needsYou"] = [.text("待你处理")]
+        m["common.running"] = [.text("运行中")]
+        m["common.preview"] = [.text("预览")]
+        m["common.actions"] = [.text("操作")]
+        m["common.itemActions"] = [.arg("name"), .text(" 操作")]
+        m["common.dragToReorder"] = [.text("拖动以重新排序")]
+        m["common.reorderItem"] = [.text("调整 "), .arg("name"), .text(" 排序")]
+        m["common.selectedCount"] = [.plural("count", ["=0": [.text("未选择")], "one": [.text("已选择 "), .arg("count"), .text(" 项")], "other": [.text("已选择 "), .arg("count"), .text(" 项")]])]
+        m["common.secondAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 秒前")], "other": [.arg("count"), .text(" 秒前")]])]
+        m["common.secondFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 秒后")], "other": [.arg("count"), .text(" 秒后")]])]
+        m["common.minuteAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 分钟前")], "other": [.arg("count"), .text(" 分钟前")]])]
+        m["common.minuteFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 分钟后")], "other": [.arg("count"), .text(" 分钟后")]])]
+        m["common.hourAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 小时前")], "other": [.arg("count"), .text(" 小时前")]])]
+        m["common.hourFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 小时后")], "other": [.arg("count"), .text(" 小时后")]])]
+        m["common.dayAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 天前")], "other": [.arg("count"), .text(" 天前")]])]
+        m["common.dayFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 天后")], "other": [.arg("count"), .text(" 天后")]])]
+        m["common.weekAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 周前")], "other": [.arg("count"), .text(" 周前")]])]
+        m["common.weekFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 周后")], "other": [.arg("count"), .text(" 周后")]])]
+        m["common.monthAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 个月前")], "other": [.arg("count"), .text(" 个月前")]])]
+        m["common.monthFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 个月后")], "other": [.arg("count"), .text(" 个月后")]])]
+        m["common.yearAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 年前")], "other": [.arg("count"), .text(" 年前")]])]
+        m["common.yearFromNow"] = [.plural("count", ["one": [.arg("count"), .text(" 年后")], "other": [.arg("count"), .text(" 年后")]])]
+        m["common.navProjects"] = [.text("项目")]
+        m["common.navTasks"] = [.text("任务")]
+        m["common.navScheduled"] = [.text("定时任务")]
+        m["common.navWiki"] = [.text("知识库")]
+        m["common.navDrive"] = [.text("网盘")]
+        m["common.navSkills"] = [.text("技能")]
+        m["common.navWorkspaces"] = [.text("工作区")]
+        m["common.navAdmin"] = [.text("管理")]
+        m["common.navHelpCenter"] = [.text("帮助中心")]
+        m["common.navDownloadApps"] = [.text("下载客户端")]
+        m["common.newSession"] = [.text("新建会话")]
+        m["common.searchSessions"] = [.text("搜索会话")]
+        m["common.openMenu"] = [.text("打开菜单")]
+        m["common.openNavigation"] = [.text("打开导航")]
+        m["common.closeNavigation"] = [.text("关闭导航")]
+        m["common.workspaceActions"] = [.text("工作区操作")]
+        m["common.account"] = [.text("账号")]
+        m["common.workspace"] = [.text("工作区")]
+        m["common.project"] = [.text("项目")]
+        m["common.disabled"] = [.text("已停用")]
+        m["common.unavailable"] = [.text("不可用")]
+        m["common.folderUnavailable"] = [.text("文件夹不可用")]
+        m["common.noWorkspaces"] = [.text("暂无工作区")]
+        m["common.couldNotLoadWorkspaces"] = [.text("无法加载工作区")]
+        m["common.couldNotLoadProjects"] = [.text("无法加载项目")]
+        m["common.newSessionsNeedConnection"] = [.text("新建会话需要连接到 Orbit。")]
+        m["common.runningCount"] = [.arg("count"), .text(" 个运行中")]
+        m["common.resizeNavigation"] = [.text("调整导航宽度")]
+        m["common.expandSidebar"] = [.text("展开侧边栏")]
+        m["common.collapseSidebar"] = [.text("收起侧边栏")]
+        m["common.openItemShortcut"] = [.text("使用 "), .arg("shortcut"), .text(" 打开"), .arg("label")]
+        m["common.refreshDirectory"] = [.text("刷新目录")]
+        m["common.logOut"] = [.text("退出登录")]
+        m["common.viewProfile"] = [.text("查看个人资料")]
+        m["common.accountMenu"] = [.text("账号菜单，"), .arg("name")]
+        m["common.openWorkspaceShortcut"] = [.text("使用 "), .arg("shortcut"), .text(" 打开工作区")]
+        m["common.workInFlight"] = [.text("进行中")]
+        m["common.waitingOnYou"] = [.arg("count"), .text(" 项待你处理")]
+        m["common.waitingForYou"] = [.arg("count"), .text(" 项等待你处理")]
+        m["common.sessionsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话需要你回复")], "other": [.arg("count"), .text(" 个会话需要你回复")]])]
+        m["common.runnerOffline"] = [.text("运行器离线")]
+        m["common.runnerIsOffline"] = [.arg("name"), .text(" 已离线")]
+        m["common.sessionRunning"] = [.text("会话运行中")]
+        m["common.workspaceHasRunningSession"] = [.text("工作区有运行中的会话")]
+        m["common.scheduledRunRunning"] = [.text("有定时任务正在运行")]
+        m["common.allOnline"] = [.text("全部在线")]
+        m["common.onlineOfTotal"] = [.arg("online"), .text(" / "), .arg("total"), .text(" 在线")]
+        m["common.activeCount"] = [.arg("count"), .text(" 个活跃")]
+    }
+
+    private static func fillCommonZhHans1(_ m: inout [String: [Node]]) {
+        m["common.machinesCount"] = [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]])]
+        m["common.needsYouCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项待你处理")], "other": [.arg("count"), .text(" 项待你处理")]])]
+        m["common.wakeMachine"] = [.text("唤醒机器")]
+        m["common.wakeMachineAction"] = [.text("唤醒机器")]
+        m["common.addMachineEllipsis"] = [.text("添加机器…")]
+        m["common.addMachineAction"] = [.text("添加机器…")]
+        m["common.quitOrbitd"] = [.text("退出 Orbitd")]
+        m["common.openOrbitd"] = [.text("打开 Orbitd")]
+        m["common.menuBarSignedOutHint"] = [.text("登录以监控你的 Agent 并控制此 Mac 上的运行器。")]
+        m["common.menuBarNeedYou"] = [.text("待你处理")]
+        m["common.menuBarAllClear"] = [.text("全部就绪")]
+        m["common.menuBarJumpToOldest"] = [.text("跳转最早一项")]
+        m["common.menuBarWaitingOnYou"] = [.text("待你处理")]
+        m["common.menuBarNeedYouA11y"] = [.arg("count"), .text(" 项待你处理，跳转到最早一项")]
+        m["common.menuBarAllClearA11y"] = [.text("全部就绪，0 项待你处理")]
+        m["common.menuBarQueuedCount"] = [.text("· "), .arg("count"), .text(" 个排队中")]
+        m["common.menuBarIdle"] = [.text("空闲")]
+        m["common.menuBarRunningA11y"] = [.arg("running"), .text(" 个运行中，"), .arg("queued"), .text(" 个排队中")]
+        m["common.menuBarManage"] = [.text("管理")]
+        m["common.menuBarRestart"] = [.text("重启")]
+        m["common.menuBarStop"] = [.text("停止")]
+        m["common.menuBarStarting"] = [.text("正在启动…")]
+        m["common.menuBarConnecting"] = [.text("正在连接…")]
+        m["common.menuBarStart"] = [.text("启动")]
+        m["common.menuBarConnectThisMac"] = [.text("连接此 Mac")]
+        m["common.menuBarConnected"] = [.text("已连接")]
+        m["common.menuBarStopped"] = [.text("已停止")]
+        m["common.menuBarNotInstalled"] = [.text("未安装")]
+        m["common.pageNotFound"] = [.text("页面未找到")]
+        m["common.pageNotFoundDetail"] = [.text("此页面不存在或已移动。")]
+        m["common.goHome"] = [.text("返回首页")]
+        m["common.impersonationRegion"] = [.text("正在以其他用户身份查看 Orbit")]
+        m["common.impersonationPrefix"] = [.text("正在查看 ")]
+        m["common.impersonationReadOnlyLeft"] = [.text(" · 只读 · 剩余 "), .arg("time")]
+        m["common.impersonationExit"] = [.text("退出")]
+        m["common.addToOrbit"] = [.text("添加到 Orbit")]
+        m["common.shareAddToSession"] = [.text("添加到会话")]
+        m["common.shareWorkspace"] = [.text("工作区")]
+        m["common.shareRecent"] = [.text("最近")]
+        m["common.shareAllWorkspaces"] = [.text("所有工作区")]
+        m["common.shareYouSentRecently"] = [.text("你最近发送的")]
+        m["common.shareOtherOpenSessions"] = [.text("其他打开的会话")]
+        m["common.shareOffline"] = [.text("离线")]
+        m["common.shareNoMatches"] = [.text("没有匹配的会话")]
+        m["common.shareNoMatchingSessions"] = [.text("没有匹配的会话")]
+        m["common.shareNoOpenSessions"] = [.text("没有打开的会话")]
+        m["common.shareNoWorkspacesMatch"] = [.text("没有匹配的工作区")]
+        m["common.shareNoWorkspaces"] = [.text("请先在 Orbit 中添加一个工作区。")]
+        m["common.shareNoWorkspaceAndroid"] = [.text("没有可用于新建会话的工作区")]
+        m["common.shareChooseWorkspace"] = [.text("选择工作区")]
+        m["common.shareSignInFirst"] = [.text("请先登录 Orbit")]
+        m["common.shareSignInDetail"] = [.text("打开 Orbit 并登录，然后再重新分享。")]
+        m["common.shareUnsupported"] = [.text("不支持")]
+        m["common.shareNothingToAdd"] = [.text("这里没有可添加到 Orbit 的内容。")]
+        m["common.shareNothingShared"] = [.text("没有可添加的内容：该应用未分享文件或文本。")]
+        m["common.shareAddFailed"] = [.text("无法添加这些项目，请重试。")]
+        m["common.shareOpenToSend"] = [.text("打开 Orbit 编写消息并发送。")]
+        m["common.shareOpenToFinish"] = [.text("打开 Orbit 完成操作")]
+        m["common.shareTooLarge"] = [.text("文件过大（最大 "), .arg("mb"), .text(" MB）")]
+        m["common.shareFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])]
+        m["common.shareAddedTo"] = [.text("已添加到“"), .arg("title"), .text("”")]
+        m["common.shareInWorkspace"] = [.text("在 "), .arg("name"), .text(" 中")]
+        m["common.shareAllSessionsIn"] = [.arg("name"), .text(" 中的全部会话")]
+        m["common.shareSearchSessionsIn"] = [.text("搜索 "), .arg("name"), .text(" 中的会话")]
+        m["common.shareSearchSessions"] = [.text("搜索会话")]
+        m["common.shareYouSentAgo"] = [.text("你发送于 "), .arg("ago")]
+        m["common.shareActiveAgo"] = [.text("活跃于 "), .arg("ago")]
+        m["common.shareSearchWorkspaces"] = [.text("搜索 "), .arg("count"), .text(" 个工作区")]
+        m["common.shareNewSessionIn"] = [.text("在 "), .arg("workspace"), .text(" 中新建会话")]
+        m["common.shareFilesAdded"] = [.plural("count", ["one": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")], "other": [.text("已添加 "), .arg("count"), .text(" 个分享的文件")]])]
+        m["common.shareTextAdded"] = [.text("已添加分享的文本")]
+        m["common.shareTargetGone"] = [.text("该会话已不存在，已将分享内容放入新会话")]
+        m["common.shareSessionGone"] = [.text("该会话已结束")]
+        m["common.shareSessionGoneDetail"] = [.text("你分享的内容已放入新的会话草稿中。")]
+        m["common.shareTextItem"] = [.text("文本")]
+        m["common.shareLinkItem"] = [.text("链接")]
+        m["common.shareFileItem"] = [.text("文件")]
+        m["common.unknown"] = [.text("未知")]
+        m["common.statusOpen"] = [.text("开启")]
+        m["common.statusInProgress"] = [.text("进行中")]
+        m["common.statusDone"] = [.text("已完成")]
+        m["common.statusCompleted"] = [.text("已完成")]
+        m["common.statusFailed"] = [.text("失败")]
+        m["common.statusCancelled"] = [.text("已取消")]
+        m["common.statusTrash"] = [.text("废纸篓")]
+        m["common.edit"] = [.text("编辑")]
+        m["common.clear"] = [.text("清除")]
+        m["common.languageEn"] = [.text("英语")]
+        m["common.languageZhHans"] = [.text("中文（简体）")]
+        m["common.languageZhHant"] = [.text("中文（繁体）")]
+        m["common.languageJa"] = [.text("日语")]
+        m["common.languageKo"] = [.text("韩语")]
+        m["common.languageEs"] = [.text("西班牙语")]
+        m["common.languageFr"] = [.text("法语")]
+        m["common.languageDe"] = [.text("德语")]
+        m["common.languageRu"] = [.text("俄语")]
+        m["common.languagePt"] = [.text("葡萄牙语")]
+        m["common.languageIt"] = [.text("意大利语")]
+        m["common.languageNl"] = [.text("荷兰语")]
+        m["common.languageAr"] = [.text("阿拉伯语")]
+    }
+
+    private static func fillCommonZhHans2(_ m: inout [String: [Node]]) {
+        m["common.languageHi"] = [.text("印地语")]
+        m["common.languageTr"] = [.text("土耳其语")]
+        m["common.languageVi"] = [.text("越南语")]
+        m["common.languageTh"] = [.text("泰语")]
+        m["common.languageId"] = [.text("印度尼西亚语")]
+        m["common.languagePl"] = [.text("波兰语")]
+        m["common.languageUk"] = [.text("乌克兰语")]
+        m["common.languageHe"] = [.text("希伯来语")]
+        m["common.languageSv"] = [.text("瑞典语")]
+        m["common.languageCs"] = [.text("捷克语")]
+        m["common.languageDa"] = [.text("丹麦语")]
+        m["common.languageFi"] = [.text("芬兰语")]
+        m["common.languageEl"] = [.text("希腊语")]
+        m["common.languageHu"] = [.text("匈牙利语")]
+        m["common.languageRo"] = [.text("罗马尼亚语")]
+        m["common.languageMs"] = [.text("马来语")]
+        m["common.languageBn"] = [.text("孟加拉语")]
+        m["common.languageZhShort"] = [.text("中文")]
+    }
 }

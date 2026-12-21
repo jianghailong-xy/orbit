@@ -4,11 +4,23 @@ extension OrbitL10n {
         public static let title = "admin.title"
     }
 
-    static let adminEn: [String: [Node]] = [
-        "admin.title": [.text("Admin")],
-    ]
+    static let adminEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillAdminEn0(&m)
+        return m
+    }()
 
-    static let adminZhHans: [String: [Node]] = [
-        "admin.title": [.text("管理")],
-    ]
+    private static func fillAdminEn0(_ m: inout [String: [Node]]) {
+        m["admin.title"] = [.text("Admin")]
+    }
+
+    static let adminZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillAdminZhHans0(&m)
+        return m
+    }()
+
+    private static func fillAdminZhHans0(_ m: inout [String: [Node]]) {
+        m["admin.title"] = [.text("管理")]
+    }
 }

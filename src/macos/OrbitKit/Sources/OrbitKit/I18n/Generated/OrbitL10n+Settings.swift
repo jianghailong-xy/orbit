@@ -2262,4527 +2262,4715 @@ extension OrbitL10n {
         public static let storageFilesEmpty = "settings.storageFilesEmpty"
     }
 
-    static let settingsEn: [String: [Node]] = [
-        "settings.title": [.text("Settings")],
-        "settings.backToOrbit": [.text("Back to Orbit")],
-        "settings.searchSettings": [.text("Search settings")],
-        "settings.nothingMatches": [.text("Nothing in Settings matches.")],
-        "settings.searchResultsGroup": [.arg("group"), .text(" results")],
-        "settings.groupProfile": [.text("Profile")],
-        "settings.groupPersonal": [.text("Personal")],
-        "settings.groupResources": [.text("Resources")],
-        "settings.groupIntegrations": [.text("Integrations")],
-        "settings.groupMachines": [.text("Machines")],
-        "settings.groupProviders": [.text("Providers")],
-        "settings.groupWorkspaces": [.text("Workspaces")],
-        "settings.groupWikis": [.text("Wikis")],
-        "settings.pageGeneral": [.text("General")],
-        "settings.pageNotifications": [.text("Notifications")],
-        "settings.appearance": [.text("Appearance")],
-        "settings.pageSharedLinks": [.text("Shared links")],
-        "settings.pageAccessTokens": [.text("Access tokens")],
-        "settings.pageSecrets": [.text("Secrets")],
-        "settings.pageStorage": [.text("Storage")],
-        "settings.pageSandboxes": [.text("Sandboxes")],
-        "settings.pageFeishu": [.text("Feishu")],
-        "settings.pageGithub": [.text("GitHub")],
-        "settings.pageApiKeys": [.text("API keys")],
-        "settings.pageAccountPools": [.text("Account pools")],
-        "settings.pageModelRouting": [.text("Model routing")],
-        "settings.pageMachinesAndModels": [.text("Machines & models")],
-        "settings.pageThisMac": [.text("This Mac")],
-        "settings.pageAbout": [.text("About")],
-        "settings.pageWorkspaceSettings": [.text("Workspace settings")],
-        "settings.workspaceNamedSettings": [.arg("name"), .text(" settings")],
-        "settings.pageEditProfile": [.text("Edit profile")],
-        "settings.notificationsOffTitle": [.text("Notifications are off")],
-        "settings.notificationsOffDetail": [.text("Hear when a session finishes or an agent asks for you.")],
-        "settings.turnOn": [.text("Turn on")],
-        "settings.sectionNewSessions": [.text("New sessions")],
-        "settings.sectionTranslation": [.text("Translation")],
-        "settings.sectionOrchestration": [.text("Orchestration")],
-        "settings.promptOptimizerUnavailable": [.text("This server has no DeepSeek key ("), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("), so it cannot optimize prompts.")],
-        "settings.translationUnavailable": [.text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" and restarts it.")],
-        "settings.translationBilingualFootnote": [.text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in.")],
-        "settings.translationFootnote": [.text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was.")],
-        "settings.notificationsThisBrowser": [.text("This browser")],
-        "settings.notificationsAllDevices": [.text("All your devices")],
-        "settings.notificationsSentAllDevices": [.text("Sent to all your devices")],
-        "settings.notificationsThisDevice": [.text("This "), .arg("device")],
-        "settings.notificationsAllow": [.text("Allow notifications")],
-        "settings.notificationsIosFooter": [.text("Set in iOS Settings — tap to open.")],
-        "settings.notificationsAlwaysHeader": [.text("Always sent")],
-        "settings.notificationsAlways": [.text("Always")],
-        "settings.notificationsAlwaysFooter": [.text("Each one waits on you, or is a watch you set up.")],
-        "settings.notificationsAlwaysToolApprovals": [.text("Tool approvals")],
-        "settings.notificationsAlwaysProjectsWaiting": [.text("Projects waiting on you")],
-        "settings.notificationsAlwaysEngineSignOuts": [.text("Engine sign-outs")],
-        "settings.notificationsAlwaysWatchMatches": [.text("Watch matches")],
-        "settings.browserPushPrompt": [.text("Allow notifications in the browser's prompt…")],
-        "settings.browserPushBlocked": [.text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on.")],
-        "settings.browserPushUnsupported": [.text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.")],
-        "settings.browserPushEnableFailed": [.text("Couldn't turn on notifications here. Try again.")],
-        "settings.browserPushDisableFailed": [.text("Couldn't turn off notifications here. Try again.")],
-        "settings.sectionBasicInfo": [.text("Basic information")],
-        "settings.namePlaceholder": [.text("Your name")],
-        "settings.nameCaption": [.text("People in your shared pools see you by this name.")],
-        "settings.nameSaved": [.text("Name saved")],
-        "settings.nameNotSaved": [.text("Couldn't save your name")],
-        "settings.nameNotSavedReason": [.text("Couldn't save your name — "), .arg("reason"), .text(".")],
-        "settings.choosePhoto": [.text("Choose photo")],
-        "settings.removePhoto": [.text("Remove photo")],
-        "settings.photoLibrary": [.text("Photo library")],
-        "settings.takePhoto": [.text("Take photo")],
-        "settings.chooseFile": [.text("Choose file")],
-        "settings.saveProfile": [.text("Save profile")],
-        "settings.photoNotSaved": [.text("Couldn't save your photo")],
-        "settings.photoNotSavedReason": [.text("Couldn't save your photo — "), .arg("reason"), .text(".")],
-        "settings.photoNotRemoved": [.text("Couldn't remove your photo")],
-        "settings.photoUnreadable": [.text("that file isn't an image Orbit can read")],
-        "settings.photoUnreadableMac": [.text("that file isn't an image this Mac can read")],
-        "settings.photoCameraUnreadable": [.text("the camera photo couldn't be read")],
-        "settings.photoCameraUnavailable": [.text("the camera couldn't be opened")],
-        "settings.photoCropPreview": [.text("Photo crop preview")],
-        "settings.zoomIn": [.text("Zoom in")],
-        "settings.zoomOut": [.text("Zoom out")],
-        "settings.refreshRequired": [.text("Refresh required before making changes.")],
-        "settings.refresh": [.text("Refresh")],
-        "settings.changePassword": [.text("Change password")],
-        "settings.currentPassword": [.text("Current password")],
-        "settings.newPassword": [.text("New password")],
-        "settings.confirmNewPassword": [.text("Confirm new password")],
-        "settings.passwordRule": [.text("At least 6 characters")],
-        "settings.passwordsDoNotMatch": [.text("Passwords do not match")],
-        "settings.enterCurrentPassword": [.text("Enter your current password")],
-        "settings.enterNewPassword": [.text("Enter a new password")],
-        "settings.confirmNewPasswordRequired": [.text("Confirm your new password")],
-        "settings.passwordChanged": [.text("Password changed")],
-        "settings.passwordChangeFailed": [.text("Couldn't change the password")],
-        "settings.tokensRevokedCount": [.plural("count", ["one": [.arg("count"), .text(" access token revoked")], "other": [.arg("count"), .text(" access tokens revoked")]])],
-        "settings.revokeAllTokens": [.text("Also revoke all my access tokens")],
-        "settings.revokeAllTokensHint": [.text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working.")],
-        "settings.signInMethods": [.text("Sign-in methods")],
-        "settings.passwordLabel": [.text("Password")],
-        "settings.passwordSetDetail": [.text("You can sign in with your email and password.")],
-        "settings.passwordNotSetDetail": [.text("No password is set: you sign in with Google. An administrator can set one for you.")],
-        "settings.statusSet": [.text("Set")],
-        "settings.statusNotSet": [.text("Not set")],
-        "settings.changeAction": [.text("Change")],
-        "settings.googleConnectedAs": [.text("Connected as "), .tag(0, [.arg("email")])],
-        "settings.notConnected": [.text("Not connected")],
-        "settings.connectGoogle": [.text("Connect Google")],
-        "settings.disconnect": [.text("Disconnect")],
-        "settings.googleConnected": [.text("Google connected")],
-        "settings.googleDisconnected": [.text("Google disconnected")],
-        "settings.googleConnectFailed": [.text("Couldn't connect Google")],
-        "settings.disconnectGoogleTitle": [.text("Disconnect Google?")],
-        "settings.disconnectGoogleDetail": [.text("You won't be able to sign in with "), .arg("email"), .text(" any more. You can connect it again later.")],
-        "settings.googleOnlyWayIn": [.text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")],
-        "settings.googleOff": [.text("Google sign-in is turned off on this server.")],
-        "settings.moreForItem": [.text("More for "), .arg("title")],
-        "settings.accessTokensNewButton": [.text("New token")],
-        "settings.accessTokensTabActive": [.text("Active")],
-        "settings.accessTokensTabEnded": [.text("Revoked & expired")],
-        "settings.accessTokensEmptyActive": [.text("No active tokens. Create one to use the API or the orbit CLI as yourself.")],
-        "settings.accessTokensEmptyEnded": [.text("No token has been revoked or has expired.")],
-        "settings.accessTokensIssuedOnWeb": [.text("New tokens are created in Settings → Access tokens on the web.")],
-        "settings.accessTokensCouldNotLoad": [.text("Couldn’t load your tokens:")],
-        "settings.accessTokensCreateFailed": [.text("Couldn't create the token")],
-        "settings.accessTokensRevoked": [.text("Token revoked")],
-        "settings.accessTokensRevokedDetail": [.text("“"), .arg("name"), .text("” stopped working.")],
-        "settings.accessTokensRevokeFailed": [.text("Couldn't revoke the token")],
-        "settings.accessTokensRevokeFailedReason": [.text("Couldn't revoke the token: "), .arg("reason")],
-        "settings.accessTokensShownOnce": [.text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.")],
-        "settings.accessTokensTokenCopied": [.text("Token copied")],
-        "settings.accessTokensCopyFailed": [.text("Couldn't copy the token")],
-        "settings.accessTokensNewRegion": [.text("New access token")],
-        "settings.accessTokensNameReady": [.tag(0, [.arg("name")]), .text(" is ready")],
-        "settings.accessTokensCopy": [.text("Copy")],
-        "settings.accessTokensColName": [.text("Name")],
-        "settings.accessTokensColAccess": [.text("Access")],
-        "settings.accessTokensColWorkspaces": [.text("Workspaces")],
-        "settings.accessTokensColExpires": [.text("Expires")],
-        "settings.accessTokensColLastUsed": [.text("Last used")],
-        "settings.accessTokensColCreated": [.text("Created")],
-        "settings.accessTokensAllWorkspaces": [.text("All workspaces")],
-        "settings.accessTokensDeletedWorkspaces": [.plural("count", ["one": [.text("a deleted workspace")], "other": [.arg("count"), .text(" deleted workspaces")]])],
-        "settings.accessTokensNeverExpires": [.text("Never expires")],
-        "settings.accessTokensAddressUnknown": [.text("Address unknown")],
-        "settings.accessTokensNeverUsed": [.text("Never used")],
-        "settings.accessTokensLastUsedLine": [.text("Last used "), .arg("when"), .text(" · "), .arg("ip")],
-        "settings.accessTokensRevoke": [.text("Revoke")],
-        "settings.accessTokensRevokeTitle": [.text("Revoke “"), .arg("name"), .text("”?")],
-        "settings.accessTokensRevokeDetail": [.text("Anything using it stops working at once. This can’t be undone.")],
-        "settings.accessTokensPresetRead": [.text("Read-only")],
-        "settings.accessTokensPresetReadWrite": [.text("Read & write")],
-        "settings.accessTokensPresetCustom": [.text("Custom")],
-        "settings.accessTokensScopeAll": [.text("Read & write · everything")],
-        "settings.accessTokensScopeReadAll": [.text("Read-only · everything")],
-        "settings.accessTokensScopeReadWrite": [.arg("resource"), .text(": read & write")],
-        "settings.accessTokensScopeRead": [.arg("resource"), .text(": read")],
-        "settings.accessTokensScopeWrite": [.arg("resource"), .text(": write")],
-        "settings.accessTokensScopeNotify": [.text("Notifications: send")],
-        "settings.accessTokensScopeIn": [.arg("summary"), .text(" · in "), .arg("workspaces")],
-        "settings.accessTokensResourceTasks": [.text("Tasks")],
-        "settings.accessTokensResourceProjects": [.text("Projects")],
-        "settings.accessTokensResourceSessions": [.text("Sessions")],
-        "settings.accessTokensResourceWorkspaces": [.text("Workspaces")],
-        "settings.accessTokensResourceRunners": [.text("Runners")],
-        "settings.accessTokensResourceWiki": [.text("Wiki")],
-        "settings.accessTokensResourceEvents": [.text("Events")],
-        "settings.accessTokensResourceDrive": [.text("Drive")],
-        "settings.accessTokensResourceNotifications": [.text("Notifications")],
-        "settings.accessTokensExpiry30": [.text("30 days")],
-        "settings.accessTokensExpiry90": [.text("90 days")],
-        "settings.accessTokensExpiry365": [.text("1 year")],
-        "settings.accessTokensExpiryNever": [.text("Never")],
-        "settings.accessTokensNeverWarning": [.text("This token never expires. If it leaks, it keeps working until you revoke it.")],
-        "settings.accessTokensInLessThanHour": [.text("in less than an hour")],
-        "settings.accessTokensInHours": [.plural("count", ["one": [.text("in 1 hour")], "other": [.text("in "), .arg("count"), .text(" hours")]])],
-        "settings.accessTokensInDays": [.plural("count", ["one": [.text("in 1 day")], "other": [.text("in "), .arg("count"), .text(" days")]])],
-        "settings.accessTokensExpiresDate": [.text("Expires "), .arg("date")],
-        "settings.accessTokensExpiresDateUntil": [.text("Expires "), .arg("date"), .text(" · "), .arg("until")],
-        "settings.accessTokensCreatedWeb": [.text("in Settings")],
-        "settings.accessTokensCreatedCli": [.text("by orbit login")],
-        "settings.accessTokensExpired": [.text("Expired")],
-        "settings.accessTokensExpiredAt": [.text("Expired "), .arg("date")],
-        "settings.accessTokensRevokedAdmin": [.text("Revoked by an administrator")],
-        "settings.accessTokensRevokedAdminAt": [.text("Revoked by an administrator "), .arg("date")],
-        "settings.accessTokensRevokedPwd": [.text("Revoked with a password change")],
-        "settings.accessTokensRevokedPwdAt": [.text("Revoked with a password change "), .arg("date")],
-        "settings.accessTokensRevokedLabel": [.text("Revoked")],
-        "settings.accessTokensRevokedAt": [.text("Revoked "), .arg("date")],
-        "settings.accessTokensDialogTitle": [.text("New access token")],
-        "settings.accessTokensNamePlaceholder": [.text("What it’s for, e.g. Nightly report script")],
-        "settings.accessTokensScopesLabel": [.text("Scopes")],
-        "settings.accessTokensPermRead": [.text("Read")],
-        "settings.accessTokensPermWrite": [.text("Write")],
-        "settings.accessTokensPermSend": [.text("Send")],
-        "settings.accessTokensReadHelp": [.text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.")],
-        "settings.accessTokensReadWriteHelp": [.text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.")],
-        "settings.accessTokensNoApprovalHelp": [.text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.")],
-        "settings.accessTokensWorkspacesHelp": [.text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves.")],
-        "settings.accessTokensStopsWorkingOn": [.text("Stops working on "), .arg("date"), .text(".")],
-        "settings.accessTokensCreateButton": [.text("Create token")],
-        "settings.sharedLinksSubtitle": [.text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in.")],
-        "settings.sharedLinksTabActive": [.text("Active")],
-        "settings.sharedLinksTabPaused": [.text("Paused")],
-        "settings.sharedLinksTabEnded": [.text("Ended")],
-        "settings.sharedLinksEmptyActive": [.text("Nothing is shared right now. Share a session from its ⋯ menu.")],
-        "settings.sharedLinksEmptyPaused": [.text("No link is paused. A session’s link pauses while the session is in Trash.")],
-        "settings.sharedLinksEmptyEnded": [.text("No link has ended yet.")],
-        "settings.sharedLinksCouldNotLoad": [.text("Couldn’t load your links:")],
-        "settings.sharedLinksColItem": [.text("Shared item")],
-        "settings.sharedLinksColIncludes": [.text("Includes")],
-        "settings.sharedLinksColUpdates": [.text("Updates")],
-        "settings.sharedLinksColViews": [.text("Views")],
-        "settings.sharedLinksKindSession": [.text("Session")],
-        "settings.sharedLinksKindTask": [.text("Task")],
-        "settings.sharedLinksKindProject": [.text("Project")],
-        "settings.sharedLinksKindWiki": [.text("Wiki")],
-        "settings.sharedLinksPausedDetail": [.tag(0, [.text("Paused · in Trash")]), .text(" — restoring the session turns this link back on")],
-        "settings.sharedLinksTurnedOffCount": [.plural("count", ["one": [.text("Link turned off")], "other": [.arg("count"), .text(" links turned off")]])],
-        "settings.sharedLinksTurnOffFailed": [.plural("count", ["one": [.text("Couldn't turn off the link")], "other": [.text("Couldn't turn off the links")]])],
-        "settings.sharedLinksCouldNotTurnOff": [.text("Couldn’t turn that off: "), .arg("reason")],
-        "settings.sharedLinksSharedAgain": [.text("Shared again — with a new link")],
-        "settings.sharedLinksShareAgainFailed": [.text("Couldn't share the "), .arg("kind"), .text(" again")],
-        "settings.sharedLinksLinkCopied": [.text("Link copied")],
-        "settings.sharedLinksCopyFailed": [.text("Couldn't copy the link")],
-        "settings.sharedLinksLive": [.text("Live")],
-        "settings.sharedLinksLiveUntil": [.text("Live · until "), .arg("date")],
-        "settings.sharedLinksSince": [.text("since "), .arg("date")],
-        "settings.sharedLinksCopyLink": [.text("Copy link")],
-        "settings.sharedLinksCopyLinkTitle": [.text("Copy Link")],
-        "settings.sharedLinksShareLinkTitle": [.text("Share Link…")],
-        "settings.sharedLinksShareAgain": [.text("Share again")],
-        "settings.sharedLinksSettingsMenu": [.text("Settings…")],
-        "settings.sharedLinksTurnOffMenu": [.text("Turn off…")],
-        "settings.sharedLinksTurnOffTitle": [.text("Turn off this link?")],
-        "settings.sharedLinksTurnOffDetail": [.text("Anyone who has it loses access right away.")],
-        "settings.sharedLinksTurnOff": [.text("Turn off")],
-        "settings.sharedLinksTurnedOffWord": [.text("Turned off")],
-        "settings.sharedLinksExpiredWord": [.text("Expired")],
-        "settings.shareTitleSession": [.text("Share session")],
-        "settings.shareTitleTask": [.text("Share task")],
-        "settings.shareTitleProject": [.text("Share project")],
-        "settings.shareTitleWiki": [.text("Share wiki")],
-        "settings.sharePublicDetailSession": [.text("Anyone with the link can view — no sign-in. They can’t reply or change anything.")],
-        "settings.sharePublicDetailOther": [.text("Anyone with the link can view — no sign-in. They can’t change anything.")],
-        "settings.shareAccess": [.text("Access")],
-        "settings.shareOnlyYou": [.text("Only you")],
-        "settings.shareOnlyYouDetail": [.text("Turns the link off. Turning it on again makes a new link.")],
-        "settings.shareAnyoneWithLink": [.text("Anyone with the link")],
-        "settings.shareAnyoneWithLinkDetail": [.text("No sign-in needed to view.")],
-        "settings.sharePrivateDetail": [.text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link.")],
-        "settings.sharePrivateWithGuestsDetail": [.text("No public link. People you invite below can still open and reply.")],
-        "settings.shareCopied": [.text("Copied")],
-        "settings.sharePublicLinkInput": [.text("Public link")],
-        "settings.shareIncludes": [.text("Includes")],
-        "settings.shareConversationsRisk": [.text("Can include command output and file contents.")],
-        "settings.shareFootnotesDetail": [.text("The quotes and code each sentence cites, with file paths and lines.")],
-        "settings.shareAlways": [.text("Always")],
-        "settings.shareUpdates": [.text("Updates")],
-        "settings.shareLiveLine": [.text("Live — viewers see changes as they happen")],
-        "settings.shareExpires": [.text("Expires")],
-        "settings.shareExpiry1Day": [.text("1 day")],
-        "settings.shareExpiry7Days": [.text("7 days")],
-        "settings.shareExpiry30Days": [.text("30 days")],
-        "settings.shareUntilDate": [.text("Until "), .arg("date")],
-        "settings.shareStopsWorkingDate": [.text("Stops working "), .arg("date")],
-        "settings.shareNotOpenedYet": [.text("Not opened yet")],
-        "settings.shareViewedCount": [.plural("count", ["one": [.text("Viewed once")], "other": [.text("Viewed "), .arg("count"), .text(" times")]])],
-        "settings.shareViewedCountLast": [.plural("count", ["one": [.text("Viewed once · last "), .arg("ago")], "other": [.text("Viewed "), .arg("count"), .text(" times · last "), .arg("ago")]])],
-        "settings.shareCouldNotLoad": [.text("Couldn’t load this link:")],
-        "settings.shareNotCurrent": [.text("Not up to date — sharing can’t be changed until Orbit reconnects.")],
-        "settings.shareUpdateIncludeFailed": [.text("Couldn't change what the link includes")],
-        "settings.shareUpdateExpiryFailed": [.text("Couldn't change when the link expires")],
-        "settings.shareTurnOnFailed": [.text("Couldn't turn on the link")],
-        "settings.shareFootSelfLink": [.text("— the signed-in link, for yourself")],
-        "settings.shareFootGuestsLink": [.text("— works for you and the people you invite")],
-        "settings.shareLayerMessages": [.text("Messages")],
-        "settings.shareLayerMessagesDetail": [.text("What you and the agent wrote")],
-        "settings.shareLayerToolOutput": [.text("Tool calls and output")],
-        "settings.shareLayerToolOutputChip": [.text("Tool output")],
-        "settings.shareLayerToolOutputDetail": [.text("Commands, file reads and what they returned. Off shows only which tools ran.")],
-        "settings.shareLayerOverview": [.text("Overview")],
-        "settings.shareLayerOverviewTaskDetail": [.text("Description, acceptance, dependencies and runs")],
-        "settings.shareLayerOverviewProjectDetail": [.text("Goal, work overview, acceptance criteria and task graph")],
-        "settings.shareLayerTaskPages": [.text("Task pages")],
-        "settings.shareLayerTaskPagesDetail": [.text("Description, acceptance and runs for each task")],
-        "settings.shareLayerCommentsFiles": [.text("Comments & files")],
-        "settings.shareLayerCommentsChip": [.text("Comments")],
-        "settings.shareLayerCommentsFilesDetail": [.text("Written by agents and people")],
-        "settings.shareLayerConversations": [.text("Conversations")],
-        "settings.shareLayerDocuments": [.text("Documents")],
-        "settings.shareLayerDocumentsDetail": [.text("The wiki’s home and every document written so far")],
-        "settings.shareLayerFootnotes": [.text("Footnotes")],
-        "settings.shareCountMessages": [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])],
-        "settings.shareCountCalls": [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])],
-        "settings.shareCountComments": [.plural("count", ["one": [.arg("count"), .text(" comment")], "other": [.arg("count"), .text(" comments")]])],
-        "settings.shareCountFiles": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
-        "settings.shareCountTranscripts": [.plural("count", ["one": [.arg("count"), .text(" transcript")], "other": [.arg("count"), .text(" transcripts")]])],
-        "settings.shareCountTasks": [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])],
-        "settings.shareCountRuns": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])],
-        "settings.shareCountRunsCoordinator": [.plural("count", ["one": [.arg("count"), .text(" run and the coordinator")], "other": [.arg("count"), .text(" runs and the coordinator")]])],
-        "settings.shareCountDocuments": [.plural("count", ["one": [.arg("count"), .text(" document")], "other": [.arg("count"), .text(" documents")]])],
-        "settings.shareCountFootnotes": [.plural("count", ["one": [.arg("count"), .text(" footnote")], "other": [.arg("count"), .text(" footnotes")]])],
-        "settings.shareMenuAction": [.text("Share…")],
-        "settings.shareLiveLink": [.text("Live link")],
-        "settings.shareCopyAsMarkdown": [.text("Copy as Markdown")],
-        "settings.shareMarkdownCopied": [.text("Markdown copied")],
-        "settings.addMachine": [.text("Add a machine")],
-        "settings.connectProvider": [.text("Connect a provider")],
-        "settings.newWorkspace": [.text("New workspace")],
-        "settings.openWorkspace": [.text("Open workspace")],
-        "settings.dangerZone": [.text("Danger Zone")],
-        "settings.couldNotReorderMachines": [.text("Couldn't reorder the machines")],
-        "settings.keysCount": [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])],
-        "settings.vendorKey": [.arg("vendor"), .text(" key")],
-        "settings.noWikiByName": [.text("No wiki space by that name.")],
-        "settings.theme": [.text("Theme")],
-        "settings.themeDescription": [.text("Synced to your account across devices.")],
-        "settings.language": [.text("Language")],
-        "settings.languageDescription": [.text("Language used by Orbit.")],
-        "settings.system": [.text("System")],
-        "settings.light": [.text("Light")],
-        "settings.dark": [.text("Dark")],
-        "settings.defaultPermissionMode": [.text("Default permission mode")],
-        "settings.defaultPermission": [.text("Default permission")],
-        "settings.defaultPermissionModeShort": [.text("The mode a new session starts in, unless the composer picks another.")],
-        "settings.defaultPermissionModeFull": [.text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.")],
-        "settings.routeByTier": [.text("Route by tier")],
-        "settings.routeByTierShort": [.text("Task runs and SubAgents run on a model of the tier their work needs.")],
-        "settings.routeByTierFull": [.text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.")],
-        "settings.optimizeFor": [.text("Optimize For")],
-        "settings.optimizeForDescription": [.text("What to favour when a model is picked at a tier.")],
-        "settings.optimizeCost": [.text("Cost")],
-        "settings.optimizeBalance": [.text("Balance")],
-        "settings.optimizeIntelligence": [.text("Intelligence")],
-        "settings.runPinnedElsewhere": [.text("Run pinned tasks elsewhere")],
-        "settings.runPinnedElsewhereDescription": [.text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.")],
-        "settings.suggestedReplies": [.text("Suggested replies")],
-        "settings.suggestedRepliesShort": [.text("When a Claude turn ends, the empty message box offers what you'd probably type next.")],
-        "settings.suggestedRepliesFull": [.text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account.")],
-        "settings.promptOptimizer": [.text("Prompt optimizer")],
-        "settings.promptOptimizerDescription": [.text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.")],
-        "settings.updates": [.text("Updates")],
-        "settings.betaUpdates": [.text("Beta updates")],
-        "settings.betaUpdatesDescription": [.text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.")],
-        "settings.sessionRecaps": [.text("Session recaps")],
-        "settings.sessionRecapsShort": [.text("Session lists show a one-line summary of each conversation instead of its raw last reply.")],
-        "settings.sessionRecapsFull": [.text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation.")],
-        "settings.letSessionsOrchestrate": [.text("Let sessions orchestrate")],
-        "settings.sessionOrchestration": [.text("Session orchestration")],
-        "settings.letSessionsOrchestrateShort": [.text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools.")],
-        "settings.letSessionsOrchestrateFull": [.text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused.")],
-        "settings.cardFreeTaskCreates": [.text("Tasks a session files without asking")],
-        "settings.cardFreeTaskCreatesShort": [.text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one.")],
-        "settings.cardFreeTaskCreatesFull": [.text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50.")],
-        "settings.translateConversations": [.text("Translate conversations")],
-        "settings.translateConversationsDescription": [.text("Agents read and write in "), .arg("language"), .text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.")],
-        "settings.yourLanguage": [.text("Your language")],
-        "settings.yourLanguageDescription": [.text("What you write in, and what replies are shown in.")],
-        "settings.showBothLanguages": [.text("Show both languages")],
-        "settings.agentsWorkIn": [.text("Agents work in")],
-        "settings.agentsWorkInDescription": [.text("What the agent receives and answers in.")],
-        "settings.notifySessionFinished": [.text("When a session finishes")],
-        "settings.notifySessionFinishedDescription": [.text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings.")],
-        "settings.browserNotifications": [.text("Notifications in this browser")],
-        "settings.browserNotificationsDescription": [.text("Show Orbit alerts on this computer, even with no Orbit tab open.")],
-        "settings.notifyAgentMessage": [.text("When an agent asks for you")],
-        "settings.notifyAgentMessageDescription": [.text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")],
-        "settings.photo": [.text("Photo")],
-        "settings.name": [.text("Name")],
-        "settings.email": [.text("Email")],
-        "settings.sandboxes": [.text("Sandboxes")],
-        "settings.sandboxesDescription": [.text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")],
-        "settings.storedFiles": [.text("Storage used")],
-        "settings.storedFilesDescription": [.text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.")],
-        "settings.subtitleGeneral": [.text("How new sessions start, account-wide.")],
-        "settings.subtitleSecrets": [.text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on.")],
-        "settings.subtitleApiKeys": [.text("Keys on your account, usable from every machine and billed per token.")],
-        "settings.subtitleAccessTokens": [.text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password.")],
-        "settings.subtitleGithub": [.text("Clone your repositories into workspaces, and land work back to them.")],
-        "settings.subtitleMachines": [.text("Where your agents run, and whose model quota they spend.")],
-        "settings.subtitleThisMac": [.text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs.")],
-        "settings.signOutTitle": [.text("Sign out?")],
-        "settings.deleteAccount": [.text("Delete Account")],
-        "settings.deleteAccountTitle": [.text("Delete your account?")],
-        "settings.deleteAccountMessage": [.text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone.")],
-        "settings.deletingAccount": [.text("Deleting account…")],
-        "settings.deleteAccountFailed": [.text("Couldn't delete your account")],
-        "settings.couldNotReachServer": [.text("Could not reach the server")],
-        "settings.buildInformation": [.text("Build information")],
-        "settings.buildAppSection": [.text("App")],
-        "settings.buildDeviceSection": [.text("System")],
-        "settings.packageLabel": [.text("Package")],
-        "settings.buildLabel": [.text("Build")],
-        "settings.sourceShaLabel": [.text("Source SHA")],
-        "settings.sourceTreeLabel": [.text("Source tree")],
-        "settings.sourceClean": [.text("clean")],
-        "settings.sourceModified": [.text("modified")],
-        "settings.deviceLabel": [.text("Device")],
-        "settings.androidLabel": [.text("Android")],
-        "settings.osBuildLabel": [.text("OS build")],
-        "settings.androidVersion": [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")],
-        "settings.aboutVersion": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")],
-        "settings.aboutUpdates": [.text("Updates")],
-        "settings.checkForUpdates": [.text("Check for updates")],
-        "settings.receiveBetaUpdates": [.text("Receive beta updates")],
-        "settings.receiveBetaUpdatesHint": [.text("Beta releases ship earlier and may be less stable.")],
-        "settings.updateTitle": [.text("Update available")],
-        "settings.updateDisabled": [.text("Debug builds don’t receive release updates.")],
-        "settings.updateChecking": [.text("Checking for updates…")],
-        "settings.updateCurrent": [.text("Orbit is up to date.")],
-        "settings.updateAvailable": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") is available.")],
-        "settings.updateInstall": [.text("Download and install")],
-        "settings.updateNotesShowMore": [.text("Show more")],
-        "settings.updateNotesShowLess": [.text("Show less")],
-        "settings.updateNow": [.text("Update")],
-        "settings.updateLater": [.text("Later")],
-        "settings.updateHide": [.text("Hide")],
-        "settings.updateTryAgain": [.text("Try again")],
-        "settings.updateOpenSettings": [.text("Open settings")],
-        "settings.updateDownloading": [.text("Downloading… "), .arg("received"), .text(" of "), .arg("total")],
-        "settings.updateVerifying": [.text("Checking the download…")],
-        "settings.updatePermission": [.text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back.")],
-        "settings.updateInstalling": [.text("Waiting for Android to install the update…")],
-        "settings.updateOffline": [.text("Couldn’t reach GitHub. Check your connection and try again.")],
-        "settings.updateRateLimited": [.text("GitHub’s limit for update checks was reached. Try again after "), .arg("time"), .text(".")],
-        "settings.updateCheckFailed": [.text("Couldn’t check for updates. Try again later.")],
-        "settings.updateDownloadFailed": [.text("The download didn’t finish. Try again.")],
-        "settings.updateChecksum": [.text("The download didn’t match its published SHA-256 and was deleted.")],
-        "settings.updateSignature": [.text("The download isn’t signed with this app’s certificate and was deleted.")],
-        "settings.updateCancelled": [.text("The update was cancelled.")],
-        "settings.updateInstallFailed": [.text("Android couldn’t install the update.")],
-        "settings.sandboxesPageDescription": [.text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.")],
-        "settings.sandboxesEnableTitle": [.text("Enable sandboxes")],
-        "settings.sandboxesThisMonth": [.text("This month")],
-        "settings.sandboxesMonthSoFar": [.arg("month"), .text(" so far")],
-        "settings.sandboxesPrevMonth": [.text("Previous month")],
-        "settings.sandboxesNextMonth": [.text("Next month")],
-        "settings.sandboxesCoreHoursUnit": [.text("core-hours")],
-        "settings.sandboxesCoreHoursSingle": [.arg("num"), .text(" core-hour")],
-        "settings.sandboxesCoreHoursPlural": [.arg("num"), .text(" core-hours")],
-        "settings.sandboxesHeroNote": [.text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.")],
-        "settings.sandboxesByDay": [.text("By day")],
-        "settings.sandboxesByDayAria": [.text("Core-hours by day, "), .arg("month")],
-        "settings.sandboxesToday": [.text("Today")],
-        "settings.sandboxesDaySoFar": [.arg("day"), .text(", so far")],
-        "settings.sandboxesDaySandboxes": [.plural("count", ["one": [.arg("count"), .text(" sandbox")], "other": [.arg("count"), .text(" sandboxes")]])],
-        "settings.sandboxesRunningAndPending": [.text("Running and pending")],
-        "settings.sandboxesEmptyRunning": [.text("No sandbox is running or starting.")],
-        "settings.sandboxesLoading": [.text("Loading…")],
-        "settings.sandboxesHistory": [.text("History")],
-        "settings.sandboxesAllSandboxes": [.text("All sandboxes")],
-        "settings.sandboxesEmptyHistory": [.text("No sandbox yet. An agent creates one when a check needs it.")],
-        "settings.sandboxesCouldNotLoad": [.text("Couldn't load sandboxes.")],
-        "settings.sandboxesShowMore": [.text("Show more")],
-        "settings.sandboxesShowingOf": [.text("Showing "), .arg("shown"), .text(" of "), .arg("total")],
-        "settings.sandboxesStop": [.text("Stop")],
-        "settings.sandboxesStopTitle": [.text("Stop this sandbox?")],
-        "settings.sandboxesStopLinuxDesc": [.text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.")],
-        "settings.sandboxesStopEphemeralDesc": [.text("It stops adding core-hours. "), .arg("copy")],
-        "settings.sandboxesAndroidStopCopy": [.text("The Android device and its data are discarded. It cannot be woken.")],
-        "settings.sandboxesWindowsStopCopy": [.text("Stopping this Windows sandbox deletes its files and installed programs.")],
-        "settings.sandboxesTurnOffTitle": [.text("Turn sandboxes off?")],
-        "settings.sandboxesTurnOffConfirm": [.text("Turn off")],
-        "settings.sandboxesTurnOffNoRunning": [.text("No sandbox is running.")],
-        "settings.sandboxesTurnOffOneRunning": [.text("1 running sandbox will stop. It keeps its disk for 30 days.")],
-        "settings.sandboxesTurnOffManyRunning": [.arg("count"), .text(" running sandboxes will stop. Each keeps its disk for 30 days.")],
-        "settings.sandboxesTurnOffWillStop": [.plural("count", ["one": [.text("1 sandbox will stop.")], "other": [.arg("count"), .text(" sandboxes will stop.")]])],
-        "settings.sandboxesTurnOffAndroidDiscarded": [.text("Android devices are discarded.")],
-        "settings.sandboxesTurnOffWindowsDiscarded": [.text("Windows sandboxes are discarded with their files and installed programs.")],
-        "settings.sandboxesTurnOffLinuxKept": [.text("Linux disks are kept for 30 days.")],
-        "settings.sandboxesTurnOffAgentsCannot": [.arg("stops"), .text(" Agents cannot create or wake a sandbox until you turn this on again.")],
-        "settings.sandboxesTurnOffAgentsCannotWakeLinux": [.arg("stops"), .text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")],
-        "settings.sandboxesDeleteTitle": [.text("Delete this sandbox ("), .arg("image"), .text(")?")],
-        "settings.sandboxesDeleteDesc": [.text("This deletes "), .arg("used"), .text(" and everything on it now, not after 30 days. It cannot be undone.")],
-        "settings.sandboxesDeleteDiskSize": [.text("its "), .arg("gb"), .text(" GB disk")],
-        "settings.sandboxesDeleteDiskUsed": [.text("its disk ("), .arg("disk"), .text(" used)")],
-        "settings.sandboxesDeleteMenu": [.text("Delete…")],
-        "settings.sandboxesDeleteConfirm": [.text("Delete")],
-        "settings.sandboxesHistoryButton": [.text("History")],
-        "settings.sandboxesHideHistoryButton": [.text("Hide history")],
-        "settings.sandboxesHistoryLoadFailed": [.text("Couldn't load the history. Close and open it to try again.")],
-        "settings.sandboxesStopWaiting": [.text("Stop waiting")],
-        "settings.sandboxesForOwnTerminal": [.text("for your own terminal")],
-        "settings.sandboxesForSession": [.text("for "), .arg("title")],
-        "settings.sandboxesForPrefix": [.text("for ")],
-        "settings.sandboxesUntitledConversation": [.text("Untitled conversation")],
-        "settings.sandboxesStateStarting": [.text("Starting")],
-        "settings.sandboxesStateSeeding": [.text("Copying checkout")],
-        "settings.sandboxesStateRunning": [.text("Running")],
-        "settings.sandboxesStateStopping": [.text("Stopping")],
-        "settings.sandboxesStateStopped": [.text("Stopped")],
-        "settings.sandboxesStateCancelled": [.text("Cancelled")],
-        "settings.sandboxesStateWaking": [.text("Waking")],
-        "settings.sandboxesStateFailed": [.text("Failed")],
-        "settings.sandboxesStateDeleted": [.text("Deleted")],
-        "settings.sandboxesStateQueued": [.text("Queued")],
-        "settings.sandboxesStateResetting": [.text("Resetting")],
-        "settings.sandboxesStateDeviceDiscarded": [.text("Device discarded")],
-        "settings.sandboxesStateStoppedDeviceDiscarded": [.text("Stopped: "), .arg("reason"), .text(" · Device discarded")],
-        "settings.sandboxesStateFilesDeleted": [.text("Stopped · Files deleted")],
-        "settings.sandboxesStateStoppedFilesDeleted": [.text("Stopped: "), .arg("reason"), .text(" · Files deleted")],
-        "settings.sandboxesStopReasonAgent": [.text("stopped by an agent")],
-        "settings.sandboxesStopReasonOwner": [.text("stopped by you")],
-        "settings.sandboxesStopReasonAdmin": [.text("stopped by an administrator")],
-        "settings.sandboxesStopReasonSessionEnded": [.text("its session ended")],
-        "settings.sandboxesStopReasonTtl": [.text("its time ran out")],
-        "settings.sandboxesStopReasonIdle": [.text("idle for 15 minutes")],
-        "settings.sandboxesStopReasonAccountDisabled": [.text("the account is disabled")],
-        "settings.sandboxesStopReasonSwitchedOff": [.text("sandboxes were switched off")],
-        "settings.sandboxesStopReasonLost": [.text("its Pod was lost")],
-        "settings.sandboxesStopReasonOom": [.text("it ran out of memory")],
-        "settings.sandboxesStopReasonNetwork": [.text("its network was not confined")],
-        "settings.sandboxesStopReasonNoCapacity": [.text("no room to wake it right now")],
-        "settings.sandboxesStopReasonSettings": [.text("turned off in Settings")],
-        "settings.sandboxesPurgeReasonExpired": [.text("30 days after its last stop")],
-        "settings.sandboxesPurgeReasonAgent": [.text("by an agent")],
-        "settings.sandboxesPurgeReasonOwner": [.text("by you")],
-        "settings.sandboxesPurgeReasonAdmin": [.text("by an administrator")],
-        "settings.sandboxesPurgeReasonAccountDeleted": [.text("the account was deleted")],
-        "settings.sandboxesPurgeReasonRecycled": [.text("recycled to make room for a new sandbox")],
-        "settings.sandboxesPurgeReasonFailedStale": [.text("removed after failing")],
-        "settings.sandboxesPurgeReasonDiskLost": [.text("its disk was lost")],
-        "settings.sandboxesWaitingForRoom": [.text("Waiting for room")],
-        "settings.sandboxesPosition": [.text("position "), .arg("pos")],
-        "settings.sandboxesSinceClock": [.text("since "), .arg("time")],
-        "settings.sandboxesStartedClock": [.text("started "), .arg("time")],
-        "settings.sandboxesStopsNow": [.text("Stops now")],
-        "settings.sandboxesStopsNowLower": [.text("stops now")],
-        "settings.sandboxesTimeLeftHours": [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")],
-        "settings.sandboxesTimeLeftMinutes": [.arg("minutes"), .text("m left")],
-        "settings.sandboxesDiskKeptUntil": [.text("Disk kept until "), .arg("date")],
-        "settings.sandboxesWhenStarted": [.text("Started")],
-        "settings.sandboxesWhenSince": [.text("Since")],
-        "settings.sandboxesWhenMade": [.text("Made")],
-        "settings.sandboxesQueuedWaiting": [.text("Queued: waiting for room")],
-        "settings.sandboxesQueuedWaitingSince": [.text("Queued: waiting for room since "), .arg("time")],
-        "settings.sandboxesQueuedPosition": [.text("Queued · position "), .arg("pos")],
-        "settings.sandboxesHistoryCreated": [.text("Created")],
-        "settings.sandboxesHistoryWoken": [.text("Woken")],
-        "settings.sandboxesHistoryQueuedForRoom": [.text("Queued for room")],
-        "settings.sandboxesHistoryQueueStarted": [.text("Started in the queue")],
-        "settings.sandboxesHistoryQueueStartedAfter": [.text("Started after "), .arg("wait"), .text(" in the queue")],
-        "settings.sandboxesHistoryQueueTimedOut": [.text("Left the queue: no room")],
-        "settings.sandboxesHistoryQueueTimedOutAfter": [.text("Left the queue after "), .arg("wait"), .text(": no room")],
-        "settings.sandboxesHistoryQueueCancelled": [.text("Left the queue: stopped")],
-        "settings.sandboxesHistoryQueueCannotFit": [.text("Left the queue: too large to fit")],
-        "settings.sandboxesHistoryQueueLeft": [.text("Left the queue")],
-        "settings.sandboxesHistoryCreatedBy": [.text(" by ")],
-        "settings.sandboxesHistoryWokenFor": [.text(" for ")],
-        "settings.sandboxesDeletedOn": [.arg("label"), .text(" on "), .arg("date")],
-        "settings.sandboxesDeletedReason": [.text("Deleted: "), .arg("reason")],
-        "settings.sandboxesDeletedOnReason": [.text("Deleted on "), .arg("date"), .text(": "), .arg("reason")],
-        "settings.sandboxesFailedReason": [.text("Failed: "), .arg("reason")],
-        "settings.sandboxesBillMade": [.arg("name"), .text(", made "), .arg("date")],
-        "settings.sandboxesNothingRunning": [.text("Nothing running now")],
-        "settings.sandboxesRunningNowSingleCore": [.arg("count"), .text(" running now · "), .arg("cores"), .text(" core · adds "), .arg("cores"), .text(" core-hour an hour")],
-        "settings.sandboxesRunningNowMultiCore": [.arg("count"), .text(" running now · "), .arg("cores"), .text(" cores · adds "), .arg("cores"), .text(" core-hours an hour")],
-        "settings.sandboxesRunningNowQueued": [.arg("running"), .text(" · "), .arg("queued"), .text(" waiting for room")],
-        "settings.sandboxesHomeOff": [.text("Off")],
-        "settings.sandboxesHomeRunning": [.arg("count"), .text(" running")],
-        "settings.sandboxesHomeQueued": [.arg("count"), .text(" queued")],
-        "settings.sandboxesHomeRunningQueued": [.arg("running"), .text(" running · "), .arg("queued"), .text(" queued")],
-        "settings.sandboxesCpuLabel": [.text("CPU")],
-        "settings.sandboxesMemoryLabel": [.text("Memory")],
-        "settings.sandboxesDiskLabel": [.text("Disk")],
-        "settings.sandboxesResourcesAria": [.text("Resources for "), .arg("name")],
-        "settings.sandboxesWhenAndResourcesAria": [.text("When and resources for "), .arg("name")],
-        "settings.sandboxesCoreSingle": [.arg("num"), .text(" core")],
-        "settings.sandboxesCorePlural": [.arg("num"), .text(" cores")],
-        "settings.sandboxesDiskSize": [.arg("gb"), .text(" GB disk")],
-        "settings.sandboxesDiskOf": [.arg("used"), .text(" of "), .arg("total")],
-        "settings.sandboxesWaitSec": [.arg("seconds"), .text(" s")],
-        "settings.sandboxesWaitMin": [.arg("minutes"), .text(" min")],
-        "settings.sandboxesWaitMinSec": [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")],
-        "settings.sandboxesWaitHours": [.arg("hours"), .text(" h")],
-        "settings.sandboxesWaitHoursMin": [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
-        "settings.storageDrive": [.text("Drive")],
-        "settings.storageFull": [.text("Full")],
-        "settings.storageOfLimit": [.text(" of "), .arg("limit")],
-        "settings.storageDriveSplit": [.text("Files "), .arg("files"), .text(" · Trash "), .arg("trash"), .text(", older versions included. Stays until you delete it.")],
-        "settings.storageNoteNear": [.text("Uploads stop at "), .arg("limit"), .text(".")],
-        "settings.storageNoteNearWithTrash": [.text("Uploads stop at "), .arg("limit"), .text(". Emptying Trash makes "), .arg("trash"), .text(" of room.")],
-        "settings.storageNoteFull": [.text("New uploads are refused until the Drive is under "), .arg("limit"), .text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota.")],
-        "settings.storageOpenTrash": [.text("Open Trash")],
-        "settings.storageReadFailed": [.text("Couldn't read storage")],
-        "settings.storageReading": [.text("Reading storage…")],
-        "settings.storageKeptCaption": [.text("kept in this account, each file once")],
-        "settings.storageLegendDriveFiles": [.text("Drive files "), .arg("size")],
-        "settings.storageLegendTrash": [.text("Trash "), .arg("size")],
-        "settings.storageLegendOther": [.text("Everything else "), .arg("size")],
-        "settings.storageLegendFilesShort": [.text("Files "), .arg("size")],
-        "settings.storageLegendOtherShort": [.text("Other "), .arg("size")],
-        "settings.storageDriveStorage": [.text("Drive storage")],
-        "settings.storageStoreFull": [.text("The drive's storage is full. Ask the operator to raise the limit.")],
-        "settings.storageStoreNear": [.text("Drive storage is "), .arg("percent"), .text("% full. Uploads stop at 100%. Ask the operator to raise the limit.")],
-        "settings.storageEverythingElse": [.text("Everything else")],
-        "settings.storageEverythingElseDesc": [.text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
-        "settings.storageEverythingElseDescQuota": [.text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
-        "settings.storageEverythingElseShort": [.text("Conversation pictures, attachments, evidence files and earlier file uploads")],
-        "settings.storageEverythingElseNotLimited": [.text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")],
-        "settings.storageFilesCount": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("formatted"), .text(" files")]])],
-        "settings.storageInThisAccount": [.text("in this account")],
-        "settings.storageOtherStorage": [.text("Other storage")],
-        "settings.storageStoredFiles": [.text("Stored files")],
-        "settings.storageAddedEachWeek": [.text("Added each week")],
-        "settings.storageFoot": [.text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")],
-        "settings.storageUpdating": [.text("Updating…")],
-        "settings.storageAsOf": [.text("as of "), .arg("when")],
-        "settings.storageCouldNotRead": [.text("Couldn't read this: "), .arg("reason")],
-        "settings.secretsOnMachinesNow": [.text("On machines now")],
-        "settings.secretsLiveCount": [.arg("count"), .text(" live")],
-        "settings.secretsLiveCountAttention": [.arg("count"), .text(" live · "), .arg("attention"), .text(" needs attention")],
-        "settings.secretsOnMachinesNote": [.text("Each copy lives on one machine and is removed automatically when its task or session ends.")],
-        "settings.secretsUnconfirmedWarning": [.text("⚠ One copy on "), .tag(0, [.arg("machine")]), .text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), .tag(1, [.arg("label")]), .text(" if that machine is not yours anymore.")],
-        "settings.secretsMachineFilter": [.text("Machine")],
-        "settings.secretsAllMachines": [.text("All machines")],
-        "settings.secretsShowRemoved": [.text("Show removed (30 days)")],
-        "settings.secretsCouldNotLoadGrants": [.text("Couldn’t load the copies:")],
-        "settings.secretsEmptyGrants": [.text("No copy of a secret is on a machine.")],
-        "settings.secretsSavedHeader": [.text("Saved")],
-        "settings.secretsAddSecret": [.text("Add secret")],
-        "settings.secretsSavedNote": [.text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.")],
-        "settings.secretsCouldNotLoadSaved": [.text("Couldn’t load your saved secrets:")],
-        "settings.secretsEmptySaved": [.text("No saved secrets. Add one, or save a key from a request.")],
-        "settings.secretsSavedFootnote": [.text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")],
-        "settings.secretsDeliveryCancelled": [.text("Delivery cancelled")],
-        "settings.secretsCopyRevoked": [.text("Copy revoked")],
-        "settings.secretsCopyOnMachine": [.text("“"), .arg("label"), .text("” on "), .arg("machine"), .text(".")],
-        "settings.secretsEndCopyFailed": [.text("Couldn't end the copy")],
-        "settings.secretsColSecret": [.text("Secret")],
-        "settings.secretsColExposedAs": [.text("Exposed as")],
-        "settings.secretsColMachine": [.text("Machine")],
-        "settings.secretsColUsedBy": [.text("Used by")],
-        "settings.secretsColState": [.text("State")],
-        "settings.secretsColLabel": [.text("Label")],
-        "settings.secretsColSaved": [.text("Saved")],
-        "settings.secretsColLastUsed": [.text("Last used")],
-        "settings.secretsColLiveCopies": [.text("Live copies")],
-        "settings.secretsFromSaved": [.text("from saved")],
-        "settings.secretsEnteredOnCard": [.text("entered on card")],
-        "settings.secretsExposureFile": [.text("file")],
-        "settings.secretsExposureEnv": [.text("env")],
-        "settings.secretsRunnerDeletedTag": [.text(" (deleted)")],
-        "settings.secretsUntitledTask": [.text("Untitled task")],
-        "settings.secretsUntitledSession": [.text("Untitled session")],
-        "settings.secretsKindTask": [.text("task")],
-        "settings.secretsKindSession": [.text("session")],
-        "settings.secretsEndsWithKind": [.arg("kind"), .text(" · ends with "), .arg("kind")],
-        "settings.secretsExpiresAt": [.text("expires "), .arg("when")],
-        "settings.secretsWaitingDelete": [.text("Waiting for "), .arg("machine"), .text(" to delete it")],
-        "settings.secretsRunnerDeletedAt": [.text("Runner deleted "), .arg("when")],
-        "settings.secretsRemovedAt": [.arg("reason"), .text(" · "), .arg("when")],
-        "settings.secretsChipActive": [.text("Active")],
-        "settings.secretsChipWaiting": [.text("Waiting for delivery")],
-        "settings.secretsChipRemoving": [.text("Removing")],
-        "settings.secretsChipUnconfirmed": [.text("Removal unconfirmed")],
-        "settings.secretsChipRemoved": [.text("Removed")],
-        "settings.secretsEndTaskEnded": [.text("Task ended")],
-        "settings.secretsEndSessionEnded": [.text("Session ended")],
-        "settings.secretsEndExpired": [.text("Expired")],
-        "settings.secretsEndWithdrawn": [.text("Withdrawn")],
-        "settings.secretsEndRevoked": [.text("Revoked")],
-        "settings.secretsEndMoved": [.text("Session moved to another machine")],
-        "settings.secretsEndRunnerDeleted": [.text("Runner deleted")],
-        "settings.secretsEndKeyUnreadable": [.text("Machine could not read its key")],
-        "settings.secretsEndDeliveryFailed": [.text("Delivery failed")],
-        "settings.secretsUnknownMachine": [.text("Unknown machine")],
-        "settings.secretsOffline": [.arg("machine"), .text(" is offline")],
-        "settings.secretsLastHeartbeat": [.text("Last heartbeat "), .arg("ago")],
-        "settings.secretsFetchedNotAcked": [.arg("machine"), .text(" fetched it "), .arg("ago"), .text(" but hasn't confirmed it")],
-        "settings.secretsNotFetchedFor": [.arg("machine"), .text(" hasn't fetched it for "), .arg("span")],
-        "settings.secretsTodayTime": [.text("Today, "), .arg("time")],
-        "settings.secretsNone": [.text("None")],
-        "settings.secretsWaitingTag": [.text(" (waiting)")],
-        "settings.secretsReplace": [.text("Replace")],
-        "settings.secretsSavedSuccess": [.text("Secret saved")],
-        "settings.secretsSavedSuccessDetail": [.text("“"), .arg("label"), .text("” is offered under “Use saved”.")],
-        "settings.secretsSaveFailed": [.text("Couldn't save the secret")],
-        "settings.secretsAddDescription": [.text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve.")],
-        "settings.secretsLabelField": [.text("Label")],
-        "settings.secretsLabelPlaceholder": [.text("OpenRouter key")],
-        "settings.secretsValueField": [.text("Value")],
-        "settings.secretsValuePlaceholder": [.text("Paste the key")],
-        "settings.secretsReplacedSuccess": [.text("Secret replaced")],
-        "settings.secretsReplacedSuccessDetail": [.text("Future uses of “"), .arg("label"), .text("” get the new value.")],
-        "settings.secretsReplaceFailed": [.text("Couldn't replace the secret")],
-        "settings.secretsReplaceTitle": [.text("Replace “"), .arg("label"), .text("”")],
-        "settings.secretsReplaceDescription": [.text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them.")],
-        "settings.secretsNewValueField": [.text("New value")],
-        "settings.secretsNewValuePlaceholder": [.text("Paste the new key")],
-        "settings.secretsDeletedSuccess": [.text("Secret deleted")],
-        "settings.secretsDeletedSuccessRevoking": [.plural("count", ["one": [.text("Its 1 live copy is being revoked.")], "other": [.text("Its "), .arg("count"), .text(" live copies are being revoked.")]])],
-        "settings.secretsDeleteFailed": [.text("Couldn't delete the secret")],
-        "settings.secretsDeleteTitle": [.text("Delete “"), .arg("label"), .text("”?")],
-        "settings.secretsDeleteDescription": [.text("Agents will no longer be offered it under “Use saved”.")],
-        "settings.secretsDeleteDescriptionWithCopies": [.plural("count", ["one": [.text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), .arg("where"), .text(".")], "other": [.text("Agents will no longer be offered it under “Use saved”. "), .arg("count"), .text(" copies made from it are still on "), .arg("where"), .text(".")]])],
-        "settings.secretsAlsoRevokeCopies": [.text("Also revoke the "), .arg("copies")],
-        "settings.secretsDeleteOneCopyDetail": [.text("The "), .arg("kind"), .text(" “"), .arg("title"), .text("” will lose "), .arg("exposed"), .text(" within about 30 s.")],
-        "settings.secretsDeleteManyCopiesDetail": [.text("Each task or session using one loses it within about 30 s.")],
-        "settings.secretsLiveCopiesCount": [.plural("count", ["one": [.text("1 live copy")], "other": [.arg("count"), .text(" live copies")]])],
-        "settings.secretsSpanSec": [.arg("count"), .text(" s")],
-        "settings.secretsSpanMin": [.arg("count"), .text(" min")],
-        "settings.secretsSpanHour": [.arg("count"), .text(" h")],
-        "settings.secretsSpanDay": [.arg("count"), .text(" d")],
-        "settings.secretsSpanAgo": [.arg("span"), .text(" ago")],
-        "settings.modelRoutingDescription": [.text("Which tier each model takes SubAgent work at, and how that work went.")],
-        "settings.modelRoutingSectionRouting": [.text("Routing")],
-        "settings.modelRoutingSectionModels": [.text("Models")],
-        "settings.optimizeForFull": [.text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")],
-        "settings.modelRoutingPeriod": [.text("Period")],
-        "settings.modelRoutingPeriod7d": [.text("Last 7 days")],
-        "settings.modelRoutingPeriod30d": [.text("Last 30 days")],
-        "settings.modelRoutingPeriodAll": [.text("All time")],
-        "settings.modelRoutingAgent": [.text("Agent")],
-        "settings.modelRoutingAllAgents": [.text("All agents")],
-        "settings.modelRoutingTabSubagents": [.text("SubAgents")],
-        "settings.modelRoutingTabWorkflows": [.text("Workflows")],
-        "settings.modelRoutingLoadFailed": [.text("Couldn’t load the report: "), .arg("reason")],
-        "settings.modelRoutingQuotaPace7d": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")]])],
-        "settings.modelRoutingQuotaPace30d": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")]])],
-        "settings.modelRoutingQuotaPaceAll": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused.")]])],
-        "settings.modelRoutingNoSubagents7d": [.text("No SubAgents ran in the last 7 days.")],
-        "settings.modelRoutingNoSubagents30d": [.text("No SubAgents ran in the last 30 days.")],
-        "settings.modelRoutingNoSubagentsAll": [.text("No SubAgents ran yet.")],
-        "settings.modelRoutingNoWorkflows7d": [.text("No workflows ran in the last 7 days.")],
-        "settings.modelRoutingNoWorkflows30d": [.text("No workflows ran in the last 30 days.")],
-        "settings.modelRoutingNoWorkflowsAll": [.text("No workflows ran yet.")],
-        "settings.modelRoutingRunsCount": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])],
-        "settings.modelRoutingWorkflowCallsOfThem": [.plural("count", ["one": [.arg("count"), .text(" of them workflow call")], "other": [.arg("count"), .text(" of them workflow calls")]])],
-        "settings.modelRoutingDonePercent": [.arg("percent"), .text("% done")],
-        "settings.modelRoutingDonePercentRich": [.tag(0, [.arg("percent"), .text("%")]), .text(" done")],
-        "settings.modelRoutingMovedOnCount": [.arg("count"), .text(" moved on")],
-        "settings.modelRoutingWithoutSizePercent": [.arg("percent"), .text("% without a size")],
-        "settings.modelRoutingModelsOutsideTier": [.plural("count", ["one": [.text("1 model ran outside its tier")], "other": [.arg("count"), .text(" models ran outside their tiers")]])],
-        "settings.modelRoutingColModel": [.text("Model")],
-        "settings.modelRoutingColTier": [.text("Tier")],
-        "settings.modelRoutingColQuality": [.text("Quality")],
-        "settings.modelRoutingColPrice": [.text("Price / M out")],
-        "settings.modelRoutingColRanAt": [.text("Ran at")],
-        "settings.modelRoutingColRuns": [.text("Runs")],
-        "settings.modelRoutingColDone": [.text("Done")],
-        "settings.modelRoutingColCost": [.text("Cost")],
-        "settings.modelRoutingColWorkflow": [.text("Workflow")],
-        "settings.modelRoutingColCalls": [.text("Calls")],
-        "settings.modelRoutingColFailed": [.text("Failed")],
-        "settings.modelRoutingColDuration": [.text("Duration")],
-        "settings.modelRoutingRoutedByTier": [.text("Routed by tier")],
-        "settings.modelRoutingCalledByName": [.text("Called by name")],
-        "settings.modelRoutingCalledByNameNote": [.text("The SubAgent named its model, so no tier was picked.")],
-        "settings.modelRoutingNotRouted": [.text("Not routed")],
-        "settings.modelRoutingNamed": [.text("Named")],
-        "settings.modelRoutingNoRuns": [.text("No runs")],
-        "settings.modelRoutingNoModel": [.text("No model")],
-        "settings.modelRoutingNoTierNoRuns": [.plural("count", ["one": [.text("No tier, no runs · "), .arg("count"), .text(" model")], "other": [.text("No tier, no runs · "), .arg("count"), .text(" models")]])],
-        "settings.modelRoutingAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
-        "settings.modelRoutingOutsideItsTier": [.text("outside its tier")],
-        "settings.modelRoutingRunsOutsideTier": [.plural("count", ["one": [.arg("count"), .text(" run outside its tier")], "other": [.arg("count"), .text(" runs outside its tier")]])],
-        "settings.modelRoutingNoTierRoutedTimes": [.plural("count", ["one": [.text("No tier set, but routed "), .arg("count"), .text(" time")], "other": [.text("No tier set, but routed "), .arg("count"), .text(" times")]])],
-        "settings.modelRoutingRunsAtOutside": [.plural("count", ["one": [.arg("count"), .text(" run at "), .arg("at"), .text(", outside "), .arg("tiers")], "other": [.arg("count"), .text(" runs at "), .arg("at"), .text(", outside "), .arg("tiers")]])],
-        "settings.modelRoutingBarAriaLabel": [.text("Ran at "), .arg("label")],
-        "settings.modelRoutingBarSegmentOutside": [.arg("tier"), .text(" "), .arg("runs"), .text(" (outside its tier)")],
-        "settings.modelRoutingBarTooltip": [.arg("tier"), .text(": "), .arg("runs")],
-        "settings.modelRoutingBarTooltipDone": [.arg("tier"), .text(": "), .arg("runs"), .text(", "), .arg("percent"), .text("% done")],
-        "settings.modelRoutingFiguresDone": [.arg("done"), .text(" done")],
-        "settings.modelRoutingFiguresA11y": [.arg("ranAt"), .text(", Runs "), .arg("runs"), .text(", Done "), .arg("done"), .text(", Cost "), .arg("cost")],
-        "settings.modelRoutingSubagentsFoot": [.text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits.")],
-        "settings.modelRoutingWorkflowsTotals": [.tag(0, [.arg("runs")]), .text(" of "), .arg("workflows"), .text(" · "), .tag(1, [.arg("calls")]), .text(", "), .arg("failed"), .text(" failed · "), .tag(2, [.arg("cost")])],
-        "settings.modelRoutingWorkflowsCount": [.plural("count", ["one": [.arg("count"), .text(" workflow")], "other": [.arg("count"), .text(" workflows")]])],
-        "settings.modelRoutingCallsCount": [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])],
-        "settings.modelRoutingRunningCount": [.arg("count"), .text(" running")],
-        "settings.modelRoutingWorkflowsFoot": [.text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")],
-        "settings.subagentsGroup": [.text("SubAgents")],
-        "settings.subagentsEnabledDetail": [.text("Let this agent hand work to other providers in the same folder.")],
-        "settings.subagentsWorkflows": [.text("Workflows")],
-        "settings.subagentsWorkflowsDetail": [.text("Let this agent run a script that starts many SubAgents and wakes it once.")],
-        "settings.subagentsWorkflowsNeedsSubagents": [.text("Needs SubAgents.")],
-        "settings.subagentsProviders": [.text("Providers")],
-        "settings.subagentsProvidersDetail": [.text("All enabled providers. Block one to keep SubAgents off it.")],
-        "settings.subagentsProvidersAllowedCount": [.arg("allowed"), .text(" of "), .arg("total")],
-        "settings.subagentsProvidersLine": [.arg("allowed"), .text(" of "), .arg("total"), .text(" enabled providers. Block one to keep SubAgents off it.")],
-        "settings.subagentsProvidersLoadFailed": [.text("Couldn't load providers")],
-        "settings.subagentsSaveBlockedFailed": [.text("Couldn't save blocked providers")],
-        "settings.subagentsTierSaveFailed": [.text("Couldn't save the tier")],
-        "settings.subagentsNotSet": [.text("Not set")],
-        "settings.subagentsAllLevels": [.text("S–XL by effort")],
-        "settings.subagentsInheritsUnmeasured": [.arg("tiers"), .text(" · Inherits "), .arg("row"), .text(" · Unmeasured")],
-        "settings.subagentsLearnedAdded": [.plural("count", ["one": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" runs")]])],
-        "settings.subagentsLearnedRemoved": [.plural("count", ["one": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" runs")]])],
-        "settings.subagentsSubscription": [.text("Subscription")],
-        "settings.subagentsYours": [.text("Yours")],
-        "settings.subagentsVaries": [.text("Varies")],
-        "settings.subagentsTierOfAria": [.text("Tier of "), .arg("model"), .text(": "), .arg("text")],
-        "settings.subagentsTierOfHelp": [.text("Tier of "), .arg("model")],
-        "settings.subagentsNotEnoughRatings": [.text("Not enough ratings")],
-        "settings.subagentsNotEnoughTasks": [.text("Not enough tasks")],
-        "settings.subagentsNoRunsYet": [.text("No runs yet")],
-        "settings.subagentsNotEnoughData": [.text("Not enough data")],
-        "settings.subagentsQualitySubagentsLine": [.arg("rating"), .text(" · "), .arg("rated"), .text(" rated of "), .arg("runs")],
-        "settings.subagentsQualityRatedBy": [.text("Rated by "), .arg("raters")],
-        "settings.subagentsQualityTasksLine": [.arg("percent"), .text("% first pass · "), .arg("count"), .text(" tasks")],
-        "settings.subagentsQualityRatedShort": [.text("Rated "), .arg("rating"), .text(" ("), .arg("count"), .text(")")],
-        "settings.subagentsQualityDetailSubagents": [.text("SubAgents: "), .arg("text")],
-        "settings.subagentsQualityDetailTasks": [.text("Tasks: "), .arg("text")],
-        "settings.subagentsQualityFoot": [.text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")],
-        "settings.providersApiKeys": [.text("API keys")],
-        "settings.providersAddKey": [.text("Add key")],
-        "settings.providersApiKeysWebSubtitle": [.text("Keys on your account, usable from every machine and billed per token.")],
-        "settings.providersApiKeysDetail": [.text("On your account and usable from every machine — billed per token.")],
-        "settings.providersAccountPools": [.text("Account pools")],
-        "settings.providersAccountPoolsDetail": [.text("Several accounts under one name.")],
-        "settings.providersNoKeysYet": [.text("No keys yet")],
-        "settings.providersEditOnWeb": [.text("Adding or changing a key happens on the web.")],
-        "settings.providersPoolGone": [.text("That pool no longer exists.")],
-        "settings.providersKeyGone": [.text("That provider no longer exists.")],
-        "settings.providersSubscriptionToken": [.text("subscription token")],
-        "settings.providersSubscriptionTokenOnly": [.text("subscription token, Claude Code only")],
-        "settings.providersVendorsAria": [.text("Vendors")],
-        "settings.providersAllChip": [.text("All")],
-        "settings.providersKeysCount": [.plural("count", ["one": [.text("1 key")], "other": [.arg("count"), .text(" keys")]])],
-        "settings.providersAddVendorKeyAria": [.text("Add "), .arg("vendor"), .text(" key")],
-        "settings.providersAdd": [.text("Add")],
-        "settings.providersNoVendorKeys": [.text("No "), .arg("vendor"), .text(" keys")],
-        "settings.providersNoVendorKeysDesc": [.text("Add one, and it's usable from every machine.")],
-        "settings.providersPoolsUsingKeys": [.text("Account pools using these keys")],
-        "settings.providersPoolAccountsDispatch": [.plural("count", ["one": [.text("1 account · dispatches to whichever has quota left")], "other": [.arg("count"), .text(" accounts · dispatches to whichever has quota left")]])],
-        "settings.providersNewPool": [.text("New pool")],
-        "settings.providersDeleted": [.text("Provider deleted")],
-        "settings.providersCreated": [.text("Provider created")],
-        "settings.providersUpdated": [.text("Provider updated")],
-        "settings.providersDeleteTitle": [.text("Delete "), .arg("label"), .text("?")],
-        "settings.providersDeleteKey": [.text("Delete key")],
-        "settings.providersRunsOn": [.text("Runs on")],
-        "settings.providersStartsOn": [.text("Starts on")],
-        "settings.providersInPool": [.text("in pool “"), .arg("pool"), .text("”")],
-        "settings.providersLastUsed": [.text("last used "), .arg("when")],
-        "settings.providersNeverUsed": [.text("never used")],
-        "settings.providersDisabled": [.text("Disabled")],
-        "settings.providersRefreshBalance": [.text("Refresh balance")],
-        "settings.providersAddProviderTitle": [.text("Add a provider")],
-        "settings.providersAddProviderSubtitle": [.text("Pick a model provider to get started. Each uses your own key, visible only to you.")],
-        "settings.providersCantFindProvider": [.text("Can't find your provider? Choose Custom to enter an endpoint.")],
-        "settings.providersAlreadySignedInOn": [.text("Already signed in on "), .arg("machine")],
-        "settings.providersConnected": [.text("Connected")],
-        "settings.providersConnectedCount": [.text("Connected · "), .arg("count"), .text(" keys")],
-        "settings.providersCustom": [.text("Custom")],
-        "settings.providersManualEndpoint": [.text("Manual endpoint")],
-        "settings.providersEditKey": [.text("Edit key")],
-        "settings.providersEditProviderTitle": [.text("Edit "), .arg("label")],
-        "settings.providersConnectVendorTitle": [.text("Connect "), .arg("vendor")],
-        "settings.providersAddCustomTitle": [.text("Add a custom provider")],
-        "settings.providersBackAll": [.text("‹ All providers")],
-        "settings.providersBackProviders": [.text("‹ Providers")],
-        "settings.providersNameThis": [.text("Name this provider")],
-        "settings.providersNamePlaceholder": [.text("e.g. My provider")],
-        "settings.providersAlreadyHaveKeys": [.plural("count", ["one": [.text("You already have one "), .arg("vendor"), .text(" key — the name is what tells them apart when picking a model.")], "other": [.text("You already have "), .arg("count"), .text(" "), .arg("vendor"), .text(" keys — the name is what tells them apart when picking a model.")]])],
-        "settings.providersEndpoint": [.text("Endpoint")],
-        "settings.providersApiDialect": [.text("API dialect")],
-        "settings.providersDialectClaude": [.text("Anthropic-compatible (Claude)")],
-        "settings.providersDialectCodex": [.text("OpenAI-compatible (Codex)")],
-        "settings.providersDialectHintCodex": [.text("The API dialect this endpoint speaks, and its base URL (e.g. up to /v1).")],
-        "settings.providersDialectHintClaude": [.text("The API dialect this endpoint speaks, and its base URL (the one the vendor documents for Claude Code).")],
-        "settings.providersUsePlanTitle": [.text("Use your "), .arg("plan"), .text(" plan")],
-        "settings.providersPasteKeyTitle": [.text("Paste your "), .arg("vendor"), .text(" API key")],
-        "settings.providersApiKey": [.text("API key")],
-        "settings.providersGetApiKey": [.text("Get your API key ↗")],
-        "settings.providersKeyType": [.text("Key type")],
-        "settings.providersPayAsYouGo": [.text("Pay as you go")],
-        "settings.providersSignInPlanLead": [.tag(0, [.arg("plan"), .text(" signs in on a machine, not with a key.")]), .text(" Sign in to Kimi Code with Kimi CLI on one of your machines, on kimi.com or kimi.ai, and its sessions use your plan.")],
-        "settings.providersOpenMachines": [.text("Open Machines")],
-        "settings.providersYourAccountIsOn": [.text("Your account is on")],
-        "settings.providersPlatformAria": [.arg("vendor"), .text(" platform")],
-        "settings.providersKeepCurrentKeyPlaceholder": [.text("Leave blank to keep the current key")],
-        "settings.providersProviderApiKeyPlaceholder": [.text("Provider API key")],
-        "settings.providersStoredEncrypted": [.text("Stored encrypted — only you can see it.")],
-        "settings.providersShowCurrentKey": [.text("Show the current key")],
-        "settings.providersCouldNotLoadKey": [.text("Couldn't load the key")],
-        "settings.providersCheckWithCursorFirst": [.arg("action"), .text(" checks it with Cursor first.")],
-        "settings.providersTestRequestFirst": [.arg("action"), .text(" sends one tiny test request first.")],
-        "settings.providersActionSaving": [.text("Saving")],
-        "settings.providersActionConnecting": [.text("Connecting")],
-        "settings.providersAgyPrivacyHint": [.text("Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where commands the agent runs can read it. agy also sends usage statistics (not your conversations) to Google; it has no setting that turns them off.")],
-        "settings.providersWhoGetsKey": [.text("Who gets this key")],
-        "settings.providersWhoCliEnv": [.text("Sessions on "), .arg("engines"), .text(" hand this key to the CLI in its environment, where commands the agent runs can read it.")],
-        "settings.providersWhoClaudeGateway": [.text("Sessions on "), .arg("engine"), .text(" never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session.")],
-        "settings.providersWhoOrbitTest": [.text("Orbit's server uses it to test it when you connect.")],
-        "settings.providersWhoCursorCli": [.text("Sessions on "), .arg("engine"), .text(" hand it to the CLI on the runner, and commands the agent runs there can’t read it.")],
-        "settings.providersWhoCursorCheck": [.text("A runner with "), .arg("engine"), .text(" checks it when you connect. The check spends none of your requests.")],
-        "settings.providersWhoCursorExclusive": [.text("It never runs another engine, and no other key runs "), .arg("engine"), .text(".")],
-        "settings.providersWhoDsh": [.text("DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.")],
-        "settings.providersWhoOrbitTestBalance": [.text("Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.")],
-        "settings.providersWorksWith": [.text("Works with")],
-        "settings.providersWorksWithConnectingNote": [.text("— pick the engine when you start a session; this key is one of its providers")],
-        "settings.providersWorksWithSavedNote": [.text("— pick it in the Provider menu of a session on any of these")],
-        "settings.providersWorksWithFooter": [.text("Pick it for a session on any of these in the composer's model menu → Provider.")],
-        "settings.providersWorksWithCursorNote": [.text("— "), .arg("engine"), .text(" only; sessions on this key are billed to its Cursor plan")],
-        "settings.providersWorksWithCursorHow": [.text("Cursor’s own agent · models from Cursor on each machine")],
-        "settings.providersWorksWithDshHow": [.text("DeepSeek's own agent")],
-        "settings.providersWorksWithOpenCodeHow": [.text("as an OpenCode provider")],
-        "settings.providersWorksWithPiHow": [.text("as a Pi provider")],
-        "settings.providersWorksWithAnthropicHow": [.text("DeepSeek's Anthropic-compatible API")],
-        "settings.providersWorksWithDshModels": [.text("models from its catalogue on each machine")],
-        "settings.providersAdvanced": [.text("Advanced")],
-        "settings.providersFromPreset": [.text("From preset")],
-        "settings.providersAutoFilled": [.text("Auto-filled")],
-        "settings.providersModels": [.text("Models")],
-        "settings.providersModelsFromRuntime": [.text("Provided by the "), .arg("cli"), .text(" CLI on each runner, refreshed automatically — new models appear without any change here.")],
-        "settings.providersDefaultTag": [.arg("model"), .text(" (default)")],
-        "settings.providersModelsMaintainedDsh": [.text("For "), .arg("engines"), .text(" — maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue. DeepSeek Harness lists its own models on each machine.")],
-        "settings.providersModelsMaintained": [.text("Maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue and refreshed automatically — new models appear on their own, and the newest becomes the default.")],
-        "settings.providersModelId": [.text("Model ID")],
-        "settings.providersDisplayName": [.text("Display name")],
-        "settings.providersContext": [.text("Context")],
-        "settings.providersContextWindowAria": [.text("Context window")],
-        "settings.providersAddModel": [.text("Add model")],
-        "settings.providersNoModelsConfigured": [.text("No models configured")],
-        "settings.providersNoModelsWarning": [.text("No models configured. You can save this key, but no session can start on it until you add one.")],
-        "settings.providersNoModelsUseSuffix": [.text("use this key. Their next turn won't start.")],
-        "settings.providersListYoursToMaintain": [.text("This list is yours to maintain.")],
-        "settings.providersFollowCatalogueAgain": [.text("Follow the "), .arg("vendor"), .text(" catalogue again")],
-        "settings.providersEnabled": [.text("Enabled")],
-        "settings.providersEnabledOffStops": [.text("Off stops it on "), .arg("engines"), .text(", and hides it from their Provider menus.")],
-        "settings.providersDisabledHidden": [.text("Disabled providers are hidden from the pickers.")],
-        "settings.providersSaveFailed": [.text("Couldn't save the provider.")],
-        "settings.providersConnectFailed": [.text("Couldn't connect the provider.")],
-        "settings.providersTestFailed": [.text("Connection test failed")],
-        "settings.providersPlanKeyTypeHint": [.text("A "), .arg("plan"), .text(" key needs Key type: "), .arg("plan"), .text(".")],
-        "settings.providersFixWithAgent": [.text("Fix with an agent")],
-        "settings.providersSaveAnyway": [.text("Save anyway")],
-        "settings.providersFixWithAgentHelp": [.text("Saves this key as disabled and prepares a message for you to review and send.")],
-        "settings.providersTestingConnection": [.text("Testing the connection…")],
-        "settings.providersKeyAccepted": [.text("Key accepted.")],
-        "settings.providersSwitchToRegion": [.text("Switch to "), .arg("region")],
-        "settings.providersTestAndEnable": [.text("Test and enable")],
-        "settings.providersSaveKey": [.text("Save key")],
-        "settings.providersConnect": [.text("Connect")],
-        "settings.providersIsOn": [.arg("label"), .text(" is on")],
-        "settings.providersTurnOffTitle": [.text("Turn off "), .arg("label"), .text("?")],
-        "settings.providersTurnOff": [.text("Turn off")],
-        "settings.providersCouldNotCheckKey": [.text("Could not check the key")],
-        "settings.providersCouldNotReachEndpoint": [.text("Could not reach the endpoint")],
-        "settings.providersCouldNotTestKey": [.text("Could not test the key")],
-        "settings.providersDeleteSimpleTitle": [.text("Delete “"), .arg("label"), .text("”?")],
-        "settings.providersDeleteSimpleDetail": [.text("Sessions can no longer use it. This can't be undone.")],
-        "settings.providersKeyHeader": [.text("Key")],
-        "settings.providersProtocol": [.text("Protocol")],
-        "settings.providersDefaultModel": [.text("Default model")],
-        "settings.providersTurnOffNote": [.text("Turning it off stops it on "), .arg("engines"), .text(".")],
-        "settings.providersEndpointNoteCodex": [.arg("vendor"), .text("'s OpenAI-compatible endpoint.")],
-        "settings.providersEndpointNoteKimi": [.arg("vendor"), .text("'s own API, which the Kimi CLI speaks natively.")],
-        "settings.providersEndpointNoteAntigravity": [.arg("vendor"), .text("'s own API, which the Antigravity CLI speaks natively.")],
-        "settings.providersEndpointNoteCursor": [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" trades the key with itself.")],
-        "settings.providersEndpointNoteGrok": [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" speaks natively.")],
-        "settings.providersEndpointNoteHarness": [.arg("vendor"), .text("'s Anthropic-compatible API — "), .arg("engines"), .text(" all call it.")],
-        "settings.providersEndpointNoteClaude": [.text("The endpoint "), .arg("vendor"), .text(" documents for Claude Code.")],
-        "settings.providersImpactOpenSessions": [.plural("count", ["one": [.text("1 open session")], "other": [.arg("count"), .text(" open sessions")]])],
-        "settings.providersImpactTasksPinned": [.plural("count", ["one": [.text("1 task pinned")], "other": [.arg("count"), .text(" tasks pinned")]])],
-        "settings.providersImpactNotInUse": [.text("not in use")],
-        "settings.providersImpactNotInUseTitle": [.text("Not in use")],
-        "settings.providersImpactNoEngine": [.text("No engine runs it.")],
-        "settings.providersImpactDeleteEngines": [.text("It goes from "), .arg("engines"), .text(" it works with:")],
-        "settings.providersImpactStopEngines": [.text("It stops on "), .arg("engines"), .text(" it works with:")],
-        "settings.providersImpactOneEngine": [.text("the one engine")],
-        "settings.providersImpactBothEngines": [.text("both engines")],
-        "settings.providersImpactAllEngines": [.text("all "), .arg("count"), .text(" engines")],
-        "settings.providersImpactCheckFailed": [.text("Couldn’t check what uses it: "), .arg("reason")],
-        "settings.providersImpactNothingUses": [.text("Nothing uses it right now.")],
-        "settings.providersImpactTurnOffSingle": [.arg("who"), .text(" keeps its engine and can’t run until you turn the key back on or switch it to another key — nothing falls back to a runner’s own sign-in.")],
-        "settings.providersImpactTurnOffMany": [.arg("who"), .text(" keep their engine and can’t run until you turn the key back on or switch them to another key — nothing falls back to a runner’s own sign-in.")],
-        "settings.providersImpactDeleteSingle": [.text("It keeps its engine and can’t run until you switch it to another key. To pause the key instead, turn it off.")],
-        "settings.providersImpactDeleteMany": [.text("They keep their engine and can’t run until you switch them to another key. To pause the key instead, turn it off.")],
-        "settings.providersImpactThatSession": [.text("that session")],
-        "settings.providersImpactThoseSessions": [.text("those sessions")],
-        "settings.providersImpactThePinnedTask": [.text("the pinned task")],
-        "settings.providersImpactThePinnedTasks": [.text("the pinned tasks")],
-        "settings.providersImpactSessionsAndTasks": [.arg("sessions"), .text(" and "), .arg("tasks")],
-        "settings.deepseekBalanceTitle": [.text("DeepSeek account balance")],
-        "settings.deepseekTopUp": [.text("Top up on DeepSeek")],
-        "settings.deepseekTopUpArrow": [.text("Top up on DeepSeek ↗")],
-        "settings.deepseekTotal": [.text("Total")],
-        "settings.deepseekGranted": [.text("Granted")],
-        "settings.deepseekToppedUp": [.text("Topped up")],
-        "settings.deepseekRefresh": [.text("Refresh")],
-        "settings.deepseekUpdated": [.text("Updated")],
-        "settings.deepseekUpdatedAgo": [.text("Updated "), .arg("ago")],
-        "settings.deepseekUpdatedLowerAgo": [.text("updated "), .arg("ago")],
-        "settings.deepseekTriedAgo": [.text("Tried "), .arg("ago")],
-        "settings.deepseekLastTried": [.text("Last tried")],
-        "settings.deepseekBalance": [.text("Balance")],
-        "settings.deepseekAccountBalance": [.text("Account balance")],
-        "settings.deepseekUnknown": [.text("Unknown")],
-        "settings.deepseekBalanceUnknown": [.text("Balance unknown")],
-        "settings.deepseekChecking": [.text("Checking balance…")],
-        "settings.deepseekCheckingAccount": [.text("Checking account balance…")],
-        "settings.deepseekUnavailable": [.text("Unavailable")],
-        "settings.deepseekUnavailableReason": [.text("Balance unavailable: "), .arg("reason")],
-        "settings.deepseekRefreshFailed": [.text("Couldn't refresh the balance")],
-        "settings.deepseekRefreshAria": [.text("Refresh the balance")],
-        "settings.deepseekFailedTitle": [.text("Couldn't get the balance")],
-        "settings.deepseekKeyRejectedNext": [.text("Paste a valid key above and save, then retry.")],
-        "settings.deepseekEditKeyThenRetry": [.text("Edit the key, then retry.")],
-        "settings.deepseekLowLine": [.text("Balance "), .tag(0, [.arg("amounts")]), .text(" — too low, DeepSeek calls will fail")],
-        "settings.deepseekLowTitle": [.text("Balance too low — DeepSeek calls will fail")],
-        "settings.deepseekLowDetailWeb": [.text("DeepSeek reports this account can't pay for more requests. Every session using a key on this account will fail at its next request. Orbit can't top up for you.")],
-        "settings.deepseekLowDetail": [.text("Every session using a key on this account will fail at its next request. Orbit can't top up for you.")],
-        "settings.deepseekTopUpHint": [.text("Opens platform.deepseek.com — refresh here when you're done.")],
-        "settings.deepseekMultiCurrency": [.text("Each currency is a separate balance; DeepSeek doesn't convert between them.")],
-        "settings.deepseekNoteWeb": [.text("The balance of the whole DeepSeek account this key belongs to — every app and person using that account draws on it, so it is not what Orbit or this session spent. Granted credit is spent before topped-up credit.")],
-        "settings.deepseekNote": [.text("The balance of the whole DeepSeek account this key belongs to — everything using that account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first.")],
-        "settings.deepseekOpensInSafari": [.text("Opens platform.deepseek.com/top_up in Safari.")],
-        "settings.deepseekOpensInBrowser": [.text("Opens platform.deepseek.com/top_up in your browser.")],
-        "settings.deepseekNoAmountYet": [.text("No amount is shown until DeepSeek answers.")],
-        "settings.deepseekSameAccountOne": [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — both show this balance.")],
-        "settings.deepseekSameAccountMany": [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — all show this balance.")],
-        "settings.deepseekSameAccountLead": [.text("Same DeepSeek account as ")],
-        "settings.deepseekSameAccountTailOne": [.text(" — both show this balance.")],
-        "settings.deepseekSameAccountTailMany": [.text(" — all show this balance.")],
-        "settings.deepseekFailKeyRejected": [.text("API key rejected")],
-        "settings.deepseekFailNetwork": [.text("network error")],
-        "settings.deepseekFailUpstream": [.text("DeepSeek error")],
-        "settings.deepseekFailCouldNotLoad": [.text("couldn't load")],
-        "settings.deepseekAgoJustNow": [.text("just now")],
-        "settings.deepseekAgoJustNowCap": [.text("Just now")],
-        "settings.deepseekAgoMin": [.arg("count"), .text(" min ago")],
-        "settings.deepseekAgoHour": [.arg("count"), .text(" h ago")],
-        "settings.deepseekAgoDay": [.arg("count"), .text(" d ago")],
-        "settings.claudeRegionSupportedRegions": [.text("Supported regions")],
-        "settings.claudeRegionCantUseOn": [.text("Claude Code can’t use Anthropic on "), .arg("machine")],
-        "settings.claudeRegionConnectionIsIn": [.arg("machine"), .text("’s connection to Anthropic is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude.")],
-        "settings.claudeRegionCheckedProxy": [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (through a proxy)")],
-        "settings.claudeRegionCheckedNoProxy": [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (no proxy)")],
-        "settings.claudeRegionUseAnotherProvider": [.text("Use another provider")],
-        "settings.claudeRegionMoveToAnotherMachine": [.text("Move to another machine")],
-        "settings.claudeRegionCheckAgain": [.text("Check again")],
-        "settings.claudeRegionCheckAgainTitle": [.text("Check Again")],
-        "settings.claudeRegionAnthropicUnavailableOn": [.text("Anthropic unavailable on "), .arg("machine")],
-        "settings.claudeRegionAttention": [.text("Claude Code can’t use Anthropic here")],
-        "settings.claudeRegionNotSupported": [.text("Region not supported")],
-        "settings.claudeRegionMachineNote": [.text("Claude’s connection from this machine is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude, so Orbit won’t use Anthropic accounts or keys here, or start a Claude sign-in. Claude Code still runs with other providers’ keys.")],
-        "settings.claudeRegionAttentionDetail": [.text("Anthropic doesn’t offer Claude in "), .arg("region"), .text(".")],
-        "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
-        "settings.claudeRegionDetails": [.text("Details")],
-        "settings.claudeRegionCheckFailed": [.text("Couldn’t check again")],
-        "settings.poolAvailableAccounts": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" available")],
-        "settings.poolAvailableKeysYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on available")],
-        "settings.poolAvailableAccountsYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on available")],
-        "settings.poolAvailableAccountsAndKeysYouCanRunOn": [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on available")],
-        "settings.poolAvailableCompact": [.arg("available"), .text(" of "), .arg("total"), .text(" available")],
-        "settings.poolNounAccounts": [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]])],
-        "settings.poolNounKeysYouCanRunOn": [.plural("count", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on")],
-        "settings.poolNounAccountsYouCanRunOn": [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on")],
-        "settings.poolNounAccountsAndKeysYouCanRunOn": [.plural("count", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on")],
-        "settings.poolCountAccounts": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
-        "settings.poolCountKeys": [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])],
-        "settings.poolCountPeople": [.plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])],
-        "settings.poolCountSessions": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
-        "settings.poolNoKey": [.text("No key")],
-        "settings.poolNoKeyLower": [.text("no key")],
-        "settings.poolAllSpent": [.text("All spent")],
-        "settings.poolAllOutOfBudget": [.text("All out of budget")],
-        "settings.poolAllAtCap": [.text("All at cap")],
-        "settings.poolSpentResets": [.arg("spent"), .text(" · resets "), .arg("when")],
-        "settings.poolResetsWhen": [.text("resets "), .arg("when")],
-        "settings.poolNextSessionStartsOn": [.text("The next session starts on "), .arg("label")],
-        "settings.poolNextForYou": [.text("Next for you: "), .arg("label")],
-        "settings.poolNext": [.text("Next: "), .arg("label")],
-        "settings.poolNoLimit": [.text("No limit")],
-        "settings.poolNoQuotaReported": [.text("No quota reported")],
-        "settings.poolChangeDuration": [.text("Change Duration")],
-        "settings.poolPauseEllipsis": [.text("Pause…")],
-        "settings.poolResumeNow": [.text("Resume Now")],
-        "settings.poolChipNext": [.text("NEXT")],
-        "settings.poolChipShared": [.text("Shared")],
-        "settings.poolChipSharedUpper": [.text("SHARED")],
-        "settings.poolChipOwner": [.text("OWNER")],
-        "settings.poolChipAdmin": [.text("ADMIN")],
-        "settings.poolYou": [.text("you")],
-        "settings.poolYouCap": [.text("You")],
-        "settings.poolSomeone": [.text("Someone")],
-        "settings.poolSignedIn": [.text("Signed in")],
-        "settings.poolReaddKey": [.text("Re-add key")],
-        "settings.poolRemoveFromPool": [.text("Remove from pool")],
-        "settings.poolRemove": [.text("Remove")],
-        "settings.poolEveryoneHere": [.text("Everyone here")],
-        "settings.poolOthers": [.text("Others")],
-        "settings.poolOthersTooltip": [.text("What the others spent on this key this month")],
-        "settings.poolOthersTooltipCap": [.text("What the others spent on this key this month, of the $"), .arg("cap"), .text(" its contributor allows")],
-        "settings.poolSpentOfCap": [.arg("spent"), .text(" of $"), .arg("cap")],
-        "settings.poolReplaceKey": [.text("Replace key")],
-        "settings.poolDisable": [.text("Disable")],
-        "settings.poolEnable": [.text("Enable")],
-        "settings.poolRemoveKeyTitle": [.text("Remove "), .arg("label"), .text("?")],
-        "settings.poolRemoveKeyNote": [.text("It is deleted from the Orbit server, and no session runs on it again.")],
-        "settings.poolKeyRejectedReplace": [.text("Rejected by OpenAI — replace it with a working key to put it back in the pool.")],
-        "settings.poolKeyRejectedAdmins": [.text("Rejected by OpenAI — only "), .arg("name"), .text(" or the pool’s admins can replace it.")],
-        "settings.poolSignInAgain": [.text("Sign in again")],
-        "settings.poolSignOut": [.text("Sign out")],
-        "settings.poolSignOutTitle": [.text("Sign out "), .arg("label"), .text("?")],
-        "settings.poolSignOutLabel": [.text("Sign out "), .arg("label")],
-        "settings.poolSignOutNoteAlone": [.text("Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again.")],
-        "settings.poolSignOutNoteOthers": [.text("Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — "), .arg("pool"), .text(" keeps running on its other "), .plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(".")],
-        "settings.poolSignedOutReason": [.text("OpenAI signed this account out — sign in again to put it back in the pool.")],
-        "settings.poolSignedOutReasonNotYours": [.text("OpenAI signed this account out — only "), .arg("name"), .text(" can sign it in again.")],
-        "settings.poolSignedOutReasonNoRule": [.text("OpenAI signed this account out — the pool doesn’t let members sign accounts in; one of its admins can turn that on.")],
-        "settings.poolPersonWhoSignedIn": [.text("the person who signed it in")],
-        "settings.poolNoAccountYetYou": [.text("No account yet — no session can start on this pool until you sign in with ChatGPT.")],
-        "settings.poolNoAccountYetOwner": [.text("No account yet — no session can start on this pool until its owner signs in with ChatGPT.")],
-        "settings.poolNoKeysYet": [.text("No keys yet — no session can start on this pool until one is added.")],
-        "settings.poolNoAccountsYet": [.text("No accounts yet — no session can start on this pool until one is added.")],
-        "settings.poolOneAccountNote": [.text("With one account this pool is the same as using "), .tag(0, [.arg("label")]), .text(" on its own. Add another so a session can move when this one runs out.")],
-        "settings.poolWhose": [.arg("owner"), .text("’s")],
-        "settings.poolJustMe": [.text("Just me")],
-        "settings.poolManageLabel": [.text("Manage "), .arg("label")],
-        "settings.poolManage": [.text("Manage")],
-        "settings.poolAlreadyInPool": [.text("Already in this pool")],
-        "settings.poolAdmissionClaudeSub": [.text("Claude subscription · reports a 5-hour window")],
-        "settings.poolAdmissionUnknown": [.text("Can't tell whether this key has a 5-hour window")],
-        "settings.poolDefaultClaudeName": [.text("Claude accounts")],
-        "settings.poolDefaultCodexMeName": [.text("My Codex")],
-        "settings.poolDefaultCodexSharedName": [.text("Codex keys")],
-        "settings.poolAddedTo": [.text("Added to "), .arg("label")],
-        "settings.poolCreated": [.text("Pool created")],
-        "settings.poolCreatedMissed": [.text("Pool created — not added: "), .arg("missed")],
-        "settings.poolAddAccountFailed": [.text("Couldn't add the account")],
-        "settings.poolCreateFailed": [.text("Couldn't create the pool")],
-        "settings.poolAddAccountToTitle": [.text("Add account to "), .arg("label")],
-        "settings.poolCreateTitle": [.text("Create an account pool")],
-        "settings.poolCreateButton": [.text("Create pool")],
-        "settings.poolNewTitle": [.text("New account pool")],
-        "settings.poolEngineLabel": [.text("Engine")],
-        "settings.poolEngineHint": [.text("A Codex pool runs on your own ChatGPT account, or on OpenAI API keys when you share it. A Claude pool is made of your Anthropic API keys.")],
-        "settings.poolWhoCanUseIt": [.text("Who can use it")],
-        "settings.poolMeAndPeople": [.text("Me and people I add")],
-        "settings.poolJustMeHint": [.text("Sessions run on your own ChatGPT account — sign in with ChatGPT once the pool exists. Nobody else sees it.")],
-        "settings.poolEmailsPlaceholder": [.text("Emails of their Orbit accounts")],
-        "settings.poolPeopleToAddAria": [.text("People to add")],
-        "settings.poolSharedNewHint": [.text("They see it under Account pools in their Settings and in the session picker, and can start sessions on it.")],
-        "settings.poolCanAddOwnKeysShort": [.text("They can add their own keys")],
-        "settings.poolAccountsHeader": [.text("Accounts")],
-        "settings.poolHintEligible": [.tag(0, [.arg("count"), .text(" of your keys are Claude subscriptions.")]), .text(" Pool them, and each session starts on the one whose quota resets soonest, so none of it goes unused.")],
-        "settings.poolCreateAPool": [.text("Create a pool")],
-        "settings.poolBackAccountPools": [.text("‹ Account pools")],
-        "settings.poolAccountPoolTitle": [.text("Account pool")],
-        "settings.poolCodexPoolTitle": [.text("Codex pool")],
-        "settings.poolAccountPoolSubtitle": [.text("Account pool · "), .arg("availability"), .text(" · each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")],
-        "settings.poolAccountsFooter": [.text("Each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")],
-        "settings.poolPausedSkippedFooter": [.text("Paused accounts are skipped for everyone in this pool.")],
-        "settings.poolLeftToast": [.arg("label"), .text(" left the pool")],
-        "settings.poolRemoveAccountFailed": [.text("Couldn't remove the account from the pool")],
-        "settings.poolDeletedToast": [.text("Pool deleted")],
-        "settings.poolDeleteFailed": [.text("Couldn't delete the pool")],
-        "settings.poolLeaveFailed": [.text("Couldn't leave the pool")],
-        "settings.poolLeftPoolToast": [.text("You left "), .arg("label")],
-        "settings.poolAddAccount": [.text("Add account")],
-        "settings.poolAddAKey": [.text("Add a key")],
-        "settings.poolDeletePool": [.text("Delete pool")],
-        "settings.poolLeavePool": [.text("Leave pool")],
-        "settings.poolLeave": [.text("Leave")],
-        "settings.poolDeleteTitle": [.text("Delete "), .arg("label"), .text("?")],
-        "settings.poolLeaveTitle": [.text("Leave "), .arg("label"), .text("?")],
-        "settings.poolDeleteAccountsStay": [.text("Its accounts stay as they are — only the pool goes.")],
-        "settings.poolSignedOutToast": [.arg("label"), .text(" is signed out")],
-        "settings.poolSignOutFailed": [.text("Couldn't sign out the account")],
-        "settings.poolEnableKeyFailed": [.text("Couldn't enable the key")],
-        "settings.poolDisableKeyFailed": [.text("Couldn't disable the key")],
-        "settings.poolRemovedKeyToast": [.arg("label"), .text(" is out of the pool")],
-        "settings.poolRemoveKeyFailed": [.text("Couldn't remove the key")],
-        "settings.poolLeaveNote": [.text("Your keys leave with you.")],
-        "settings.poolDeleteNoteSignInAlone": [.text("Its ChatGPT sign-in is deleted from the Orbit server with it.")],
-        "settings.poolDeleteNoteSignInShared": [.text("Its ChatGPT sign-in is deleted from the Orbit server, and nobody can run on it.")],
-        "settings.poolDeleteNoteSignInsAlone": [.text("Its ChatGPT sign-ins are deleted from the Orbit server with it.")],
-        "settings.poolDeleteNoteSignInsShared": [.text("Its ChatGPT sign-ins are deleted from the Orbit server, and nobody can run on it.")],
-        "settings.poolDeleteNoteKeysAlone": [.text("Its API keys are deleted from the Orbit server with it.")],
-        "settings.poolDeleteNoteKeysShared": [.text("Its API keys are deleted from the Orbit server, and nobody can run on it.")],
-        "settings.poolDeleteNoteSignInAndKeysAlone": [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server with it.")],
-        "settings.poolDeleteNoteSignInAndKeysShared": [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server, and nobody can run on it.")],
-        "settings.poolDeleteNoteSignInsAndKeysAlone": [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server with it.")],
-        "settings.poolDeleteNoteSignInsAndKeysShared": [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server, and nobody can run on it.")],
-        "settings.poolExitBlockedAdmin": [.text("An admin leaves by being made a member first — another admin can do that, or delete the pool.")],
-        "settings.poolExitBlockedUnread": [.text("Who can use this pool couldn’t be read, so deleting it is off until it is.")],
-        "settings.poolRefreshFailed": [.text("Couldn’t refresh this pool: "), .arg("reason")],
-        "settings.poolMeAndOthers": [.text("Me and "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])],
-        "settings.poolHowMemberAccounts": [.text("each session starts on its ChatGPT accounts; the API keys when none of them can run.")],
-        "settings.poolHowMemberAccountsSentence": [.text("Each session starts on its ChatGPT accounts; the API keys when none of them can run.")],
-        "settings.poolHowMemberKeys": [.text("your sessions run on the API keys.")],
-        "settings.poolHowMemberKeysSentence": [.text("Your sessions run on the API keys.")],
-        "settings.poolHowMemberKeysOwnFirst": [.text("your sessions run on the API keys, your own first.")],
-        "settings.poolHowMemberKeysOwnFirstSentence": [.text("Your sessions run on the API keys, your own first.")],
-        "settings.poolHowKeys": [.text("each session starts on the key with the most room, and stays on it until that one runs out.")],
-        "settings.poolHowKeysSentence": [.text("Each session starts on the key with the most room, and stays on it until that one runs out.")],
-        "settings.poolHowShared": [.text("each session starts on your ChatGPT accounts; the API keys when none of them can run.")],
-        "settings.poolHowSharedSentence": [.text("Each session starts on your ChatGPT accounts; the API keys when none of them can run.")],
-        "settings.poolHowJustMe": [.text("each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")],
-        "settings.poolHowJustMeSentence": [.text("Each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")],
-        "settings.poolAddAccountModalTitle": [.text("Add an account to "), .arg("label")],
-        "settings.poolWhatToAddAria": [.text("What to add")],
-        "settings.poolContinue": [.text("Continue")],
-        "settings.poolKindChatGptFirst": [.text("A ChatGPT account of yours.")],
-        "settings.poolKindChatGptAnother": [.text("Another ChatGPT account of yours.")],
-        "settings.poolKindChatGptBold": [.text("Everyone in the pool runs on it")],
-        "settings.poolKindChatGptMineRest": [.text(" once you share the pool — until then, your sessions alone.")],
-        "settings.poolKindChatGptMemberRest": [.text(", you included.")],
-        "settings.poolKindKeyTitle": [.text("Paste an OpenAI API key")],
-        "settings.poolKindKeyLead": [.text("An organization or project key.")],
-        "settings.poolKindKeyBold": [.text("Everyone who can use this pool runs on it")],
-        "settings.poolKindKeyRest": [.text(", up to a monthly limit you set.")],
-        "settings.poolChangeSettingFailed": [.text("Couldn't change the setting")],
-        "settings.poolKeepToSelfFailed": [.text("Couldn't make the pool just yours")],
-        "settings.poolChangeRoleFailed": [.text("Couldn't change the role")],
-        "settings.poolRemovePersonFailed": [.text("Couldn't remove the person from the pool")],
-        "settings.poolJustMineTitle": [.text("Make "), .arg("label"), .text(" just yours?")],
-        "settings.poolJustMineConfirm": [.text("Make it just mine")],
-        "settings.poolShareNote": [.text("Share of this month’s API key use")],
-        "settings.poolSetByShareNote": [.text("Set by "), .arg("owner"), .text(" · share of this month’s API key use")],
-        "settings.poolAddPeople": [.text("Add people")],
-        "settings.poolTheySeeWeb": [.text("They see "), .arg("label"), .text(" under Account pools in their Settings and in the session picker.")],
-        "settings.poolTheySeeNative": [.text("They see "), .arg("label"), .text(" on their Machines & models page and in the session picker.")],
-        "settings.poolNobodyElse": [.text("Nobody else in Orbit sees this pool or its accounts.")],
-        "settings.poolRuleKeysTitle": [.text("They can add their own API keys")],
-        "settings.poolRuleKeysHint": [.text("Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first.")],
-        "settings.poolRuleAccountsTitle": [.text("They can add their own ChatGPT accounts")],
-        "settings.poolRuleAccountsHint": [.text("Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions here too, and only they can sign it in again.")],
-        "settings.poolWhoFootLead": [.text("Your ChatGPT accounts run everyone’s sessions here.")],
-        "settings.poolWhoFootRest": [.text(" The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended.")],
-        "settings.poolWhoWarnLead": [.arg("names"), .text(" can’t start a session here yet.")],
-        "settings.poolWhoWarnNoKey": [.text(" "), .arg("label"), .text(" has no API key.")],
-        "settings.poolWhoWarnNoKeyNoAccount": [.text(" "), .arg("label"), .text(" has no API key and no ChatGPT account signed in.")],
-        "settings.poolAddApiKey": [.text("Add an API key")],
-        "settings.poolRunsOnEverything": [.text("Runs on everything — your ChatGPT accounts first")],
-        "settings.poolRunsOnKeys": [.text("Runs on the API keys")],
-        "settings.poolMakeMember": [.text("Make member")],
-        "settings.poolMakeAdmin": [.text("Make admin")],
-        "settings.poolRemovePersonTitle": [.text("Remove "), .arg("name"), .text(" from "), .arg("pool"), .text("?")],
-        "settings.poolRemovePersonNote": [.text("Their keys leave with them.")],
-        "settings.poolJustMineLose": [.arg("names"), .text(" "), .plural("count", ["one": [.text("loses")], "other": [.text("lose")]]), .text(" it at once, and their sessions on it stop.")],
-        "settings.poolJustMineLeaves": [.arg("keys"), .text(" "), .plural("count", ["one": [.text("leaves")], "other": [.text("leave")]]), .text(" with "), .arg("name")],
-        "settings.poolJustMineLeavesBecause": [.arg("clauses"), .text(", because a key goes with whoever added it.")],
-        "settings.poolJustMineYourAccounts": [.plural("count", ["one": [.text("Your ChatGPT account")], "other": [.text("Your ChatGPT accounts")]])],
-        "settings.poolJustMineStay": [.arg("items"), .text(" "), .plural("count", ["one": [.text("stays")], "other": [.text("stay")]]), .text(".")],
-        "settings.poolShareTitle": [.text("Share "), .arg("label")],
-        "settings.poolShareNotAdded": [.text("Not added: "), .arg("missed")],
-        "settings.poolShareFailed": [.text("Couldn't share the pool")],
-        "settings.poolShareAnyway": [.text("Share anyway")],
-        "settings.poolAddApiKeyFirst": [.text("Add an API key first")],
-        "settings.poolShareAction": [.text("Share")],
-        "settings.poolShareRiskLead": [.arg("label"), .text(" has no API key yet.")],
-        "settings.poolShareRiskRest": [.text(" They’ll see it but can’t start a session until it has one.")],
-        "settings.poolShareRiskRestWithAccounts": [.text(" They’ll see it but can’t start a session until it has one, and no ChatGPT account is signed in either.")],
-        "settings.poolShareFactSeeLead": [.text("They see "), .arg("label")],
-        "settings.poolShareFactSeeRestWeb": [.text(" under Account pools in their Settings and in the session picker, and can start sessions on it.")],
-        "settings.poolShareFactSeeRestNative": [.text(" on their Machines & models page and in the session picker, and can start sessions on it.")],
-        "settings.poolShareFactStartAccountsLead": [.text("Their sessions start on your ChatGPT accounts")],
-        "settings.poolShareFactStartAccountsWaitRest": [.text(", and wait when none of them can run — the pool has no API key to fall to yet.")],
-        "settings.poolShareFactStartAccountsFallRest": [.text(", and fall to the pool’s API keys — "), .arg("keys"), .text(" — when none of them can run.")],
-        "settings.poolShareFactRunKeysLead": [.text("Their sessions run on the pool’s API keys")],
-        "settings.poolShareFactRunKeysRest": [.text(", which "), .plural("count", ["one": [.text("is")], "other": [.text("are")]]), .text(" "), .arg("keys"), .text(" now.")],
-        "settings.poolShareFactAddAccountsLead": [.text("They can sign in ChatGPT accounts of their own")],
-        "settings.poolShareFactAddAccountsRest": [.text(", which then run everyone’s sessions here too — theirs and yours — until they take them out again.")],
-        "settings.poolShareFactShareLead": [.text("Everyone sees each person’s share")],
-        "settings.poolShareFactShareRest": [.text(" of this month’s API key use.")],
-        "settings.poolAddKeyTitle": [.text("Add a key to "), .arg("label")],
-        "settings.poolAddKeyLeadWeb": [.text("Paste an OpenAI API key to put in this pool.")],
-        "settings.poolAddKeyLeadNativePrefix": [.text("Paste an OpenAI API key to put in ")],
-        "settings.poolAddKeyButton": [.text("Add key")],
-        "settings.poolAddAnotherKey": [.text("Add another key")],
-        "settings.poolAddKeyConsentNext": [.text("Next: name it, paste it, and set what the others may spend on it.")],
-        "settings.poolAddKeyFormLead": [.text("Name it, paste it, and set what the others may spend on it.")],
-        "settings.poolAddKeyFactEveryoneLead": [.text("Everyone in "), .arg("label"), .text(" can run sessions on it")],
-        "settings.poolAddKeyFactEveryoneRest": [.text(" — "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]]), .text(". Their sessions spend this key’s budget.")],
-        "settings.poolAddKeyFactServerLead": [.text("The key stays on the Orbit server.")],
-        "settings.poolAddKeyFactServerRest": [.text(" It never goes to a runner — runners get a session token, not the key — and nobody in the pool sees it or its full value.")],
-        "settings.poolAddKeyFactTakeOutLead": [.text("Take it out, or replace it, any time.")],
-        "settings.poolAddKeyFactTakeOutRestWeb": [.text(" Its usage shows on this page for everyone in the pool.")],
-        "settings.poolAddKeyFactTakeOutRestNative": [.text(" Its usage shows on the pool’s page for everyone in it.")],
-        "settings.poolAddKeyRiskLead": [.text("Keys can’t be resold.")],
-        "settings.poolAddKeyRiskRest": [.text(" Everything run with this key is billed to its account, and the person who adds it is responsible for it.")],
-        "settings.poolKeyFieldHint": [.text("Checked once, then only its fingerprint ("), .tag(0, [.arg("fingerprint")]), .text(") is shown — the key itself stays on the Orbit server.")],
-        "settings.poolKeyFieldHintPrefix": [.text("Checked once, then only its fingerprint (")],
-        "settings.poolKeyFieldHintSuffix": [.text(") is shown — the key itself stays on the Orbit server.")],
-        "settings.poolLimitLabel": [.text("Limit")],
-        "settings.poolLimitSuffix": [.text("a month")],
-        "settings.poolLimitHint": [.text("Others in "), .arg("label"), .text(" can spend up to this on the key each month. Your own sessions aren’t limited by it.")],
-        "settings.poolAddKeyDoneTitle": [.arg("label"), .text(" is in "), .arg("pool")],
-        "settings.poolAddKeyDoneDetail": [.text(" · ready for the next session. Only you and the pool’s admins can replace it.")],
-        "settings.poolAddKeyDoneRow": [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · only its fingerprint is ever shown")],
-        "settings.poolAddKeyDupTitle": [.text("This key is already in "), .arg("pool")],
-        "settings.poolAddKeyDupDetail": [.arg("who"), .text(" added it. The same key twice doesn’t add budget — add a different one.")],
-        "settings.poolReplaceKeyTitle": [.text("Replace "), .arg("label")],
-        "settings.poolReplaceKeyLead": [.text("OpenAI rejected "), .arg("fingerprint"), .text(". Paste a working key to put "), .arg("label"), .text(" back in the pool.")],
-        "settings.poolReplaceKeyDone": [.arg("label"), .text(" is back in "), .arg("pool")],
-        "settings.poolReplaceKeyDup": [.text("This key is already in "), .arg("pool"), .text(" — "), .arg("who"), .text(" added it.")],
-        "settings.poolStatusRunningNow": [.text("Running now")],
-        "settings.poolStatusAvailable": [.text("Available")],
-        "settings.poolStatusOutOfBudget": [.text("Out of budget")],
-        "settings.poolStatusOutOfBudgetResets": [.text("Out of budget · resets "), .arg("when")],
-        "settings.poolStatusAtCap": [.text("At cap")],
-        "settings.poolStatusAtCapResets": [.text("At cap · resets "), .arg("when")],
-        "settings.poolStatusSpent": [.text("Spent")],
-        "settings.poolStatusSpentResets": [.text("Spent · resets "), .arg("when")],
-        "settings.poolStatusInvalid": [.text("Invalid")],
-        "settings.poolStatusSignedOut": [.text("Signed out")],
-        "settings.poolStatusKeyRefused": [.text("Unavailable · key refused")],
-        "settings.poolStatusUsageUnreadable": [.text("Unavailable · usage unreadable")],
-        "settings.poolStatusPausedUntil": [.text("Paused until "), .arg("when")],
-        "settings.poolStatusPausedCount": [.arg("count"), .text(" paused")],
-        "settings.poolNoKeyCanRun": [.text("No key can run")],
-        "settings.poolNoAccountCanRun": [.text("No account can run")],
-        "settings.poolNoKeysShort": [.text("No keys")],
-        "settings.poolNotSignedIn": [.text("Not signed in")],
-        "settings.poolAccountHelpRunning": [.arg("pool"), .text(" is running this session on "), .arg("member")],
-        "settings.poolAccountHelpStartsKey": [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the key it picks for you right now")],
-        "settings.poolAccountHelpStartsAccount": [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the account whose quota resets soonest")],
-        "settings.poolResetDateAtTime": [.arg("date"), .text(" at "), .arg("time")],
-        "settings.codexSignInTitle": [.text("Sign in with ChatGPT")],
-        "settings.codexSignInGetCode": [.text("Get a code")],
-        "settings.codexSignInTryAgain": [.text("Try again")],
-        "settings.codexSignInNewCode": [.text("Get a new code")],
-        "settings.codexSignInCopyCode": [.text("Copy code")],
-        "settings.codexSignInCopied": [.text("Copied")],
-        "settings.codexSignInStarting": [.text("Starting…")],
-        "settings.codexSignInChatGptAccount": [.text("ChatGPT account")],
-        "settings.codexSignInYourChatGptAccount": [.text("Your ChatGPT account")],
-        "settings.codexSignInThisAccount": [.text("this account")],
-        "settings.codexSignInLeadFirst": [.text("Sign in with your own ChatGPT account to run "), .tag(0, [.arg("pool")]), .text(" on it.")],
-        "settings.codexSignInLeadFirstPrefix": [.text("Sign in with your own ChatGPT account to run ")],
-        "settings.codexSignInLeadFirstSuffix": [.text(" on it.")],
-        "settings.codexSignInLeadAgain": [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in "), .tag(0, [.arg("pool")]), .text(".")],
-        "settings.codexSignInLeadAgainPrefix": [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in ")],
-        "settings.codexSignInLeadAnother": [.text("Sign in with another ChatGPT account of yours to add it to "), .tag(0, [.arg("pool")]), .text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")],
-        "settings.codexSignInLeadAnotherPrefix": [.text("Sign in with another ChatGPT account of yours to add it to ")],
-        "settings.codexSignInLeadAnotherSuffix": [.text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")],
-        "settings.codexSignInFactYoursLead": [.text("Yours, and whoever you add.")],
-        "settings.codexSignInFactYoursRest": [.text(" A pool that is just yours runs your sessions alone; add people and their sessions start on this account too.")],
-        "settings.codexSignInFactEveryoneThisLead": [.text("Everyone in this pool runs on it.")],
-        "settings.codexSignInFactEveryoneThisRest": [.text(" Add it, and everyone here — you included — runs their sessions on this account.")],
-        "settings.codexSignInFactServerLead": [.text("The sign-in stays on the Orbit server.")],
-        "settings.codexSignInFactServerRest": [.text(" It never goes to a runner — runners get a session token, not your login — and nobody sees its tokens.")],
-        "settings.codexSignInFactSignOutLead": [.text("Sign out any time.")],
-        "settings.codexSignInFactSignOutRest": [.text(" Its usage, and when it resets, show on this pool’s page.")],
-        "settings.codexSignInRiskMineLead": [.text("Adding people shares your account.")],
-        "settings.codexSignInRiskMemberLead": [.text("Everyone here runs on your account.")],
-        "settings.codexSignInRiskRest": [.text(" Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an account used that way can be suspended.")],
-        "settings.codexSignInAnotherEveryoneLead": [.text("Everyone in the pool runs on it.")],
-        "settings.codexSignInAnotherEveryoneMineRest": [.text(" Once "), .arg("pool"), .text(" is shared, the people you add run their sessions on this account too — and see it, with its usage, on the pool’s page.")],
-        "settings.codexSignInAnotherEveryoneMemberRest": [.text(" Everyone here runs their sessions on this account too — you included — and sees it, with its usage, on the pool’s page.")],
-        "settings.codexSignInAnotherServerRest": [.text(" It never goes to a runner. Runners get a session token, not your login.")],
-        "settings.codexSignInAnotherSignOutRest": [.text(" "), .arg("pool"), .text(" keeps running on its other accounts.")],
-        "settings.codexSignInAnotherRiskLead": [.text("Only your own accounts.")],
-        "settings.codexSignInAnotherRiskRest": [.text(" Signing in with someone else’s ChatGPT account is sharing it, and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation, and an account used that way can be suspended.")],
-        "settings.codexSignInOpenPage": [.text("Open the sign-in page")],
-        "settings.codexSignInEnterCode": [.text("Sign in there, then enter this one-time code:")],
-        "settings.codexSignInEnterCodeAs": [.text("Sign in there as "), .tag(0, [.arg("email")]), .text(", then enter this one-time code:")],
-        "settings.codexSignInEnterCodeAsPrefix": [.text("Sign in there as ")],
-        "settings.codexSignInEnterCodeAsSuffix": [.text(", then enter this one-time code:")],
-        "settings.codexSignInWaiting": [.text("Waiting for you to approve it…")],
-        "settings.codexSignInExpiry": [.text("The code works until "), .arg("time"), .text(".")],
-        "settings.codexSignInDoneTitle": [.arg("account"), .text(" is in "), .arg("pool")],
-        "settings.codexSignInDoneDetail": [.arg("pool"), .text(" has "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now. A session moves to this one when the account it’s on runs out.")],
-        "settings.codexSignInDoneRow": [.arg("line"), .text(" · its sign-in stays on the Orbit server")],
-        "settings.codexSignInExpiredTitle": [.text("The code expired")],
-        "settings.codexSignInExpiredDetail": [.text("It wasn’t approved in time. Get a new code to try again.")],
-        "settings.codexSignInFailedTitle": [.text("The sign-in didn’t finish")],
-        "settings.codexSignInDupTitle": [.text("This ChatGPT account is already in "), .arg("pool")],
-        "settings.codexSignInDupDetailEmail": [.arg("email"), .text(" is one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")],
-        "settings.codexSignInDupDetailGeneric": [.text("It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")],
-        "settings.codexSignInReasonCancelled": [.text("it was cancelled")],
-        "settings.codexSignInReasonCliStopped": [.text("the codex CLI stopped without a sign-in")],
-        "settings.codexSignInReasonNoSignIn": [.text("the Orbit server has no sign-in in progress for this pool")],
-        "settings.codexSignInReasonPoolGone": [.text("this pool no longer exists")],
-        "settings.machinesSubtitle": [.text("Where your agents run, and whose model quota they spend.")],
-        "settings.machinesAddMachine": [.text("Add a machine")],
-        "settings.machinesDetail": [.text("Subscriptions signed in here are spent only by sessions on that machine.")],
-        "settings.machinesDetails": [.text("Details")],
-        "settings.machinesOfflineLine": [.arg("machine"), .text(" is offline")],
-        "settings.machinesLastSeen": [.text("Last seen "), .arg("ago")],
-        "settings.machinesNeverCheckedIn": [.text("Never checked in")],
-        "settings.machinesOfflineDetail": [.arg("seen"), .text(" · its subscriptions are unavailable until it’s back")],
-        "settings.machinesNoCliLine": [.arg("machine"), .text(" has no coding CLI signed in")],
-        "settings.machinesPoolLine": [.arg("pool"), .text(" is unavailable")],
-        "settings.machinesPoolDetail": [.arg("reason"), .text(" · no session can start on it")],
-        "settings.machinesUpdatingLine": [.arg("machine"), .text(" is updating — "), .arg("waiting"), .text(" waiting")],
-        "settings.machinesStoppingLine": [.arg("machine"), .text(" is stopping — "), .arg("waiting"), .text(" waiting")],
-        "settings.machinesWaitingSessions": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
-        "settings.machinesWaitingMessages": [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])],
-        "settings.machinesWaitingBoth": [.arg("sessions"), .text(" and "), .arg("messages")],
-        "settings.machinesStoppingNow": [.text("Not taking new work · it stops now")],
-        "settings.machinesStoppingTurns": [.text("Not taking new work · it stops once "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
-        "settings.machinesUpdatingTo": [.text("Updating to "), .arg("version")],
-        "settings.machinesUpdating": [.text("Updating")],
-        "settings.machinesUpdatingRestarts": [.arg("updating"), .text(" · it restarts once nothing is running")],
-        "settings.machinesUpdatingTurns": [.arg("updating"), .text(" · it starts no new work until "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
-        "settings.machinesSlotsBusy": [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" slots busy")],
-        "settings.machinesRunningSlots": [.arg("active"), .text(" / "), .arg("max"), .text(" running")],
-        "settings.machinesUpdateFailed": [.text("Update failed")],
-        "settings.machinesInstallFailed": [.text("Install failed")],
-        "settings.machinesUpdatingEllipsis": [.text("Updating…")],
-        "settings.machinesInstallingEllipsis": [.text("Installing…")],
-        "settings.machinesEnginesNotReported": [.text("Engines not reported")],
-        "settings.machinesEnginesNotUpdating": [.plural("count", ["one": [.text("1 engine not updating")], "other": [.arg("count"), .text(" engines not updating")]])],
-        "settings.machinesAllSignedIn": [.text("All signed in")],
-        "settings.machinesSignedInOf": [.arg("ready"), .text(" of "), .arg("total"), .text(" signed in")],
-        "settings.machinesInstallEngine": [.text("Install "), .arg("engine")],
-        "settings.machinesLoadFailed": [.text("Machines couldn't be loaded")],
-        "settings.keyFixReady": [.text("A message to fix “"), .arg("label"), .text("” is ready.")],
-        "settings.keyFixUseIt": [.text("Use it")],
-        "settings.keyNoModelsComposerNote": [.text("“"), .arg("label"), .text("” has no models configured, so a session can't start on it.")],
-        "settings.keyNoModelsAddModel": [.text("Add a model →")],
-        "settings.keyNoModelsMenuNote": [.text("No models configured on this key. Sessions on it need at least one.")],
-        "settings.keyNoModelsMenuAddModel": [.text("Add a model in Settings →")],
-        "settings.keyNoModelsSendHint": [.text("Add a model to “"), .arg("label"), .text("” first")],
-        "settings.githubRowHint": [.text("Clone your repositories into workspaces, and land work back to them.")],
-        "settings.githubNotSetUp": [.text("Not set up on this Orbit — ask an administrator.")],
-        "settings.githubLoadFailed": [.text("Couldn't load your GitHub connection")],
-        "settings.githubAccount": [.text("Your GitHub account")],
-        "settings.githubBadgeSignInAgain": [.text("Sign in again")],
-        "settings.githubBadgeConnected": [.text("Connected")],
-        "settings.githubNeedsSignInAgain": [.text("@"), .arg("login"), .text(" needs to sign in again")],
-        "settings.githubSeesOnly": [.text("Orbit sees only the repositories you install its app on.")],
-        "settings.githubConnectedSince": [.text("Connected "), .arg("date"), .text(" · Orbit sees only the repositories you install its app on.")],
-        "settings.githubReconnect": [.text("Reconnect")],
-        "settings.githubDisconnect": [.text("Disconnect")],
-        "settings.githubDisconnectTitle": [.text("Disconnect GitHub?")],
-        "settings.githubDisconnectNoWorkspaces": [.text("Orbit forgets your GitHub sign-in. You can connect again any time.")],
-        "settings.githubDisconnectWarning": [.plural("count", ["one": [.text("1 workspace keeps its folder.")], "other": [.arg("count"), .text(" workspaces keep their folders.")]]), .text(" Clones and landings that need GitHub will stop until you connect again.")],
-        "settings.githubConnectLead": [.text("Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on.")],
-        "settings.githubConnect": [.text("Connect")],
-        "settings.githubInstalledWhere": [.text("Where Orbit’s app is installed")],
-        "settings.githubNoAnswer": [.text("GitHub didn’t answer. Try again in a moment.")],
-        "settings.githubConfigureOnGithub": [.text("Configure on GitHub")],
-        "settings.githubInstallOnGithub": [.text("Install on GitHub")],
-        "settings.githubInstallOnAnother": [.text("Install on another account")],
-        "settings.githubWorkspacesFromGithub": [.text("Workspaces from GitHub")],
-        "settings.githubOnMachine": [.text("on "), .arg("machine")],
-        "settings.githubConnectedToast": [.text("GitHub connected")],
-        "settings.githubDisconnectedToast": [.text("GitHub disconnected")],
-        "settings.githubDisconnectFailed": [.text("Couldn't disconnect GitHub")],
-        "settings.githubConnectFailed": [.text("Couldn't start connecting GitHub")],
-        "settings.githubCredentialApp": [.text("Uses Orbit’s GitHub app")],
-        "settings.githubCredentialMachine": [.text("Uses this machine’s Git credential")],
-        "settings.githubCredentialCloning": [.text("Cloning")],
-        "settings.githubCredentialFailed": [.text("The clone failed")],
-        "settings.githubCredentialNotReported": [.text("Credential not reported")],
-        "settings.githubErrorAccountInUse": [.text("That GitHub account is already connected to another Orbit account. Disconnect it there first, or sign in to GitHub as someone else.")],
-        "settings.githubErrorDenied": [.text("GitHub sign-in was cancelled.")],
-        "settings.githubErrorFlowExpired": [.text("The GitHub sign-in expired or was finished in another browser. Try again.")],
-        "settings.githubErrorFallback": [.text("GitHub didn't confirm the sign-in. Try again.")],
-        "settings.githubKindOrganization": [.text("Organization")],
-        "settings.githubKindPersonal": [.text("Personal account")],
-        "settings.githubReposAll": [.text("All repositories ("), .arg("count"), .text(")")],
-        "settings.githubReposSelected": [.plural("count", ["one": [.arg("count"), .text(" selected repository")], "other": [.arg("count"), .text(" selected repositories")]])],
-        "settings.githubInstallationSummary": [.arg("kind"), .text(" · "), .arg("repositories")],
-        "settings.feishuPageDescription": [.text("Connect a Feishu or Lark app of your own to Orbit as its bot. Orbit reaches Feishu over a long connection it opens itself, so this server needs no public address.")],
-        "settings.feishuLoadFailed": [.text("Couldn't load your Feishu settings")],
-        "settings.feishuNotAllowedNotice": [.text("An administrator has turned off Feishu bots on this Orbit server.")],
-        "settings.feishuNotAllowedWithApp": [.text("Your app stays saved, but Orbit does not connect it.")],
-        "settings.feishuNotAllowedNoApp": [.text("You can connect an app once it is turned back on.")],
-        "settings.feishuSecretUnreadableNotice": [.text("The saved App Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach Feishu as this app until you enter the App Secret again.")],
-        "settings.feishuOneConsumerNote": [.text("Use this app for Orbit alone. Feishu hands each of an app's events to one of its long connections at random, so another tool or another Orbit server connected to the same app would take some of them.")],
-        "settings.feishuPlatformFeishu": [.text("Feishu")],
-        "settings.feishuPlatformLark": [.text("Lark")],
-        "settings.feishuScopeSendAsBot": [.text("Send messages as the app")],
-        "settings.feishuScopeP2pMsg": [.text("Read the direct messages people send the bot")],
-        "settings.feishuScopeGroupAtMsg": [.text("Read group messages that @mention the bot")],
-        "settings.feishuScopeChatRead": [.text("Read group information")],
-        "settings.feishuScopeUserBase": [.text("Read people's basic information, to show their names")],
-        "settings.feishuScopeAppSelfManage": [.text("Check that a person is in the app's availability before the bot answers them")],
-        "settings.feishuAlertsHint": [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot.")],
-        "settings.feishuMessageDetailHint": [.text("On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name.")],
-        "settings.feishuApprovalsHint": [.text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")],
-        "settings.feishuShowOrbitHint": [.text("Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.")],
-        "settings.feishuDefaultWorkspaceHint": [.text("A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu.")],
-        "settings.feishuCopyNameAria": [.text("Copy "), .arg("name")],
-        "settings.feishuConnNotConnected": [.text("Not connected")],
-        "settings.feishuConnReplicas": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]])],
-        "settings.feishuChangeAppFailed": [.text("Couldn't change the app")],
-        "settings.feishuAppRemoved": [.text("Feishu app removed")],
-        "settings.feishuRemoveAppFailed": [.text("Couldn't remove the app")],
-        "settings.feishuBadgeNeedsSecret": [.text("Needs its App Secret")],
-        "settings.feishuBadgeSaved": [.text("Saved")],
-        "settings.feishuYourApp": [.text("Your app")],
-        "settings.feishuAppProblemTitle": [.text("Feishu reported a problem with this app")],
-        "settings.feishuPlatformLabel": [.text("Platform")],
-        "settings.feishuAppIdLabel": [.text("App ID")],
-        "settings.feishuAppSecretLabel": [.text("App Secret")],
-        "settings.feishuSecretUnreadableState": [.text("Saved, but no longer readable")],
-        "settings.feishuSecretSavedState": [.text("Saved. It is never shown again.")],
-        "settings.feishuConnectionLabel": [.text("Connection")],
-        "settings.feishuBotLabel": [.text("Bot")],
-        "settings.feishuLastEventLabel": [.text("Last event")],
-        "settings.feishuNoEventsYet": [.text("None received yet")],
-        "settings.feishuUseThisApp": [.text("Use this app")],
-        "settings.feishuUseThisAppHint": [.text("Off, Orbit keeps the app but neither connects it nor sends anything through it.")],
-        "settings.feishuSendAlerts": [.text("Send alerts to Feishu")],
-        "settings.feishuIncludeDetails": [.text("Include details in alerts")],
-        "settings.feishuAnswerApprovals": [.text("Answer approvals in Feishu")],
-        "settings.feishuShowOrbit": [.text("Show Orbit in Feishu")],
-        "settings.feishuDefaultWorkspace": [.text("Default workspace")],
-        "settings.feishuNoDefaultWorkspace": [.text("No default workspace")],
-        "settings.feishuReplaceCredentials": [.text("Replace credentials")],
-        "settings.feishuRemoveAppTitle": [.text("Remove this Feishu app from Orbit?")],
-        "settings.feishuRemoveAppDescription": [.text("Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console.")],
-        "settings.feishuRemoveApp": [.text("Remove app")],
-        "settings.feishuConnectAccount": [.text("Connect your Feishu account")],
-        "settings.feishuOpenBot": [.text("Open the bot in Feishu")],
-        "settings.feishuSendTest": [.text("Send me a test message")],
-        "settings.feishuOwnerHint": [.text("Orbit sends your alerts to this Feishu account, and only takes direct messages and card answers from it. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")],
-        "settings.feishuGenerateCodeFailed": [.text("Couldn't generate a code")],
-        "settings.feishuOwnerDisconnected": [.text("Feishu account disconnected")],
-        "settings.feishuOwnerDisconnectedDetail": [.text("Orbit stops sending alerts to Feishu until you connect an account again.")],
-        "settings.feishuDisconnectFailed": [.text("Couldn't disconnect")],
-        "settings.feishuTestSent": [.text("Test message sent")],
-        "settings.feishuTestSentDetail": [.text("Look for it in your direct messages with the bot.")],
-        "settings.feishuTestFailed": [.text("Couldn't send the test message")],
-        "settings.feishuCodeCopied": [.text("Code copied")],
-        "settings.feishuCopyCodeFailed": [.text("Couldn't copy the code")],
-        "settings.feishuCopyByHand": [.text("Select it and copy it by hand.")],
-        "settings.feishuYourFeishuAccount": [.text("Your Feishu account")],
-        "settings.feishuNotConnected": [.text("Not connected")],
-        "settings.feishuConnectedAs": [.text("Connected as "), .tag(0, [.arg("name")]), .text(".")],
-        "settings.feishuUnknownOwnerName": [.text("a Feishu user whose name Orbit could not read")],
-        "settings.feishuNoOwnerYet": [.text("No Feishu account is connected yet, so Orbit has nobody to send alerts to.")],
-        "settings.feishuOwnerNameMissingTitle": [.text("Orbit could not read your name from Feishu")],
-        "settings.feishuOwnerNameMissingDesc": [.text("Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account.")],
-        "settings.feishuCopyFixPrompt": [.text("Copy fix prompt")],
-        "settings.feishuYourCodeAria": [.text("Your code")],
-        "settings.feishuSendCodeHint": [.text("Send this code to the bot in a direct message, not in a group. It works once, until "), .arg("time"), .text(".")],
-        "settings.feishuDisconnectOwnerTitle": [.text("Disconnect your Feishu account?")],
-        "settings.feishuDisconnectOwnerDesc": [.text("Orbit stops sending alerts to Feishu. The app stays connected, and you can connect an account again with a new code.")],
-        "settings.feishuConnectAccountFirst": [.text("Connect your Feishu account first")],
-        "settings.feishuGenerateAnotherCode": [.text("Generate another code")],
-        "settings.feishuConnectDifferentAccount": [.text("Connect a different account")],
-        "settings.feishuAccessOwnerOnly": [.text("Only you")],
-        "settings.feishuAccessOwnerOnlyHint": [.text("Direct messages from anyone else are refused, and a group works only once you connect it.")],
-        "settings.feishuAccessAvailability": [.text("Everyone the app is available to in Feishu")],
-        "settings.feishuAccessAvailabilityHint": [.text("Feishu's availability decides who. They can message the bot directly, or @mention it in any group inside your organization that it is in. No group needs connecting.")],
-        "settings.feishuOpenToOthers": [.text("Open to others")],
-        "settings.feishuOpenAccessConsequence": [.text("Approvals and agents' questions come to you in Feishu, never to the person who asked. They get each turn's final reply only: no tool output, files or Orbit links.")],
-        "settings.feishuOpenAccessAvailability": [.text("Who can use the app is set in Feishu's developer console, under the app's availability.")],
-        "settings.feishuAccessOwnerChannelNote": [.text("Only you, signed in to Orbit, can change this. An access token cannot.")],
-        "settings.feishuOpenAccessConsequenceTitle": [.text("Anyone the app is available to in Feishu can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")],
-        "settings.feishuBotOpenToast": [.text("The bot is open to others")],
-        "settings.feishuBotOwnerOnlyToast": [.text("Only you can use the bot now")],
-        "settings.feishuWhoCanUseBot": [.text("Who can use the bot")],
-        "settings.feishuSessionsOthersStart": [.text("Sessions other people start")],
-        "settings.feishuWorkspaceLabel": [.text("Workspace")],
-        "settings.feishuWorkspaceSafeHint": [.text("A workspace of its own, with nothing sensitive in its folder, is safest.")],
-        "settings.feishuChooseWorkspace": [.text("Choose a workspace")],
-        "settings.feishuPermissionModeLabel": [.text("Permission mode")],
-        "settings.feishuLimitsLabel": [.text("Limits")],
-        "settings.feishuLimitsHint": [.text("A message past a limit starts nothing; the bot says why.")],
-        "settings.feishuEachPerson": [.text("Each person")],
-        "settings.feishuEachPersonAtATime": [.text("Each person at a time")],
-        "settings.feishuEachPersonADay": [.text("Each person a day")],
-        "settings.feishuEveryoneTogether": [.text("Everyone together")],
-        "settings.feishuEveryoneAtATime": [.text("Everyone together at a time")],
-        "settings.feishuEveryoneADay": [.text("Everyone together a day")],
-        "settings.feishuAtATime": [.text("at a time")],
-        "settings.feishuADay": [.text("a day")],
-        "settings.feishuOpenDevConsole": [.text("Open the developer console ↗")],
-        "settings.feishuSaveAccessFailed": [.text("Couldn't save who can use the bot")],
-        "settings.feishuOffReasonBotRemoved": [.text("The bot was removed from the group. Add it back and send \"@bot connect\" there to connect it again.")],
-        "settings.feishuOffReasonOwner": [.text("Switched off: mentions in the group start nothing.")],
-        "settings.feishuOwnSettings": [.text("Own settings")],
-        "settings.feishuUsesSettingsAbove": [.text("Uses the settings above")],
-        "settings.feishuOpenGroupOff": [.text("Switched off: a mention here starts nothing, and the bot says so.")],
-        "settings.feishuOpenGroupIdle": [.text("Not in use while only you can use the bot.")],
-        "settings.feishuFirstUseUnknown": [.text("someone Feishu did not name")],
-        "settings.feishuFirstUseTodayAt": [.text(" today at "), .arg("time")],
-        "settings.feishuFirstUseOnDateAt": [.text(" on "), .arg("date"), .text(" at "), .arg("time")],
-        "settings.feishuSessionsToday": [.plural("count", ["one": [.text("1 session today")], "other": [.arg("count"), .text(" sessions today")]])],
-        "settings.feishuFirstUsedBy": [.text("First used by "), .arg("who"), .arg("when"), .text(" · "), .arg("today")],
-        "settings.feishuChangeGroupFailed": [.text("Couldn't change the group")],
-        "settings.feishuUnnamedGroup": [.text("Unnamed group")],
-        "settings.feishuGroupRemoved": [.text("Group removed")],
-        "settings.feishuRemoveGroupFailed": [.text("Couldn't remove the group")],
-        "settings.feishuEveryoneInGroup": [.text("Everyone in the group")],
-        "settings.feishuPeopleAndYou": [.plural("count", ["one": [.arg("count"), .text(" person and you")], "other": [.arg("count"), .text(" people and you")]])],
-        "settings.feishuGroupSummary": [.arg("workspace"), .text(" · "), .arg("mode"), .text(" mode · "), .arg("who"), .text(" · up to "), .arg("concurrent"), .text(" at a time, "), .arg("perDay"), .text(" a day")],
-        "settings.feishuCopiedFixPrompt": [.text("Copied fix prompt")],
-        "settings.feishuRemoveGroupTitle": [.text("Remove "), .arg("name"), .text(" from Orbit?")],
-        "settings.feishuRemoveGroupDesc": [.text("Mentions in the group start nothing until it is connected again. Sessions it already started stay.")],
-        "settings.feishuRemoveGroup": [.text("Remove group")],
-        "settings.feishuGroupsHintOwnerOnly": [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.")],
-        "settings.feishuGroupsHintOpen": [.text("Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served.")],
-        "settings.feishuAWorkspace": [.text("A workspace")],
-        "settings.feishuGroupsTitle": [.text("Groups")],
-        "settings.feishuLoadGroupsFailed": [.text("Couldn't load the groups")],
-        "settings.feishuNoGroupUsedYet": [.text("No group has used the bot yet.")],
-        "settings.feishuNoGroupsConnected": [.text("No groups are connected.")],
-        "settings.feishuAppSaved": [.text("Feishu app saved")],
-        "settings.feishuAppSavedDetail": [.text("Feishu accepted the App ID and App Secret.")],
-        "settings.feishuConnectYourApp": [.text("Connect your app")],
-        "settings.feishuSecretReenterPlaceholder": [.text("Enter the App Secret again")],
-        "settings.feishuSecretPastePlaceholder": [.text("Paste the App Secret")],
-        "settings.feishuSecretVerifyHint": [.text("Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")],
-        "settings.feishuSaveAppFailed": [.text("Couldn't save the app")],
-        "settings.feishuCopiedName": [.text("Copied "), .arg("name")],
-        "settings.feishuCopyNameFailed": [.text("Couldn't copy "), .arg("name")],
-        "settings.feishuSetupStepsTitle": [.text("Set up the app in Feishu")],
-        "settings.feishuStep1Title": [.text("Create a custom app")],
-        "settings.feishuStep1Body": [.text("In the developer console of "), .tag(0, [.text("Feishu")]), .text(" or "), .tag(1, [.text("Lark")]), .text(", create a custom app for your organization and add the Bot feature to it. In a company workspace, publishing an app usually needs an administrator's approval.")],
-        "settings.feishuStep2Title": [.text("Grant it these permissions")],
-        "settings.feishuStep2Note": [.text("Don't grant reading every message in a group: only messages that @mention the bot reach Orbit.")],
-        "settings.feishuStep3Title": [.text("Enter its App ID and App Secret in Orbit first")],
-        "settings.feishuStep3Body": [.text("Copy them from the app's credentials page into the form on this page and save, then wait until Orbit shows the app as connected.")],
-        "settings.feishuStep4Title": [.text("Switch to the long connection")],
-        "settings.feishuStep4Body": [.text("Back in the console, set both events and callbacks to be received through the long connection (persistent connection), then subscribe to these events:")],
-        "settings.feishuStep4CallbackIntro": [.text("and to this callback:")],
-        "settings.feishuStep4Note": [.text("The console only saves the long connection once Orbit is connected to the app, which is why the credentials go into Orbit first.")],
-        "settings.feishuStep5Title": [.text("Publish it")],
-        "settings.feishuStep5Body": [.text("Set who can use the app (at least you, and the members of any group you will use it in) and publish a version.")],
-        "settings.feishuGroupModeDefault": [.text("Default")],
-        "settings.feishuGroupModeDefaultHint": [.text("Agents ask you before editing files or running commands.")],
-        "settings.feishuGroupModePlan": [.text("Plan")],
-        "settings.feishuGroupModePlanHint": [.text("Agents only read and plan; they change nothing.")],
-        "settings.feishuGroupModeAcceptEdits": [.text("Accept Edits")],
-        "settings.feishuGroupModeAcceptEditsHint": [.text("Agents edit files without asking, and ask before running commands.")],
-        "settings.feishuGroupModeAuto": [.text("Auto")],
-        "settings.feishuGroupModeAutoHint": [.text("Agents decide for themselves what is safe to run.")],
-        "settings.feishuGroupModeDontAsk": [.text("Don't Ask")],
-        "settings.feishuGroupModeDontAskHint": [.text("Anything not already allowed is refused without asking you.")],
-        "settings.feishuGroupModeBypass": [.text("Bypass")],
-        "settings.feishuGroupModeBypassHint": [.text("Agents run everything without any check. Only for a workspace with nothing to lose.")],
-        "settings.feishuGroupConsequence": [.text("People in this group can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")],
-        "settings.feishuItsRunner": [.text("its runner")],
-        "settings.feishuConnectGroupTitle": [.text("Connect a Feishu group")],
-        "settings.feishuConnectLinkExpiredTitle": [.text("This link has expired or was already used")],
-        "settings.feishuConnectLinkExpiredDesc": [.text("Send \"@bot connect\" in the group again, and open the new card's link within 30 minutes.")],
-        "settings.feishuBackToFeishuSettings": [.text("Back to Feishu settings")],
-        "settings.feishuGroupConnectedToast": [.text("Group connected")],
-        "settings.feishuGroupConnectedDetail": [.arg("group"), .text(" can now start sessions in "), .arg("workspace"), .text(".")],
-        "settings.feishuTheGroup": [.text("The group")],
-        "settings.feishuTheWorkspace": [.text("the workspace")],
-        "settings.feishuThisGroup": [.text("this group")],
-        "settings.feishuConnectGroupDesc": [.text("Connect "), .tag(0, [.arg("group")]), .text(" to Orbit, so that people in it can start sessions by mentioning the bot. Their messages become instructions to agents on your machine, so choose carefully.")],
-        "settings.feishuConnectGroupAlreadyConnected": [.text(" This group is already connected: confirming replaces its settings.")],
-        "settings.feishuConnectThisGroupAria": [.text("Connect this group")],
-        "settings.feishuConnectGroupWorkspaceHint": [.text("Sessions from this group open here. A workspace of its own, with nothing sensitive in its folder, is safest.")],
-        "settings.feishuConnectGroupConsequenceDesc": [.text("Approvals and agents' questions come to you in Feishu, never to the group. People in the group can't change the mode.")],
-        "settings.feishuWhoCanStartSessions": [.text("Who can start sessions")],
-        "settings.feishuOnlyThesePeople": [.text("Only these people")],
-        "settings.feishuAllowedSendersAria": [.text("Allowed senders")],
-        "settings.feishuUnnamedMember": [.text("A member whose name Feishu did not give")],
-        "settings.feishuNobodyElseInGroup": [.text("Nobody else is in this group yet.")],
-        "settings.feishuMembersUnreadableWarning": [.text("Orbit couldn't read who is in this group from Feishu, so you can only allow everyone in it for now. Check that the app has the im:chat:readonly permission and is still in the group, then open the link again.")],
-        "settings.feishuAlwaysStartYourself": [.text("You can always start sessions yourself.")],
-        "settings.feishuSessionsAtSameTime": [.text("Sessions at the same time")],
-        "settings.feishuNewSessionsPerDay": [.text("New sessions per day")],
-        "settings.feishuConnectGroupFailed": [.text("Couldn't connect the group")],
-        "settings.feishuConnectGroupAction": [.text("Connect group")],
-        "settings.feishuApproveAppAria": [.text("Approve Feishu app")],
-        "settings.feishuApproveAppTitle": [.text("Approve Feishu app?")],
-        "settings.feishuAppApprovedToast": [.text("Feishu app approved")],
-        "settings.feishuAppApprovedDetail": [.text("Orbit saved your app and started connecting to Feishu.")],
-        "settings.feishuSetupDeclinedToast": [.text("Setup request declined")],
-        "settings.feishuSetupCodeNotFound": [.text("This setup code was not found. Ask your agent to start a new setup request.")],
-        "settings.feishuSetupCodeUnavailable": [.text("Setup code unavailable")],
-        "settings.feishuVerificationCode": [.text("Verification code")],
-        "settings.feishuRequestedFrom": [.text("Requested from")],
-        "settings.feishuSameNetworkBadge": [.text("Same network as this browser")],
-        "settings.feishuOrbitAccount": [.text("Orbit account")],
-        "settings.feishuSetupExpiredTitle": [.text("This setup request has expired")],
-        "settings.feishuSetupStatusTitle": [.text("This setup request is "), .arg("status")],
-        "settings.feishuSetupRetryDesc": [.text("Ask your agent to start a new setup request if you still want to connect this app.")],
-        "settings.feishuReplaceAppWarningTitle": [.text("This will replace your current Feishu app")],
-        "settings.feishuReplaceAppWarningNoGroups": [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes its connected group settings, allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")],
-        "settings.feishuReplaceAppWarningWithGroups": [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes all "), .arg("count"), .text(" connected group route(s), allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")],
-        "settings.feishuApproveSecretPlaceholder": [.text("Paste the App Secret from the Feishu or Lark console")],
-        "settings.feishuApproveSecretHint": [.text("Orbit verifies this App Secret with Feishu, stores it encrypted, and never shows it to the agent or again here.")],
-        "settings.feishuReplaceConfirmCheck": [.text("I understand this replaces my current Feishu app and deletes its connected group settings.")],
-        "settings.feishuApproveFailed": [.text("Couldn't approve the app")],
-        "settings.feishuDeclineFailed": [.text("Couldn't decline the request")],
-        "settings.feishuDecline": [.text("Decline")],
-        "settings.feishuApproveAndConnect": [.text("Approve & connect")],
-        "settings.feishuStartAgentFailed": [.text("Couldn't start Orbit setup agent")],
-        "settings.feishuSetUpWithAgent": [.text("Set up with an agent")],
-        "settings.feishuSetUpWithAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi — it walks through or configures the Feishu or Lark Developer Console, stages your App ID here, and pauses only when it needs your approval and App Secret.")],
-        "settings.feishuSetUpWithOrbitAgent": [.text("Set up with Orbit agent")],
-        "settings.feishuOpensCloudBrowser": [.text("Opens a session with Orbit Cloud Browser")],
-        "settings.feishuOr": [.text("or")],
-        "settings.feishuConfigureWithAgentAria": [.text("Configure with an agent")],
-        "settings.feishuConfigureWithAgentTitle": [.text("Configure or troubleshoot with an agent")],
-        "settings.feishuConfigureWithAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this app — Orbit pauses whenever it needs your approval or App Secret.")],
-        "settings.feishuConfigureWithOrbitAgent": [.text("Configure with Orbit agent")],
-        "settings.feishuHaveSetupCodeLink": [.text("Have a setup code from an agent? Enter it here")],
-        "settings.feishuSetupCodeAria": [.text("Feishu setup code")],
-        "settings.feishuCheckCode": [.text("Check code")],
-        "settings.feishuGenerateOwnerCodeFailed": [.text("Couldn't generate owner code")],
-        "settings.feishuCopiedCode": [.text("Copied code")],
-        "settings.feishuCopyCodeShortFailed": [.text("Couldn't copy code")],
-        "settings.feishuSetupProgressAria": [.text("Feishu setup progress")],
-        "settings.feishuTrackerStep1Title": [.text("Create & configure app")],
-        "settings.feishuTrackerStep1Saved": [.arg("platform"), .text(" app "), .arg("appId"), .text(" is saved.")],
-        "settings.feishuTrackerStep1Staged": [.text("Your agent staged a Feishu app and is waiting for your approval.")],
-        "settings.feishuTrackerStep1Default": [.text("Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.")],
-        "settings.feishuTrackerStep2Title": [.text("Approve in Orbit")],
-        "settings.feishuTrackerStep2Done": [.text("Approved and saved with your encrypted App Secret.")],
-        "settings.feishuTrackerStep2Pending": [.text("Confirm the verification code and paste App Secret in the approval card or browser tab that opens.")],
-        "settings.feishuNoBrowserCodeLink": [.text("No browser on that machine? Enter its setup code")],
-        "settings.feishuTrackerStep3Title": [.text("Connected & events active")],
-        "settings.feishuTrackerStep3WaitApproval": [.text("Once approved, Orbit opens the long connection so your agent can enable events and publish.")],
-        "settings.feishuTrackerStep3Connected": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(". Your agent can now finish Long Connection & publish.")],
-        "settings.feishuTrackerStep3ConnectedAs": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(" as "), .arg("botName"), .text(". Your agent can now finish Long Connection & publish.")],
-        "settings.feishuTrackerStep3Connecting": [.text("Connecting to Feishu over a long connection…")],
-        "settings.feishuTrackerStep4Title": [.text("Account linked & verified")],
-        "settings.feishuTrackerStep4WaitPublish": [.text("After publishing, generate a one-time code here and DM it to the bot (never shared with the agent).")],
-        "settings.feishuTrackerStep4Ready": [.text("Once your app is published, generate a one-time code here and send it to the bot in a direct message.")],
-        "settings.feishuTrackerStep4ConnectedAs": [.text("Connected as "), .arg("name"), .text(".")],
-        "settings.feishuTrackerStep4NameMissing": [.text("Connected, but Orbit could not read your name — check that contact:user.base:readonly is granted and published.")],
-        "settings.feishuOneTimeOwnerCodeAria": [.text("Your one-time owner code")],
-        "settings.feishuOpenBotShort": [.text("Open bot in Feishu")],
-        "settings.feishuGenerateOwnerCode": [.text("Generate owner code")],
-        "settings.feishuHavingTrouble": [.text("Having trouble?")],
-        "settings.feishuTroublePromptHint": [.text("Paste this into your coding agent to diagnose and fix Feishu setup issues:")],
-        "settings.poolCapResetDatePattern": [.text("MMM d")],
-        "settings.poolListSeparator": [.text(", ")],
-        "settings.poolListLastSeparator": [.text(" and ")],
-        "settings.runnerAccountRemoveTitle": [.text("Remove "), .arg("name"), .text("?")],
-        "settings.runnerAccountRemoveDetail": [.text("Its sessions move to another account first. Workspaces using it switch to Default.")],
-        "settings.runnerDefaultRemoveDetail": [.text("Orbit stops using it on "), .arg("runner"), .text(". Its sign-in stays on the machine, and "), .arg("cli"), .text(" in a terminal there keeps working. Workspaces set to it run on Automatic.")],
-        "settings.runnerAccountRemoveDetailAutomatic": [.text("Its sessions move to another account first, then its sign-in is deleted from "), .arg("runner"), .text(". Workspaces set to this account run on Automatic.")],
-        "settings.runnerAccountRemoveDetailLast": [.text("Its sign-in is deleted from "), .arg("runner"), .text(". Without it, Orbit uses "), .arg("name"), .text(" there again, and workspaces set to this account run on it.")],
-        "settings.runnerDefaultRemovedLine": [.arg("name"), .text(" · "), .arg("dir"), .text(" isn’t used by Orbit")],
-        "settings.runnerDefaultUseAgain": [.text("Use again")],
-        "settings.runnerDefaultUseAgainFailed": [.text("Couldn’t use "), .arg("name"), .text(" again")],
-        "settings.accountSelectDefaultRemoved": [.text("removed from Orbit — sessions run on Automatic")],
-        "settings.accountSelectGoneAutomatic": [.text("not on this runner — sessions run on Automatic")],
-        "settings.runnerAccountInUseOne": [.text("This "), .arg("engine"), .text(" account can’t be removed while a session on it can’t move to another account — sign in another account, or end the session below; then remove the account")],
-        "settings.runnerAccountInUseMany": [.text("This "), .arg("engine"), .text(" account can’t be removed while "), .arg("count"), .text(" sessions on it can’t move to another account — sign in another account, or end them below; then remove the account")],
-        "settings.runnerAccountMovingOne": [.text("Moving a session to another "), .arg("engine"), .text(" account — this one is removed once it has left, after its turn if one is running")],
-        "settings.runnerAccountMovingMany": [.text("Moving "), .arg("count"), .text(" sessions to another "), .arg("engine"), .text(" account — this one is removed once they have left, after their turns if any are running")],
-        "settings.runnerAccountInUseOpen": [.text("Open session")],
-        "settings.runnerAccountInUseRunning": [.text("Running")],
-        "settings.runnerAccountInUseWaiting": [.text("Waiting for input")],
-        "settings.runnerAccountInUseUntitled": [.text("Untitled session")],
-        "settings.runnerAccountSetDefault": [.text("Set as default")],
-        "settings.runnerAccountSetDefaultHint": [.text("Moves this login into ~/.claude, so the terminal uses it too")],
-        "settings.runnerAccountSetDefaultOffline": [.text("The runner is offline")],
-        "settings.runnerAccountSetDefaultUpdate": [.text("Update the runner to set a default Claude Code account on it")],
-        "settings.runnerAccountSetDefaultBusy": [.text("A default is already being set on this runner")],
-        "settings.runnerAccountSetDefaultTitle": [.text("Make "), .arg("name"), .text(" the default?")],
-        "settings.runnerAccountSetDefaultDetail": [.arg("name"), .text("’s login moves to "), .arg("defaultDir"), .text(", and "), .arg("defaultName"), .text("’s to "), .arg("dir"), .text(". Claude Code in a terminal on "), .arg("runner"), .text(" uses "), .arg("name"), .text(" from then on — restart any that are open. Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account.")],
-        "settings.runnerAccountSetDefaultConfirm": [.text("Make default")],
-        "settings.runnerAccountSettingDefault": [.text("Making "), .arg("name"), .text(" the default")],
-        "settings.runnerAccountSettingDefaultOne": [.text("Making "), .arg("name"), .text(" the default — waiting for 1 session to finish its turn")],
-        "settings.runnerAccountSettingDefaultMany": [.text("Making "), .arg("name"), .text(" the default — waiting for "), .arg("count"), .text(" sessions to finish their turns")],
-        "settings.runnerAccountSettingDefaultTerminal": [.text("It also waits for Claude Code running in a terminal there to exit.")],
-        "settings.runnerAccountSetDefaultFailed": [.text("Couldn’t make "), .arg("name"), .text(" the default")],
-        "settings.runnerAccountSetDefaultUnchanged": [.text("Both logins are as they were.")],
-        "settings.runnerAccountFormerDefault": [.text("Former default")],
-        "settings.runnerDefaultSignOutTitle": [.text("Sign out of "), .arg("name"), .text("?")],
-        "settings.runnerDefaultSignOutDetail": [.text("Its login is deleted from "), .arg("runner"), .text(". Its history and settings stay.")],
-        "settings.runnerDefaultSignOutTerminal": [.arg("command"), .text(" in a terminal on "), .arg("runner"), .text(" is signed out too.")],
-        "settings.runnerDefaultSignOutConfirm": [.text("Sign out")],
-        "settings.runnerDefaultSignOut": [.text("Sign out…")],
-        "settings.runnerDefaultSigningOut": [.text("Signing out…")],
-        "settings.runnerDefaultSignOutRunningOne": [.text("1 session is running on "), .arg("name"), .text(". Sign out anyway?")],
-        "settings.runnerDefaultSignOutRunningMany": [.arg("count"), .text(" sessions are running on "), .arg("name"), .text(". Sign out anyway?")],
-        "settings.runnerDefaultSignOutRunningDetail": [.text("They will stop working until you sign in again.")],
-        "settings.runnerDefaultSignOutFailed": [.text("Couldn’t sign out of "), .arg("name")],
-        "settings.runnerUpdatingTitle": [.text("Runner updating")],
-        "settings.runnerUpdatingTag": [.text("runner updating")],
-        "settings.runnerStoppingTitle": [.text("Runner stopping")],
-        "settings.runnerStoppingTag": [.text("runner stopping")],
-        "settings.runnerUpdatingQueued": [.text("Queued")],
-        "settings.runnerUpdatingTheRunner": [.text("The runner")],
-        "settings.runnerUpdatingIt": [.text("it")],
-        "settings.runnerUpdatingTurnsFinish": [.plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
-        "settings.runnerUpdatingMoreTurns": [.arg("count"), .text(" more")],
-        "settings.runnerUpdatingStoppingLead": [.arg("who"), .text(" is stopping. ")],
-        "settings.runnerUpdatingToVersionLead": [.arg("who"), .text(" is updating to "), .arg("version"), .text(". ")],
-        "settings.runnerUpdatingBareLead": [.arg("who"), .text(" is updating. ")],
-        "settings.runnerUpdatingStartsNoNewWork": [.text("It starts no new work until "), .arg("turns"), .text(": ")],
-        "settings.runnerUpdatingTurnsEnd": [.text(". ")],
-        "settings.runnerUpdatingSessionStartsRightAfter": [.text("This session starts right after.")],
-        "settings.runnerUpdatingSessionStartsOnceBack": [.text("This session starts once "), .arg("who"), .text(" is back.")],
-        "settings.runnerUpdatingMessageStopsAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then stops. This message is sent once it is back.")],
-        "settings.runnerUpdatingMessageStopsNow": [.arg("who"), .text(" stops now. This message is sent once it is back.")],
-        "settings.runnerUpdatingMessageUpdatesToAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates to "), .arg("version"), .text(". This message is sent right after.")],
-        "settings.runnerUpdatingMessageUpdatesAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates. This message is sent right after.")],
-        "settings.runnerUpdatingMessageUpdatesToNow": [.arg("who"), .text(" updates to "), .arg("version"), .text(" now. This message is sent right after.")],
-        "settings.runnerUpdatingMessageUpdatesNow": [.arg("who"), .text(" updates now. This message is sent right after.")],
-        "settings.runnerUpdatingWaitingLessThanMinute": [.text("Waiting less than a minute")],
-        "settings.runnerUpdatingWaitingMinutes": [.text("Waiting "), .arg("minutes"), .text(" min")],
-        "settings.runnerUpdatingWaitingHours": [.text("Waiting "), .arg("hours"), .text(" h")],
-        "settings.runnerUpdatingWaitingHoursMinutes": [.text("Waiting "), .arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
-        "settings.machineSetupTitle": [.text("Set up "), .arg("machine")],
-        "settings.machineSetupNeedsUpdate": [.arg("machine"), .text(" can’t check folders on this version, and it can’t update itself.")],
-        "settings.machineSetupOpenMachine": [.text("Open machine")],
-        "settings.machineSetupFolder": [.text("Folder")],
-        "settings.machineSetupNewFolderName": [.text("name")],
-        "settings.machineSetupFolderHint": [.text("Uses this folder if it exists, otherwise creates it.")],
-        "settings.machineSetupNewFolderMeta": [.text("New folder · created as the session starts.")],
-        "settings.machineSetupNewFolderDone": [.text("new folder · created as the session starts")],
-        "settings.machineSetupNewFolderInvalid": [.text("Use letters, digits, dots, dashes and underscores, up to 64 characters.")],
-        "settings.machineSetupNewFolderIsFile": [.text("There’s already a file with this name on "), .arg("machine"), .text(". Pick another name.")],
-        "settings.machineSetupOr": [.text("or")],
-        "settings.machineSetupFolderNameInstead": [.text("Type a folder name instead")],
-        "settings.machineSetupFromGithub": [.text("From GitHub")],
-        "settings.machineSetupNewTag": [.text("NEW")],
-        "settings.machineSetupGithubMeta": [.text("Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine.")],
-        "settings.machineSetupConnectGithub": [.text("Connect GitHub")],
-        "settings.machineSetupConnectGithubMeta": [.text("Opens GitHub, then comes back here.")],
-        "settings.machineSetupGithubSignInAgain": [.text("@"), .arg("login"), .text(" needs to sign in again.")],
-        "settings.machineSetupReconnectGithub": [.text("Reconnect GitHub")],
-        "settings.machineSetupGithubConnectFailed": [.text("Couldn’t start connecting GitHub: "), .arg("why")],
-        "settings.machineSetupGithubAccount": [.text("Signed in to GitHub as @"), .arg("login")],
-        "settings.machineSetupGithubAccountWithRepos": [.plural("count", ["one": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repository")], "other": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repositories")]])],
-        "settings.machineSetupGithubSearch": [.text("Search your repositories")],
-        "settings.machineSetupGithubNotListed": [.text("Not listed?")],
-        "settings.machineSetupGithubAddRepositories": [.text("Add repositories on GitHub")],
-        "settings.machineSetupGithubLoading": [.text("Loading your repositories…")],
-        "settings.machineSetupGithubNone": [.text("No repository matches.")],
-        "settings.machineSetupGithubListFailed": [.text("Couldn’t list your repositories: "), .arg("why")],
-        "settings.machineSetupGithubPrivate": [.text("Private")],
-        "settings.machineSetupGithubClonedMeta": [.text("Cloned before the session starts. Work lands back on GitHub.")],
-        "settings.machineSetupOtherBranch": [.text("Other branch")],
-        "settings.machineSetupDefaultBranch": [.text("Default branch")],
-        "settings.machineSetupBranch": [.text("Branch")],
-        "settings.machineSetupGithubFolderExists": [.text("This folder already exists on "), .arg("machine"), .text(". Pick another name.")],
-        "settings.machineSetupGithubDone": [.text("cloned before the session starts")],
-        "settings.machineSetupGithubDonePath": [.arg("repository"), .text(" → "), .arg("path")],
-        "settings.machineSetupCloneUpdating": [.arg("machine"), .text(" updates itself first: this version can’t clone yet.")],
-        "settings.machineSetupCloneNeedsUpdate": [.arg("machine"), .text(" can’t clone on this version, and it can’t update itself.")],
-        "settings.machineSetupPushedJustNow": [.text("pushed just now")],
-        "settings.machineSetupPushedMinutesAgo": [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" minute ago")], "other": [.text("pushed "), .arg("count"), .text(" minutes ago")]])],
-        "settings.machineSetupPushedHoursAgo": [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" hour ago")], "other": [.text("pushed "), .arg("count"), .text(" hours ago")]])],
-        "settings.machineSetupPushedYesterday": [.text("pushed yesterday")],
-        "settings.machineSetupPushedOnDate": [.text("pushed "), .arg("date")],
-        "settings.machineSetupDateSameYearPattern": [.text("MMM d")],
-        "settings.machineSetupDateOtherYearPattern": [.text("MMM d, yyyy")],
-        "settings.machineSetupChange": [.text("Change")],
-        "settings.machineSetupChecking": [.text("Checking on "), .arg("machine"), .text("…")],
-        "settings.machineSetupNoSuchDirectory": [.text("No such directory on "), .arg("machine"), .text(".")],
-        "settings.machineSetupFoundPrefix": [.text("Found · ")],
-        "settings.machineSetupNotGit": [.text("not a git repository — sessions will share it instead of isolating.")],
-        "settings.machineSetupGit": [.text("git repository")],
-        "settings.machineSetupGitBranch": [.text("git repository · "), .arg("branch")],
-        "settings.machineSetupNotADirectory": [.text("That isn’t a directory on "), .arg("machine"), .text(".")],
-        "settings.machineSetupNoAnswer": [.arg("machine"), .text(" didn’t answer.")],
-        "settings.machineSetupCouldNotCheck": [.text("Couldn’t check on "), .arg("machine"), .text(": "), .arg("why")],
-        "settings.machineSetupCheckAgain": [.text("Check again")],
-        "settings.machineSetupOnAKey": [.text("API key")],
-        "settings.machineSetupOnAPool": [.text("account pool")],
-        "settings.machineSetupNewWorkspaceTitle": [.text("New workspace on "), .arg("machine")],
-        "settings.machineSetupNewWorkspaceLead": [.text("Pick the folder on "), .arg("machine"), .text(" this workspace works in. Its sessions can read and change everything in it.")],
-        "settings.machineSetupNewFolderWithWorkspace": [.text("New folder · created with the workspace.")],
-        "settings.machineSetupName": [.text("Name")],
-        "settings.machineSetupNamePlaceholder": [.text("Same as the folder")],
-        "settings.machineSetupNameHint": [.text("Same as the folder unless you change it. Shown in the sidebar.")],
-        "settings.machineSetupNameEdited": [.text("Shown in the sidebar. You can rename it later.")],
-        "settings.machineSetupNameEmpty": [.text("Give the workspace a name.")],
-        "settings.machineSetupOfflineCreate": [.arg("machine"), .text(" is offline. It can’t check folders until it’s back.")],
-        "settings.machineSetupConnectingCreate": [.text("Waiting for "), .arg("machine"), .text(" to connect. It can check folders as soon as it does.")],
-        "settings.machineSetupUpdatingCreate": [.arg("machine"), .text(" updates itself first: this version can’t check folders yet.")],
-        "settings.machineSetupFolderOrPathHint": [.text("A name in "), .arg("root"), .text(", or a full path. Uses the folder if it exists, otherwise creates it.")],
-        "settings.machineSetupPathUnchecked": [.arg("machine"), .text(" checks a full path once it’s up.")],
-        "settings.machineSetupCreate": [.text("Create workspace")],
-        "settings.machineSetupCreateFailed": [.text("Couldn’t create the workspace: "), .arg("why")],
-        "settings.machineSetupComposerPlaceholder": [.text("Send "), .arg("machine"), .text(" a task…")],
-        "settings.machineSetupHeldWaiting": [.text("Waiting for "), .arg("machine"), .text(" — sends once both steps are done")],
-        "settings.machineSetupCreatedWorkspace": [.text("Created workspace")],
-        "settings.machineSetupCreatedOn": [.text("on")],
-        "settings.machineSetupCreatedRename": [.text("Rename")],
-        "settings.machineSetupCreatedSettings": [.text("Settings")],
-        "settings.machineSetupCreatedRenameLabel": [.text("Workspace name")],
-        "settings.machineSetupCreatedRenameFailed": [.text("Couldn’t rename the workspace")],
-        "settings.machineSetupCloneCloning": [.text("Cloning")],
-        "settings.machineSetupCloneWaiting": [.text("Waiting to clone")],
-        "settings.machineSetupCloneCouldNot": [.text("Couldn’t clone "), .arg("repository"), .text(".")],
-        "settings.machineSetupCloneCouldNotWhy": [.text("Couldn’t clone "), .arg("repository"), .text(": "), .arg("why")],
-        "settings.machineSetupCloneAppRemoved": [.text("Orbit’s GitHub App is no longer installed on "), .arg("repository"), .text(".")],
-        "settings.machineSetupCloneInstallOnGithub": [.text("Install on GitHub")],
-        "settings.machineSetupCloneSignInExpired": [.text("Your GitHub sign-in expired.")],
-        "settings.machineSetupCloneReconnect": [.text("Reconnect GitHub")],
-        "settings.machineSetupCloneRetry": [.text("Retry")],
-        "settings.machineSetupCloneRetryFailed": [.text("Couldn’t retry the clone")],
-        "settings.machineSetupCloneStartsWhenDone": [.text("Starts when the clone is done")],
-        "settings.machineSetupStartASession": [.text("Start a session")],
-        "settings.machineSetupEnrollNextTitle": [.text("Next: start your first session")],
-        "settings.machineSetupEnrollNextBody": [.text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")],
-        "settings.machineSetupEnrollOpenMachine": [.text("Open machine instead")],
-        "settings.machineSetupRegisterNext": [.text("It's now on the Machines & models page, under Machines. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")],
-        "settings.machineSetupRegisterNextInSettings": [.text("It's now under Machines on the left. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")],
-        "settings.machineSetupMachineEmpty": [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go — or add one here.")],
-        "settings.machineSetupUseApiKey": [.text("Use an API Key")],
-        "settings.machineSetupPageTitle": [.text("New session")],
-        "settings.machineSetupMachineEmptyHere": [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go.")],
-        "settings.machineSetupRunnerWorkspacesTap": [.text("Tap a workspace to open its sessions.")],
-        "settings.machineSetupNoWorkspacesYet": [.text("No workspaces yet")],
-        "settings.machineSetupNoWorkspacesDetail": [.text("A session makes its workspace as it starts.")],
-        "settings.runnerOnline": [.text("Online")],
-        "settings.runnerOffline": [.text("Offline")],
-        "settings.runnerLineSeparator": [.text(" · ")],
-        "settings.runnerOfflineLastSeen": [.text("Offline · last seen "), .arg("when")],
-        "settings.runnerLocation": [.text("📍 "), .arg("place")],
-        "settings.runnerLocationViaProxy": [.text("📍 "), .arg("place"), .text(" (via proxy)")],
-        "settings.runnerVersionTag": [.text("v"), .arg("version")],
-        "settings.runnerRunningOf": [.arg("active"), .text(" of "), .arg("max"), .text(" running")],
-        "settings.runnerSlots": [.arg("active"), .text("/"), .arg("max")],
-        "settings.runnerAdd": [.text("Add a machine")],
-        "settings.runnerAddFooter": [.text("Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours.")],
-        "settings.runnerNeedsAttention": [.text("Needs Attention")],
-        "settings.runnerCapacity": [.text("Capacity")],
-        "settings.runnerEngines": [.text("Engines")],
-        "settings.runnerWorkspaces": [.text("Workspaces")],
-        "settings.runnerAbout": [.text("About This Runner")],
-        "settings.runnerResources": [.text("Resources")],
-        "settings.managedRunnerNotReported": [.text("Available once the runner is ready.")],
-        "settings.runnerResourcesCpu": [.text("CPU")],
-        "settings.runnerResourcesMemory": [.text("Memory")],
-        "settings.runnerResourcesLive": [.text("Live · every 30 s · last hour")],
-        "settings.runnerResourcesOffline": [.text("Offline")],
-        "settings.runnerResourcesDiskOnly": [.text("Disk is read from your workspaces")],
-        "settings.runnerResourcesUpdate": [.text("Update runner")],
-        "settings.runnerResourcesNoReading": [.text("No reading yet")],
-        "settings.runnerResourcesMemoryFull": [.text("Nearly full — new sessions may be slow to start.")],
-        "settings.runnerResourcesLastReading": [.text("Offline · last reading "), .arg("ago")],
-        "settings.runnerResourcesPredates": [.text("This runner predates "), .arg("what"), .text(" readings.")],
-        "settings.runnerCpuOneCore": [.text("1 core")],
-        "settings.runnerCpuCores": [.arg("count"), .text(" cores")],
-        "settings.runnerCpuLoad": [.text("load "), .arg("load")],
-        "settings.runnerDiskFree": [.arg("free"), .text(" GB free")],
-        "settings.runnerMaxConcurrent": [.text("Max Concurrent")],
-        "settings.runnerMaxConcurrentHint": [.text("How many sessions this machine runs at once.")],
-        "settings.runnerMaxConcurrentUnit": [.text("sessions at once")],
-        "settings.runnerMaxConcurrentDecrease": [.text("Decrease Max Concurrent")],
-        "settings.runnerMaxConcurrentIncrease": [.text("Increase Max Concurrent")],
-        "settings.runnerRunningNow": [.arg("active"), .text(" running")],
-        "settings.runnerMaxBelowRunning": [.text("The "), .arg("active"), .text(" running now carry on; new ones wait until fewer than "), .arg("max"), .text(" are running.")],
-        "settings.runnerEdit": [.text("Edit")],
-        "settings.runnerDisk": [.text("Disk")],
-        "settings.runnerKeepFree": [.text("Keep Free")],
-        "settings.runnerKeepFreeOff": [.text("Off")],
-        "settings.runnerKeepFree10Gb": [.text("10 GB")],
-        "settings.runnerKeepFree20Gb": [.text("20 GB")],
-        "settings.runnerKeepFree50Gb": [.text("50 GB")],
-        "settings.runnerCapacityFooter": [.text("Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.")],
-        "settings.runnerGb": [.arg("amount"), .text(" GB")],
-        "settings.runnerDiskUsed": [.arg("used"), .text(" of "), .arg("total"), .text(" GB used")],
-        "settings.runnerEngineSignedIn": [.text("Signed in")],
-        "settings.runnerEngineSignedOut": [.text("Signed out")],
-        "settings.runnerEngineNotInstalled": [.text("Not installed")],
-        "settings.runnerEngineUpToDate": [.text("up to date")],
-        "settings.runnerEngineNoQuota": [.text("No quota reported")],
-        "settings.runnerEngineNoQuotaLimit": [.text("No quota limit")],
-        "settings.runnerEngineCouldntCheck": [.text("Couldn’t check")],
-        "settings.runnerEngineNoReading": [.text("No reading")],
-        "settings.runnerEngineQuotaUnread": [.text("Couldn’t read quota")],
-        "settings.runnerEngineQuotaNoAnswer": [.text("Couldn’t read quota — Google didn’t answer")],
-        "settings.runnerEngineQuotaCheckNetwork": [.text("Check this machine’s network or proxy for googleapis.com")],
-        "settings.runnerEngineUsesApiKeys": [.text("Uses API keys")],
-        "settings.runnerEngineNoProviderKey": [.text("No provider key")],
-        "settings.runnerSignIn": [.text("Sign In")],
-        "settings.runnerUpdateEnginesNow": [.text("Update Engines Now")],
-        "settings.runnerRefreshModelLists": [.text("Refresh Model Lists")],
-        "settings.runnerEnginesFooter": [.text("Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends that subscription, nothing to paste.")],
-        "settings.engineKeysOr": [.text("Or")],
-        "settings.engineKeysLead": [.text("Run any engine above on an API key")],
-        "settings.engineKeysRest": [.text("instead of a sign-in: keys are on your account, work on every machine, and are billed per token.")],
-        "settings.engineKeysConnect": [.text("Connect a provider")],
-        "settings.engineKeysTag": [.text("Keys")],
-        "settings.engineKeysManage": [.text("Manage")],
-        "settings.runnerEnginesManagedFooter": [.text("Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends that subscription, nothing to paste.")],
-        "settings.runnerEnginesOfflineFooter": [.text("Signing in and updating need the runner online.")],
-        "settings.runnerAddKey": [.text("Add key")],
-        "settings.runnerDshReady": [.text("Ready · each session uses the DeepSeek key it was started with")],
-        "settings.runnerDshFooter": [.text("Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key.")],
-        "settings.runnerDshManagedFooter": [.text("Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key.")],
-        "settings.runnerEngineRenew": [.text("Renew")],
-        "settings.runnerEngineLoginExpires": [.text("Login expires in "), .arg("count"), .text(" "), .arg("unit")],
-        "settings.runnerEngineAccountSignedOutNote": [.text("Sessions can’t use this account until you sign in again.")],
-        "settings.runnerEngineSignedOutAlone": [.text("Sessions on this runner can’t use "), .arg("engine"), .text(" until you sign in again.")],
-        "settings.runnerEnginesChecked": [.text("Checked "), .arg("when")],
-        "settings.runnerEnginesReported": [.text("Reported "), .arg("when")],
-        "settings.runnerEngineAccountsSignedIn": [.arg("count"), .text(" accounts signed in")],
-        "settings.runnerEngineCouldntCheckAccounts": [.text("couldn’t check "), .arg("count"), .text(" accounts")],
-        "settings.runnerEngineQuotaTried": [.text("Tried "), .arg("when")],
-        "settings.runnerEngineAccountsUnchecked": [.arg("count"), .text(" couldn’t be checked")],
-        "settings.runnerEngineCouldntCheckNote": [.text("The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.")],
-        "settings.runnerEngineKeychainUnreadableNote": [.text("The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.")],
-        "settings.runnerEngineNext": [.text("Next: "), .arg("account")],
-        "settings.runnerEngineUpdateFailed": [.text("Update to "), .arg("version"), .text(" failed "), .arg("when")],
-        "settings.runnerEngineUpdateWarningDismissed": [.text(" · warning dismissed")],
-        "settings.runnerEngineUpdateDismissFailed": [.text("Couldn’t dismiss the warning")],
-        "settings.runnerWorkspaceWorktrees": [.text("Worktrees")],
-        "settings.runnerWorkspaceRunning": [.arg("count"), .text(" running")],
-        "settings.runnerAboutName": [.text("Name")],
-        "settings.runnerAboutHostname": [.text("Hostname")],
-        "settings.runnerAboutVersion": [.text("Version")],
-        "settings.runnerAboutRunsAs": [.text("Runs As")],
-        "settings.runnerAboutReposFolder": [.text("Repos Folder")],
-        "settings.runnerAboutLastCheckIn": [.text("Last Check-in")],
-        "settings.runnerAboutRegistered": [.text("Registered")],
-        "settings.runnerAboutLastUpdate": [.text("Last Update")],
-        "settings.runnerVersionLatest": [.text("Latest")],
-        "settings.runnerVersionInstallsWhenIdle": [.text("installs when no turn is running")],
-        "settings.runnerVersionInstallsWhenQuiet": [.text("installs when the runner has been idle for "), .arg("minutes"), .text(" min")],
-        "settings.runnerVersionNotRolledOut": [.text("not rolled out to it yet")],
-        "settings.runnerVersionUpdatingTo": [.text("updating to "), .arg("version")],
-        "settings.managedRunnerLabel": [.text("Orbit Cloud")],
-        "settings.managedRunnerKeptUpToDate": [.text("Kept up to date by Orbit")],
-        "settings.managedRunnerUpdatedByOrbit": [.text("Orbit moves it to each new build.")],
-        "settings.managedBuildLine": [.text("Build "), .arg("sha")],
-        "settings.managedBuildLineBuilt": [.text("Build "), .arg("sha"), .text(" · "), .arg("built")],
-        "settings.managedBuildNamed": [.text("the "), .arg("name"), .text(" build")],
-        "settings.managedUpdateAvailableTitle": [.arg("build"), .text(" is available")],
-        "settings.runnerBetaHeldTitle": [.text("Beta "), .arg("latest"), .text(" available · Beta updates are off")],
-        "settings.runnerBetaHeldAction": [.text("Beta updates…")],
-        "settings.managedUpdateRowLabel": [.text("Update")],
-        "settings.managedUpdateRowTitle": [.text("A new build is available")],
-        "settings.managedUpdateAvailableBody": [.text("It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay.")],
-        "settings.managedUpdateRestartingTitle": [.text("Restarting on "), .arg("build"), .text("…")],
-        "settings.managedUpdateUpdatedTitle": [.text("Updated to "), .arg("build")],
-        "settings.managedUpdateTagUpdated": [.text("Updated")],
-        "settings.managedUpdateNowBodyNone": [.text("No turn is running. It restarts on "), .arg("build"), .text(" — usually under a minute. Your files, sign-ins and sessions stay.")],
-        "settings.managedUpdateNowBodyOne": [.text("It stops this turn and restarts on "), .arg("build"), .text(" — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")],
-        "settings.managedUpdateNowBodyMany": [.text("It stops these turns and restarts on "), .arg("build"), .text(" — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")],
-        "settings.managedUpdateNowJobs": [.arg("jobs"), .text(" "), .arg("noun"), .text(" in these sessions stop, and so do the services they started. Waiting work starts once it is back.")],
-        "settings.managedUpdateNowServices": [.text("Services started in these sessions stop. Waiting work starts once it is back.")],
-        "settings.runnerRunsAsRoot": [.text("root")],
-        "settings.runnerRunsAsRegularUser": [.text("regular user")],
-        "settings.runnerRootNoBypass": [.text("Runs as root, so sessions here can’t use Bypass permissions.")],
-        "settings.runnerUpdatedFromTo": [.arg("from"), .text(" → "), .arg("to")],
-        "settings.runnerRotateToken": [.text("Rotate Token…")],
-        "settings.runnerRotateTokenFooter": [.text("Replaces this runner’s credential. It stays offline until the new token is in its ~/.orbit/config.json and it restarts.")],
-        "settings.runnerRemove": [.text("Remove Runner")],
-        "settings.runnerRemoveFooter": [.text("Removes it and its workspaces from your account. Register the machine again to add it back.")],
-        "settings.runnerRemoveFooterApple": [.text("Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.")],
-        "settings.runnerAskAgent": [.text("Ask the agent on that machine")],
-        "settings.runnerAskAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.")],
-        "settings.runnerRunYourself": [.text("Or run the command yourself")],
-        "settings.runnerAddLead": [.text("Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours.")],
-        "settings.runnerPlatformMacos": [.text("macOS")],
-        "settings.runnerPlatformLinux": [.text("Linux")],
-        "settings.runnerPlatformWindows": [.text("Windows")],
-        "settings.runnerCopy": [.text("Copy")],
-        "settings.runnerShare": [.text("Share")],
-        "settings.runnerWaitingForNew": [.text("Waiting for a new runner to check in…")],
-        "settings.runnerNoBrowser": [.text("No browser on that machine?")],
-        "settings.runnerDeviceCode": [.text("Code")],
-        "settings.runnerDeviceCodePlaceholder": [.text("ABCD-1234")],
-        "settings.runnerDeviceCodeFooter": [.text("orbit register prints a code there. Enter it to approve the machine from this phone — its name and hostname show before you confirm.")],
-        "settings.runnerApprove": [.text("Approve")],
-        "settings.runnerReregister": [.text("Re-register")],
-        "settings.runnerDeny": [.text("Deny")],
-        "settings.runnerDeviceApproved": [.text("Machine registered")],
-        "settings.runnerDeviceApprovedDetail": [.arg("name"), .text(" is on your account. Go back to the terminal — it finishes setting up by itself.")],
-        "settings.runnerDeviceDenied": [.text("Request denied")],
-        "settings.runnerDeviceDeniedDetail": [.text("Nothing was added to your account. orbit register in that terminal stops and says the request was denied.")],
-        "settings.runnerDeviceNameTaken": [.text("\""), .arg("name"), .text("\" is already on your account")],
-        "settings.runnerDeviceLastOnline": [.text("Last online "), .arg("when"), .text(".")],
-        "settings.runnerDeviceNameTakenDetail": [.text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), .arg("command"), .text(" on it.")],
-        "settings.runnerEnrollTitle": [.text("Approve this machine?")],
-        "settings.runnerEnrollReregisterTitle": [.text("Re-register this machine?")],
-        "settings.runnerEnrollLead": [.text("A terminal ran orbit register and is waiting. Approve only if that was you, just now.")],
-        "settings.runnerEnrollCodeHint": [.text("It should match the code in your terminal.")],
-        "settings.runnerEnrollNote": [.text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")],
-        "settings.runnerEnrollExpired": [.text("This link has expired")],
-        "settings.runnerEnrollExpiredDetail": [.text("A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one.")],
-        "settings.runnerWindowsNote": [.text("Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")],
-        "settings.runnerLoginClaude": [.text("Claude")],
-        "settings.runnerLoginCodex": [.text("Codex")],
-        "settings.runnerLoginKimi": [.text("Kimi")],
-        "settings.runnerNamesTwo": [.arg("first"), .text(" and "), .arg("second")],
-        "settings.runnerNamesMore": [.arg("first"), .text(" and "), .arg("others"), .text(" more")],
-        "settings.runnerNamesComma": [.text(", ")],
-        "settings.runnerUnitMinute": [.text("minute")],
-        "settings.runnerUnitMinutes": [.text("minutes")],
-        "settings.runnerUnitHour": [.text("hour")],
-        "settings.runnerUnitHours": [.text("hours")],
-        "settings.runnerUnitDay": [.text("day")],
-        "settings.runnerUnitDays": [.text("days")],
-        "settings.attentionNeverCheckedIn": [.text("Never checked in")],
-        "settings.attentionOfflineOneSessionWaits": [.text("Its 1 session waits until it checks in again.")],
-        "settings.attentionOfflineWake": [.text("Start the runner on that machine — it reconnects within 30 seconds.")],
-        "settings.attentionOfflineFor": [.text("Offline for "), .arg("count"), .text(" "), .arg("unit")],
-        "settings.attentionOfflineSessionsWait": [.text("Its "), .arg("count"), .text(" sessions wait until it checks in again.")],
-        "settings.attentionNoCliSignedInShort": [.text("No coding CLI signed in")],
-        "settings.attentionNoCliSignedIn": [.text("No coding CLI is signed in")],
-        "settings.attentionNoCliSignedInDetail": [.text("Nothing can run on this machine until one is. "), .arg("cli"), .text(" is installed here.")],
-        "settings.attentionNoCliSignedInDetailMany": [.text("Nothing can run on this machine until one is. "), .arg("clis"), .text(" are installed here.")],
-        "settings.attentionSignedOutShort": [.arg("engine"), .text(" signed out")],
-        "settings.attentionSignedOutTitle": [.arg("engine"), .text(" is signed out")],
-        "settings.attentionSignedOutDetail": [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions fail until you sign in again.")],
-        "settings.attentionSignedOutDetailMany": [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions fail until you sign in again.")],
-        "settings.runnerRepair": [.text("Repair")],
-        "settings.runnerGitMerge": [.text("a merge")],
-        "settings.runnerGitRebase": [.text("a rebase")],
-        "settings.runnerGitCherryPick": [.text("a cherry-pick")],
-        "settings.runnerGitRevert": [.text("a revert")],
-        "settings.runnerGitConflict": [.text("a conflict")],
-        "settings.attentionCheckoutDetail": [.text("Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an orbit/rescue-… branch, then returns it to its last commit.")],
-        "settings.attentionCheckoutStuck": [.arg("workspace"), .text(" checkout stuck in "), .arg("operation")],
-        "settings.runnerQuotaFiveHour": [.text("5-hour limit")],
-        "settings.runnerQuotaDaily": [.text("daily limit")],
-        "settings.runnerQuotaWeekly": [.text("weekly limit")],
-        "settings.runnerQuotaWeeklyOpus": [.text("weekly Opus limit")],
-        "settings.runnerQuotaWeeklySonnet": [.text("weekly Sonnet limit")],
-        "settings.runnerQuotaMonthly": [.text("monthly limit")],
-        "settings.runnerQuotaAnnual": [.text("annual limit")],
-        "settings.runnerQuotaOther": [.text("usage limit")],
-        "settings.attentionQuotaShort": [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")],
-        "settings.attentionQuotaTitle": [.arg("engine"), .text(" "), .arg("window"), .text(" at "), .arg("percent"), .text("%")],
-        "settings.attentionQuotaResets": [.text("Resets "), .arg("when"), .text(".")],
-        "settings.attentionQuotaDetail": [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions pause if the limit runs out.")],
-        "settings.attentionQuotaDetailMany": [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions pause if the limit runs out.")],
-        "settings.runnerSetAReserve": [.text("Set a Reserve…")],
-        "settings.attentionDiskFull": [.text("Disk "), .arg("percent"), .text("% full")],
-        "settings.attentionDiskNoReserve": [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB. No reserve is set, so task runs keep landing here until the disk fills.")],
-        "settings.attentionDiskBelowReserve": [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB, under the "), .arg("reserve"), .text(" GB it keeps free — new sessions and task runs wait until space frees up.")],
-        "settings.attentionCantUpdateItself": [.text("Can’t update itself")],
-        "settings.runnerCopyCommand": [.text("Copy Command")],
-        "settings.attentionCantUpdateItselfDetail": [.text("It runs as a regular user, so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(".")],
-        "settings.attentionInstallFolderNotWritable": [.text("Install folder isn’t writable")],
-        "settings.runnerInstallFolder": [.text("its install folder")],
-        "settings.attentionUpdatesTurnedOff": [.text("Updates are turned off")],
-        "settings.attentionUpdaterOff": [.text("Its updater is switched off")],
-        "settings.attentionUpdatesTurnOn": [.text("To turn them back on, remove ORBIT_NO_SELFUPDATE from the runner’s environment and restart it — on a Mac, opening the latest Orbit app does this.")],
-        "settings.attentionRunnerUpdateFailed": [.text("Runner update failed")],
-        "settings.attentionUpdateDidntGoThrough": [.text("Its last update didn’t go through")],
-        "settings.runnerUpdateRunnerNow": [.text("Update Runner Now")],
-        "settings.runnerUpdateRunnerRequested": [.text("Checking for a runner release now — a new one installs once no turn is running.")],
-        "settings.attentionInstallFolderNotWritableDetail": [.text("It can’t write to "), .arg("folder"), .text(", so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(" once; after that it updates itself.")],
-        "settings.attentionUpdatesTurnedOffDetail": [.arg("reason"), .text(", so it doesn’t update itself — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(".")],
-        "settings.attentionRunnerUpdateFailedDetail": [.arg("reason"), .text(". Still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". It retries every 10 min — Update Runner Now tries again right away.")],
-        "settings.attentionEngineUpdateFailed": [.arg("engine"), .text(" update failed")],
-        "settings.attentionEngineUpdateDetail": [.arg("note"), .text(". Orbit retries every 30 min — Update Engines Now tries again right away.")],
-        "settings.agentFixButton": [.text("Fix with an agent")],
-        "settings.agentFixFixing": [.text("An agent is fixing this in "), .arg("workspace"), .text(" · ")],
-        "settings.agentFixOpenSession": [.text("Open session")],
-        "settings.agentFixFixed": [.text("Fixed by an agent in "), .arg("workspace"), .text(" · ")],
-        "settings.agentFixStartsIn": [.text("Starts a session in "), .arg("workspace"), .text(" on this machine, with "), .arg("engine"), .text(".")],
-        "settings.agentFixSignInAbove": [.text(" Sign in to "), .arg("engine"), .text(" above to use this.")],
-        "settings.agentFixSignInBelow": [.text(" Sign in to "), .arg("engine"), .text(" below to use this.")],
-        "settings.agentFixSignInOnMachinePage": [.text(" Sign in to "), .arg("engine"), .text(" on the machine page to use this.")],
-        "settings.agentFixFailed": [.text("Couldn’t start the agent")],
-        "settings.attentionDismissUntilNextRelease": [.text("Dismiss until next "), .arg("engine"), .text(" release")],
-        "settings.runnerEngineUpdateDismiss": [.text("Dismiss")],
-        "settings.runnerUpdateTagAvailable": [.text("Available")],
-        "settings.runnerUpdateTagDraining": [.text("Not taking new work")],
-        "settings.runnerUpdateTagRestarting": [.text("Restarting")],
-        "settings.runnerUpdateTagPostponed": [.text("Postponed")],
-        "settings.runnerUpdateAvailableTitle": [.arg("version"), .text(" is available")],
-        "settings.runnerUpdateAvailableBody": [.text("It installs when no turn is running. If turns keep running for an hour, it stops taking new work so they can finish.")],
-        "settings.runnerUpdateAvailableBodyQuiet": [.text("It installs once the runner has been idle for "), .arg("minutes"), .text(" "), .arg("unit"), .text(". If it stays busy for an hour, it stops taking new work so its turns can finish.")],
-        "settings.runnerUpdateDrainingTitle": [.text("Updating to "), .arg("version")],
-        "settings.runnerUpdateDrainingBody": [.arg("version"), .text(" has been waiting since "), .arg("since"), .text(". After an hour it stopped taking new work so the turns in flight can finish; then it installs and restarts.")],
-        "settings.runnerUpdateDrainingBodyNoSince": [.text("It stopped taking new work so the turns in flight can finish; then it installs and restarts.")],
-        "settings.runnerUpdateTurn": [.text("turn")],
-        "settings.runnerUpdateTurns": [.text("turns")],
-        "settings.runnerUpdateWaitingForOf": [.text("Waiting for "), .arg("left"), .text(" of "), .arg("of"), .text(" "), .arg("unit")],
-        "settings.runnerUpdateWaitingFor": [.text("Waiting for "), .arg("left"), .text(" "), .arg("unit")],
-        "settings.runnerUpdateWaitedMinutes": [.arg("minutes"), .text(" min")],
-        "settings.runnerUpdateWaitedHoursMinutes": [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
-        "settings.runnerUpdateWaitedHours": [.arg("hours"), .text(" h")],
-        "settings.runnerUpdateTurnRunning": [.text("running "), .arg("duration")],
-        "settings.runnerUpdateUntitledTurn": [.text("Untitled session")],
-        "settings.runnerUpdateRestartingTitle": [.text("Restarting into "), .arg("version"), .text("…")],
-        "settings.runnerUpdateRestartingBody": [.text("Usually under a minute.")],
-        "settings.runnerUpdateRestartingBodyOne": [.text("1 interrupted turn continues once it is back. Usually under a minute.")],
-        "settings.runnerUpdateRestartingBodyMany": [.arg("turns"), .text(" interrupted turns continue once it is back. Usually under a minute.")],
-        "settings.runnerUpdateUpdatedTitle": [.text("Updated to "), .arg("version")],
-        "settings.runnerUpdateTookSeconds": [.arg("seconds"), .text(" s")],
-        "settings.runnerUpdateTookMinutesSeconds": [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")],
-        "settings.runnerUpdateTookMinutes": [.arg("minutes"), .text(" min")],
-        "settings.runnerUpdateUpdatedTook": [.text("Took "), .arg("took"), .text(".")],
-        "settings.runnerUpdateResumedOne": [.text("1 interrupted turn resumed.")],
-        "settings.runnerUpdateResumedMany": [.arg("turns"), .text(" interrupted turns resumed.")],
-        "settings.runnerUpdateNowTitle": [.text("Update "), .arg("runner"), .text(" now?")],
-        "settings.runnerUpdateNowBodyNone": [.text("No turn is running. It installs "), .arg("version"), .text(" and restarts — usually under a minute.")],
-        "settings.runnerUpdateNowBodyOne": [.text("It stops this turn, installs "), .arg("version"), .text(" and restarts — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")],
-        "settings.runnerUpdateNowBodyMany": [.text("It stops these turns, installs "), .arg("version"), .text(" and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")],
-        "settings.runnerUpdateNowJobsNote": [.text("Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back.")],
-        "settings.runnerUpdateNowConfirmOne": [.text("Interrupt 1 Turn and Update")],
-        "settings.runnerUpdateNowConfirmMany": [.text("Interrupt "), .arg("turns"), .text(" Turns and Update")],
-        "settings.runnerUpdateNowFailed": [.text("Couldn’t update the runner")],
-        "settings.runnerUpdateNowToast": [.text("Restarting into "), .arg("version"), .text("…")],
-        "settings.runnerUpdateInterruptedTo": [.text("⊘ interrupted — the runner updated to "), .arg("version")],
-        "settings.runnerUpdateInterrupted": [.text("⊘ interrupted — the runner updated")],
-        "settings.runnerUpdatePostponedTitle": [.arg("version"), .text(" postponed until "), .arg("until")],
-        "settings.runnerUpdateLater": [.text("Later")],
-        "settings.runnerUpdateChange": [.text("Change")],
-        "settings.runnerUpdateLaterHour": [.text("Postpone 1 hour")],
-        "settings.runnerUpdateLaterTonight": [.text("Postpone until tonight")],
-        "settings.runnerUpdateLaterTomorrow": [.text("Postpone until tomorrow")],
-        "settings.runnerUpdateLaterUntil": [.text("until "), .arg("clock")],
-        "settings.runnerUpdatePostponedToast": [.text("Update postponed until "), .arg("clock"), .text(" — the runner takes work again.")],
-        "settings.runnerUpdatePostponeFailed": [.text("Couldn’t postpone the update")],
-        "settings.runnerUpdateNow": [.text("Update Now…")],
-        "settings.runnerUpdateNowConfirmTitle": [.text("Update to "), .arg("version"), .text(" now?")],
-        "settings.runnerUpdateNowConfirmBody": [.text("The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish.")],
-        "settings.runnerUpdateNowConfirm": [.text("Update Now")],
-        "settings.runnerUpdatePostponedBody": [.text("Taking work as usual. At "), .arg("until"), .text(" it waits for the turns in flight again, for up to an hour.")],
-        "settings.accountCopySignInAgain": [.text("Sign In Again")],
-        "settings.accountCopySignInWithGoogle": [.text("Sign in with Google")],
-        "settings.accountCopyEnvKey": [.text("env key")],
-        "settings.accountCopyEnvKeyLine": [.text("env key · runs on your Gemini key")],
-        "settings.accountCopyHintUpdate": [.text("Update this runner to sign in with Google.")],
-        "settings.accountCopyGoogleTermsWarning": [.text("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.")],
-        "settings.accountCopyGoogleTerms": [.text("Google terms")],
-        "settings.accountCopyRename": [.text("Rename…")],
-        "settings.accountCopyPause": [.text("Pause…")],
-        "settings.accountCopyResumeNow": [.text("Resume Now")],
-        "settings.accountCopyChangeDuration": [.text("Change Duration…")],
-        "settings.accountCopyRemove": [.text("Remove…")],
-        "settings.accountCopyAddAccount": [.text("Add Account")],
-        "settings.accountCopyEnterCode": [.text("Enter this one-time code on the sign-in page:")],
-        "settings.accountCopyCopyCodeAndOpen": [.text("Copy Code & Open Sign-In Page")],
-        "settings.accountCopyCopied": [.text("Copied")],
-        "settings.accountCopyOpenPage": [.text("Open the sign-in page")],
-        "settings.accountCopyPasteTheCode": [.text("Paste the code")],
-        "settings.accountCopyApproveThenPaste": [.text("Approve it there, then paste the code the page gives you:")],
-        "settings.accountCopySubmit": [.text("Submit")],
-        "settings.accountCopyWaitingForApproval": [.text("Waiting for you to approve it…")],
-        "settings.accountHealthTheProvider": [.text("The provider")],
-        "settings.accountHealthCheckingAgain": [.text("Checking again: Orbit will use this account for the next run")],
-        "settings.accountHealthCheckFailed": [.text("Couldn't check again")],
-        "settings.accountHealthNeedsActionSaid": [.text("Needs action · "), .arg("product"), .text(" said \""), .arg("said"), .text("\"")],
-        "settings.accountHealthNeedsActionRefused": [.text("Needs action · "), .arg("product"), .text(" refused this account")],
-        "settings.accountHealthNotUsedFailedRuns": [.text("Not used for now · failed to start "), .arg("count"), .text(" runs")],
-        "settings.accountHealthTryingNow": [.text("trying it now")],
-        "settings.accountHealthTriedAgainAt": [.text("tried again at "), .arg("time")],
-        "settings.accountHealthSince": [.text("since "), .arg("since")],
-        "settings.accountPauseLeftHoursMinutes": [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")],
-        "settings.accountPauseLeftHours": [.arg("hours"), .text("h left")],
-        "settings.accountPauseLeftMinutes": [.arg("minutes"), .text("m left")],
-        "settings.storageFilesPastedImage": [.text("Pasted image")],
-        "settings.storageFilesExpiredOn": [.text("Expired "), .arg("date")],
-        "settings.storageFilesPinned": [.text("Pinned")],
-        "settings.storageFilesKeptByEvidence": [.text("Kept by evidence")],
-        "settings.storageFilesKeptWithSession": [.text("Kept with its session")],
-        "settings.storageFilesKeptWithTask": [.text("Kept with its task")],
-        "settings.storageFilesCannotDeleteExpired": [.text("It has expired already.")],
-        "settings.storageFilesCannotDeleteEvidence": [.text("Evidence cites it. It can go 30 days after that evidence is sent back or replaced.")],
-        "settings.storageFilesCannotDeleteConversation": [.text("It is part of a conversation, and goes when the session is deleted.")],
-        "settings.storageFilesAddedOn": [.text("Added "), .arg("date")],
-        "settings.storageFilesAlsoIn": [.plural("count", ["one": [.text("Also in "), .arg("count"), .text(" other place")], "other": [.text("Also in "), .arg("count"), .text(" other places")]])],
-        "settings.storageFilesDeleteThis": [.text("This frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")],
-        "settings.storageFilesDeleteEverywhere": [.plural("count", ["one": [.text("It goes from here and from the other place that keeps it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")], "other": [.text("It goes from here and from the "), .arg("count"), .text(" other places that keep it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")]])],
-        "settings.storageFilesDownload": [.text("Download")],
-        "settings.storageFilesPin": [.text("Pin")],
-        "settings.storageFilesUnpin": [.text("Unpin")],
-        "settings.storageFilesGoToSession": [.text("Go to session")],
-        "settings.storageFilesDeleteEllipsis": [.text("Delete…")],
-        "settings.storageFilesMoreFor": [.text("More for "), .arg("name")],
-        "settings.storageFilesDeleteTitle": [.text("Delete "), .arg("name"), .text("?")],
-        "settings.storageFilesUnpinFailed": [.text("Couldn't unpin the file")],
-        "settings.storageFilesPinFailed": [.text("Couldn't pin the file")],
-        "settings.storageFilesDownloadFailed": [.text("Couldn't download the file")],
-        "settings.storageFilesWeekOf": [.text("Week of "), .arg("week")],
-        "settings.storageFilesSummary": [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" file")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" files")]])],
-        "settings.storageFilesLoadError": [.text("Could not read these files.")],
-        "settings.storageFilesSectionDrive": [.text("Drive")],
-        "settings.storageFilesOrderAria": [.text("Order")],
-        "settings.storageFilesOrderLargest": [.text("Largest")],
-        "settings.storageFilesOrderNewest": [.text("Newest")],
-        "settings.storageFilesShowMore": [.text("Show more")],
-        "settings.storageFilesEmpty": [.text("Nothing here is kept any more.")],
-    ]
+    static let settingsEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 2259)
+        fillSettingsEn0(&m)
+        fillSettingsEn1(&m)
+        fillSettingsEn2(&m)
+        fillSettingsEn3(&m)
+        fillSettingsEn4(&m)
+        fillSettingsEn5(&m)
+        fillSettingsEn6(&m)
+        fillSettingsEn7(&m)
+        fillSettingsEn8(&m)
+        fillSettingsEn9(&m)
+        fillSettingsEn10(&m)
+        fillSettingsEn11(&m)
+        fillSettingsEn12(&m)
+        fillSettingsEn13(&m)
+        fillSettingsEn14(&m)
+        fillSettingsEn15(&m)
+        fillSettingsEn16(&m)
+        fillSettingsEn17(&m)
+        fillSettingsEn18(&m)
+        fillSettingsEn19(&m)
+        fillSettingsEn20(&m)
+        fillSettingsEn21(&m)
+        fillSettingsEn22(&m)
+        return m
+    }()
 
-    static let settingsZhHans: [String: [Node]] = [
-        "settings.title": [.text("设置")],
-        "settings.backToOrbit": [.text("返回 Orbit")],
-        "settings.searchSettings": [.text("搜索设置")],
-        "settings.nothingMatches": [.text("设置中没有匹配项。")],
-        "settings.searchResultsGroup": [.arg("group"), .text("搜索结果")],
-        "settings.groupProfile": [.text("个人资料")],
-        "settings.groupPersonal": [.text("个人")],
-        "settings.groupResources": [.text("资源")],
-        "settings.groupIntegrations": [.text("集成")],
-        "settings.groupMachines": [.text("机器")],
-        "settings.groupProviders": [.text("模型提供商")],
-        "settings.groupWorkspaces": [.text("工作区")],
-        "settings.groupWikis": [.text("知识库")],
-        "settings.pageGeneral": [.text("通用")],
-        "settings.pageNotifications": [.text("通知")],
-        "settings.appearance": [.text("外观")],
-        "settings.pageSharedLinks": [.text("分享链接")],
-        "settings.pageAccessTokens": [.text("访问令牌")],
-        "settings.pageSecrets": [.text("密钥")],
-        "settings.pageStorage": [.text("存储空间")],
-        "settings.pageSandboxes": [.text("沙箱")],
-        "settings.pageFeishu": [.text("飞书")],
-        "settings.pageGithub": [.text("GitHub")],
-        "settings.pageApiKeys": [.text("API 密钥")],
-        "settings.pageAccountPools": [.text("账号池")],
-        "settings.pageModelRouting": [.text("模型路由")],
-        "settings.pageMachinesAndModels": [.text("机器与模型")],
-        "settings.pageThisMac": [.text("此 Mac")],
-        "settings.pageAbout": [.text("关于")],
-        "settings.pageWorkspaceSettings": [.text("工作区设置")],
-        "settings.workspaceNamedSettings": [.arg("name"), .text(" 设置")],
-        "settings.pageEditProfile": [.text("编辑个人资料")],
-        "settings.notificationsOffTitle": [.text("通知已关闭")],
-        "settings.notificationsOffDetail": [.text("会话完成或代理需要您时接收提醒。")],
-        "settings.turnOn": [.text("开启")],
-        "settings.sectionNewSessions": [.text("新建会话")],
-        "settings.sectionTranslation": [.text("翻译")],
-        "settings.sectionOrchestration": [.text("编排")],
-        "settings.promptOptimizerUnavailable": [.text("此服务器未配置 DeepSeek 密钥（"), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("），因此无法优化提示词。")],
-        "settings.translationUnavailable": [.text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" 并重启服务。")],
-        "settings.translationBilingualFootnote": [.text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。")],
-        "settings.translationFootnote": [.text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。")],
-        "settings.notificationsThisBrowser": [.text("此浏览器")],
-        "settings.notificationsAllDevices": [.text("所有设备")],
-        "settings.notificationsSentAllDevices": [.text("发送至你的所有设备")],
-        "settings.notificationsThisDevice": [.text("此"), .arg("device")],
-        "settings.notificationsAllow": [.text("允许通知")],
-        "settings.notificationsIosFooter": [.text("在 iOS 设置中配置 — 点击打开。")],
-        "settings.notificationsAlwaysHeader": [.text("始终发送")],
-        "settings.notificationsAlways": [.text("始终")],
-        "settings.notificationsAlwaysFooter": [.text("每项都在等待你处理，或是你设置的监控项。")],
-        "settings.notificationsAlwaysToolApprovals": [.text("工具审批")],
-        "settings.notificationsAlwaysProjectsWaiting": [.text("待你处理的项目")],
-        "settings.notificationsAlwaysEngineSignOuts": [.text("引擎登录失效")],
-        "settings.notificationsAlwaysWatchMatches": [.text("监控命中")],
-        "settings.browserPushPrompt": [.text("请在浏览器弹窗中允许通知…")],
-        "settings.browserPushBlocked": [.text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。")],
-        "settings.browserPushUnsupported": [.text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。")],
-        "settings.browserPushEnableFailed": [.text("无法在此开启通知，请重试。")],
-        "settings.browserPushDisableFailed": [.text("无法在此关闭通知，请重试。")],
-        "settings.sectionBasicInfo": [.text("基本信息")],
-        "settings.namePlaceholder": [.text("你的姓名")],
-        "settings.nameCaption": [.text("共享池中的成员将看到你使用此名称。")],
-        "settings.nameSaved": [.text("名称已保存")],
-        "settings.nameNotSaved": [.text("无法保存名称")],
-        "settings.nameNotSavedReason": [.text("无法保存名称 — "), .arg("reason"), .text("。")],
-        "settings.choosePhoto": [.text("选择照片")],
-        "settings.removePhoto": [.text("移除照片")],
-        "settings.photoLibrary": [.text("照片图库")],
-        "settings.takePhoto": [.text("拍照")],
-        "settings.chooseFile": [.text("选择文件")],
-        "settings.saveProfile": [.text("保存个人资料")],
-        "settings.photoNotSaved": [.text("无法保存照片")],
-        "settings.photoNotSavedReason": [.text("无法保存照片 — "), .arg("reason"), .text("。")],
-        "settings.photoNotRemoved": [.text("无法移除照片")],
-        "settings.photoUnreadable": [.text("该文件不是 Orbit 可读取的图片")],
-        "settings.photoUnreadableMac": [.text("该文件不是此 Mac 可读取的图片")],
-        "settings.photoCameraUnreadable": [.text("无法读取拍摄的照片")],
-        "settings.photoCameraUnavailable": [.text("无法打开相机")],
-        "settings.photoCropPreview": [.text("照片裁剪预览")],
-        "settings.zoomIn": [.text("放大")],
-        "settings.zoomOut": [.text("缩小")],
-        "settings.refreshRequired": [.text("修改前需要先刷新。")],
-        "settings.refresh": [.text("刷新")],
-        "settings.changePassword": [.text("修改密码")],
-        "settings.currentPassword": [.text("当前密码")],
-        "settings.newPassword": [.text("新密码")],
-        "settings.confirmNewPassword": [.text("确认新密码")],
-        "settings.passwordRule": [.text("至少 6 个字符")],
-        "settings.passwordsDoNotMatch": [.text("两次输入的密码不一致")],
-        "settings.enterCurrentPassword": [.text("请输入当前密码")],
-        "settings.enterNewPassword": [.text("请输入新密码")],
-        "settings.confirmNewPasswordRequired": [.text("请确认新密码")],
-        "settings.passwordChanged": [.text("密码已修改")],
-        "settings.passwordChangeFailed": [.text("无法修改密码")],
-        "settings.tokensRevokedCount": [.plural("count", ["one": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")], "other": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")]])],
-        "settings.revokeAllTokens": [.text("同时吊销我的所有访问令牌")],
-        "settings.revokeAllTokensHint": [.text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。")],
-        "settings.signInMethods": [.text("登录方式")],
-        "settings.passwordLabel": [.text("密码")],
-        "settings.passwordSetDetail": [.text("你可以使用邮箱和密码登录。")],
-        "settings.passwordNotSetDetail": [.text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。")],
-        "settings.statusSet": [.text("已设置")],
-        "settings.statusNotSet": [.text("未设置")],
-        "settings.changeAction": [.text("更改")],
-        "settings.googleConnectedAs": [.text("已关联 "), .tag(0, [.arg("email")])],
-        "settings.notConnected": [.text("未关联")],
-        "settings.connectGoogle": [.text("关联 Google")],
-        "settings.disconnect": [.text("解除关联")],
-        "settings.googleConnected": [.text("已关联 Google")],
-        "settings.googleDisconnected": [.text("已解除 Google 关联")],
-        "settings.googleConnectFailed": [.text("无法关联 Google")],
-        "settings.disconnectGoogleTitle": [.text("解除 Google 关联？")],
-        "settings.disconnectGoogleDetail": [.text("之后你将无法使用 "), .arg("email"), .text(" 登录，但随时可以重新关联。")],
-        "settings.googleOnlyWayIn": [.text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")],
-        "settings.googleOff": [.text("此服务器已关闭 Google 登录。")],
-        "settings.moreForItem": [.arg("title"), .text(" 的更多操作")],
-        "settings.accessTokensNewButton": [.text("新建令牌")],
-        "settings.accessTokensTabActive": [.text("有效")],
-        "settings.accessTokensTabEnded": [.text("已吊销和过期")],
-        "settings.accessTokensEmptyActive": [.text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。")],
-        "settings.accessTokensEmptyEnded": [.text("暂无已吊销或已过期的令牌。")],
-        "settings.accessTokensIssuedOnWeb": [.text("新令牌需在网页端的「设置 → 访问令牌」中创建。")],
-        "settings.accessTokensCouldNotLoad": [.text("无法加载你的令牌：")],
-        "settings.accessTokensCreateFailed": [.text("无法创建令牌")],
-        "settings.accessTokensRevoked": [.text("令牌已吊销")],
-        "settings.accessTokensRevokedDetail": [.text("“"), .arg("name"), .text("”已停止生效。")],
-        "settings.accessTokensRevokeFailed": [.text("无法吊销令牌")],
-        "settings.accessTokensRevokeFailedReason": [.text("无法吊销令牌："), .arg("reason")],
-        "settings.accessTokensShownOnce": [.text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。")],
-        "settings.accessTokensTokenCopied": [.text("已复制令牌")],
-        "settings.accessTokensCopyFailed": [.text("无法复制令牌")],
-        "settings.accessTokensNewRegion": [.text("新建访问令牌")],
-        "settings.accessTokensNameReady": [.tag(0, [.arg("name")]), .text(" 已就绪")],
-        "settings.accessTokensCopy": [.text("复制")],
-        "settings.accessTokensColName": [.text("名称")],
-        "settings.accessTokensColAccess": [.text("权限")],
-        "settings.accessTokensColWorkspaces": [.text("工作区")],
-        "settings.accessTokensColExpires": [.text("过期时间")],
-        "settings.accessTokensColLastUsed": [.text("上次使用")],
-        "settings.accessTokensColCreated": [.text("创建时间")],
-        "settings.accessTokensAllWorkspaces": [.text("全部工作区")],
-        "settings.accessTokensDeletedWorkspaces": [.plural("count", ["one": [.text("1 个已删除的工作区")], "other": [.arg("count"), .text(" 个已删除的工作区")]])],
-        "settings.accessTokensNeverExpires": [.text("永不过期")],
-        "settings.accessTokensAddressUnknown": [.text("地址未知")],
-        "settings.accessTokensNeverUsed": [.text("从未用过")],
-        "settings.accessTokensLastUsedLine": [.text("上次使用于 "), .arg("when"), .text(" · "), .arg("ip")],
-        "settings.accessTokensRevoke": [.text("吊销")],
-        "settings.accessTokensRevokeTitle": [.text("吊销“"), .arg("name"), .text("”？")],
-        "settings.accessTokensRevokeDetail": [.text("所有使用它的脚本或工具将立即失效，此操作无法撤销。")],
-        "settings.accessTokensPresetRead": [.text("只读")],
-        "settings.accessTokensPresetReadWrite": [.text("读写")],
-        "settings.accessTokensPresetCustom": [.text("自定义")],
-        "settings.accessTokensScopeAll": [.text("读写 · 全部权限")],
-        "settings.accessTokensScopeReadAll": [.text("只读 · 全部权限")],
-        "settings.accessTokensScopeReadWrite": [.arg("resource"), .text("：读写")],
-        "settings.accessTokensScopeRead": [.arg("resource"), .text("：只读")],
-        "settings.accessTokensScopeWrite": [.arg("resource"), .text("：写入")],
-        "settings.accessTokensScopeNotify": [.text("通知：发送")],
-        "settings.accessTokensScopeIn": [.arg("summary"), .text(" · 限于 "), .arg("workspaces")],
-        "settings.accessTokensResourceTasks": [.text("任务")],
-        "settings.accessTokensResourceProjects": [.text("项目")],
-        "settings.accessTokensResourceSessions": [.text("会话")],
-        "settings.accessTokensResourceWorkspaces": [.text("工作区")],
-        "settings.accessTokensResourceRunners": [.text("运行器")],
-        "settings.accessTokensResourceWiki": [.text("知识库")],
-        "settings.accessTokensResourceEvents": [.text("事件")],
-        "settings.accessTokensResourceDrive": [.text("网盘")],
-        "settings.accessTokensResourceNotifications": [.text("通知")],
-        "settings.accessTokensExpiry30": [.text("30 天")],
-        "settings.accessTokensExpiry90": [.text("90 天")],
-        "settings.accessTokensExpiry365": [.text("1 年")],
-        "settings.accessTokensExpiryNever": [.text("永不")],
-        "settings.accessTokensNeverWarning": [.text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。")],
-        "settings.accessTokensInLessThanHour": [.text("不足 1 小时后")],
-        "settings.accessTokensInHours": [.plural("count", ["one": [.text("1 小时后")], "other": [.arg("count"), .text(" 小时后")]])],
-        "settings.accessTokensInDays": [.plural("count", ["one": [.text("1 天后")], "other": [.arg("count"), .text(" 天后")]])],
-        "settings.accessTokensExpiresDate": [.text("将于 "), .arg("date"), .text(" 过期")],
-        "settings.accessTokensExpiresDateUntil": [.text("将于 "), .arg("date"), .text(" 过期 · "), .arg("until")],
-        "settings.accessTokensCreatedWeb": [.text("在设置中创建")],
-        "settings.accessTokensCreatedCli": [.text("通过 orbit login 创建")],
-        "settings.accessTokensExpired": [.text("已过期")],
-        "settings.accessTokensExpiredAt": [.text("已于 "), .arg("date"), .text(" 过期")],
-        "settings.accessTokensRevokedAdmin": [.text("已被管理员吊销")],
-        "settings.accessTokensRevokedAdminAt": [.text("已于 "), .arg("date"), .text(" 被管理员吊销")],
-        "settings.accessTokensRevokedPwd": [.text("因修改密码已吊销")],
-        "settings.accessTokensRevokedPwdAt": [.text("已于 "), .arg("date"), .text(" 因修改密码吊销")],
-        "settings.accessTokensRevokedLabel": [.text("已吊销")],
-        "settings.accessTokensRevokedAt": [.text("已于 "), .arg("date"), .text(" 吊销")],
-        "settings.accessTokensDialogTitle": [.text("新建访问令牌")],
-        "settings.accessTokensNamePlaceholder": [.text("用途说明，例如：夜间报告脚本")],
-        "settings.accessTokensScopesLabel": [.text("权限范围")],
-        "settings.accessTokensPermRead": [.text("读取")],
-        "settings.accessTokensPermWrite": [.text("写入")],
-        "settings.accessTokensPermSend": [.text("发送")],
-        "settings.accessTokensReadHelp": [.text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。")],
-        "settings.accessTokensReadWriteHelp": [.text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。")],
-        "settings.accessTokensNoApprovalHelp": [.text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。")],
-        "settings.accessTokensWorkspacesHelp": [.text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。")],
-        "settings.accessTokensStopsWorkingOn": [.text("将于 "), .arg("date"), .text(" 停止生效。")],
-        "settings.accessTokensCreateButton": [.text("创建令牌")],
-        "settings.sharedLinksSubtitle": [.text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。")],
-        "settings.sharedLinksTabActive": [.text("有效")],
-        "settings.sharedLinksTabPaused": [.text("已暂停")],
-        "settings.sharedLinksTabEnded": [.text("已结束")],
-        "settings.sharedLinksEmptyActive": [.text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。")],
-        "settings.sharedLinksEmptyPaused": [.text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。")],
-        "settings.sharedLinksEmptyEnded": [.text("还没有已结束的链接。")],
-        "settings.sharedLinksCouldNotLoad": [.text("无法加载你的链接：")],
-        "settings.sharedLinksColItem": [.text("分享内容")],
-        "settings.sharedLinksColIncludes": [.text("包含内容")],
-        "settings.sharedLinksColUpdates": [.text("更新方式")],
-        "settings.sharedLinksColViews": [.text("查看次数")],
-        "settings.sharedLinksKindSession": [.text("会话")],
-        "settings.sharedLinksKindTask": [.text("任务")],
-        "settings.sharedLinksKindProject": [.text("项目")],
-        "settings.sharedLinksKindWiki": [.text("知识库")],
-        "settings.sharedLinksPausedDetail": [.tag(0, [.text("已暂停 · 在回收站中")]), .text(" — 恢复会话后此链接将重新生效")],
-        "settings.sharedLinksTurnedOffCount": [.plural("count", ["one": [.text("已关闭链接")], "other": [.text("已关闭 "), .arg("count"), .text(" 个链接")]])],
-        "settings.sharedLinksTurnOffFailed": [.plural("count", ["one": [.text("无法关闭链接")], "other": [.text("无法关闭链接")]])],
-        "settings.sharedLinksCouldNotTurnOff": [.text("无法关闭此链接："), .arg("reason")],
-        "settings.sharedLinksSharedAgain": [.text("已重新分享 — 生成了新链接")],
-        "settings.sharedLinksShareAgainFailed": [.text("无法重新分享该"), .arg("kind")],
-        "settings.sharedLinksLinkCopied": [.text("链接已复制")],
-        "settings.sharedLinksCopyFailed": [.text("无法复制链接")],
-        "settings.sharedLinksLive": [.text("实时")],
-        "settings.sharedLinksLiveUntil": [.text("实时 · 截至 "), .arg("date")],
-        "settings.sharedLinksSince": [.text("创建于 "), .arg("date")],
-        "settings.sharedLinksCopyLink": [.text("复制链接")],
-        "settings.sharedLinksCopyLinkTitle": [.text("复制链接")],
-        "settings.sharedLinksShareLinkTitle": [.text("分享链接…")],
-        "settings.sharedLinksShareAgain": [.text("重新分享")],
-        "settings.sharedLinksSettingsMenu": [.text("设置…")],
-        "settings.sharedLinksTurnOffMenu": [.text("关闭…")],
-        "settings.sharedLinksTurnOffTitle": [.text("关闭此链接？")],
-        "settings.sharedLinksTurnOffDetail": [.text("拥有此链接的人将立即失去访问权限。")],
-        "settings.sharedLinksTurnOff": [.text("关闭")],
-        "settings.sharedLinksTurnedOffWord": [.text("已关闭")],
-        "settings.sharedLinksExpiredWord": [.text("已过期")],
-        "settings.shareTitleSession": [.text("分享会话")],
-        "settings.shareTitleTask": [.text("分享任务")],
-        "settings.shareTitleProject": [.text("分享项目")],
-        "settings.shareTitleWiki": [.text("分享知识库")],
-        "settings.sharePublicDetailSession": [.text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。")],
-        "settings.sharePublicDetailOther": [.text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。")],
-        "settings.shareAccess": [.text("访问权限")],
-        "settings.shareOnlyYou": [.text("仅限你本人")],
-        "settings.shareOnlyYouDetail": [.text("关闭当前链接。重新开启时将生成新链接。")],
-        "settings.shareAnyoneWithLink": [.text("拥有链接的任何人")],
-        "settings.shareAnyoneWithLinkDetail": [.text("无需登录即可查看。")],
-        "settings.sharePrivateDetail": [.text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。")],
-        "settings.sharePrivateWithGuestsDetail": [.text("没有公开链接。你在下方邀请的人仍可打开并回复。")],
-        "settings.shareCopied": [.text("已复制")],
-        "settings.sharePublicLinkInput": [.text("公开链接")],
-        "settings.shareIncludes": [.text("包含内容")],
-        "settings.shareConversationsRisk": [.text("可能包含命令输出和文件内容。")],
-        "settings.shareFootnotesDetail": [.text("每句话引用的原文和代码，包含文件路径与行号。")],
-        "settings.shareAlways": [.text("始终包含")],
-        "settings.shareUpdates": [.text("更新")],
-        "settings.shareLiveLine": [.text("实时 — 查看者会即时看到最新变化")],
-        "settings.shareExpires": [.text("有效期")],
-        "settings.shareExpiry1Day": [.text("1 天")],
-        "settings.shareExpiry7Days": [.text("7 天")],
-        "settings.shareExpiry30Days": [.text("30 天")],
-        "settings.shareUntilDate": [.text("截至 "), .arg("date")],
-        "settings.shareStopsWorkingDate": [.text("将于 "), .arg("date"), .text(" 失效")],
-        "settings.shareNotOpenedYet": [.text("尚未被打开")],
-        "settings.shareViewedCount": [.plural("count", ["one": [.text("已查看 1 次")], "other": [.text("已查看 "), .arg("count"), .text(" 次")]])],
-        "settings.shareViewedCountLast": [.plural("count", ["one": [.text("已查看 1 次 · 最近一次 "), .arg("ago")], "other": [.text("已查看 "), .arg("count"), .text(" 次 · 最近一次 "), .arg("ago")]])],
-        "settings.shareCouldNotLoad": [.text("无法加载此链接：")],
-        "settings.shareNotCurrent": [.text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。")],
-        "settings.shareUpdateIncludeFailed": [.text("无法更改链接包含的内容")],
-        "settings.shareUpdateExpiryFailed": [.text("无法更改链接有效期")],
-        "settings.shareTurnOnFailed": [.text("无法开启链接")],
-        "settings.shareFootSelfLink": [.text("— 登录后可用的链接，仅限本人")],
-        "settings.shareFootGuestsLink": [.text("— 适用于你本人及你邀请的人")],
-        "settings.shareLayerMessages": [.text("消息")],
-        "settings.shareLayerMessagesDetail": [.text("你和代理之间的对话内容")],
-        "settings.shareLayerToolOutput": [.text("工具调用与输出")],
-        "settings.shareLayerToolOutputChip": [.text("工具输出")],
-        "settings.shareLayerToolOutputDetail": [.text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。")],
-        "settings.shareLayerOverview": [.text("概览")],
-        "settings.shareLayerOverviewTaskDetail": [.text("任务描述、验收标准、依赖与运行记录")],
-        "settings.shareLayerOverviewProjectDetail": [.text("目标、工作概览、验收标准与任务图")],
-        "settings.shareLayerTaskPages": [.text("任务页面")],
-        "settings.shareLayerTaskPagesDetail": [.text("每个任务的描述、验收标准与运行记录")],
-        "settings.shareLayerCommentsFiles": [.text("评论与文件")],
-        "settings.shareLayerCommentsChip": [.text("评论")],
-        "settings.shareLayerCommentsFilesDetail": [.text("由代理和成员撰写的内容")],
-        "settings.shareLayerConversations": [.text("对话记录")],
-        "settings.shareLayerDocuments": [.text("文档")],
-        "settings.shareLayerDocumentsDetail": [.text("知识库主页及目前已撰写的所有文档")],
-        "settings.shareLayerFootnotes": [.text("脚注")],
-        "settings.shareCountMessages": [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])],
-        "settings.shareCountCalls": [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])],
-        "settings.shareCountComments": [.plural("count", ["one": [.arg("count"), .text(" 条评论")], "other": [.arg("count"), .text(" 条评论")]])],
-        "settings.shareCountFiles": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
-        "settings.shareCountTranscripts": [.plural("count", ["one": [.arg("count"), .text(" 条对话记录")], "other": [.arg("count"), .text(" 条对话记录")]])],
-        "settings.shareCountTasks": [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])],
-        "settings.shareCountRuns": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])],
-        "settings.shareCountRunsCoordinator": [.plural("count", ["one": [.arg("count"), .text(" 次运行及协调者")], "other": [.arg("count"), .text(" 次运行及协调者")]])],
-        "settings.shareCountDocuments": [.plural("count", ["one": [.arg("count"), .text(" 篇文档")], "other": [.arg("count"), .text(" 篇文档")]])],
-        "settings.shareCountFootnotes": [.plural("count", ["one": [.arg("count"), .text(" 条脚注")], "other": [.arg("count"), .text(" 条脚注")]])],
-        "settings.shareMenuAction": [.text("分享…")],
-        "settings.shareLiveLink": [.text("公开链接")],
-        "settings.shareCopyAsMarkdown": [.text("复制为 Markdown")],
-        "settings.shareMarkdownCopied": [.text("已复制 Markdown")],
-        "settings.addMachine": [.text("添加机器")],
-        "settings.connectProvider": [.text("连接提供商")],
-        "settings.newWorkspace": [.text("新建工作区")],
-        "settings.openWorkspace": [.text("打开工作区")],
-        "settings.dangerZone": [.text("危险操作区")],
-        "settings.couldNotReorderMachines": [.text("无法重新排序机器")],
-        "settings.keysCount": [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
-        "settings.vendorKey": [.arg("vendor"), .text(" 密钥")],
-        "settings.noWikiByName": [.text("未找到该名称的知识库空间。")],
-        "settings.theme": [.text("主题")],
-        "settings.themeDescription": [.text("同步至你账号下的所有设备。")],
-        "settings.language": [.text("语言")],
-        "settings.languageDescription": [.text("Orbit 使用的显示语言。")],
-        "settings.system": [.text("跟随系统")],
-        "settings.light": [.text("浅色")],
-        "settings.dark": [.text("深色")],
-        "settings.defaultPermissionMode": [.text("默认权限模式")],
-        "settings.defaultPermission": [.text("默认权限")],
-        "settings.defaultPermissionModeShort": [.text("新建会话默认使用的模式，除非在输入框中另行选择。")],
-        "settings.defaultPermissionModeFull": [.text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")],
-        "settings.routeByTier": [.text("按层级路由")],
-        "settings.routeByTierShort": [.text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")],
-        "settings.routeByTierFull": [.text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")],
-        "settings.optimizeFor": [.text("优化目标")],
-        "settings.optimizeForDescription": [.text("在某级别选择模型时的优先倾向。")],
-        "settings.optimizeCost": [.text("成本优先")],
-        "settings.optimizeBalance": [.text("均衡")],
-        "settings.optimizeIntelligence": [.text("智能优先")],
-        "settings.runPinnedElsewhere": [.text("允许固定任务改在其他账号运行")],
-        "settings.runPinnedElsewhereDescription": [.text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。")],
-        "settings.suggestedReplies": [.text("建议回复")],
-        "settings.suggestedRepliesShort": [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。")],
-        "settings.suggestedRepliesFull": [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。")],
-        "settings.promptOptimizer": [.text("提示词优化器")],
-        "settings.promptOptimizerDescription": [.text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。")],
-        "settings.updates": [.text("更新")],
-        "settings.betaUpdates": [.text("测试版更新")],
-        "settings.betaUpdatesDescription": [.text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。")],
-        "settings.sessionRecaps": [.text("会话摘要")],
-        "settings.sessionRecapsShort": [.text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。")],
-        "settings.sessionRecapsFull": [.text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。")],
-        "settings.letSessionsOrchestrate": [.text("允许会话编排")],
-        "settings.sessionOrchestration": [.text("会话编排")],
-        "settings.letSessionsOrchestrateShort": [.text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。")],
-        "settings.letSessionsOrchestrateFull": [.text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。")],
-        "settings.cardFreeTaskCreates": [.text("会话免确认创建任务数")],
-        "settings.cardFreeTaskCreatesShort": [.text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。")],
-        "settings.cardFreeTaskCreatesFull": [.text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。")],
-        "settings.translateConversations": [.text("翻译对话")],
-        "settings.translateConversationsDescription": [.text("Agent 使用"), .arg("language"), .text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。")],
-        "settings.yourLanguage": [.text("你的语言")],
-        "settings.yourLanguageDescription": [.text("你输入的语言，以及回复显示的语言。")],
-        "settings.showBothLanguages": [.text("双语对照显示")],
-        "settings.agentsWorkIn": [.text("Agent 工作语言")],
-        "settings.agentsWorkInDescription": [.text("Agent 接收和回复所使用的语言。")],
-        "settings.notifySessionFinished": [.text("会话结束时")],
-        "settings.notifySessionFinishedDescription": [.text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。")],
-        "settings.browserNotifications": [.text("此浏览器通知")],
-        "settings.browserNotificationsDescription": [.text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。")],
-        "settings.notifyAgentMessage": [.text("Agent 请求你协助时")],
-        "settings.notifyAgentMessageDescription": [.text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。")],
-        "settings.photo": [.text("头像")],
-        "settings.name": [.text("名称")],
-        "settings.email": [.text("邮箱")],
-        "settings.sandboxes": [.text("沙箱")],
-        "settings.sandboxesDescription": [.text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。")],
-        "settings.storedFiles": [.text("已用存储空间")],
-        "settings.storedFilesDescription": [.text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。")],
-        "settings.subtitleGeneral": [.text("全局控制新会话的启动方式。")],
-        "settings.subtitleSecrets": [.text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。")],
-        "settings.subtitleApiKeys": [.text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。")],
-        "settings.subtitleAccessTokens": [.text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。")],
-        "settings.subtitleGithub": [.text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。")],
-        "settings.subtitleMachines": [.text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。")],
-        "settings.subtitleThisMac": [.text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。")],
-        "settings.signOutTitle": [.text("退出登录？")],
-        "settings.deleteAccount": [.text("删除账号")],
-        "settings.deleteAccountTitle": [.text("删除你的账号？")],
-        "settings.deleteAccountMessage": [.text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。")],
-        "settings.deletingAccount": [.text("正在删除账号…")],
-        "settings.deleteAccountFailed": [.text("无法删除你的账号")],
-        "settings.couldNotReachServer": [.text("无法连接到服务器")],
-        "settings.buildInformation": [.text("构建信息")],
-        "settings.buildAppSection": [.text("应用")],
-        "settings.buildDeviceSection": [.text("系统")],
-        "settings.packageLabel": [.text("包名")],
-        "settings.buildLabel": [.text("构建版本")],
-        "settings.sourceShaLabel": [.text("源码 SHA")],
-        "settings.sourceTreeLabel": [.text("源码树")],
-        "settings.sourceClean": [.text("干净")],
-        "settings.sourceModified": [.text("已修改")],
-        "settings.deviceLabel": [.text("设备")],
-        "settings.androidLabel": [.text("Android")],
-        "settings.osBuildLabel": [.text("系统版本")],
-        "settings.androidVersion": [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")],
-        "settings.aboutVersion": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")],
-        "settings.aboutUpdates": [.text("更新")],
-        "settings.checkForUpdates": [.text("检查更新")],
-        "settings.receiveBetaUpdates": [.text("接收测试版更新")],
-        "settings.receiveBetaUpdatesHint": [.text("测试版发布更早，稳定性可能略低。")],
-        "settings.updateTitle": [.text("发现新版本")],
-        "settings.updateDisabled": [.text("调试版不接收正式发布更新。")],
-        "settings.updateChecking": [.text("正在检查更新…")],
-        "settings.updateCurrent": [.text("Orbit 已是最新版本。")],
-        "settings.updateAvailable": [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") 已发布。")],
-        "settings.updateInstall": [.text("下载并安装")],
-        "settings.updateNotesShowMore": [.text("展开更多")],
-        "settings.updateNotesShowLess": [.text("收起")],
-        "settings.updateNow": [.text("更新")],
-        "settings.updateLater": [.text("稍后")],
-        "settings.updateHide": [.text("隐藏")],
-        "settings.updateTryAgain": [.text("重试")],
-        "settings.updateOpenSettings": [.text("打开设置")],
-        "settings.updateDownloading": [.text("正在下载… "), .arg("received"), .text(" / "), .arg("total")],
-        "settings.updateVerifying": [.text("正在校验下载文件…")],
-        "settings.updatePermission": [.text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。")],
-        "settings.updateInstalling": [.text("正在等待 Android 安装更新…")],
-        "settings.updateOffline": [.text("无法连接到 GitHub，请检查网络连接后重试。")],
-        "settings.updateRateLimited": [.text("已达到 GitHub 更新检查频率限制，请在 "), .arg("time"), .text(" 后重试。")],
-        "settings.updateCheckFailed": [.text("无法检查更新，请稍后再试。")],
-        "settings.updateDownloadFailed": [.text("下载未完成，请重试。")],
-        "settings.updateChecksum": [.text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。")],
-        "settings.updateSignature": [.text("下载文件未使用本应用证书签名，已被删除。")],
-        "settings.updateCancelled": [.text("已取消更新。")],
-        "settings.updateInstallFailed": [.text("Android 无法安装该更新。")],
-        "settings.sandboxesPageDescription": [.text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。")],
-        "settings.sandboxesEnableTitle": [.text("启用沙盒")],
-        "settings.sandboxesThisMonth": [.text("本月")],
-        "settings.sandboxesMonthSoFar": [.arg("month"), .text("至今")],
-        "settings.sandboxesPrevMonth": [.text("上个月")],
-        "settings.sandboxesNextMonth": [.text("下个月")],
-        "settings.sandboxesCoreHoursUnit": [.text("核时")],
-        "settings.sandboxesCoreHoursSingle": [.arg("num"), .text(" 核时")],
-        "settings.sandboxesCoreHoursPlural": [.arg("num"), .text(" 核时")],
-        "settings.sandboxesHeroNote": [.text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。")],
-        "settings.sandboxesByDay": [.text("按天")],
-        "settings.sandboxesByDayAria": [.arg("month"), .text("每日核时")],
-        "settings.sandboxesToday": [.text("今天")],
-        "settings.sandboxesDaySoFar": [.arg("day"), .text("，至今")],
-        "settings.sandboxesDaySandboxes": [.plural("count", ["one": [.arg("count"), .text(" 个沙盒")], "other": [.arg("count"), .text(" 个沙盒")]])],
-        "settings.sandboxesRunningAndPending": [.text("运行中与等待中")],
-        "settings.sandboxesEmptyRunning": [.text("当前没有运行中或启动中的沙盒。")],
-        "settings.sandboxesLoading": [.text("加载中…")],
-        "settings.sandboxesHistory": [.text("历史记录")],
-        "settings.sandboxesAllSandboxes": [.text("所有沙盒")],
-        "settings.sandboxesEmptyHistory": [.text("暂无沙盒。当检查需要时，Agent 会自动创建。")],
-        "settings.sandboxesCouldNotLoad": [.text("无法加载沙盒列表。")],
-        "settings.sandboxesShowMore": [.text("显示更多")],
-        "settings.sandboxesShowingOf": [.text("已显示 "), .arg("shown"), .text(" / "), .arg("total")],
-        "settings.sandboxesStop": [.text("停止")],
-        "settings.sandboxesStopTitle": [.text("停止此沙盒？")],
-        "settings.sandboxesStopLinuxDesc": [.text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。")],
-        "settings.sandboxesStopEphemeralDesc": [.text("停止后将不再累计核时。"), .arg("copy")],
-        "settings.sandboxesAndroidStopCopy": [.text("Android 设备及其数据将被丢弃，无法再唤醒。")],
-        "settings.sandboxesWindowsStopCopy": [.text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。")],
-        "settings.sandboxesTurnOffTitle": [.text("关闭沙盒功能？")],
-        "settings.sandboxesTurnOffConfirm": [.text("关闭")],
-        "settings.sandboxesTurnOffNoRunning": [.text("当前没有运行中的沙盒。")],
-        "settings.sandboxesTurnOffOneRunning": [.text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。")],
-        "settings.sandboxesTurnOffManyRunning": [.arg("count"), .text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。")],
-        "settings.sandboxesTurnOffWillStop": [.plural("count", ["one": [.text("1 个沙盒将被停止。")], "other": [.arg("count"), .text(" 个沙盒将被停止。")]])],
-        "settings.sandboxesTurnOffAndroidDiscarded": [.text("Android 设备将被丢弃。")],
-        "settings.sandboxesTurnOffWindowsDiscarded": [.text("Windows 沙盒及其文件和已安装程序将被丢弃。")],
-        "settings.sandboxesTurnOffLinuxKept": [.text("Linux 磁盘将保留 30 天。")],
-        "settings.sandboxesTurnOffAgentsCannot": [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。")],
-        "settings.sandboxesTurnOffAgentsCannotWakeLinux": [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。")],
-        "settings.sandboxesDeleteTitle": [.text("删除此沙盒（"), .arg("image"), .text("）？")],
-        "settings.sandboxesDeleteDesc": [.text("此操作将立即删除"), .arg("used"), .text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。")],
-        "settings.sandboxesDeleteDiskSize": [.text("其 "), .arg("gb"), .text(" GB 磁盘")],
-        "settings.sandboxesDeleteDiskUsed": [.text("其磁盘（已用 "), .arg("disk"), .text("）")],
-        "settings.sandboxesDeleteMenu": [.text("删除…")],
-        "settings.sandboxesDeleteConfirm": [.text("删除")],
-        "settings.sandboxesHistoryButton": [.text("历史记录")],
-        "settings.sandboxesHideHistoryButton": [.text("隐藏历史记录")],
-        "settings.sandboxesHistoryLoadFailed": [.text("无法加载历史记录，请关闭后重新展开重试。")],
-        "settings.sandboxesStopWaiting": [.text("停止等待")],
-        "settings.sandboxesForOwnTerminal": [.text("用于你自己的终端")],
-        "settings.sandboxesForSession": [.text("用于 "), .arg("title")],
-        "settings.sandboxesForPrefix": [.text("用于 ")],
-        "settings.sandboxesUntitledConversation": [.text("未命名对话")],
-        "settings.sandboxesStateStarting": [.text("启动中")],
-        "settings.sandboxesStateSeeding": [.text("正在复制代码工作区")],
-        "settings.sandboxesStateRunning": [.text("运行中")],
-        "settings.sandboxesStateStopping": [.text("停止中")],
-        "settings.sandboxesStateStopped": [.text("已停止")],
-        "settings.sandboxesStateCancelled": [.text("已取消")],
-        "settings.sandboxesStateWaking": [.text("唤醒中")],
-        "settings.sandboxesStateFailed": [.text("失败")],
-        "settings.sandboxesStateDeleted": [.text("已删除")],
-        "settings.sandboxesStateQueued": [.text("排队中")],
-        "settings.sandboxesStateResetting": [.text("重置中")],
-        "settings.sandboxesStateDeviceDiscarded": [.text("设备已丢弃")],
-        "settings.sandboxesStateStoppedDeviceDiscarded": [.text("已停止："), .arg("reason"), .text(" · 设备已丢弃")],
-        "settings.sandboxesStateFilesDeleted": [.text("已停止 · 文件已删除")],
-        "settings.sandboxesStateStoppedFilesDeleted": [.text("已停止："), .arg("reason"), .text(" · 文件已删除")],
-        "settings.sandboxesStopReasonAgent": [.text("由 Agent 停止")],
-        "settings.sandboxesStopReasonOwner": [.text("由你停止")],
-        "settings.sandboxesStopReasonAdmin": [.text("由管理员停止")],
-        "settings.sandboxesStopReasonSessionEnded": [.text("所属会话已结束")],
-        "settings.sandboxesStopReasonTtl": [.text("运行时间已到期")],
-        "settings.sandboxesStopReasonIdle": [.text("空闲超过 15 分钟")],
-        "settings.sandboxesStopReasonAccountDisabled": [.text("账号已停用")],
-        "settings.sandboxesStopReasonSwitchedOff": [.text("沙盒功能已关闭")],
-        "settings.sandboxesStopReasonLost": [.text("对应 Pod 已丢失")],
-        "settings.sandboxesStopReasonOom": [.text("内存不足")],
-        "settings.sandboxesStopReasonNetwork": [.text("网络未隔离")],
-        "settings.sandboxesStopReasonNoCapacity": [.text("当前无足够容量唤醒")],
-        "settings.sandboxesStopReasonSettings": [.text("已在设置中关闭")],
-        "settings.sandboxesPurgeReasonExpired": [.text("上次停止后已满 30 天")],
-        "settings.sandboxesPurgeReasonAgent": [.text("由 Agent 删除")],
-        "settings.sandboxesPurgeReasonOwner": [.text("由你删除")],
-        "settings.sandboxesPurgeReasonAdmin": [.text("由管理员删除")],
-        "settings.sandboxesPurgeReasonAccountDeleted": [.text("账号已删除")],
-        "settings.sandboxesPurgeReasonRecycled": [.text("已回收以腾出空间给新沙盒")],
-        "settings.sandboxesPurgeReasonFailedStale": [.text("失败后已被清理")],
-        "settings.sandboxesPurgeReasonDiskLost": [.text("磁盘已丢失")],
-        "settings.sandboxesWaitingForRoom": [.text("正在等待空闲资源")],
-        "settings.sandboxesPosition": [.text("第 "), .arg("pos"), .text(" 位")],
-        "settings.sandboxesSinceClock": [.text("始于 "), .arg("time")],
-        "settings.sandboxesStartedClock": [.text("开始于 "), .arg("time")],
-        "settings.sandboxesStopsNow": [.text("即将停止")],
-        "settings.sandboxesStopsNowLower": [.text("即将停止")],
-        "settings.sandboxesTimeLeftHours": [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "settings.sandboxesTimeLeftMinutes": [.text("剩余 "), .arg("minutes"), .text(" 分钟")],
-        "settings.sandboxesDiskKeptUntil": [.text("磁盘保留至 "), .arg("date")],
-        "settings.sandboxesWhenStarted": [.text("启动于")],
-        "settings.sandboxesWhenSince": [.text("始于")],
-        "settings.sandboxesWhenMade": [.text("创建于")],
-        "settings.sandboxesQueuedWaiting": [.text("排队中：正在等待空闲资源")],
-        "settings.sandboxesQueuedWaitingSince": [.text("排队中：自 "), .arg("time"), .text(" 起等待空闲资源")],
-        "settings.sandboxesQueuedPosition": [.text("排队中 · 第 "), .arg("pos"), .text(" 位")],
-        "settings.sandboxesHistoryCreated": [.text("已创建")],
-        "settings.sandboxesHistoryWoken": [.text("已唤醒")],
-        "settings.sandboxesHistoryQueuedForRoom": [.text("已进入资源排队")],
-        "settings.sandboxesHistoryQueueStarted": [.text("排队结束并已启动")],
-        "settings.sandboxesHistoryQueueStartedAfter": [.text("排队 "), .arg("wait"), .text(" 后已启动")],
-        "settings.sandboxesHistoryQueueTimedOut": [.text("已离开队列：无空闲资源")],
-        "settings.sandboxesHistoryQueueTimedOutAfter": [.text("等待 "), .arg("wait"), .text(" 后离开队列：无空闲资源")],
-        "settings.sandboxesHistoryQueueCancelled": [.text("已离开队列：已停止")],
-        "settings.sandboxesHistoryQueueCannotFit": [.text("已离开队列：所需规格过大")],
-        "settings.sandboxesHistoryQueueLeft": [.text("已离开队列")],
-        "settings.sandboxesHistoryCreatedBy": [.text("，由 ")],
-        "settings.sandboxesHistoryWokenFor": [.text("，用于 ")],
-        "settings.sandboxesDeletedOn": [.arg("label"), .text("（"), .arg("date"), .text("）")],
-        "settings.sandboxesDeletedReason": [.text("已删除："), .arg("reason")],
-        "settings.sandboxesDeletedOnReason": [.text("已于 "), .arg("date"), .text(" 删除："), .arg("reason")],
-        "settings.sandboxesFailedReason": [.text("失败："), .arg("reason")],
-        "settings.sandboxesBillMade": [.arg("name"), .text("，创建于 "), .arg("date")],
-        "settings.sandboxesNothingRunning": [.text("当前没有运行中的沙盒")],
-        "settings.sandboxesRunningNowSingleCore": [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")],
-        "settings.sandboxesRunningNowMultiCore": [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")],
-        "settings.sandboxesRunningNowQueued": [.arg("running"), .text(" · "), .arg("queued"), .text(" 个等待资源")],
-        "settings.sandboxesHomeOff": [.text("已关闭")],
-        "settings.sandboxesHomeRunning": [.arg("count"), .text(" 个运行中")],
-        "settings.sandboxesHomeQueued": [.arg("count"), .text(" 个排队中")],
-        "settings.sandboxesHomeRunningQueued": [.arg("running"), .text(" 个运行中 · "), .arg("queued"), .text(" 个排队中")],
-        "settings.sandboxesCpuLabel": [.text("CPU")],
-        "settings.sandboxesMemoryLabel": [.text("内存")],
-        "settings.sandboxesDiskLabel": [.text("磁盘")],
-        "settings.sandboxesResourcesAria": [.arg("name"), .text(" 的资源占用")],
-        "settings.sandboxesWhenAndResourcesAria": [.arg("name"), .text(" 的运行时间与资源占用")],
-        "settings.sandboxesCoreSingle": [.arg("num"), .text(" 核")],
-        "settings.sandboxesCorePlural": [.arg("num"), .text(" 核")],
-        "settings.sandboxesDiskSize": [.arg("gb"), .text(" GB 磁盘")],
-        "settings.sandboxesDiskOf": [.arg("used"), .text(" / "), .arg("total")],
-        "settings.sandboxesWaitSec": [.arg("seconds"), .text(" 秒")],
-        "settings.sandboxesWaitMin": [.arg("minutes"), .text(" 分钟")],
-        "settings.sandboxesWaitMinSec": [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")],
-        "settings.sandboxesWaitHours": [.arg("hours"), .text(" 小时")],
-        "settings.sandboxesWaitHoursMin": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "settings.storageDrive": [.text("网盘")],
-        "settings.storageFull": [.text("已满")],
-        "settings.storageOfLimit": [.text(" / "), .arg("limit")],
-        "settings.storageDriveSplit": [.text("文件 "), .arg("files"), .text(" · 废纸篓 "), .arg("trash"), .text("（含历史版本）。手动删除前一直保留。")],
-        "settings.storageNoteNear": [.text("达到 "), .arg("limit"), .text(" 后将停止上传。")],
-        "settings.storageNoteNearWithTrash": [.text("达到 "), .arg("limit"), .text(" 后将停止上传。清空废纸篓可腾出 "), .arg("trash"), .text(" 空间。")],
-        "settings.storageNoteFull": [.text("在网盘用量降至 "), .arg("limit"), .text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。")],
-        "settings.storageOpenTrash": [.text("打开废纸篓")],
-        "settings.storageReadFailed": [.text("无法读取存储信息")],
-        "settings.storageReading": [.text("正在读取存储信息…")],
-        "settings.storageKeptCaption": [.text("保存在此账号中，同一文件只计一次")],
-        "settings.storageLegendDriveFiles": [.text("网盘文件 "), .arg("size")],
-        "settings.storageLegendTrash": [.text("废纸篓 "), .arg("size")],
-        "settings.storageLegendOther": [.text("其他内容 "), .arg("size")],
-        "settings.storageLegendFilesShort": [.text("文件 "), .arg("size")],
-        "settings.storageLegendOtherShort": [.text("其他 "), .arg("size")],
-        "settings.storageDriveStorage": [.text("网盘存储空间")],
-        "settings.storageStoreFull": [.text("网盘存储空间已满，请联系运维人员提高上限。")],
-        "settings.storageStoreNear": [.text("网盘存储空间已使用 "), .arg("percent"), .text("%。达到 100% 后将停止上传，请联系运维人员提高上限。")],
-        "settings.storageEverythingElse": [.text("其他内容")],
-        "settings.storageEverythingElseDesc": [.text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
-        "settings.storageEverythingElseDescQuota": [.text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
-        "settings.storageEverythingElseShort": [.text("会话图片、附件、证据文件及早期上传文件")],
-        "settings.storageEverythingElseNotLimited": [.text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")],
-        "settings.storageFilesCount": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("formatted"), .text(" 个文件")]])],
-        "settings.storageInThisAccount": [.text("在此账号中")],
-        "settings.storageOtherStorage": [.text("其他存储")],
-        "settings.storageStoredFiles": [.text("已存文件")],
-        "settings.storageAddedEachWeek": [.text("每周新增")],
-        "settings.storageFoot": [.text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")],
-        "settings.storageUpdating": [.text("更新中…")],
-        "settings.storageAsOf": [.text("截至 "), .arg("when")],
-        "settings.storageCouldNotRead": [.text("无法读取："), .arg("reason")],
-        "settings.secretsOnMachinesNow": [.text("当前位于机器上")],
-        "settings.secretsLiveCount": [.arg("count"), .text(" 份生效中")],
-        "settings.secretsLiveCountAttention": [.arg("count"), .text(" 份生效中 · "), .arg("attention"), .text(" 项需注意")],
-        "settings.secretsOnMachinesNote": [.text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。")],
-        "settings.secretsUnconfirmedWarning": [.text("⚠ 位于 "), .tag(0, [.arg("machine")]), .text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), .tag(1, [.arg("label")]), .text("。")],
-        "settings.secretsMachineFilter": [.text("机器")],
-        "settings.secretsAllMachines": [.text("全部机器")],
-        "settings.secretsShowRemoved": [.text("显示已删除（30 天内）")],
-        "settings.secretsCouldNotLoadGrants": [.text("无法加载密钥副本：")],
-        "settings.secretsEmptyGrants": [.text("当前没有任何机器上存有密钥副本。")],
-        "settings.secretsSavedHeader": [.text("已保存")],
-        "settings.secretsAddSecret": [.text("添加密钥")],
-        "settings.secretsSavedNote": [.text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。")],
-        "settings.secretsCouldNotLoadSaved": [.text("无法加载已保存的密钥：")],
-        "settings.secretsEmptySaved": [.text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。")],
-        "settings.secretsSavedFootnote": [.text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")],
-        "settings.secretsDeliveryCancelled": [.text("已取消下发")],
-        "settings.secretsCopyRevoked": [.text("已撤销副本")],
-        "settings.secretsCopyOnMachine": [.text("位于 "), .arg("machine"), .text(" 的“"), .arg("label"), .text("”。")],
-        "settings.secretsEndCopyFailed": [.text("无法终止该副本")],
-        "settings.secretsColSecret": [.text("密钥")],
-        "settings.secretsColExposedAs": [.text("注入方式")],
-        "settings.secretsColMachine": [.text("机器")],
-        "settings.secretsColUsedBy": [.text("使用者")],
-        "settings.secretsColState": [.text("状态")],
-        "settings.secretsColLabel": [.text("名称")],
-        "settings.secretsColSaved": [.text("保存时间")],
-        "settings.secretsColLastUsed": [.text("最近使用")],
-        "settings.secretsColLiveCopies": [.text("生效副本")],
-        "settings.secretsFromSaved": [.text("来自已保存")],
-        "settings.secretsEnteredOnCard": [.text("在请求卡中输入")],
-        "settings.secretsExposureFile": [.text("文件")],
-        "settings.secretsExposureEnv": [.text("环境变量")],
-        "settings.secretsRunnerDeletedTag": [.text("（已删除）")],
-        "settings.secretsUntitledTask": [.text("未命名任务")],
-        "settings.secretsUntitledSession": [.text("未命名会话")],
-        "settings.secretsKindTask": [.text("任务")],
-        "settings.secretsKindSession": [.text("会话")],
-        "settings.secretsEndsWithKind": [.arg("kind"), .text(" · 随"), .arg("kind"), .text("结束")],
-        "settings.secretsExpiresAt": [.arg("when"), .text(" 过期")],
-        "settings.secretsWaitingDelete": [.text("等待 "), .arg("machine"), .text(" 删除")],
-        "settings.secretsRunnerDeletedAt": [.text("Runner 已删除于 "), .arg("when")],
-        "settings.secretsRemovedAt": [.arg("reason"), .text(" · "), .arg("when")],
-        "settings.secretsChipActive": [.text("生效中")],
-        "settings.secretsChipWaiting": [.text("等待下发")],
-        "settings.secretsChipRemoving": [.text("移除中")],
-        "settings.secretsChipUnconfirmed": [.text("未确认移除")],
-        "settings.secretsChipRemoved": [.text("已移除")],
-        "settings.secretsEndTaskEnded": [.text("任务已结束")],
-        "settings.secretsEndSessionEnded": [.text("会话已结束")],
-        "settings.secretsEndExpired": [.text("已过期")],
-        "settings.secretsEndWithdrawn": [.text("已撤回")],
-        "settings.secretsEndRevoked": [.text("已撤销")],
-        "settings.secretsEndMoved": [.text("会话已迁移到另一台机器")],
-        "settings.secretsEndRunnerDeleted": [.text("Runner 已删除")],
-        "settings.secretsEndKeyUnreadable": [.text("机器无法读取其密钥")],
-        "settings.secretsEndDeliveryFailed": [.text("下发失败")],
-        "settings.secretsUnknownMachine": [.text("未知机器")],
-        "settings.secretsOffline": [.arg("machine"), .text(" 已离线")],
-        "settings.secretsLastHeartbeat": [.text("上次心跳："), .arg("ago")],
-        "settings.secretsFetchedNotAcked": [.arg("machine"), .text(" 在 "), .arg("ago"), .text(" 已拉取，但尚未确认")],
-        "settings.secretsNotFetchedFor": [.arg("machine"), .text(" 已 "), .arg("span"), .text(" 未拉取")],
-        "settings.secretsTodayTime": [.text("今天 "), .arg("time")],
-        "settings.secretsNone": [.text("无")],
-        "settings.secretsWaitingTag": [.text("（等待中）")],
-        "settings.secretsReplace": [.text("替换")],
-        "settings.secretsSavedSuccess": [.text("密钥已保存")],
-        "settings.secretsSavedSuccessDetail": [.text("“"), .arg("label"), .text("”将出现在“使用已保存”中。")],
-        "settings.secretsSaveFailed": [.text("无法保存密钥")],
-        "settings.secretsAddDescription": [.text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。")],
-        "settings.secretsLabelField": [.text("名称")],
-        "settings.secretsLabelPlaceholder": [.text("OpenRouter key")],
-        "settings.secretsValueField": [.text("密钥值")],
-        "settings.secretsValuePlaceholder": [.text("粘贴密钥")],
-        "settings.secretsReplacedSuccess": [.text("密钥已替换")],
-        "settings.secretsReplacedSuccessDetail": [.text("后续使用“"), .arg("label"), .text("”时将获取新值。")],
-        "settings.secretsReplaceFailed": [.text("无法替换密钥")],
-        "settings.secretsReplaceTitle": [.text("替换“"), .arg("label"), .text("”")],
-        "settings.secretsReplaceDescription": [.text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")],
-        "settings.secretsNewValueField": [.text("新密钥值")],
-        "settings.secretsNewValuePlaceholder": [.text("粘贴新密钥")],
-        "settings.secretsDeletedSuccess": [.text("密钥已删除")],
-        "settings.secretsDeletedSuccessRevoking": [.plural("count", ["one": [.text("其 1 份生效副本正在撤销中。")], "other": [.text("其 "), .arg("count"), .text(" 份生效副本正在撤销中。")]])],
-        "settings.secretsDeleteFailed": [.text("无法删除密钥")],
-        "settings.secretsDeleteTitle": [.text("删除“"), .arg("label"), .text("”？")],
-        "settings.secretsDeleteDescription": [.text("Agent 将不再在“使用已保存”中看到此密钥。")],
-        "settings.secretsDeleteDescriptionWithCopies": [.plural("count", ["one": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), .arg("where"), .text(" 上。")], "other": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), .arg("count"), .text(" 份副本仍在 "), .arg("where"), .text(" 上。")]])],
-        "settings.secretsAlsoRevokeCopies": [.text("同时撤销这 "), .arg("copies")],
-        "settings.secretsDeleteOneCopyDetail": [.arg("kind"), .text("“"), .arg("title"), .text("”将在约 30 秒内失去 "), .arg("exposed"), .text("。")],
-        "settings.secretsDeleteManyCopiesDetail": [.text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。")],
-        "settings.secretsLiveCopiesCount": [.plural("count", ["one": [.text("1 份生效副本")], "other": [.arg("count"), .text(" 份生效副本")]])],
-        "settings.secretsSpanSec": [.arg("count"), .text(" 秒")],
-        "settings.secretsSpanMin": [.arg("count"), .text(" 分钟")],
-        "settings.secretsSpanHour": [.arg("count"), .text(" 小时")],
-        "settings.secretsSpanDay": [.arg("count"), .text(" 天")],
-        "settings.secretsSpanAgo": [.arg("span"), .text("前")],
-        "settings.modelRoutingDescription": [.text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")],
-        "settings.modelRoutingSectionRouting": [.text("路由")],
-        "settings.modelRoutingSectionModels": [.text("模型")],
-        "settings.optimizeForFull": [.text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")],
-        "settings.modelRoutingPeriod": [.text("时间范围")],
-        "settings.modelRoutingPeriod7d": [.text("最近 7 天")],
-        "settings.modelRoutingPeriod30d": [.text("最近 30 天")],
-        "settings.modelRoutingPeriodAll": [.text("全部时间")],
-        "settings.modelRoutingAgent": [.text("Agent")],
-        "settings.modelRoutingAllAgents": [.text("所有 Agent")],
-        "settings.modelRoutingTabSubagents": [.text("SubAgents")],
-        "settings.modelRoutingTabWorkflows": [.text("工作流")],
-        "settings.modelRoutingLoadFailed": [.text("无法加载报告："), .arg("reason")],
-        "settings.modelRoutingQuotaPace7d": [.plural("count", ["one": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
-        "settings.modelRoutingQuotaPace30d": [.plural("count", ["one": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
-        "settings.modelRoutingQuotaPaceAll": [.plural("count", ["one": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
-        "settings.modelRoutingNoSubagents7d": [.text("最近 7 天没有 SubAgent 运行。")],
-        "settings.modelRoutingNoSubagents30d": [.text("最近 30 天没有 SubAgent 运行。")],
-        "settings.modelRoutingNoSubagentsAll": [.text("尚未有 SubAgent 运行。")],
-        "settings.modelRoutingNoWorkflows7d": [.text("最近 7 天没有工作流运行。")],
-        "settings.modelRoutingNoWorkflows30d": [.text("最近 30 天没有工作流运行。")],
-        "settings.modelRoutingNoWorkflowsAll": [.text("尚未有工作流运行。")],
-        "settings.modelRoutingRunsCount": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])],
-        "settings.modelRoutingWorkflowCallsOfThem": [.plural("count", ["one": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")], "other": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")]])],
-        "settings.modelRoutingDonePercent": [.arg("percent"), .text("% 完成")],
-        "settings.modelRoutingDonePercentRich": [.tag(0, [.arg("percent"), .text("%")]), .text(" 完成")],
-        "settings.modelRoutingMovedOnCount": [.arg("count"), .text(" 次切换")],
-        "settings.modelRoutingWithoutSizePercent": [.arg("percent"), .text("% 未指定规模")],
-        "settings.modelRoutingModelsOutsideTier": [.plural("count", ["one": [.text("1 个模型超出其层级运行")], "other": [.arg("count"), .text(" 个模型超出其层级运行")]])],
-        "settings.modelRoutingColModel": [.text("模型")],
-        "settings.modelRoutingColTier": [.text("层级")],
-        "settings.modelRoutingColQuality": [.text("质量")],
-        "settings.modelRoutingColPrice": [.text("价格 / 百万输出")],
-        "settings.modelRoutingColRanAt": [.text("运行层级")],
-        "settings.modelRoutingColRuns": [.text("运行次数")],
-        "settings.modelRoutingColDone": [.text("完成率")],
-        "settings.modelRoutingColCost": [.text("费用")],
-        "settings.modelRoutingColWorkflow": [.text("工作流")],
-        "settings.modelRoutingColCalls": [.text("调用次数")],
-        "settings.modelRoutingColFailed": [.text("失败")],
-        "settings.modelRoutingColDuration": [.text("耗时")],
-        "settings.modelRoutingRoutedByTier": [.text("按层级路由")],
-        "settings.modelRoutingCalledByName": [.text("按名称调用")],
-        "settings.modelRoutingCalledByNameNote": [.text("该 SubAgent 指定了模型名称，因此未按层级选择。")],
-        "settings.modelRoutingNotRouted": [.text("未路由")],
-        "settings.modelRoutingNamed": [.text("已指定")],
-        "settings.modelRoutingNoRuns": [.text("无运行")],
-        "settings.modelRoutingNoModel": [.text("无模型")],
-        "settings.modelRoutingNoTierNoRuns": [.plural("count", ["one": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")], "other": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")]])],
-        "settings.modelRoutingAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
-        "settings.modelRoutingOutsideItsTier": [.text("超出其层级")],
-        "settings.modelRoutingRunsOutsideTier": [.plural("count", ["one": [.arg("count"), .text(" 次超出其层级运行")], "other": [.arg("count"), .text(" 次超出其层级运行")]])],
-        "settings.modelRoutingNoTierRoutedTimes": [.plural("count", ["one": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")], "other": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")]])],
-        "settings.modelRoutingRunsAtOutside": [.plural("count", ["one": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")], "other": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")]])],
-        "settings.modelRoutingBarAriaLabel": [.text("运行层级 "), .arg("label")],
-        "settings.modelRoutingBarSegmentOutside": [.arg("tier"), .text(" "), .arg("runs"), .text("（超出其层级）")],
-        "settings.modelRoutingBarTooltip": [.arg("tier"), .text("："), .arg("runs")],
-        "settings.modelRoutingBarTooltipDone": [.arg("tier"), .text("："), .arg("runs"), .text("，"), .arg("percent"), .text("% 完成")],
-        "settings.modelRoutingFiguresDone": [.arg("done"), .text(" 完成")],
-        "settings.modelRoutingFiguresA11y": [.arg("ranAt"), .text("，运行 "), .arg("runs"), .text("，完成率 "), .arg("done"), .text("，费用 "), .arg("cost")],
-        "settings.modelRoutingSubagentsFoot": [.text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。")],
-        "settings.modelRoutingWorkflowsTotals": [.tag(0, [.arg("runs")]), .text("（共 "), .arg("workflows"), .text("）· "), .tag(1, [.arg("calls")]), .text("，"), .arg("failed"), .text(" 次失败 · "), .tag(2, [.arg("cost")])],
-        "settings.modelRoutingWorkflowsCount": [.plural("count", ["one": [.arg("count"), .text(" 个工作流")], "other": [.arg("count"), .text(" 个工作流")]])],
-        "settings.modelRoutingCallsCount": [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])],
-        "settings.modelRoutingRunningCount": [.arg("count"), .text(" 个运行中")],
-        "settings.modelRoutingWorkflowsFoot": [.text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。")],
-        "settings.subagentsGroup": [.text("SubAgents")],
-        "settings.subagentsEnabledDetail": [.text("允许此 Agent 在同一目录下将工作委派给其他提供商。")],
-        "settings.subagentsWorkflows": [.text("工作流")],
-        "settings.subagentsWorkflowsDetail": [.text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。")],
-        "settings.subagentsWorkflowsNeedsSubagents": [.text("需要先开启 SubAgents。")],
-        "settings.subagentsProviders": [.text("提供商")],
-        "settings.subagentsProvidersDetail": [.text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")],
-        "settings.subagentsProvidersAllowedCount": [.arg("allowed"), .text(" / "), .arg("total")],
-        "settings.subagentsProvidersLine": [.text("已允许 "), .arg("allowed"), .text(" / "), .arg("total"), .text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")],
-        "settings.subagentsProvidersLoadFailed": [.text("无法加载提供商")],
-        "settings.subagentsSaveBlockedFailed": [.text("无法保存屏蔽的提供商")],
-        "settings.subagentsTierSaveFailed": [.text("无法保存层级")],
-        "settings.subagentsNotSet": [.text("未设置")],
-        "settings.subagentsAllLevels": [.text("S–XL（按推理强度）")],
-        "settings.subagentsInheritsUnmeasured": [.arg("tiers"), .text(" · 继承自 "), .arg("row"), .text(" · 未实测")],
-        "settings.subagentsLearnedAdded": [.plural("count", ["one": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])],
-        "settings.subagentsLearnedRemoved": [.plural("count", ["one": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])],
-        "settings.subagentsSubscription": [.text("订阅")],
-        "settings.subagentsYours": [.text("自定义")],
-        "settings.subagentsVaries": [.text("各有不同")],
-        "settings.subagentsTierOfAria": [.arg("model"), .text(" 的层级："), .arg("text")],
-        "settings.subagentsTierOfHelp": [.arg("model"), .text(" 的层级")],
-        "settings.subagentsNotEnoughRatings": [.text("评分不足")],
-        "settings.subagentsNotEnoughTasks": [.text("任务不足")],
-        "settings.subagentsNoRunsYet": [.text("暂无运行")],
-        "settings.subagentsNotEnoughData": [.text("数据不足")],
-        "settings.subagentsQualitySubagentsLine": [.arg("rating"), .text(" · 已评 "), .arg("rated"), .text(" / "), .arg("runs"), .text(" 次")],
-        "settings.subagentsQualityRatedBy": [.text("评分来源："), .arg("raters")],
-        "settings.subagentsQualityTasksLine": [.text("首次通过率 "), .arg("percent"), .text("% · "), .arg("count"), .text(" 个任务")],
-        "settings.subagentsQualityRatedShort": [.text("评分 "), .arg("rating"), .text(" ("), .arg("count"), .text(")")],
-        "settings.subagentsQualityDetailSubagents": [.text("SubAgents："), .arg("text")],
-        "settings.subagentsQualityDetailTasks": [.text("任务："), .arg("text")],
-        "settings.subagentsQualityFoot": [.text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")],
-        "settings.providersApiKeys": [.text("API 密钥")],
-        "settings.providersAddKey": [.text("添加密钥")],
-        "settings.providersApiKeysWebSubtitle": [.text("您账号上的密钥，可在所有机器上使用并按 Token 计费。")],
-        "settings.providersApiKeysDetail": [.text("保存在您的账号上，可在所有机器上使用——按 Token 计费。")],
-        "settings.providersAccountPools": [.text("账号池")],
-        "settings.providersAccountPoolsDetail": [.text("将多个账号归于同一名称下管理。")],
-        "settings.providersNoKeysYet": [.text("暂无密钥")],
-        "settings.providersEditOnWeb": [.text("添加或修改密钥请在网页端操作。")],
-        "settings.providersPoolGone": [.text("该账号池已不存在。")],
-        "settings.providersKeyGone": [.text("该提供商已不存在。")],
-        "settings.providersSubscriptionToken": [.text("订阅令牌")],
-        "settings.providersSubscriptionTokenOnly": [.text("订阅令牌，仅限 Claude Code")],
-        "settings.providersVendorsAria": [.text("厂商")],
-        "settings.providersAllChip": [.text("全部")],
-        "settings.providersKeysCount": [.plural("count", ["one": [.text("1 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
-        "settings.providersAddVendorKeyAria": [.text("添加 "), .arg("vendor"), .text(" 密钥")],
-        "settings.providersAdd": [.text("添加")],
-        "settings.providersNoVendorKeys": [.text("暂无 "), .arg("vendor"), .text(" 密钥")],
-        "settings.providersNoVendorKeysDesc": [.text("添加一个后即可在所有机器上使用。")],
-        "settings.providersPoolsUsingKeys": [.text("使用这些密钥的账号池")],
-        "settings.providersPoolAccountsDispatch": [.plural("count", ["one": [.text("1 个账号 · 自动调度至有剩余配额的账号")], "other": [.arg("count"), .text(" 个账号 · 自动调度至有剩余配额的账号")]])],
-        "settings.providersNewPool": [.text("新建账号池")],
-        "settings.providersDeleted": [.text("已删除提供商")],
-        "settings.providersCreated": [.text("已添加提供商")],
-        "settings.providersUpdated": [.text("已更新提供商")],
-        "settings.providersDeleteTitle": [.text("删除 "), .arg("label"), .text("？")],
-        "settings.providersDeleteKey": [.text("删除密钥")],
-        "settings.providersRunsOn": [.text("可用于")],
-        "settings.providersStartsOn": [.text("默认模型")],
-        "settings.providersInPool": [.text("位于账号池“"), .arg("pool"), .text("”")],
-        "settings.providersLastUsed": [.text("上次使用于 "), .arg("when")],
-        "settings.providersNeverUsed": [.text("从未用过")],
-        "settings.providersDisabled": [.text("已禁用")],
-        "settings.providersRefreshBalance": [.text("刷新余额")],
-        "settings.providersAddProviderTitle": [.text("添加提供商")],
-        "settings.providersAddProviderSubtitle": [.text("选择一个模型提供商开始配置。每个提供商均使用您自己的密钥，仅您可见。")],
-        "settings.providersCantFindProvider": [.text("找不到您的提供商？请选择“自定义”手动填写接口地址。")],
-        "settings.providersAlreadySignedInOn": [.text("已在 "), .arg("machine"), .text(" 上登录")],
-        "settings.providersConnected": [.text("已连接")],
-        "settings.providersConnectedCount": [.text("已连接 · "), .arg("count"), .text(" 个密钥")],
-        "settings.providersCustom": [.text("自定义")],
-        "settings.providersManualEndpoint": [.text("手动填写接口地址")],
-        "settings.providersEditKey": [.text("编辑密钥")],
-        "settings.providersEditProviderTitle": [.text("编辑 "), .arg("label")],
-        "settings.providersConnectVendorTitle": [.text("连接 "), .arg("vendor")],
-        "settings.providersAddCustomTitle": [.text("添加自定义提供商")],
-        "settings.providersBackAll": [.text("‹ 所有提供商")],
-        "settings.providersBackProviders": [.text("‹ 提供商")],
-        "settings.providersNameThis": [.text("命名此提供商")],
-        "settings.providersNamePlaceholder": [.text("例如：我的提供商")],
-        "settings.providersAlreadyHaveKeys": [.plural("count", ["one": [.text("您已有 1 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")], "other": [.text("您已有 "), .arg("count"), .text(" 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")]])],
-        "settings.providersEndpoint": [.text("接口地址")],
-        "settings.providersApiDialect": [.text("API 协议")],
-        "settings.providersDialectClaude": [.text("Anthropic 兼容 (Claude)")],
-        "settings.providersDialectCodex": [.text("OpenAI 兼容 (Codex)")],
-        "settings.providersDialectHintCodex": [.text("此接口使用的 API 协议及其基础 URL（例如到 /v1 为止）。")],
-        "settings.providersDialectHintClaude": [.text("此接口使用的 API 协议及其基础 URL（厂商为 Claude Code 提供的接口地址）。")],
-        "settings.providersUsePlanTitle": [.text("使用您的 "), .arg("plan"), .text(" 套餐")],
-        "settings.providersPasteKeyTitle": [.text("粘贴您的 "), .arg("vendor"), .text(" API 密钥")],
-        "settings.providersApiKey": [.text("API 密钥")],
-        "settings.providersGetApiKey": [.text("获取 API 密钥 ↗")],
-        "settings.providersKeyType": [.text("密钥类型")],
-        "settings.providersPayAsYouGo": [.text("按量计费")],
-        "settings.providersSignInPlanLead": [.tag(0, [.arg("plan"), .text(" 通过在机器上登录使用，无需填写密钥。")]), .text("请在您的任意一台机器上使用 Kimi CLI 登录 Kimi Code（支持 kimi.com 或 kimi.ai），对应会话将自动使用您的套餐。")],
-        "settings.providersOpenMachines": [.text("前往机器设置")],
-        "settings.providersYourAccountIsOn": [.text("账号所在区域")],
-        "settings.providersPlatformAria": [.arg("vendor"), .text(" 平台")],
-        "settings.providersKeepCurrentKeyPlaceholder": [.text("留空以保留当前密钥")],
-        "settings.providersProviderApiKeyPlaceholder": [.text("提供商 API 密钥")],
-        "settings.providersStoredEncrypted": [.text("加密存储——仅您本人可见。")],
-        "settings.providersShowCurrentKey": [.text("查看当前密钥")],
-        "settings.providersCouldNotLoadKey": [.text("无法加载密钥")],
-        "settings.providersCheckWithCursorFirst": [.arg("action"), .text("前会先通过 Cursor 验证。")],
-        "settings.providersTestRequestFirst": [.arg("action"), .text("前会先发送一次轻量测试请求。")],
-        "settings.providersActionSaving": [.text("保存")],
-        "settings.providersActionConnecting": [.text("连接")],
-        "settings.providersAgyPrivacyHint": [.text("Antigravity CLI、OpenCode 和 Pi 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。agy 还会向 Google 发送使用统计信息（不含对话内容），且无法关闭。")],
-        "settings.providersWhoGetsKey": [.text("谁会获取此密钥")],
-        "settings.providersWhoCliEnv": [.arg("engines"), .text(" 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。")],
-        "settings.providersWhoClaudeGateway": [.arg("engine"), .text(" 上的会话永远不会获取该密钥：密钥仅保存在 Orbit 服务器上由服务器转发请求，Runner 只会获得仅限该会话使用的临时令牌。")],
-        "settings.providersWhoOrbitTest": [.text("Orbit 服务器仅在连接时使用它进行测试。")],
-        "settings.providersWhoCursorCli": [.arg("engine"), .text(" 上的会话会将其交给 Runner 上的 CLI，Agent 运行的命令无法读取。")],
-        "settings.providersWhoCursorCheck": [.text("连接时由安装了 "), .arg("engine"), .text(" 的 Runner 进行验证，不会消耗您的请求额度。")],
-        "settings.providersWhoCursorExclusive": [.text("它不会用于其他引擎，其他密钥也不能用于 "), .arg("engine"), .text("。")],
-        "settings.providersWhoDsh": [.text("DeepSeek Harness 不会将其暴露给所执行的命令，但以同一 Runner 用户身份运行的其他程序仍可从 Harness 进程中读取。")],
-        "settings.providersWhoOrbitTestBalance": [.text("Orbit 服务器在连接测试以及查询此 DeepSeek 账号余额时会使用该密钥。")],
-        "settings.providersWorksWith": [.text("适用引擎")],
-        "settings.providersWorksWithConnectingNote": [.text("— 启动会话时选择引擎，此密钥可作为其提供商之一")],
-        "settings.providersWorksWithSavedNote": [.text("— 在任意适用引擎的会话提供商菜单中选择使用")],
-        "settings.providersWorksWithFooter": [.text("在输入框的模型菜单 → 提供商中选择此密钥即可用于这些引擎的会话。")],
-        "settings.providersWorksWithCursorNote": [.text("— 仅限 "), .arg("engine"), .text("；使用此密钥的会话将计入其 Cursor 套餐")],
-        "settings.providersWorksWithCursorHow": [.text("Cursor 自带 Agent · 使用各机器上 Cursor 提供的模型")],
-        "settings.providersWorksWithDshHow": [.text("DeepSeek 官方 Agent")],
-        "settings.providersWorksWithOpenCodeHow": [.text("作为 OpenCode 提供商")],
-        "settings.providersWorksWithPiHow": [.text("作为 Pi 提供商")],
-        "settings.providersWorksWithAnthropicHow": [.text("DeepSeek 的 Anthropic 兼容 API")],
-        "settings.providersWorksWithDshModels": [.text("使用各机器上目录中的模型")],
-        "settings.providersAdvanced": [.text("高级设置")],
-        "settings.providersFromPreset": [.text("来自预设")],
-        "settings.providersAutoFilled": [.text("自动填充")],
-        "settings.providersModels": [.text("模型")],
-        "settings.providersModelsFromRuntime": [.text("由各 Runner 上的 "), .arg("cli"), .text(" CLI 自动提供并刷新——新模型会自动出现，无需在此修改。")],
-        "settings.providersDefaultTag": [.arg("model"), .text("（默认）")],
-        "settings.providersModelsMaintainedDsh": [.text("供 "), .arg("engines"), .text(" 使用——由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护。DeepSeek Harness 在各机器上自行列出模型。")],
-        "settings.providersModelsMaintained": [.text("由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护并自动刷新——新模型会自动出现，最新模型将自动设为默认。")],
-        "settings.providersModelId": [.text("模型 ID")],
-        "settings.providersDisplayName": [.text("显示名称")],
-        "settings.providersContext": [.text("上下文")],
-        "settings.providersContextWindowAria": [.text("上下文窗口")],
-        "settings.providersAddModel": [.text("添加模型")],
-        "settings.providersNoModelsConfigured": [.text("未配置模型")],
-        "settings.providersNoModelsWarning": [.text("未配置模型。您可以保存此密钥，但在添加至少一个模型前无法用它启动会话。")],
-        "settings.providersNoModelsUseSuffix": [.text("正在使用此密钥，其下一轮将无法启动。")],
-        "settings.providersListYoursToMaintain": [.text("此列表由您自行维护。")],
-        "settings.providersFollowCatalogueAgain": [.text("重新跟随 "), .arg("vendor"), .text(" 官方目录")],
-        "settings.providersEnabled": [.text("已启用")],
-        "settings.providersEnabledOffStops": [.text("关闭后将在 "), .arg("engines"), .text(" 上停用，并从它们的提供商菜单中隐藏。")],
-        "settings.providersDisabledHidden": [.text("已禁用的提供商将在选择器中隐藏。")],
-        "settings.providersSaveFailed": [.text("无法保存提供商。")],
-        "settings.providersConnectFailed": [.text("无法连接提供商。")],
-        "settings.providersTestFailed": [.text("连接测试失败")],
-        "settings.providersPlanKeyTypeHint": [.arg("plan"), .text(" 密钥需要将密钥类型设为："), .arg("plan"), .text("。")],
-        "settings.providersFixWithAgent": [.text("让 Agent 协助排查")],
-        "settings.providersSaveAnyway": [.text("仍要保存")],
-        "settings.providersFixWithAgentHelp": [.text("将以禁用状态保存此密钥，并为您准备好待确认发送的排查消息。")],
-        "settings.providersTestingConnection": [.text("正在测试连接…")],
-        "settings.providersKeyAccepted": [.text("密钥已接受。")],
-        "settings.providersSwitchToRegion": [.text("切换至 "), .arg("region")],
-        "settings.providersTestAndEnable": [.text("测试并启用")],
-        "settings.providersSaveKey": [.text("保存密钥")],
-        "settings.providersConnect": [.text("连接")],
-        "settings.providersIsOn": [.text("已启用 "), .arg("label")],
-        "settings.providersTurnOffTitle": [.text("停用 "), .arg("label"), .text("？")],
-        "settings.providersTurnOff": [.text("停用")],
-        "settings.providersCouldNotCheckKey": [.text("无法校验密钥")],
-        "settings.providersCouldNotReachEndpoint": [.text("无法访问该接口地址")],
-        "settings.providersCouldNotTestKey": [.text("无法测试该密钥")],
-        "settings.providersDeleteSimpleTitle": [.text("删除“"), .arg("label"), .text("”？")],
-        "settings.providersDeleteSimpleDetail": [.text("会话将无法再使用此密钥。此操作不可撤销。")],
-        "settings.providersKeyHeader": [.text("密钥")],
-        "settings.providersProtocol": [.text("协议")],
-        "settings.providersDefaultModel": [.text("默认模型")],
-        "settings.providersTurnOffNote": [.text("关闭后将在 "), .arg("engines"), .text(" 上停用。")],
-        "settings.providersEndpointNoteCodex": [.arg("vendor"), .text(" 的 OpenAI 兼容接口地址。")],
-        "settings.providersEndpointNoteKimi": [.arg("vendor"), .text(" 官方 API，由 Kimi CLI 原生调用。")],
-        "settings.providersEndpointNoteAntigravity": [.arg("vendor"), .text(" 官方 API，由 Antigravity CLI 原生调用。")],
-        "settings.providersEndpointNoteCursor": [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 直接使用该密钥通信。")],
-        "settings.providersEndpointNoteGrok": [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 原生调用。")],
-        "settings.providersEndpointNoteHarness": [.arg("vendor"), .text(" 的 Anthropic 兼容 API——"), .arg("engines"), .text(" 均通过它调用。")],
-        "settings.providersEndpointNoteClaude": [.arg("vendor"), .text(" 为 Claude Code 提供的接口地址。")],
-        "settings.providersImpactOpenSessions": [.plural("count", ["one": [.text("1 个活跃会话")], "other": [.arg("count"), .text(" 个活跃会话")]])],
-        "settings.providersImpactTasksPinned": [.plural("count", ["one": [.text("1 个已固定任务")], "other": [.arg("count"), .text(" 个已固定任务")]])],
-        "settings.providersImpactNotInUse": [.text("未使用")],
-        "settings.providersImpactNotInUseTitle": [.text("未使用")],
-        "settings.providersImpactNoEngine": [.text("没有引擎使用它。")],
-        "settings.providersImpactDeleteEngines": [.text("它将从所有适用的 "), .arg("engines"), .text(" 中移除：")],
-        "settings.providersImpactStopEngines": [.text("它将在所有适用的 "), .arg("engines"), .text(" 上停用：")],
-        "settings.providersImpactOneEngine": [.text("这 1 个引擎")],
-        "settings.providersImpactBothEngines": [.text("这 2 个引擎")],
-        "settings.providersImpactAllEngines": [.text("全部 "), .arg("count"), .text(" 个引擎")],
-        "settings.providersImpactCheckFailed": [.text("无法检查使用情况："), .arg("reason")],
-        "settings.providersImpactNothingUses": [.text("当前没有任何会话或任务在使用它。")],
-        "settings.providersImpactTurnOffSingle": [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将其切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")],
-        "settings.providersImpactTurnOffMany": [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将它们切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")],
-        "settings.providersImpactDeleteSingle": [.text("它将保留其当前引擎且无法运行，直到您将其切换至其他密钥。如需暂时停用，请关闭此密钥。")],
-        "settings.providersImpactDeleteMany": [.text("它们将保留其当前引擎且无法运行，直到您将它们切换至其他密钥。如需暂时停用，请关闭此密钥。")],
-        "settings.providersImpactThatSession": [.text("该会话")],
-        "settings.providersImpactThoseSessions": [.text("这些会话")],
-        "settings.providersImpactThePinnedTask": [.text("该已固定任务")],
-        "settings.providersImpactThePinnedTasks": [.text("这些已固定任务")],
-        "settings.providersImpactSessionsAndTasks": [.arg("sessions"), .text("和"), .arg("tasks")],
-        "settings.deepseekBalanceTitle": [.text("DeepSeek 账号余额")],
-        "settings.deepseekTopUp": [.text("前往 DeepSeek 充值")],
-        "settings.deepseekTopUpArrow": [.text("前往 DeepSeek 充值 ↗")],
-        "settings.deepseekTotal": [.text("总计")],
-        "settings.deepseekGranted": [.text("赠送余额")],
-        "settings.deepseekToppedUp": [.text("充值余额")],
-        "settings.deepseekRefresh": [.text("刷新")],
-        "settings.deepseekUpdated": [.text("更新时间")],
-        "settings.deepseekUpdatedAgo": [.text("更新于 "), .arg("ago")],
-        "settings.deepseekUpdatedLowerAgo": [.text("更新于 "), .arg("ago")],
-        "settings.deepseekTriedAgo": [.text("尝试于 "), .arg("ago")],
-        "settings.deepseekLastTried": [.text("上次尝试")],
-        "settings.deepseekBalance": [.text("余额")],
-        "settings.deepseekAccountBalance": [.text("账号余额")],
-        "settings.deepseekUnknown": [.text("未知")],
-        "settings.deepseekBalanceUnknown": [.text("余额未知")],
-        "settings.deepseekChecking": [.text("正在查询余额…")],
-        "settings.deepseekCheckingAccount": [.text("正在查询账号余额…")],
-        "settings.deepseekUnavailable": [.text("不可用")],
-        "settings.deepseekUnavailableReason": [.text("余额不可用："), .arg("reason")],
-        "settings.deepseekRefreshFailed": [.text("无法刷新余额")],
-        "settings.deepseekRefreshAria": [.text("刷新余额")],
-        "settings.deepseekFailedTitle": [.text("无法获取余额")],
-        "settings.deepseekKeyRejectedNext": [.text("请在上方粘贴有效密钥并保存，然后重试。")],
-        "settings.deepseekEditKeyThenRetry": [.text("请编辑密钥后重试。")],
-        "settings.deepseekLowLine": [.text("余额 "), .tag(0, [.arg("amounts")]), .text("——余额过低，DeepSeek 调用将会失败")],
-        "settings.deepseekLowTitle": [.text("余额过低——DeepSeek 调用将会失败")],
-        "settings.deepseekLowDetailWeb": [.text("DeepSeek 返回该账号余额不足，无法支付更多请求。所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")],
-        "settings.deepseekLowDetail": [.text("所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")],
-        "settings.deepseekTopUpHint": [.text("将打开 platform.deepseek.com——充值完成后请在此刷新。")],
-        "settings.deepseekMultiCurrency": [.text("各币种余额相互独立，DeepSeek 不会在不同币种之间换算。")],
-        "settings.deepseekNoteWeb": [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的应用与成员都会消耗它，因此并非 Orbit 或当前会话的单独花费。赠送余额优先于充值余额消耗。")],
-        "settings.deepseekNote": [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的请求都会消耗它，因此并非 Orbit 或单个会话的花费。优先消耗赠送余额。")],
-        "settings.deepseekOpensInSafari": [.text("将在 Safari 中打开 platform.deepseek.com/top_up。")],
-        "settings.deepseekOpensInBrowser": [.text("将在浏览器中打开 platform.deepseek.com/top_up。")],
-        "settings.deepseekNoAmountYet": [.text("在 DeepSeek 返回结果前不显示金额。")],
-        "settings.deepseekSameAccountOne": [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")],
-        "settings.deepseekSameAccountMany": [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——均显示同一余额。")],
-        "settings.deepseekSameAccountLead": [.text("与 ")],
-        "settings.deepseekSameAccountTailOne": [.text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")],
-        "settings.deepseekSameAccountTailMany": [.text(" 共用同一个 DeepSeek 账号——均显示同一余额。")],
-        "settings.deepseekFailKeyRejected": [.text("API 密钥被拒绝")],
-        "settings.deepseekFailNetwork": [.text("网络错误")],
-        "settings.deepseekFailUpstream": [.text("DeepSeek 服务错误")],
-        "settings.deepseekFailCouldNotLoad": [.text("无法加载")],
-        "settings.deepseekAgoJustNow": [.text("刚刚")],
-        "settings.deepseekAgoJustNowCap": [.text("刚刚")],
-        "settings.deepseekAgoMin": [.arg("count"), .text(" 分钟前")],
-        "settings.deepseekAgoHour": [.arg("count"), .text(" 小时前")],
-        "settings.deepseekAgoDay": [.arg("count"), .text(" 天前")],
-        "settings.claudeRegionSupportedRegions": [.text("支持的地区")],
-        "settings.claudeRegionCantUseOn": [.text("Claude Code 无法在 "), .arg("machine"), .text(" 上使用 Anthropic")],
-        "settings.claudeRegionConnectionIsIn": [.arg("machine"), .text(" 连接 Anthropic 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务。")],
-        "settings.claudeRegionCheckedProxy": [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（通过代理）")],
-        "settings.claudeRegionCheckedNoProxy": [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（未使用代理）")],
-        "settings.claudeRegionUseAnotherProvider": [.text("改用其他提供商")],
-        "settings.claudeRegionMoveToAnotherMachine": [.text("迁移到其他机器")],
-        "settings.claudeRegionCheckAgain": [.text("重新检查")],
-        "settings.claudeRegionCheckAgainTitle": [.text("重新检查")],
-        "settings.claudeRegionAnthropicUnavailableOn": [.text("Anthropic 在 "), .arg("machine"), .text(" 上不可用")],
-        "settings.claudeRegionAttention": [.text("Claude Code 无法在此使用 Anthropic")],
-        "settings.claudeRegionNotSupported": [.text("不支持该地区")],
-        "settings.claudeRegionMachineNote": [.text("此机器连接 Claude 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务，因此 Orbit 不会在此使用 Anthropic 账号或密钥，也不会发起 Claude 登录。Claude Code 仍可使用其他提供商的密钥运行。")],
-        "settings.claudeRegionAttentionDetail": [.text("Anthropic 未在 "), .arg("region"), .text(" 提供 Claude 服务。")],
-        "settings.claudeRegionAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
-        "settings.claudeRegionDetails": [.text("详情")],
-        "settings.claudeRegionCheckFailed": [.text("无法重新检查")],
-        "settings.poolAvailableAccounts": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("可用")],
-        "settings.poolAvailableKeysYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]]), .text("就绪")],
-        "settings.poolAvailableAccountsYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]]), .text("就绪")],
-        "settings.poolAvailableAccountsAndKeysYouCanRunOn": [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]]), .text("就绪")],
-        "settings.poolAvailableCompact": [.arg("available"), .text(" / "), .arg("total"), .text(" 可用")],
-        "settings.poolNounAccounts": [.plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]])],
-        "settings.poolNounKeysYouCanRunOn": [.plural("count", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]])],
-        "settings.poolNounAccountsYouCanRunOn": [.plural("count", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]])],
-        "settings.poolNounAccountsAndKeysYouCanRunOn": [.plural("count", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]])],
-        "settings.poolCountAccounts": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
-        "settings.poolCountKeys": [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
-        "settings.poolCountPeople": [.plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])],
-        "settings.poolCountSessions": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
-        "settings.poolNoKey": [.text("无密钥")],
-        "settings.poolNoKeyLower": [.text("无密钥")],
-        "settings.poolAllSpent": [.text("已全部用尽")],
-        "settings.poolAllOutOfBudget": [.text("已全部超出预算")],
-        "settings.poolAllAtCap": [.text("已全部达到上限")],
-        "settings.poolSpentResets": [.arg("spent"), .text(" · "), .arg("when"), .text(" 重置")],
-        "settings.poolResetsWhen": [.arg("when"), .text(" 重置")],
-        "settings.poolNextSessionStartsOn": [.text("下一个会话将从 "), .arg("label"), .text(" 启动")],
-        "settings.poolNextForYou": [.text("您的下一个："), .arg("label")],
-        "settings.poolNext": [.text("下一个："), .arg("label")],
-        "settings.poolNoLimit": [.text("无上限")],
-        "settings.poolNoQuotaReported": [.text("未上报配额")],
-        "settings.poolChangeDuration": [.text("更改时长")],
-        "settings.poolPauseEllipsis": [.text("暂停…")],
-        "settings.poolResumeNow": [.text("立即恢复")],
-        "settings.poolChipNext": [.text("下一个")],
-        "settings.poolChipShared": [.text("已共享")],
-        "settings.poolChipSharedUpper": [.text("已共享")],
-        "settings.poolChipOwner": [.text("所有者")],
-        "settings.poolChipAdmin": [.text("管理员")],
-        "settings.poolYou": [.text("你")],
-        "settings.poolYouCap": [.text("您")],
-        "settings.poolSomeone": [.text("某人")],
-        "settings.poolSignedIn": [.text("已登录")],
-        "settings.poolReaddKey": [.text("重新添加密钥")],
-        "settings.poolRemoveFromPool": [.text("从池中移除")],
-        "settings.poolRemove": [.text("移除")],
-        "settings.poolEveryoneHere": [.text("池中所有人")],
-        "settings.poolOthers": [.text("其他成员")],
-        "settings.poolOthersTooltip": [.text("其他成员本月在此密钥上的花费")],
-        "settings.poolOthersTooltipCap": [.text("其他成员本月在此密钥上的花费，贡献者设定的上限为 $"), .arg("cap")],
-        "settings.poolSpentOfCap": [.arg("spent"), .text(" / $"), .arg("cap")],
-        "settings.poolReplaceKey": [.text("替换密钥")],
-        "settings.poolDisable": [.text("禁用")],
-        "settings.poolEnable": [.text("启用")],
-        "settings.poolRemoveKeyTitle": [.text("移除 "), .arg("label"), .text("？")],
-        "settings.poolRemoveKeyNote": [.text("该密钥将从 Orbit 服务器删除，之后不会再有会话使用它。")],
-        "settings.poolKeyRejectedReplace": [.text("被 OpenAI 拒绝——请替换为有效密钥以重新加入池中。")],
-        "settings.poolKeyRejectedAdmins": [.text("被 OpenAI 拒绝——仅 "), .arg("name"), .text(" 或池管理员可以替换它。")],
-        "settings.poolSignInAgain": [.text("重新登录")],
-        "settings.poolSignOut": [.text("退出登录")],
-        "settings.poolSignOutTitle": [.text("退出 "), .arg("label"), .text("？")],
-        "settings.poolSignOutLabel": [.text("退出 "), .arg("label")],
-        "settings.poolSignOutNoteAlone": [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前此池无法运行任何会话。")],
-        "settings.poolSignOutNoteOthers": [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前无法运行会话——"), .arg("pool"), .text(" 将继续使用其他 "), .plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("运行。")],
-        "settings.poolSignedOutReason": [.text("OpenAI 已退出此账号登录——请重新登录以放回池中。")],
-        "settings.poolSignedOutReasonNotYours": [.text("OpenAI 已退出此账号登录——仅 "), .arg("name"), .text(" 可重新登录。")],
-        "settings.poolSignedOutReasonNoRule": [.text("OpenAI 已退出此账号登录——此池不允许成员添加账号；管理员可以开启该权限。")],
-        "settings.poolPersonWhoSignedIn": [.text("登录该账号的人")],
-        "settings.poolNoAccountYetYou": [.text("尚无账号——在您使用 ChatGPT 登录前，此池无法启动会话。")],
-        "settings.poolNoAccountYetOwner": [.text("尚无账号——在所有者使用 ChatGPT 登录前，此池无法启动会话。")],
-        "settings.poolNoKeysYet": [.text("尚无密钥——在添加密钥前，此池无法启动会话。")],
-        "settings.poolNoAccountsYet": [.text("尚无账号——在添加账号前，此池无法启动会话。")],
-        "settings.poolOneAccountNote": [.text("只有一个账号时，使用此池与单独使用 "), .tag(0, [.arg("label")]), .text(" 相同。再添加一个账号后，当前账号耗尽时会话即可自动切换。")],
-        "settings.poolWhose": [.arg("owner"), .text(" 的")],
-        "settings.poolJustMe": [.text("仅我本人")],
-        "settings.poolManageLabel": [.text("管理 "), .arg("label")],
-        "settings.poolManage": [.text("管理")],
-        "settings.poolAlreadyInPool": [.text("已在此池中")],
-        "settings.poolAdmissionClaudeSub": [.text("Claude 订阅 · 上报 5 小时配额窗口")],
-        "settings.poolAdmissionUnknown": [.text("无法判断此密钥是否具有 5 小时配额窗口")],
-        "settings.poolDefaultClaudeName": [.text("Claude 账号池")],
-        "settings.poolDefaultCodexMeName": [.text("我的 Codex")],
-        "settings.poolDefaultCodexSharedName": [.text("Codex 密钥池")],
-        "settings.poolAddedTo": [.text("已添加到 "), .arg("label")],
-        "settings.poolCreated": [.text("已创建账号池")],
-        "settings.poolCreatedMissed": [.text("已创建账号池——未添加："), .arg("missed")],
-        "settings.poolAddAccountFailed": [.text("无法添加账号")],
-        "settings.poolCreateFailed": [.text("无法创建账号池")],
-        "settings.poolAddAccountToTitle": [.text("向 "), .arg("label"), .text(" 添加账号")],
-        "settings.poolCreateTitle": [.text("创建账号池")],
-        "settings.poolCreateButton": [.text("创建账号池")],
-        "settings.poolNewTitle": [.text("新建账号池")],
-        "settings.poolEngineLabel": [.text("引擎")],
-        "settings.poolEngineHint": [.text("Codex 账号池使用您自己的 ChatGPT 账号，共享时也可使用 OpenAI API 密钥。Claude 账号池由您的 Anthropic API 密钥组成。")],
-        "settings.poolWhoCanUseIt": [.text("谁可以使用")],
-        "settings.poolMeAndPeople": [.text("我和我添加的成员")],
-        "settings.poolJustMeHint": [.text("会话将使用您自己的 ChatGPT 账号——创建池后请使用 ChatGPT 登录。其他人无法看到此池。")],
-        "settings.poolEmailsPlaceholder": [.text("其 Orbit 账号邮箱")],
-        "settings.poolPeopleToAddAria": [.text("要添加的成员")],
-        "settings.poolSharedNewHint": [.text("他们将在设置的「账号池」和会话选择器中看到此池，并可在其上启动会话。")],
-        "settings.poolCanAddOwnKeysShort": [.text("允许他们添加自己的密钥")],
-        "settings.poolAccountsHeader": [.text("账号")],
-        "settings.poolHintEligible": [.tag(0, [.text("您的 "), .arg("count"), .text(" 个密钥属于 Claude 订阅。")]), .text("将它们组成账号池后，每个会话将优先使用配额最快重置的账号，避免配额浪费。")],
-        "settings.poolCreateAPool": [.text("创建账号池")],
-        "settings.poolBackAccountPools": [.text("‹ 账号池")],
-        "settings.poolAccountPoolTitle": [.text("账号池")],
-        "settings.poolCodexPoolTitle": [.text("Codex 账号池")],
-        "settings.poolAccountPoolSubtitle": [.text("账号池 · "), .arg("availability"), .text(" · 每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")],
-        "settings.poolAccountsFooter": [.text("每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")],
-        "settings.poolPausedSkippedFooter": [.text("已暂停的账号将对此池中的所有人跳过。")],
-        "settings.poolLeftToast": [.arg("label"), .text(" 已移出账号池")],
-        "settings.poolRemoveAccountFailed": [.text("无法从池中移除该账号")],
-        "settings.poolDeletedToast": [.text("已删除账号池")],
-        "settings.poolDeleteFailed": [.text("无法删除账号池")],
-        "settings.poolLeaveFailed": [.text("无法退出账号池")],
-        "settings.poolLeftPoolToast": [.text("您已退出 "), .arg("label")],
-        "settings.poolAddAccount": [.text("添加账号")],
-        "settings.poolAddAKey": [.text("添加密钥")],
-        "settings.poolDeletePool": [.text("删除账号池")],
-        "settings.poolLeavePool": [.text("退出账号池")],
-        "settings.poolLeave": [.text("退出")],
-        "settings.poolDeleteTitle": [.text("删除 "), .arg("label"), .text("？")],
-        "settings.poolLeaveTitle": [.text("退出 "), .arg("label"), .text("？")],
-        "settings.poolDeleteAccountsStay": [.text("其中的账号将保持不变，仅删除此账号池。")],
-        "settings.poolSignedOutToast": [.arg("label"), .text(" 已退出登录")],
-        "settings.poolSignOutFailed": [.text("无法退出该账号")],
-        "settings.poolEnableKeyFailed": [.text("无法启用该密钥")],
-        "settings.poolDisableKeyFailed": [.text("无法禁用该密钥")],
-        "settings.poolRemovedKeyToast": [.arg("label"), .text(" 已移出账号池")],
-        "settings.poolRemoveKeyFailed": [.text("无法移除该密钥")],
-        "settings.poolLeaveNote": [.text("您添加的密钥将随您一同移除。")],
-        "settings.poolDeleteNoteSignInAlone": [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")],
-        "settings.poolDeleteNoteSignInShared": [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")],
-        "settings.poolDeleteNoteSignInsAlone": [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")],
-        "settings.poolDeleteNoteSignInsShared": [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")],
-        "settings.poolDeleteNoteKeysAlone": [.text("其中的 API 密钥将随之从 Orbit 服务器删除。")],
-        "settings.poolDeleteNoteKeysShared": [.text("其中的 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
-        "settings.poolDeleteNoteSignInAndKeysAlone": [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")],
-        "settings.poolDeleteNoteSignInAndKeysShared": [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
-        "settings.poolDeleteNoteSignInsAndKeysAlone": [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")],
-        "settings.poolDeleteNoteSignInsAndKeysShared": [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")],
-        "settings.poolExitBlockedAdmin": [.text("管理员需先转为普通成员才能退出——另一位管理员可以更改角色或删除此池。")],
-        "settings.poolExitBlockedUnread": [.text("无法读取此池的访问成员信息，在读取成功前无法删除。")],
-        "settings.poolRefreshFailed": [.text("无法刷新此池："), .arg("reason")],
-        "settings.poolMeAndOthers": [.text("我和另外 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])],
-        "settings.poolHowMemberAccounts": [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
-        "settings.poolHowMemberAccountsSentence": [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
-        "settings.poolHowMemberKeys": [.text("您的会话将使用其中的 API 密钥。")],
-        "settings.poolHowMemberKeysSentence": [.text("您的会话将使用其中的 API 密钥。")],
-        "settings.poolHowMemberKeysOwnFirst": [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")],
-        "settings.poolHowMemberKeysOwnFirstSentence": [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")],
-        "settings.poolHowKeys": [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")],
-        "settings.poolHowKeysSentence": [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")],
-        "settings.poolHowShared": [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
-        "settings.poolHowSharedSentence": [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")],
-        "settings.poolHowJustMe": [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")],
-        "settings.poolHowJustMeSentence": [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")],
-        "settings.poolAddAccountModalTitle": [.text("向 "), .arg("label"), .text(" 添加账号")],
-        "settings.poolWhatToAddAria": [.text("添加类型")],
-        "settings.poolContinue": [.text("继续")],
-        "settings.poolKindChatGptFirst": [.text("您自己的 ChatGPT 账号。")],
-        "settings.poolKindChatGptAnother": [.text("您的另一个 ChatGPT 账号。")],
-        "settings.poolKindChatGptBold": [.text("池中所有人都会使用它")],
-        "settings.poolKindChatGptMineRest": [.text("（共享后生效；在此之前仅运行您的会话）。")],
-        "settings.poolKindChatGptMemberRest": [.text("（包括您自己）。")],
-        "settings.poolKindKeyTitle": [.text("粘贴 OpenAI API 密钥")],
-        "settings.poolKindKeyLead": [.text("组织或项目密钥。")],
-        "settings.poolKindKeyBold": [.text("所有有权使用此池的人都会使用它")],
-        "settings.poolKindKeyRest": [.text("，受您设定的每月上限约束。")],
-        "settings.poolChangeSettingFailed": [.text("无法更改设置")],
-        "settings.poolKeepToSelfFailed": [.text("无法设为仅自己可用")],
-        "settings.poolChangeRoleFailed": [.text("无法更改角色")],
-        "settings.poolRemovePersonFailed": [.text("无法从池中移除该成员")],
-        "settings.poolJustMineTitle": [.text("将 "), .arg("label"), .text(" 设为仅自己可用？")],
-        "settings.poolJustMineConfirm": [.text("设为仅我可用")],
-        "settings.poolShareNote": [.text("本月 API 密钥用量占比")],
-        "settings.poolSetByShareNote": [.text("由 "), .arg("owner"), .text(" 设置 · 本月 API 密钥用量占比")],
-        "settings.poolAddPeople": [.text("添加成员")],
-        "settings.poolTheySeeWeb": [.text("他们将在设置的「账号池」和会话选择器中看到 "), .arg("label"), .text("。")],
-        "settings.poolTheySeeNative": [.text("他们将在「机器与模型」页面和会话选择器中看到 "), .arg("label"), .text("。")],
-        "settings.poolNobodyElse": [.text("Orbit 中的其他人都看不到此池或其账号。")],
-        "settings.poolRuleKeysTitle": [.text("允许他们添加自己的 API 密钥")],
-        "settings.poolRuleKeysHint": [.text("关闭后仅您可放入密钥。他们添加的密钥可供池中所有人使用，优先供其本人使用。")],
-        "settings.poolRuleAccountsTitle": [.text("允许他们添加自己的 ChatGPT 账号")],
-        "settings.poolRuleAccountsHint": [.text("关闭后仅您可登录 ChatGPT 账号。他们登录的账号同样可供池中所有人使用，且仅他们本人可重新登录。")],
-        "settings.poolWhoFootLead": [.text("您的 ChatGPT 账号会运行池中所有人的会话。")],
-        "settings.poolWhoFootRest": [.text(" 您添加的成员将优先使用这些账号，全部不可用时回退到 API 密钥。OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")],
-        "settings.poolWhoWarnLead": [.arg("names"), .text(" 尚无法在此启动会话。")],
-        "settings.poolWhoWarnNoKey": [.text(" "), .arg("label"), .text(" 还没有 API 密钥。")],
-        "settings.poolWhoWarnNoKeyNoAccount": [.text(" "), .arg("label"), .text(" 还没有 API 密钥，也未登录 ChatGPT 账号。")],
-        "settings.poolAddApiKey": [.text("添加 API 密钥")],
-        "settings.poolRunsOnEverything": [.text("使用全部凭据——优先使用您的 ChatGPT 账号")],
-        "settings.poolRunsOnKeys": [.text("使用 API 密钥")],
-        "settings.poolMakeMember": [.text("设为成员")],
-        "settings.poolMakeAdmin": [.text("设为管理员")],
-        "settings.poolRemovePersonTitle": [.text("将 "), .arg("name"), .text(" 移出 "), .arg("pool"), .text("？")],
-        "settings.poolRemovePersonNote": [.text("他们添加的密钥将随之一同移除。")],
-        "settings.poolJustMineLose": [.arg("names"), .text(" "), .plural("count", ["one": [.text("将立即失去访问权限")], "other": [.text("将立即失去访问权限")]]), .text("，其正在此池上运行的会话也将停止。")],
-        "settings.poolJustMineLeaves": [.arg("keys"), .text(" "), .plural("count", ["one": [.text("将随")], "other": [.text("将随")]]), .text(" "), .arg("name"), .text(" 一同移除")],
-        "settings.poolJustMineLeavesBecause": [.arg("clauses"), .text("，因为密钥归属其添加者。")],
-        "settings.poolJustMineYourAccounts": [.plural("count", ["one": [.text("您的 ChatGPT 账号")], "other": [.text("您的 ChatGPT 账号")]])],
-        "settings.poolJustMineStay": [.arg("items"), .text(" "), .plural("count", ["one": [.text("将保留")], "other": [.text("将保留")]]), .text("。")],
-        "settings.poolShareTitle": [.text("共享 "), .arg("label")],
-        "settings.poolShareNotAdded": [.text("未添加："), .arg("missed")],
-        "settings.poolShareFailed": [.text("无法共享此池")],
-        "settings.poolShareAnyway": [.text("仍要共享")],
-        "settings.poolAddApiKeyFirst": [.text("先添加 API 密钥")],
-        "settings.poolShareAction": [.text("共享")],
-        "settings.poolShareRiskLead": [.arg("label"), .text(" 尚无 API 密钥。")],
-        "settings.poolShareRiskRest": [.text(" 他们能看到此池，但在添加密钥前无法启动会话。")],
-        "settings.poolShareRiskRestWithAccounts": [.text(" 他们能看到此池，但在添加密钥前无法启动会话，且目前也未登录 ChatGPT 账号。")],
-        "settings.poolShareFactSeeLead": [.text("他们将看到 "), .arg("label")],
-        "settings.poolShareFactSeeRestWeb": [.text("（位于设置的「账号池」与会话选择器中），并可在其上启动会话。")],
-        "settings.poolShareFactSeeRestNative": [.text("（位于「机器与模型」页面与会话选择器中），并可在其上启动会话。")],
-        "settings.poolShareFactStartAccountsLead": [.text("他们的会话将优先使用您的 ChatGPT 账号")],
-        "settings.poolShareFactStartAccountsWaitRest": [.text("，当全部账号不可用时等待——此池尚无可供回退的 API 密钥。")],
-        "settings.poolShareFactStartAccountsFallRest": [.text("，当全部账号不可用时回退到此池的 API 密钥（"), .arg("keys"), .text("）。")],
-        "settings.poolShareFactRunKeysLead": [.text("他们的会话将使用此池的 API 密钥")],
-        "settings.poolShareFactRunKeysRest": [.text("（当前"), .plural("count", ["one": [.text("为")], "other": [.text("包括")]]), .text(" "), .arg("keys"), .text("）。")],
-        "settings.poolShareFactAddAccountsLead": [.text("他们可以登录自己的 ChatGPT 账号")],
-        "settings.poolShareFactAddAccountsRest": [.text("，登录后同样可供池中所有人（包括您和他们自己）运行会话，直到他们将其移出。")],
-        "settings.poolShareFactShareLead": [.text("所有人都能看到每位成员的占比")],
-        "settings.poolShareFactShareRest": [.text("（本月 API 密钥用量）。")],
-        "settings.poolAddKeyTitle": [.text("向 "), .arg("label"), .text(" 添加密钥")],
-        "settings.poolAddKeyLeadWeb": [.text("粘贴一个 OpenAI API 密钥以放入此池。")],
-        "settings.poolAddKeyLeadNativePrefix": [.text("粘贴一个 OpenAI API 密钥以放入 ")],
-        "settings.poolAddKeyButton": [.text("添加密钥")],
-        "settings.poolAddAnotherKey": [.text("添加另一个密钥")],
-        "settings.poolAddKeyConsentNext": [.text("下一步：命名、粘贴密钥，并设置其他成员的每月花费上限。")],
-        "settings.poolAddKeyFormLead": [.text("命名、粘贴密钥，并设置其他成员的每月花费上限。")],
-        "settings.poolAddKeyFactEveryoneLead": [.arg("label"), .text(" 中的所有人都能在其上运行会话")],
-        "settings.poolAddKeyFactEveryoneRest": [.text("——共 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]]), .text("。他们的会话将消耗此密钥的预算。")],
-        "settings.poolAddKeyFactServerLead": [.text("密钥保存在 Orbit 服务器上。")],
-        "settings.poolAddKeyFactServerRest": [.text(" 密钥永远不会发送到 Runner——Runner 只获取会话令牌，池中任何人都看不到完整密钥。")],
-        "settings.poolAddKeyFactTakeOutLead": [.text("随时可移除或替换。")],
-        "settings.poolAddKeyFactTakeOutRestWeb": [.text(" 其用量会在此页面向池中所有人展示。")],
-        "settings.poolAddKeyFactTakeOutRestNative": [.text(" 其用量会在此池页面向池中所有人展示。")],
-        "settings.poolAddKeyRiskLead": [.text("密钥不可转售。")],
-        "settings.poolAddKeyRiskRest": [.text(" 使用此密钥运行的所有内容都将计入对应账号账单，添加者需对其负责。")],
-        "settings.poolKeyFieldHint": [.text("仅校验一次，之后只显示其指纹（"), .tag(0, [.arg("fingerprint")]), .text("）——密钥本身保存在 Orbit 服务器上。")],
-        "settings.poolKeyFieldHintPrefix": [.text("仅校验一次，之后只显示其指纹（")],
-        "settings.poolKeyFieldHintSuffix": [.text("）——密钥本身保存在 Orbit 服务器上。")],
-        "settings.poolLimitLabel": [.text("上限")],
-        "settings.poolLimitSuffix": [.text("每月")],
-        "settings.poolLimitHint": [.arg("label"), .text(" 中的其他成员每月最多可在此密钥上花费该金额。您自己的会话不受此上限限制。")],
-        "settings.poolAddKeyDoneTitle": [.arg("label"), .text(" 已加入 "), .arg("pool")],
-        "settings.poolAddKeyDoneDetail": [.text(" · 已可用于下一个会话。仅您和池管理员可以替换它。")],
-        "settings.poolAddKeyDoneRow": [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · 仅显示指纹")],
-        "settings.poolAddKeyDupTitle": [.text("此密钥已在 "), .arg("pool"), .text(" 中")],
-        "settings.poolAddKeyDupDetail": [.arg("who"), .text(" 已添加过该密钥。重复添加同一密钥不会增加预算——请添加其他密钥。")],
-        "settings.poolReplaceKeyTitle": [.text("替换 "), .arg("label")],
-        "settings.poolReplaceKeyLead": [.text("OpenAI 拒绝了 "), .arg("fingerprint"), .text("。请粘贴有效密钥以将 "), .arg("label"), .text(" 放回池中。")],
-        "settings.poolReplaceKeyDone": [.arg("label"), .text(" 已回到 "), .arg("pool")],
-        "settings.poolReplaceKeyDup": [.text("此密钥已在 "), .arg("pool"), .text(" 中——"), .arg("who"), .text(" 添加了它。")],
-        "settings.poolStatusRunningNow": [.text("正在运行")],
-        "settings.poolStatusAvailable": [.text("可用")],
-        "settings.poolStatusOutOfBudget": [.text("超出预算")],
-        "settings.poolStatusOutOfBudgetResets": [.text("超出预算 · "), .arg("when"), .text(" 重置")],
-        "settings.poolStatusAtCap": [.text("已达上限")],
-        "settings.poolStatusAtCapResets": [.text("已达上限 · "), .arg("when"), .text(" 重置")],
-        "settings.poolStatusSpent": [.text("已用尽")],
-        "settings.poolStatusSpentResets": [.text("已用尽 · "), .arg("when"), .text(" 重置")],
-        "settings.poolStatusInvalid": [.text("无效")],
-        "settings.poolStatusSignedOut": [.text("已退出登录")],
-        "settings.poolStatusKeyRefused": [.text("不可用 · 密钥被拒绝")],
-        "settings.poolStatusUsageUnreadable": [.text("不可用 · 无法读取用量")],
-        "settings.poolStatusPausedUntil": [.text("已暂停至 "), .arg("when")],
-        "settings.poolStatusPausedCount": [.arg("count"), .text(" 个已暂停")],
-        "settings.poolNoKeyCanRun": [.text("没有可用的密钥")],
-        "settings.poolNoAccountCanRun": [.text("没有可用的账号")],
-        "settings.poolNoKeysShort": [.text("无密钥")],
-        "settings.poolNotSignedIn": [.text("未登录")],
-        "settings.poolAccountHelpRunning": [.arg("pool"), .text(" 正在使用 "), .arg("member"), .text(" 运行此会话")],
-        "settings.poolAccountHelpStartsKey": [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——当前为您选择的密钥")],
-        "settings.poolAccountHelpStartsAccount": [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——配额最快重置的账号")],
-        "settings.poolResetDateAtTime": [.arg("date"), .text(" "), .arg("time")],
-        "settings.codexSignInTitle": [.text("使用 ChatGPT 登录")],
-        "settings.codexSignInGetCode": [.text("获取验证码")],
-        "settings.codexSignInTryAgain": [.text("重试")],
-        "settings.codexSignInNewCode": [.text("获取新验证码")],
-        "settings.codexSignInCopyCode": [.text("复制验证码")],
-        "settings.codexSignInCopied": [.text("已复制")],
-        "settings.codexSignInStarting": [.text("正在启动…")],
-        "settings.codexSignInChatGptAccount": [.text("ChatGPT 账号")],
-        "settings.codexSignInYourChatGptAccount": [.text("您的 ChatGPT 账号")],
-        "settings.codexSignInThisAccount": [.text("此账号")],
-        "settings.codexSignInLeadFirst": [.text("使用您自己的 ChatGPT 账号登录，以供 "), .tag(0, [.arg("pool")]), .text(" 运行。")],
-        "settings.codexSignInLeadFirstPrefix": [.text("使用您自己的 ChatGPT 账号登录，以供 ")],
-        "settings.codexSignInLeadFirstSuffix": [.text(" 运行。")],
-        "settings.codexSignInLeadAgain": [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 "), .tag(0, [.arg("pool")]), .text("。")],
-        "settings.codexSignInLeadAgainPrefix": [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 ")],
-        "settings.codexSignInLeadAnother": [.text("使用您的另一个 ChatGPT 账号登录并添加到 "), .tag(0, [.arg("pool")]), .text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")],
-        "settings.codexSignInLeadAnotherPrefix": [.text("使用您的另一个 ChatGPT 账号登录并添加到 ")],
-        "settings.codexSignInLeadAnotherSuffix": [.text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")],
-        "settings.codexSignInFactYoursLead": [.text("归您所有，也供您添加的成员使用。")],
-        "settings.codexSignInFactYoursRest": [.text(" 仅自己可用的池只运行您的会话；添加成员后，他们的会话也会优先使用此账号。")],
-        "settings.codexSignInFactEveryoneThisLead": [.text("此池中的所有人都会使用它。")],
-        "settings.codexSignInFactEveryoneThisRest": [.text(" 添加后，包括您在内的所有池成员都会在此账号上运行会话。")],
-        "settings.codexSignInFactServerLead": [.text("登录状态保存在 Orbit 服务器上。")],
-        "settings.codexSignInFactServerRest": [.text(" 永远不会发送到 Runner——Runner 只获取会话令牌，任何人都看不到其令牌。")],
-        "settings.codexSignInFactSignOutLead": [.text("随时可退出登录。")],
-        "settings.codexSignInFactSignOutRest": [.text(" 其用量及重置时间会显示在此池页面上。")],
-        "settings.codexSignInRiskMineLead": [.text("添加成员会共享您的账号。")],
-        "settings.codexSignInRiskMemberLead": [.text("池中所有人都会使用您的账号。")],
-        "settings.codexSignInRiskRest": [.text(" 他们的会话会在该账号上运行——OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")],
-        "settings.codexSignInAnotherEveryoneLead": [.text("池中所有人都会使用它。")],
-        "settings.codexSignInAnotherEveryoneMineRest": [.text(" 一旦共享 "), .arg("pool"), .text("，您添加的成员也会在此账号上运行会话，并在池页面上看到它及其实时用量。")],
-        "settings.codexSignInAnotherEveryoneMemberRest": [.text(" 包括您在内的所有池成员都会在此账号上运行会话，并在池页面上看到它及其实时用量。")],
-        "settings.codexSignInAnotherServerRest": [.text(" 永远不会发送到 Runner。Runner 只获取会话令牌，而非您的登录凭据。")],
-        "settings.codexSignInAnotherSignOutRest": [.text(" "), .arg("pool"), .text(" 将继续使用其他账号运行。")],
-        "settings.codexSignInAnotherRiskLead": [.text("仅限您本人的账号。")],
-        "settings.codexSignInAnotherRiskRest": [.text(" 使用他人的 ChatGPT 账号登录属于共享账号，将自己的账号放入他人共用的池中也是如此：OpenAI 条款将两者都视为违规行为，以此方式使用的账号可能会被封禁。")],
-        "settings.codexSignInOpenPage": [.text("打开登录页面")],
-        "settings.codexSignInEnterCode": [.text("在页面中登录，然后输入以下一次性验证码：")],
-        "settings.codexSignInEnterCodeAs": [.text("在页面中以 "), .tag(0, [.arg("email")]), .text(" 登录，然后输入以下一次性验证码：")],
-        "settings.codexSignInEnterCodeAsPrefix": [.text("在页面中以 ")],
-        "settings.codexSignInEnterCodeAsSuffix": [.text(" 登录，然后输入以下一次性验证码：")],
-        "settings.codexSignInWaiting": [.text("正在等待您批准…")],
-        "settings.codexSignInExpiry": [.text("验证码有效期至 "), .arg("time"), .text("。")],
-        "settings.codexSignInDoneTitle": [.arg("account"), .text(" 已加入 "), .arg("pool")],
-        "settings.codexSignInDoneDetail": [.arg("pool"), .text(" 现有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。当前账号耗尽时，会话将自动切换到此账号。")],
-        "settings.codexSignInDoneRow": [.arg("line"), .text(" · 登录状态保存在 Orbit 服务器上")],
-        "settings.codexSignInExpiredTitle": [.text("验证码已过期")],
-        "settings.codexSignInExpiredDetail": [.text("未能在有效期内批准。请获取新验证码后重试。")],
-        "settings.codexSignInFailedTitle": [.text("登录未完成")],
-        "settings.codexSignInDupTitle": [.text("此 ChatGPT 账号已在 "), .arg("pool"), .text(" 中")],
-        "settings.codexSignInDupDetailEmail": [.arg("email"), .text(" 已经是此池的账号，重复登录不会增加配额。请改用其他账号登录。")],
-        "settings.codexSignInDupDetailGeneric": [.text("该账号已经在此池中，重复登录不会增加配额。请改用其他账号登录。")],
-        "settings.codexSignInReasonCancelled": [.text("登录已取消")],
-        "settings.codexSignInReasonCliStopped": [.text("codex CLI 在未完成登录的情况下退出")],
-        "settings.codexSignInReasonNoSignIn": [.text("Orbit 服务器当前没有进行中的该池登录流程")],
-        "settings.codexSignInReasonPoolGone": [.text("此账号池已不存在")],
-        "settings.machinesSubtitle": [.text("您的 Agent 运行的位置，以及消耗谁的模型配额。")],
-        "settings.machinesAddMachine": [.text("添加机器")],
-        "settings.machinesDetail": [.text("在此登录的订阅仅由该机器上的会话消耗。")],
-        "settings.machinesDetails": [.text("详情")],
-        "settings.machinesOfflineLine": [.arg("machine"), .text(" 已离线")],
-        "settings.machinesLastSeen": [.text("上次在线 "), .arg("ago")],
-        "settings.machinesNeverCheckedIn": [.text("从未上线")],
-        "settings.machinesOfflineDetail": [.arg("seen"), .text(" · 恢复在线前其订阅不可用")],
-        "settings.machinesNoCliLine": [.arg("machine"), .text(" 未登录任何编码 CLI")],
-        "settings.machinesPoolLine": [.arg("pool"), .text(" 不可用")],
-        "settings.machinesPoolDetail": [.arg("reason"), .text(" · 无法在其上启动会话")],
-        "settings.machinesUpdatingLine": [.arg("machine"), .text(" 正在更新——"), .arg("waiting"), .text("等待中")],
-        "settings.machinesStoppingLine": [.arg("machine"), .text(" 正在停止——"), .arg("waiting"), .text("等待中")],
-        "settings.machinesWaitingSessions": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
-        "settings.machinesWaitingMessages": [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])],
-        "settings.machinesWaitingBoth": [.arg("sessions"), .text("和"), .arg("messages")],
-        "settings.machinesStoppingNow": [.text("不再接收新任务 · 立即停止")],
-        "settings.machinesStoppingTurns": [.text("不再接收新任务 · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后停止")],
-        "settings.machinesUpdatingTo": [.text("正在更新至 "), .arg("version")],
-        "settings.machinesUpdating": [.text("正在更新")],
-        "settings.machinesUpdatingRestarts": [.arg("updating"), .text(" · 空闲后自动重启")],
-        "settings.machinesUpdatingTurns": [.arg("updating"), .text(" · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后再接收新任务")],
-        "settings.machinesSlotsBusy": [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" 个槽位繁忙")],
-        "settings.machinesRunningSlots": [.arg("active"), .text(" / "), .arg("max"), .text(" 运行中")],
-        "settings.machinesUpdateFailed": [.text("更新失败")],
-        "settings.machinesInstallFailed": [.text("安装失败")],
-        "settings.machinesUpdatingEllipsis": [.text("正在更新…")],
-        "settings.machinesInstallingEllipsis": [.text("正在安装…")],
-        "settings.machinesEnginesNotReported": [.text("未上报引擎")],
-        "settings.machinesEnginesNotUpdating": [.plural("count", ["one": [.text("1 个引擎未更新")], "other": [.arg("count"), .text(" 个引擎未更新")]])],
-        "settings.machinesAllSignedIn": [.text("全部已登录")],
-        "settings.machinesSignedInOf": [.arg("ready"), .text(" / "), .arg("total"), .text(" 已登录")],
-        "settings.machinesInstallEngine": [.text("安装 "), .arg("engine")],
-        "settings.machinesLoadFailed": [.text("无法加载机器列表")],
-        "settings.keyFixReady": [.text("已准备好用于修复“"), .arg("label"), .text("”的消息。")],
-        "settings.keyFixUseIt": [.text("使用此消息")],
-        "settings.keyNoModelsComposerNote": [.text("“"), .arg("label"), .text("”未配置模型，无法在其上启动会话。")],
-        "settings.keyNoModelsAddModel": [.text("添加模型 →")],
-        "settings.keyNoModelsMenuNote": [.text("此密钥未配置模型。使用它运行会话至少需要一个模型。")],
-        "settings.keyNoModelsMenuAddModel": [.text("前往设置添加模型 →")],
-        "settings.keyNoModelsSendHint": [.text("请先为“"), .arg("label"), .text("”添加模型")],
-        "settings.githubRowHint": [.text("将你的代码仓库克隆到工作区，并将成果合并回仓库。")],
-        "settings.githubNotSetUp": [.text("此 Orbit 服务器尚未配置 GitHub — 请联系管理员。")],
-        "settings.githubLoadFailed": [.text("无法加载你的 GitHub 连接")],
-        "settings.githubAccount": [.text("你的 GitHub 账号")],
-        "settings.githubBadgeSignInAgain": [.text("请重新登录")],
-        "settings.githubBadgeConnected": [.text("已连接")],
-        "settings.githubNeedsSignInAgain": [.text("@"), .arg("login"), .text(" 需要重新登录")],
-        "settings.githubSeesOnly": [.text("Orbit 只能看到你安装其应用的仓库。")],
-        "settings.githubConnectedSince": [.text("已于 "), .arg("date"), .text(" 连接 · Orbit 只能看到你安装其应用的仓库。")],
-        "settings.githubReconnect": [.text("重新连接")],
-        "settings.githubDisconnect": [.text("断开连接")],
-        "settings.githubDisconnectTitle": [.text("断开 GitHub 连接？")],
-        "settings.githubDisconnectNoWorkspaces": [.text("Orbit 将移除你的 GitHub 登录状态。你可以随时重新连接。")],
-        "settings.githubDisconnectWarning": [.plural("count", ["one": [.text("1 个工作区将保留其文件夹。")], "other": [.arg("count"), .text(" 个工作区将保留其文件夹。")]]), .text("需要 GitHub 的克隆和合并操作将暂停，直到你重新连接。")],
-        "settings.githubConnectLead": [.text("连接 GitHub 以将仓库克隆到工作区。Orbit 只能看到你安装其应用的仓库。")],
-        "settings.githubConnect": [.text("连接")],
-        "settings.githubInstalledWhere": [.text("Orbit 应用已安装位置")],
-        "settings.githubNoAnswer": [.text("GitHub 没有响应，请稍后重试。")],
-        "settings.githubConfigureOnGithub": [.text("在 GitHub 上配置")],
-        "settings.githubInstallOnGithub": [.text("在 GitHub 上安装")],
-        "settings.githubInstallOnAnother": [.text("在其他账号上安装")],
-        "settings.githubWorkspacesFromGithub": [.text("来自 GitHub 的工作区")],
-        "settings.githubOnMachine": [.text("位于 "), .arg("machine")],
-        "settings.githubConnectedToast": [.text("GitHub 已连接")],
-        "settings.githubDisconnectedToast": [.text("GitHub 已断开连接")],
-        "settings.githubDisconnectFailed": [.text("无法断开 GitHub 连接")],
-        "settings.githubConnectFailed": [.text("无法开始连接 GitHub")],
-        "settings.githubCredentialApp": [.text("使用 Orbit 的 GitHub 应用")],
-        "settings.githubCredentialMachine": [.text("使用此机器的 Git 凭据")],
-        "settings.githubCredentialCloning": [.text("正在克隆")],
-        "settings.githubCredentialFailed": [.text("克隆失败")],
-        "settings.githubCredentialNotReported": [.text("未上报凭据")],
-        "settings.githubErrorAccountInUse": [.text("该 GitHub 账号已连接到另一个 Orbit 账号。请先在那里断开连接，或使用其他账号登录 GitHub。")],
-        "settings.githubErrorDenied": [.text("GitHub 登录已取消。")],
-        "settings.githubErrorFlowExpired": [.text("GitHub 登录已过期或已在其他浏览器中完成，请重试。")],
-        "settings.githubErrorFallback": [.text("GitHub 未确认此次登录，请重试。")],
-        "settings.githubKindOrganization": [.text("组织")],
-        "settings.githubKindPersonal": [.text("个人账号")],
-        "settings.githubReposAll": [.text("所有仓库（"), .arg("count"), .text("）")],
-        "settings.githubReposSelected": [.plural("count", ["one": [.text("已选 "), .arg("count"), .text(" 个仓库")], "other": [.text("已选 "), .arg("count"), .text(" 个仓库")]])],
-        "settings.githubInstallationSummary": [.arg("kind"), .text(" · "), .arg("repositories")],
-        "settings.feishuPageDescription": [.text("将你自己的飞书或 Lark 应用连接到 Orbit 作为机器人。Orbit 通过主动发起的长连接与飞书通信，因此服务器无需公网地址。")],
-        "settings.feishuLoadFailed": [.text("无法加载你的飞书设置")],
-        "settings.feishuNotAllowedNotice": [.text("管理员已在此 Orbit 服务器上关闭飞书机器人。")],
-        "settings.feishuNotAllowedWithApp": [.text("你的应用配置会保留，但 Orbit 不会连接它。")],
-        "settings.feishuNotAllowedNoApp": [.text("重新启用后即可连接应用。")],
-        "settings.feishuSecretUnreadableNotice": [.text("已保存的 App Secret 无法再解密，通常是因为此服务器更改了 PROVIDER_SECRET_KEY。在重新输入 App Secret 之前，Orbit 无法以此应用访问飞书。")],
-        "settings.feishuOneConsumerNote": [.text("请将此应用专用于 Orbit。飞书会将应用的每个事件随机分发给其中一个长连接，因此连接同一应用的其他工具或 Orbit 服务器会分走部分事件。")],
-        "settings.feishuPlatformFeishu": [.text("飞书")],
-        "settings.feishuPlatformLark": [.text("Lark")],
-        "settings.feishuScopeSendAsBot": [.text("以应用身份发送消息")],
-        "settings.feishuScopeP2pMsg": [.text("读取用户发给机器人的私聊消息")],
-        "settings.feishuScopeGroupAtMsg": [.text("读取群聊中 @机器人的消息")],
-        "settings.feishuScopeChatRead": [.text("读取群组信息")],
-        "settings.feishuScopeUserBase": [.text("读取用户基本信息以显示姓名")],
-        "settings.feishuScopeAppSelfManage": [.text("在机器人回复前检查用户是否在应用可用范围内")],
-        "settings.feishuAlertsHint": [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。")],
-        "settings.feishuMessageDetailHint": [.text("默认开启：通知包含工具输入、摘要、失败原因、代理的消息与提问以及待办文本，且均会存储在飞书服务器。关闭后，仅包含会话或项目标题、事件类型和工具名称。")],
-        "settings.feishuApprovalsHint": [.text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")],
-        "settings.feishuShowOrbitHint": [.text("关闭后，卡片不显示“在 Orbit 中打开”按钮，机器人也不会发送任何 Orbit 链接。已发送的通知卡片仍可在飞书内回复；其他操作请自行打开 Orbit。")],
-        "settings.feishuDefaultWorkspaceHint": [.text("向机器人发送新私聊时将在此工作区启动会话。未选择时，机器人会在飞书中请你选择。")],
-        "settings.feishuCopyNameAria": [.text("复制 "), .arg("name")],
-        "settings.feishuConnNotConnected": [.text("未连接")],
-        "settings.feishuConnReplicas": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]])],
-        "settings.feishuChangeAppFailed": [.text("无法更新应用设置")],
-        "settings.feishuAppRemoved": [.text("已移除飞书应用")],
-        "settings.feishuRemoveAppFailed": [.text("无法移除应用")],
-        "settings.feishuBadgeNeedsSecret": [.text("需要重新输入 App Secret")],
-        "settings.feishuBadgeSaved": [.text("已保存")],
-        "settings.feishuYourApp": [.text("你的应用")],
-        "settings.feishuAppProblemTitle": [.text("飞书报告此应用存在问题")],
-        "settings.feishuPlatformLabel": [.text("平台")],
-        "settings.feishuAppIdLabel": [.text("App ID")],
-        "settings.feishuAppSecretLabel": [.text("App Secret")],
-        "settings.feishuSecretUnreadableState": [.text("已保存，但无法读取")],
-        "settings.feishuSecretSavedState": [.text("已保存，不会再次显示。")],
-        "settings.feishuConnectionLabel": [.text("连接状态")],
-        "settings.feishuBotLabel": [.text("机器人")],
-        "settings.feishuLastEventLabel": [.text("最近事件")],
-        "settings.feishuNoEventsYet": [.text("尚未收到事件")],
-        "settings.feishuUseThisApp": [.text("启用此应用")],
-        "settings.feishuUseThisAppHint": [.text("关闭后，Orbit 保留应用配置，但既不建立连接也不通过它发送任何消息。")],
-        "settings.feishuSendAlerts": [.text("向飞书发送通知")],
-        "settings.feishuIncludeDetails": [.text("在通知中包含详细内容")],
-        "settings.feishuAnswerApprovals": [.text("在飞书中处理审批")],
-        "settings.feishuShowOrbit": [.text("在飞书中显示 Orbit 入口")],
-        "settings.feishuDefaultWorkspace": [.text("默认工作区")],
-        "settings.feishuNoDefaultWorkspace": [.text("无默认工作区")],
-        "settings.feishuReplaceCredentials": [.text("更换凭据")],
-        "settings.feishuRemoveAppTitle": [.text("从 Orbit 移除此飞书应用？")],
-        "settings.feishuRemoveAppDescription": [.text("Orbit 将删除其 App ID 和 App Secret。应用本身仍保留在飞书开发者后台。")],
-        "settings.feishuRemoveApp": [.text("移除应用")],
-        "settings.feishuConnectAccount": [.text("绑定你的飞书账号")],
-        "settings.feishuOpenBot": [.text("在飞书中打开机器人")],
-        "settings.feishuSendTest": [.text("给我发送测试消息")],
-        "settings.feishuOwnerHint": [.text("Orbit 会将你的通知发送至此飞书账号，且仅接受该账号的私聊和卡片回复。向机器人发送此处生成的验证码的人将成为拥有者，请妥善保管验证码。")],
-        "settings.feishuGenerateCodeFailed": [.text("无法生成验证码")],
-        "settings.feishuOwnerDisconnected": [.text("飞书账号已解绑")],
-        "settings.feishuOwnerDisconnectedDetail": [.text("重新绑定账号前，Orbit 将停止向飞书发送通知。")],
-        "settings.feishuDisconnectFailed": [.text("无法断开连接")],
-        "settings.feishuTestSent": [.text("测试消息已发送")],
-        "settings.feishuTestSentDetail": [.text("请查看你与机器人的私聊消息。")],
-        "settings.feishuTestFailed": [.text("无法发送测试消息")],
-        "settings.feishuCodeCopied": [.text("验证码已复制")],
-        "settings.feishuCopyCodeFailed": [.text("无法复制验证码")],
-        "settings.feishuCopyByHand": [.text("请手动选中并复制。")],
-        "settings.feishuYourFeishuAccount": [.text("你的飞书账号")],
-        "settings.feishuNotConnected": [.text("未连接")],
-        "settings.feishuConnectedAs": [.text("已绑定为 "), .tag(0, [.arg("name")]), .text("。")],
-        "settings.feishuUnknownOwnerName": [.text("Orbit 无法读取姓名的飞书用户")],
-        "settings.feishuNoOwnerYet": [.text("尚未绑定飞书账号，Orbit 暂时无法向你发送通知。")],
-        "settings.feishuOwnerNameMissingTitle": [.text("Orbit 无法从飞书读取你的姓名")],
-        "settings.feishuOwnerNameMissingDesc": [.text("请在应用的“权限管理”中授予 contact:user.base:readonly 权限并发布新版本，然后重新绑定账号。")],
-        "settings.feishuCopyFixPrompt": [.text("复制修复提示词")],
-        "settings.feishuYourCodeAria": [.text("你的验证码")],
-        "settings.feishuSendCodeHint": [.text("请通过私聊（而非群聊）将此验证码发给机器人。验证码仅一次有效，截止 "), .arg("time"), .text("。")],
-        "settings.feishuDisconnectOwnerTitle": [.text("解绑你的飞书账号？")],
-        "settings.feishuDisconnectOwnerDesc": [.text("Orbit 将停止向飞书发送通知。应用本身保持连接，你随时可以用新验证码重新绑定账号。")],
-        "settings.feishuConnectAccountFirst": [.text("请先绑定你的飞书账号")],
-        "settings.feishuGenerateAnotherCode": [.text("重新生成验证码")],
-        "settings.feishuConnectDifferentAccount": [.text("绑定其他账号")],
-        "settings.feishuAccessOwnerOnly": [.text("仅限你本人")],
-        "settings.feishuAccessOwnerOnlyHint": [.text("将拒绝其他人的私聊，群聊也仅在你手动连接后可用。")],
-        "settings.feishuAccessAvailability": [.text("飞书应用可用范围内的所有人")],
-        "settings.feishuAccessAvailabilityHint": [.text("由飞书的应用可用范围决定。他们可以直接私聊机器人，或在组织内机器人所在的任意群聊中 @机器人，无需逐个连接群聊。")],
-        "settings.feishuOpenToOthers": [.text("向他人开放")],
-        "settings.feishuOpenAccessConsequence": [.text("审批和代理的提问仍只会发给你本人，不会发给提问者。对方只会收到每轮对话的最终回复：不含工具输出、文件或 Orbit 链接。")],
-        "settings.feishuOpenAccessAvailability": [.text("应用的可用范围在飞书开发者后台的“可用范围”中设置。")],
-        "settings.feishuAccessOwnerChannelNote": [.text("仅限登录 Orbit 的你本人更改此项，访问令牌无法修改。")],
-        "settings.feishuOpenAccessConsequenceTitle": [.text("飞书应用可用范围内的任何人都可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")],
-        "settings.feishuBotOpenToast": [.text("机器人已向他人开放")],
-        "settings.feishuBotOwnerOnlyToast": [.text("现在仅你本人可使用该机器人")],
-        "settings.feishuWhoCanUseBot": [.text("谁可以使用机器人")],
-        "settings.feishuSessionsOthersStart": [.text("他人发起的会话")],
-        "settings.feishuWorkspaceLabel": [.text("工作区")],
-        "settings.feishuWorkspaceSafeHint": [.text("建议使用独立的工作区，且文件夹中不包含敏感内容。")],
-        "settings.feishuChooseWorkspace": [.text("选择工作区")],
-        "settings.feishuPermissionModeLabel": [.text("权限模式")],
-        "settings.feishuLimitsLabel": [.text("用量限制")],
-        "settings.feishuLimitsHint": [.text("超出限制的消息不会启动新会话，机器人会告知原因。")],
-        "settings.feishuEachPerson": [.text("每人")],
-        "settings.feishuEachPersonAtATime": [.text("每人同时运行数")],
-        "settings.feishuEachPersonADay": [.text("每人每日会话数")],
-        "settings.feishuEveryoneTogether": [.text("所有人合计")],
-        "settings.feishuEveryoneAtATime": [.text("所有人合计同时运行数")],
-        "settings.feishuEveryoneADay": [.text("所有人合计每日会话数")],
-        "settings.feishuAtATime": [.text("同时运行")],
-        "settings.feishuADay": [.text("每天")],
-        "settings.feishuOpenDevConsole": [.text("打开开发者后台 ↗")],
-        "settings.feishuSaveAccessFailed": [.text("无法保存机器人使用范围")],
-        "settings.feishuOffReasonBotRemoved": [.text("机器人已被移出该群聊。请将其重新拉入群并发送“@bot connect”重新连接。")],
-        "settings.feishuOffReasonOwner": [.text("已关闭：群内 @机器人 不会启动任何会话。")],
-        "settings.feishuOwnSettings": [.text("独立设置")],
-        "settings.feishuUsesSettingsAbove": [.text("使用上方设置")],
-        "settings.feishuOpenGroupOff": [.text("已关闭：群内 @机器人 不会启动会话，机器人会回复提示。")],
-        "settings.feishuOpenGroupIdle": [.text("仅限你本人使用时暂不生效。")],
-        "settings.feishuFirstUseUnknown": [.text("飞书未提供姓名的用户")],
-        "settings.feishuFirstUseTodayAt": [.text("今天 "), .arg("time")],
-        "settings.feishuFirstUseOnDateAt": [.arg("date"), .text(" "), .arg("time")],
-        "settings.feishuSessionsToday": [.plural("count", ["one": [.text("今日 1 个会话")], "other": [.text("今日 "), .arg("count"), .text(" 个会话")]])],
-        "settings.feishuFirstUsedBy": [.text("首次由 "), .arg("who"), .text(" 于"), .arg("when"), .text("使用 · "), .arg("today")],
-        "settings.feishuChangeGroupFailed": [.text("无法更新群聊设置")],
-        "settings.feishuUnnamedGroup": [.text("未命名群聊")],
-        "settings.feishuGroupRemoved": [.text("已移除群聊")],
-        "settings.feishuRemoveGroupFailed": [.text("无法移除群聊")],
-        "settings.feishuEveryoneInGroup": [.text("群内所有人")],
-        "settings.feishuPeopleAndYou": [.plural("count", ["one": [.arg("count"), .text(" 人和你")], "other": [.arg("count"), .text(" 人和你")]])],
-        "settings.feishuGroupSummary": [.arg("workspace"), .text(" · "), .arg("mode"), .text("模式 · "), .arg("who"), .text(" · 最多同时 "), .arg("concurrent"), .text(" 个，每天 "), .arg("perDay"), .text(" 个")],
-        "settings.feishuCopiedFixPrompt": [.text("已复制修复提示词")],
-        "settings.feishuRemoveGroupTitle": [.text("从 Orbit 移除“"), .arg("name"), .text("”？")],
-        "settings.feishuRemoveGroupDesc": [.text("重新连接前，群内 @机器人 不会启动新会话。已启动的会话会保留。")],
-        "settings.feishuRemoveGroup": [.text("移除群聊")],
-        "settings.feishuGroupsHintOwnerOnly": [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会回复链接，供你选择工作区、权限模式和允许发起会话的成员。仅支持连接本组织内的群聊。")],
-        "settings.feishuGroupsHintOpen": [.text("应用可用范围内的所有人都可以在机器人所在的任意组织内群聊中使用上方设置与机器人对话。如需为某个群单独配置工作区、模式或成员，请在群内发送“@bot connect”。含外部组织成员的群聊不会被响应。")],
-        "settings.feishuAWorkspace": [.text("某个工作区")],
-        "settings.feishuGroupsTitle": [.text("群聊")],
-        "settings.feishuLoadGroupsFailed": [.text("无法加载群聊列表")],
-        "settings.feishuNoGroupUsedYet": [.text("尚无群聊使用过该机器人。")],
-        "settings.feishuNoGroupsConnected": [.text("尚未连接任何群聊。")],
-        "settings.feishuAppSaved": [.text("飞书应用已保存")],
-        "settings.feishuAppSavedDetail": [.text("飞书已验证通过该 App ID 和 App Secret。")],
-        "settings.feishuConnectYourApp": [.text("连接你的应用")],
-        "settings.feishuSecretReenterPlaceholder": [.text("再次输入 App Secret")],
-        "settings.feishuSecretPastePlaceholder": [.text("粘贴 App Secret")],
-        "settings.feishuSecretVerifyHint": [.text("保存前 Orbit 会向飞书验证凭据是否有效，密钥会加密保存且永不再展示。")],
-        "settings.feishuSaveAppFailed": [.text("无法保存应用")],
-        "settings.feishuCopiedName": [.text("已复制 "), .arg("name")],
-        "settings.feishuCopyNameFailed": [.text("无法复制 "), .arg("name")],
-        "settings.feishuSetupStepsTitle": [.text("在飞书中配置应用")],
-        "settings.feishuStep1Title": [.text("创建企业自建应用")],
-        "settings.feishuStep1Body": [.text("在"), .tag(0, [.text("飞书")]), .text("或"), .tag(1, [.text("Lark")]), .text("开发者后台创建企业自建应用并添加机器人能力。在企业工作区中，发布应用通常需要管理员审批。")],
-        "settings.feishuStep2Title": [.text("授予以下权限")],
-        "settings.feishuStep2Note": [.text("请勿授予读取群内全部消息的权限：只有 @机器人的消息才会发送给 Orbit。")],
-        "settings.feishuStep3Title": [.text("先在 Orbit 中填写 App ID 和 App Secret")],
-        "settings.feishuStep3Body": [.text("从应用的凭证页面复制并填写到本页表单中保存，然后等待 Orbit 显示已连接。")],
-        "settings.feishuStep4Title": [.text("切换为长连接接收方式")],
-        "settings.feishuStep4Body": [.text("回到开发者后台，将事件和回调的接收方式都设为“使用长连接接收事件”，然后订阅以下事件：")],
-        "settings.feishuStep4CallbackIntro": [.text("以及以下回调：")],
-        "settings.feishuStep4Note": [.text("只有在 Orbit 已连接到应用后，开发者后台才能保存长连接配置，因此需要先在 Orbit 中填写凭据。")],
-        "settings.feishuStep5Title": [.text("发布应用")],
-        "settings.feishuStep5Body": [.text("配置应用可用范围（至少包含你本人以及要使用的群聊成员）并发布一个版本。")],
-        "settings.feishuGroupModeDefault": [.text("默认")],
-        "settings.feishuGroupModeDefaultHint": [.text("代理在编辑文件或运行命令前会先询问你。")],
-        "settings.feishuGroupModePlan": [.text("计划")],
-        "settings.feishuGroupModePlanHint": [.text("代理仅读取与规划，不做任何修改。")],
-        "settings.feishuGroupModeAcceptEdits": [.text("自动接受编辑")],
-        "settings.feishuGroupModeAcceptEditsHint": [.text("代理可直接编辑文件，运行命令前会询问你。")],
-        "settings.feishuGroupModeAuto": [.text("自动")],
-        "settings.feishuGroupModeAutoHint": [.text("代理自行判断哪些操作可以安全执行。")],
-        "settings.feishuGroupModeDontAsk": [.text("不再询问")],
-        "settings.feishuGroupModeDontAskHint": [.text("未预先允许的操作会直接拒绝，不再询问你。")],
-        "settings.feishuGroupModeBypass": [.text("跳过检查")],
-        "settings.feishuGroupModeBypassHint": [.text("代理不经任何检查直接执行所有操作，仅适用于无敏感数据的工作区。")],
-        "settings.feishuGroupConsequence": [.text("此群聊中的成员可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")],
-        "settings.feishuItsRunner": [.text("其运行器")],
-        "settings.feishuConnectGroupTitle": [.text("连接飞书群聊")],
-        "settings.feishuConnectLinkExpiredTitle": [.text("此链接已过期或已被使用")],
-        "settings.feishuConnectLinkExpiredDesc": [.text("请在群聊中重新发送“@bot connect”，并在 30 分钟内打开新卡片中的链接。")],
-        "settings.feishuBackToFeishuSettings": [.text("返回飞书设置")],
-        "settings.feishuGroupConnectedToast": [.text("群聊已连接")],
-        "settings.feishuGroupConnectedDetail": [.text("“"), .arg("group"), .text("”现在可以在“"), .arg("workspace"), .text("”中启动会话。")],
-        "settings.feishuTheGroup": [.text("该群聊")],
-        "settings.feishuTheWorkspace": [.text("该工作区")],
-        "settings.feishuThisGroup": [.text("此群聊")],
-        "settings.feishuConnectGroupDesc": [.text("将"), .tag(0, [.arg("group")]), .text("连接到 Orbit 后，群成员可通过 @机器人 发起会话。他们的消息会作为指令发给机器上的代理，请谨慎选择。")],
-        "settings.feishuConnectGroupAlreadyConnected": [.text(" 此群聊已连接：确认后将覆盖原有设置。")],
-        "settings.feishuConnectThisGroupAria": [.text("连接此群聊")],
-        "settings.feishuConnectGroupWorkspaceHint": [.text("来自此群聊的会话将在此打开。建议使用独立工作区，且文件夹内不含敏感文件。")],
-        "settings.feishuConnectGroupConsequenceDesc": [.text("审批和代理的提问只会私聊发给你本人，不会发到群里。群成员无法更改权限模式。")],
-        "settings.feishuWhoCanStartSessions": [.text("谁可以启动会话")],
-        "settings.feishuOnlyThesePeople": [.text("仅限以下成员")],
-        "settings.feishuAllowedSendersAria": [.text("允许发送者")],
-        "settings.feishuUnnamedMember": [.text("飞书未提供姓名的成员")],
-        "settings.feishuNobodyElseInGroup": [.text("此群聊中暂时没有其他成员。")],
-        "settings.feishuMembersUnreadableWarning": [.text("Orbit 无法从飞书读取群成员列表，目前只能选择允许群内所有人。请检查应用是否具有 im:chat:readonly 权限且仍在群内，然后重新打开链接。")],
-        "settings.feishuAlwaysStartYourself": [.text("你本人始终可以启动会话。")],
-        "settings.feishuSessionsAtSameTime": [.text("同时运行的会话数")],
-        "settings.feishuNewSessionsPerDay": [.text("每日新会话上限")],
-        "settings.feishuConnectGroupFailed": [.text("无法连接群聊")],
-        "settings.feishuConnectGroupAction": [.text("连接群聊")],
-        "settings.feishuApproveAppAria": [.text("批准飞书应用")],
-        "settings.feishuApproveAppTitle": [.text("批准飞书应用？")],
-        "settings.feishuAppApprovedToast": [.text("已批准飞书应用")],
-        "settings.feishuAppApprovedDetail": [.text("Orbit 已保存你的应用并开始连接飞书。")],
-        "settings.feishuSetupDeclinedToast": [.text("已拒绝配置请求")],
-        "settings.feishuSetupCodeNotFound": [.text("未找到此配置码，请让代理重新发起配置请求。")],
-        "settings.feishuSetupCodeUnavailable": [.text("配置码不可用")],
-        "settings.feishuVerificationCode": [.text("验证码")],
-        "settings.feishuRequestedFrom": [.text("请求来源")],
-        "settings.feishuSameNetworkBadge": [.text("与此浏览器处于同一网络")],
-        "settings.feishuOrbitAccount": [.text("Orbit 账号")],
-        "settings.feishuSetupExpiredTitle": [.text("此配置请求已过期")],
-        "settings.feishuSetupStatusTitle": [.text("此配置请求状态为 "), .arg("status")],
-        "settings.feishuSetupRetryDesc": [.text("如果仍想连接此应用，请让代理发起新的配置请求。")],
-        "settings.feishuReplaceAppWarningTitle": [.text("这将替换你当前的飞书应用")],
-        "settings.feishuReplaceAppWarningNoGroups": [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除其已连接的群聊设置、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")],
-        "settings.feishuReplaceAppWarningWithGroups": [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除全部 "), .arg("count"), .text(" 个已连接的群聊路由、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")],
-        "settings.feishuApproveSecretPlaceholder": [.text("从飞书或 Lark 开发者后台粘贴 App Secret")],
-        "settings.feishuApproveSecretHint": [.text("Orbit 会向飞书验证此 App Secret 并加密保存，绝不会向代理或此处再次展示。")],
-        "settings.feishuReplaceConfirmCheck": [.text("我了解这将替换我当前的飞书应用并删除其已连接的群聊设置。")],
-        "settings.feishuApproveFailed": [.text("无法批准应用")],
-        "settings.feishuDeclineFailed": [.text("无法拒绝请求")],
-        "settings.feishuDecline": [.text("拒绝")],
-        "settings.feishuApproveAndConnect": [.text("批准并连接")],
-        "settings.feishuStartAgentFailed": [.text("无法启动 Orbit 配置代理")],
-        "settings.feishuSetUpWithAgent": [.text("使用代理自动配置")],
-        "settings.feishuSetUpWithAgentHelp": [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中 — 它会引导或操作飞书 / Lark 开发者后台、暂存你的 App ID，并在需要你批准和填写 App Secret 时暂停。")],
-        "settings.feishuSetUpWithOrbitAgent": [.text("使用 Orbit 代理配置")],
-        "settings.feishuOpensCloudBrowser": [.text("将打开带有 Orbit 云浏览器的会话")],
-        "settings.feishuOr": [.text("或")],
-        "settings.feishuConfigureWithAgentAria": [.text("使用代理配置")],
-        "settings.feishuConfigureWithAgentTitle": [.text("使用代理配置或排查故障")],
-        "settings.feishuConfigureWithAgentHelp": [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用 — 每当需要你的批准或 App Secret 时，Orbit 都会暂停等待确认。")],
-        "settings.feishuConfigureWithOrbitAgent": [.text("使用 Orbit 代理配置")],
-        "settings.feishuHaveSetupCodeLink": [.text("已有代理生成的配置码？在此输入")],
-        "settings.feishuSetupCodeAria": [.text("飞书配置码")],
-        "settings.feishuCheckCode": [.text("验证配置码")],
-        "settings.feishuGenerateOwnerCodeFailed": [.text("无法生成绑定码")],
-        "settings.feishuCopiedCode": [.text("已复制验证码")],
-        "settings.feishuCopyCodeShortFailed": [.text("无法复制验证码")],
-        "settings.feishuSetupProgressAria": [.text("飞书配置进度")],
-        "settings.feishuTrackerStep1Title": [.text("创建并配置应用")],
-        "settings.feishuTrackerStep1Saved": [.arg("platform"), .text(" 应用 "), .arg("appId"), .text(" 已保存。")],
-        "settings.feishuTrackerStep1Staged": [.text("代理已暂存一个飞书应用，正在等待你的批准。")],
-        "settings.feishuTrackerStep1Default": [.text("代理将在飞书或 Lark 中创建应用、添加机器人能力、授予 6 项权限并暂存 App ID。")],
-        "settings.feishuTrackerStep2Title": [.text("在 Orbit 中批准")],
-        "settings.feishuTrackerStep2Done": [.text("已批准并使用加密的 App Secret 保存。")],
-        "settings.feishuTrackerStep2Pending": [.text("请在批准卡片或打开的浏览器标签页中核对验证码并粘贴 App Secret。")],
-        "settings.feishuNoBrowserCodeLink": [.text("那台机器没有浏览器？输入配置码")],
-        "settings.feishuTrackerStep3Title": [.text("已连接并启用事件")],
-        "settings.feishuTrackerStep3WaitApproval": [.text("批准后，Orbit 会建立长连接，随后代理即可开启事件订阅并发布应用。")],
-        "settings.feishuTrackerStep3Connected": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("。代理现在可以完成长连接配置并发布应用。")],
-        "settings.feishuTrackerStep3ConnectedAs": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("，机器人为 "), .arg("botName"), .text("。代理现在可以完成长连接配置并发布应用。")],
-        "settings.feishuTrackerStep3Connecting": [.text("正在通过长连接连接到飞书…")],
-        "settings.feishuTrackerStep4Title": [.text("账号已绑定并验证")],
-        "settings.feishuTrackerStep4WaitPublish": [.text("发布应用后，在此生成一次性验证码并私聊发给机器人（切勿发给代理）。")],
-        "settings.feishuTrackerStep4Ready": [.text("应用发布后，在此生成一次性验证码并通过私聊发给机器人。")],
-        "settings.feishuTrackerStep4ConnectedAs": [.text("已绑定为 "), .arg("name"), .text("。")],
-        "settings.feishuTrackerStep4NameMissing": [.text("已绑定，但 Orbit 无法读取你的姓名 — 请检查是否已授予并发布 contact:user.base:readonly 权限。")],
-        "settings.feishuOneTimeOwnerCodeAria": [.text("你的一次性绑定码")],
-        "settings.feishuOpenBotShort": [.text("在飞书中打开机器人")],
-        "settings.feishuGenerateOwnerCode": [.text("生成绑定码")],
-        "settings.feishuHavingTrouble": [.text("遇到问题？")],
-        "settings.feishuTroublePromptHint": [.text("将以下内容粘贴到你的编程代理中，以诊断并修复飞书配置问题：")],
-        "settings.poolCapResetDatePattern": [.text("M月d日")],
-        "settings.poolListSeparator": [.text("、")],
-        "settings.poolListLastSeparator": [.text("、")],
-        "settings.runnerAccountRemoveTitle": [.text("移除 "), .arg("name"), .text("？")],
-        "settings.runnerAccountRemoveDetail": [.text("其会话会先迁移到其他账号。使用它的工作区将切换为默认账号。")],
-        "settings.runnerDefaultRemoveDetail": [.text("Orbit 将停止在 "), .arg("runner"), .text(" 上使用该账号。其登录状态仍保留在机器上，终端里的 "), .arg("cli"), .text(" 可继续使用。指定该账号的工作区将改为自动选择。")],
-        "settings.runnerAccountRemoveDetailAutomatic": [.text("其会话会先迁移到其他账号，然后从 "), .arg("runner"), .text(" 删除该登录状态。指定该账号的工作区将改为自动选择。")],
-        "settings.runnerAccountRemoveDetailLast": [.text("其登录状态将从 "), .arg("runner"), .text(" 删除。删除后，Orbit 会重新在该机器上使用 "), .arg("name"), .text("，指定此账号的工作区也将改用它。")],
-        "settings.runnerDefaultRemovedLine": [.arg("name"), .text(" · Orbit 未使用 "), .arg("dir")],
-        "settings.runnerDefaultUseAgain": [.text("重新启用")],
-        "settings.runnerDefaultUseAgainFailed": [.text("无法重新启用 "), .arg("name")],
-        "settings.accountSelectDefaultRemoved": [.text("已从 Orbit 移除 — 会话将自动选择账号")],
-        "settings.accountSelectGoneAutomatic": [.text("不在此运行器上 — 会话将自动选择账号")],
-        "settings.runnerAccountInUseOne": [.text("此 "), .arg("engine"), .text(" 账号上有一个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")],
-        "settings.runnerAccountInUseMany": [.text("此 "), .arg("engine"), .text(" 账号上有 "), .arg("count"), .text(" 个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")],
-        "settings.runnerAccountMovingOne": [.text("正在将一个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在该轮结束后迁出并移除此账号")],
-        "settings.runnerAccountMovingMany": [.text("正在将 "), .arg("count"), .text(" 个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在轮次结束后迁出并移除此账号")],
-        "settings.runnerAccountInUseOpen": [.text("打开会话")],
-        "settings.runnerAccountInUseRunning": [.text("运行中")],
-        "settings.runnerAccountInUseWaiting": [.text("等待输入")],
-        "settings.runnerAccountInUseUntitled": [.text("未命名会话")],
-        "settings.runnerAccountSetDefault": [.text("设为默认")],
-        "settings.runnerAccountSetDefaultHint": [.text("将此登录移至 ~/.claude，终端也会使用该账号")],
-        "settings.runnerAccountSetDefaultOffline": [.text("运行器已离线")],
-        "settings.runnerAccountSetDefaultUpdate": [.text("请先更新运行器，再在其上设置默认 Claude Code 账号")],
-        "settings.runnerAccountSetDefaultBusy": [.text("此运行器正在切换默认账号")],
-        "settings.runnerAccountSetDefaultTitle": [.text("将 "), .arg("name"), .text(" 设为默认账号？")],
-        "settings.runnerAccountSetDefaultDetail": [.arg("name"), .text(" 的登录将移至 "), .arg("defaultDir"), .text("，"), .arg("defaultName"), .text(" 的登录将移至 "), .arg("dir"), .text("。此后在 "), .arg("runner"), .text(" 终端中运行 Claude Code 将使用 "), .arg("name"), .text("（请重启已打开的终端）。现有会话仍保留在原账号上，进行中的轮次会先完成，工作区也会保留其原账号设置。")],
-        "settings.runnerAccountSetDefaultConfirm": [.text("设为默认")],
-        "settings.runnerAccountSettingDefault": [.text("正在将 "), .arg("name"), .text(" 设为默认账号")],
-        "settings.runnerAccountSettingDefaultOne": [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 1 个会话完成当前轮次")],
-        "settings.runnerAccountSettingDefaultMany": [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 "), .arg("count"), .text(" 个会话完成当前轮次")],
-        "settings.runnerAccountSettingDefaultTerminal": [.text("同时也会等待该机器终端中正在运行的 Claude Code 退出。")],
-        "settings.runnerAccountSetDefaultFailed": [.text("无法将 "), .arg("name"), .text(" 设为默认账号")],
-        "settings.runnerAccountSetDefaultUnchanged": [.text("两个账号的登录均保持原样。")],
-        "settings.runnerAccountFormerDefault": [.text("原默认账号")],
-        "settings.runnerDefaultSignOutTitle": [.text("退出登录 "), .arg("name"), .text("？")],
-        "settings.runnerDefaultSignOutDetail": [.text("其登录状态将从 "), .arg("runner"), .text(" 删除，历史记录和设置会保留。")],
-        "settings.runnerDefaultSignOutTerminal": [.arg("runner"), .text(" 终端中的 "), .arg("command"), .text(" 也会一并退出登录。")],
-        "settings.runnerDefaultSignOutConfirm": [.text("退出登录")],
-        "settings.runnerDefaultSignOut": [.text("退出登录…")],
-        "settings.runnerDefaultSigningOut": [.text("正在退出登录…")],
-        "settings.runnerDefaultSignOutRunningOne": [.arg("name"), .text(" 上有 1 个会话正在运行，仍要退出登录吗？")],
-        "settings.runnerDefaultSignOutRunningMany": [.arg("name"), .text(" 上有 "), .arg("count"), .text(" 个会话正在运行，仍要退出登录吗？")],
-        "settings.runnerDefaultSignOutRunningDetail": [.text("在重新登录之前，这些会话将无法继续运行。")],
-        "settings.runnerDefaultSignOutFailed": [.text("无法退出登录 "), .arg("name")],
-        "settings.runnerUpdatingTitle": [.text("运行器更新中")],
-        "settings.runnerUpdatingTag": [.text("运行器更新中")],
-        "settings.runnerStoppingTitle": [.text("运行器正在停止")],
-        "settings.runnerStoppingTag": [.text("运行器正在停止")],
-        "settings.runnerUpdatingQueued": [.text("排队中")],
-        "settings.runnerUpdatingTheRunner": [.text("运行器")],
-        "settings.runnerUpdatingIt": [.text("它")],
-        "settings.runnerUpdatingTurnsFinish": [.plural("count", ["one": [.text("1 个轮次完成")], "other": [.arg("count"), .text(" 个轮次完成")]])],
-        "settings.runnerUpdatingMoreTurns": [.text("其余 "), .arg("count"), .text(" 个")],
-        "settings.runnerUpdatingStoppingLead": [.arg("who"), .text(" 正在停止。")],
-        "settings.runnerUpdatingToVersionLead": [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。")],
-        "settings.runnerUpdatingBareLead": [.arg("who"), .text(" 正在更新。")],
-        "settings.runnerUpdatingStartsNoNewWork": [.text("在 "), .arg("turns"), .text(" 之前不会启动新任务：")],
-        "settings.runnerUpdatingTurnsEnd": [.text("。")],
-        "settings.runnerUpdatingSessionStartsRightAfter": [.text("完成后此会话将立即启动。")],
-        "settings.runnerUpdatingSessionStartsOnceBack": [.arg("who"), .text(" 恢复后此会话将启动。")],
-        "settings.runnerUpdatingMessageStopsAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后停止。恢复后将发送此消息。")],
-        "settings.runnerUpdatingMessageStopsNow": [.arg("who"), .text(" 正在停止。恢复后将发送此消息。")],
-        "settings.runnerUpdatingMessageUpdatesToAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")],
-        "settings.runnerUpdatingMessageUpdatesAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新。完成后将立即发送此消息。")],
-        "settings.runnerUpdatingMessageUpdatesToNow": [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")],
-        "settings.runnerUpdatingMessageUpdatesNow": [.arg("who"), .text(" 正在更新。完成后将立即发送此消息。")],
-        "settings.runnerUpdatingWaitingLessThanMinute": [.text("已等待不到 1 分钟")],
-        "settings.runnerUpdatingWaitingMinutes": [.text("已等待 "), .arg("minutes"), .text(" 分钟")],
-        "settings.runnerUpdatingWaitingHours": [.text("已等待 "), .arg("hours"), .text(" 小时")],
-        "settings.runnerUpdatingWaitingHoursMinutes": [.text("已等待 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "settings.machineSetupTitle": [.text("配置 "), .arg("machine")],
-        "settings.machineSetupNeedsUpdate": [.arg("machine"), .text(" 当前版本无法检查文件夹，且无法自动更新。")],
-        "settings.machineSetupOpenMachine": [.text("打开机器")],
-        "settings.machineSetupFolder": [.text("文件夹")],
-        "settings.machineSetupNewFolderName": [.text("名称")],
-        "settings.machineSetupFolderHint": [.text("如果该文件夹已存在则直接使用，否则自动创建。")],
-        "settings.machineSetupNewFolderMeta": [.text("新建文件夹 · 会话启动时创建。")],
-        "settings.machineSetupNewFolderDone": [.text("新建文件夹 · 会话启动时创建")],
-        "settings.machineSetupNewFolderInvalid": [.text("仅限字母、数字、点、短横线和下划线，最多 64 个字符。")],
-        "settings.machineSetupNewFolderIsFile": [.arg("machine"), .text(" 上已存在同名文件，请换一个名称。")],
-        "settings.machineSetupOr": [.text("或")],
-        "settings.machineSetupFolderNameInstead": [.text("改为输入文件夹名称")],
-        "settings.machineSetupFromGithub": [.text("从 GitHub 克隆")],
-        "settings.machineSetupNewTag": [.text("新")],
-        "settings.machineSetupGithubMeta": [.text("克隆你在 GitHub 上可访问的仓库。Orbit 会代为认证以完成克隆与提交代码，不会在机器上保存凭据。")],
-        "settings.machineSetupConnectGithub": [.text("连接 GitHub")],
-        "settings.machineSetupConnectGithubMeta": [.text("打开 GitHub 完成授权后返回此处。")],
-        "settings.machineSetupGithubSignInAgain": [.text("@"), .arg("login"), .text(" 需要重新登录。")],
-        "settings.machineSetupReconnectGithub": [.text("重新连接 GitHub")],
-        "settings.machineSetupGithubConnectFailed": [.text("无法开始连接 GitHub："), .arg("why")],
-        "settings.machineSetupGithubAccount": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub")],
-        "settings.machineSetupGithubAccountWithRepos": [.plural("count", ["one": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")], "other": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")]])],
-        "settings.machineSetupGithubSearch": [.text("搜索你的仓库")],
-        "settings.machineSetupGithubNotListed": [.text("未在列表中？")],
-        "settings.machineSetupGithubAddRepositories": [.text("在 GitHub 上添加仓库")],
-        "settings.machineSetupGithubLoading": [.text("正在加载你的仓库…")],
-        "settings.machineSetupGithubNone": [.text("没有匹配的仓库。")],
-        "settings.machineSetupGithubListFailed": [.text("无法获取仓库列表："), .arg("why")],
-        "settings.machineSetupGithubPrivate": [.text("私有")],
-        "settings.machineSetupGithubClonedMeta": [.text("会在会话启动前完成克隆，工作成果将提交回 GitHub。")],
-        "settings.machineSetupOtherBranch": [.text("其他分支")],
-        "settings.machineSetupDefaultBranch": [.text("默认分支")],
-        "settings.machineSetupBranch": [.text("分支")],
-        "settings.machineSetupGithubFolderExists": [.arg("machine"), .text(" 上已存在该文件夹，请换一个名称。")],
-        "settings.machineSetupGithubDone": [.text("已在会话启动前克隆")],
-        "settings.machineSetupGithubDonePath": [.arg("repository"), .text(" → "), .arg("path")],
-        "settings.machineSetupCloneUpdating": [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持克隆。")],
-        "settings.machineSetupCloneNeedsUpdate": [.arg("machine"), .text(" 当前版本无法克隆，且无法自动更新。")],
-        "settings.machineSetupPushedJustNow": [.text("刚刚推送")],
-        "settings.machineSetupPushedMinutesAgo": [.plural("count", ["one": [.arg("count"), .text(" 分钟前推送")], "other": [.arg("count"), .text(" 分钟前推送")]])],
-        "settings.machineSetupPushedHoursAgo": [.plural("count", ["one": [.arg("count"), .text(" 小时前推送")], "other": [.arg("count"), .text(" 小时前推送")]])],
-        "settings.machineSetupPushedYesterday": [.text("昨天推送")],
-        "settings.machineSetupPushedOnDate": [.text("推送于 "), .arg("date")],
-        "settings.machineSetupDateSameYearPattern": [.text("M月d日")],
-        "settings.machineSetupDateOtherYearPattern": [.text("yyyy年M月d日")],
-        "settings.machineSetupChange": [.text("更改")],
-        "settings.machineSetupChecking": [.text("正在 "), .arg("machine"), .text(" 上检查…")],
-        "settings.machineSetupNoSuchDirectory": [.arg("machine"), .text(" 上不存在该目录。")],
-        "settings.machineSetupFoundPrefix": [.text("已找到 · ")],
-        "settings.machineSetupNotGit": [.text("不是 Git 仓库 — 会话将共用此目录而不会隔离。")],
-        "settings.machineSetupGit": [.text("Git 仓库")],
-        "settings.machineSetupGitBranch": [.text("Git 仓库 · "), .arg("branch")],
-        "settings.machineSetupNotADirectory": [.arg("machine"), .text(" 上该路径不是目录。")],
-        "settings.machineSetupNoAnswer": [.arg("machine"), .text(" 未响应。")],
-        "settings.machineSetupCouldNotCheck": [.text("无法在 "), .arg("machine"), .text(" 上检查："), .arg("why")],
-        "settings.machineSetupCheckAgain": [.text("重新检查")],
-        "settings.machineSetupOnAKey": [.text("API 密钥")],
-        "settings.machineSetupOnAPool": [.text("账号池")],
-        "settings.machineSetupNewWorkspaceTitle": [.text("在 "), .arg("machine"), .text(" 上新建工作区")],
-        "settings.machineSetupNewWorkspaceLead": [.text("选择此工作区在 "), .arg("machine"), .text(" 上使用的文件夹。其会话可读写该文件夹中的所有内容。")],
-        "settings.machineSetupNewFolderWithWorkspace": [.text("新建文件夹 · 随工作区一同创建。")],
-        "settings.machineSetupName": [.text("名称")],
-        "settings.machineSetupNamePlaceholder": [.text("与文件夹同名")],
-        "settings.machineSetupNameHint": [.text("未修改时与文件夹同名，将显示在侧边栏中。")],
-        "settings.machineSetupNameEdited": [.text("将显示在侧边栏中，之后可随时重命名。")],
-        "settings.machineSetupNameEmpty": [.text("请为工作区输入名称。")],
-        "settings.machineSetupOfflineCreate": [.arg("machine"), .text(" 已离线，恢复在线后才能检查文件夹。")],
-        "settings.machineSetupConnectingCreate": [.text("正在等待 "), .arg("machine"), .text(" 连接，连上后即可检查文件夹。")],
-        "settings.machineSetupUpdatingCreate": [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持检查文件夹。")],
-        "settings.machineSetupFolderOrPathHint": [.arg("root"), .text(" 下的文件夹名或完整路径。已存在则直接使用，否则自动创建。")],
-        "settings.machineSetupPathUnchecked": [.arg("machine"), .text(" 上线后会检查完整路径。")],
-        "settings.machineSetupCreate": [.text("创建工作区")],
-        "settings.machineSetupCreateFailed": [.text("无法创建工作区："), .arg("why")],
-        "settings.machineSetupComposerPlaceholder": [.text("向 "), .arg("machine"), .text(" 发送任务…")],
-        "settings.machineSetupHeldWaiting": [.text("正在等待 "), .arg("machine"), .text(" — 两步完成后立即发送")],
-        "settings.machineSetupCreatedWorkspace": [.text("已创建工作区")],
-        "settings.machineSetupCreatedOn": [.text("位于")],
-        "settings.machineSetupCreatedRename": [.text("重命名")],
-        "settings.machineSetupCreatedSettings": [.text("设置")],
-        "settings.machineSetupCreatedRenameLabel": [.text("工作区名称")],
-        "settings.machineSetupCreatedRenameFailed": [.text("无法重命名工作区")],
-        "settings.machineSetupCloneCloning": [.text("正在克隆")],
-        "settings.machineSetupCloneWaiting": [.text("等待克隆")],
-        "settings.machineSetupCloneCouldNot": [.text("无法克隆 "), .arg("repository"), .text("。")],
-        "settings.machineSetupCloneCouldNotWhy": [.text("无法克隆 "), .arg("repository"), .text("："), .arg("why")],
-        "settings.machineSetupCloneAppRemoved": [.text("Orbit 的 GitHub App 已从 "), .arg("repository"), .text(" 移除。")],
-        "settings.machineSetupCloneInstallOnGithub": [.text("在 GitHub 上安装")],
-        "settings.machineSetupCloneSignInExpired": [.text("你的 GitHub 登录已过期。")],
-        "settings.machineSetupCloneReconnect": [.text("重新连接 GitHub")],
-        "settings.machineSetupCloneRetry": [.text("重试")],
-        "settings.machineSetupCloneRetryFailed": [.text("无法重试克隆")],
-        "settings.machineSetupCloneStartsWhenDone": [.text("克隆完成后启动")],
-        "settings.machineSetupStartASession": [.text("发起会话")],
-        "settings.machineSetupEnrollNextTitle": [.text("下一步：发起你的第一个会话")],
-        "settings.machineSetupEnrollNextBody": [.text("直接说出你想做的事。Orbit 会在同一界面只向你确认两件需要你决定的事：工作文件夹以及要登录的编程 CLI。")],
-        "settings.machineSetupEnrollOpenMachine": [.text("改为打开机器页面")],
-        "settings.machineSetupRegisterNext": [.text("现在已显示在“机器与模型”页面的“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")],
-        "settings.machineSetupRegisterNextInSettings": [.text("现在已显示在左侧“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")],
-        "settings.machineSetupMachineEmpty": [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹，或直接在此新建。")],
-        "settings.machineSetupUseApiKey": [.text("使用 API 密钥")],
-        "settings.machineSetupPageTitle": [.text("新建会话")],
-        "settings.machineSetupMachineEmptyHere": [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹。")],
-        "settings.machineSetupRunnerWorkspacesTap": [.text("点按工作区即可打开其会话。")],
-        "settings.machineSetupNoWorkspacesYet": [.text("还没有工作区")],
-        "settings.machineSetupNoWorkspacesDetail": [.text("会话启动时会自动创建对应的工作区。")],
-        "settings.runnerOnline": [.text("在线")],
-        "settings.runnerOffline": [.text("离线")],
-        "settings.runnerLineSeparator": [.text(" · ")],
-        "settings.runnerOfflineLastSeen": [.text("离线 · 上次在线 "), .arg("when")],
-        "settings.runnerLocation": [.text("📍 "), .arg("place")],
-        "settings.runnerLocationViaProxy": [.text("📍 "), .arg("place"), .text("（经代理）")],
-        "settings.runnerVersionTag": [.text("v"), .arg("version")],
-        "settings.runnerRunningOf": [.text("运行中 "), .arg("active"), .text("/"), .arg("max")],
-        "settings.runnerSlots": [.arg("active"), .text("/"), .arg("max")],
-        "settings.runnerAdd": [.text("添加机器")],
-        "settings.runnerAddFooter": [.text("在新机器上运行一条命令 — 它会安装 Orbit，然后让你确认该机器归你所有。")],
-        "settings.runnerNeedsAttention": [.text("需要注意")],
-        "settings.runnerCapacity": [.text("容量")],
-        "settings.runnerEngines": [.text("引擎")],
-        "settings.runnerWorkspaces": [.text("工作区")],
-        "settings.runnerAbout": [.text("关于此运行器")],
-        "settings.runnerResources": [.text("资源")],
-        "settings.managedRunnerNotReported": [.text("运行器就绪后即可查看。")],
-        "settings.runnerResourcesCpu": [.text("CPU")],
-        "settings.runnerResourcesMemory": [.text("内存")],
-        "settings.runnerResourcesLive": [.text("实时 · 每 30 秒 · 最近 1 小时")],
-        "settings.runnerResourcesOffline": [.text("离线")],
-        "settings.runnerResourcesDiskOnly": [.text("磁盘数据读取自你的工作区")],
-        "settings.runnerResourcesUpdate": [.text("更新运行器")],
-        "settings.runnerResourcesNoReading": [.text("暂无读数")],
-        "settings.runnerResourcesMemoryFull": [.text("内存将满 — 新会话启动可能会变慢。")],
-        "settings.runnerResourcesLastReading": [.text("离线 · 上次读数 "), .arg("ago")],
-        "settings.runnerResourcesPredates": [.text("此运行器版本过旧，不支持 "), .arg("what"), .text(" 读数。")],
-        "settings.runnerCpuOneCore": [.text("1 核")],
-        "settings.runnerCpuCores": [.arg("count"), .text(" 核")],
-        "settings.runnerCpuLoad": [.text("负载 "), .arg("load")],
-        "settings.runnerDiskFree": [.text("剩余 "), .arg("free"), .text(" GB")],
-        "settings.runnerMaxConcurrent": [.text("最大并发数")],
-        "settings.runnerMaxConcurrentHint": [.text("此机器同时运行的最大会话数。")],
-        "settings.runnerMaxConcurrentUnit": [.text("个同时会话")],
-        "settings.runnerMaxConcurrentDecrease": [.text("减少最大并发数")],
-        "settings.runnerMaxConcurrentIncrease": [.text("增加最大并发数")],
-        "settings.runnerRunningNow": [.arg("active"), .text(" 个运行中")],
-        "settings.runnerMaxBelowRunning": [.text("当前运行中的 "), .arg("active"), .text(" 个会话会继续；新会话需等待运行数少于 "), .arg("max"), .text(" 时才会启动。")],
-        "settings.runnerEdit": [.text("编辑")],
-        "settings.runnerDisk": [.text("磁盘")],
-        "settings.runnerKeepFree": [.text("保留可用空间")],
-        "settings.runnerKeepFreeOff": [.text("关闭")],
-        "settings.runnerKeepFree10Gb": [.text("10 GB")],
-        "settings.runnerKeepFree20Gb": [.text("20 GB")],
-        "settings.runnerKeepFree50Gb": [.text("50 GB")],
-        "settings.runnerCapacityFooter": [.text("可用空间低于保留阈值时，新会话和任务运行会等待空间释放，且已结束的工作树会更早清理。")],
-        "settings.runnerGb": [.arg("amount"), .text(" GB")],
-        "settings.runnerDiskUsed": [.text("已用 "), .arg("used"), .text(" / "), .arg("total"), .text(" GB")],
-        "settings.runnerEngineSignedIn": [.text("已登录")],
-        "settings.runnerEngineSignedOut": [.text("未登录")],
-        "settings.runnerEngineNotInstalled": [.text("未安装")],
-        "settings.runnerEngineUpToDate": [.text("已是最新")],
-        "settings.runnerEngineNoQuota": [.text("未上报配额")],
-        "settings.runnerEngineNoQuotaLimit": [.text("无配额限制")],
-        "settings.runnerEngineCouldntCheck": [.text("无法检查")],
-        "settings.runnerEngineNoReading": [.text("无读数")],
-        "settings.runnerEngineQuotaUnread": [.text("无法读取配额")],
-        "settings.runnerEngineQuotaNoAnswer": [.text("无法读取配额 — Google 未响应")],
-        "settings.runnerEngineQuotaCheckNetwork": [.text("请检查此机器访问 googleapis.com 的网络或代理设置")],
-        "settings.runnerEngineUsesApiKeys": [.text("使用 API 密钥")],
-        "settings.runnerEngineNoProviderKey": [.text("未配置提供商密钥")],
-        "settings.runnerSignIn": [.text("登录")],
-        "settings.runnerUpdateEnginesNow": [.text("立即更新引擎")],
-        "settings.runnerRefreshModelLists": [.text("刷新模型列表")],
-        "settings.runnerEnginesFooter": [.text("Orbit 每 30 分钟自动更新这些 CLI。登录状态保存在此机器上 — 会话直接消耗该订阅，无需粘贴密钥。")],
-        "settings.engineKeysOr": [.text("或")],
-        "settings.engineKeysLead": [.text("使用 API 密钥运行以上任意引擎")],
-        "settings.engineKeysRest": [.text("以代替登录：密钥保存在你的账号中，可在所有机器上通用，按 token 计费。")],
-        "settings.engineKeysConnect": [.text("连接提供商")],
-        "settings.engineKeysTag": [.text("密钥")],
-        "settings.engineKeysManage": [.text("管理")],
-        "settings.runnerEnginesManagedFooter": [.text("Orbit 会随每次版本发布更新这些 CLI。登录状态保存在此运行器上 — 会话直接消耗该订阅，无需粘贴密钥。")],
-        "settings.runnerEnginesOfflineFooter": [.text("登录和更新需要运行器在线。")],
-        "settings.runnerAddKey": [.text("添加密钥")],
-        "settings.runnerDshReady": [.text("就绪 · 每个会话使用启动时所选的 DeepSeek 密钥")],
-        "settings.runnerDshFooter": [.text("Orbit 每 30 分钟自动更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")],
-        "settings.runnerDshManagedFooter": [.text("Orbit 会随每次版本发布更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")],
-        "settings.runnerEngineRenew": [.text("续期")],
-        "settings.runnerEngineLoginExpires": [.text("登录将在 "), .arg("count"), .text(" "), .arg("unit"), .text(" 后过期")],
-        "settings.runnerEngineAccountSignedOutNote": [.text("重新登录前，会话无法使用此账号。")],
-        "settings.runnerEngineSignedOutAlone": [.text("重新登录前，此运行器上的会话无法使用 "), .arg("engine"), .text("。")],
-        "settings.runnerEnginesChecked": [.text("已检查于 "), .arg("when")],
-        "settings.runnerEnginesReported": [.text("已上报于 "), .arg("when")],
-        "settings.runnerEngineAccountsSignedIn": [.text("已登录 "), .arg("count"), .text(" 个账号")],
-        "settings.runnerEngineCouldntCheckAccounts": [.text("无法检查 "), .arg("count"), .text(" 个账号")],
-        "settings.runnerEngineQuotaTried": [.text("上次尝试 "), .arg("when")],
-        "settings.runnerEngineAccountsUnchecked": [.arg("count"), .text(" 个无法检查")],
-        "settings.runnerEngineCouldntCheckNote": [.text("运行器此次未响应登录状态检查。它会每 5 分钟重试一次，会话仍可正常启动。")],
-        "settings.runnerEngineKeychainUnreadableNote": [.text("运行器无法打开此 Mac 的登录钥匙串（Claude Code 将登录凭据存放在此处）。请在 Mac 屏幕登录以解锁钥匙串。运行器会每 5 分钟重新检查一次。")],
-        "settings.runnerEngineNext": [.text("下一个："), .arg("account")],
-        "settings.runnerEngineUpdateFailed": [.text("更新至 "), .arg("version"), .text(" 失败（"), .arg("when"), .text("）")],
-        "settings.runnerEngineUpdateWarningDismissed": [.text(" · 已忽略警告")],
-        "settings.runnerEngineUpdateDismissFailed": [.text("无法忽略该警告")],
-        "settings.runnerWorkspaceWorktrees": [.text("工作树")],
-        "settings.runnerWorkspaceRunning": [.arg("count"), .text(" 个运行中")],
-        "settings.runnerAboutName": [.text("名称")],
-        "settings.runnerAboutHostname": [.text("主机名")],
-        "settings.runnerAboutVersion": [.text("版本")],
-        "settings.runnerAboutRunsAs": [.text("运行用户")],
-        "settings.runnerAboutReposFolder": [.text("仓库文件夹")],
-        "settings.runnerAboutLastCheckIn": [.text("上次心跳")],
-        "settings.runnerAboutRegistered": [.text("注册时间")],
-        "settings.runnerAboutLastUpdate": [.text("上次更新")],
-        "settings.runnerVersionLatest": [.text("最新")],
-        "settings.runnerVersionInstallsWhenIdle": [.text("将在无轮次运行时安装")],
-        "settings.runnerVersionInstallsWhenQuiet": [.text("将在运行器空闲 "), .arg("minutes"), .text(" 分钟后安装")],
-        "settings.runnerVersionNotRolledOut": [.text("尚未灰度推送至此运行器")],
-        "settings.runnerVersionUpdatingTo": [.text("正在更新至 "), .arg("version")],
-        "settings.managedRunnerLabel": [.text("Orbit Cloud")],
-        "settings.managedRunnerKeptUpToDate": [.text("由 Orbit 保持最新")],
-        "settings.managedRunnerUpdatedByOrbit": [.text("Orbit 会自动将其升级至每个新构建。")],
-        "settings.managedBuildLine": [.text("构建 "), .arg("sha")],
-        "settings.managedBuildLineBuilt": [.text("构建 "), .arg("sha"), .text(" · "), .arg("built")],
-        "settings.managedBuildNamed": [.arg("name"), .text(" 构建")],
-        "settings.managedUpdateAvailableTitle": [.arg("build"), .text(" 已可用")],
-        "settings.runnerBetaHeldTitle": [.text("测试版 "), .arg("latest"), .text(" 可用 · 测试版更新已关闭")],
-        "settings.runnerBetaHeldAction": [.text("测试版更新…")],
-        "settings.managedUpdateRowLabel": [.text("更新")],
-        "settings.managedUpdateRowTitle": [.text("有新构建可用")],
-        "settings.managedUpdateAvailableBody": [.text("它将在下次空闲时自动切换。“立即更新”会现在就以新构建重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")],
-        "settings.managedUpdateRestartingTitle": [.text("正在以 "), .arg("build"), .text(" 重启…")],
-        "settings.managedUpdateUpdatedTitle": [.text("已更新至 "), .arg("build")],
-        "settings.managedUpdateTagUpdated": [.text("已更新")],
-        "settings.managedUpdateNowBodyNone": [.text("当前无正在运行的轮次。将以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")],
-        "settings.managedUpdateNowBodyOne": [.text("这将中断当前轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")],
-        "settings.managedUpdateNowBodyMany": [.text("这将中断这些轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")],
-        "settings.managedUpdateNowJobs": [.text("这些会话中的 "), .arg("jobs"), .text(" 个 "), .arg("noun"), .text(" 以及它们启动的服务将会停止。等待中的任务将在恢复后启动。")],
-        "settings.managedUpdateNowServices": [.text("这些会话中启动的服务将会停止。等待中的任务将在恢复后启动。")],
-        "settings.runnerRunsAsRoot": [.text("root")],
-        "settings.runnerRunsAsRegularUser": [.text("普通用户")],
-        "settings.runnerRootNoBypass": [.text("以 root 身份运行，因此此处的会话无法使用绕过权限模式。")],
-        "settings.runnerUpdatedFromTo": [.arg("from"), .text(" → "), .arg("to")],
-        "settings.runnerRotateToken": [.text("轮换令牌…")],
-        "settings.runnerRotateTokenFooter": [.text("替换此运行器的凭据。在将新令牌写入其 ~/.orbit/config.json 并重启前，它将保持离线。")],
-        "settings.runnerRemove": [.text("移除运行器")],
-        "settings.runnerRemoveFooter": [.text("从你的账号中移除此运行器及其工作区。重新注册该机器即可再次添加。")],
-        "settings.runnerRemoveFooterApple": [.text("删除此机器会删除其本地文件夹工作区，并将其与 GitHub 工作区解绑。如果这是最后一台机器，请绑定另一台机器以启动新会话。")],
-        "settings.runnerAskAgent": [.text("让该机器上的代理代为配置")],
-        "settings.runnerAskAgentHelp": [.text("将此内容粘贴到你要添加的电脑上的 Claude Code、Codex 或 Kimi 中。它会自动安装 Orbit、在后台启动，并打开浏览器请你确认机器归属。")],
-        "settings.runnerRunYourself": [.text("或者自行运行命令")],
-        "settings.runnerAddLead": [.text("在你要添加的机器上运行此命令。它会安装 Orbit，然后让你确认该机器归你所有。")],
-        "settings.runnerPlatformMacos": [.text("macOS")],
-        "settings.runnerPlatformLinux": [.text("Linux")],
-        "settings.runnerPlatformWindows": [.text("Windows")],
-        "settings.runnerCopy": [.text("复制")],
-        "settings.runnerShare": [.text("分享")],
-        "settings.runnerWaitingForNew": [.text("正在等待新运行器上线…")],
-        "settings.runnerNoBrowser": [.text("那台机器没有浏览器？")],
-        "settings.runnerDeviceCode": [.text("验证码")],
-        "settings.runnerDeviceCodePlaceholder": [.text("ABCD-1234")],
-        "settings.runnerDeviceCodeFooter": [.text("orbit register 会在那里输出一个验证码。输入它即可在此手机上批准该机器 — 确认前会显示其名称和主机名。")],
-        "settings.runnerApprove": [.text("批准")],
-        "settings.runnerReregister": [.text("重新注册")],
-        "settings.runnerDeny": [.text("拒绝")],
-        "settings.runnerDeviceApproved": [.text("机器已注册")],
-        "settings.runnerDeviceApprovedDetail": [.arg("name"), .text(" 已添加到你的账号。请返回终端 — 它会自动完成剩余配置。")],
-        "settings.runnerDeviceDenied": [.text("请求已拒绝")],
-        "settings.runnerDeviceDeniedDetail": [.text("未向你的账号添加任何内容。该终端中的 orbit register 会停止并提示请求已被拒绝。")],
-        "settings.runnerDeviceNameTaken": [.text("你的账号中已存在“"), .arg("name"), .text("”")],
-        "settings.runnerDeviceLastOnline": [.text("上次在线于 "), .arg("when"), .text("。")],
-        "settings.runnerDeviceNameTakenDetail": [.text("批准会为它发放新凭据并使旧凭据失效；其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该机器上运行 "), .arg("command"), .text("。")],
-        "settings.runnerEnrollTitle": [.text("批准此机器？")],
-        "settings.runnerEnrollReregisterTitle": [.text("重新注册此机器？")],
-        "settings.runnerEnrollLead": [.text("有终端运行了 orbit register 并正在等待确认。仅当这是你刚刚本人操作时才批准。")],
-        "settings.runnerEnrollCodeHint": [.text("应与终端中显示的验证码一致。")],
-        "settings.runnerEnrollNote": [.text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行代理。你随时可以在“设置 → 机器与模型”中将其移除。")],
-        "settings.runnerEnrollExpired": [.text("此链接已过期")],
-        "settings.runnerEnrollExpiredDetail": [.text("注册链接仅一次有效，有效期 10 分钟。请在该机器上重新运行 orbit register 以生成新链接。")],
-        "settings.runnerWindowsNote": [.text("请在 PowerShell 中运行。需要 Git for Windows，如未安装则会提示你安装。")],
-        "settings.runnerLoginClaude": [.text("Claude")],
-        "settings.runnerLoginCodex": [.text("Codex")],
-        "settings.runnerLoginKimi": [.text("Kimi")],
-        "settings.runnerNamesTwo": [.arg("first"), .text(" 和 "), .arg("second")],
-        "settings.runnerNamesMore": [.arg("first"), .text(" 等其余 "), .arg("others"), .text(" 个")],
-        "settings.runnerNamesComma": [.text("、")],
-        "settings.runnerUnitMinute": [.text("分钟")],
-        "settings.runnerUnitMinutes": [.text("分钟")],
-        "settings.runnerUnitHour": [.text("小时")],
-        "settings.runnerUnitHours": [.text("小时")],
-        "settings.runnerUnitDay": [.text("天")],
-        "settings.runnerUnitDays": [.text("天")],
-        "settings.attentionNeverCheckedIn": [.text("从未上线")],
-        "settings.attentionOfflineOneSessionWaits": [.text("其 1 个会话将等待它重新上线。")],
-        "settings.attentionOfflineWake": [.text("在该机器上启动运行器 — 它会在 30 秒内重新连接。")],
-        "settings.attentionOfflineFor": [.text("已离线 "), .arg("count"), .text(" "), .arg("unit")],
-        "settings.attentionOfflineSessionsWait": [.text("其 "), .arg("count"), .text(" 个会话将等待它重新上线。")],
-        "settings.attentionNoCliSignedInShort": [.text("未登录任何编程 CLI")],
-        "settings.attentionNoCliSignedIn": [.text("未登录任何编程 CLI")],
-        "settings.attentionNoCliSignedInDetail": [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("cli"), .text("。")],
-        "settings.attentionNoCliSignedInDetailMany": [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("clis"), .text("。")],
-        "settings.attentionSignedOutShort": [.arg("engine"), .text(" 未登录")],
-        "settings.attentionSignedOutTitle": [.arg("engine"), .text(" 已退出登录")],
-        "settings.attentionSignedOutDetail": [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")],
-        "settings.attentionSignedOutDetailMany": [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")],
-        "settings.runnerRepair": [.text("修复")],
-        "settings.runnerGitMerge": [.text("合并操作")],
-        "settings.runnerGitRebase": [.text("变基操作")],
-        "settings.runnerGitCherryPick": [.text("cherry-pick 操作")],
-        "settings.runnerGitRevert": [.text("回滚操作")],
-        "settings.runnerGitConflict": [.text("冲突状态")],
-        "settings.attentionCheckoutDetail": [.text("清理之前无法合并到此检出目录。点击“修复”会将其中内容保存到 orbit/rescue-… 分支，然后恢复至最新提交。")],
-        "settings.attentionCheckoutStuck": [.arg("workspace"), .text(" 的检出目录卡在"), .arg("operation"), .text("中")],
-        "settings.runnerQuotaFiveHour": [.text("5 小时限额")],
-        "settings.runnerQuotaDaily": [.text("每日限额")],
-        "settings.runnerQuotaWeekly": [.text("每周限额")],
-        "settings.runnerQuotaWeeklyOpus": [.text("Opus 每周限额")],
-        "settings.runnerQuotaWeeklySonnet": [.text("Sonnet 每周限额")],
-        "settings.runnerQuotaMonthly": [.text("每月限额")],
-        "settings.runnerQuotaAnnual": [.text("年度限额")],
-        "settings.runnerQuotaOther": [.text("用量限额")],
-        "settings.attentionQuotaShort": [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")],
-        "settings.attentionQuotaTitle": [.arg("engine"), .text(" "), .arg("window"), .text("已达 "), .arg("percent"), .text("%")],
-        "settings.attentionQuotaResets": [.text("将于 "), .arg("when"), .text(" 重置。")],
-        "settings.attentionQuotaDetail": [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")],
-        "settings.attentionQuotaDetailMany": [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")],
-        "settings.runnerSetAReserve": [.text("设置保留空间…")],
-        "settings.attentionDiskFull": [.text("磁盘已用 "), .arg("percent"), .text("%")],
-        "settings.attentionDiskNoReserve": [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB。未设置保留空间，任务运行会继续分配至此直到磁盘写满。")],
-        "settings.attentionDiskBelowReserve": [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB，低于保留空间 "), .arg("reserve"), .text(" GB — 新会话和任务运行将等待空间释放。")],
-        "settings.attentionCantUpdateItself": [.text("无法自动更新")],
-        "settings.runnerCopyCommand": [.text("复制命令")],
-        "settings.attentionCantUpdateItselfDetail": [.text("它以普通用户身份运行，无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行 "), .arg("command"), .text("。")],
-        "settings.attentionInstallFolderNotWritable": [.text("安装目录不可写")],
-        "settings.runnerInstallFolder": [.text("其安装目录")],
-        "settings.attentionUpdatesTurnedOff": [.text("自动更新已关闭")],
-        "settings.attentionUpdaterOff": [.text("自动更新程序已关闭")],
-        "settings.attentionUpdatesTurnOn": [.text("要重新开启，请从运行器环境变量中移除 ORBIT_NO_SELFUPDATE 并重启它 — 在 Mac 上直接打开最新版 Orbit 应用即可。")],
-        "settings.attentionRunnerUpdateFailed": [.text("运行器更新失败")],
-        "settings.attentionUpdateDidntGoThrough": [.text("上次更新未能完成")],
-        "settings.runnerUpdateRunnerNow": [.text("立即更新运行器")],
-        "settings.runnerUpdateRunnerRequested": [.text("正在检查运行器新版本 — 无轮次运行时将自动安装。")],
-        "settings.attentionInstallFolderNotWritableDetail": [.text("无法写入 "), .arg("folder"), .text("，因此无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行一次 "), .arg("command"), .text("，之后即可自动更新。")],
-        "settings.attentionUpdatesTurnedOffDetail": [.arg("reason"), .text("，因此不会自动更新 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。")],
-        "settings.attentionRunnerUpdateFailedDetail": [.arg("reason"), .text("。当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。每 10 分钟重试一次 — 点击“立即更新运行器”可马上重试。")],
-        "settings.attentionEngineUpdateFailed": [.arg("engine"), .text(" 更新失败")],
-        "settings.attentionEngineUpdateDetail": [.arg("note"), .text("。Orbit 每 30 分钟重试一次 — 点击“立即更新引擎”可马上重试。")],
-        "settings.agentFixButton": [.text("让代理修复")],
-        "settings.agentFixFixing": [.text("代理正在 "), .arg("workspace"), .text(" 中修复此问题 · ")],
-        "settings.agentFixOpenSession": [.text("打开会话")],
-        "settings.agentFixFixed": [.text("已由代理在 "), .arg("workspace"), .text(" 中修复 · ")],
-        "settings.agentFixStartsIn": [.text("将使用 "), .arg("engine"), .text(" 在此机器的 "), .arg("workspace"), .text(" 中启动一个会话。")],
-        "settings.agentFixSignInAbove": [.text(" 请先在上方登录 "), .arg("engine"), .text(" 以使用此功能。")],
-        "settings.agentFixSignInBelow": [.text(" 请先在下方登录 "), .arg("engine"), .text(" 以使用此功能。")],
-        "settings.agentFixSignInOnMachinePage": [.text(" 请先在机器页面登录 "), .arg("engine"), .text(" 以使用此功能。")],
-        "settings.agentFixFailed": [.text("无法启动代理")],
-        "settings.attentionDismissUntilNextRelease": [.text("在下次 "), .arg("engine"), .text(" 发布前忽略")],
-        "settings.runnerEngineUpdateDismiss": [.text("忽略")],
-        "settings.runnerUpdateTagAvailable": [.text("有可用更新")],
-        "settings.runnerUpdateTagDraining": [.text("暂不接收新任务")],
-        "settings.runnerUpdateTagRestarting": [.text("正在重启")],
-        "settings.runnerUpdateTagPostponed": [.text("已推迟")],
-        "settings.runnerUpdateAvailableTitle": [.arg("version"), .text(" 已可用")],
-        "settings.runnerUpdateAvailableBody": [.text("将在无轮次运行时自动安装。如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")],
-        "settings.runnerUpdateAvailableBodyQuiet": [.text("将在运行器空闲 "), .arg("minutes"), .text(" "), .arg("unit"), .text(" 后自动安装。如果持续繁忙满 1 小时，它将停止接收新任务以便现有轮次结束。")],
-        "settings.runnerUpdateDrainingTitle": [.text("正在更新至 "), .arg("version")],
-        "settings.runnerUpdateDrainingBody": [.arg("version"), .text(" 自 "), .arg("since"), .text(" 起一直等待安装。满 1 小时后它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")],
-        "settings.runnerUpdateDrainingBodyNoSince": [.text("它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")],
-        "settings.runnerUpdateTurn": [.text("个轮次")],
-        "settings.runnerUpdateTurns": [.text("个轮次")],
-        "settings.runnerUpdateWaitingForOf": [.text("正在等待 "), .arg("left"), .text("/"), .arg("of"), .text(" "), .arg("unit")],
-        "settings.runnerUpdateWaitingFor": [.text("正在等待 "), .arg("left"), .text(" "), .arg("unit")],
-        "settings.runnerUpdateWaitedMinutes": [.arg("minutes"), .text(" 分钟")],
-        "settings.runnerUpdateWaitedHoursMinutes": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "settings.runnerUpdateWaitedHours": [.arg("hours"), .text(" 小时")],
-        "settings.runnerUpdateTurnRunning": [.text("已运行 "), .arg("duration")],
-        "settings.runnerUpdateUntitledTurn": [.text("未命名会话")],
-        "settings.runnerUpdateRestartingTitle": [.text("正在重启至 "), .arg("version"), .text("…")],
-        "settings.runnerUpdateRestartingBody": [.text("通常不到 1 分钟。")],
-        "settings.runnerUpdateRestartingBodyOne": [.text("恢复后将继续执行 1 个被中断的轮次。通常不到 1 分钟。")],
-        "settings.runnerUpdateRestartingBodyMany": [.text("恢复后将继续执行 "), .arg("turns"), .text(" 个被中断的轮次。通常不到 1 分钟。")],
-        "settings.runnerUpdateUpdatedTitle": [.text("已更新至 "), .arg("version")],
-        "settings.runnerUpdateTookSeconds": [.arg("seconds"), .text(" 秒")],
-        "settings.runnerUpdateTookMinutesSeconds": [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")],
-        "settings.runnerUpdateTookMinutes": [.arg("minutes"), .text(" 分钟")],
-        "settings.runnerUpdateUpdatedTook": [.text("耗时 "), .arg("took"), .text("。")],
-        "settings.runnerUpdateResumedOne": [.text("已恢复 1 个被中断的轮次。")],
-        "settings.runnerUpdateResumedMany": [.text("已恢复 "), .arg("turns"), .text(" 个被中断的轮次。")],
-        "settings.runnerUpdateNowTitle": [.text("立即更新 "), .arg("runner"), .text("？")],
-        "settings.runnerUpdateNowBodyNone": [.text("当前无正在运行的轮次。将安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。")],
-        "settings.runnerUpdateNowBodyOne": [.text("这将中断当前轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")],
-        "settings.runnerUpdateNowBodyMany": [.text("这将中断这些轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")],
-        "settings.runnerUpdateNowJobsNote": [.text("这些会话中的后台任务会继续运行；它们启动的服务会被停止。等待中的任务将在恢复后启动。")],
-        "settings.runnerUpdateNowConfirmOne": [.text("中断 1 个轮次并更新")],
-        "settings.runnerUpdateNowConfirmMany": [.text("中断 "), .arg("turns"), .text(" 个轮次并更新")],
-        "settings.runnerUpdateNowFailed": [.text("无法更新运行器")],
-        "settings.runnerUpdateNowToast": [.text("正在重启至 "), .arg("version"), .text("…")],
-        "settings.runnerUpdateInterruptedTo": [.text("⊘ 已中断 — 运行器已更新至 "), .arg("version")],
-        "settings.runnerUpdateInterrupted": [.text("⊘ 已中断 — 运行器已更新")],
-        "settings.runnerUpdatePostponedTitle": [.arg("version"), .text(" 已推迟至 "), .arg("until")],
-        "settings.runnerUpdateLater": [.text("稍后")],
-        "settings.runnerUpdateChange": [.text("更改")],
-        "settings.runnerUpdateLaterHour": [.text("推迟 1 小时")],
-        "settings.runnerUpdateLaterTonight": [.text("推迟至今晚")],
-        "settings.runnerUpdateLaterTomorrow": [.text("推迟至明天")],
-        "settings.runnerUpdateLaterUntil": [.text("至 "), .arg("clock")],
-        "settings.runnerUpdatePostponedToast": [.text("更新已推迟至 "), .arg("clock"), .text(" — 运行器已恢复接收任务。")],
-        "settings.runnerUpdatePostponeFailed": [.text("无法推迟更新")],
-        "settings.runnerUpdateNow": [.text("立即更新…")],
-        "settings.runnerUpdateNowConfirmTitle": [.text("立即更新至 "), .arg("version"), .text("？")],
-        "settings.runnerUpdateNowConfirmBody": [.text("推迟将被取消。无轮次运行时会立即安装；如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")],
-        "settings.runnerUpdateNowConfirm": [.text("立即更新")],
-        "settings.runnerUpdatePostponedBody": [.text("照常接收任务。到 "), .arg("until"), .text(" 时将再次等待运行中的轮次完成，最长等待 1 小时。")],
-        "settings.accountCopySignInAgain": [.text("重新登录")],
-        "settings.accountCopySignInWithGoogle": [.text("使用 Google 登录")],
-        "settings.accountCopyEnvKey": [.text("环境密钥")],
-        "settings.accountCopyEnvKeyLine": [.text("环境密钥 · 使用你的 Gemini 密钥运行")],
-        "settings.accountCopyHintUpdate": [.text("请更新此运行器以使用 Google 登录。")],
-        "settings.accountCopyGoogleTermsWarning": [.text("Google 条款限制通过第三方工具登录个人账号，你的账号可能会被暂停。")],
-        "settings.accountCopyGoogleTerms": [.text("Google 条款")],
-        "settings.accountCopyRename": [.text("重命名…")],
-        "settings.accountCopyPause": [.text("暂停…")],
-        "settings.accountCopyResumeNow": [.text("立即恢复")],
-        "settings.accountCopyChangeDuration": [.text("更改时长…")],
-        "settings.accountCopyRemove": [.text("移除…")],
-        "settings.accountCopyAddAccount": [.text("添加账号")],
-        "settings.accountCopyEnterCode": [.text("在登录页面输入此一次性验证码：")],
-        "settings.accountCopyCopyCodeAndOpen": [.text("复制验证码并打开登录页")],
-        "settings.accountCopyCopied": [.text("已复制")],
-        "settings.accountCopyOpenPage": [.text("打开登录页")],
-        "settings.accountCopyPasteTheCode": [.text("粘贴验证码")],
-        "settings.accountCopyApproveThenPaste": [.text("在页面中批准后，粘贴页面给出的验证码：")],
-        "settings.accountCopySubmit": [.text("提交")],
-        "settings.accountCopyWaitingForApproval": [.text("正在等待你批准…")],
-        "settings.accountHealthTheProvider": [.text("该提供商")],
-        "settings.accountHealthCheckingAgain": [.text("正在重新检查：Orbit 将在下次运行中使用此账号")],
-        "settings.accountHealthCheckFailed": [.text("无法重新检查")],
-        "settings.accountHealthNeedsActionSaid": [.text("需要处理 · "), .arg("product"), .text(" 返回：“"), .arg("said"), .text("”")],
-        "settings.accountHealthNeedsActionRefused": [.text("需要处理 · "), .arg("product"), .text(" 拒绝了此账号")],
-        "settings.accountHealthNotUsedFailedRuns": [.text("暂时停用 · 连续 "), .arg("count"), .text(" 次启动运行失败")],
-        "settings.accountHealthTryingNow": [.text("正在尝试")],
-        "settings.accountHealthTriedAgainAt": [.text("将于 "), .arg("time"), .text(" 重试")],
-        "settings.accountHealthSince": [.text("始于 "), .arg("since")],
-        "settings.accountPauseLeftHoursMinutes": [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "settings.accountPauseLeftHours": [.text("剩余 "), .arg("hours"), .text(" 小时")],
-        "settings.accountPauseLeftMinutes": [.text("剩余 "), .arg("minutes"), .text(" 分钟")],
-        "settings.storageFilesPastedImage": [.text("粘贴的图片")],
-        "settings.storageFilesExpiredOn": [.text("已于 "), .arg("date"), .text(" 过期")],
-        "settings.storageFilesPinned": [.text("已固定")],
-        "settings.storageFilesKeptByEvidence": [.text("由证据保留")],
-        "settings.storageFilesKeptWithSession": [.text("随会话保留")],
-        "settings.storageFilesKeptWithTask": [.text("随任务保留")],
-        "settings.storageFilesCannotDeleteExpired": [.text("此文件已过期。")],
-        "settings.storageFilesCannotDeleteEvidence": [.text("证据引用了此文件。该证据被退回或替换满 30 天后方可删除。")],
-        "settings.storageFilesCannotDeleteConversation": [.text("此文件属于某个对话，将在删除该会话时一并清除。")],
-        "settings.storageFilesAddedOn": [.text("添加于 "), .arg("date")],
-        "settings.storageFilesAlsoIn": [.plural("count", ["one": [.text("同时存在于另 "), .arg("count"), .text(" 处")], "other": [.text("同时存在于另 "), .arg("count"), .text(" 处")]])],
-        "settings.storageFilesDeleteThis": [.text("这将释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")],
-        "settings.storageFilesDeleteEverywhere": [.plural("count", ["one": [.text("它将从此处以及另一处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")], "other": [.text("它将从此处以及另外 "), .arg("count"), .text(" 处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")]])],
-        "settings.storageFilesDownload": [.text("下载")],
-        "settings.storageFilesPin": [.text("固定")],
-        "settings.storageFilesUnpin": [.text("取消固定")],
-        "settings.storageFilesGoToSession": [.text("前往会话")],
-        "settings.storageFilesDeleteEllipsis": [.text("删除…")],
-        "settings.storageFilesMoreFor": [.arg("name"), .text(" 的更多操作")],
-        "settings.storageFilesDeleteTitle": [.text("删除 "), .arg("name"), .text("？")],
-        "settings.storageFilesUnpinFailed": [.text("无法取消固定文件")],
-        "settings.storageFilesPinFailed": [.text("无法固定文件")],
-        "settings.storageFilesDownloadFailed": [.text("无法下载文件")],
-        "settings.storageFilesWeekOf": [.arg("week"), .text(" 当周")],
-        "settings.storageFilesSummary": [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")]])],
-        "settings.storageFilesLoadError": [.text("无法读取这些文件。")],
-        "settings.storageFilesSectionDrive": [.text("云盘")],
-        "settings.storageFilesOrderAria": [.text("排序")],
-        "settings.storageFilesOrderLargest": [.text("按大小")],
-        "settings.storageFilesOrderNewest": [.text("按最新")],
-        "settings.storageFilesShowMore": [.text("显示更多")],
-        "settings.storageFilesEmpty": [.text("这里已经没有保留的文件了。")],
-    ]
+    private static func fillSettingsEn0(_ m: inout [String: [Node]]) {
+        m["settings.title"] = [.text("Settings")]
+        m["settings.backToOrbit"] = [.text("Back to Orbit")]
+        m["settings.searchSettings"] = [.text("Search settings")]
+        m["settings.nothingMatches"] = [.text("Nothing in Settings matches.")]
+        m["settings.searchResultsGroup"] = [.arg("group"), .text(" results")]
+        m["settings.groupProfile"] = [.text("Profile")]
+        m["settings.groupPersonal"] = [.text("Personal")]
+        m["settings.groupResources"] = [.text("Resources")]
+        m["settings.groupIntegrations"] = [.text("Integrations")]
+        m["settings.groupMachines"] = [.text("Machines")]
+        m["settings.groupProviders"] = [.text("Providers")]
+        m["settings.groupWorkspaces"] = [.text("Workspaces")]
+        m["settings.groupWikis"] = [.text("Wikis")]
+        m["settings.pageGeneral"] = [.text("General")]
+        m["settings.pageNotifications"] = [.text("Notifications")]
+        m["settings.appearance"] = [.text("Appearance")]
+        m["settings.pageSharedLinks"] = [.text("Shared links")]
+        m["settings.pageAccessTokens"] = [.text("Access tokens")]
+        m["settings.pageSecrets"] = [.text("Secrets")]
+        m["settings.pageStorage"] = [.text("Storage")]
+        m["settings.pageSandboxes"] = [.text("Sandboxes")]
+        m["settings.pageFeishu"] = [.text("Feishu")]
+        m["settings.pageGithub"] = [.text("GitHub")]
+        m["settings.pageApiKeys"] = [.text("API keys")]
+        m["settings.pageAccountPools"] = [.text("Account pools")]
+        m["settings.pageModelRouting"] = [.text("Model routing")]
+        m["settings.pageMachinesAndModels"] = [.text("Machines & models")]
+        m["settings.pageThisMac"] = [.text("This Mac")]
+        m["settings.pageAbout"] = [.text("About")]
+        m["settings.pageWorkspaceSettings"] = [.text("Workspace settings")]
+        m["settings.workspaceNamedSettings"] = [.arg("name"), .text(" settings")]
+        m["settings.pageEditProfile"] = [.text("Edit profile")]
+        m["settings.notificationsOffTitle"] = [.text("Notifications are off")]
+        m["settings.notificationsOffDetail"] = [.text("Hear when a session finishes or an agent asks for you.")]
+        m["settings.turnOn"] = [.text("Turn on")]
+        m["settings.sectionNewSessions"] = [.text("New sessions")]
+        m["settings.sectionTranslation"] = [.text("Translation")]
+        m["settings.sectionOrchestration"] = [.text("Orchestration")]
+        m["settings.promptOptimizerUnavailable"] = [.text("This server has no DeepSeek key ("), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("), so it cannot optimize prompts.")]
+        m["settings.translationUnavailable"] = [.text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" and restarts it.")]
+        m["settings.translationBilingualFootnote"] = [.text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in.")]
+        m["settings.translationFootnote"] = [.text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was.")]
+        m["settings.notificationsThisBrowser"] = [.text("This browser")]
+        m["settings.notificationsAllDevices"] = [.text("All your devices")]
+        m["settings.notificationsSentAllDevices"] = [.text("Sent to all your devices")]
+        m["settings.notificationsThisDevice"] = [.text("This "), .arg("device")]
+        m["settings.notificationsAllow"] = [.text("Allow notifications")]
+        m["settings.notificationsIosFooter"] = [.text("Set in iOS Settings — tap to open.")]
+        m["settings.notificationsAlwaysHeader"] = [.text("Always sent")]
+        m["settings.notificationsAlways"] = [.text("Always")]
+        m["settings.notificationsAlwaysFooter"] = [.text("Each one waits on you, or is a watch you set up.")]
+        m["settings.notificationsAlwaysToolApprovals"] = [.text("Tool approvals")]
+        m["settings.notificationsAlwaysProjectsWaiting"] = [.text("Projects waiting on you")]
+        m["settings.notificationsAlwaysEngineSignOuts"] = [.text("Engine sign-outs")]
+        m["settings.notificationsAlwaysWatchMatches"] = [.text("Watch matches")]
+        m["settings.browserPushPrompt"] = [.text("Allow notifications in the browser's prompt…")]
+        m["settings.browserPushBlocked"] = [.text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on.")]
+        m["settings.browserPushUnsupported"] = [.text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.")]
+        m["settings.browserPushEnableFailed"] = [.text("Couldn't turn on notifications here. Try again.")]
+        m["settings.browserPushDisableFailed"] = [.text("Couldn't turn off notifications here. Try again.")]
+        m["settings.sectionBasicInfo"] = [.text("Basic information")]
+        m["settings.namePlaceholder"] = [.text("Your name")]
+        m["settings.nameCaption"] = [.text("People in your shared pools see you by this name.")]
+        m["settings.nameSaved"] = [.text("Name saved")]
+        m["settings.nameNotSaved"] = [.text("Couldn't save your name")]
+        m["settings.nameNotSavedReason"] = [.text("Couldn't save your name — "), .arg("reason"), .text(".")]
+        m["settings.choosePhoto"] = [.text("Choose photo")]
+        m["settings.removePhoto"] = [.text("Remove photo")]
+        m["settings.photoLibrary"] = [.text("Photo library")]
+        m["settings.takePhoto"] = [.text("Take photo")]
+        m["settings.chooseFile"] = [.text("Choose file")]
+        m["settings.saveProfile"] = [.text("Save profile")]
+        m["settings.photoNotSaved"] = [.text("Couldn't save your photo")]
+        m["settings.photoNotSavedReason"] = [.text("Couldn't save your photo — "), .arg("reason"), .text(".")]
+        m["settings.photoNotRemoved"] = [.text("Couldn't remove your photo")]
+        m["settings.photoUnreadable"] = [.text("that file isn't an image Orbit can read")]
+        m["settings.photoUnreadableMac"] = [.text("that file isn't an image this Mac can read")]
+        m["settings.photoCameraUnreadable"] = [.text("the camera photo couldn't be read")]
+        m["settings.photoCameraUnavailable"] = [.text("the camera couldn't be opened")]
+        m["settings.photoCropPreview"] = [.text("Photo crop preview")]
+        m["settings.zoomIn"] = [.text("Zoom in")]
+        m["settings.zoomOut"] = [.text("Zoom out")]
+        m["settings.refreshRequired"] = [.text("Refresh required before making changes.")]
+        m["settings.refresh"] = [.text("Refresh")]
+        m["settings.changePassword"] = [.text("Change password")]
+        m["settings.currentPassword"] = [.text("Current password")]
+        m["settings.newPassword"] = [.text("New password")]
+        m["settings.confirmNewPassword"] = [.text("Confirm new password")]
+        m["settings.passwordRule"] = [.text("At least 6 characters")]
+        m["settings.passwordsDoNotMatch"] = [.text("Passwords do not match")]
+        m["settings.enterCurrentPassword"] = [.text("Enter your current password")]
+        m["settings.enterNewPassword"] = [.text("Enter a new password")]
+        m["settings.confirmNewPasswordRequired"] = [.text("Confirm your new password")]
+        m["settings.passwordChanged"] = [.text("Password changed")]
+        m["settings.passwordChangeFailed"] = [.text("Couldn't change the password")]
+        m["settings.tokensRevokedCount"] = [.plural("count", ["one": [.arg("count"), .text(" access token revoked")], "other": [.arg("count"), .text(" access tokens revoked")]])]
+        m["settings.revokeAllTokens"] = [.text("Also revoke all my access tokens")]
+        m["settings.revokeAllTokensHint"] = [.text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working.")]
+        m["settings.signInMethods"] = [.text("Sign-in methods")]
+        m["settings.passwordLabel"] = [.text("Password")]
+    }
+
+    private static func fillSettingsEn1(_ m: inout [String: [Node]]) {
+        m["settings.passwordSetDetail"] = [.text("You can sign in with your email and password.")]
+        m["settings.passwordNotSetDetail"] = [.text("No password is set: you sign in with Google. An administrator can set one for you.")]
+        m["settings.statusSet"] = [.text("Set")]
+        m["settings.statusNotSet"] = [.text("Not set")]
+        m["settings.changeAction"] = [.text("Change")]
+        m["settings.googleConnectedAs"] = [.text("Connected as "), .tag(0, [.arg("email")])]
+        m["settings.notConnected"] = [.text("Not connected")]
+        m["settings.connectGoogle"] = [.text("Connect Google")]
+        m["settings.disconnect"] = [.text("Disconnect")]
+        m["settings.googleConnected"] = [.text("Google connected")]
+        m["settings.googleDisconnected"] = [.text("Google disconnected")]
+        m["settings.googleConnectFailed"] = [.text("Couldn't connect Google")]
+        m["settings.disconnectGoogleTitle"] = [.text("Disconnect Google?")]
+        m["settings.disconnectGoogleDetail"] = [.text("You won't be able to sign in with "), .arg("email"), .text(" any more. You can connect it again later.")]
+        m["settings.googleOnlyWayIn"] = [.text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")]
+        m["settings.googleOff"] = [.text("Google sign-in is turned off on this server.")]
+        m["settings.moreForItem"] = [.text("More for "), .arg("title")]
+        m["settings.accessTokensNewButton"] = [.text("New token")]
+        m["settings.accessTokensTabActive"] = [.text("Active")]
+        m["settings.accessTokensTabEnded"] = [.text("Revoked & expired")]
+        m["settings.accessTokensEmptyActive"] = [.text("No active tokens. Create one to use the API or the orbit CLI as yourself.")]
+        m["settings.accessTokensEmptyEnded"] = [.text("No token has been revoked or has expired.")]
+        m["settings.accessTokensIssuedOnWeb"] = [.text("New tokens are created in Settings → Access tokens on the web.")]
+        m["settings.accessTokensCouldNotLoad"] = [.text("Couldn’t load your tokens:")]
+        m["settings.accessTokensCreateFailed"] = [.text("Couldn't create the token")]
+        m["settings.accessTokensRevoked"] = [.text("Token revoked")]
+        m["settings.accessTokensRevokedDetail"] = [.text("“"), .arg("name"), .text("” stopped working.")]
+        m["settings.accessTokensRevokeFailed"] = [.text("Couldn't revoke the token")]
+        m["settings.accessTokensRevokeFailedReason"] = [.text("Couldn't revoke the token: "), .arg("reason")]
+        m["settings.accessTokensShownOnce"] = [.text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.")]
+        m["settings.accessTokensTokenCopied"] = [.text("Token copied")]
+        m["settings.accessTokensCopyFailed"] = [.text("Couldn't copy the token")]
+        m["settings.accessTokensNewRegion"] = [.text("New access token")]
+        m["settings.accessTokensNameReady"] = [.tag(0, [.arg("name")]), .text(" is ready")]
+        m["settings.accessTokensCopy"] = [.text("Copy")]
+        m["settings.accessTokensColName"] = [.text("Name")]
+        m["settings.accessTokensColAccess"] = [.text("Access")]
+        m["settings.accessTokensColWorkspaces"] = [.text("Workspaces")]
+        m["settings.accessTokensColExpires"] = [.text("Expires")]
+        m["settings.accessTokensColLastUsed"] = [.text("Last used")]
+        m["settings.accessTokensColCreated"] = [.text("Created")]
+        m["settings.accessTokensAllWorkspaces"] = [.text("All workspaces")]
+        m["settings.accessTokensDeletedWorkspaces"] = [.plural("count", ["one": [.text("a deleted workspace")], "other": [.arg("count"), .text(" deleted workspaces")]])]
+        m["settings.accessTokensNeverExpires"] = [.text("Never expires")]
+        m["settings.accessTokensAddressUnknown"] = [.text("Address unknown")]
+        m["settings.accessTokensNeverUsed"] = [.text("Never used")]
+        m["settings.accessTokensLastUsedLine"] = [.text("Last used "), .arg("when"), .text(" · "), .arg("ip")]
+        m["settings.accessTokensRevoke"] = [.text("Revoke")]
+        m["settings.accessTokensRevokeTitle"] = [.text("Revoke “"), .arg("name"), .text("”?")]
+        m["settings.accessTokensRevokeDetail"] = [.text("Anything using it stops working at once. This can’t be undone.")]
+        m["settings.accessTokensPresetRead"] = [.text("Read-only")]
+        m["settings.accessTokensPresetReadWrite"] = [.text("Read & write")]
+        m["settings.accessTokensPresetCustom"] = [.text("Custom")]
+        m["settings.accessTokensScopeAll"] = [.text("Read & write · everything")]
+        m["settings.accessTokensScopeReadAll"] = [.text("Read-only · everything")]
+        m["settings.accessTokensScopeReadWrite"] = [.arg("resource"), .text(": read & write")]
+        m["settings.accessTokensScopeRead"] = [.arg("resource"), .text(": read")]
+        m["settings.accessTokensScopeWrite"] = [.arg("resource"), .text(": write")]
+        m["settings.accessTokensScopeNotify"] = [.text("Notifications: send")]
+        m["settings.accessTokensScopeIn"] = [.arg("summary"), .text(" · in "), .arg("workspaces")]
+        m["settings.accessTokensResourceTasks"] = [.text("Tasks")]
+        m["settings.accessTokensResourceProjects"] = [.text("Projects")]
+        m["settings.accessTokensResourceSessions"] = [.text("Sessions")]
+        m["settings.accessTokensResourceWorkspaces"] = [.text("Workspaces")]
+        m["settings.accessTokensResourceRunners"] = [.text("Runners")]
+        m["settings.accessTokensResourceWiki"] = [.text("Wiki")]
+        m["settings.accessTokensResourceEvents"] = [.text("Events")]
+        m["settings.accessTokensResourceDrive"] = [.text("Drive")]
+        m["settings.accessTokensResourceNotifications"] = [.text("Notifications")]
+        m["settings.accessTokensExpiry30"] = [.text("30 days")]
+        m["settings.accessTokensExpiry90"] = [.text("90 days")]
+        m["settings.accessTokensExpiry365"] = [.text("1 year")]
+        m["settings.accessTokensExpiryNever"] = [.text("Never")]
+        m["settings.accessTokensNeverWarning"] = [.text("This token never expires. If it leaks, it keeps working until you revoke it.")]
+        m["settings.accessTokensInLessThanHour"] = [.text("in less than an hour")]
+        m["settings.accessTokensInHours"] = [.plural("count", ["one": [.text("in 1 hour")], "other": [.text("in "), .arg("count"), .text(" hours")]])]
+        m["settings.accessTokensInDays"] = [.plural("count", ["one": [.text("in 1 day")], "other": [.text("in "), .arg("count"), .text(" days")]])]
+        m["settings.accessTokensExpiresDate"] = [.text("Expires "), .arg("date")]
+        m["settings.accessTokensExpiresDateUntil"] = [.text("Expires "), .arg("date"), .text(" · "), .arg("until")]
+        m["settings.accessTokensCreatedWeb"] = [.text("in Settings")]
+        m["settings.accessTokensCreatedCli"] = [.text("by orbit login")]
+        m["settings.accessTokensExpired"] = [.text("Expired")]
+        m["settings.accessTokensExpiredAt"] = [.text("Expired "), .arg("date")]
+        m["settings.accessTokensRevokedAdmin"] = [.text("Revoked by an administrator")]
+        m["settings.accessTokensRevokedAdminAt"] = [.text("Revoked by an administrator "), .arg("date")]
+        m["settings.accessTokensRevokedPwd"] = [.text("Revoked with a password change")]
+        m["settings.accessTokensRevokedPwdAt"] = [.text("Revoked with a password change "), .arg("date")]
+        m["settings.accessTokensRevokedLabel"] = [.text("Revoked")]
+        m["settings.accessTokensRevokedAt"] = [.text("Revoked "), .arg("date")]
+        m["settings.accessTokensDialogTitle"] = [.text("New access token")]
+        m["settings.accessTokensNamePlaceholder"] = [.text("What it’s for, e.g. Nightly report script")]
+        m["settings.accessTokensScopesLabel"] = [.text("Scopes")]
+        m["settings.accessTokensPermRead"] = [.text("Read")]
+        m["settings.accessTokensPermWrite"] = [.text("Write")]
+        m["settings.accessTokensPermSend"] = [.text("Send")]
+        m["settings.accessTokensReadHelp"] = [.text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.")]
+        m["settings.accessTokensReadWriteHelp"] = [.text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.")]
+        m["settings.accessTokensNoApprovalHelp"] = [.text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.")]
+        m["settings.accessTokensWorkspacesHelp"] = [.text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves.")]
+        m["settings.accessTokensStopsWorkingOn"] = [.text("Stops working on "), .arg("date"), .text(".")]
+    }
+
+    private static func fillSettingsEn2(_ m: inout [String: [Node]]) {
+        m["settings.accessTokensCreateButton"] = [.text("Create token")]
+        m["settings.sharedLinksSubtitle"] = [.text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in.")]
+        m["settings.sharedLinksTabActive"] = [.text("Active")]
+        m["settings.sharedLinksTabPaused"] = [.text("Paused")]
+        m["settings.sharedLinksTabEnded"] = [.text("Ended")]
+        m["settings.sharedLinksEmptyActive"] = [.text("Nothing is shared right now. Share a session from its ⋯ menu.")]
+        m["settings.sharedLinksEmptyPaused"] = [.text("No link is paused. A session’s link pauses while the session is in Trash.")]
+        m["settings.sharedLinksEmptyEnded"] = [.text("No link has ended yet.")]
+        m["settings.sharedLinksCouldNotLoad"] = [.text("Couldn’t load your links:")]
+        m["settings.sharedLinksColItem"] = [.text("Shared item")]
+        m["settings.sharedLinksColIncludes"] = [.text("Includes")]
+        m["settings.sharedLinksColUpdates"] = [.text("Updates")]
+        m["settings.sharedLinksColViews"] = [.text("Views")]
+        m["settings.sharedLinksKindSession"] = [.text("Session")]
+        m["settings.sharedLinksKindTask"] = [.text("Task")]
+        m["settings.sharedLinksKindProject"] = [.text("Project")]
+        m["settings.sharedLinksKindWiki"] = [.text("Wiki")]
+        m["settings.sharedLinksPausedDetail"] = [.tag(0, [.text("Paused · in Trash")]), .text(" — restoring the session turns this link back on")]
+        m["settings.sharedLinksTurnedOffCount"] = [.plural("count", ["one": [.text("Link turned off")], "other": [.arg("count"), .text(" links turned off")]])]
+        m["settings.sharedLinksTurnOffFailed"] = [.plural("count", ["one": [.text("Couldn't turn off the link")], "other": [.text("Couldn't turn off the links")]])]
+        m["settings.sharedLinksCouldNotTurnOff"] = [.text("Couldn’t turn that off: "), .arg("reason")]
+        m["settings.sharedLinksSharedAgain"] = [.text("Shared again — with a new link")]
+        m["settings.sharedLinksShareAgainFailed"] = [.text("Couldn't share the "), .arg("kind"), .text(" again")]
+        m["settings.sharedLinksLinkCopied"] = [.text("Link copied")]
+        m["settings.sharedLinksCopyFailed"] = [.text("Couldn't copy the link")]
+        m["settings.sharedLinksLive"] = [.text("Live")]
+        m["settings.sharedLinksLiveUntil"] = [.text("Live · until "), .arg("date")]
+        m["settings.sharedLinksSince"] = [.text("since "), .arg("date")]
+        m["settings.sharedLinksCopyLink"] = [.text("Copy link")]
+        m["settings.sharedLinksCopyLinkTitle"] = [.text("Copy Link")]
+        m["settings.sharedLinksShareLinkTitle"] = [.text("Share Link…")]
+        m["settings.sharedLinksShareAgain"] = [.text("Share again")]
+        m["settings.sharedLinksSettingsMenu"] = [.text("Settings…")]
+        m["settings.sharedLinksTurnOffMenu"] = [.text("Turn off…")]
+        m["settings.sharedLinksTurnOffTitle"] = [.text("Turn off this link?")]
+        m["settings.sharedLinksTurnOffDetail"] = [.text("Anyone who has it loses access right away.")]
+        m["settings.sharedLinksTurnOff"] = [.text("Turn off")]
+        m["settings.sharedLinksTurnedOffWord"] = [.text("Turned off")]
+        m["settings.sharedLinksExpiredWord"] = [.text("Expired")]
+        m["settings.shareTitleSession"] = [.text("Share session")]
+        m["settings.shareTitleTask"] = [.text("Share task")]
+        m["settings.shareTitleProject"] = [.text("Share project")]
+        m["settings.shareTitleWiki"] = [.text("Share wiki")]
+        m["settings.sharePublicDetailSession"] = [.text("Anyone with the link can view — no sign-in. They can’t reply or change anything.")]
+        m["settings.sharePublicDetailOther"] = [.text("Anyone with the link can view — no sign-in. They can’t change anything.")]
+        m["settings.shareAccess"] = [.text("Access")]
+        m["settings.shareOnlyYou"] = [.text("Only you")]
+        m["settings.shareOnlyYouDetail"] = [.text("Turns the link off. Turning it on again makes a new link.")]
+        m["settings.shareAnyoneWithLink"] = [.text("Anyone with the link")]
+        m["settings.shareAnyoneWithLinkDetail"] = [.text("No sign-in needed to view.")]
+        m["settings.sharePrivateDetail"] = [.text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link.")]
+        m["settings.sharePrivateWithGuestsDetail"] = [.text("No public link. People you invite below can still open and reply.")]
+        m["settings.shareCopied"] = [.text("Copied")]
+        m["settings.sharePublicLinkInput"] = [.text("Public link")]
+        m["settings.shareIncludes"] = [.text("Includes")]
+        m["settings.shareConversationsRisk"] = [.text("Can include command output and file contents.")]
+        m["settings.shareFootnotesDetail"] = [.text("The quotes and code each sentence cites, with file paths and lines.")]
+        m["settings.shareAlways"] = [.text("Always")]
+        m["settings.shareUpdates"] = [.text("Updates")]
+        m["settings.shareLiveLine"] = [.text("Live — viewers see changes as they happen")]
+        m["settings.shareExpires"] = [.text("Expires")]
+        m["settings.shareExpiry1Day"] = [.text("1 day")]
+        m["settings.shareExpiry7Days"] = [.text("7 days")]
+        m["settings.shareExpiry30Days"] = [.text("30 days")]
+        m["settings.shareUntilDate"] = [.text("Until "), .arg("date")]
+        m["settings.shareStopsWorkingDate"] = [.text("Stops working "), .arg("date")]
+        m["settings.shareNotOpenedYet"] = [.text("Not opened yet")]
+        m["settings.shareViewedCount"] = [.plural("count", ["one": [.text("Viewed once")], "other": [.text("Viewed "), .arg("count"), .text(" times")]])]
+        m["settings.shareViewedCountLast"] = [.plural("count", ["one": [.text("Viewed once · last "), .arg("ago")], "other": [.text("Viewed "), .arg("count"), .text(" times · last "), .arg("ago")]])]
+        m["settings.shareCouldNotLoad"] = [.text("Couldn’t load this link:")]
+        m["settings.shareNotCurrent"] = [.text("Not up to date — sharing can’t be changed until Orbit reconnects.")]
+        m["settings.shareUpdateIncludeFailed"] = [.text("Couldn't change what the link includes")]
+        m["settings.shareUpdateExpiryFailed"] = [.text("Couldn't change when the link expires")]
+        m["settings.shareTurnOnFailed"] = [.text("Couldn't turn on the link")]
+        m["settings.shareFootSelfLink"] = [.text("— the signed-in link, for yourself")]
+        m["settings.shareFootGuestsLink"] = [.text("— works for you and the people you invite")]
+        m["settings.shareLayerMessages"] = [.text("Messages")]
+        m["settings.shareLayerMessagesDetail"] = [.text("What you and the agent wrote")]
+        m["settings.shareLayerToolOutput"] = [.text("Tool calls and output")]
+        m["settings.shareLayerToolOutputChip"] = [.text("Tool output")]
+        m["settings.shareLayerToolOutputDetail"] = [.text("Commands, file reads and what they returned. Off shows only which tools ran.")]
+        m["settings.shareLayerOverview"] = [.text("Overview")]
+        m["settings.shareLayerOverviewTaskDetail"] = [.text("Description, acceptance, dependencies and runs")]
+        m["settings.shareLayerOverviewProjectDetail"] = [.text("Goal, work overview, acceptance criteria and task graph")]
+        m["settings.shareLayerTaskPages"] = [.text("Task pages")]
+        m["settings.shareLayerTaskPagesDetail"] = [.text("Description, acceptance and runs for each task")]
+        m["settings.shareLayerCommentsFiles"] = [.text("Comments & files")]
+        m["settings.shareLayerCommentsChip"] = [.text("Comments")]
+        m["settings.shareLayerCommentsFilesDetail"] = [.text("Written by agents and people")]
+        m["settings.shareLayerConversations"] = [.text("Conversations")]
+        m["settings.shareLayerDocuments"] = [.text("Documents")]
+        m["settings.shareLayerDocumentsDetail"] = [.text("The wiki’s home and every document written so far")]
+        m["settings.shareLayerFootnotes"] = [.text("Footnotes")]
+        m["settings.shareCountMessages"] = [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])]
+        m["settings.shareCountCalls"] = [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])]
+        m["settings.shareCountComments"] = [.plural("count", ["one": [.arg("count"), .text(" comment")], "other": [.arg("count"), .text(" comments")]])]
+        m["settings.shareCountFiles"] = [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])]
+        m["settings.shareCountTranscripts"] = [.plural("count", ["one": [.arg("count"), .text(" transcript")], "other": [.arg("count"), .text(" transcripts")]])]
+        m["settings.shareCountTasks"] = [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])]
+        m["settings.shareCountRuns"] = [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])]
+    }
+
+    private static func fillSettingsEn3(_ m: inout [String: [Node]]) {
+        m["settings.shareCountRunsCoordinator"] = [.plural("count", ["one": [.arg("count"), .text(" run and the coordinator")], "other": [.arg("count"), .text(" runs and the coordinator")]])]
+        m["settings.shareCountDocuments"] = [.plural("count", ["one": [.arg("count"), .text(" document")], "other": [.arg("count"), .text(" documents")]])]
+        m["settings.shareCountFootnotes"] = [.plural("count", ["one": [.arg("count"), .text(" footnote")], "other": [.arg("count"), .text(" footnotes")]])]
+        m["settings.shareMenuAction"] = [.text("Share…")]
+        m["settings.shareLiveLink"] = [.text("Live link")]
+        m["settings.shareCopyAsMarkdown"] = [.text("Copy as Markdown")]
+        m["settings.shareMarkdownCopied"] = [.text("Markdown copied")]
+        m["settings.addMachine"] = [.text("Add a machine")]
+        m["settings.connectProvider"] = [.text("Connect a provider")]
+        m["settings.newWorkspace"] = [.text("New workspace")]
+        m["settings.openWorkspace"] = [.text("Open workspace")]
+        m["settings.dangerZone"] = [.text("Danger Zone")]
+        m["settings.couldNotReorderMachines"] = [.text("Couldn't reorder the machines")]
+        m["settings.keysCount"] = [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])]
+        m["settings.vendorKey"] = [.arg("vendor"), .text(" key")]
+        m["settings.noWikiByName"] = [.text("No wiki space by that name.")]
+        m["settings.theme"] = [.text("Theme")]
+        m["settings.themeDescription"] = [.text("Synced to your account across devices.")]
+        m["settings.language"] = [.text("Language")]
+        m["settings.languageDescription"] = [.text("Language used by Orbit.")]
+        m["settings.system"] = [.text("System")]
+        m["settings.light"] = [.text("Light")]
+        m["settings.dark"] = [.text("Dark")]
+        m["settings.defaultPermissionMode"] = [.text("Default permission mode")]
+        m["settings.defaultPermission"] = [.text("Default permission")]
+        m["settings.defaultPermissionModeShort"] = [.text("The mode a new session starts in, unless the composer picks another.")]
+        m["settings.defaultPermissionModeFull"] = [.text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.")]
+        m["settings.routeByTier"] = [.text("Route by tier")]
+        m["settings.routeByTierShort"] = [.text("Task runs and SubAgents run on a model of the tier their work needs.")]
+        m["settings.routeByTierFull"] = [.text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.")]
+        m["settings.optimizeFor"] = [.text("Optimize For")]
+        m["settings.optimizeForDescription"] = [.text("What to favour when a model is picked at a tier.")]
+        m["settings.optimizeCost"] = [.text("Cost")]
+        m["settings.optimizeBalance"] = [.text("Balance")]
+        m["settings.optimizeIntelligence"] = [.text("Intelligence")]
+        m["settings.runPinnedElsewhere"] = [.text("Run pinned tasks elsewhere")]
+        m["settings.runPinnedElsewhereDescription"] = [.text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.")]
+        m["settings.suggestedReplies"] = [.text("Suggested replies")]
+        m["settings.suggestedRepliesShort"] = [.text("When a Claude turn ends, the empty message box offers what you'd probably type next.")]
+        m["settings.suggestedRepliesFull"] = [.text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account.")]
+        m["settings.promptOptimizer"] = [.text("Prompt optimizer")]
+        m["settings.promptOptimizerDescription"] = [.text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.")]
+        m["settings.updates"] = [.text("Updates")]
+        m["settings.betaUpdates"] = [.text("Beta updates")]
+        m["settings.betaUpdatesDescription"] = [.text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.")]
+        m["settings.sessionRecaps"] = [.text("Session recaps")]
+        m["settings.sessionRecapsShort"] = [.text("Session lists show a one-line summary of each conversation instead of its raw last reply.")]
+        m["settings.sessionRecapsFull"] = [.text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation.")]
+        m["settings.letSessionsOrchestrate"] = [.text("Let sessions orchestrate")]
+        m["settings.sessionOrchestration"] = [.text("Session orchestration")]
+        m["settings.letSessionsOrchestrateShort"] = [.text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools.")]
+        m["settings.letSessionsOrchestrateFull"] = [.text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused.")]
+        m["settings.cardFreeTaskCreates"] = [.text("Tasks a session files without asking")]
+        m["settings.cardFreeTaskCreatesShort"] = [.text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one.")]
+        m["settings.cardFreeTaskCreatesFull"] = [.text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50.")]
+        m["settings.translateConversations"] = [.text("Translate conversations")]
+        m["settings.translateConversationsDescription"] = [.text("Agents read and write in "), .arg("language"), .text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.")]
+        m["settings.yourLanguage"] = [.text("Your language")]
+        m["settings.yourLanguageDescription"] = [.text("What you write in, and what replies are shown in.")]
+        m["settings.showBothLanguages"] = [.text("Show both languages")]
+        m["settings.agentsWorkIn"] = [.text("Agents work in")]
+        m["settings.agentsWorkInDescription"] = [.text("What the agent receives and answers in.")]
+        m["settings.notifySessionFinished"] = [.text("When a session finishes")]
+        m["settings.notifySessionFinishedDescription"] = [.text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings.")]
+        m["settings.browserNotifications"] = [.text("Notifications in this browser")]
+        m["settings.browserNotificationsDescription"] = [.text("Show Orbit alerts on this computer, even with no Orbit tab open.")]
+        m["settings.notifyAgentMessage"] = [.text("When an agent asks for you")]
+        m["settings.notifyAgentMessageDescription"] = [.text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")]
+        m["settings.photo"] = [.text("Photo")]
+        m["settings.name"] = [.text("Name")]
+        m["settings.email"] = [.text("Email")]
+        m["settings.sandboxes"] = [.text("Sandboxes")]
+        m["settings.sandboxesDescription"] = [.text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")]
+        m["settings.storedFiles"] = [.text("Storage used")]
+        m["settings.storedFilesDescription"] = [.text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.")]
+        m["settings.subtitleGeneral"] = [.text("How new sessions start, account-wide.")]
+        m["settings.subtitleSecrets"] = [.text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on.")]
+        m["settings.subtitleApiKeys"] = [.text("Keys on your account, usable from every machine and billed per token.")]
+        m["settings.subtitleAccessTokens"] = [.text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password.")]
+        m["settings.subtitleGithub"] = [.text("Clone your repositories into workspaces, and land work back to them.")]
+        m["settings.subtitleMachines"] = [.text("Where your agents run, and whose model quota they spend.")]
+        m["settings.subtitleThisMac"] = [.text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs.")]
+        m["settings.signOutTitle"] = [.text("Sign out?")]
+        m["settings.deleteAccount"] = [.text("Delete Account")]
+        m["settings.deleteAccountTitle"] = [.text("Delete your account?")]
+        m["settings.deleteAccountMessage"] = [.text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone.")]
+        m["settings.deletingAccount"] = [.text("Deleting account…")]
+        m["settings.deleteAccountFailed"] = [.text("Couldn't delete your account")]
+        m["settings.couldNotReachServer"] = [.text("Could not reach the server")]
+        m["settings.buildInformation"] = [.text("Build information")]
+        m["settings.buildAppSection"] = [.text("App")]
+        m["settings.buildDeviceSection"] = [.text("System")]
+        m["settings.packageLabel"] = [.text("Package")]
+        m["settings.buildLabel"] = [.text("Build")]
+        m["settings.sourceShaLabel"] = [.text("Source SHA")]
+        m["settings.sourceTreeLabel"] = [.text("Source tree")]
+        m["settings.sourceClean"] = [.text("clean")]
+        m["settings.sourceModified"] = [.text("modified")]
+        m["settings.deviceLabel"] = [.text("Device")]
+        m["settings.androidLabel"] = [.text("Android")]
+    }
+
+    private static func fillSettingsEn4(_ m: inout [String: [Node]]) {
+        m["settings.osBuildLabel"] = [.text("OS build")]
+        m["settings.androidVersion"] = [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")]
+        m["settings.aboutVersion"] = [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")]
+        m["settings.aboutUpdates"] = [.text("Updates")]
+        m["settings.checkForUpdates"] = [.text("Check for updates")]
+        m["settings.receiveBetaUpdates"] = [.text("Receive beta updates")]
+        m["settings.receiveBetaUpdatesHint"] = [.text("Beta releases ship earlier and may be less stable.")]
+        m["settings.updateTitle"] = [.text("Update available")]
+        m["settings.updateDisabled"] = [.text("Debug builds don’t receive release updates.")]
+        m["settings.updateChecking"] = [.text("Checking for updates…")]
+        m["settings.updateCurrent"] = [.text("Orbit is up to date.")]
+        m["settings.updateAvailable"] = [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") is available.")]
+        m["settings.updateInstall"] = [.text("Download and install")]
+        m["settings.updateNotesShowMore"] = [.text("Show more")]
+        m["settings.updateNotesShowLess"] = [.text("Show less")]
+        m["settings.updateNow"] = [.text("Update")]
+        m["settings.updateLater"] = [.text("Later")]
+        m["settings.updateHide"] = [.text("Hide")]
+        m["settings.updateTryAgain"] = [.text("Try again")]
+        m["settings.updateOpenSettings"] = [.text("Open settings")]
+        m["settings.updateDownloading"] = [.text("Downloading… "), .arg("received"), .text(" of "), .arg("total")]
+        m["settings.updateVerifying"] = [.text("Checking the download…")]
+        m["settings.updatePermission"] = [.text("To install updates, allow Orbit to install unknown apps (Allow from this source), then come back.")]
+        m["settings.updateInstalling"] = [.text("Waiting for Android to install the update…")]
+        m["settings.updateOffline"] = [.text("Couldn’t reach GitHub. Check your connection and try again.")]
+        m["settings.updateRateLimited"] = [.text("GitHub’s limit for update checks was reached. Try again after "), .arg("time"), .text(".")]
+        m["settings.updateCheckFailed"] = [.text("Couldn’t check for updates. Try again later.")]
+        m["settings.updateDownloadFailed"] = [.text("The download didn’t finish. Try again.")]
+        m["settings.updateChecksum"] = [.text("The download didn’t match its published SHA-256 and was deleted.")]
+        m["settings.updateSignature"] = [.text("The download isn’t signed with this app’s certificate and was deleted.")]
+        m["settings.updateCancelled"] = [.text("The update was cancelled.")]
+        m["settings.updateInstallFailed"] = [.text("Android couldn’t install the update.")]
+        m["settings.sandboxesPageDescription"] = [.text("Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.")]
+        m["settings.sandboxesEnableTitle"] = [.text("Enable sandboxes")]
+        m["settings.sandboxesThisMonth"] = [.text("This month")]
+        m["settings.sandboxesMonthSoFar"] = [.arg("month"), .text(" so far")]
+        m["settings.sandboxesPrevMonth"] = [.text("Previous month")]
+        m["settings.sandboxesNextMonth"] = [.text("Next month")]
+        m["settings.sandboxesCoreHoursUnit"] = [.text("core-hours")]
+        m["settings.sandboxesCoreHoursSingle"] = [.arg("num"), .text(" core-hour")]
+        m["settings.sandboxesCoreHoursPlural"] = [.arg("num"), .text(" core-hours")]
+        m["settings.sandboxesHeroNote"] = [.text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.")]
+        m["settings.sandboxesByDay"] = [.text("By day")]
+        m["settings.sandboxesByDayAria"] = [.text("Core-hours by day, "), .arg("month")]
+        m["settings.sandboxesToday"] = [.text("Today")]
+        m["settings.sandboxesDaySoFar"] = [.arg("day"), .text(", so far")]
+        m["settings.sandboxesDaySandboxes"] = [.plural("count", ["one": [.arg("count"), .text(" sandbox")], "other": [.arg("count"), .text(" sandboxes")]])]
+        m["settings.sandboxesRunningAndPending"] = [.text("Running and pending")]
+        m["settings.sandboxesEmptyRunning"] = [.text("No sandbox is running or starting.")]
+        m["settings.sandboxesLoading"] = [.text("Loading…")]
+        m["settings.sandboxesHistory"] = [.text("History")]
+        m["settings.sandboxesAllSandboxes"] = [.text("All sandboxes")]
+        m["settings.sandboxesEmptyHistory"] = [.text("No sandbox yet. An agent creates one when a check needs it.")]
+        m["settings.sandboxesCouldNotLoad"] = [.text("Couldn't load sandboxes.")]
+        m["settings.sandboxesShowMore"] = [.text("Show more")]
+        m["settings.sandboxesShowingOf"] = [.text("Showing "), .arg("shown"), .text(" of "), .arg("total")]
+        m["settings.sandboxesStop"] = [.text("Stop")]
+        m["settings.sandboxesStopTitle"] = [.text("Stop this sandbox?")]
+        m["settings.sandboxesStopLinuxDesc"] = [.text("It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.")]
+        m["settings.sandboxesStopEphemeralDesc"] = [.text("It stops adding core-hours. "), .arg("copy")]
+        m["settings.sandboxesAndroidStopCopy"] = [.text("The Android device and its data are discarded. It cannot be woken.")]
+        m["settings.sandboxesWindowsStopCopy"] = [.text("Stopping this Windows sandbox deletes its files and installed programs.")]
+        m["settings.sandboxesTurnOffTitle"] = [.text("Turn sandboxes off?")]
+        m["settings.sandboxesTurnOffConfirm"] = [.text("Turn off")]
+        m["settings.sandboxesTurnOffNoRunning"] = [.text("No sandbox is running.")]
+        m["settings.sandboxesTurnOffOneRunning"] = [.text("1 running sandbox will stop. It keeps its disk for 30 days.")]
+        m["settings.sandboxesTurnOffManyRunning"] = [.arg("count"), .text(" running sandboxes will stop. Each keeps its disk for 30 days.")]
+        m["settings.sandboxesTurnOffWillStop"] = [.plural("count", ["one": [.text("1 sandbox will stop.")], "other": [.arg("count"), .text(" sandboxes will stop.")]])]
+        m["settings.sandboxesTurnOffAndroidDiscarded"] = [.text("Android devices are discarded.")]
+        m["settings.sandboxesTurnOffWindowsDiscarded"] = [.text("Windows sandboxes are discarded with their files and installed programs.")]
+        m["settings.sandboxesTurnOffLinuxKept"] = [.text("Linux disks are kept for 30 days.")]
+        m["settings.sandboxesTurnOffAgentsCannot"] = [.arg("stops"), .text(" Agents cannot create or wake a sandbox until you turn this on again.")]
+        m["settings.sandboxesTurnOffAgentsCannotWakeLinux"] = [.arg("stops"), .text(" Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")]
+        m["settings.sandboxesDeleteTitle"] = [.text("Delete this sandbox ("), .arg("image"), .text(")?")]
+        m["settings.sandboxesDeleteDesc"] = [.text("This deletes "), .arg("used"), .text(" and everything on it now, not after 30 days. It cannot be undone.")]
+        m["settings.sandboxesDeleteDiskSize"] = [.text("its "), .arg("gb"), .text(" GB disk")]
+        m["settings.sandboxesDeleteDiskUsed"] = [.text("its disk ("), .arg("disk"), .text(" used)")]
+        m["settings.sandboxesDeleteMenu"] = [.text("Delete…")]
+        m["settings.sandboxesDeleteConfirm"] = [.text("Delete")]
+        m["settings.sandboxesHistoryButton"] = [.text("History")]
+        m["settings.sandboxesHideHistoryButton"] = [.text("Hide history")]
+        m["settings.sandboxesHistoryLoadFailed"] = [.text("Couldn't load the history. Close and open it to try again.")]
+        m["settings.sandboxesStopWaiting"] = [.text("Stop waiting")]
+        m["settings.sandboxesForOwnTerminal"] = [.text("for your own terminal")]
+        m["settings.sandboxesForSession"] = [.text("for "), .arg("title")]
+        m["settings.sandboxesForPrefix"] = [.text("for ")]
+        m["settings.sandboxesUntitledConversation"] = [.text("Untitled conversation")]
+        m["settings.sandboxesStateStarting"] = [.text("Starting")]
+        m["settings.sandboxesStateSeeding"] = [.text("Copying checkout")]
+        m["settings.sandboxesStateRunning"] = [.text("Running")]
+        m["settings.sandboxesStateStopping"] = [.text("Stopping")]
+        m["settings.sandboxesStateStopped"] = [.text("Stopped")]
+        m["settings.sandboxesStateCancelled"] = [.text("Cancelled")]
+        m["settings.sandboxesStateWaking"] = [.text("Waking")]
+        m["settings.sandboxesStateFailed"] = [.text("Failed")]
+        m["settings.sandboxesStateDeleted"] = [.text("Deleted")]
+        m["settings.sandboxesStateQueued"] = [.text("Queued")]
+        m["settings.sandboxesStateResetting"] = [.text("Resetting")]
+        m["settings.sandboxesStateDeviceDiscarded"] = [.text("Device discarded")]
+        m["settings.sandboxesStateStoppedDeviceDiscarded"] = [.text("Stopped: "), .arg("reason"), .text(" · Device discarded")]
+    }
+
+    private static func fillSettingsEn5(_ m: inout [String: [Node]]) {
+        m["settings.sandboxesStateFilesDeleted"] = [.text("Stopped · Files deleted")]
+        m["settings.sandboxesStateStoppedFilesDeleted"] = [.text("Stopped: "), .arg("reason"), .text(" · Files deleted")]
+        m["settings.sandboxesStopReasonAgent"] = [.text("stopped by an agent")]
+        m["settings.sandboxesStopReasonOwner"] = [.text("stopped by you")]
+        m["settings.sandboxesStopReasonAdmin"] = [.text("stopped by an administrator")]
+        m["settings.sandboxesStopReasonSessionEnded"] = [.text("its session ended")]
+        m["settings.sandboxesStopReasonTtl"] = [.text("its time ran out")]
+        m["settings.sandboxesStopReasonIdle"] = [.text("idle for 15 minutes")]
+        m["settings.sandboxesStopReasonAccountDisabled"] = [.text("the account is disabled")]
+        m["settings.sandboxesStopReasonSwitchedOff"] = [.text("sandboxes were switched off")]
+        m["settings.sandboxesStopReasonLost"] = [.text("its Pod was lost")]
+        m["settings.sandboxesStopReasonOom"] = [.text("it ran out of memory")]
+        m["settings.sandboxesStopReasonNetwork"] = [.text("its network was not confined")]
+        m["settings.sandboxesStopReasonNoCapacity"] = [.text("no room to wake it right now")]
+        m["settings.sandboxesStopReasonSettings"] = [.text("turned off in Settings")]
+        m["settings.sandboxesPurgeReasonExpired"] = [.text("30 days after its last stop")]
+        m["settings.sandboxesPurgeReasonAgent"] = [.text("by an agent")]
+        m["settings.sandboxesPurgeReasonOwner"] = [.text("by you")]
+        m["settings.sandboxesPurgeReasonAdmin"] = [.text("by an administrator")]
+        m["settings.sandboxesPurgeReasonAccountDeleted"] = [.text("the account was deleted")]
+        m["settings.sandboxesPurgeReasonRecycled"] = [.text("recycled to make room for a new sandbox")]
+        m["settings.sandboxesPurgeReasonFailedStale"] = [.text("removed after failing")]
+        m["settings.sandboxesPurgeReasonDiskLost"] = [.text("its disk was lost")]
+        m["settings.sandboxesWaitingForRoom"] = [.text("Waiting for room")]
+        m["settings.sandboxesPosition"] = [.text("position "), .arg("pos")]
+        m["settings.sandboxesSinceClock"] = [.text("since "), .arg("time")]
+        m["settings.sandboxesStartedClock"] = [.text("started "), .arg("time")]
+        m["settings.sandboxesStopsNow"] = [.text("Stops now")]
+        m["settings.sandboxesStopsNowLower"] = [.text("stops now")]
+        m["settings.sandboxesTimeLeftHours"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")]
+        m["settings.sandboxesTimeLeftMinutes"] = [.arg("minutes"), .text("m left")]
+        m["settings.sandboxesDiskKeptUntil"] = [.text("Disk kept until "), .arg("date")]
+        m["settings.sandboxesWhenStarted"] = [.text("Started")]
+        m["settings.sandboxesWhenSince"] = [.text("Since")]
+        m["settings.sandboxesWhenMade"] = [.text("Made")]
+        m["settings.sandboxesQueuedWaiting"] = [.text("Queued: waiting for room")]
+        m["settings.sandboxesQueuedWaitingSince"] = [.text("Queued: waiting for room since "), .arg("time")]
+        m["settings.sandboxesQueuedPosition"] = [.text("Queued · position "), .arg("pos")]
+        m["settings.sandboxesHistoryCreated"] = [.text("Created")]
+        m["settings.sandboxesHistoryWoken"] = [.text("Woken")]
+        m["settings.sandboxesHistoryQueuedForRoom"] = [.text("Queued for room")]
+        m["settings.sandboxesHistoryQueueStarted"] = [.text("Started in the queue")]
+        m["settings.sandboxesHistoryQueueStartedAfter"] = [.text("Started after "), .arg("wait"), .text(" in the queue")]
+        m["settings.sandboxesHistoryQueueTimedOut"] = [.text("Left the queue: no room")]
+        m["settings.sandboxesHistoryQueueTimedOutAfter"] = [.text("Left the queue after "), .arg("wait"), .text(": no room")]
+        m["settings.sandboxesHistoryQueueCancelled"] = [.text("Left the queue: stopped")]
+        m["settings.sandboxesHistoryQueueCannotFit"] = [.text("Left the queue: too large to fit")]
+        m["settings.sandboxesHistoryQueueLeft"] = [.text("Left the queue")]
+        m["settings.sandboxesHistoryCreatedBy"] = [.text(" by ")]
+        m["settings.sandboxesHistoryWokenFor"] = [.text(" for ")]
+        m["settings.sandboxesDeletedOn"] = [.arg("label"), .text(" on "), .arg("date")]
+        m["settings.sandboxesDeletedReason"] = [.text("Deleted: "), .arg("reason")]
+        m["settings.sandboxesDeletedOnReason"] = [.text("Deleted on "), .arg("date"), .text(": "), .arg("reason")]
+        m["settings.sandboxesFailedReason"] = [.text("Failed: "), .arg("reason")]
+        m["settings.sandboxesBillMade"] = [.arg("name"), .text(", made "), .arg("date")]
+        m["settings.sandboxesNothingRunning"] = [.text("Nothing running now")]
+        m["settings.sandboxesRunningNowSingleCore"] = [.arg("count"), .text(" running now · "), .arg("cores"), .text(" core · adds "), .arg("cores"), .text(" core-hour an hour")]
+        m["settings.sandboxesRunningNowMultiCore"] = [.arg("count"), .text(" running now · "), .arg("cores"), .text(" cores · adds "), .arg("cores"), .text(" core-hours an hour")]
+        m["settings.sandboxesRunningNowQueued"] = [.arg("running"), .text(" · "), .arg("queued"), .text(" waiting for room")]
+        m["settings.sandboxesHomeOff"] = [.text("Off")]
+        m["settings.sandboxesHomeRunning"] = [.arg("count"), .text(" running")]
+        m["settings.sandboxesHomeQueued"] = [.arg("count"), .text(" queued")]
+        m["settings.sandboxesHomeRunningQueued"] = [.arg("running"), .text(" running · "), .arg("queued"), .text(" queued")]
+        m["settings.sandboxesCpuLabel"] = [.text("CPU")]
+        m["settings.sandboxesMemoryLabel"] = [.text("Memory")]
+        m["settings.sandboxesDiskLabel"] = [.text("Disk")]
+        m["settings.sandboxesResourcesAria"] = [.text("Resources for "), .arg("name")]
+        m["settings.sandboxesWhenAndResourcesAria"] = [.text("When and resources for "), .arg("name")]
+        m["settings.sandboxesCoreSingle"] = [.arg("num"), .text(" core")]
+        m["settings.sandboxesCorePlural"] = [.arg("num"), .text(" cores")]
+        m["settings.sandboxesDiskSize"] = [.arg("gb"), .text(" GB disk")]
+        m["settings.sandboxesDiskOf"] = [.arg("used"), .text(" of "), .arg("total")]
+        m["settings.sandboxesWaitSec"] = [.arg("seconds"), .text(" s")]
+        m["settings.sandboxesWaitMin"] = [.arg("minutes"), .text(" min")]
+        m["settings.sandboxesWaitMinSec"] = [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")]
+        m["settings.sandboxesWaitHours"] = [.arg("hours"), .text(" h")]
+        m["settings.sandboxesWaitHoursMin"] = [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")]
+        m["settings.storageDrive"] = [.text("Drive")]
+        m["settings.storageFull"] = [.text("Full")]
+        m["settings.storageOfLimit"] = [.text(" of "), .arg("limit")]
+        m["settings.storageDriveSplit"] = [.text("Files "), .arg("files"), .text(" · Trash "), .arg("trash"), .text(", older versions included. Stays until you delete it.")]
+        m["settings.storageNoteNear"] = [.text("Uploads stop at "), .arg("limit"), .text(".")]
+        m["settings.storageNoteNearWithTrash"] = [.text("Uploads stop at "), .arg("limit"), .text(". Emptying Trash makes "), .arg("trash"), .text(" of room.")]
+        m["settings.storageNoteFull"] = [.text("New uploads are refused until the Drive is under "), .arg("limit"), .text(". Empty Trash or delete files to make room, or ask your administrator for a larger quota.")]
+        m["settings.storageOpenTrash"] = [.text("Open Trash")]
+        m["settings.storageReadFailed"] = [.text("Couldn't read storage")]
+        m["settings.storageReading"] = [.text("Reading storage…")]
+        m["settings.storageKeptCaption"] = [.text("kept in this account, each file once")]
+        m["settings.storageLegendDriveFiles"] = [.text("Drive files "), .arg("size")]
+        m["settings.storageLegendTrash"] = [.text("Trash "), .arg("size")]
+        m["settings.storageLegendOther"] = [.text("Everything else "), .arg("size")]
+        m["settings.storageLegendFilesShort"] = [.text("Files "), .arg("size")]
+        m["settings.storageLegendOtherShort"] = [.text("Other "), .arg("size")]
+        m["settings.storageDriveStorage"] = [.text("Drive storage")]
+        m["settings.storageStoreFull"] = [.text("The drive's storage is full. Ask the operator to raise the limit.")]
+        m["settings.storageStoreNear"] = [.text("Drive storage is "), .arg("percent"), .text("% full. Uploads stop at 100%. Ask the operator to raise the limit.")]
+        m["settings.storageEverythingElse"] = [.text("Everything else")]
+        m["settings.storageEverythingElseDesc"] = [.text("Conversation pictures, attachments, evidence files and earlier uploads. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")]
+        m["settings.storageEverythingElseDescQuota"] = [.text("Conversation pictures, attachments, evidence files and earlier uploads. Not counted against the Drive's quota. Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")]
+        m["settings.storageEverythingElseShort"] = [.text("Conversation pictures, attachments, evidence files and earlier file uploads")]
+    }
+
+    private static func fillSettingsEn6(_ m: inout [String: [Node]]) {
+        m["settings.storageEverythingElseNotLimited"] = [.text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")]
+        m["settings.storageFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("formatted"), .text(" files")]])]
+        m["settings.storageInThisAccount"] = [.text("in this account")]
+        m["settings.storageOtherStorage"] = [.text("Other storage")]
+        m["settings.storageStoredFiles"] = [.text("Stored files")]
+        m["settings.storageAddedEachWeek"] = [.text("Added each week")]
+        m["settings.storageFoot"] = [.text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")]
+        m["settings.storageUpdating"] = [.text("Updating…")]
+        m["settings.storageAsOf"] = [.text("as of "), .arg("when")]
+        m["settings.storageCouldNotRead"] = [.text("Couldn't read this: "), .arg("reason")]
+        m["settings.secretsOnMachinesNow"] = [.text("On machines now")]
+        m["settings.secretsLiveCount"] = [.arg("count"), .text(" live")]
+        m["settings.secretsLiveCountAttention"] = [.arg("count"), .text(" live · "), .arg("attention"), .text(" needs attention")]
+        m["settings.secretsOnMachinesNote"] = [.text("Each copy lives on one machine and is removed automatically when its task or session ends.")]
+        m["settings.secretsUnconfirmedWarning"] = [.text("⚠ One copy on "), .tag(0, [.arg("machine")]), .text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate "), .tag(1, [.arg("label")]), .text(" if that machine is not yours anymore.")]
+        m["settings.secretsMachineFilter"] = [.text("Machine")]
+        m["settings.secretsAllMachines"] = [.text("All machines")]
+        m["settings.secretsShowRemoved"] = [.text("Show removed (30 days)")]
+        m["settings.secretsCouldNotLoadGrants"] = [.text("Couldn’t load the copies:")]
+        m["settings.secretsEmptyGrants"] = [.text("No copy of a secret is on a machine.")]
+        m["settings.secretsSavedHeader"] = [.text("Saved")]
+        m["settings.secretsAddSecret"] = [.text("Add secret")]
+        m["settings.secretsSavedNote"] = [.text("Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.")]
+        m["settings.secretsCouldNotLoadSaved"] = [.text("Couldn’t load your saved secrets:")]
+        m["settings.secretsEmptySaved"] = [.text("No saved secrets. Add one, or save a key from a request.")]
+        m["settings.secretsSavedFootnote"] = [.text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")]
+        m["settings.secretsDeliveryCancelled"] = [.text("Delivery cancelled")]
+        m["settings.secretsCopyRevoked"] = [.text("Copy revoked")]
+        m["settings.secretsCopyOnMachine"] = [.text("“"), .arg("label"), .text("” on "), .arg("machine"), .text(".")]
+        m["settings.secretsEndCopyFailed"] = [.text("Couldn't end the copy")]
+        m["settings.secretsColSecret"] = [.text("Secret")]
+        m["settings.secretsColExposedAs"] = [.text("Exposed as")]
+        m["settings.secretsColMachine"] = [.text("Machine")]
+        m["settings.secretsColUsedBy"] = [.text("Used by")]
+        m["settings.secretsColState"] = [.text("State")]
+        m["settings.secretsColLabel"] = [.text("Label")]
+        m["settings.secretsColSaved"] = [.text("Saved")]
+        m["settings.secretsColLastUsed"] = [.text("Last used")]
+        m["settings.secretsColLiveCopies"] = [.text("Live copies")]
+        m["settings.secretsFromSaved"] = [.text("from saved")]
+        m["settings.secretsEnteredOnCard"] = [.text("entered on card")]
+        m["settings.secretsExposureFile"] = [.text("file")]
+        m["settings.secretsExposureEnv"] = [.text("env")]
+        m["settings.secretsRunnerDeletedTag"] = [.text(" (deleted)")]
+        m["settings.secretsUntitledTask"] = [.text("Untitled task")]
+        m["settings.secretsUntitledSession"] = [.text("Untitled session")]
+        m["settings.secretsKindTask"] = [.text("task")]
+        m["settings.secretsKindSession"] = [.text("session")]
+        m["settings.secretsEndsWithKind"] = [.arg("kind"), .text(" · ends with "), .arg("kind")]
+        m["settings.secretsExpiresAt"] = [.text("expires "), .arg("when")]
+        m["settings.secretsWaitingDelete"] = [.text("Waiting for "), .arg("machine"), .text(" to delete it")]
+        m["settings.secretsRunnerDeletedAt"] = [.text("Runner deleted "), .arg("when")]
+        m["settings.secretsRemovedAt"] = [.arg("reason"), .text(" · "), .arg("when")]
+        m["settings.secretsChipActive"] = [.text("Active")]
+        m["settings.secretsChipWaiting"] = [.text("Waiting for delivery")]
+        m["settings.secretsChipRemoving"] = [.text("Removing")]
+        m["settings.secretsChipUnconfirmed"] = [.text("Removal unconfirmed")]
+        m["settings.secretsChipRemoved"] = [.text("Removed")]
+        m["settings.secretsEndTaskEnded"] = [.text("Task ended")]
+        m["settings.secretsEndSessionEnded"] = [.text("Session ended")]
+        m["settings.secretsEndExpired"] = [.text("Expired")]
+        m["settings.secretsEndWithdrawn"] = [.text("Withdrawn")]
+        m["settings.secretsEndRevoked"] = [.text("Revoked")]
+        m["settings.secretsEndMoved"] = [.text("Session moved to another machine")]
+        m["settings.secretsEndRunnerDeleted"] = [.text("Runner deleted")]
+        m["settings.secretsEndKeyUnreadable"] = [.text("Machine could not read its key")]
+        m["settings.secretsEndDeliveryFailed"] = [.text("Delivery failed")]
+        m["settings.secretsUnknownMachine"] = [.text("Unknown machine")]
+        m["settings.secretsOffline"] = [.arg("machine"), .text(" is offline")]
+        m["settings.secretsLastHeartbeat"] = [.text("Last heartbeat "), .arg("ago")]
+        m["settings.secretsFetchedNotAcked"] = [.arg("machine"), .text(" fetched it "), .arg("ago"), .text(" but hasn't confirmed it")]
+        m["settings.secretsNotFetchedFor"] = [.arg("machine"), .text(" hasn't fetched it for "), .arg("span")]
+        m["settings.secretsTodayTime"] = [.text("Today, "), .arg("time")]
+        m["settings.secretsNone"] = [.text("None")]
+        m["settings.secretsWaitingTag"] = [.text(" (waiting)")]
+        m["settings.secretsReplace"] = [.text("Replace")]
+        m["settings.secretsSavedSuccess"] = [.text("Secret saved")]
+        m["settings.secretsSavedSuccessDetail"] = [.text("“"), .arg("label"), .text("” is offered under “Use saved”.")]
+        m["settings.secretsSaveFailed"] = [.text("Couldn't save the secret")]
+        m["settings.secretsAddDescription"] = [.text("Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve.")]
+        m["settings.secretsLabelField"] = [.text("Label")]
+        m["settings.secretsLabelPlaceholder"] = [.text("OpenRouter key")]
+        m["settings.secretsValueField"] = [.text("Value")]
+        m["settings.secretsValuePlaceholder"] = [.text("Paste the key")]
+        m["settings.secretsReplacedSuccess"] = [.text("Secret replaced")]
+        m["settings.secretsReplacedSuccessDetail"] = [.text("Future uses of “"), .arg("label"), .text("” get the new value.")]
+        m["settings.secretsReplaceFailed"] = [.text("Couldn't replace the secret")]
+        m["settings.secretsReplaceTitle"] = [.text("Replace “"), .arg("label"), .text("”")]
+        m["settings.secretsReplaceDescription"] = [.text("Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them.")]
+        m["settings.secretsNewValueField"] = [.text("New value")]
+        m["settings.secretsNewValuePlaceholder"] = [.text("Paste the new key")]
+        m["settings.secretsDeletedSuccess"] = [.text("Secret deleted")]
+        m["settings.secretsDeletedSuccessRevoking"] = [.plural("count", ["one": [.text("Its 1 live copy is being revoked.")], "other": [.text("Its "), .arg("count"), .text(" live copies are being revoked.")]])]
+        m["settings.secretsDeleteFailed"] = [.text("Couldn't delete the secret")]
+        m["settings.secretsDeleteTitle"] = [.text("Delete “"), .arg("label"), .text("”?")]
+        m["settings.secretsDeleteDescription"] = [.text("Agents will no longer be offered it under “Use saved”.")]
+        m["settings.secretsDeleteDescriptionWithCopies"] = [.plural("count", ["one": [.text("Agents will no longer be offered it under “Use saved”. 1 copy made from it is still on "), .arg("where"), .text(".")], "other": [.text("Agents will no longer be offered it under “Use saved”. "), .arg("count"), .text(" copies made from it are still on "), .arg("where"), .text(".")]])]
+        m["settings.secretsAlsoRevokeCopies"] = [.text("Also revoke the "), .arg("copies")]
+        m["settings.secretsDeleteOneCopyDetail"] = [.text("The "), .arg("kind"), .text(" “"), .arg("title"), .text("” will lose "), .arg("exposed"), .text(" within about 30 s.")]
+        m["settings.secretsDeleteManyCopiesDetail"] = [.text("Each task or session using one loses it within about 30 s.")]
+    }
+
+    private static func fillSettingsEn7(_ m: inout [String: [Node]]) {
+        m["settings.secretsLiveCopiesCount"] = [.plural("count", ["one": [.text("1 live copy")], "other": [.arg("count"), .text(" live copies")]])]
+        m["settings.secretsSpanSec"] = [.arg("count"), .text(" s")]
+        m["settings.secretsSpanMin"] = [.arg("count"), .text(" min")]
+        m["settings.secretsSpanHour"] = [.arg("count"), .text(" h")]
+        m["settings.secretsSpanDay"] = [.arg("count"), .text(" d")]
+        m["settings.secretsSpanAgo"] = [.arg("span"), .text(" ago")]
+        m["settings.modelRoutingDescription"] = [.text("Which tier each model takes SubAgent work at, and how that work went.")]
+        m["settings.modelRoutingSectionRouting"] = [.text("Routing")]
+        m["settings.modelRoutingSectionModels"] = [.text("Models")]
+        m["settings.optimizeForFull"] = [.text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")]
+        m["settings.modelRoutingPeriod"] = [.text("Period")]
+        m["settings.modelRoutingPeriod7d"] = [.text("Last 7 days")]
+        m["settings.modelRoutingPeriod30d"] = [.text("Last 30 days")]
+        m["settings.modelRoutingPeriodAll"] = [.text("All time")]
+        m["settings.modelRoutingAgent"] = [.text("Agent")]
+        m["settings.modelRoutingAllAgents"] = [.text("All agents")]
+        m["settings.modelRoutingTabSubagents"] = [.text("SubAgents")]
+        m["settings.modelRoutingTabWorkflows"] = [.text("Workflows")]
+        m["settings.modelRoutingLoadFailed"] = [.text("Couldn’t load the report: "), .arg("reason")]
+        m["settings.modelRoutingQuotaPace7d"] = [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")]])]
+        m["settings.modelRoutingQuotaPace30d"] = [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")]])]
+        m["settings.modelRoutingQuotaPaceAll"] = [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused.")]])]
+        m["settings.modelRoutingNoSubagents7d"] = [.text("No SubAgents ran in the last 7 days.")]
+        m["settings.modelRoutingNoSubagents30d"] = [.text("No SubAgents ran in the last 30 days.")]
+        m["settings.modelRoutingNoSubagentsAll"] = [.text("No SubAgents ran yet.")]
+        m["settings.modelRoutingNoWorkflows7d"] = [.text("No workflows ran in the last 7 days.")]
+        m["settings.modelRoutingNoWorkflows30d"] = [.text("No workflows ran in the last 30 days.")]
+        m["settings.modelRoutingNoWorkflowsAll"] = [.text("No workflows ran yet.")]
+        m["settings.modelRoutingRunsCount"] = [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])]
+        m["settings.modelRoutingWorkflowCallsOfThem"] = [.plural("count", ["one": [.arg("count"), .text(" of them workflow call")], "other": [.arg("count"), .text(" of them workflow calls")]])]
+        m["settings.modelRoutingDonePercent"] = [.arg("percent"), .text("% done")]
+        m["settings.modelRoutingDonePercentRich"] = [.tag(0, [.arg("percent"), .text("%")]), .text(" done")]
+        m["settings.modelRoutingMovedOnCount"] = [.arg("count"), .text(" moved on")]
+        m["settings.modelRoutingWithoutSizePercent"] = [.arg("percent"), .text("% without a size")]
+        m["settings.modelRoutingModelsOutsideTier"] = [.plural("count", ["one": [.text("1 model ran outside its tier")], "other": [.arg("count"), .text(" models ran outside their tiers")]])]
+        m["settings.modelRoutingColModel"] = [.text("Model")]
+        m["settings.modelRoutingColTier"] = [.text("Tier")]
+        m["settings.modelRoutingColQuality"] = [.text("Quality")]
+        m["settings.modelRoutingColPrice"] = [.text("Price / M out")]
+        m["settings.modelRoutingColRanAt"] = [.text("Ran at")]
+        m["settings.modelRoutingColRuns"] = [.text("Runs")]
+        m["settings.modelRoutingColDone"] = [.text("Done")]
+        m["settings.modelRoutingColCost"] = [.text("Cost")]
+        m["settings.modelRoutingColWorkflow"] = [.text("Workflow")]
+        m["settings.modelRoutingColCalls"] = [.text("Calls")]
+        m["settings.modelRoutingColFailed"] = [.text("Failed")]
+        m["settings.modelRoutingColDuration"] = [.text("Duration")]
+        m["settings.modelRoutingRoutedByTier"] = [.text("Routed by tier")]
+        m["settings.modelRoutingCalledByName"] = [.text("Called by name")]
+        m["settings.modelRoutingCalledByNameNote"] = [.text("The SubAgent named its model, so no tier was picked.")]
+        m["settings.modelRoutingNotRouted"] = [.text("Not routed")]
+        m["settings.modelRoutingNamed"] = [.text("Named")]
+        m["settings.modelRoutingNoRuns"] = [.text("No runs")]
+        m["settings.modelRoutingNoModel"] = [.text("No model")]
+        m["settings.modelRoutingNoTierNoRuns"] = [.plural("count", ["one": [.text("No tier, no runs · "), .arg("count"), .text(" model")], "other": [.text("No tier, no runs · "), .arg("count"), .text(" models")]])]
+        m["settings.modelRoutingAccountsCount"] = [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])]
+        m["settings.modelRoutingOutsideItsTier"] = [.text("outside its tier")]
+        m["settings.modelRoutingRunsOutsideTier"] = [.plural("count", ["one": [.arg("count"), .text(" run outside its tier")], "other": [.arg("count"), .text(" runs outside its tier")]])]
+        m["settings.modelRoutingNoTierRoutedTimes"] = [.plural("count", ["one": [.text("No tier set, but routed "), .arg("count"), .text(" time")], "other": [.text("No tier set, but routed "), .arg("count"), .text(" times")]])]
+        m["settings.modelRoutingRunsAtOutside"] = [.plural("count", ["one": [.arg("count"), .text(" run at "), .arg("at"), .text(", outside "), .arg("tiers")], "other": [.arg("count"), .text(" runs at "), .arg("at"), .text(", outside "), .arg("tiers")]])]
+        m["settings.modelRoutingBarAriaLabel"] = [.text("Ran at "), .arg("label")]
+        m["settings.modelRoutingBarSegmentOutside"] = [.arg("tier"), .text(" "), .arg("runs"), .text(" (outside its tier)")]
+        m["settings.modelRoutingBarTooltip"] = [.arg("tier"), .text(": "), .arg("runs")]
+        m["settings.modelRoutingBarTooltipDone"] = [.arg("tier"), .text(": "), .arg("runs"), .text(", "), .arg("percent"), .text("% done")]
+        m["settings.modelRoutingFiguresDone"] = [.arg("done"), .text(" done")]
+        m["settings.modelRoutingFiguresA11y"] = [.arg("ranAt"), .text(", Runs "), .arg("runs"), .text(", Done "), .arg("done"), .text(", Cost "), .arg("cost")]
+        m["settings.modelRoutingSubagentsFoot"] = [.text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits.")]
+        m["settings.modelRoutingWorkflowsTotals"] = [.tag(0, [.arg("runs")]), .text(" of "), .arg("workflows"), .text(" · "), .tag(1, [.arg("calls")]), .text(", "), .arg("failed"), .text(" failed · "), .tag(2, [.arg("cost")])]
+        m["settings.modelRoutingWorkflowsCount"] = [.plural("count", ["one": [.arg("count"), .text(" workflow")], "other": [.arg("count"), .text(" workflows")]])]
+        m["settings.modelRoutingCallsCount"] = [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])]
+        m["settings.modelRoutingRunningCount"] = [.arg("count"), .text(" running")]
+        m["settings.modelRoutingWorkflowsFoot"] = [.text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")]
+        m["settings.subagentsGroup"] = [.text("SubAgents")]
+        m["settings.subagentsEnabledDetail"] = [.text("Let this agent hand work to other providers in the same folder.")]
+        m["settings.subagentsWorkflows"] = [.text("Workflows")]
+        m["settings.subagentsWorkflowsDetail"] = [.text("Let this agent run a script that starts many SubAgents and wakes it once.")]
+        m["settings.subagentsWorkflowsNeedsSubagents"] = [.text("Needs SubAgents.")]
+        m["settings.subagentsProviders"] = [.text("Providers")]
+        m["settings.subagentsProvidersDetail"] = [.text("All enabled providers. Block one to keep SubAgents off it.")]
+        m["settings.subagentsProvidersAllowedCount"] = [.arg("allowed"), .text(" of "), .arg("total")]
+        m["settings.subagentsProvidersLine"] = [.arg("allowed"), .text(" of "), .arg("total"), .text(" enabled providers. Block one to keep SubAgents off it.")]
+        m["settings.subagentsProvidersLoadFailed"] = [.text("Couldn't load providers")]
+        m["settings.subagentsSaveBlockedFailed"] = [.text("Couldn't save blocked providers")]
+        m["settings.subagentsTierSaveFailed"] = [.text("Couldn't save the tier")]
+        m["settings.subagentsNotSet"] = [.text("Not set")]
+        m["settings.subagentsAllLevels"] = [.text("S–XL by effort")]
+        m["settings.subagentsInheritsUnmeasured"] = [.arg("tiers"), .text(" · Inherits "), .arg("row"), .text(" · Unmeasured")]
+        m["settings.subagentsLearnedAdded"] = [.plural("count", ["one": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" runs")]])]
+        m["settings.subagentsLearnedRemoved"] = [.plural("count", ["one": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" runs")]])]
+        m["settings.subagentsSubscription"] = [.text("Subscription")]
+        m["settings.subagentsYours"] = [.text("Yours")]
+        m["settings.subagentsVaries"] = [.text("Varies")]
+        m["settings.subagentsTierOfAria"] = [.text("Tier of "), .arg("model"), .text(": "), .arg("text")]
+        m["settings.subagentsTierOfHelp"] = [.text("Tier of "), .arg("model")]
+        m["settings.subagentsNotEnoughRatings"] = [.text("Not enough ratings")]
+        m["settings.subagentsNotEnoughTasks"] = [.text("Not enough tasks")]
+        m["settings.subagentsNoRunsYet"] = [.text("No runs yet")]
+        m["settings.subagentsNotEnoughData"] = [.text("Not enough data")]
+        m["settings.subagentsQualitySubagentsLine"] = [.arg("rating"), .text(" · "), .arg("rated"), .text(" rated of "), .arg("runs")]
+        m["settings.subagentsQualityRatedBy"] = [.text("Rated by "), .arg("raters")]
+    }
+
+    private static func fillSettingsEn8(_ m: inout [String: [Node]]) {
+        m["settings.subagentsQualityTasksLine"] = [.arg("percent"), .text("% first pass · "), .arg("count"), .text(" tasks")]
+        m["settings.subagentsQualityRatedShort"] = [.text("Rated "), .arg("rating"), .text(" ("), .arg("count"), .text(")")]
+        m["settings.subagentsQualityDetailSubagents"] = [.text("SubAgents: "), .arg("text")]
+        m["settings.subagentsQualityDetailTasks"] = [.text("Tasks: "), .arg("text")]
+        m["settings.subagentsQualityFoot"] = [.text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")]
+        m["settings.providersApiKeys"] = [.text("API keys")]
+        m["settings.providersAddKey"] = [.text("Add key")]
+        m["settings.providersApiKeysWebSubtitle"] = [.text("Keys on your account, usable from every machine and billed per token.")]
+        m["settings.providersApiKeysDetail"] = [.text("On your account and usable from every machine — billed per token.")]
+        m["settings.providersAccountPools"] = [.text("Account pools")]
+        m["settings.providersAccountPoolsDetail"] = [.text("Several accounts under one name.")]
+        m["settings.providersNoKeysYet"] = [.text("No keys yet")]
+        m["settings.providersEditOnWeb"] = [.text("Adding or changing a key happens on the web.")]
+        m["settings.providersPoolGone"] = [.text("That pool no longer exists.")]
+        m["settings.providersKeyGone"] = [.text("That provider no longer exists.")]
+        m["settings.providersSubscriptionToken"] = [.text("subscription token")]
+        m["settings.providersSubscriptionTokenOnly"] = [.text("subscription token, Claude Code only")]
+        m["settings.providersVendorsAria"] = [.text("Vendors")]
+        m["settings.providersAllChip"] = [.text("All")]
+        m["settings.providersKeysCount"] = [.plural("count", ["one": [.text("1 key")], "other": [.arg("count"), .text(" keys")]])]
+        m["settings.providersAddVendorKeyAria"] = [.text("Add "), .arg("vendor"), .text(" key")]
+        m["settings.providersAdd"] = [.text("Add")]
+        m["settings.providersNoVendorKeys"] = [.text("No "), .arg("vendor"), .text(" keys")]
+        m["settings.providersNoVendorKeysDesc"] = [.text("Add one, and it's usable from every machine.")]
+        m["settings.providersPoolsUsingKeys"] = [.text("Account pools using these keys")]
+        m["settings.providersPoolAccountsDispatch"] = [.plural("count", ["one": [.text("1 account · dispatches to whichever has quota left")], "other": [.arg("count"), .text(" accounts · dispatches to whichever has quota left")]])]
+        m["settings.providersNewPool"] = [.text("New pool")]
+        m["settings.providersDeleted"] = [.text("Provider deleted")]
+        m["settings.providersCreated"] = [.text("Provider created")]
+        m["settings.providersUpdated"] = [.text("Provider updated")]
+        m["settings.providersDeleteTitle"] = [.text("Delete "), .arg("label"), .text("?")]
+        m["settings.providersDeleteKey"] = [.text("Delete key")]
+        m["settings.providersRunsOn"] = [.text("Runs on")]
+        m["settings.providersStartsOn"] = [.text("Starts on")]
+        m["settings.providersInPool"] = [.text("in pool “"), .arg("pool"), .text("”")]
+        m["settings.providersLastUsed"] = [.text("last used "), .arg("when")]
+        m["settings.providersNeverUsed"] = [.text("never used")]
+        m["settings.providersDisabled"] = [.text("Disabled")]
+        m["settings.providersRefreshBalance"] = [.text("Refresh balance")]
+        m["settings.providersAddProviderTitle"] = [.text("Add a provider")]
+        m["settings.providersAddProviderSubtitle"] = [.text("Pick a model provider to get started. Each uses your own key, visible only to you.")]
+        m["settings.providersCantFindProvider"] = [.text("Can't find your provider? Choose Custom to enter an endpoint.")]
+        m["settings.providersAlreadySignedInOn"] = [.text("Already signed in on "), .arg("machine")]
+        m["settings.providersConnected"] = [.text("Connected")]
+        m["settings.providersConnectedCount"] = [.text("Connected · "), .arg("count"), .text(" keys")]
+        m["settings.providersCustom"] = [.text("Custom")]
+        m["settings.providersManualEndpoint"] = [.text("Manual endpoint")]
+        m["settings.providersEditKey"] = [.text("Edit key")]
+        m["settings.providersEditProviderTitle"] = [.text("Edit "), .arg("label")]
+        m["settings.providersConnectVendorTitle"] = [.text("Connect "), .arg("vendor")]
+        m["settings.providersAddCustomTitle"] = [.text("Add a custom provider")]
+        m["settings.providersBackAll"] = [.text("‹ All providers")]
+        m["settings.providersBackProviders"] = [.text("‹ Providers")]
+        m["settings.providersNameThis"] = [.text("Name this provider")]
+        m["settings.providersNamePlaceholder"] = [.text("e.g. My provider")]
+        m["settings.providersAlreadyHaveKeys"] = [.plural("count", ["one": [.text("You already have one "), .arg("vendor"), .text(" key — the name is what tells them apart when picking a model.")], "other": [.text("You already have "), .arg("count"), .text(" "), .arg("vendor"), .text(" keys — the name is what tells them apart when picking a model.")]])]
+        m["settings.providersEndpoint"] = [.text("Endpoint")]
+        m["settings.providersApiDialect"] = [.text("API dialect")]
+        m["settings.providersDialectClaude"] = [.text("Anthropic-compatible (Claude)")]
+        m["settings.providersDialectCodex"] = [.text("OpenAI-compatible (Codex)")]
+        m["settings.providersDialectHintCodex"] = [.text("The API dialect this endpoint speaks, and its base URL (e.g. up to /v1).")]
+        m["settings.providersDialectHintClaude"] = [.text("The API dialect this endpoint speaks, and its base URL (the one the vendor documents for Claude Code).")]
+        m["settings.providersUsePlanTitle"] = [.text("Use your "), .arg("plan"), .text(" plan")]
+        m["settings.providersPasteKeyTitle"] = [.text("Paste your "), .arg("vendor"), .text(" API key")]
+        m["settings.providersApiKey"] = [.text("API key")]
+        m["settings.providersGetApiKey"] = [.text("Get your API key ↗")]
+        m["settings.providersKeyType"] = [.text("Key type")]
+        m["settings.providersPayAsYouGo"] = [.text("Pay as you go")]
+        m["settings.providersSignInPlanLead"] = [.tag(0, [.arg("plan"), .text(" signs in on a machine, not with a key.")]), .text(" Sign in to Kimi Code with Kimi CLI on one of your machines, on kimi.com or kimi.ai, and its sessions use your plan.")]
+        m["settings.providersOpenMachines"] = [.text("Open Machines")]
+        m["settings.providersYourAccountIsOn"] = [.text("Your account is on")]
+        m["settings.providersPlatformAria"] = [.arg("vendor"), .text(" platform")]
+        m["settings.providersKeepCurrentKeyPlaceholder"] = [.text("Leave blank to keep the current key")]
+        m["settings.providersProviderApiKeyPlaceholder"] = [.text("Provider API key")]
+        m["settings.providersStoredEncrypted"] = [.text("Stored encrypted — only you can see it.")]
+        m["settings.providersShowCurrentKey"] = [.text("Show the current key")]
+        m["settings.providersCouldNotLoadKey"] = [.text("Couldn't load the key")]
+        m["settings.providersCheckWithCursorFirst"] = [.arg("action"), .text(" checks it with Cursor first.")]
+        m["settings.providersTestRequestFirst"] = [.arg("action"), .text(" sends one tiny test request first.")]
+        m["settings.providersActionSaving"] = [.text("Saving")]
+        m["settings.providersActionConnecting"] = [.text("Connecting")]
+        m["settings.providersAgyPrivacyHint"] = [.text("Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where commands the agent runs can read it. agy also sends usage statistics (not your conversations) to Google; it has no setting that turns them off.")]
+        m["settings.providersWhoGetsKey"] = [.text("Who gets this key")]
+        m["settings.providersWhoCliEnv"] = [.text("Sessions on "), .arg("engines"), .text(" hand this key to the CLI in its environment, where commands the agent runs can read it.")]
+        m["settings.providersWhoClaudeGateway"] = [.text("Sessions on "), .arg("engine"), .text(" never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session.")]
+        m["settings.providersWhoOrbitTest"] = [.text("Orbit's server uses it to test it when you connect.")]
+        m["settings.providersWhoCursorCli"] = [.text("Sessions on "), .arg("engine"), .text(" hand it to the CLI on the runner, and commands the agent runs there can’t read it.")]
+        m["settings.providersWhoCursorCheck"] = [.text("A runner with "), .arg("engine"), .text(" checks it when you connect. The check spends none of your requests.")]
+        m["settings.providersWhoCursorExclusive"] = [.text("It never runs another engine, and no other key runs "), .arg("engine"), .text(".")]
+        m["settings.providersWhoDsh"] = [.text("DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's user can still read it from the Harness process.")]
+        m["settings.providersWhoOrbitTestBalance"] = [.text("Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.")]
+        m["settings.providersWorksWith"] = [.text("Works with")]
+        m["settings.providersWorksWithConnectingNote"] = [.text("— pick the engine when you start a session; this key is one of its providers")]
+        m["settings.providersWorksWithSavedNote"] = [.text("— pick it in the Provider menu of a session on any of these")]
+        m["settings.providersWorksWithFooter"] = [.text("Pick it for a session on any of these in the composer's model menu → Provider.")]
+        m["settings.providersWorksWithCursorNote"] = [.text("— "), .arg("engine"), .text(" only; sessions on this key are billed to its Cursor plan")]
+        m["settings.providersWorksWithCursorHow"] = [.text("Cursor’s own agent · models from Cursor on each machine")]
+        m["settings.providersWorksWithDshHow"] = [.text("DeepSeek's own agent")]
+        m["settings.providersWorksWithOpenCodeHow"] = [.text("as an OpenCode provider")]
+        m["settings.providersWorksWithPiHow"] = [.text("as a Pi provider")]
+    }
+
+    private static func fillSettingsEn9(_ m: inout [String: [Node]]) {
+        m["settings.providersWorksWithAnthropicHow"] = [.text("DeepSeek's Anthropic-compatible API")]
+        m["settings.providersWorksWithDshModels"] = [.text("models from its catalogue on each machine")]
+        m["settings.providersAdvanced"] = [.text("Advanced")]
+        m["settings.providersFromPreset"] = [.text("From preset")]
+        m["settings.providersAutoFilled"] = [.text("Auto-filled")]
+        m["settings.providersModels"] = [.text("Models")]
+        m["settings.providersModelsFromRuntime"] = [.text("Provided by the "), .arg("cli"), .text(" CLI on each runner, refreshed automatically — new models appear without any change here.")]
+        m["settings.providersDefaultTag"] = [.arg("model"), .text(" (default)")]
+        m["settings.providersModelsMaintainedDsh"] = [.text("For "), .arg("engines"), .text(" — maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue. DeepSeek Harness lists its own models on each machine.")]
+        m["settings.providersModelsMaintained"] = [.text("Maintained by Orbit from the official "), .arg("vendor"), .text(" catalogue and refreshed automatically — new models appear on their own, and the newest becomes the default.")]
+        m["settings.providersModelId"] = [.text("Model ID")]
+        m["settings.providersDisplayName"] = [.text("Display name")]
+        m["settings.providersContext"] = [.text("Context")]
+        m["settings.providersContextWindowAria"] = [.text("Context window")]
+        m["settings.providersAddModel"] = [.text("Add model")]
+        m["settings.providersNoModelsConfigured"] = [.text("No models configured")]
+        m["settings.providersNoModelsWarning"] = [.text("No models configured. You can save this key, but no session can start on it until you add one.")]
+        m["settings.providersNoModelsUseSuffix"] = [.text("use this key. Their next turn won't start.")]
+        m["settings.providersListYoursToMaintain"] = [.text("This list is yours to maintain.")]
+        m["settings.providersFollowCatalogueAgain"] = [.text("Follow the "), .arg("vendor"), .text(" catalogue again")]
+        m["settings.providersEnabled"] = [.text("Enabled")]
+        m["settings.providersEnabledOffStops"] = [.text("Off stops it on "), .arg("engines"), .text(", and hides it from their Provider menus.")]
+        m["settings.providersDisabledHidden"] = [.text("Disabled providers are hidden from the pickers.")]
+        m["settings.providersSaveFailed"] = [.text("Couldn't save the provider.")]
+        m["settings.providersConnectFailed"] = [.text("Couldn't connect the provider.")]
+        m["settings.providersTestFailed"] = [.text("Connection test failed")]
+        m["settings.providersPlanKeyTypeHint"] = [.text("A "), .arg("plan"), .text(" key needs Key type: "), .arg("plan"), .text(".")]
+        m["settings.providersFixWithAgent"] = [.text("Fix with an agent")]
+        m["settings.providersSaveAnyway"] = [.text("Save anyway")]
+        m["settings.providersFixWithAgentHelp"] = [.text("Saves this key as disabled and prepares a message for you to review and send.")]
+        m["settings.providersTestingConnection"] = [.text("Testing the connection…")]
+        m["settings.providersKeyAccepted"] = [.text("Key accepted.")]
+        m["settings.providersSwitchToRegion"] = [.text("Switch to "), .arg("region")]
+        m["settings.providersTestAndEnable"] = [.text("Test and enable")]
+        m["settings.providersSaveKey"] = [.text("Save key")]
+        m["settings.providersConnect"] = [.text("Connect")]
+        m["settings.providersIsOn"] = [.arg("label"), .text(" is on")]
+        m["settings.providersTurnOffTitle"] = [.text("Turn off "), .arg("label"), .text("?")]
+        m["settings.providersTurnOff"] = [.text("Turn off")]
+        m["settings.providersCouldNotCheckKey"] = [.text("Could not check the key")]
+        m["settings.providersCouldNotReachEndpoint"] = [.text("Could not reach the endpoint")]
+        m["settings.providersCouldNotTestKey"] = [.text("Could not test the key")]
+        m["settings.providersDeleteSimpleTitle"] = [.text("Delete “"), .arg("label"), .text("”?")]
+        m["settings.providersDeleteSimpleDetail"] = [.text("Sessions can no longer use it. This can't be undone.")]
+        m["settings.providersKeyHeader"] = [.text("Key")]
+        m["settings.providersProtocol"] = [.text("Protocol")]
+        m["settings.providersDefaultModel"] = [.text("Default model")]
+        m["settings.providersTurnOffNote"] = [.text("Turning it off stops it on "), .arg("engines"), .text(".")]
+        m["settings.providersEndpointNoteCodex"] = [.arg("vendor"), .text("'s OpenAI-compatible endpoint.")]
+        m["settings.providersEndpointNoteKimi"] = [.arg("vendor"), .text("'s own API, which the Kimi CLI speaks natively.")]
+        m["settings.providersEndpointNoteAntigravity"] = [.arg("vendor"), .text("'s own API, which the Antigravity CLI speaks natively.")]
+        m["settings.providersEndpointNoteCursor"] = [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" trades the key with itself.")]
+        m["settings.providersEndpointNoteGrok"] = [.arg("vendor"), .text("'s own API, which "), .arg("engine"), .text(" speaks natively.")]
+        m["settings.providersEndpointNoteHarness"] = [.arg("vendor"), .text("'s Anthropic-compatible API — "), .arg("engines"), .text(" all call it.")]
+        m["settings.providersEndpointNoteClaude"] = [.text("The endpoint "), .arg("vendor"), .text(" documents for Claude Code.")]
+        m["settings.providersImpactOpenSessions"] = [.plural("count", ["one": [.text("1 open session")], "other": [.arg("count"), .text(" open sessions")]])]
+        m["settings.providersImpactTasksPinned"] = [.plural("count", ["one": [.text("1 task pinned")], "other": [.arg("count"), .text(" tasks pinned")]])]
+        m["settings.providersImpactNotInUse"] = [.text("not in use")]
+        m["settings.providersImpactNotInUseTitle"] = [.text("Not in use")]
+        m["settings.providersImpactNoEngine"] = [.text("No engine runs it.")]
+        m["settings.providersImpactDeleteEngines"] = [.text("It goes from "), .arg("engines"), .text(" it works with:")]
+        m["settings.providersImpactStopEngines"] = [.text("It stops on "), .arg("engines"), .text(" it works with:")]
+        m["settings.providersImpactOneEngine"] = [.text("the one engine")]
+        m["settings.providersImpactBothEngines"] = [.text("both engines")]
+        m["settings.providersImpactAllEngines"] = [.text("all "), .arg("count"), .text(" engines")]
+        m["settings.providersImpactCheckFailed"] = [.text("Couldn’t check what uses it: "), .arg("reason")]
+        m["settings.providersImpactNothingUses"] = [.text("Nothing uses it right now.")]
+        m["settings.providersImpactTurnOffSingle"] = [.arg("who"), .text(" keeps its engine and can’t run until you turn the key back on or switch it to another key — nothing falls back to a runner’s own sign-in.")]
+        m["settings.providersImpactTurnOffMany"] = [.arg("who"), .text(" keep their engine and can’t run until you turn the key back on or switch them to another key — nothing falls back to a runner’s own sign-in.")]
+        m["settings.providersImpactDeleteSingle"] = [.text("It keeps its engine and can’t run until you switch it to another key. To pause the key instead, turn it off.")]
+        m["settings.providersImpactDeleteMany"] = [.text("They keep their engine and can’t run until you switch them to another key. To pause the key instead, turn it off.")]
+        m["settings.providersImpactThatSession"] = [.text("that session")]
+        m["settings.providersImpactThoseSessions"] = [.text("those sessions")]
+        m["settings.providersImpactThePinnedTask"] = [.text("the pinned task")]
+        m["settings.providersImpactThePinnedTasks"] = [.text("the pinned tasks")]
+        m["settings.providersImpactSessionsAndTasks"] = [.arg("sessions"), .text(" and "), .arg("tasks")]
+        m["settings.deepseekBalanceTitle"] = [.text("DeepSeek account balance")]
+        m["settings.deepseekTopUp"] = [.text("Top up on DeepSeek")]
+        m["settings.deepseekTopUpArrow"] = [.text("Top up on DeepSeek ↗")]
+        m["settings.deepseekTotal"] = [.text("Total")]
+        m["settings.deepseekGranted"] = [.text("Granted")]
+        m["settings.deepseekToppedUp"] = [.text("Topped up")]
+        m["settings.deepseekRefresh"] = [.text("Refresh")]
+        m["settings.deepseekUpdated"] = [.text("Updated")]
+        m["settings.deepseekUpdatedAgo"] = [.text("Updated "), .arg("ago")]
+        m["settings.deepseekUpdatedLowerAgo"] = [.text("updated "), .arg("ago")]
+        m["settings.deepseekTriedAgo"] = [.text("Tried "), .arg("ago")]
+        m["settings.deepseekLastTried"] = [.text("Last tried")]
+        m["settings.deepseekBalance"] = [.text("Balance")]
+        m["settings.deepseekAccountBalance"] = [.text("Account balance")]
+        m["settings.deepseekUnknown"] = [.text("Unknown")]
+        m["settings.deepseekBalanceUnknown"] = [.text("Balance unknown")]
+        m["settings.deepseekChecking"] = [.text("Checking balance…")]
+        m["settings.deepseekCheckingAccount"] = [.text("Checking account balance…")]
+        m["settings.deepseekUnavailable"] = [.text("Unavailable")]
+        m["settings.deepseekUnavailableReason"] = [.text("Balance unavailable: "), .arg("reason")]
+        m["settings.deepseekRefreshFailed"] = [.text("Couldn't refresh the balance")]
+        m["settings.deepseekRefreshAria"] = [.text("Refresh the balance")]
+        m["settings.deepseekFailedTitle"] = [.text("Couldn't get the balance")]
+        m["settings.deepseekKeyRejectedNext"] = [.text("Paste a valid key above and save, then retry.")]
+    }
+
+    private static func fillSettingsEn10(_ m: inout [String: [Node]]) {
+        m["settings.deepseekEditKeyThenRetry"] = [.text("Edit the key, then retry.")]
+        m["settings.deepseekLowLine"] = [.text("Balance "), .tag(0, [.arg("amounts")]), .text(" — too low, DeepSeek calls will fail")]
+        m["settings.deepseekLowTitle"] = [.text("Balance too low — DeepSeek calls will fail")]
+        m["settings.deepseekLowDetailWeb"] = [.text("DeepSeek reports this account can't pay for more requests. Every session using a key on this account will fail at its next request. Orbit can't top up for you.")]
+        m["settings.deepseekLowDetail"] = [.text("Every session using a key on this account will fail at its next request. Orbit can't top up for you.")]
+        m["settings.deepseekTopUpHint"] = [.text("Opens platform.deepseek.com — refresh here when you're done.")]
+        m["settings.deepseekMultiCurrency"] = [.text("Each currency is a separate balance; DeepSeek doesn't convert between them.")]
+        m["settings.deepseekNoteWeb"] = [.text("The balance of the whole DeepSeek account this key belongs to — every app and person using that account draws on it, so it is not what Orbit or this session spent. Granted credit is spent before topped-up credit.")]
+        m["settings.deepseekNote"] = [.text("The balance of the whole DeepSeek account this key belongs to — everything using that account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first.")]
+        m["settings.deepseekOpensInSafari"] = [.text("Opens platform.deepseek.com/top_up in Safari.")]
+        m["settings.deepseekOpensInBrowser"] = [.text("Opens platform.deepseek.com/top_up in your browser.")]
+        m["settings.deepseekNoAmountYet"] = [.text("No amount is shown until DeepSeek answers.")]
+        m["settings.deepseekSameAccountOne"] = [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — both show this balance.")]
+        m["settings.deepseekSameAccountMany"] = [.text("Same DeepSeek account as "), .tag(0, [.arg("names")]), .text(" — all show this balance.")]
+        m["settings.deepseekSameAccountLead"] = [.text("Same DeepSeek account as ")]
+        m["settings.deepseekSameAccountTailOne"] = [.text(" — both show this balance.")]
+        m["settings.deepseekSameAccountTailMany"] = [.text(" — all show this balance.")]
+        m["settings.deepseekFailKeyRejected"] = [.text("API key rejected")]
+        m["settings.deepseekFailNetwork"] = [.text("network error")]
+        m["settings.deepseekFailUpstream"] = [.text("DeepSeek error")]
+        m["settings.deepseekFailCouldNotLoad"] = [.text("couldn't load")]
+        m["settings.deepseekAgoJustNow"] = [.text("just now")]
+        m["settings.deepseekAgoJustNowCap"] = [.text("Just now")]
+        m["settings.deepseekAgoMin"] = [.arg("count"), .text(" min ago")]
+        m["settings.deepseekAgoHour"] = [.arg("count"), .text(" h ago")]
+        m["settings.deepseekAgoDay"] = [.arg("count"), .text(" d ago")]
+        m["settings.claudeRegionSupportedRegions"] = [.text("Supported regions")]
+        m["settings.claudeRegionCantUseOn"] = [.text("Claude Code can’t use Anthropic on "), .arg("machine")]
+        m["settings.claudeRegionConnectionIsIn"] = [.arg("machine"), .text("’s connection to Anthropic is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude.")]
+        m["settings.claudeRegionCheckedProxy"] = [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (through a proxy)")]
+        m["settings.claudeRegionCheckedNoProxy"] = [.text("Checked "), .arg("when"), .text(" · Claude’s connection: "), .arg("region"), .text(" (no proxy)")]
+        m["settings.claudeRegionUseAnotherProvider"] = [.text("Use another provider")]
+        m["settings.claudeRegionMoveToAnotherMachine"] = [.text("Move to another machine")]
+        m["settings.claudeRegionCheckAgain"] = [.text("Check again")]
+        m["settings.claudeRegionCheckAgainTitle"] = [.text("Check Again")]
+        m["settings.claudeRegionAnthropicUnavailableOn"] = [.text("Anthropic unavailable on "), .arg("machine")]
+        m["settings.claudeRegionAttention"] = [.text("Claude Code can’t use Anthropic here")]
+        m["settings.claudeRegionNotSupported"] = [.text("Region not supported")]
+        m["settings.claudeRegionMachineNote"] = [.text("Claude’s connection from this machine is in "), .arg("region"), .text(", where Anthropic doesn’t offer Claude, so Orbit won’t use Anthropic accounts or keys here, or start a Claude sign-in. Claude Code still runs with other providers’ keys.")]
+        m["settings.claudeRegionAttentionDetail"] = [.text("Anthropic doesn’t offer Claude in "), .arg("region"), .text(".")]
+        m["settings.claudeRegionAccountsCount"] = [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])]
+        m["settings.claudeRegionDetails"] = [.text("Details")]
+        m["settings.claudeRegionCheckFailed"] = [.text("Couldn’t check again")]
+        m["settings.poolAvailableAccounts"] = [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" available")]
+        m["settings.poolAvailableKeysYouCanRunOn"] = [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on available")]
+        m["settings.poolAvailableAccountsYouCanRunOn"] = [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on available")]
+        m["settings.poolAvailableAccountsAndKeysYouCanRunOn"] = [.arg("available"), .text(" of "), .arg("total"), .text(" "), .plural("total", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on available")]
+        m["settings.poolAvailableCompact"] = [.arg("available"), .text(" of "), .arg("total"), .text(" available")]
+        m["settings.poolNounAccounts"] = [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]])]
+        m["settings.poolNounKeysYouCanRunOn"] = [.plural("count", ["one": [.text("key")], "other": [.text("keys")]]), .text(" you can run on")]
+        m["settings.poolNounAccountsYouCanRunOn"] = [.plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(" you can run on")]
+        m["settings.poolNounAccountsAndKeysYouCanRunOn"] = [.plural("count", ["one": [.text("account and key")], "other": [.text("accounts and keys")]]), .text(" you can run on")]
+        m["settings.poolCountAccounts"] = [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])]
+        m["settings.poolCountKeys"] = [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])]
+        m["settings.poolCountPeople"] = [.plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])]
+        m["settings.poolCountSessions"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
+        m["settings.poolNoKey"] = [.text("No key")]
+        m["settings.poolNoKeyLower"] = [.text("no key")]
+        m["settings.poolAllSpent"] = [.text("All spent")]
+        m["settings.poolAllOutOfBudget"] = [.text("All out of budget")]
+        m["settings.poolAllAtCap"] = [.text("All at cap")]
+        m["settings.poolSpentResets"] = [.arg("spent"), .text(" · resets "), .arg("when")]
+        m["settings.poolResetsWhen"] = [.text("resets "), .arg("when")]
+        m["settings.poolNextSessionStartsOn"] = [.text("The next session starts on "), .arg("label")]
+        m["settings.poolNextForYou"] = [.text("Next for you: "), .arg("label")]
+        m["settings.poolNext"] = [.text("Next: "), .arg("label")]
+        m["settings.poolNoLimit"] = [.text("No limit")]
+        m["settings.poolNoQuotaReported"] = [.text("No quota reported")]
+        m["settings.poolChangeDuration"] = [.text("Change Duration")]
+        m["settings.poolPauseEllipsis"] = [.text("Pause…")]
+        m["settings.poolResumeNow"] = [.text("Resume Now")]
+        m["settings.poolChipNext"] = [.text("NEXT")]
+        m["settings.poolChipShared"] = [.text("Shared")]
+        m["settings.poolChipSharedUpper"] = [.text("SHARED")]
+        m["settings.poolChipOwner"] = [.text("OWNER")]
+        m["settings.poolChipAdmin"] = [.text("ADMIN")]
+        m["settings.poolYou"] = [.text("you")]
+        m["settings.poolYouCap"] = [.text("You")]
+        m["settings.poolSomeone"] = [.text("Someone")]
+        m["settings.poolSignedIn"] = [.text("Signed in")]
+        m["settings.poolReaddKey"] = [.text("Re-add key")]
+        m["settings.poolRemoveFromPool"] = [.text("Remove from pool")]
+        m["settings.poolRemove"] = [.text("Remove")]
+        m["settings.poolEveryoneHere"] = [.text("Everyone here")]
+        m["settings.poolOthers"] = [.text("Others")]
+        m["settings.poolOthersTooltip"] = [.text("What the others spent on this key this month")]
+        m["settings.poolOthersTooltipCap"] = [.text("What the others spent on this key this month, of the $"), .arg("cap"), .text(" its contributor allows")]
+        m["settings.poolSpentOfCap"] = [.arg("spent"), .text(" of $"), .arg("cap")]
+        m["settings.poolReplaceKey"] = [.text("Replace key")]
+        m["settings.poolDisable"] = [.text("Disable")]
+        m["settings.poolEnable"] = [.text("Enable")]
+        m["settings.poolRemoveKeyTitle"] = [.text("Remove "), .arg("label"), .text("?")]
+        m["settings.poolRemoveKeyNote"] = [.text("It is deleted from the Orbit server, and no session runs on it again.")]
+        m["settings.poolKeyRejectedReplace"] = [.text("Rejected by OpenAI — replace it with a working key to put it back in the pool.")]
+        m["settings.poolKeyRejectedAdmins"] = [.text("Rejected by OpenAI — only "), .arg("name"), .text(" or the pool’s admins can replace it.")]
+        m["settings.poolSignInAgain"] = [.text("Sign in again")]
+        m["settings.poolSignOut"] = [.text("Sign out")]
+        m["settings.poolSignOutTitle"] = [.text("Sign out "), .arg("label"), .text("?")]
+        m["settings.poolSignOutLabel"] = [.text("Sign out "), .arg("label")]
+        m["settings.poolSignOutNoteAlone"] = [.text("Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again.")]
+    }
+
+    private static func fillSettingsEn11(_ m: inout [String: [Node]]) {
+        m["settings.poolSignOutNoteOthers"] = [.text("Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — "), .arg("pool"), .text(" keeps running on its other "), .plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(".")]
+        m["settings.poolSignedOutReason"] = [.text("OpenAI signed this account out — sign in again to put it back in the pool.")]
+        m["settings.poolSignedOutReasonNotYours"] = [.text("OpenAI signed this account out — only "), .arg("name"), .text(" can sign it in again.")]
+        m["settings.poolSignedOutReasonNoRule"] = [.text("OpenAI signed this account out — the pool doesn’t let members sign accounts in; one of its admins can turn that on.")]
+        m["settings.poolPersonWhoSignedIn"] = [.text("the person who signed it in")]
+        m["settings.poolNoAccountYetYou"] = [.text("No account yet — no session can start on this pool until you sign in with ChatGPT.")]
+        m["settings.poolNoAccountYetOwner"] = [.text("No account yet — no session can start on this pool until its owner signs in with ChatGPT.")]
+        m["settings.poolNoKeysYet"] = [.text("No keys yet — no session can start on this pool until one is added.")]
+        m["settings.poolNoAccountsYet"] = [.text("No accounts yet — no session can start on this pool until one is added.")]
+        m["settings.poolOneAccountNote"] = [.text("With one account this pool is the same as using "), .tag(0, [.arg("label")]), .text(" on its own. Add another so a session can move when this one runs out.")]
+        m["settings.poolWhose"] = [.arg("owner"), .text("’s")]
+        m["settings.poolJustMe"] = [.text("Just me")]
+        m["settings.poolManageLabel"] = [.text("Manage "), .arg("label")]
+        m["settings.poolManage"] = [.text("Manage")]
+        m["settings.poolAlreadyInPool"] = [.text("Already in this pool")]
+        m["settings.poolAdmissionClaudeSub"] = [.text("Claude subscription · reports a 5-hour window")]
+        m["settings.poolAdmissionUnknown"] = [.text("Can't tell whether this key has a 5-hour window")]
+        m["settings.poolDefaultClaudeName"] = [.text("Claude accounts")]
+        m["settings.poolDefaultCodexMeName"] = [.text("My Codex")]
+        m["settings.poolDefaultCodexSharedName"] = [.text("Codex keys")]
+        m["settings.poolAddedTo"] = [.text("Added to "), .arg("label")]
+        m["settings.poolCreated"] = [.text("Pool created")]
+        m["settings.poolCreatedMissed"] = [.text("Pool created — not added: "), .arg("missed")]
+        m["settings.poolAddAccountFailed"] = [.text("Couldn't add the account")]
+        m["settings.poolCreateFailed"] = [.text("Couldn't create the pool")]
+        m["settings.poolAddAccountToTitle"] = [.text("Add account to "), .arg("label")]
+        m["settings.poolCreateTitle"] = [.text("Create an account pool")]
+        m["settings.poolCreateButton"] = [.text("Create pool")]
+        m["settings.poolNewTitle"] = [.text("New account pool")]
+        m["settings.poolEngineLabel"] = [.text("Engine")]
+        m["settings.poolEngineHint"] = [.text("A Codex pool runs on your own ChatGPT account, or on OpenAI API keys when you share it. A Claude pool is made of your Anthropic API keys.")]
+        m["settings.poolWhoCanUseIt"] = [.text("Who can use it")]
+        m["settings.poolMeAndPeople"] = [.text("Me and people I add")]
+        m["settings.poolJustMeHint"] = [.text("Sessions run on your own ChatGPT account — sign in with ChatGPT once the pool exists. Nobody else sees it.")]
+        m["settings.poolEmailsPlaceholder"] = [.text("Emails of their Orbit accounts")]
+        m["settings.poolPeopleToAddAria"] = [.text("People to add")]
+        m["settings.poolSharedNewHint"] = [.text("They see it under Account pools in their Settings and in the session picker, and can start sessions on it.")]
+        m["settings.poolCanAddOwnKeysShort"] = [.text("They can add their own keys")]
+        m["settings.poolAccountsHeader"] = [.text("Accounts")]
+        m["settings.poolHintEligible"] = [.tag(0, [.arg("count"), .text(" of your keys are Claude subscriptions.")]), .text(" Pool them, and each session starts on the one whose quota resets soonest, so none of it goes unused.")]
+        m["settings.poolCreateAPool"] = [.text("Create a pool")]
+        m["settings.poolBackAccountPools"] = [.text("‹ Account pools")]
+        m["settings.poolAccountPoolTitle"] = [.text("Account pool")]
+        m["settings.poolCodexPoolTitle"] = [.text("Codex pool")]
+        m["settings.poolAccountPoolSubtitle"] = [.text("Account pool · "), .arg("availability"), .text(" · each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")]
+        m["settings.poolAccountsFooter"] = [.text("Each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out.")]
+        m["settings.poolPausedSkippedFooter"] = [.text("Paused accounts are skipped for everyone in this pool.")]
+        m["settings.poolLeftToast"] = [.arg("label"), .text(" left the pool")]
+        m["settings.poolRemoveAccountFailed"] = [.text("Couldn't remove the account from the pool")]
+        m["settings.poolDeletedToast"] = [.text("Pool deleted")]
+        m["settings.poolDeleteFailed"] = [.text("Couldn't delete the pool")]
+        m["settings.poolLeaveFailed"] = [.text("Couldn't leave the pool")]
+        m["settings.poolLeftPoolToast"] = [.text("You left "), .arg("label")]
+        m["settings.poolAddAccount"] = [.text("Add account")]
+        m["settings.poolAddAKey"] = [.text("Add a key")]
+        m["settings.poolDeletePool"] = [.text("Delete pool")]
+        m["settings.poolLeavePool"] = [.text("Leave pool")]
+        m["settings.poolLeave"] = [.text("Leave")]
+        m["settings.poolDeleteTitle"] = [.text("Delete "), .arg("label"), .text("?")]
+        m["settings.poolLeaveTitle"] = [.text("Leave "), .arg("label"), .text("?")]
+        m["settings.poolDeleteAccountsStay"] = [.text("Its accounts stay as they are — only the pool goes.")]
+        m["settings.poolSignedOutToast"] = [.arg("label"), .text(" is signed out")]
+        m["settings.poolSignOutFailed"] = [.text("Couldn't sign out the account")]
+        m["settings.poolEnableKeyFailed"] = [.text("Couldn't enable the key")]
+        m["settings.poolDisableKeyFailed"] = [.text("Couldn't disable the key")]
+        m["settings.poolRemovedKeyToast"] = [.arg("label"), .text(" is out of the pool")]
+        m["settings.poolRemoveKeyFailed"] = [.text("Couldn't remove the key")]
+        m["settings.poolLeaveNote"] = [.text("Your keys leave with you.")]
+        m["settings.poolDeleteNoteSignInAlone"] = [.text("Its ChatGPT sign-in is deleted from the Orbit server with it.")]
+        m["settings.poolDeleteNoteSignInShared"] = [.text("Its ChatGPT sign-in is deleted from the Orbit server, and nobody can run on it.")]
+        m["settings.poolDeleteNoteSignInsAlone"] = [.text("Its ChatGPT sign-ins are deleted from the Orbit server with it.")]
+        m["settings.poolDeleteNoteSignInsShared"] = [.text("Its ChatGPT sign-ins are deleted from the Orbit server, and nobody can run on it.")]
+        m["settings.poolDeleteNoteKeysAlone"] = [.text("Its API keys are deleted from the Orbit server with it.")]
+        m["settings.poolDeleteNoteKeysShared"] = [.text("Its API keys are deleted from the Orbit server, and nobody can run on it.")]
+        m["settings.poolDeleteNoteSignInAndKeysAlone"] = [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server with it.")]
+        m["settings.poolDeleteNoteSignInAndKeysShared"] = [.text("Its ChatGPT sign-in and API keys are deleted from the Orbit server, and nobody can run on it.")]
+        m["settings.poolDeleteNoteSignInsAndKeysAlone"] = [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server with it.")]
+        m["settings.poolDeleteNoteSignInsAndKeysShared"] = [.text("Its ChatGPT sign-ins and API keys are deleted from the Orbit server, and nobody can run on it.")]
+        m["settings.poolExitBlockedAdmin"] = [.text("An admin leaves by being made a member first — another admin can do that, or delete the pool.")]
+        m["settings.poolExitBlockedUnread"] = [.text("Who can use this pool couldn’t be read, so deleting it is off until it is.")]
+        m["settings.poolRefreshFailed"] = [.text("Couldn’t refresh this pool: "), .arg("reason")]
+        m["settings.poolMeAndOthers"] = [.text("Me and "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]])]
+        m["settings.poolHowMemberAccounts"] = [.text("each session starts on its ChatGPT accounts; the API keys when none of them can run.")]
+        m["settings.poolHowMemberAccountsSentence"] = [.text("Each session starts on its ChatGPT accounts; the API keys when none of them can run.")]
+        m["settings.poolHowMemberKeys"] = [.text("your sessions run on the API keys.")]
+        m["settings.poolHowMemberKeysSentence"] = [.text("Your sessions run on the API keys.")]
+        m["settings.poolHowMemberKeysOwnFirst"] = [.text("your sessions run on the API keys, your own first.")]
+        m["settings.poolHowMemberKeysOwnFirstSentence"] = [.text("Your sessions run on the API keys, your own first.")]
+        m["settings.poolHowKeys"] = [.text("each session starts on the key with the most room, and stays on it until that one runs out.")]
+        m["settings.poolHowKeysSentence"] = [.text("Each session starts on the key with the most room, and stays on it until that one runs out.")]
+        m["settings.poolHowShared"] = [.text("each session starts on your ChatGPT accounts; the API keys when none of them can run.")]
+        m["settings.poolHowSharedSentence"] = [.text("Each session starts on your ChatGPT accounts; the API keys when none of them can run.")]
+        m["settings.poolHowJustMe"] = [.text("each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")]
+        m["settings.poolHowJustMeSentence"] = [.text("Each session starts on the account whose quota resets soonest, and stays on it until that one runs out.")]
+        m["settings.poolAddAccountModalTitle"] = [.text("Add an account to "), .arg("label")]
+        m["settings.poolWhatToAddAria"] = [.text("What to add")]
+        m["settings.poolContinue"] = [.text("Continue")]
+        m["settings.poolKindChatGptFirst"] = [.text("A ChatGPT account of yours.")]
+        m["settings.poolKindChatGptAnother"] = [.text("Another ChatGPT account of yours.")]
+        m["settings.poolKindChatGptBold"] = [.text("Everyone in the pool runs on it")]
+    }
+
+    private static func fillSettingsEn12(_ m: inout [String: [Node]]) {
+        m["settings.poolKindChatGptMineRest"] = [.text(" once you share the pool — until then, your sessions alone.")]
+        m["settings.poolKindChatGptMemberRest"] = [.text(", you included.")]
+        m["settings.poolKindKeyTitle"] = [.text("Paste an OpenAI API key")]
+        m["settings.poolKindKeyLead"] = [.text("An organization or project key.")]
+        m["settings.poolKindKeyBold"] = [.text("Everyone who can use this pool runs on it")]
+        m["settings.poolKindKeyRest"] = [.text(", up to a monthly limit you set.")]
+        m["settings.poolChangeSettingFailed"] = [.text("Couldn't change the setting")]
+        m["settings.poolKeepToSelfFailed"] = [.text("Couldn't make the pool just yours")]
+        m["settings.poolChangeRoleFailed"] = [.text("Couldn't change the role")]
+        m["settings.poolRemovePersonFailed"] = [.text("Couldn't remove the person from the pool")]
+        m["settings.poolJustMineTitle"] = [.text("Make "), .arg("label"), .text(" just yours?")]
+        m["settings.poolJustMineConfirm"] = [.text("Make it just mine")]
+        m["settings.poolShareNote"] = [.text("Share of this month’s API key use")]
+        m["settings.poolSetByShareNote"] = [.text("Set by "), .arg("owner"), .text(" · share of this month’s API key use")]
+        m["settings.poolAddPeople"] = [.text("Add people")]
+        m["settings.poolTheySeeWeb"] = [.text("They see "), .arg("label"), .text(" under Account pools in their Settings and in the session picker.")]
+        m["settings.poolTheySeeNative"] = [.text("They see "), .arg("label"), .text(" on their Machines & models page and in the session picker.")]
+        m["settings.poolNobodyElse"] = [.text("Nobody else in Orbit sees this pool or its accounts.")]
+        m["settings.poolRuleKeysTitle"] = [.text("They can add their own API keys")]
+        m["settings.poolRuleKeysHint"] = [.text("Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first.")]
+        m["settings.poolRuleAccountsTitle"] = [.text("They can add their own ChatGPT accounts")]
+        m["settings.poolRuleAccountsHint"] = [.text("Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions here too, and only they can sign it in again.")]
+        m["settings.poolWhoFootLead"] = [.text("Your ChatGPT accounts run everyone’s sessions here.")]
+        m["settings.poolWhoFootRest"] = [.text(" The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended.")]
+        m["settings.poolWhoWarnLead"] = [.arg("names"), .text(" can’t start a session here yet.")]
+        m["settings.poolWhoWarnNoKey"] = [.text(" "), .arg("label"), .text(" has no API key.")]
+        m["settings.poolWhoWarnNoKeyNoAccount"] = [.text(" "), .arg("label"), .text(" has no API key and no ChatGPT account signed in.")]
+        m["settings.poolAddApiKey"] = [.text("Add an API key")]
+        m["settings.poolRunsOnEverything"] = [.text("Runs on everything — your ChatGPT accounts first")]
+        m["settings.poolRunsOnKeys"] = [.text("Runs on the API keys")]
+        m["settings.poolMakeMember"] = [.text("Make member")]
+        m["settings.poolMakeAdmin"] = [.text("Make admin")]
+        m["settings.poolRemovePersonTitle"] = [.text("Remove "), .arg("name"), .text(" from "), .arg("pool"), .text("?")]
+        m["settings.poolRemovePersonNote"] = [.text("Their keys leave with them.")]
+        m["settings.poolJustMineLose"] = [.arg("names"), .text(" "), .plural("count", ["one": [.text("loses")], "other": [.text("lose")]]), .text(" it at once, and their sessions on it stop.")]
+        m["settings.poolJustMineLeaves"] = [.arg("keys"), .text(" "), .plural("count", ["one": [.text("leaves")], "other": [.text("leave")]]), .text(" with "), .arg("name")]
+        m["settings.poolJustMineLeavesBecause"] = [.arg("clauses"), .text(", because a key goes with whoever added it.")]
+        m["settings.poolJustMineYourAccounts"] = [.plural("count", ["one": [.text("Your ChatGPT account")], "other": [.text("Your ChatGPT accounts")]])]
+        m["settings.poolJustMineStay"] = [.arg("items"), .text(" "), .plural("count", ["one": [.text("stays")], "other": [.text("stay")]]), .text(".")]
+        m["settings.poolShareTitle"] = [.text("Share "), .arg("label")]
+        m["settings.poolShareNotAdded"] = [.text("Not added: "), .arg("missed")]
+        m["settings.poolShareFailed"] = [.text("Couldn't share the pool")]
+        m["settings.poolShareAnyway"] = [.text("Share anyway")]
+        m["settings.poolAddApiKeyFirst"] = [.text("Add an API key first")]
+        m["settings.poolShareAction"] = [.text("Share")]
+        m["settings.poolShareRiskLead"] = [.arg("label"), .text(" has no API key yet.")]
+        m["settings.poolShareRiskRest"] = [.text(" They’ll see it but can’t start a session until it has one.")]
+        m["settings.poolShareRiskRestWithAccounts"] = [.text(" They’ll see it but can’t start a session until it has one, and no ChatGPT account is signed in either.")]
+        m["settings.poolShareFactSeeLead"] = [.text("They see "), .arg("label")]
+        m["settings.poolShareFactSeeRestWeb"] = [.text(" under Account pools in their Settings and in the session picker, and can start sessions on it.")]
+        m["settings.poolShareFactSeeRestNative"] = [.text(" on their Machines & models page and in the session picker, and can start sessions on it.")]
+        m["settings.poolShareFactStartAccountsLead"] = [.text("Their sessions start on your ChatGPT accounts")]
+        m["settings.poolShareFactStartAccountsWaitRest"] = [.text(", and wait when none of them can run — the pool has no API key to fall to yet.")]
+        m["settings.poolShareFactStartAccountsFallRest"] = [.text(", and fall to the pool’s API keys — "), .arg("keys"), .text(" — when none of them can run.")]
+        m["settings.poolShareFactRunKeysLead"] = [.text("Their sessions run on the pool’s API keys")]
+        m["settings.poolShareFactRunKeysRest"] = [.text(", which "), .plural("count", ["one": [.text("is")], "other": [.text("are")]]), .text(" "), .arg("keys"), .text(" now.")]
+        m["settings.poolShareFactAddAccountsLead"] = [.text("They can sign in ChatGPT accounts of their own")]
+        m["settings.poolShareFactAddAccountsRest"] = [.text(", which then run everyone’s sessions here too — theirs and yours — until they take them out again.")]
+        m["settings.poolShareFactShareLead"] = [.text("Everyone sees each person’s share")]
+        m["settings.poolShareFactShareRest"] = [.text(" of this month’s API key use.")]
+        m["settings.poolAddKeyTitle"] = [.text("Add a key to "), .arg("label")]
+        m["settings.poolAddKeyLeadWeb"] = [.text("Paste an OpenAI API key to put in this pool.")]
+        m["settings.poolAddKeyLeadNativePrefix"] = [.text("Paste an OpenAI API key to put in ")]
+        m["settings.poolAddKeyButton"] = [.text("Add key")]
+        m["settings.poolAddAnotherKey"] = [.text("Add another key")]
+        m["settings.poolAddKeyConsentNext"] = [.text("Next: name it, paste it, and set what the others may spend on it.")]
+        m["settings.poolAddKeyFormLead"] = [.text("Name it, paste it, and set what the others may spend on it.")]
+        m["settings.poolAddKeyFactEveryoneLead"] = [.text("Everyone in "), .arg("label"), .text(" can run sessions on it")]
+        m["settings.poolAddKeyFactEveryoneRest"] = [.text(" — "), .plural("count", ["one": [.arg("count"), .text(" person")], "other": [.arg("count"), .text(" people")]]), .text(". Their sessions spend this key’s budget.")]
+        m["settings.poolAddKeyFactServerLead"] = [.text("The key stays on the Orbit server.")]
+        m["settings.poolAddKeyFactServerRest"] = [.text(" It never goes to a runner — runners get a session token, not the key — and nobody in the pool sees it or its full value.")]
+        m["settings.poolAddKeyFactTakeOutLead"] = [.text("Take it out, or replace it, any time.")]
+        m["settings.poolAddKeyFactTakeOutRestWeb"] = [.text(" Its usage shows on this page for everyone in the pool.")]
+        m["settings.poolAddKeyFactTakeOutRestNative"] = [.text(" Its usage shows on the pool’s page for everyone in it.")]
+        m["settings.poolAddKeyRiskLead"] = [.text("Keys can’t be resold.")]
+        m["settings.poolAddKeyRiskRest"] = [.text(" Everything run with this key is billed to its account, and the person who adds it is responsible for it.")]
+        m["settings.poolKeyFieldHint"] = [.text("Checked once, then only its fingerprint ("), .tag(0, [.arg("fingerprint")]), .text(") is shown — the key itself stays on the Orbit server.")]
+        m["settings.poolKeyFieldHintPrefix"] = [.text("Checked once, then only its fingerprint (")]
+        m["settings.poolKeyFieldHintSuffix"] = [.text(") is shown — the key itself stays on the Orbit server.")]
+        m["settings.poolLimitLabel"] = [.text("Limit")]
+        m["settings.poolLimitSuffix"] = [.text("a month")]
+        m["settings.poolLimitHint"] = [.text("Others in "), .arg("label"), .text(" can spend up to this on the key each month. Your own sessions aren’t limited by it.")]
+        m["settings.poolAddKeyDoneTitle"] = [.arg("label"), .text(" is in "), .arg("pool")]
+        m["settings.poolAddKeyDoneDetail"] = [.text(" · ready for the next session. Only you and the pool’s admins can replace it.")]
+        m["settings.poolAddKeyDoneRow"] = [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · only its fingerprint is ever shown")]
+        m["settings.poolAddKeyDupTitle"] = [.text("This key is already in "), .arg("pool")]
+        m["settings.poolAddKeyDupDetail"] = [.arg("who"), .text(" added it. The same key twice doesn’t add budget — add a different one.")]
+        m["settings.poolReplaceKeyTitle"] = [.text("Replace "), .arg("label")]
+        m["settings.poolReplaceKeyLead"] = [.text("OpenAI rejected "), .arg("fingerprint"), .text(". Paste a working key to put "), .arg("label"), .text(" back in the pool.")]
+        m["settings.poolReplaceKeyDone"] = [.arg("label"), .text(" is back in "), .arg("pool")]
+        m["settings.poolReplaceKeyDup"] = [.text("This key is already in "), .arg("pool"), .text(" — "), .arg("who"), .text(" added it.")]
+        m["settings.poolStatusRunningNow"] = [.text("Running now")]
+        m["settings.poolStatusAvailable"] = [.text("Available")]
+        m["settings.poolStatusOutOfBudget"] = [.text("Out of budget")]
+        m["settings.poolStatusOutOfBudgetResets"] = [.text("Out of budget · resets "), .arg("when")]
+        m["settings.poolStatusAtCap"] = [.text("At cap")]
+        m["settings.poolStatusAtCapResets"] = [.text("At cap · resets "), .arg("when")]
+        m["settings.poolStatusSpent"] = [.text("Spent")]
+        m["settings.poolStatusSpentResets"] = [.text("Spent · resets "), .arg("when")]
+        m["settings.poolStatusInvalid"] = [.text("Invalid")]
+    }
+
+    private static func fillSettingsEn13(_ m: inout [String: [Node]]) {
+        m["settings.poolStatusSignedOut"] = [.text("Signed out")]
+        m["settings.poolStatusKeyRefused"] = [.text("Unavailable · key refused")]
+        m["settings.poolStatusUsageUnreadable"] = [.text("Unavailable · usage unreadable")]
+        m["settings.poolStatusPausedUntil"] = [.text("Paused until "), .arg("when")]
+        m["settings.poolStatusPausedCount"] = [.arg("count"), .text(" paused")]
+        m["settings.poolNoKeyCanRun"] = [.text("No key can run")]
+        m["settings.poolNoAccountCanRun"] = [.text("No account can run")]
+        m["settings.poolNoKeysShort"] = [.text("No keys")]
+        m["settings.poolNotSignedIn"] = [.text("Not signed in")]
+        m["settings.poolAccountHelpRunning"] = [.arg("pool"), .text(" is running this session on "), .arg("member")]
+        m["settings.poolAccountHelpStartsKey"] = [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the key it picks for you right now")]
+        m["settings.poolAccountHelpStartsAccount"] = [.text("A session on "), .arg("pool"), .text(" starts on "), .arg("member"), .text(" — the account whose quota resets soonest")]
+        m["settings.poolResetDateAtTime"] = [.arg("date"), .text(" at "), .arg("time")]
+        m["settings.codexSignInTitle"] = [.text("Sign in with ChatGPT")]
+        m["settings.codexSignInGetCode"] = [.text("Get a code")]
+        m["settings.codexSignInTryAgain"] = [.text("Try again")]
+        m["settings.codexSignInNewCode"] = [.text("Get a new code")]
+        m["settings.codexSignInCopyCode"] = [.text("Copy code")]
+        m["settings.codexSignInCopied"] = [.text("Copied")]
+        m["settings.codexSignInStarting"] = [.text("Starting…")]
+        m["settings.codexSignInChatGptAccount"] = [.text("ChatGPT account")]
+        m["settings.codexSignInYourChatGptAccount"] = [.text("Your ChatGPT account")]
+        m["settings.codexSignInThisAccount"] = [.text("this account")]
+        m["settings.codexSignInLeadFirst"] = [.text("Sign in with your own ChatGPT account to run "), .tag(0, [.arg("pool")]), .text(" on it.")]
+        m["settings.codexSignInLeadFirstPrefix"] = [.text("Sign in with your own ChatGPT account to run ")]
+        m["settings.codexSignInLeadFirstSuffix"] = [.text(" on it.")]
+        m["settings.codexSignInLeadAgain"] = [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in "), .tag(0, [.arg("pool")]), .text(".")]
+        m["settings.codexSignInLeadAgainPrefix"] = [.text("OpenAI signed "), .arg("account"), .text(" out. Sign in with it again to put it back in ")]
+        m["settings.codexSignInLeadAnother"] = [.text("Sign in with another ChatGPT account of yours to add it to "), .tag(0, [.arg("pool")]), .text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")]
+        m["settings.codexSignInLeadAnotherPrefix"] = [.text("Sign in with another ChatGPT account of yours to add it to ")]
+        m["settings.codexSignInLeadAnotherSuffix"] = [.text(". It runs on "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now.")]
+        m["settings.codexSignInFactYoursLead"] = [.text("Yours, and whoever you add.")]
+        m["settings.codexSignInFactYoursRest"] = [.text(" A pool that is just yours runs your sessions alone; add people and their sessions start on this account too.")]
+        m["settings.codexSignInFactEveryoneThisLead"] = [.text("Everyone in this pool runs on it.")]
+        m["settings.codexSignInFactEveryoneThisRest"] = [.text(" Add it, and everyone here — you included — runs their sessions on this account.")]
+        m["settings.codexSignInFactServerLead"] = [.text("The sign-in stays on the Orbit server.")]
+        m["settings.codexSignInFactServerRest"] = [.text(" It never goes to a runner — runners get a session token, not your login — and nobody sees its tokens.")]
+        m["settings.codexSignInFactSignOutLead"] = [.text("Sign out any time.")]
+        m["settings.codexSignInFactSignOutRest"] = [.text(" Its usage, and when it resets, show on this pool’s page.")]
+        m["settings.codexSignInRiskMineLead"] = [.text("Adding people shares your account.")]
+        m["settings.codexSignInRiskMemberLead"] = [.text("Everyone here runs on your account.")]
+        m["settings.codexSignInRiskRest"] = [.text(" Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an account used that way can be suspended.")]
+        m["settings.codexSignInAnotherEveryoneLead"] = [.text("Everyone in the pool runs on it.")]
+        m["settings.codexSignInAnotherEveryoneMineRest"] = [.text(" Once "), .arg("pool"), .text(" is shared, the people you add run their sessions on this account too — and see it, with its usage, on the pool’s page.")]
+        m["settings.codexSignInAnotherEveryoneMemberRest"] = [.text(" Everyone here runs their sessions on this account too — you included — and sees it, with its usage, on the pool’s page.")]
+        m["settings.codexSignInAnotherServerRest"] = [.text(" It never goes to a runner. Runners get a session token, not your login.")]
+        m["settings.codexSignInAnotherSignOutRest"] = [.text(" "), .arg("pool"), .text(" keeps running on its other accounts.")]
+        m["settings.codexSignInAnotherRiskLead"] = [.text("Only your own accounts.")]
+        m["settings.codexSignInAnotherRiskRest"] = [.text(" Signing in with someone else’s ChatGPT account is sharing it, and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation, and an account used that way can be suspended.")]
+        m["settings.codexSignInOpenPage"] = [.text("Open the sign-in page")]
+        m["settings.codexSignInEnterCode"] = [.text("Sign in there, then enter this one-time code:")]
+        m["settings.codexSignInEnterCodeAs"] = [.text("Sign in there as "), .tag(0, [.arg("email")]), .text(", then enter this one-time code:")]
+        m["settings.codexSignInEnterCodeAsPrefix"] = [.text("Sign in there as ")]
+        m["settings.codexSignInEnterCodeAsSuffix"] = [.text(", then enter this one-time code:")]
+        m["settings.codexSignInWaiting"] = [.text("Waiting for you to approve it…")]
+        m["settings.codexSignInExpiry"] = [.text("The code works until "), .arg("time"), .text(".")]
+        m["settings.codexSignInDoneTitle"] = [.arg("account"), .text(" is in "), .arg("pool")]
+        m["settings.codexSignInDoneDetail"] = [.arg("pool"), .text(" has "), .plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]]), .text(" now. A session moves to this one when the account it’s on runs out.")]
+        m["settings.codexSignInDoneRow"] = [.arg("line"), .text(" · its sign-in stays on the Orbit server")]
+        m["settings.codexSignInExpiredTitle"] = [.text("The code expired")]
+        m["settings.codexSignInExpiredDetail"] = [.text("It wasn’t approved in time. Get a new code to try again.")]
+        m["settings.codexSignInFailedTitle"] = [.text("The sign-in didn’t finish")]
+        m["settings.codexSignInDupTitle"] = [.text("This ChatGPT account is already in "), .arg("pool")]
+        m["settings.codexSignInDupDetailEmail"] = [.arg("email"), .text(" is one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")]
+        m["settings.codexSignInDupDetailGeneric"] = [.text("It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account.")]
+        m["settings.codexSignInReasonCancelled"] = [.text("it was cancelled")]
+        m["settings.codexSignInReasonCliStopped"] = [.text("the codex CLI stopped without a sign-in")]
+        m["settings.codexSignInReasonNoSignIn"] = [.text("the Orbit server has no sign-in in progress for this pool")]
+        m["settings.codexSignInReasonPoolGone"] = [.text("this pool no longer exists")]
+        m["settings.machinesSubtitle"] = [.text("Where your agents run, and whose model quota they spend.")]
+        m["settings.machinesAddMachine"] = [.text("Add a machine")]
+        m["settings.machinesDetail"] = [.text("Subscriptions signed in here are spent only by sessions on that machine.")]
+        m["settings.machinesDetails"] = [.text("Details")]
+        m["settings.machinesOfflineLine"] = [.arg("machine"), .text(" is offline")]
+        m["settings.machinesLastSeen"] = [.text("Last seen "), .arg("ago")]
+        m["settings.machinesNeverCheckedIn"] = [.text("Never checked in")]
+        m["settings.machinesOfflineDetail"] = [.arg("seen"), .text(" · its subscriptions are unavailable until it’s back")]
+        m["settings.machinesNoCliLine"] = [.arg("machine"), .text(" has no coding CLI signed in")]
+        m["settings.machinesPoolLine"] = [.arg("pool"), .text(" is unavailable")]
+        m["settings.machinesPoolDetail"] = [.arg("reason"), .text(" · no session can start on it")]
+        m["settings.machinesUpdatingLine"] = [.arg("machine"), .text(" is updating — "), .arg("waiting"), .text(" waiting")]
+        m["settings.machinesStoppingLine"] = [.arg("machine"), .text(" is stopping — "), .arg("waiting"), .text(" waiting")]
+        m["settings.machinesWaitingSessions"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
+        m["settings.machinesWaitingMessages"] = [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])]
+        m["settings.machinesWaitingBoth"] = [.arg("sessions"), .text(" and "), .arg("messages")]
+        m["settings.machinesStoppingNow"] = [.text("Not taking new work · it stops now")]
+        m["settings.machinesStoppingTurns"] = [.text("Not taking new work · it stops once "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])]
+        m["settings.machinesUpdatingTo"] = [.text("Updating to "), .arg("version")]
+        m["settings.machinesUpdating"] = [.text("Updating")]
+        m["settings.machinesUpdatingRestarts"] = [.arg("updating"), .text(" · it restarts once nothing is running")]
+        m["settings.machinesUpdatingTurns"] = [.arg("updating"), .text(" · it starts no new work until "), .plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])]
+        m["settings.machinesSlotsBusy"] = [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" slots busy")]
+        m["settings.machinesRunningSlots"] = [.arg("active"), .text(" / "), .arg("max"), .text(" running")]
+        m["settings.machinesUpdateFailed"] = [.text("Update failed")]
+        m["settings.machinesInstallFailed"] = [.text("Install failed")]
+        m["settings.machinesUpdatingEllipsis"] = [.text("Updating…")]
+        m["settings.machinesInstallingEllipsis"] = [.text("Installing…")]
+        m["settings.machinesEnginesNotReported"] = [.text("Engines not reported")]
+        m["settings.machinesEnginesNotUpdating"] = [.plural("count", ["one": [.text("1 engine not updating")], "other": [.arg("count"), .text(" engines not updating")]])]
+        m["settings.machinesAllSignedIn"] = [.text("All signed in")]
+    }
+
+    private static func fillSettingsEn14(_ m: inout [String: [Node]]) {
+        m["settings.machinesSignedInOf"] = [.arg("ready"), .text(" of "), .arg("total"), .text(" signed in")]
+        m["settings.machinesInstallEngine"] = [.text("Install "), .arg("engine")]
+        m["settings.machinesLoadFailed"] = [.text("Machines couldn't be loaded")]
+        m["settings.keyFixReady"] = [.text("A message to fix “"), .arg("label"), .text("” is ready.")]
+        m["settings.keyFixUseIt"] = [.text("Use it")]
+        m["settings.keyNoModelsComposerNote"] = [.text("“"), .arg("label"), .text("” has no models configured, so a session can't start on it.")]
+        m["settings.keyNoModelsAddModel"] = [.text("Add a model →")]
+        m["settings.keyNoModelsMenuNote"] = [.text("No models configured on this key. Sessions on it need at least one.")]
+        m["settings.keyNoModelsMenuAddModel"] = [.text("Add a model in Settings →")]
+        m["settings.keyNoModelsSendHint"] = [.text("Add a model to “"), .arg("label"), .text("” first")]
+        m["settings.githubRowHint"] = [.text("Clone your repositories into workspaces, and land work back to them.")]
+        m["settings.githubNotSetUp"] = [.text("Not set up on this Orbit — ask an administrator.")]
+        m["settings.githubLoadFailed"] = [.text("Couldn't load your GitHub connection")]
+        m["settings.githubAccount"] = [.text("Your GitHub account")]
+        m["settings.githubBadgeSignInAgain"] = [.text("Sign in again")]
+        m["settings.githubBadgeConnected"] = [.text("Connected")]
+        m["settings.githubNeedsSignInAgain"] = [.text("@"), .arg("login"), .text(" needs to sign in again")]
+        m["settings.githubSeesOnly"] = [.text("Orbit sees only the repositories you install its app on.")]
+        m["settings.githubConnectedSince"] = [.text("Connected "), .arg("date"), .text(" · Orbit sees only the repositories you install its app on.")]
+        m["settings.githubReconnect"] = [.text("Reconnect")]
+        m["settings.githubDisconnect"] = [.text("Disconnect")]
+        m["settings.githubDisconnectTitle"] = [.text("Disconnect GitHub?")]
+        m["settings.githubDisconnectNoWorkspaces"] = [.text("Orbit forgets your GitHub sign-in. You can connect again any time.")]
+        m["settings.githubDisconnectWarning"] = [.plural("count", ["one": [.text("1 workspace keeps its folder.")], "other": [.arg("count"), .text(" workspaces keep their folders.")]]), .text(" Clones and landings that need GitHub will stop until you connect again.")]
+        m["settings.githubConnectLead"] = [.text("Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on.")]
+        m["settings.githubConnect"] = [.text("Connect")]
+        m["settings.githubInstalledWhere"] = [.text("Where Orbit’s app is installed")]
+        m["settings.githubNoAnswer"] = [.text("GitHub didn’t answer. Try again in a moment.")]
+        m["settings.githubConfigureOnGithub"] = [.text("Configure on GitHub")]
+        m["settings.githubInstallOnGithub"] = [.text("Install on GitHub")]
+        m["settings.githubInstallOnAnother"] = [.text("Install on another account")]
+        m["settings.githubWorkspacesFromGithub"] = [.text("Workspaces from GitHub")]
+        m["settings.githubOnMachine"] = [.text("on "), .arg("machine")]
+        m["settings.githubConnectedToast"] = [.text("GitHub connected")]
+        m["settings.githubDisconnectedToast"] = [.text("GitHub disconnected")]
+        m["settings.githubDisconnectFailed"] = [.text("Couldn't disconnect GitHub")]
+        m["settings.githubConnectFailed"] = [.text("Couldn't start connecting GitHub")]
+        m["settings.githubCredentialApp"] = [.text("Uses Orbit’s GitHub app")]
+        m["settings.githubCredentialMachine"] = [.text("Uses this machine’s Git credential")]
+        m["settings.githubCredentialCloning"] = [.text("Cloning")]
+        m["settings.githubCredentialFailed"] = [.text("The clone failed")]
+        m["settings.githubCredentialNotReported"] = [.text("Credential not reported")]
+        m["settings.githubErrorAccountInUse"] = [.text("That GitHub account is already connected to another Orbit account. Disconnect it there first, or sign in to GitHub as someone else.")]
+        m["settings.githubErrorDenied"] = [.text("GitHub sign-in was cancelled.")]
+        m["settings.githubErrorFlowExpired"] = [.text("The GitHub sign-in expired or was finished in another browser. Try again.")]
+        m["settings.githubErrorFallback"] = [.text("GitHub didn't confirm the sign-in. Try again.")]
+        m["settings.githubKindOrganization"] = [.text("Organization")]
+        m["settings.githubKindPersonal"] = [.text("Personal account")]
+        m["settings.githubReposAll"] = [.text("All repositories ("), .arg("count"), .text(")")]
+        m["settings.githubReposSelected"] = [.plural("count", ["one": [.arg("count"), .text(" selected repository")], "other": [.arg("count"), .text(" selected repositories")]])]
+        m["settings.githubInstallationSummary"] = [.arg("kind"), .text(" · "), .arg("repositories")]
+        m["settings.feishuPageDescription"] = [.text("Connect a Feishu or Lark app of your own to Orbit as its bot. Orbit reaches Feishu over a long connection it opens itself, so this server needs no public address.")]
+        m["settings.feishuLoadFailed"] = [.text("Couldn't load your Feishu settings")]
+        m["settings.feishuNotAllowedNotice"] = [.text("An administrator has turned off Feishu bots on this Orbit server.")]
+        m["settings.feishuNotAllowedWithApp"] = [.text("Your app stays saved, but Orbit does not connect it.")]
+        m["settings.feishuNotAllowedNoApp"] = [.text("You can connect an app once it is turned back on.")]
+        m["settings.feishuSecretUnreadableNotice"] = [.text("The saved App Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach Feishu as this app until you enter the App Secret again.")]
+        m["settings.feishuOneConsumerNote"] = [.text("Use this app for Orbit alone. Feishu hands each of an app's events to one of its long connections at random, so another tool or another Orbit server connected to the same app would take some of them.")]
+        m["settings.feishuPlatformFeishu"] = [.text("Feishu")]
+        m["settings.feishuPlatformLark"] = [.text("Lark")]
+        m["settings.feishuScopeSendAsBot"] = [.text("Send messages as the app")]
+        m["settings.feishuScopeP2pMsg"] = [.text("Read the direct messages people send the bot")]
+        m["settings.feishuScopeGroupAtMsg"] = [.text("Read group messages that @mention the bot")]
+        m["settings.feishuScopeChatRead"] = [.text("Read group information")]
+        m["settings.feishuScopeUserBase"] = [.text("Read people's basic information, to show their names")]
+        m["settings.feishuScopeAppSelfManage"] = [.text("Check that a person is in the app's availability before the bot answers them")]
+        m["settings.feishuAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot.")]
+        m["settings.feishuMessageDetailHint"] = [.text("On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name.")]
+        m["settings.feishuApprovalsHint"] = [.text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
+        m["settings.feishuShowOrbitHint"] = [.text("Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.")]
+        m["settings.feishuDefaultWorkspaceHint"] = [.text("A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu.")]
+        m["settings.feishuCopyNameAria"] = [.text("Copy "), .arg("name")]
+        m["settings.feishuConnNotConnected"] = [.text("Not connected")]
+        m["settings.feishuConnReplicas"] = [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]])]
+        m["settings.feishuChangeAppFailed"] = [.text("Couldn't change the app")]
+        m["settings.feishuAppRemoved"] = [.text("Feishu app removed")]
+        m["settings.feishuRemoveAppFailed"] = [.text("Couldn't remove the app")]
+        m["settings.feishuBadgeNeedsSecret"] = [.text("Needs its App Secret")]
+        m["settings.feishuBadgeSaved"] = [.text("Saved")]
+        m["settings.feishuYourApp"] = [.text("Your app")]
+        m["settings.feishuAppProblemTitle"] = [.text("Feishu reported a problem with this app")]
+        m["settings.feishuPlatformLabel"] = [.text("Platform")]
+        m["settings.feishuAppIdLabel"] = [.text("App ID")]
+        m["settings.feishuAppSecretLabel"] = [.text("App Secret")]
+        m["settings.feishuSecretUnreadableState"] = [.text("Saved, but no longer readable")]
+        m["settings.feishuSecretSavedState"] = [.text("Saved. It is never shown again.")]
+        m["settings.feishuConnectionLabel"] = [.text("Connection")]
+        m["settings.feishuBotLabel"] = [.text("Bot")]
+        m["settings.feishuLastEventLabel"] = [.text("Last event")]
+        m["settings.feishuNoEventsYet"] = [.text("None received yet")]
+        m["settings.feishuUseThisApp"] = [.text("Use this app")]
+        m["settings.feishuUseThisAppHint"] = [.text("Off, Orbit keeps the app but neither connects it nor sends anything through it.")]
+        m["settings.feishuSendAlerts"] = [.text("Send alerts to Feishu")]
+        m["settings.feishuIncludeDetails"] = [.text("Include details in alerts")]
+        m["settings.feishuAnswerApprovals"] = [.text("Answer approvals in Feishu")]
+        m["settings.feishuShowOrbit"] = [.text("Show Orbit in Feishu")]
+        m["settings.feishuDefaultWorkspace"] = [.text("Default workspace")]
+        m["settings.feishuNoDefaultWorkspace"] = [.text("No default workspace")]
+        m["settings.feishuReplaceCredentials"] = [.text("Replace credentials")]
+        m["settings.feishuRemoveAppTitle"] = [.text("Remove this Feishu app from Orbit?")]
+    }
+
+    private static func fillSettingsEn15(_ m: inout [String: [Node]]) {
+        m["settings.feishuRemoveAppDescription"] = [.text("Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console.")]
+        m["settings.feishuRemoveApp"] = [.text("Remove app")]
+        m["settings.feishuConnectAccount"] = [.text("Connect your Feishu account")]
+        m["settings.feishuOpenBot"] = [.text("Open the bot in Feishu")]
+        m["settings.feishuSendTest"] = [.text("Send me a test message")]
+        m["settings.feishuOwnerHint"] = [.text("Orbit sends your alerts to this Feishu account, and only takes direct messages and card answers from it. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")]
+        m["settings.feishuGenerateCodeFailed"] = [.text("Couldn't generate a code")]
+        m["settings.feishuOwnerDisconnected"] = [.text("Feishu account disconnected")]
+        m["settings.feishuOwnerDisconnectedDetail"] = [.text("Orbit stops sending alerts to Feishu until you connect an account again.")]
+        m["settings.feishuDisconnectFailed"] = [.text("Couldn't disconnect")]
+        m["settings.feishuTestSent"] = [.text("Test message sent")]
+        m["settings.feishuTestSentDetail"] = [.text("Look for it in your direct messages with the bot.")]
+        m["settings.feishuTestFailed"] = [.text("Couldn't send the test message")]
+        m["settings.feishuCodeCopied"] = [.text("Code copied")]
+        m["settings.feishuCopyCodeFailed"] = [.text("Couldn't copy the code")]
+        m["settings.feishuCopyByHand"] = [.text("Select it and copy it by hand.")]
+        m["settings.feishuYourFeishuAccount"] = [.text("Your Feishu account")]
+        m["settings.feishuNotConnected"] = [.text("Not connected")]
+        m["settings.feishuConnectedAs"] = [.text("Connected as "), .tag(0, [.arg("name")]), .text(".")]
+        m["settings.feishuUnknownOwnerName"] = [.text("a Feishu user whose name Orbit could not read")]
+        m["settings.feishuNoOwnerYet"] = [.text("No Feishu account is connected yet, so Orbit has nobody to send alerts to.")]
+        m["settings.feishuOwnerNameMissingTitle"] = [.text("Orbit could not read your name from Feishu")]
+        m["settings.feishuOwnerNameMissingDesc"] = [.text("Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account.")]
+        m["settings.feishuCopyFixPrompt"] = [.text("Copy fix prompt")]
+        m["settings.feishuYourCodeAria"] = [.text("Your code")]
+        m["settings.feishuSendCodeHint"] = [.text("Send this code to the bot in a direct message, not in a group. It works once, until "), .arg("time"), .text(".")]
+        m["settings.feishuDisconnectOwnerTitle"] = [.text("Disconnect your Feishu account?")]
+        m["settings.feishuDisconnectOwnerDesc"] = [.text("Orbit stops sending alerts to Feishu. The app stays connected, and you can connect an account again with a new code.")]
+        m["settings.feishuConnectAccountFirst"] = [.text("Connect your Feishu account first")]
+        m["settings.feishuGenerateAnotherCode"] = [.text("Generate another code")]
+        m["settings.feishuConnectDifferentAccount"] = [.text("Connect a different account")]
+        m["settings.feishuAccessOwnerOnly"] = [.text("Only you")]
+        m["settings.feishuAccessOwnerOnlyHint"] = [.text("Direct messages from anyone else are refused, and a group works only once you connect it.")]
+        m["settings.feishuAccessAvailability"] = [.text("Everyone the app is available to in Feishu")]
+        m["settings.feishuAccessAvailabilityHint"] = [.text("Feishu's availability decides who. They can message the bot directly, or @mention it in any group inside your organization that it is in. No group needs connecting.")]
+        m["settings.feishuOpenToOthers"] = [.text("Open to others")]
+        m["settings.feishuOpenAccessConsequence"] = [.text("Approvals and agents' questions come to you in Feishu, never to the person who asked. They get each turn's final reply only: no tool output, files or Orbit links.")]
+        m["settings.feishuOpenAccessAvailability"] = [.text("Who can use the app is set in Feishu's developer console, under the app's availability.")]
+        m["settings.feishuAccessOwnerChannelNote"] = [.text("Only you, signed in to Orbit, can change this. An access token cannot.")]
+        m["settings.feishuOpenAccessConsequenceTitle"] = [.text("Anyone the app is available to in Feishu can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")]
+        m["settings.feishuBotOpenToast"] = [.text("The bot is open to others")]
+        m["settings.feishuBotOwnerOnlyToast"] = [.text("Only you can use the bot now")]
+        m["settings.feishuWhoCanUseBot"] = [.text("Who can use the bot")]
+        m["settings.feishuSessionsOthersStart"] = [.text("Sessions other people start")]
+        m["settings.feishuWorkspaceLabel"] = [.text("Workspace")]
+        m["settings.feishuWorkspaceSafeHint"] = [.text("A workspace of its own, with nothing sensitive in its folder, is safest.")]
+        m["settings.feishuChooseWorkspace"] = [.text("Choose a workspace")]
+        m["settings.feishuPermissionModeLabel"] = [.text("Permission mode")]
+        m["settings.feishuLimitsLabel"] = [.text("Limits")]
+        m["settings.feishuLimitsHint"] = [.text("A message past a limit starts nothing; the bot says why.")]
+        m["settings.feishuEachPerson"] = [.text("Each person")]
+        m["settings.feishuEachPersonAtATime"] = [.text("Each person at a time")]
+        m["settings.feishuEachPersonADay"] = [.text("Each person a day")]
+        m["settings.feishuEveryoneTogether"] = [.text("Everyone together")]
+        m["settings.feishuEveryoneAtATime"] = [.text("Everyone together at a time")]
+        m["settings.feishuEveryoneADay"] = [.text("Everyone together a day")]
+        m["settings.feishuAtATime"] = [.text("at a time")]
+        m["settings.feishuADay"] = [.text("a day")]
+        m["settings.feishuOpenDevConsole"] = [.text("Open the developer console ↗")]
+        m["settings.feishuSaveAccessFailed"] = [.text("Couldn't save who can use the bot")]
+        m["settings.feishuOffReasonBotRemoved"] = [.text("The bot was removed from the group. Add it back and send \"@bot connect\" there to connect it again.")]
+        m["settings.feishuOffReasonOwner"] = [.text("Switched off: mentions in the group start nothing.")]
+        m["settings.feishuOwnSettings"] = [.text("Own settings")]
+        m["settings.feishuUsesSettingsAbove"] = [.text("Uses the settings above")]
+        m["settings.feishuOpenGroupOff"] = [.text("Switched off: a mention here starts nothing, and the bot says so.")]
+        m["settings.feishuOpenGroupIdle"] = [.text("Not in use while only you can use the bot.")]
+        m["settings.feishuFirstUseUnknown"] = [.text("someone Feishu did not name")]
+        m["settings.feishuFirstUseTodayAt"] = [.text(" today at "), .arg("time")]
+        m["settings.feishuFirstUseOnDateAt"] = [.text(" on "), .arg("date"), .text(" at "), .arg("time")]
+        m["settings.feishuSessionsToday"] = [.plural("count", ["one": [.text("1 session today")], "other": [.arg("count"), .text(" sessions today")]])]
+        m["settings.feishuFirstUsedBy"] = [.text("First used by "), .arg("who"), .arg("when"), .text(" · "), .arg("today")]
+        m["settings.feishuChangeGroupFailed"] = [.text("Couldn't change the group")]
+        m["settings.feishuUnnamedGroup"] = [.text("Unnamed group")]
+        m["settings.feishuGroupRemoved"] = [.text("Group removed")]
+        m["settings.feishuRemoveGroupFailed"] = [.text("Couldn't remove the group")]
+        m["settings.feishuEveryoneInGroup"] = [.text("Everyone in the group")]
+        m["settings.feishuPeopleAndYou"] = [.plural("count", ["one": [.arg("count"), .text(" person and you")], "other": [.arg("count"), .text(" people and you")]])]
+        m["settings.feishuGroupSummary"] = [.arg("workspace"), .text(" · "), .arg("mode"), .text(" mode · "), .arg("who"), .text(" · up to "), .arg("concurrent"), .text(" at a time, "), .arg("perDay"), .text(" a day")]
+        m["settings.feishuCopiedFixPrompt"] = [.text("Copied fix prompt")]
+        m["settings.feishuRemoveGroupTitle"] = [.text("Remove "), .arg("name"), .text(" from Orbit?")]
+        m["settings.feishuRemoveGroupDesc"] = [.text("Mentions in the group start nothing until it is connected again. Sessions it already started stay.")]
+        m["settings.feishuRemoveGroup"] = [.text("Remove group")]
+        m["settings.feishuGroupsHintOwnerOnly"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.")]
+        m["settings.feishuGroupsHintOpen"] = [.text("Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served.")]
+        m["settings.feishuAWorkspace"] = [.text("A workspace")]
+        m["settings.feishuGroupsTitle"] = [.text("Groups")]
+        m["settings.feishuLoadGroupsFailed"] = [.text("Couldn't load the groups")]
+        m["settings.feishuNoGroupUsedYet"] = [.text("No group has used the bot yet.")]
+        m["settings.feishuNoGroupsConnected"] = [.text("No groups are connected.")]
+        m["settings.feishuAppSaved"] = [.text("Feishu app saved")]
+        m["settings.feishuAppSavedDetail"] = [.text("Feishu accepted the App ID and App Secret.")]
+        m["settings.feishuConnectYourApp"] = [.text("Connect your app")]
+        m["settings.feishuSecretReenterPlaceholder"] = [.text("Enter the App Secret again")]
+        m["settings.feishuSecretPastePlaceholder"] = [.text("Paste the App Secret")]
+        m["settings.feishuSecretVerifyHint"] = [.text("Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
+        m["settings.feishuSaveAppFailed"] = [.text("Couldn't save the app")]
+        m["settings.feishuCopiedName"] = [.text("Copied "), .arg("name")]
+        m["settings.feishuCopyNameFailed"] = [.text("Couldn't copy "), .arg("name")]
+        m["settings.feishuSetupStepsTitle"] = [.text("Set up the app in Feishu")]
+        m["settings.feishuStep1Title"] = [.text("Create a custom app")]
+    }
+
+    private static func fillSettingsEn16(_ m: inout [String: [Node]]) {
+        m["settings.feishuStep1Body"] = [.text("In the developer console of "), .tag(0, [.text("Feishu")]), .text(" or "), .tag(1, [.text("Lark")]), .text(", create a custom app for your organization and add the Bot feature to it. In a company workspace, publishing an app usually needs an administrator's approval.")]
+        m["settings.feishuStep2Title"] = [.text("Grant it these permissions")]
+        m["settings.feishuStep2Note"] = [.text("Don't grant reading every message in a group: only messages that @mention the bot reach Orbit.")]
+        m["settings.feishuStep3Title"] = [.text("Enter its App ID and App Secret in Orbit first")]
+        m["settings.feishuStep3Body"] = [.text("Copy them from the app's credentials page into the form on this page and save, then wait until Orbit shows the app as connected.")]
+        m["settings.feishuStep4Title"] = [.text("Switch to the long connection")]
+        m["settings.feishuStep4Body"] = [.text("Back in the console, set both events and callbacks to be received through the long connection (persistent connection), then subscribe to these events:")]
+        m["settings.feishuStep4CallbackIntro"] = [.text("and to this callback:")]
+        m["settings.feishuStep4Note"] = [.text("The console only saves the long connection once Orbit is connected to the app, which is why the credentials go into Orbit first.")]
+        m["settings.feishuStep5Title"] = [.text("Publish it")]
+        m["settings.feishuStep5Body"] = [.text("Set who can use the app (at least you, and the members of any group you will use it in) and publish a version.")]
+        m["settings.feishuGroupModeDefault"] = [.text("Default")]
+        m["settings.feishuGroupModeDefaultHint"] = [.text("Agents ask you before editing files or running commands.")]
+        m["settings.feishuGroupModePlan"] = [.text("Plan")]
+        m["settings.feishuGroupModePlanHint"] = [.text("Agents only read and plan; they change nothing.")]
+        m["settings.feishuGroupModeAcceptEdits"] = [.text("Accept Edits")]
+        m["settings.feishuGroupModeAcceptEditsHint"] = [.text("Agents edit files without asking, and ask before running commands.")]
+        m["settings.feishuGroupModeAuto"] = [.text("Auto")]
+        m["settings.feishuGroupModeAutoHint"] = [.text("Agents decide for themselves what is safe to run.")]
+        m["settings.feishuGroupModeDontAsk"] = [.text("Don't Ask")]
+        m["settings.feishuGroupModeDontAskHint"] = [.text("Anything not already allowed is refused without asking you.")]
+        m["settings.feishuGroupModeBypass"] = [.text("Bypass")]
+        m["settings.feishuGroupModeBypassHint"] = [.text("Agents run everything without any check. Only for a workspace with nothing to lose.")]
+        m["settings.feishuGroupConsequence"] = [.text("People in this group can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")]
+        m["settings.feishuItsRunner"] = [.text("its runner")]
+        m["settings.feishuConnectGroupTitle"] = [.text("Connect a Feishu group")]
+        m["settings.feishuConnectLinkExpiredTitle"] = [.text("This link has expired or was already used")]
+        m["settings.feishuConnectLinkExpiredDesc"] = [.text("Send \"@bot connect\" in the group again, and open the new card's link within 30 minutes.")]
+        m["settings.feishuBackToFeishuSettings"] = [.text("Back to Feishu settings")]
+        m["settings.feishuGroupConnectedToast"] = [.text("Group connected")]
+        m["settings.feishuGroupConnectedDetail"] = [.arg("group"), .text(" can now start sessions in "), .arg("workspace"), .text(".")]
+        m["settings.feishuTheGroup"] = [.text("The group")]
+        m["settings.feishuTheWorkspace"] = [.text("the workspace")]
+        m["settings.feishuThisGroup"] = [.text("this group")]
+        m["settings.feishuConnectGroupDesc"] = [.text("Connect "), .tag(0, [.arg("group")]), .text(" to Orbit, so that people in it can start sessions by mentioning the bot. Their messages become instructions to agents on your machine, so choose carefully.")]
+        m["settings.feishuConnectGroupAlreadyConnected"] = [.text(" This group is already connected: confirming replaces its settings.")]
+        m["settings.feishuConnectThisGroupAria"] = [.text("Connect this group")]
+        m["settings.feishuConnectGroupWorkspaceHint"] = [.text("Sessions from this group open here. A workspace of its own, with nothing sensitive in its folder, is safest.")]
+        m["settings.feishuConnectGroupConsequenceDesc"] = [.text("Approvals and agents' questions come to you in Feishu, never to the group. People in the group can't change the mode.")]
+        m["settings.feishuWhoCanStartSessions"] = [.text("Who can start sessions")]
+        m["settings.feishuOnlyThesePeople"] = [.text("Only these people")]
+        m["settings.feishuAllowedSendersAria"] = [.text("Allowed senders")]
+        m["settings.feishuUnnamedMember"] = [.text("A member whose name Feishu did not give")]
+        m["settings.feishuNobodyElseInGroup"] = [.text("Nobody else is in this group yet.")]
+        m["settings.feishuMembersUnreadableWarning"] = [.text("Orbit couldn't read who is in this group from Feishu, so you can only allow everyone in it for now. Check that the app has the im:chat:readonly permission and is still in the group, then open the link again.")]
+        m["settings.feishuAlwaysStartYourself"] = [.text("You can always start sessions yourself.")]
+        m["settings.feishuSessionsAtSameTime"] = [.text("Sessions at the same time")]
+        m["settings.feishuNewSessionsPerDay"] = [.text("New sessions per day")]
+        m["settings.feishuConnectGroupFailed"] = [.text("Couldn't connect the group")]
+        m["settings.feishuConnectGroupAction"] = [.text("Connect group")]
+        m["settings.feishuApproveAppAria"] = [.text("Approve Feishu app")]
+        m["settings.feishuApproveAppTitle"] = [.text("Approve Feishu app?")]
+        m["settings.feishuAppApprovedToast"] = [.text("Feishu app approved")]
+        m["settings.feishuAppApprovedDetail"] = [.text("Orbit saved your app and started connecting to Feishu.")]
+        m["settings.feishuSetupDeclinedToast"] = [.text("Setup request declined")]
+        m["settings.feishuSetupCodeNotFound"] = [.text("This setup code was not found. Ask your agent to start a new setup request.")]
+        m["settings.feishuSetupCodeUnavailable"] = [.text("Setup code unavailable")]
+        m["settings.feishuVerificationCode"] = [.text("Verification code")]
+        m["settings.feishuRequestedFrom"] = [.text("Requested from")]
+        m["settings.feishuSameNetworkBadge"] = [.text("Same network as this browser")]
+        m["settings.feishuOrbitAccount"] = [.text("Orbit account")]
+        m["settings.feishuSetupExpiredTitle"] = [.text("This setup request has expired")]
+        m["settings.feishuSetupStatusTitle"] = [.text("This setup request is "), .arg("status")]
+        m["settings.feishuSetupRetryDesc"] = [.text("Ask your agent to start a new setup request if you still want to connect this app.")]
+        m["settings.feishuReplaceAppWarningTitle"] = [.text("This will replace your current Feishu app")]
+        m["settings.feishuReplaceAppWarningNoGroups"] = [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes its connected group settings, allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")]
+        m["settings.feishuReplaceAppWarningWithGroups"] = [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes all "), .arg("count"), .text(" connected group route(s), allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")]
+        m["settings.feishuApproveSecretPlaceholder"] = [.text("Paste the App Secret from the Feishu or Lark console")]
+        m["settings.feishuApproveSecretHint"] = [.text("Orbit verifies this App Secret with Feishu, stores it encrypted, and never shows it to the agent or again here.")]
+        m["settings.feishuReplaceConfirmCheck"] = [.text("I understand this replaces my current Feishu app and deletes its connected group settings.")]
+        m["settings.feishuApproveFailed"] = [.text("Couldn't approve the app")]
+        m["settings.feishuDeclineFailed"] = [.text("Couldn't decline the request")]
+        m["settings.feishuDecline"] = [.text("Decline")]
+        m["settings.feishuApproveAndConnect"] = [.text("Approve & connect")]
+        m["settings.feishuStartAgentFailed"] = [.text("Couldn't start Orbit setup agent")]
+        m["settings.feishuSetUpWithAgent"] = [.text("Set up with an agent")]
+        m["settings.feishuSetUpWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi — it walks through or configures the Feishu or Lark Developer Console, stages your App ID here, and pauses only when it needs your approval and App Secret.")]
+        m["settings.feishuSetUpWithOrbitAgent"] = [.text("Set up with Orbit agent")]
+        m["settings.feishuOpensCloudBrowser"] = [.text("Opens a session with Orbit Cloud Browser")]
+        m["settings.feishuOr"] = [.text("or")]
+        m["settings.feishuConfigureWithAgentAria"] = [.text("Configure with an agent")]
+        m["settings.feishuConfigureWithAgentTitle"] = [.text("Configure or troubleshoot with an agent")]
+        m["settings.feishuConfigureWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this app — Orbit pauses whenever it needs your approval or App Secret.")]
+        m["settings.feishuConfigureWithOrbitAgent"] = [.text("Configure with Orbit agent")]
+        m["settings.feishuHaveSetupCodeLink"] = [.text("Have a setup code from an agent? Enter it here")]
+        m["settings.feishuSetupCodeAria"] = [.text("Feishu setup code")]
+        m["settings.feishuCheckCode"] = [.text("Check code")]
+        m["settings.feishuGenerateOwnerCodeFailed"] = [.text("Couldn't generate owner code")]
+        m["settings.feishuCopiedCode"] = [.text("Copied code")]
+        m["settings.feishuCopyCodeShortFailed"] = [.text("Couldn't copy code")]
+        m["settings.feishuSetupProgressAria"] = [.text("Feishu setup progress")]
+        m["settings.feishuTrackerStep1Title"] = [.text("Create & configure app")]
+        m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" app "), .arg("appId"), .text(" is saved.")]
+        m["settings.feishuTrackerStep1Staged"] = [.text("Your agent staged a Feishu app and is waiting for your approval.")]
+        m["settings.feishuTrackerStep1Default"] = [.text("Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.")]
+        m["settings.feishuTrackerStep2Title"] = [.text("Approve in Orbit")]
+        m["settings.feishuTrackerStep2Done"] = [.text("Approved and saved with your encrypted App Secret.")]
+        m["settings.feishuTrackerStep2Pending"] = [.text("Confirm the verification code and paste App Secret in the approval card or browser tab that opens.")]
+        m["settings.feishuNoBrowserCodeLink"] = [.text("No browser on that machine? Enter its setup code")]
+        m["settings.feishuTrackerStep3Title"] = [.text("Connected & events active")]
+    }
+
+    private static func fillSettingsEn17(_ m: inout [String: [Node]]) {
+        m["settings.feishuTrackerStep3WaitApproval"] = [.text("Once approved, Orbit opens the long connection so your agent can enable events and publish.")]
+        m["settings.feishuTrackerStep3Connected"] = [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(". Your agent can now finish Long Connection & publish.")]
+        m["settings.feishuTrackerStep3ConnectedAs"] = [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(" as "), .arg("botName"), .text(". Your agent can now finish Long Connection & publish.")]
+        m["settings.feishuTrackerStep3Connecting"] = [.text("Connecting to Feishu over a long connection…")]
+        m["settings.feishuTrackerStep4Title"] = [.text("Account linked & verified")]
+        m["settings.feishuTrackerStep4WaitPublish"] = [.text("After publishing, generate a one-time code here and DM it to the bot (never shared with the agent).")]
+        m["settings.feishuTrackerStep4Ready"] = [.text("Once your app is published, generate a one-time code here and send it to the bot in a direct message.")]
+        m["settings.feishuTrackerStep4ConnectedAs"] = [.text("Connected as "), .arg("name"), .text(".")]
+        m["settings.feishuTrackerStep4NameMissing"] = [.text("Connected, but Orbit could not read your name — check that contact:user.base:readonly is granted and published.")]
+        m["settings.feishuOneTimeOwnerCodeAria"] = [.text("Your one-time owner code")]
+        m["settings.feishuOpenBotShort"] = [.text("Open bot in Feishu")]
+        m["settings.feishuGenerateOwnerCode"] = [.text("Generate owner code")]
+        m["settings.feishuHavingTrouble"] = [.text("Having trouble?")]
+        m["settings.feishuTroublePromptHint"] = [.text("Paste this into your coding agent to diagnose and fix Feishu setup issues:")]
+        m["settings.poolCapResetDatePattern"] = [.text("MMM d")]
+        m["settings.poolListSeparator"] = [.text(", ")]
+        m["settings.poolListLastSeparator"] = [.text(" and ")]
+        m["settings.runnerAccountRemoveTitle"] = [.text("Remove "), .arg("name"), .text("?")]
+        m["settings.runnerAccountRemoveDetail"] = [.text("Its sessions move to another account first. Workspaces using it switch to Default.")]
+        m["settings.runnerDefaultRemoveDetail"] = [.text("Orbit stops using it on "), .arg("runner"), .text(". Its sign-in stays on the machine, and "), .arg("cli"), .text(" in a terminal there keeps working. Workspaces set to it run on Automatic.")]
+        m["settings.runnerAccountRemoveDetailAutomatic"] = [.text("Its sessions move to another account first, then its sign-in is deleted from "), .arg("runner"), .text(". Workspaces set to this account run on Automatic.")]
+        m["settings.runnerAccountRemoveDetailLast"] = [.text("Its sign-in is deleted from "), .arg("runner"), .text(". Without it, Orbit uses "), .arg("name"), .text(" there again, and workspaces set to this account run on it.")]
+        m["settings.runnerDefaultRemovedLine"] = [.arg("name"), .text(" · "), .arg("dir"), .text(" isn’t used by Orbit")]
+        m["settings.runnerDefaultUseAgain"] = [.text("Use again")]
+        m["settings.runnerDefaultUseAgainFailed"] = [.text("Couldn’t use "), .arg("name"), .text(" again")]
+        m["settings.accountSelectDefaultRemoved"] = [.text("removed from Orbit — sessions run on Automatic")]
+        m["settings.accountSelectGoneAutomatic"] = [.text("not on this runner — sessions run on Automatic")]
+        m["settings.runnerAccountInUseOne"] = [.text("This "), .arg("engine"), .text(" account can’t be removed while a session on it can’t move to another account — sign in another account, or end the session below; then remove the account")]
+        m["settings.runnerAccountInUseMany"] = [.text("This "), .arg("engine"), .text(" account can’t be removed while "), .arg("count"), .text(" sessions on it can’t move to another account — sign in another account, or end them below; then remove the account")]
+        m["settings.runnerAccountMovingOne"] = [.text("Moving a session to another "), .arg("engine"), .text(" account — this one is removed once it has left, after its turn if one is running")]
+        m["settings.runnerAccountMovingMany"] = [.text("Moving "), .arg("count"), .text(" sessions to another "), .arg("engine"), .text(" account — this one is removed once they have left, after their turns if any are running")]
+        m["settings.runnerAccountInUseOpen"] = [.text("Open session")]
+        m["settings.runnerAccountInUseRunning"] = [.text("Running")]
+        m["settings.runnerAccountInUseWaiting"] = [.text("Waiting for input")]
+        m["settings.runnerAccountInUseUntitled"] = [.text("Untitled session")]
+        m["settings.runnerAccountSetDefault"] = [.text("Set as default")]
+        m["settings.runnerAccountSetDefaultHint"] = [.text("Moves this login into ~/.claude, so the terminal uses it too")]
+        m["settings.runnerAccountSetDefaultOffline"] = [.text("The runner is offline")]
+        m["settings.runnerAccountSetDefaultUpdate"] = [.text("Update the runner to set a default Claude Code account on it")]
+        m["settings.runnerAccountSetDefaultBusy"] = [.text("A default is already being set on this runner")]
+        m["settings.runnerAccountSetDefaultTitle"] = [.text("Make "), .arg("name"), .text(" the default?")]
+        m["settings.runnerAccountSetDefaultDetail"] = [.arg("name"), .text("’s login moves to "), .arg("defaultDir"), .text(", and "), .arg("defaultName"), .text("’s to "), .arg("dir"), .text(". Claude Code in a terminal on "), .arg("runner"), .text(" uses "), .arg("name"), .text(" from then on — restart any that are open. Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account.")]
+        m["settings.runnerAccountSetDefaultConfirm"] = [.text("Make default")]
+        m["settings.runnerAccountSettingDefault"] = [.text("Making "), .arg("name"), .text(" the default")]
+        m["settings.runnerAccountSettingDefaultOne"] = [.text("Making "), .arg("name"), .text(" the default — waiting for 1 session to finish its turn")]
+        m["settings.runnerAccountSettingDefaultMany"] = [.text("Making "), .arg("name"), .text(" the default — waiting for "), .arg("count"), .text(" sessions to finish their turns")]
+        m["settings.runnerAccountSettingDefaultTerminal"] = [.text("It also waits for Claude Code running in a terminal there to exit.")]
+        m["settings.runnerAccountSetDefaultFailed"] = [.text("Couldn’t make "), .arg("name"), .text(" the default")]
+        m["settings.runnerAccountSetDefaultUnchanged"] = [.text("Both logins are as they were.")]
+        m["settings.runnerAccountFormerDefault"] = [.text("Former default")]
+        m["settings.runnerDefaultSignOutTitle"] = [.text("Sign out of "), .arg("name"), .text("?")]
+        m["settings.runnerDefaultSignOutDetail"] = [.text("Its login is deleted from "), .arg("runner"), .text(". Its history and settings stay.")]
+        m["settings.runnerDefaultSignOutTerminal"] = [.arg("command"), .text(" in a terminal on "), .arg("runner"), .text(" is signed out too.")]
+        m["settings.runnerDefaultSignOutConfirm"] = [.text("Sign out")]
+        m["settings.runnerDefaultSignOut"] = [.text("Sign out…")]
+        m["settings.runnerDefaultSigningOut"] = [.text("Signing out…")]
+        m["settings.runnerDefaultSignOutRunningOne"] = [.text("1 session is running on "), .arg("name"), .text(". Sign out anyway?")]
+        m["settings.runnerDefaultSignOutRunningMany"] = [.arg("count"), .text(" sessions are running on "), .arg("name"), .text(". Sign out anyway?")]
+        m["settings.runnerDefaultSignOutRunningDetail"] = [.text("They will stop working until you sign in again.")]
+        m["settings.runnerDefaultSignOutFailed"] = [.text("Couldn’t sign out of "), .arg("name")]
+        m["settings.runnerUpdatingTitle"] = [.text("Runner updating")]
+        m["settings.runnerUpdatingTag"] = [.text("runner updating")]
+        m["settings.runnerStoppingTitle"] = [.text("Runner stopping")]
+        m["settings.runnerStoppingTag"] = [.text("runner stopping")]
+        m["settings.runnerUpdatingQueued"] = [.text("Queued")]
+        m["settings.runnerUpdatingTheRunner"] = [.text("The runner")]
+        m["settings.runnerUpdatingIt"] = [.text("it")]
+        m["settings.runnerUpdatingTurnsFinish"] = [.plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])]
+        m["settings.runnerUpdatingMoreTurns"] = [.arg("count"), .text(" more")]
+        m["settings.runnerUpdatingStoppingLead"] = [.arg("who"), .text(" is stopping. ")]
+        m["settings.runnerUpdatingToVersionLead"] = [.arg("who"), .text(" is updating to "), .arg("version"), .text(". ")]
+        m["settings.runnerUpdatingBareLead"] = [.arg("who"), .text(" is updating. ")]
+        m["settings.runnerUpdatingStartsNoNewWork"] = [.text("It starts no new work until "), .arg("turns"), .text(": ")]
+        m["settings.runnerUpdatingTurnsEnd"] = [.text(". ")]
+        m["settings.runnerUpdatingSessionStartsRightAfter"] = [.text("This session starts right after.")]
+        m["settings.runnerUpdatingSessionStartsOnceBack"] = [.text("This session starts once "), .arg("who"), .text(" is back.")]
+        m["settings.runnerUpdatingMessageStopsAfterTurns"] = [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then stops. This message is sent once it is back.")]
+        m["settings.runnerUpdatingMessageStopsNow"] = [.arg("who"), .text(" stops now. This message is sent once it is back.")]
+        m["settings.runnerUpdatingMessageUpdatesToAfterTurns"] = [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates to "), .arg("version"), .text(". This message is sent right after.")]
+        m["settings.runnerUpdatingMessageUpdatesAfterTurns"] = [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates. This message is sent right after.")]
+        m["settings.runnerUpdatingMessageUpdatesToNow"] = [.arg("who"), .text(" updates to "), .arg("version"), .text(" now. This message is sent right after.")]
+        m["settings.runnerUpdatingMessageUpdatesNow"] = [.arg("who"), .text(" updates now. This message is sent right after.")]
+        m["settings.runnerUpdatingWaitingLessThanMinute"] = [.text("Waiting less than a minute")]
+        m["settings.runnerUpdatingWaitingMinutes"] = [.text("Waiting "), .arg("minutes"), .text(" min")]
+        m["settings.runnerUpdatingWaitingHours"] = [.text("Waiting "), .arg("hours"), .text(" h")]
+        m["settings.runnerUpdatingWaitingHoursMinutes"] = [.text("Waiting "), .arg("hours"), .text(" h "), .arg("minutes"), .text(" min")]
+        m["settings.machineSetupTitle"] = [.text("Set up "), .arg("machine")]
+        m["settings.machineSetupNeedsUpdate"] = [.arg("machine"), .text(" can’t check folders on this version, and it can’t update itself.")]
+        m["settings.machineSetupOpenMachine"] = [.text("Open machine")]
+        m["settings.machineSetupFolder"] = [.text("Folder")]
+        m["settings.machineSetupNewFolderName"] = [.text("name")]
+        m["settings.machineSetupFolderHint"] = [.text("Uses this folder if it exists, otherwise creates it.")]
+        m["settings.machineSetupNewFolderMeta"] = [.text("New folder · created as the session starts.")]
+        m["settings.machineSetupNewFolderDone"] = [.text("new folder · created as the session starts")]
+        m["settings.machineSetupNewFolderInvalid"] = [.text("Use letters, digits, dots, dashes and underscores, up to 64 characters.")]
+        m["settings.machineSetupNewFolderIsFile"] = [.text("There’s already a file with this name on "), .arg("machine"), .text(". Pick another name.")]
+        m["settings.machineSetupOr"] = [.text("or")]
+        m["settings.machineSetupFolderNameInstead"] = [.text("Type a folder name instead")]
+        m["settings.machineSetupFromGithub"] = [.text("From GitHub")]
+        m["settings.machineSetupNewTag"] = [.text("NEW")]
+    }
+
+    private static func fillSettingsEn18(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupGithubMeta"] = [.text("Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine.")]
+        m["settings.machineSetupConnectGithub"] = [.text("Connect GitHub")]
+        m["settings.machineSetupConnectGithubMeta"] = [.text("Opens GitHub, then comes back here.")]
+        m["settings.machineSetupGithubSignInAgain"] = [.text("@"), .arg("login"), .text(" needs to sign in again.")]
+        m["settings.machineSetupReconnectGithub"] = [.text("Reconnect GitHub")]
+        m["settings.machineSetupGithubConnectFailed"] = [.text("Couldn’t start connecting GitHub: "), .arg("why")]
+        m["settings.machineSetupGithubAccount"] = [.text("Signed in to GitHub as @"), .arg("login")]
+        m["settings.machineSetupGithubAccountWithRepos"] = [.plural("count", ["one": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repository")], "other": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repositories")]])]
+        m["settings.machineSetupGithubSearch"] = [.text("Search your repositories")]
+        m["settings.machineSetupGithubNotListed"] = [.text("Not listed?")]
+        m["settings.machineSetupGithubAddRepositories"] = [.text("Add repositories on GitHub")]
+        m["settings.machineSetupGithubLoading"] = [.text("Loading your repositories…")]
+        m["settings.machineSetupGithubNone"] = [.text("No repository matches.")]
+        m["settings.machineSetupGithubListFailed"] = [.text("Couldn’t list your repositories: "), .arg("why")]
+        m["settings.machineSetupGithubPrivate"] = [.text("Private")]
+        m["settings.machineSetupGithubClonedMeta"] = [.text("Cloned before the session starts. Work lands back on GitHub.")]
+        m["settings.machineSetupOtherBranch"] = [.text("Other branch")]
+        m["settings.machineSetupDefaultBranch"] = [.text("Default branch")]
+        m["settings.machineSetupBranch"] = [.text("Branch")]
+        m["settings.machineSetupGithubFolderExists"] = [.text("This folder already exists on "), .arg("machine"), .text(". Pick another name.")]
+        m["settings.machineSetupGithubDone"] = [.text("cloned before the session starts")]
+        m["settings.machineSetupGithubDonePath"] = [.arg("repository"), .text(" → "), .arg("path")]
+        m["settings.machineSetupCloneUpdating"] = [.arg("machine"), .text(" updates itself first: this version can’t clone yet.")]
+        m["settings.machineSetupCloneNeedsUpdate"] = [.arg("machine"), .text(" can’t clone on this version, and it can’t update itself.")]
+        m["settings.machineSetupPushedJustNow"] = [.text("pushed just now")]
+        m["settings.machineSetupPushedMinutesAgo"] = [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" minute ago")], "other": [.text("pushed "), .arg("count"), .text(" minutes ago")]])]
+        m["settings.machineSetupPushedHoursAgo"] = [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" hour ago")], "other": [.text("pushed "), .arg("count"), .text(" hours ago")]])]
+        m["settings.machineSetupPushedYesterday"] = [.text("pushed yesterday")]
+        m["settings.machineSetupPushedOnDate"] = [.text("pushed "), .arg("date")]
+        m["settings.machineSetupDateSameYearPattern"] = [.text("MMM d")]
+        m["settings.machineSetupDateOtherYearPattern"] = [.text("MMM d, yyyy")]
+        m["settings.machineSetupChange"] = [.text("Change")]
+        m["settings.machineSetupChecking"] = [.text("Checking on "), .arg("machine"), .text("…")]
+        m["settings.machineSetupNoSuchDirectory"] = [.text("No such directory on "), .arg("machine"), .text(".")]
+        m["settings.machineSetupFoundPrefix"] = [.text("Found · ")]
+        m["settings.machineSetupNotGit"] = [.text("not a git repository — sessions will share it instead of isolating.")]
+        m["settings.machineSetupGit"] = [.text("git repository")]
+        m["settings.machineSetupGitBranch"] = [.text("git repository · "), .arg("branch")]
+        m["settings.machineSetupNotADirectory"] = [.text("That isn’t a directory on "), .arg("machine"), .text(".")]
+        m["settings.machineSetupNoAnswer"] = [.arg("machine"), .text(" didn’t answer.")]
+        m["settings.machineSetupCouldNotCheck"] = [.text("Couldn’t check on "), .arg("machine"), .text(": "), .arg("why")]
+        m["settings.machineSetupCheckAgain"] = [.text("Check again")]
+        m["settings.machineSetupOnAKey"] = [.text("API key")]
+        m["settings.machineSetupOnAPool"] = [.text("account pool")]
+        m["settings.machineSetupNewWorkspaceTitle"] = [.text("New workspace on "), .arg("machine")]
+        m["settings.machineSetupNewWorkspaceLead"] = [.text("Pick the folder on "), .arg("machine"), .text(" this workspace works in. Its sessions can read and change everything in it.")]
+        m["settings.machineSetupNewFolderWithWorkspace"] = [.text("New folder · created with the workspace.")]
+        m["settings.machineSetupName"] = [.text("Name")]
+        m["settings.machineSetupNamePlaceholder"] = [.text("Same as the folder")]
+        m["settings.machineSetupNameHint"] = [.text("Same as the folder unless you change it. Shown in the sidebar.")]
+        m["settings.machineSetupNameEdited"] = [.text("Shown in the sidebar. You can rename it later.")]
+        m["settings.machineSetupNameEmpty"] = [.text("Give the workspace a name.")]
+        m["settings.machineSetupOfflineCreate"] = [.arg("machine"), .text(" is offline. It can’t check folders until it’s back.")]
+        m["settings.machineSetupConnectingCreate"] = [.text("Waiting for "), .arg("machine"), .text(" to connect. It can check folders as soon as it does.")]
+        m["settings.machineSetupUpdatingCreate"] = [.arg("machine"), .text(" updates itself first: this version can’t check folders yet.")]
+        m["settings.machineSetupFolderOrPathHint"] = [.text("A name in "), .arg("root"), .text(", or a full path. Uses the folder if it exists, otherwise creates it.")]
+        m["settings.machineSetupPathUnchecked"] = [.arg("machine"), .text(" checks a full path once it’s up.")]
+        m["settings.machineSetupCreate"] = [.text("Create workspace")]
+        m["settings.machineSetupCreateFailed"] = [.text("Couldn’t create the workspace: "), .arg("why")]
+        m["settings.machineSetupComposerPlaceholder"] = [.text("Send "), .arg("machine"), .text(" a task…")]
+        m["settings.machineSetupHeldWaiting"] = [.text("Waiting for "), .arg("machine"), .text(" — sends once both steps are done")]
+        m["settings.machineSetupCreatedWorkspace"] = [.text("Created workspace")]
+        m["settings.machineSetupCreatedOn"] = [.text("on")]
+        m["settings.machineSetupCreatedRename"] = [.text("Rename")]
+        m["settings.machineSetupCreatedSettings"] = [.text("Settings")]
+        m["settings.machineSetupCreatedRenameLabel"] = [.text("Workspace name")]
+        m["settings.machineSetupCreatedRenameFailed"] = [.text("Couldn’t rename the workspace")]
+        m["settings.machineSetupCloneCloning"] = [.text("Cloning")]
+        m["settings.machineSetupCloneWaiting"] = [.text("Waiting to clone")]
+        m["settings.machineSetupCloneCouldNot"] = [.text("Couldn’t clone "), .arg("repository"), .text(".")]
+        m["settings.machineSetupCloneCouldNotWhy"] = [.text("Couldn’t clone "), .arg("repository"), .text(": "), .arg("why")]
+        m["settings.machineSetupCloneAppRemoved"] = [.text("Orbit’s GitHub App is no longer installed on "), .arg("repository"), .text(".")]
+        m["settings.machineSetupCloneInstallOnGithub"] = [.text("Install on GitHub")]
+        m["settings.machineSetupCloneSignInExpired"] = [.text("Your GitHub sign-in expired.")]
+        m["settings.machineSetupCloneReconnect"] = [.text("Reconnect GitHub")]
+        m["settings.machineSetupCloneRetry"] = [.text("Retry")]
+        m["settings.machineSetupCloneRetryFailed"] = [.text("Couldn’t retry the clone")]
+        m["settings.machineSetupCloneStartsWhenDone"] = [.text("Starts when the clone is done")]
+        m["settings.machineSetupStartASession"] = [.text("Start a session")]
+        m["settings.machineSetupEnrollNextTitle"] = [.text("Next: start your first session")]
+        m["settings.machineSetupEnrollNextBody"] = [.text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")]
+        m["settings.machineSetupEnrollOpenMachine"] = [.text("Open machine instead")]
+        m["settings.machineSetupRegisterNext"] = [.text("It's now on the Machines & models page, under Machines. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")]
+        m["settings.machineSetupRegisterNextInSettings"] = [.text("It's now under Machines on the left. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")]
+        m["settings.machineSetupMachineEmpty"] = [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go — or add one here.")]
+        m["settings.machineSetupUseApiKey"] = [.text("Use an API Key")]
+        m["settings.machineSetupPageTitle"] = [.text("New session")]
+        m["settings.machineSetupMachineEmptyHere"] = [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go.")]
+        m["settings.machineSetupRunnerWorkspacesTap"] = [.text("Tap a workspace to open its sessions.")]
+        m["settings.machineSetupNoWorkspacesYet"] = [.text("No workspaces yet")]
+        m["settings.machineSetupNoWorkspacesDetail"] = [.text("A session makes its workspace as it starts.")]
+        m["settings.runnerOnline"] = [.text("Online")]
+        m["settings.runnerOffline"] = [.text("Offline")]
+        m["settings.runnerLineSeparator"] = [.text(" · ")]
+        m["settings.runnerOfflineLastSeen"] = [.text("Offline · last seen "), .arg("when")]
+        m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
+        m["settings.runnerLocationViaProxy"] = [.text("📍 "), .arg("place"), .text(" (via proxy)")]
+        m["settings.runnerVersionTag"] = [.text("v"), .arg("version")]
+        m["settings.runnerRunningOf"] = [.arg("active"), .text(" of "), .arg("max"), .text(" running")]
+        m["settings.runnerSlots"] = [.arg("active"), .text("/"), .arg("max")]
+    }
+
+    private static func fillSettingsEn19(_ m: inout [String: [Node]]) {
+        m["settings.runnerAdd"] = [.text("Add a machine")]
+        m["settings.runnerAddFooter"] = [.text("Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours.")]
+        m["settings.runnerNeedsAttention"] = [.text("Needs Attention")]
+        m["settings.runnerCapacity"] = [.text("Capacity")]
+        m["settings.runnerEngines"] = [.text("Engines")]
+        m["settings.runnerWorkspaces"] = [.text("Workspaces")]
+        m["settings.runnerAbout"] = [.text("About This Runner")]
+        m["settings.runnerResources"] = [.text("Resources")]
+        m["settings.managedRunnerNotReported"] = [.text("Available once the runner is ready.")]
+        m["settings.runnerResourcesCpu"] = [.text("CPU")]
+        m["settings.runnerResourcesMemory"] = [.text("Memory")]
+        m["settings.runnerResourcesLive"] = [.text("Live · every 30 s · last hour")]
+        m["settings.runnerResourcesOffline"] = [.text("Offline")]
+        m["settings.runnerResourcesDiskOnly"] = [.text("Disk is read from your workspaces")]
+        m["settings.runnerResourcesUpdate"] = [.text("Update runner")]
+        m["settings.runnerResourcesNoReading"] = [.text("No reading yet")]
+        m["settings.runnerResourcesMemoryFull"] = [.text("Nearly full — new sessions may be slow to start.")]
+        m["settings.runnerResourcesLastReading"] = [.text("Offline · last reading "), .arg("ago")]
+        m["settings.runnerResourcesPredates"] = [.text("This runner predates "), .arg("what"), .text(" readings.")]
+        m["settings.runnerCpuOneCore"] = [.text("1 core")]
+        m["settings.runnerCpuCores"] = [.arg("count"), .text(" cores")]
+        m["settings.runnerCpuLoad"] = [.text("load "), .arg("load")]
+        m["settings.runnerDiskFree"] = [.arg("free"), .text(" GB free")]
+        m["settings.runnerMaxConcurrent"] = [.text("Max Concurrent")]
+        m["settings.runnerMaxConcurrentHint"] = [.text("How many sessions this machine runs at once.")]
+        m["settings.runnerMaxConcurrentUnit"] = [.text("sessions at once")]
+        m["settings.runnerMaxConcurrentDecrease"] = [.text("Decrease Max Concurrent")]
+        m["settings.runnerMaxConcurrentIncrease"] = [.text("Increase Max Concurrent")]
+        m["settings.runnerRunningNow"] = [.arg("active"), .text(" running")]
+        m["settings.runnerMaxBelowRunning"] = [.text("The "), .arg("active"), .text(" running now carry on; new ones wait until fewer than "), .arg("max"), .text(" are running.")]
+        m["settings.runnerEdit"] = [.text("Edit")]
+        m["settings.runnerDisk"] = [.text("Disk")]
+        m["settings.runnerKeepFree"] = [.text("Keep Free")]
+        m["settings.runnerKeepFreeOff"] = [.text("Off")]
+        m["settings.runnerKeepFree10Gb"] = [.text("10 GB")]
+        m["settings.runnerKeepFree20Gb"] = [.text("20 GB")]
+        m["settings.runnerKeepFree50Gb"] = [.text("50 GB")]
+        m["settings.runnerCapacityFooter"] = [.text("Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.")]
+        m["settings.runnerGb"] = [.arg("amount"), .text(" GB")]
+        m["settings.runnerDiskUsed"] = [.arg("used"), .text(" of "), .arg("total"), .text(" GB used")]
+        m["settings.runnerEngineSignedIn"] = [.text("Signed in")]
+        m["settings.runnerEngineSignedOut"] = [.text("Signed out")]
+        m["settings.runnerEngineNotInstalled"] = [.text("Not installed")]
+        m["settings.runnerEngineUpToDate"] = [.text("up to date")]
+        m["settings.runnerEngineNoQuota"] = [.text("No quota reported")]
+        m["settings.runnerEngineNoQuotaLimit"] = [.text("No quota limit")]
+        m["settings.runnerEngineCouldntCheck"] = [.text("Couldn’t check")]
+        m["settings.runnerEngineNoReading"] = [.text("No reading")]
+        m["settings.runnerEngineQuotaUnread"] = [.text("Couldn’t read quota")]
+        m["settings.runnerEngineQuotaNoAnswer"] = [.text("Couldn’t read quota — Google didn’t answer")]
+        m["settings.runnerEngineQuotaCheckNetwork"] = [.text("Check this machine’s network or proxy for googleapis.com")]
+        m["settings.runnerEngineUsesApiKeys"] = [.text("Uses API keys")]
+        m["settings.runnerEngineNoProviderKey"] = [.text("No provider key")]
+        m["settings.runnerSignIn"] = [.text("Sign In")]
+        m["settings.runnerUpdateEnginesNow"] = [.text("Update Engines Now")]
+        m["settings.runnerRefreshModelLists"] = [.text("Refresh Model Lists")]
+        m["settings.runnerEnginesFooter"] = [.text("Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends that subscription, nothing to paste.")]
+        m["settings.engineKeysOr"] = [.text("Or")]
+        m["settings.engineKeysLead"] = [.text("Run any engine above on an API key")]
+        m["settings.engineKeysRest"] = [.text("instead of a sign-in: keys are on your account, work on every machine, and are billed per token.")]
+        m["settings.engineKeysConnect"] = [.text("Connect a provider")]
+        m["settings.engineKeysTag"] = [.text("Keys")]
+        m["settings.engineKeysManage"] = [.text("Manage")]
+        m["settings.runnerEnginesManagedFooter"] = [.text("Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends that subscription, nothing to paste.")]
+        m["settings.runnerEnginesOfflineFooter"] = [.text("Signing in and updating need the runner online.")]
+        m["settings.runnerAddKey"] = [.text("Add key")]
+        m["settings.runnerDshReady"] = [.text("Ready · each session uses the DeepSeek key it was started with")]
+        m["settings.runnerDshFooter"] = [.text("Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key.")]
+        m["settings.runnerDshManagedFooter"] = [.text("Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key.")]
+        m["settings.runnerEngineRenew"] = [.text("Renew")]
+        m["settings.runnerEngineLoginExpires"] = [.text("Login expires in "), .arg("count"), .text(" "), .arg("unit")]
+        m["settings.runnerEngineAccountSignedOutNote"] = [.text("Sessions can’t use this account until you sign in again.")]
+        m["settings.runnerEngineSignedOutAlone"] = [.text("Sessions on this runner can’t use "), .arg("engine"), .text(" until you sign in again.")]
+        m["settings.runnerEnginesChecked"] = [.text("Checked "), .arg("when")]
+        m["settings.runnerEnginesReported"] = [.text("Reported "), .arg("when")]
+        m["settings.runnerEngineAccountsSignedIn"] = [.arg("count"), .text(" accounts signed in")]
+        m["settings.runnerEngineCouldntCheckAccounts"] = [.text("couldn’t check "), .arg("count"), .text(" accounts")]
+        m["settings.runnerEngineQuotaTried"] = [.text("Tried "), .arg("when")]
+        m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" couldn’t be checked")]
+        m["settings.runnerEngineCouldntCheckNote"] = [.text("The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.")]
+        m["settings.runnerEngineKeychainUnreadableNote"] = [.text("The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.")]
+        m["settings.runnerEngineNext"] = [.text("Next: "), .arg("account")]
+        m["settings.runnerEngineUpdateFailed"] = [.text("Update to "), .arg("version"), .text(" failed "), .arg("when")]
+        m["settings.runnerEngineUpdateWarningDismissed"] = [.text(" · warning dismissed")]
+        m["settings.runnerEngineUpdateDismissFailed"] = [.text("Couldn’t dismiss the warning")]
+        m["settings.runnerWorkspaceWorktrees"] = [.text("Worktrees")]
+        m["settings.runnerWorkspaceRunning"] = [.arg("count"), .text(" running")]
+        m["settings.runnerAboutName"] = [.text("Name")]
+        m["settings.runnerAboutHostname"] = [.text("Hostname")]
+        m["settings.runnerAboutVersion"] = [.text("Version")]
+        m["settings.runnerAboutRunsAs"] = [.text("Runs As")]
+        m["settings.runnerAboutReposFolder"] = [.text("Repos Folder")]
+        m["settings.runnerAboutLastCheckIn"] = [.text("Last Check-in")]
+        m["settings.runnerAboutRegistered"] = [.text("Registered")]
+        m["settings.runnerAboutLastUpdate"] = [.text("Last Update")]
+        m["settings.runnerVersionLatest"] = [.text("Latest")]
+        m["settings.runnerVersionInstallsWhenIdle"] = [.text("installs when no turn is running")]
+        m["settings.runnerVersionInstallsWhenQuiet"] = [.text("installs when the runner has been idle for "), .arg("minutes"), .text(" min")]
+        m["settings.runnerVersionNotRolledOut"] = [.text("not rolled out to it yet")]
+        m["settings.runnerVersionUpdatingTo"] = [.text("updating to "), .arg("version")]
+    }
+
+    private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
+        m["settings.managedRunnerLabel"] = [.text("Orbit Cloud")]
+        m["settings.managedRunnerKeptUpToDate"] = [.text("Kept up to date by Orbit")]
+        m["settings.managedRunnerUpdatedByOrbit"] = [.text("Orbit moves it to each new build.")]
+        m["settings.managedBuildLine"] = [.text("Build "), .arg("sha")]
+        m["settings.managedBuildLineBuilt"] = [.text("Build "), .arg("sha"), .text(" · "), .arg("built")]
+        m["settings.managedBuildNamed"] = [.text("the "), .arg("name"), .text(" build")]
+        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" is available")]
+        m["settings.runnerBetaHeldTitle"] = [.text("Beta "), .arg("latest"), .text(" available · Beta updates are off")]
+        m["settings.runnerBetaHeldAction"] = [.text("Beta updates…")]
+        m["settings.managedUpdateRowLabel"] = [.text("Update")]
+        m["settings.managedUpdateRowTitle"] = [.text("A new build is available")]
+        m["settings.managedUpdateAvailableBody"] = [.text("It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay.")]
+        m["settings.managedUpdateRestartingTitle"] = [.text("Restarting on "), .arg("build"), .text("…")]
+        m["settings.managedUpdateUpdatedTitle"] = [.text("Updated to "), .arg("build")]
+        m["settings.managedUpdateTagUpdated"] = [.text("Updated")]
+        m["settings.managedUpdateNowBodyNone"] = [.text("No turn is running. It restarts on "), .arg("build"), .text(" — usually under a minute. Your files, sign-ins and sessions stay.")]
+        m["settings.managedUpdateNowBodyOne"] = [.text("It stops this turn and restarts on "), .arg("build"), .text(" — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")]
+        m["settings.managedUpdateNowBodyMany"] = [.text("It stops these turns and restarts on "), .arg("build"), .text(" — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")]
+        m["settings.managedUpdateNowJobs"] = [.arg("jobs"), .text(" "), .arg("noun"), .text(" in these sessions stop, and so do the services they started. Waiting work starts once it is back.")]
+        m["settings.managedUpdateNowServices"] = [.text("Services started in these sessions stop. Waiting work starts once it is back.")]
+        m["settings.runnerRunsAsRoot"] = [.text("root")]
+        m["settings.runnerRunsAsRegularUser"] = [.text("regular user")]
+        m["settings.runnerRootNoBypass"] = [.text("Runs as root, so sessions here can’t use Bypass permissions.")]
+        m["settings.runnerUpdatedFromTo"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["settings.runnerRotateToken"] = [.text("Rotate Token…")]
+        m["settings.runnerRotateTokenFooter"] = [.text("Replaces this runner’s credential. It stays offline until the new token is in its ~/.orbit/config.json and it restarts.")]
+        m["settings.runnerRemove"] = [.text("Remove Runner")]
+        m["settings.runnerRemoveFooter"] = [.text("Removes it and its workspaces from your account. Register the machine again to add it back.")]
+        m["settings.runnerRemoveFooterApple"] = [.text("Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.")]
+        m["settings.runnerAskAgent"] = [.text("Ask the agent on that machine")]
+        m["settings.runnerAskAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.")]
+        m["settings.runnerRunYourself"] = [.text("Or run the command yourself")]
+        m["settings.runnerAddLead"] = [.text("Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours.")]
+        m["settings.runnerPlatformMacos"] = [.text("macOS")]
+        m["settings.runnerPlatformLinux"] = [.text("Linux")]
+        m["settings.runnerPlatformWindows"] = [.text("Windows")]
+        m["settings.runnerCopy"] = [.text("Copy")]
+        m["settings.runnerShare"] = [.text("Share")]
+        m["settings.runnerWaitingForNew"] = [.text("Waiting for a new runner to check in…")]
+        m["settings.runnerNoBrowser"] = [.text("No browser on that machine?")]
+        m["settings.runnerDeviceCode"] = [.text("Code")]
+        m["settings.runnerDeviceCodePlaceholder"] = [.text("ABCD-1234")]
+        m["settings.runnerDeviceCodeFooter"] = [.text("orbit register prints a code there. Enter it to approve the machine from this phone — its name and hostname show before you confirm.")]
+        m["settings.runnerApprove"] = [.text("Approve")]
+        m["settings.runnerReregister"] = [.text("Re-register")]
+        m["settings.runnerDeny"] = [.text("Deny")]
+        m["settings.runnerDeviceApproved"] = [.text("Machine registered")]
+        m["settings.runnerDeviceApprovedDetail"] = [.arg("name"), .text(" is on your account. Go back to the terminal — it finishes setting up by itself.")]
+        m["settings.runnerDeviceDenied"] = [.text("Request denied")]
+        m["settings.runnerDeviceDeniedDetail"] = [.text("Nothing was added to your account. orbit register in that terminal stops and says the request was denied.")]
+        m["settings.runnerDeviceNameTaken"] = [.text("\""), .arg("name"), .text("\" is already on your account")]
+        m["settings.runnerDeviceLastOnline"] = [.text("Last online "), .arg("when"), .text(".")]
+        m["settings.runnerDeviceNameTakenDetail"] = [.text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), .arg("command"), .text(" on it.")]
+        m["settings.runnerEnrollTitle"] = [.text("Approve this machine?")]
+        m["settings.runnerEnrollReregisterTitle"] = [.text("Re-register this machine?")]
+        m["settings.runnerEnrollLead"] = [.text("A terminal ran orbit register and is waiting. Approve only if that was you, just now.")]
+        m["settings.runnerEnrollCodeHint"] = [.text("It should match the code in your terminal.")]
+        m["settings.runnerEnrollNote"] = [.text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")]
+        m["settings.runnerEnrollExpired"] = [.text("This link has expired")]
+        m["settings.runnerEnrollExpiredDetail"] = [.text("A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one.")]
+        m["settings.runnerWindowsNote"] = [.text("Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")]
+        m["settings.runnerLoginClaude"] = [.text("Claude")]
+        m["settings.runnerLoginCodex"] = [.text("Codex")]
+        m["settings.runnerLoginKimi"] = [.text("Kimi")]
+        m["settings.runnerNamesTwo"] = [.arg("first"), .text(" and "), .arg("second")]
+        m["settings.runnerNamesMore"] = [.arg("first"), .text(" and "), .arg("others"), .text(" more")]
+        m["settings.runnerNamesComma"] = [.text(", ")]
+        m["settings.runnerUnitMinute"] = [.text("minute")]
+        m["settings.runnerUnitMinutes"] = [.text("minutes")]
+        m["settings.runnerUnitHour"] = [.text("hour")]
+        m["settings.runnerUnitHours"] = [.text("hours")]
+        m["settings.runnerUnitDay"] = [.text("day")]
+        m["settings.runnerUnitDays"] = [.text("days")]
+        m["settings.attentionNeverCheckedIn"] = [.text("Never checked in")]
+        m["settings.attentionOfflineOneSessionWaits"] = [.text("Its 1 session waits until it checks in again.")]
+        m["settings.attentionOfflineWake"] = [.text("Start the runner on that machine — it reconnects within 30 seconds.")]
+        m["settings.attentionOfflineFor"] = [.text("Offline for "), .arg("count"), .text(" "), .arg("unit")]
+        m["settings.attentionOfflineSessionsWait"] = [.text("Its "), .arg("count"), .text(" sessions wait until it checks in again.")]
+        m["settings.attentionNoCliSignedInShort"] = [.text("No coding CLI signed in")]
+        m["settings.attentionNoCliSignedIn"] = [.text("No coding CLI is signed in")]
+        m["settings.attentionNoCliSignedInDetail"] = [.text("Nothing can run on this machine until one is. "), .arg("cli"), .text(" is installed here.")]
+        m["settings.attentionNoCliSignedInDetailMany"] = [.text("Nothing can run on this machine until one is. "), .arg("clis"), .text(" are installed here.")]
+        m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" signed out")]
+        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" is signed out")]
+        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions fail until you sign in again.")]
+        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions fail until you sign in again.")]
+        m["settings.runnerRepair"] = [.text("Repair")]
+        m["settings.runnerGitMerge"] = [.text("a merge")]
+        m["settings.runnerGitRebase"] = [.text("a rebase")]
+        m["settings.runnerGitCherryPick"] = [.text("a cherry-pick")]
+        m["settings.runnerGitRevert"] = [.text("a revert")]
+        m["settings.runnerGitConflict"] = [.text("a conflict")]
+        m["settings.attentionCheckoutDetail"] = [.text("Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an orbit/rescue-… branch, then returns it to its last commit.")]
+        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" checkout stuck in "), .arg("operation")]
+        m["settings.runnerQuotaFiveHour"] = [.text("5-hour limit")]
+        m["settings.runnerQuotaDaily"] = [.text("daily limit")]
+        m["settings.runnerQuotaWeekly"] = [.text("weekly limit")]
+        m["settings.runnerQuotaWeeklyOpus"] = [.text("weekly Opus limit")]
+        m["settings.runnerQuotaWeeklySonnet"] = [.text("weekly Sonnet limit")]
+        m["settings.runnerQuotaMonthly"] = [.text("monthly limit")]
+    }
+
+    private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
+        m["settings.runnerQuotaAnnual"] = [.text("annual limit")]
+        m["settings.runnerQuotaOther"] = [.text("usage limit")]
+        m["settings.attentionQuotaShort"] = [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")]
+        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text(" at "), .arg("percent"), .text("%")]
+        m["settings.attentionQuotaResets"] = [.text("Resets "), .arg("when"), .text(".")]
+        m["settings.attentionQuotaDetail"] = [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions pause if the limit runs out.")]
+        m["settings.attentionQuotaDetailMany"] = [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions pause if the limit runs out.")]
+        m["settings.runnerSetAReserve"] = [.text("Set a Reserve…")]
+        m["settings.attentionDiskFull"] = [.text("Disk "), .arg("percent"), .text("% full")]
+        m["settings.attentionDiskNoReserve"] = [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB. No reserve is set, so task runs keep landing here until the disk fills.")]
+        m["settings.attentionDiskBelowReserve"] = [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB, under the "), .arg("reserve"), .text(" GB it keeps free — new sessions and task runs wait until space frees up.")]
+        m["settings.attentionCantUpdateItself"] = [.text("Can’t update itself")]
+        m["settings.runnerCopyCommand"] = [.text("Copy Command")]
+        m["settings.attentionCantUpdateItselfDetail"] = [.text("It runs as a regular user, so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(".")]
+        m["settings.attentionInstallFolderNotWritable"] = [.text("Install folder isn’t writable")]
+        m["settings.runnerInstallFolder"] = [.text("its install folder")]
+        m["settings.attentionUpdatesTurnedOff"] = [.text("Updates are turned off")]
+        m["settings.attentionUpdaterOff"] = [.text("Its updater is switched off")]
+        m["settings.attentionUpdatesTurnOn"] = [.text("To turn them back on, remove ORBIT_NO_SELFUPDATE from the runner’s environment and restart it — on a Mac, opening the latest Orbit app does this.")]
+        m["settings.attentionRunnerUpdateFailed"] = [.text("Runner update failed")]
+        m["settings.attentionUpdateDidntGoThrough"] = [.text("Its last update didn’t go through")]
+        m["settings.runnerUpdateRunnerNow"] = [.text("Update Runner Now")]
+        m["settings.runnerUpdateRunnerRequested"] = [.text("Checking for a runner release now — a new one installs once no turn is running.")]
+        m["settings.attentionInstallFolderNotWritableDetail"] = [.text("It can’t write to "), .arg("folder"), .text(", so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(" once; after that it updates itself.")]
+        m["settings.attentionUpdatesTurnedOffDetail"] = [.arg("reason"), .text(", so it doesn’t update itself — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(".")]
+        m["settings.attentionRunnerUpdateFailedDetail"] = [.arg("reason"), .text(". Still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". It retries every 10 min — Update Runner Now tries again right away.")]
+        m["settings.attentionEngineUpdateFailed"] = [.arg("engine"), .text(" update failed")]
+        m["settings.attentionEngineUpdateDetail"] = [.arg("note"), .text(". Orbit retries every 30 min — Update Engines Now tries again right away.")]
+        m["settings.agentFixButton"] = [.text("Fix with an agent")]
+        m["settings.agentFixFixing"] = [.text("An agent is fixing this in "), .arg("workspace"), .text(" · ")]
+        m["settings.agentFixOpenSession"] = [.text("Open session")]
+        m["settings.agentFixFixed"] = [.text("Fixed by an agent in "), .arg("workspace"), .text(" · ")]
+        m["settings.agentFixStartsIn"] = [.text("Starts a session in "), .arg("workspace"), .text(" on this machine, with "), .arg("engine"), .text(".")]
+        m["settings.agentFixSignInAbove"] = [.text(" Sign in to "), .arg("engine"), .text(" above to use this.")]
+        m["settings.agentFixSignInBelow"] = [.text(" Sign in to "), .arg("engine"), .text(" below to use this.")]
+        m["settings.agentFixSignInOnMachinePage"] = [.text(" Sign in to "), .arg("engine"), .text(" on the machine page to use this.")]
+        m["settings.agentFixFailed"] = [.text("Couldn’t start the agent")]
+        m["settings.attentionDismissUntilNextRelease"] = [.text("Dismiss until next "), .arg("engine"), .text(" release")]
+        m["settings.runnerEngineUpdateDismiss"] = [.text("Dismiss")]
+        m["settings.runnerUpdateTagAvailable"] = [.text("Available")]
+        m["settings.runnerUpdateTagDraining"] = [.text("Not taking new work")]
+        m["settings.runnerUpdateTagRestarting"] = [.text("Restarting")]
+        m["settings.runnerUpdateTagPostponed"] = [.text("Postponed")]
+        m["settings.runnerUpdateAvailableTitle"] = [.arg("version"), .text(" is available")]
+        m["settings.runnerUpdateAvailableBody"] = [.text("It installs when no turn is running. If turns keep running for an hour, it stops taking new work so they can finish.")]
+        m["settings.runnerUpdateAvailableBodyQuiet"] = [.text("It installs once the runner has been idle for "), .arg("minutes"), .text(" "), .arg("unit"), .text(". If it stays busy for an hour, it stops taking new work so its turns can finish.")]
+        m["settings.runnerUpdateDrainingTitle"] = [.text("Updating to "), .arg("version")]
+        m["settings.runnerUpdateDrainingBody"] = [.arg("version"), .text(" has been waiting since "), .arg("since"), .text(". After an hour it stopped taking new work so the turns in flight can finish; then it installs and restarts.")]
+        m["settings.runnerUpdateDrainingBodyNoSince"] = [.text("It stopped taking new work so the turns in flight can finish; then it installs and restarts.")]
+        m["settings.runnerUpdateTurn"] = [.text("turn")]
+        m["settings.runnerUpdateTurns"] = [.text("turns")]
+        m["settings.runnerUpdateWaitingForOf"] = [.text("Waiting for "), .arg("left"), .text(" of "), .arg("of"), .text(" "), .arg("unit")]
+        m["settings.runnerUpdateWaitingFor"] = [.text("Waiting for "), .arg("left"), .text(" "), .arg("unit")]
+        m["settings.runnerUpdateWaitedMinutes"] = [.arg("minutes"), .text(" min")]
+        m["settings.runnerUpdateWaitedHoursMinutes"] = [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")]
+        m["settings.runnerUpdateWaitedHours"] = [.arg("hours"), .text(" h")]
+        m["settings.runnerUpdateTurnRunning"] = [.text("running "), .arg("duration")]
+        m["settings.runnerUpdateUntitledTurn"] = [.text("Untitled session")]
+        m["settings.runnerUpdateRestartingTitle"] = [.text("Restarting into "), .arg("version"), .text("…")]
+        m["settings.runnerUpdateRestartingBody"] = [.text("Usually under a minute.")]
+        m["settings.runnerUpdateRestartingBodyOne"] = [.text("1 interrupted turn continues once it is back. Usually under a minute.")]
+        m["settings.runnerUpdateRestartingBodyMany"] = [.arg("turns"), .text(" interrupted turns continue once it is back. Usually under a minute.")]
+        m["settings.runnerUpdateUpdatedTitle"] = [.text("Updated to "), .arg("version")]
+        m["settings.runnerUpdateTookSeconds"] = [.arg("seconds"), .text(" s")]
+        m["settings.runnerUpdateTookMinutesSeconds"] = [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")]
+        m["settings.runnerUpdateTookMinutes"] = [.arg("minutes"), .text(" min")]
+        m["settings.runnerUpdateUpdatedTook"] = [.text("Took "), .arg("took"), .text(".")]
+        m["settings.runnerUpdateResumedOne"] = [.text("1 interrupted turn resumed.")]
+        m["settings.runnerUpdateResumedMany"] = [.arg("turns"), .text(" interrupted turns resumed.")]
+        m["settings.runnerUpdateNowTitle"] = [.text("Update "), .arg("runner"), .text(" now?")]
+        m["settings.runnerUpdateNowBodyNone"] = [.text("No turn is running. It installs "), .arg("version"), .text(" and restarts — usually under a minute.")]
+        m["settings.runnerUpdateNowBodyOne"] = [.text("It stops this turn, installs "), .arg("version"), .text(" and restarts — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")]
+        m["settings.runnerUpdateNowBodyMany"] = [.text("It stops these turns, installs "), .arg("version"), .text(" and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")]
+        m["settings.runnerUpdateNowJobsNote"] = [.text("Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back.")]
+        m["settings.runnerUpdateNowConfirmOne"] = [.text("Interrupt 1 Turn and Update")]
+        m["settings.runnerUpdateNowConfirmMany"] = [.text("Interrupt "), .arg("turns"), .text(" Turns and Update")]
+        m["settings.runnerUpdateNowFailed"] = [.text("Couldn’t update the runner")]
+        m["settings.runnerUpdateNowToast"] = [.text("Restarting into "), .arg("version"), .text("…")]
+        m["settings.runnerUpdateInterruptedTo"] = [.text("⊘ interrupted — the runner updated to "), .arg("version")]
+        m["settings.runnerUpdateInterrupted"] = [.text("⊘ interrupted — the runner updated")]
+        m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" postponed until "), .arg("until")]
+        m["settings.runnerUpdateLater"] = [.text("Later")]
+        m["settings.runnerUpdateChange"] = [.text("Change")]
+        m["settings.runnerUpdateLaterHour"] = [.text("Postpone 1 hour")]
+        m["settings.runnerUpdateLaterTonight"] = [.text("Postpone until tonight")]
+        m["settings.runnerUpdateLaterTomorrow"] = [.text("Postpone until tomorrow")]
+        m["settings.runnerUpdateLaterUntil"] = [.text("until "), .arg("clock")]
+        m["settings.runnerUpdatePostponedToast"] = [.text("Update postponed until "), .arg("clock"), .text(" — the runner takes work again.")]
+        m["settings.runnerUpdatePostponeFailed"] = [.text("Couldn’t postpone the update")]
+        m["settings.runnerUpdateNow"] = [.text("Update Now…")]
+        m["settings.runnerUpdateNowConfirmTitle"] = [.text("Update to "), .arg("version"), .text(" now?")]
+        m["settings.runnerUpdateNowConfirmBody"] = [.text("The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish.")]
+        m["settings.runnerUpdateNowConfirm"] = [.text("Update Now")]
+        m["settings.runnerUpdatePostponedBody"] = [.text("Taking work as usual. At "), .arg("until"), .text(" it waits for the turns in flight again, for up to an hour.")]
+        m["settings.accountCopySignInAgain"] = [.text("Sign In Again")]
+        m["settings.accountCopySignInWithGoogle"] = [.text("Sign in with Google")]
+        m["settings.accountCopyEnvKey"] = [.text("env key")]
+        m["settings.accountCopyEnvKeyLine"] = [.text("env key · runs on your Gemini key")]
+        m["settings.accountCopyHintUpdate"] = [.text("Update this runner to sign in with Google.")]
+        m["settings.accountCopyGoogleTermsWarning"] = [.text("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.")]
+    }
+
+    private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
+        m["settings.accountCopyGoogleTerms"] = [.text("Google terms")]
+        m["settings.accountCopyRename"] = [.text("Rename…")]
+        m["settings.accountCopyPause"] = [.text("Pause…")]
+        m["settings.accountCopyResumeNow"] = [.text("Resume Now")]
+        m["settings.accountCopyChangeDuration"] = [.text("Change Duration…")]
+        m["settings.accountCopyRemove"] = [.text("Remove…")]
+        m["settings.accountCopyAddAccount"] = [.text("Add Account")]
+        m["settings.accountCopyEnterCode"] = [.text("Enter this one-time code on the sign-in page:")]
+        m["settings.accountCopyCopyCodeAndOpen"] = [.text("Copy Code & Open Sign-In Page")]
+        m["settings.accountCopyCopied"] = [.text("Copied")]
+        m["settings.accountCopyOpenPage"] = [.text("Open the sign-in page")]
+        m["settings.accountCopyPasteTheCode"] = [.text("Paste the code")]
+        m["settings.accountCopyApproveThenPaste"] = [.text("Approve it there, then paste the code the page gives you:")]
+        m["settings.accountCopySubmit"] = [.text("Submit")]
+        m["settings.accountCopyWaitingForApproval"] = [.text("Waiting for you to approve it…")]
+        m["settings.accountHealthTheProvider"] = [.text("The provider")]
+        m["settings.accountHealthCheckingAgain"] = [.text("Checking again: Orbit will use this account for the next run")]
+        m["settings.accountHealthCheckFailed"] = [.text("Couldn't check again")]
+        m["settings.accountHealthNeedsActionSaid"] = [.text("Needs action · "), .arg("product"), .text(" said \""), .arg("said"), .text("\"")]
+        m["settings.accountHealthNeedsActionRefused"] = [.text("Needs action · "), .arg("product"), .text(" refused this account")]
+        m["settings.accountHealthNotUsedFailedRuns"] = [.text("Not used for now · failed to start "), .arg("count"), .text(" runs")]
+        m["settings.accountHealthTryingNow"] = [.text("trying it now")]
+        m["settings.accountHealthTriedAgainAt"] = [.text("tried again at "), .arg("time")]
+        m["settings.accountHealthSince"] = [.text("since "), .arg("since")]
+        m["settings.accountPauseLeftHoursMinutes"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")]
+        m["settings.accountPauseLeftHours"] = [.arg("hours"), .text("h left")]
+        m["settings.accountPauseLeftMinutes"] = [.arg("minutes"), .text("m left")]
+        m["settings.storageFilesPastedImage"] = [.text("Pasted image")]
+        m["settings.storageFilesExpiredOn"] = [.text("Expired "), .arg("date")]
+        m["settings.storageFilesPinned"] = [.text("Pinned")]
+        m["settings.storageFilesKeptByEvidence"] = [.text("Kept by evidence")]
+        m["settings.storageFilesKeptWithSession"] = [.text("Kept with its session")]
+        m["settings.storageFilesKeptWithTask"] = [.text("Kept with its task")]
+        m["settings.storageFilesCannotDeleteExpired"] = [.text("It has expired already.")]
+        m["settings.storageFilesCannotDeleteEvidence"] = [.text("Evidence cites it. It can go 30 days after that evidence is sent back or replaced.")]
+        m["settings.storageFilesCannotDeleteConversation"] = [.text("It is part of a conversation, and goes when the session is deleted.")]
+        m["settings.storageFilesAddedOn"] = [.text("Added "), .arg("date")]
+        m["settings.storageFilesAlsoIn"] = [.plural("count", ["one": [.text("Also in "), .arg("count"), .text(" other place")], "other": [.text("Also in "), .arg("count"), .text(" other places")]])]
+        m["settings.storageFilesDeleteThis"] = [.text("This frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")]
+        m["settings.storageFilesDeleteEverywhere"] = [.plural("count", ["one": [.text("It goes from here and from the other place that keeps it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")], "other": [.text("It goes from here and from the "), .arg("count"), .text(" other places that keep it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")]])]
+        m["settings.storageFilesDownload"] = [.text("Download")]
+        m["settings.storageFilesPin"] = [.text("Pin")]
+        m["settings.storageFilesUnpin"] = [.text("Unpin")]
+        m["settings.storageFilesGoToSession"] = [.text("Go to session")]
+        m["settings.storageFilesDeleteEllipsis"] = [.text("Delete…")]
+        m["settings.storageFilesMoreFor"] = [.text("More for "), .arg("name")]
+        m["settings.storageFilesDeleteTitle"] = [.text("Delete "), .arg("name"), .text("?")]
+        m["settings.storageFilesUnpinFailed"] = [.text("Couldn't unpin the file")]
+        m["settings.storageFilesPinFailed"] = [.text("Couldn't pin the file")]
+        m["settings.storageFilesDownloadFailed"] = [.text("Couldn't download the file")]
+        m["settings.storageFilesWeekOf"] = [.text("Week of "), .arg("week")]
+        m["settings.storageFilesSummary"] = [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" file")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" files")]])]
+        m["settings.storageFilesLoadError"] = [.text("Could not read these files.")]
+        m["settings.storageFilesSectionDrive"] = [.text("Drive")]
+        m["settings.storageFilesOrderAria"] = [.text("Order")]
+        m["settings.storageFilesOrderLargest"] = [.text("Largest")]
+        m["settings.storageFilesOrderNewest"] = [.text("Newest")]
+        m["settings.storageFilesShowMore"] = [.text("Show more")]
+        m["settings.storageFilesEmpty"] = [.text("Nothing here is kept any more.")]
+    }
+
+    static let settingsZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 2259)
+        fillSettingsZhHans0(&m)
+        fillSettingsZhHans1(&m)
+        fillSettingsZhHans2(&m)
+        fillSettingsZhHans3(&m)
+        fillSettingsZhHans4(&m)
+        fillSettingsZhHans5(&m)
+        fillSettingsZhHans6(&m)
+        fillSettingsZhHans7(&m)
+        fillSettingsZhHans8(&m)
+        fillSettingsZhHans9(&m)
+        fillSettingsZhHans10(&m)
+        fillSettingsZhHans11(&m)
+        fillSettingsZhHans12(&m)
+        fillSettingsZhHans13(&m)
+        fillSettingsZhHans14(&m)
+        fillSettingsZhHans15(&m)
+        fillSettingsZhHans16(&m)
+        fillSettingsZhHans17(&m)
+        fillSettingsZhHans18(&m)
+        fillSettingsZhHans19(&m)
+        fillSettingsZhHans20(&m)
+        fillSettingsZhHans21(&m)
+        fillSettingsZhHans22(&m)
+        return m
+    }()
+
+    private static func fillSettingsZhHans0(_ m: inout [String: [Node]]) {
+        m["settings.title"] = [.text("设置")]
+        m["settings.backToOrbit"] = [.text("返回 Orbit")]
+        m["settings.searchSettings"] = [.text("搜索设置")]
+        m["settings.nothingMatches"] = [.text("设置中没有匹配项。")]
+        m["settings.searchResultsGroup"] = [.arg("group"), .text("搜索结果")]
+        m["settings.groupProfile"] = [.text("个人资料")]
+        m["settings.groupPersonal"] = [.text("个人")]
+        m["settings.groupResources"] = [.text("资源")]
+        m["settings.groupIntegrations"] = [.text("集成")]
+        m["settings.groupMachines"] = [.text("机器")]
+        m["settings.groupProviders"] = [.text("模型提供商")]
+        m["settings.groupWorkspaces"] = [.text("工作区")]
+        m["settings.groupWikis"] = [.text("知识库")]
+        m["settings.pageGeneral"] = [.text("通用")]
+        m["settings.pageNotifications"] = [.text("通知")]
+        m["settings.appearance"] = [.text("外观")]
+        m["settings.pageSharedLinks"] = [.text("分享链接")]
+        m["settings.pageAccessTokens"] = [.text("访问令牌")]
+        m["settings.pageSecrets"] = [.text("密钥")]
+        m["settings.pageStorage"] = [.text("存储空间")]
+        m["settings.pageSandboxes"] = [.text("沙箱")]
+        m["settings.pageFeishu"] = [.text("飞书")]
+        m["settings.pageGithub"] = [.text("GitHub")]
+        m["settings.pageApiKeys"] = [.text("API 密钥")]
+        m["settings.pageAccountPools"] = [.text("账号池")]
+        m["settings.pageModelRouting"] = [.text("模型路由")]
+        m["settings.pageMachinesAndModels"] = [.text("机器与模型")]
+        m["settings.pageThisMac"] = [.text("此 Mac")]
+        m["settings.pageAbout"] = [.text("关于")]
+        m["settings.pageWorkspaceSettings"] = [.text("工作区设置")]
+        m["settings.workspaceNamedSettings"] = [.arg("name"), .text(" 设置")]
+        m["settings.pageEditProfile"] = [.text("编辑个人资料")]
+        m["settings.notificationsOffTitle"] = [.text("通知已关闭")]
+        m["settings.notificationsOffDetail"] = [.text("会话完成或代理需要您时接收提醒。")]
+        m["settings.turnOn"] = [.text("开启")]
+        m["settings.sectionNewSessions"] = [.text("新建会话")]
+        m["settings.sectionTranslation"] = [.text("翻译")]
+        m["settings.sectionOrchestration"] = [.text("编排")]
+        m["settings.promptOptimizerUnavailable"] = [.text("此服务器未配置 DeepSeek 密钥（"), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("），因此无法优化提示词。")]
+        m["settings.translationUnavailable"] = [.text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" 并重启服务。")]
+        m["settings.translationBilingualFootnote"] = [.text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。")]
+        m["settings.translationFootnote"] = [.text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。")]
+        m["settings.notificationsThisBrowser"] = [.text("此浏览器")]
+        m["settings.notificationsAllDevices"] = [.text("所有设备")]
+        m["settings.notificationsSentAllDevices"] = [.text("发送至你的所有设备")]
+        m["settings.notificationsThisDevice"] = [.text("此"), .arg("device")]
+        m["settings.notificationsAllow"] = [.text("允许通知")]
+        m["settings.notificationsIosFooter"] = [.text("在 iOS 设置中配置 — 点击打开。")]
+        m["settings.notificationsAlwaysHeader"] = [.text("始终发送")]
+        m["settings.notificationsAlways"] = [.text("始终")]
+        m["settings.notificationsAlwaysFooter"] = [.text("每项都在等待你处理，或是你设置的监控项。")]
+        m["settings.notificationsAlwaysToolApprovals"] = [.text("工具审批")]
+        m["settings.notificationsAlwaysProjectsWaiting"] = [.text("待你处理的项目")]
+        m["settings.notificationsAlwaysEngineSignOuts"] = [.text("引擎登录失效")]
+        m["settings.notificationsAlwaysWatchMatches"] = [.text("监控命中")]
+        m["settings.browserPushPrompt"] = [.text("请在浏览器弹窗中允许通知…")]
+        m["settings.browserPushBlocked"] = [.text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。")]
+        m["settings.browserPushUnsupported"] = [.text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。")]
+        m["settings.browserPushEnableFailed"] = [.text("无法在此开启通知，请重试。")]
+        m["settings.browserPushDisableFailed"] = [.text("无法在此关闭通知，请重试。")]
+        m["settings.sectionBasicInfo"] = [.text("基本信息")]
+        m["settings.namePlaceholder"] = [.text("你的姓名")]
+        m["settings.nameCaption"] = [.text("共享池中的成员将看到你使用此名称。")]
+        m["settings.nameSaved"] = [.text("名称已保存")]
+        m["settings.nameNotSaved"] = [.text("无法保存名称")]
+        m["settings.nameNotSavedReason"] = [.text("无法保存名称 — "), .arg("reason"), .text("。")]
+        m["settings.choosePhoto"] = [.text("选择照片")]
+        m["settings.removePhoto"] = [.text("移除照片")]
+        m["settings.photoLibrary"] = [.text("照片图库")]
+        m["settings.takePhoto"] = [.text("拍照")]
+        m["settings.chooseFile"] = [.text("选择文件")]
+        m["settings.saveProfile"] = [.text("保存个人资料")]
+        m["settings.photoNotSaved"] = [.text("无法保存照片")]
+        m["settings.photoNotSavedReason"] = [.text("无法保存照片 — "), .arg("reason"), .text("。")]
+        m["settings.photoNotRemoved"] = [.text("无法移除照片")]
+        m["settings.photoUnreadable"] = [.text("该文件不是 Orbit 可读取的图片")]
+        m["settings.photoUnreadableMac"] = [.text("该文件不是此 Mac 可读取的图片")]
+        m["settings.photoCameraUnreadable"] = [.text("无法读取拍摄的照片")]
+        m["settings.photoCameraUnavailable"] = [.text("无法打开相机")]
+        m["settings.photoCropPreview"] = [.text("照片裁剪预览")]
+        m["settings.zoomIn"] = [.text("放大")]
+        m["settings.zoomOut"] = [.text("缩小")]
+        m["settings.refreshRequired"] = [.text("修改前需要先刷新。")]
+        m["settings.refresh"] = [.text("刷新")]
+        m["settings.changePassword"] = [.text("修改密码")]
+        m["settings.currentPassword"] = [.text("当前密码")]
+        m["settings.newPassword"] = [.text("新密码")]
+        m["settings.confirmNewPassword"] = [.text("确认新密码")]
+        m["settings.passwordRule"] = [.text("至少 6 个字符")]
+        m["settings.passwordsDoNotMatch"] = [.text("两次输入的密码不一致")]
+        m["settings.enterCurrentPassword"] = [.text("请输入当前密码")]
+        m["settings.enterNewPassword"] = [.text("请输入新密码")]
+        m["settings.confirmNewPasswordRequired"] = [.text("请确认新密码")]
+        m["settings.passwordChanged"] = [.text("密码已修改")]
+        m["settings.passwordChangeFailed"] = [.text("无法修改密码")]
+        m["settings.tokensRevokedCount"] = [.plural("count", ["one": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")], "other": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")]])]
+        m["settings.revokeAllTokens"] = [.text("同时吊销我的所有访问令牌")]
+        m["settings.revokeAllTokensHint"] = [.text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。")]
+        m["settings.signInMethods"] = [.text("登录方式")]
+        m["settings.passwordLabel"] = [.text("密码")]
+    }
+
+    private static func fillSettingsZhHans1(_ m: inout [String: [Node]]) {
+        m["settings.passwordSetDetail"] = [.text("你可以使用邮箱和密码登录。")]
+        m["settings.passwordNotSetDetail"] = [.text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。")]
+        m["settings.statusSet"] = [.text("已设置")]
+        m["settings.statusNotSet"] = [.text("未设置")]
+        m["settings.changeAction"] = [.text("更改")]
+        m["settings.googleConnectedAs"] = [.text("已关联 "), .tag(0, [.arg("email")])]
+        m["settings.notConnected"] = [.text("未关联")]
+        m["settings.connectGoogle"] = [.text("关联 Google")]
+        m["settings.disconnect"] = [.text("解除关联")]
+        m["settings.googleConnected"] = [.text("已关联 Google")]
+        m["settings.googleDisconnected"] = [.text("已解除 Google 关联")]
+        m["settings.googleConnectFailed"] = [.text("无法关联 Google")]
+        m["settings.disconnectGoogleTitle"] = [.text("解除 Google 关联？")]
+        m["settings.disconnectGoogleDetail"] = [.text("之后你将无法使用 "), .arg("email"), .text(" 登录，但随时可以重新关联。")]
+        m["settings.googleOnlyWayIn"] = [.text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")]
+        m["settings.googleOff"] = [.text("此服务器已关闭 Google 登录。")]
+        m["settings.moreForItem"] = [.arg("title"), .text(" 的更多操作")]
+        m["settings.accessTokensNewButton"] = [.text("新建令牌")]
+        m["settings.accessTokensTabActive"] = [.text("有效")]
+        m["settings.accessTokensTabEnded"] = [.text("已吊销和过期")]
+        m["settings.accessTokensEmptyActive"] = [.text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。")]
+        m["settings.accessTokensEmptyEnded"] = [.text("暂无已吊销或已过期的令牌。")]
+        m["settings.accessTokensIssuedOnWeb"] = [.text("新令牌需在网页端的「设置 → 访问令牌」中创建。")]
+        m["settings.accessTokensCouldNotLoad"] = [.text("无法加载你的令牌：")]
+        m["settings.accessTokensCreateFailed"] = [.text("无法创建令牌")]
+        m["settings.accessTokensRevoked"] = [.text("令牌已吊销")]
+        m["settings.accessTokensRevokedDetail"] = [.text("“"), .arg("name"), .text("”已停止生效。")]
+        m["settings.accessTokensRevokeFailed"] = [.text("无法吊销令牌")]
+        m["settings.accessTokensRevokeFailedReason"] = [.text("无法吊销令牌："), .arg("reason")]
+        m["settings.accessTokensShownOnce"] = [.text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。")]
+        m["settings.accessTokensTokenCopied"] = [.text("已复制令牌")]
+        m["settings.accessTokensCopyFailed"] = [.text("无法复制令牌")]
+        m["settings.accessTokensNewRegion"] = [.text("新建访问令牌")]
+        m["settings.accessTokensNameReady"] = [.tag(0, [.arg("name")]), .text(" 已就绪")]
+        m["settings.accessTokensCopy"] = [.text("复制")]
+        m["settings.accessTokensColName"] = [.text("名称")]
+        m["settings.accessTokensColAccess"] = [.text("权限")]
+        m["settings.accessTokensColWorkspaces"] = [.text("工作区")]
+        m["settings.accessTokensColExpires"] = [.text("过期时间")]
+        m["settings.accessTokensColLastUsed"] = [.text("上次使用")]
+        m["settings.accessTokensColCreated"] = [.text("创建时间")]
+        m["settings.accessTokensAllWorkspaces"] = [.text("全部工作区")]
+        m["settings.accessTokensDeletedWorkspaces"] = [.plural("count", ["one": [.text("1 个已删除的工作区")], "other": [.arg("count"), .text(" 个已删除的工作区")]])]
+        m["settings.accessTokensNeverExpires"] = [.text("永不过期")]
+        m["settings.accessTokensAddressUnknown"] = [.text("地址未知")]
+        m["settings.accessTokensNeverUsed"] = [.text("从未用过")]
+        m["settings.accessTokensLastUsedLine"] = [.text("上次使用于 "), .arg("when"), .text(" · "), .arg("ip")]
+        m["settings.accessTokensRevoke"] = [.text("吊销")]
+        m["settings.accessTokensRevokeTitle"] = [.text("吊销“"), .arg("name"), .text("”？")]
+        m["settings.accessTokensRevokeDetail"] = [.text("所有使用它的脚本或工具将立即失效，此操作无法撤销。")]
+        m["settings.accessTokensPresetRead"] = [.text("只读")]
+        m["settings.accessTokensPresetReadWrite"] = [.text("读写")]
+        m["settings.accessTokensPresetCustom"] = [.text("自定义")]
+        m["settings.accessTokensScopeAll"] = [.text("读写 · 全部权限")]
+        m["settings.accessTokensScopeReadAll"] = [.text("只读 · 全部权限")]
+        m["settings.accessTokensScopeReadWrite"] = [.arg("resource"), .text("：读写")]
+        m["settings.accessTokensScopeRead"] = [.arg("resource"), .text("：只读")]
+        m["settings.accessTokensScopeWrite"] = [.arg("resource"), .text("：写入")]
+        m["settings.accessTokensScopeNotify"] = [.text("通知：发送")]
+        m["settings.accessTokensScopeIn"] = [.arg("summary"), .text(" · 限于 "), .arg("workspaces")]
+        m["settings.accessTokensResourceTasks"] = [.text("任务")]
+        m["settings.accessTokensResourceProjects"] = [.text("项目")]
+        m["settings.accessTokensResourceSessions"] = [.text("会话")]
+        m["settings.accessTokensResourceWorkspaces"] = [.text("工作区")]
+        m["settings.accessTokensResourceRunners"] = [.text("运行器")]
+        m["settings.accessTokensResourceWiki"] = [.text("知识库")]
+        m["settings.accessTokensResourceEvents"] = [.text("事件")]
+        m["settings.accessTokensResourceDrive"] = [.text("网盘")]
+        m["settings.accessTokensResourceNotifications"] = [.text("通知")]
+        m["settings.accessTokensExpiry30"] = [.text("30 天")]
+        m["settings.accessTokensExpiry90"] = [.text("90 天")]
+        m["settings.accessTokensExpiry365"] = [.text("1 年")]
+        m["settings.accessTokensExpiryNever"] = [.text("永不")]
+        m["settings.accessTokensNeverWarning"] = [.text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。")]
+        m["settings.accessTokensInLessThanHour"] = [.text("不足 1 小时后")]
+        m["settings.accessTokensInHours"] = [.plural("count", ["one": [.text("1 小时后")], "other": [.arg("count"), .text(" 小时后")]])]
+        m["settings.accessTokensInDays"] = [.plural("count", ["one": [.text("1 天后")], "other": [.arg("count"), .text(" 天后")]])]
+        m["settings.accessTokensExpiresDate"] = [.text("将于 "), .arg("date"), .text(" 过期")]
+        m["settings.accessTokensExpiresDateUntil"] = [.text("将于 "), .arg("date"), .text(" 过期 · "), .arg("until")]
+        m["settings.accessTokensCreatedWeb"] = [.text("在设置中创建")]
+        m["settings.accessTokensCreatedCli"] = [.text("通过 orbit login 创建")]
+        m["settings.accessTokensExpired"] = [.text("已过期")]
+        m["settings.accessTokensExpiredAt"] = [.text("已于 "), .arg("date"), .text(" 过期")]
+        m["settings.accessTokensRevokedAdmin"] = [.text("已被管理员吊销")]
+        m["settings.accessTokensRevokedAdminAt"] = [.text("已于 "), .arg("date"), .text(" 被管理员吊销")]
+        m["settings.accessTokensRevokedPwd"] = [.text("因修改密码已吊销")]
+        m["settings.accessTokensRevokedPwdAt"] = [.text("已于 "), .arg("date"), .text(" 因修改密码吊销")]
+        m["settings.accessTokensRevokedLabel"] = [.text("已吊销")]
+        m["settings.accessTokensRevokedAt"] = [.text("已于 "), .arg("date"), .text(" 吊销")]
+        m["settings.accessTokensDialogTitle"] = [.text("新建访问令牌")]
+        m["settings.accessTokensNamePlaceholder"] = [.text("用途说明，例如：夜间报告脚本")]
+        m["settings.accessTokensScopesLabel"] = [.text("权限范围")]
+        m["settings.accessTokensPermRead"] = [.text("读取")]
+        m["settings.accessTokensPermWrite"] = [.text("写入")]
+        m["settings.accessTokensPermSend"] = [.text("发送")]
+        m["settings.accessTokensReadHelp"] = [.text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。")]
+        m["settings.accessTokensReadWriteHelp"] = [.text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。")]
+        m["settings.accessTokensNoApprovalHelp"] = [.text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。")]
+        m["settings.accessTokensWorkspacesHelp"] = [.text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。")]
+        m["settings.accessTokensStopsWorkingOn"] = [.text("将于 "), .arg("date"), .text(" 停止生效。")]
+    }
+
+    private static func fillSettingsZhHans2(_ m: inout [String: [Node]]) {
+        m["settings.accessTokensCreateButton"] = [.text("创建令牌")]
+        m["settings.sharedLinksSubtitle"] = [.text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。")]
+        m["settings.sharedLinksTabActive"] = [.text("有效")]
+        m["settings.sharedLinksTabPaused"] = [.text("已暂停")]
+        m["settings.sharedLinksTabEnded"] = [.text("已结束")]
+        m["settings.sharedLinksEmptyActive"] = [.text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。")]
+        m["settings.sharedLinksEmptyPaused"] = [.text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。")]
+        m["settings.sharedLinksEmptyEnded"] = [.text("还没有已结束的链接。")]
+        m["settings.sharedLinksCouldNotLoad"] = [.text("无法加载你的链接：")]
+        m["settings.sharedLinksColItem"] = [.text("分享内容")]
+        m["settings.sharedLinksColIncludes"] = [.text("包含内容")]
+        m["settings.sharedLinksColUpdates"] = [.text("更新方式")]
+        m["settings.sharedLinksColViews"] = [.text("查看次数")]
+        m["settings.sharedLinksKindSession"] = [.text("会话")]
+        m["settings.sharedLinksKindTask"] = [.text("任务")]
+        m["settings.sharedLinksKindProject"] = [.text("项目")]
+        m["settings.sharedLinksKindWiki"] = [.text("知识库")]
+        m["settings.sharedLinksPausedDetail"] = [.tag(0, [.text("已暂停 · 在回收站中")]), .text(" — 恢复会话后此链接将重新生效")]
+        m["settings.sharedLinksTurnedOffCount"] = [.plural("count", ["one": [.text("已关闭链接")], "other": [.text("已关闭 "), .arg("count"), .text(" 个链接")]])]
+        m["settings.sharedLinksTurnOffFailed"] = [.plural("count", ["one": [.text("无法关闭链接")], "other": [.text("无法关闭链接")]])]
+        m["settings.sharedLinksCouldNotTurnOff"] = [.text("无法关闭此链接："), .arg("reason")]
+        m["settings.sharedLinksSharedAgain"] = [.text("已重新分享 — 生成了新链接")]
+        m["settings.sharedLinksShareAgainFailed"] = [.text("无法重新分享该"), .arg("kind")]
+        m["settings.sharedLinksLinkCopied"] = [.text("链接已复制")]
+        m["settings.sharedLinksCopyFailed"] = [.text("无法复制链接")]
+        m["settings.sharedLinksLive"] = [.text("实时")]
+        m["settings.sharedLinksLiveUntil"] = [.text("实时 · 截至 "), .arg("date")]
+        m["settings.sharedLinksSince"] = [.text("创建于 "), .arg("date")]
+        m["settings.sharedLinksCopyLink"] = [.text("复制链接")]
+        m["settings.sharedLinksCopyLinkTitle"] = [.text("复制链接")]
+        m["settings.sharedLinksShareLinkTitle"] = [.text("分享链接…")]
+        m["settings.sharedLinksShareAgain"] = [.text("重新分享")]
+        m["settings.sharedLinksSettingsMenu"] = [.text("设置…")]
+        m["settings.sharedLinksTurnOffMenu"] = [.text("关闭…")]
+        m["settings.sharedLinksTurnOffTitle"] = [.text("关闭此链接？")]
+        m["settings.sharedLinksTurnOffDetail"] = [.text("拥有此链接的人将立即失去访问权限。")]
+        m["settings.sharedLinksTurnOff"] = [.text("关闭")]
+        m["settings.sharedLinksTurnedOffWord"] = [.text("已关闭")]
+        m["settings.sharedLinksExpiredWord"] = [.text("已过期")]
+        m["settings.shareTitleSession"] = [.text("分享会话")]
+        m["settings.shareTitleTask"] = [.text("分享任务")]
+        m["settings.shareTitleProject"] = [.text("分享项目")]
+        m["settings.shareTitleWiki"] = [.text("分享知识库")]
+        m["settings.sharePublicDetailSession"] = [.text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。")]
+        m["settings.sharePublicDetailOther"] = [.text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。")]
+        m["settings.shareAccess"] = [.text("访问权限")]
+        m["settings.shareOnlyYou"] = [.text("仅限你本人")]
+        m["settings.shareOnlyYouDetail"] = [.text("关闭当前链接。重新开启时将生成新链接。")]
+        m["settings.shareAnyoneWithLink"] = [.text("拥有链接的任何人")]
+        m["settings.shareAnyoneWithLinkDetail"] = [.text("无需登录即可查看。")]
+        m["settings.sharePrivateDetail"] = [.text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。")]
+        m["settings.sharePrivateWithGuestsDetail"] = [.text("没有公开链接。你在下方邀请的人仍可打开并回复。")]
+        m["settings.shareCopied"] = [.text("已复制")]
+        m["settings.sharePublicLinkInput"] = [.text("公开链接")]
+        m["settings.shareIncludes"] = [.text("包含内容")]
+        m["settings.shareConversationsRisk"] = [.text("可能包含命令输出和文件内容。")]
+        m["settings.shareFootnotesDetail"] = [.text("每句话引用的原文和代码，包含文件路径与行号。")]
+        m["settings.shareAlways"] = [.text("始终包含")]
+        m["settings.shareUpdates"] = [.text("更新")]
+        m["settings.shareLiveLine"] = [.text("实时 — 查看者会即时看到最新变化")]
+        m["settings.shareExpires"] = [.text("有效期")]
+        m["settings.shareExpiry1Day"] = [.text("1 天")]
+        m["settings.shareExpiry7Days"] = [.text("7 天")]
+        m["settings.shareExpiry30Days"] = [.text("30 天")]
+        m["settings.shareUntilDate"] = [.text("截至 "), .arg("date")]
+        m["settings.shareStopsWorkingDate"] = [.text("将于 "), .arg("date"), .text(" 失效")]
+        m["settings.shareNotOpenedYet"] = [.text("尚未被打开")]
+        m["settings.shareViewedCount"] = [.plural("count", ["one": [.text("已查看 1 次")], "other": [.text("已查看 "), .arg("count"), .text(" 次")]])]
+        m["settings.shareViewedCountLast"] = [.plural("count", ["one": [.text("已查看 1 次 · 最近一次 "), .arg("ago")], "other": [.text("已查看 "), .arg("count"), .text(" 次 · 最近一次 "), .arg("ago")]])]
+        m["settings.shareCouldNotLoad"] = [.text("无法加载此链接：")]
+        m["settings.shareNotCurrent"] = [.text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。")]
+        m["settings.shareUpdateIncludeFailed"] = [.text("无法更改链接包含的内容")]
+        m["settings.shareUpdateExpiryFailed"] = [.text("无法更改链接有效期")]
+        m["settings.shareTurnOnFailed"] = [.text("无法开启链接")]
+        m["settings.shareFootSelfLink"] = [.text("— 登录后可用的链接，仅限本人")]
+        m["settings.shareFootGuestsLink"] = [.text("— 适用于你本人及你邀请的人")]
+        m["settings.shareLayerMessages"] = [.text("消息")]
+        m["settings.shareLayerMessagesDetail"] = [.text("你和代理之间的对话内容")]
+        m["settings.shareLayerToolOutput"] = [.text("工具调用与输出")]
+        m["settings.shareLayerToolOutputChip"] = [.text("工具输出")]
+        m["settings.shareLayerToolOutputDetail"] = [.text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。")]
+        m["settings.shareLayerOverview"] = [.text("概览")]
+        m["settings.shareLayerOverviewTaskDetail"] = [.text("任务描述、验收标准、依赖与运行记录")]
+        m["settings.shareLayerOverviewProjectDetail"] = [.text("目标、工作概览、验收标准与任务图")]
+        m["settings.shareLayerTaskPages"] = [.text("任务页面")]
+        m["settings.shareLayerTaskPagesDetail"] = [.text("每个任务的描述、验收标准与运行记录")]
+        m["settings.shareLayerCommentsFiles"] = [.text("评论与文件")]
+        m["settings.shareLayerCommentsChip"] = [.text("评论")]
+        m["settings.shareLayerCommentsFilesDetail"] = [.text("由代理和成员撰写的内容")]
+        m["settings.shareLayerConversations"] = [.text("对话记录")]
+        m["settings.shareLayerDocuments"] = [.text("文档")]
+        m["settings.shareLayerDocumentsDetail"] = [.text("知识库主页及目前已撰写的所有文档")]
+        m["settings.shareLayerFootnotes"] = [.text("脚注")]
+        m["settings.shareCountMessages"] = [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])]
+        m["settings.shareCountCalls"] = [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])]
+        m["settings.shareCountComments"] = [.plural("count", ["one": [.arg("count"), .text(" 条评论")], "other": [.arg("count"), .text(" 条评论")]])]
+        m["settings.shareCountFiles"] = [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])]
+        m["settings.shareCountTranscripts"] = [.plural("count", ["one": [.arg("count"), .text(" 条对话记录")], "other": [.arg("count"), .text(" 条对话记录")]])]
+        m["settings.shareCountTasks"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])]
+        m["settings.shareCountRuns"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])]
+    }
+
+    private static func fillSettingsZhHans3(_ m: inout [String: [Node]]) {
+        m["settings.shareCountRunsCoordinator"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行及协调者")], "other": [.arg("count"), .text(" 次运行及协调者")]])]
+        m["settings.shareCountDocuments"] = [.plural("count", ["one": [.arg("count"), .text(" 篇文档")], "other": [.arg("count"), .text(" 篇文档")]])]
+        m["settings.shareCountFootnotes"] = [.plural("count", ["one": [.arg("count"), .text(" 条脚注")], "other": [.arg("count"), .text(" 条脚注")]])]
+        m["settings.shareMenuAction"] = [.text("分享…")]
+        m["settings.shareLiveLink"] = [.text("公开链接")]
+        m["settings.shareCopyAsMarkdown"] = [.text("复制为 Markdown")]
+        m["settings.shareMarkdownCopied"] = [.text("已复制 Markdown")]
+        m["settings.addMachine"] = [.text("添加机器")]
+        m["settings.connectProvider"] = [.text("连接提供商")]
+        m["settings.newWorkspace"] = [.text("新建工作区")]
+        m["settings.openWorkspace"] = [.text("打开工作区")]
+        m["settings.dangerZone"] = [.text("危险操作区")]
+        m["settings.couldNotReorderMachines"] = [.text("无法重新排序机器")]
+        m["settings.keysCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])]
+        m["settings.vendorKey"] = [.arg("vendor"), .text(" 密钥")]
+        m["settings.noWikiByName"] = [.text("未找到该名称的知识库空间。")]
+        m["settings.theme"] = [.text("主题")]
+        m["settings.themeDescription"] = [.text("同步至你账号下的所有设备。")]
+        m["settings.language"] = [.text("语言")]
+        m["settings.languageDescription"] = [.text("Orbit 使用的显示语言。")]
+        m["settings.system"] = [.text("跟随系统")]
+        m["settings.light"] = [.text("浅色")]
+        m["settings.dark"] = [.text("深色")]
+        m["settings.defaultPermissionMode"] = [.text("默认权限模式")]
+        m["settings.defaultPermission"] = [.text("默认权限")]
+        m["settings.defaultPermissionModeShort"] = [.text("新建会话默认使用的模式，除非在输入框中另行选择。")]
+        m["settings.defaultPermissionModeFull"] = [.text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")]
+        m["settings.routeByTier"] = [.text("按层级路由")]
+        m["settings.routeByTierShort"] = [.text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")]
+        m["settings.routeByTierFull"] = [.text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")]
+        m["settings.optimizeFor"] = [.text("优化目标")]
+        m["settings.optimizeForDescription"] = [.text("在某级别选择模型时的优先倾向。")]
+        m["settings.optimizeCost"] = [.text("成本优先")]
+        m["settings.optimizeBalance"] = [.text("均衡")]
+        m["settings.optimizeIntelligence"] = [.text("智能优先")]
+        m["settings.runPinnedElsewhere"] = [.text("允许固定任务改在其他账号运行")]
+        m["settings.runPinnedElsewhereDescription"] = [.text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。")]
+        m["settings.suggestedReplies"] = [.text("建议回复")]
+        m["settings.suggestedRepliesShort"] = [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。")]
+        m["settings.suggestedRepliesFull"] = [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。")]
+        m["settings.promptOptimizer"] = [.text("提示词优化器")]
+        m["settings.promptOptimizerDescription"] = [.text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。")]
+        m["settings.updates"] = [.text("更新")]
+        m["settings.betaUpdates"] = [.text("测试版更新")]
+        m["settings.betaUpdatesDescription"] = [.text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。")]
+        m["settings.sessionRecaps"] = [.text("会话摘要")]
+        m["settings.sessionRecapsShort"] = [.text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。")]
+        m["settings.sessionRecapsFull"] = [.text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。")]
+        m["settings.letSessionsOrchestrate"] = [.text("允许会话编排")]
+        m["settings.sessionOrchestration"] = [.text("会话编排")]
+        m["settings.letSessionsOrchestrateShort"] = [.text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。")]
+        m["settings.letSessionsOrchestrateFull"] = [.text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。")]
+        m["settings.cardFreeTaskCreates"] = [.text("会话免确认创建任务数")]
+        m["settings.cardFreeTaskCreatesShort"] = [.text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。")]
+        m["settings.cardFreeTaskCreatesFull"] = [.text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。")]
+        m["settings.translateConversations"] = [.text("翻译对话")]
+        m["settings.translateConversationsDescription"] = [.text("Agent 使用"), .arg("language"), .text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。")]
+        m["settings.yourLanguage"] = [.text("你的语言")]
+        m["settings.yourLanguageDescription"] = [.text("你输入的语言，以及回复显示的语言。")]
+        m["settings.showBothLanguages"] = [.text("双语对照显示")]
+        m["settings.agentsWorkIn"] = [.text("Agent 工作语言")]
+        m["settings.agentsWorkInDescription"] = [.text("Agent 接收和回复所使用的语言。")]
+        m["settings.notifySessionFinished"] = [.text("会话结束时")]
+        m["settings.notifySessionFinishedDescription"] = [.text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。")]
+        m["settings.browserNotifications"] = [.text("此浏览器通知")]
+        m["settings.browserNotificationsDescription"] = [.text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。")]
+        m["settings.notifyAgentMessage"] = [.text("Agent 请求你协助时")]
+        m["settings.notifyAgentMessageDescription"] = [.text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。")]
+        m["settings.photo"] = [.text("头像")]
+        m["settings.name"] = [.text("名称")]
+        m["settings.email"] = [.text("邮箱")]
+        m["settings.sandboxes"] = [.text("沙箱")]
+        m["settings.sandboxesDescription"] = [.text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。")]
+        m["settings.storedFiles"] = [.text("已用存储空间")]
+        m["settings.storedFilesDescription"] = [.text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。")]
+        m["settings.subtitleGeneral"] = [.text("全局控制新会话的启动方式。")]
+        m["settings.subtitleSecrets"] = [.text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。")]
+        m["settings.subtitleApiKeys"] = [.text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。")]
+        m["settings.subtitleAccessTokens"] = [.text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。")]
+        m["settings.subtitleGithub"] = [.text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。")]
+        m["settings.subtitleMachines"] = [.text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。")]
+        m["settings.subtitleThisMac"] = [.text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。")]
+        m["settings.signOutTitle"] = [.text("退出登录？")]
+        m["settings.deleteAccount"] = [.text("删除账号")]
+        m["settings.deleteAccountTitle"] = [.text("删除你的账号？")]
+        m["settings.deleteAccountMessage"] = [.text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。")]
+        m["settings.deletingAccount"] = [.text("正在删除账号…")]
+        m["settings.deleteAccountFailed"] = [.text("无法删除你的账号")]
+        m["settings.couldNotReachServer"] = [.text("无法连接到服务器")]
+        m["settings.buildInformation"] = [.text("构建信息")]
+        m["settings.buildAppSection"] = [.text("应用")]
+        m["settings.buildDeviceSection"] = [.text("系统")]
+        m["settings.packageLabel"] = [.text("包名")]
+        m["settings.buildLabel"] = [.text("构建版本")]
+        m["settings.sourceShaLabel"] = [.text("源码 SHA")]
+        m["settings.sourceTreeLabel"] = [.text("源码树")]
+        m["settings.sourceClean"] = [.text("干净")]
+        m["settings.sourceModified"] = [.text("已修改")]
+        m["settings.deviceLabel"] = [.text("设备")]
+        m["settings.androidLabel"] = [.text("Android")]
+    }
+
+    private static func fillSettingsZhHans4(_ m: inout [String: [Node]]) {
+        m["settings.osBuildLabel"] = [.text("系统版本")]
+        m["settings.androidVersion"] = [.arg("release"), .text(" (API "), .arg("sdk"), .text(")")]
+        m["settings.aboutVersion"] = [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(")")]
+        m["settings.aboutUpdates"] = [.text("更新")]
+        m["settings.checkForUpdates"] = [.text("检查更新")]
+        m["settings.receiveBetaUpdates"] = [.text("接收测试版更新")]
+        m["settings.receiveBetaUpdatesHint"] = [.text("测试版发布更早，稳定性可能略低。")]
+        m["settings.updateTitle"] = [.text("发现新版本")]
+        m["settings.updateDisabled"] = [.text("调试版不接收正式发布更新。")]
+        m["settings.updateChecking"] = [.text("正在检查更新…")]
+        m["settings.updateCurrent"] = [.text("Orbit 已是最新版本。")]
+        m["settings.updateAvailable"] = [.text("Orbit "), .arg("version"), .text(" ("), .arg("code"), .text(") 已发布。")]
+        m["settings.updateInstall"] = [.text("下载并安装")]
+        m["settings.updateNotesShowMore"] = [.text("展开更多")]
+        m["settings.updateNotesShowLess"] = [.text("收起")]
+        m["settings.updateNow"] = [.text("更新")]
+        m["settings.updateLater"] = [.text("稍后")]
+        m["settings.updateHide"] = [.text("隐藏")]
+        m["settings.updateTryAgain"] = [.text("重试")]
+        m["settings.updateOpenSettings"] = [.text("打开设置")]
+        m["settings.updateDownloading"] = [.text("正在下载… "), .arg("received"), .text(" / "), .arg("total")]
+        m["settings.updateVerifying"] = [.text("正在校验下载文件…")]
+        m["settings.updatePermission"] = [.text("要安装更新，请允许 Orbit 安装未知来源应用（允许来自此来源），然后返回。")]
+        m["settings.updateInstalling"] = [.text("正在等待 Android 安装更新…")]
+        m["settings.updateOffline"] = [.text("无法连接到 GitHub，请检查网络连接后重试。")]
+        m["settings.updateRateLimited"] = [.text("已达到 GitHub 更新检查频率限制，请在 "), .arg("time"), .text(" 后重试。")]
+        m["settings.updateCheckFailed"] = [.text("无法检查更新，请稍后再试。")]
+        m["settings.updateDownloadFailed"] = [.text("下载未完成，请重试。")]
+        m["settings.updateChecksum"] = [.text("下载文件与公布的 SHA-256 校验值不匹配，已被删除。")]
+        m["settings.updateSignature"] = [.text("下载文件未使用本应用证书签名，已被删除。")]
+        m["settings.updateCancelled"] = [.text("已取消更新。")]
+        m["settings.updateInstallFailed"] = [.text("Android 无法安装该更新。")]
+        m["settings.sandboxesPageDescription"] = [.text("Agent 为需要 root 权限、其他操作系统或服务的检查创建的 Orbit Cloud 沙盒。")]
+        m["settings.sandboxesEnableTitle"] = [.text("启用沙盒")]
+        m["settings.sandboxesThisMonth"] = [.text("本月")]
+        m["settings.sandboxesMonthSoFar"] = [.arg("month"), .text("至今")]
+        m["settings.sandboxesPrevMonth"] = [.text("上个月")]
+        m["settings.sandboxesNextMonth"] = [.text("下个月")]
+        m["settings.sandboxesCoreHoursUnit"] = [.text("核时")]
+        m["settings.sandboxesCoreHoursSingle"] = [.arg("num"), .text(" 核时")]
+        m["settings.sandboxesCoreHoursPlural"] = [.arg("num"), .text(" 核时")]
+        m["settings.sandboxesHeroNote"] = [.text("1 核时等于沙盒申请的 1 个 CPU 核心运行 1 小时。已停止的沙盒不计用量。日期与月份按你的本地时区计算。")]
+        m["settings.sandboxesByDay"] = [.text("按天")]
+        m["settings.sandboxesByDayAria"] = [.arg("month"), .text("每日核时")]
+        m["settings.sandboxesToday"] = [.text("今天")]
+        m["settings.sandboxesDaySoFar"] = [.arg("day"), .text("，至今")]
+        m["settings.sandboxesDaySandboxes"] = [.plural("count", ["one": [.arg("count"), .text(" 个沙盒")], "other": [.arg("count"), .text(" 个沙盒")]])]
+        m["settings.sandboxesRunningAndPending"] = [.text("运行中与等待中")]
+        m["settings.sandboxesEmptyRunning"] = [.text("当前没有运行中或启动中的沙盒。")]
+        m["settings.sandboxesLoading"] = [.text("加载中…")]
+        m["settings.sandboxesHistory"] = [.text("历史记录")]
+        m["settings.sandboxesAllSandboxes"] = [.text("所有沙盒")]
+        m["settings.sandboxesEmptyHistory"] = [.text("暂无沙盒。当检查需要时，Agent 会自动创建。")]
+        m["settings.sandboxesCouldNotLoad"] = [.text("无法加载沙盒列表。")]
+        m["settings.sandboxesShowMore"] = [.text("显示更多")]
+        m["settings.sandboxesShowingOf"] = [.text("已显示 "), .arg("shown"), .text(" / "), .arg("total")]
+        m["settings.sandboxesStop"] = [.text("停止")]
+        m["settings.sandboxesStopTitle"] = [.text("停止此沙盒？")]
+        m["settings.sandboxesStopLinuxDesc"] = [.text("停止后将不再累计核时。磁盘内容会保留 30 天，之后可按原样唤醒。")]
+        m["settings.sandboxesStopEphemeralDesc"] = [.text("停止后将不再累计核时。"), .arg("copy")]
+        m["settings.sandboxesAndroidStopCopy"] = [.text("Android 设备及其数据将被丢弃，无法再唤醒。")]
+        m["settings.sandboxesWindowsStopCopy"] = [.text("停止此 Windows 沙盒将删除其中的文件及已安装的程序。")]
+        m["settings.sandboxesTurnOffTitle"] = [.text("关闭沙盒功能？")]
+        m["settings.sandboxesTurnOffConfirm"] = [.text("关闭")]
+        m["settings.sandboxesTurnOffNoRunning"] = [.text("当前没有运行中的沙盒。")]
+        m["settings.sandboxesTurnOffOneRunning"] = [.text("1 个运行中的沙盒将被停止，其磁盘将保留 30 天。")]
+        m["settings.sandboxesTurnOffManyRunning"] = [.arg("count"), .text(" 个运行中的沙盒将被停止，各自的磁盘将保留 30 天。")]
+        m["settings.sandboxesTurnOffWillStop"] = [.plural("count", ["one": [.text("1 个沙盒将被停止。")], "other": [.arg("count"), .text(" 个沙盒将被停止。")]])]
+        m["settings.sandboxesTurnOffAndroidDiscarded"] = [.text("Android 设备将被丢弃。")]
+        m["settings.sandboxesTurnOffWindowsDiscarded"] = [.text("Windows 沙盒及其文件和已安装程序将被丢弃。")]
+        m["settings.sandboxesTurnOffLinuxKept"] = [.text("Linux 磁盘将保留 30 天。")]
+        m["settings.sandboxesTurnOffAgentsCannot"] = [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建或唤醒沙盒。")]
+        m["settings.sandboxesTurnOffAgentsCannotWakeLinux"] = [.arg("stops"), .text("在你重新开启之前，Agent 将无法创建沙盒或唤醒 Linux 沙盒。")]
+        m["settings.sandboxesDeleteTitle"] = [.text("删除此沙盒（"), .arg("image"), .text("）？")]
+        m["settings.sandboxesDeleteDesc"] = [.text("此操作将立即删除"), .arg("used"), .text("及其中的所有内容，而不再保留 30 天。此操作无法撤销。")]
+        m["settings.sandboxesDeleteDiskSize"] = [.text("其 "), .arg("gb"), .text(" GB 磁盘")]
+        m["settings.sandboxesDeleteDiskUsed"] = [.text("其磁盘（已用 "), .arg("disk"), .text("）")]
+        m["settings.sandboxesDeleteMenu"] = [.text("删除…")]
+        m["settings.sandboxesDeleteConfirm"] = [.text("删除")]
+        m["settings.sandboxesHistoryButton"] = [.text("历史记录")]
+        m["settings.sandboxesHideHistoryButton"] = [.text("隐藏历史记录")]
+        m["settings.sandboxesHistoryLoadFailed"] = [.text("无法加载历史记录，请关闭后重新展开重试。")]
+        m["settings.sandboxesStopWaiting"] = [.text("停止等待")]
+        m["settings.sandboxesForOwnTerminal"] = [.text("用于你自己的终端")]
+        m["settings.sandboxesForSession"] = [.text("用于 "), .arg("title")]
+        m["settings.sandboxesForPrefix"] = [.text("用于 ")]
+        m["settings.sandboxesUntitledConversation"] = [.text("未命名对话")]
+        m["settings.sandboxesStateStarting"] = [.text("启动中")]
+        m["settings.sandboxesStateSeeding"] = [.text("正在复制代码工作区")]
+        m["settings.sandboxesStateRunning"] = [.text("运行中")]
+        m["settings.sandboxesStateStopping"] = [.text("停止中")]
+        m["settings.sandboxesStateStopped"] = [.text("已停止")]
+        m["settings.sandboxesStateCancelled"] = [.text("已取消")]
+        m["settings.sandboxesStateWaking"] = [.text("唤醒中")]
+        m["settings.sandboxesStateFailed"] = [.text("失败")]
+        m["settings.sandboxesStateDeleted"] = [.text("已删除")]
+        m["settings.sandboxesStateQueued"] = [.text("排队中")]
+        m["settings.sandboxesStateResetting"] = [.text("重置中")]
+        m["settings.sandboxesStateDeviceDiscarded"] = [.text("设备已丢弃")]
+        m["settings.sandboxesStateStoppedDeviceDiscarded"] = [.text("已停止："), .arg("reason"), .text(" · 设备已丢弃")]
+    }
+
+    private static func fillSettingsZhHans5(_ m: inout [String: [Node]]) {
+        m["settings.sandboxesStateFilesDeleted"] = [.text("已停止 · 文件已删除")]
+        m["settings.sandboxesStateStoppedFilesDeleted"] = [.text("已停止："), .arg("reason"), .text(" · 文件已删除")]
+        m["settings.sandboxesStopReasonAgent"] = [.text("由 Agent 停止")]
+        m["settings.sandboxesStopReasonOwner"] = [.text("由你停止")]
+        m["settings.sandboxesStopReasonAdmin"] = [.text("由管理员停止")]
+        m["settings.sandboxesStopReasonSessionEnded"] = [.text("所属会话已结束")]
+        m["settings.sandboxesStopReasonTtl"] = [.text("运行时间已到期")]
+        m["settings.sandboxesStopReasonIdle"] = [.text("空闲超过 15 分钟")]
+        m["settings.sandboxesStopReasonAccountDisabled"] = [.text("账号已停用")]
+        m["settings.sandboxesStopReasonSwitchedOff"] = [.text("沙盒功能已关闭")]
+        m["settings.sandboxesStopReasonLost"] = [.text("对应 Pod 已丢失")]
+        m["settings.sandboxesStopReasonOom"] = [.text("内存不足")]
+        m["settings.sandboxesStopReasonNetwork"] = [.text("网络未隔离")]
+        m["settings.sandboxesStopReasonNoCapacity"] = [.text("当前无足够容量唤醒")]
+        m["settings.sandboxesStopReasonSettings"] = [.text("已在设置中关闭")]
+        m["settings.sandboxesPurgeReasonExpired"] = [.text("上次停止后已满 30 天")]
+        m["settings.sandboxesPurgeReasonAgent"] = [.text("由 Agent 删除")]
+        m["settings.sandboxesPurgeReasonOwner"] = [.text("由你删除")]
+        m["settings.sandboxesPurgeReasonAdmin"] = [.text("由管理员删除")]
+        m["settings.sandboxesPurgeReasonAccountDeleted"] = [.text("账号已删除")]
+        m["settings.sandboxesPurgeReasonRecycled"] = [.text("已回收以腾出空间给新沙盒")]
+        m["settings.sandboxesPurgeReasonFailedStale"] = [.text("失败后已被清理")]
+        m["settings.sandboxesPurgeReasonDiskLost"] = [.text("磁盘已丢失")]
+        m["settings.sandboxesWaitingForRoom"] = [.text("正在等待空闲资源")]
+        m["settings.sandboxesPosition"] = [.text("第 "), .arg("pos"), .text(" 位")]
+        m["settings.sandboxesSinceClock"] = [.text("始于 "), .arg("time")]
+        m["settings.sandboxesStartedClock"] = [.text("开始于 "), .arg("time")]
+        m["settings.sandboxesStopsNow"] = [.text("即将停止")]
+        m["settings.sandboxesStopsNowLower"] = [.text("即将停止")]
+        m["settings.sandboxesTimeLeftHours"] = [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.sandboxesTimeLeftMinutes"] = [.text("剩余 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.sandboxesDiskKeptUntil"] = [.text("磁盘保留至 "), .arg("date")]
+        m["settings.sandboxesWhenStarted"] = [.text("启动于")]
+        m["settings.sandboxesWhenSince"] = [.text("始于")]
+        m["settings.sandboxesWhenMade"] = [.text("创建于")]
+        m["settings.sandboxesQueuedWaiting"] = [.text("排队中：正在等待空闲资源")]
+        m["settings.sandboxesQueuedWaitingSince"] = [.text("排队中：自 "), .arg("time"), .text(" 起等待空闲资源")]
+        m["settings.sandboxesQueuedPosition"] = [.text("排队中 · 第 "), .arg("pos"), .text(" 位")]
+        m["settings.sandboxesHistoryCreated"] = [.text("已创建")]
+        m["settings.sandboxesHistoryWoken"] = [.text("已唤醒")]
+        m["settings.sandboxesHistoryQueuedForRoom"] = [.text("已进入资源排队")]
+        m["settings.sandboxesHistoryQueueStarted"] = [.text("排队结束并已启动")]
+        m["settings.sandboxesHistoryQueueStartedAfter"] = [.text("排队 "), .arg("wait"), .text(" 后已启动")]
+        m["settings.sandboxesHistoryQueueTimedOut"] = [.text("已离开队列：无空闲资源")]
+        m["settings.sandboxesHistoryQueueTimedOutAfter"] = [.text("等待 "), .arg("wait"), .text(" 后离开队列：无空闲资源")]
+        m["settings.sandboxesHistoryQueueCancelled"] = [.text("已离开队列：已停止")]
+        m["settings.sandboxesHistoryQueueCannotFit"] = [.text("已离开队列：所需规格过大")]
+        m["settings.sandboxesHistoryQueueLeft"] = [.text("已离开队列")]
+        m["settings.sandboxesHistoryCreatedBy"] = [.text("，由 ")]
+        m["settings.sandboxesHistoryWokenFor"] = [.text("，用于 ")]
+        m["settings.sandboxesDeletedOn"] = [.arg("label"), .text("（"), .arg("date"), .text("）")]
+        m["settings.sandboxesDeletedReason"] = [.text("已删除："), .arg("reason")]
+        m["settings.sandboxesDeletedOnReason"] = [.text("已于 "), .arg("date"), .text(" 删除："), .arg("reason")]
+        m["settings.sandboxesFailedReason"] = [.text("失败："), .arg("reason")]
+        m["settings.sandboxesBillMade"] = [.arg("name"), .text("，创建于 "), .arg("date")]
+        m["settings.sandboxesNothingRunning"] = [.text("当前没有运行中的沙盒")]
+        m["settings.sandboxesRunningNowSingleCore"] = [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")]
+        m["settings.sandboxesRunningNowMultiCore"] = [.arg("count"), .text(" 个运行中 · "), .arg("cores"), .text(" 核 · 每小时增加 "), .arg("cores"), .text(" 核时")]
+        m["settings.sandboxesRunningNowQueued"] = [.arg("running"), .text(" · "), .arg("queued"), .text(" 个等待资源")]
+        m["settings.sandboxesHomeOff"] = [.text("已关闭")]
+        m["settings.sandboxesHomeRunning"] = [.arg("count"), .text(" 个运行中")]
+        m["settings.sandboxesHomeQueued"] = [.arg("count"), .text(" 个排队中")]
+        m["settings.sandboxesHomeRunningQueued"] = [.arg("running"), .text(" 个运行中 · "), .arg("queued"), .text(" 个排队中")]
+        m["settings.sandboxesCpuLabel"] = [.text("CPU")]
+        m["settings.sandboxesMemoryLabel"] = [.text("内存")]
+        m["settings.sandboxesDiskLabel"] = [.text("磁盘")]
+        m["settings.sandboxesResourcesAria"] = [.arg("name"), .text(" 的资源占用")]
+        m["settings.sandboxesWhenAndResourcesAria"] = [.arg("name"), .text(" 的运行时间与资源占用")]
+        m["settings.sandboxesCoreSingle"] = [.arg("num"), .text(" 核")]
+        m["settings.sandboxesCorePlural"] = [.arg("num"), .text(" 核")]
+        m["settings.sandboxesDiskSize"] = [.arg("gb"), .text(" GB 磁盘")]
+        m["settings.sandboxesDiskOf"] = [.arg("used"), .text(" / "), .arg("total")]
+        m["settings.sandboxesWaitSec"] = [.arg("seconds"), .text(" 秒")]
+        m["settings.sandboxesWaitMin"] = [.arg("minutes"), .text(" 分钟")]
+        m["settings.sandboxesWaitMinSec"] = [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")]
+        m["settings.sandboxesWaitHours"] = [.arg("hours"), .text(" 小时")]
+        m["settings.sandboxesWaitHoursMin"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.storageDrive"] = [.text("网盘")]
+        m["settings.storageFull"] = [.text("已满")]
+        m["settings.storageOfLimit"] = [.text(" / "), .arg("limit")]
+        m["settings.storageDriveSplit"] = [.text("文件 "), .arg("files"), .text(" · 废纸篓 "), .arg("trash"), .text("（含历史版本）。手动删除前一直保留。")]
+        m["settings.storageNoteNear"] = [.text("达到 "), .arg("limit"), .text(" 后将停止上传。")]
+        m["settings.storageNoteNearWithTrash"] = [.text("达到 "), .arg("limit"), .text(" 后将停止上传。清空废纸篓可腾出 "), .arg("trash"), .text(" 空间。")]
+        m["settings.storageNoteFull"] = [.text("在网盘用量降至 "), .arg("limit"), .text(" 以下之前，将拒绝新的上传。请清空废纸篓或删除文件以腾出空间，或联系管理员提高配额。")]
+        m["settings.storageOpenTrash"] = [.text("打开废纸篓")]
+        m["settings.storageReadFailed"] = [.text("无法读取存储信息")]
+        m["settings.storageReading"] = [.text("正在读取存储信息…")]
+        m["settings.storageKeptCaption"] = [.text("保存在此账号中，同一文件只计一次")]
+        m["settings.storageLegendDriveFiles"] = [.text("网盘文件 "), .arg("size")]
+        m["settings.storageLegendTrash"] = [.text("废纸篓 "), .arg("size")]
+        m["settings.storageLegendOther"] = [.text("其他内容 "), .arg("size")]
+        m["settings.storageLegendFilesShort"] = [.text("文件 "), .arg("size")]
+        m["settings.storageLegendOtherShort"] = [.text("其他 "), .arg("size")]
+        m["settings.storageDriveStorage"] = [.text("网盘存储空间")]
+        m["settings.storageStoreFull"] = [.text("网盘存储空间已满，请联系运维人员提高上限。")]
+        m["settings.storageStoreNear"] = [.text("网盘存储空间已使用 "), .arg("percent"), .text("%。达到 100% 后将停止上传，请联系运维人员提高上限。")]
+        m["settings.storageEverythingElse"] = [.text("其他内容")]
+        m["settings.storageEverythingElseDesc"] = [.text("会话图片、附件、证据文件及早期上传内容。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")]
+        m["settings.storageEverythingElseDescQuota"] = [.text("会话图片、附件、证据文件及早期上传内容，不计入网盘配额。Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")]
+        m["settings.storageEverythingElseShort"] = [.text("会话图片、附件、证据文件及早期上传文件")]
+    }
+
+    private static func fillSettingsZhHans6(_ m: inout [String: [Node]]) {
+        m["settings.storageEverythingElseNotLimited"] = [.text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")]
+        m["settings.storageFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("formatted"), .text(" 个文件")]])]
+        m["settings.storageInThisAccount"] = [.text("在此账号中")]
+        m["settings.storageOtherStorage"] = [.text("其他存储")]
+        m["settings.storageStoredFiles"] = [.text("已存文件")]
+        m["settings.storageAddedEachWeek"] = [.text("每周新增")]
+        m["settings.storageFoot"] = [.text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")]
+        m["settings.storageUpdating"] = [.text("更新中…")]
+        m["settings.storageAsOf"] = [.text("截至 "), .arg("when")]
+        m["settings.storageCouldNotRead"] = [.text("无法读取："), .arg("reason")]
+        m["settings.secretsOnMachinesNow"] = [.text("当前位于机器上")]
+        m["settings.secretsLiveCount"] = [.arg("count"), .text(" 份生效中")]
+        m["settings.secretsLiveCountAttention"] = [.arg("count"), .text(" 份生效中 · "), .arg("attention"), .text(" 项需注意")]
+        m["settings.secretsOnMachinesNote"] = [.text("每份副本仅存在于一台机器上，并会在其任务或会话结束时自动删除。")]
+        m["settings.secretsUnconfirmedWarning"] = [.text("⚠ 位于 "), .tag(0, [.arg("machine")]), .text(" 上的一份副本未能确认删除：该 Runner 在签入前已被删除。如果该机器不再属于你，请立即轮换 "), .tag(1, [.arg("label")]), .text("。")]
+        m["settings.secretsMachineFilter"] = [.text("机器")]
+        m["settings.secretsAllMachines"] = [.text("全部机器")]
+        m["settings.secretsShowRemoved"] = [.text("显示已删除（30 天内）")]
+        m["settings.secretsCouldNotLoadGrants"] = [.text("无法加载密钥副本：")]
+        m["settings.secretsEmptyGrants"] = [.text("当前没有任何机器上存有密钥副本。")]
+        m["settings.secretsSavedHeader"] = [.text("已保存")]
+        m["settings.secretsAddSecret"] = [.text("添加密钥")]
+        m["settings.secretsSavedNote"] = [.text("已保存的密钥会出现在请求卡的“使用已保存”中。使用时发送的是副本，因此删除已保存密钥不会移除机器上已有的副本。")]
+        m["settings.secretsCouldNotLoadSaved"] = [.text("无法加载已保存的密钥：")]
+        m["settings.secretsEmptySaved"] = [.text("暂无已保存的密钥。你可以添加一个，或在审批请求时保存密钥。")]
+        m["settings.secretsSavedFootnote"] = [.text("替换已保存的密钥仅影响后续使用。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")]
+        m["settings.secretsDeliveryCancelled"] = [.text("已取消下发")]
+        m["settings.secretsCopyRevoked"] = [.text("已撤销副本")]
+        m["settings.secretsCopyOnMachine"] = [.text("位于 "), .arg("machine"), .text(" 的“"), .arg("label"), .text("”。")]
+        m["settings.secretsEndCopyFailed"] = [.text("无法终止该副本")]
+        m["settings.secretsColSecret"] = [.text("密钥")]
+        m["settings.secretsColExposedAs"] = [.text("注入方式")]
+        m["settings.secretsColMachine"] = [.text("机器")]
+        m["settings.secretsColUsedBy"] = [.text("使用者")]
+        m["settings.secretsColState"] = [.text("状态")]
+        m["settings.secretsColLabel"] = [.text("名称")]
+        m["settings.secretsColSaved"] = [.text("保存时间")]
+        m["settings.secretsColLastUsed"] = [.text("最近使用")]
+        m["settings.secretsColLiveCopies"] = [.text("生效副本")]
+        m["settings.secretsFromSaved"] = [.text("来自已保存")]
+        m["settings.secretsEnteredOnCard"] = [.text("在请求卡中输入")]
+        m["settings.secretsExposureFile"] = [.text("文件")]
+        m["settings.secretsExposureEnv"] = [.text("环境变量")]
+        m["settings.secretsRunnerDeletedTag"] = [.text("（已删除）")]
+        m["settings.secretsUntitledTask"] = [.text("未命名任务")]
+        m["settings.secretsUntitledSession"] = [.text("未命名会话")]
+        m["settings.secretsKindTask"] = [.text("任务")]
+        m["settings.secretsKindSession"] = [.text("会话")]
+        m["settings.secretsEndsWithKind"] = [.arg("kind"), .text(" · 随"), .arg("kind"), .text("结束")]
+        m["settings.secretsExpiresAt"] = [.arg("when"), .text(" 过期")]
+        m["settings.secretsWaitingDelete"] = [.text("等待 "), .arg("machine"), .text(" 删除")]
+        m["settings.secretsRunnerDeletedAt"] = [.text("Runner 已删除于 "), .arg("when")]
+        m["settings.secretsRemovedAt"] = [.arg("reason"), .text(" · "), .arg("when")]
+        m["settings.secretsChipActive"] = [.text("生效中")]
+        m["settings.secretsChipWaiting"] = [.text("等待下发")]
+        m["settings.secretsChipRemoving"] = [.text("移除中")]
+        m["settings.secretsChipUnconfirmed"] = [.text("未确认移除")]
+        m["settings.secretsChipRemoved"] = [.text("已移除")]
+        m["settings.secretsEndTaskEnded"] = [.text("任务已结束")]
+        m["settings.secretsEndSessionEnded"] = [.text("会话已结束")]
+        m["settings.secretsEndExpired"] = [.text("已过期")]
+        m["settings.secretsEndWithdrawn"] = [.text("已撤回")]
+        m["settings.secretsEndRevoked"] = [.text("已撤销")]
+        m["settings.secretsEndMoved"] = [.text("会话已迁移到另一台机器")]
+        m["settings.secretsEndRunnerDeleted"] = [.text("Runner 已删除")]
+        m["settings.secretsEndKeyUnreadable"] = [.text("机器无法读取其密钥")]
+        m["settings.secretsEndDeliveryFailed"] = [.text("下发失败")]
+        m["settings.secretsUnknownMachine"] = [.text("未知机器")]
+        m["settings.secretsOffline"] = [.arg("machine"), .text(" 已离线")]
+        m["settings.secretsLastHeartbeat"] = [.text("上次心跳："), .arg("ago")]
+        m["settings.secretsFetchedNotAcked"] = [.arg("machine"), .text(" 在 "), .arg("ago"), .text(" 已拉取，但尚未确认")]
+        m["settings.secretsNotFetchedFor"] = [.arg("machine"), .text(" 已 "), .arg("span"), .text(" 未拉取")]
+        m["settings.secretsTodayTime"] = [.text("今天 "), .arg("time")]
+        m["settings.secretsNone"] = [.text("无")]
+        m["settings.secretsWaitingTag"] = [.text("（等待中）")]
+        m["settings.secretsReplace"] = [.text("替换")]
+        m["settings.secretsSavedSuccess"] = [.text("密钥已保存")]
+        m["settings.secretsSavedSuccessDetail"] = [.text("“"), .arg("label"), .text("”将出现在“使用已保存”中。")]
+        m["settings.secretsSaveFailed"] = [.text("无法保存密钥")]
+        m["settings.secretsAddDescription"] = [.text("Agent 不会在此处看到该密钥：仅当 Agent 请求密钥并经你批准后，才会通过“使用已保存”下发。")]
+        m["settings.secretsLabelField"] = [.text("名称")]
+        m["settings.secretsLabelPlaceholder"] = [.text("OpenRouter key")]
+        m["settings.secretsValueField"] = [.text("密钥值")]
+        m["settings.secretsValuePlaceholder"] = [.text("粘贴密钥")]
+        m["settings.secretsReplacedSuccess"] = [.text("密钥已替换")]
+        m["settings.secretsReplacedSuccessDetail"] = [.text("后续使用“"), .arg("label"), .text("”时将获取新值。")]
+        m["settings.secretsReplaceFailed"] = [.text("无法替换密钥")]
+        m["settings.secretsReplaceTitle"] = [.text("替换“"), .arg("label"), .text("”")]
+        m["settings.secretsReplaceDescription"] = [.text("仅后续使用会获取新值。机器上已有的副本会保留旧值，直到所属任务或会话结束或被你撤销。")]
+        m["settings.secretsNewValueField"] = [.text("新密钥值")]
+        m["settings.secretsNewValuePlaceholder"] = [.text("粘贴新密钥")]
+        m["settings.secretsDeletedSuccess"] = [.text("密钥已删除")]
+        m["settings.secretsDeletedSuccessRevoking"] = [.plural("count", ["one": [.text("其 1 份生效副本正在撤销中。")], "other": [.text("其 "), .arg("count"), .text(" 份生效副本正在撤销中。")]])]
+        m["settings.secretsDeleteFailed"] = [.text("无法删除密钥")]
+        m["settings.secretsDeleteTitle"] = [.text("删除“"), .arg("label"), .text("”？")]
+        m["settings.secretsDeleteDescription"] = [.text("Agent 将不再在“使用已保存”中看到此密钥。")]
+        m["settings.secretsDeleteDescriptionWithCopies"] = [.plural("count", ["one": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 1 份副本仍在 "), .arg("where"), .text(" 上。")], "other": [.text("Agent 将不再在“使用已保存”中看到此密钥。由此生成的 "), .arg("count"), .text(" 份副本仍在 "), .arg("where"), .text(" 上。")]])]
+        m["settings.secretsAlsoRevokeCopies"] = [.text("同时撤销这 "), .arg("copies")]
+        m["settings.secretsDeleteOneCopyDetail"] = [.arg("kind"), .text("“"), .arg("title"), .text("”将在约 30 秒内失去 "), .arg("exposed"), .text("。")]
+        m["settings.secretsDeleteManyCopiesDetail"] = [.text("正在使用该副本的每个任务或会话都将在约 30 秒内失去访问权限。")]
+    }
+
+    private static func fillSettingsZhHans7(_ m: inout [String: [Node]]) {
+        m["settings.secretsLiveCopiesCount"] = [.plural("count", ["one": [.text("1 份生效副本")], "other": [.arg("count"), .text(" 份生效副本")]])]
+        m["settings.secretsSpanSec"] = [.arg("count"), .text(" 秒")]
+        m["settings.secretsSpanMin"] = [.arg("count"), .text(" 分钟")]
+        m["settings.secretsSpanHour"] = [.arg("count"), .text(" 小时")]
+        m["settings.secretsSpanDay"] = [.arg("count"), .text(" 天")]
+        m["settings.secretsSpanAgo"] = [.arg("span"), .text("前")]
+        m["settings.modelRoutingDescription"] = [.text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")]
+        m["settings.modelRoutingSectionRouting"] = [.text("路由")]
+        m["settings.modelRoutingSectionModels"] = [.text("模型")]
+        m["settings.optimizeForFull"] = [.text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")]
+        m["settings.modelRoutingPeriod"] = [.text("时间范围")]
+        m["settings.modelRoutingPeriod7d"] = [.text("最近 7 天")]
+        m["settings.modelRoutingPeriod30d"] = [.text("最近 30 天")]
+        m["settings.modelRoutingPeriodAll"] = [.text("全部时间")]
+        m["settings.modelRoutingAgent"] = [.text("Agent")]
+        m["settings.modelRoutingAllAgents"] = [.text("所有 Agent")]
+        m["settings.modelRoutingTabSubagents"] = [.text("SubAgents")]
+        m["settings.modelRoutingTabWorkflows"] = [.text("工作流")]
+        m["settings.modelRoutingLoadFailed"] = [.text("无法加载报告："), .arg("reason")]
+        m["settings.modelRoutingQuotaPace7d"] = [.plural("count", ["one": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])]
+        m["settings.modelRoutingQuotaPace30d"] = [.plural("count", ["one": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])]
+        m["settings.modelRoutingQuotaPaceAll"] = [.plural("count", ["one": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])]
+        m["settings.modelRoutingNoSubagents7d"] = [.text("最近 7 天没有 SubAgent 运行。")]
+        m["settings.modelRoutingNoSubagents30d"] = [.text("最近 30 天没有 SubAgent 运行。")]
+        m["settings.modelRoutingNoSubagentsAll"] = [.text("尚未有 SubAgent 运行。")]
+        m["settings.modelRoutingNoWorkflows7d"] = [.text("最近 7 天没有工作流运行。")]
+        m["settings.modelRoutingNoWorkflows30d"] = [.text("最近 30 天没有工作流运行。")]
+        m["settings.modelRoutingNoWorkflowsAll"] = [.text("尚未有工作流运行。")]
+        m["settings.modelRoutingRunsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])]
+        m["settings.modelRoutingWorkflowCallsOfThem"] = [.plural("count", ["one": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")], "other": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")]])]
+        m["settings.modelRoutingDonePercent"] = [.arg("percent"), .text("% 完成")]
+        m["settings.modelRoutingDonePercentRich"] = [.tag(0, [.arg("percent"), .text("%")]), .text(" 完成")]
+        m["settings.modelRoutingMovedOnCount"] = [.arg("count"), .text(" 次切换")]
+        m["settings.modelRoutingWithoutSizePercent"] = [.arg("percent"), .text("% 未指定规模")]
+        m["settings.modelRoutingModelsOutsideTier"] = [.plural("count", ["one": [.text("1 个模型超出其层级运行")], "other": [.arg("count"), .text(" 个模型超出其层级运行")]])]
+        m["settings.modelRoutingColModel"] = [.text("模型")]
+        m["settings.modelRoutingColTier"] = [.text("层级")]
+        m["settings.modelRoutingColQuality"] = [.text("质量")]
+        m["settings.modelRoutingColPrice"] = [.text("价格 / 百万输出")]
+        m["settings.modelRoutingColRanAt"] = [.text("运行层级")]
+        m["settings.modelRoutingColRuns"] = [.text("运行次数")]
+        m["settings.modelRoutingColDone"] = [.text("完成率")]
+        m["settings.modelRoutingColCost"] = [.text("费用")]
+        m["settings.modelRoutingColWorkflow"] = [.text("工作流")]
+        m["settings.modelRoutingColCalls"] = [.text("调用次数")]
+        m["settings.modelRoutingColFailed"] = [.text("失败")]
+        m["settings.modelRoutingColDuration"] = [.text("耗时")]
+        m["settings.modelRoutingRoutedByTier"] = [.text("按层级路由")]
+        m["settings.modelRoutingCalledByName"] = [.text("按名称调用")]
+        m["settings.modelRoutingCalledByNameNote"] = [.text("该 SubAgent 指定了模型名称，因此未按层级选择。")]
+        m["settings.modelRoutingNotRouted"] = [.text("未路由")]
+        m["settings.modelRoutingNamed"] = [.text("已指定")]
+        m["settings.modelRoutingNoRuns"] = [.text("无运行")]
+        m["settings.modelRoutingNoModel"] = [.text("无模型")]
+        m["settings.modelRoutingNoTierNoRuns"] = [.plural("count", ["one": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")], "other": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")]])]
+        m["settings.modelRoutingAccountsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])]
+        m["settings.modelRoutingOutsideItsTier"] = [.text("超出其层级")]
+        m["settings.modelRoutingRunsOutsideTier"] = [.plural("count", ["one": [.arg("count"), .text(" 次超出其层级运行")], "other": [.arg("count"), .text(" 次超出其层级运行")]])]
+        m["settings.modelRoutingNoTierRoutedTimes"] = [.plural("count", ["one": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")], "other": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")]])]
+        m["settings.modelRoutingRunsAtOutside"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")], "other": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")]])]
+        m["settings.modelRoutingBarAriaLabel"] = [.text("运行层级 "), .arg("label")]
+        m["settings.modelRoutingBarSegmentOutside"] = [.arg("tier"), .text(" "), .arg("runs"), .text("（超出其层级）")]
+        m["settings.modelRoutingBarTooltip"] = [.arg("tier"), .text("："), .arg("runs")]
+        m["settings.modelRoutingBarTooltipDone"] = [.arg("tier"), .text("："), .arg("runs"), .text("，"), .arg("percent"), .text("% 完成")]
+        m["settings.modelRoutingFiguresDone"] = [.arg("done"), .text(" 完成")]
+        m["settings.modelRoutingFiguresA11y"] = [.arg("ranAt"), .text("，运行 "), .arg("runs"), .text("，完成率 "), .arg("done"), .text("，费用 "), .arg("cost")]
+        m["settings.modelRoutingSubagentsFoot"] = [.text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。")]
+        m["settings.modelRoutingWorkflowsTotals"] = [.tag(0, [.arg("runs")]), .text("（共 "), .arg("workflows"), .text("）· "), .tag(1, [.arg("calls")]), .text("，"), .arg("failed"), .text(" 次失败 · "), .tag(2, [.arg("cost")])]
+        m["settings.modelRoutingWorkflowsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个工作流")], "other": [.arg("count"), .text(" 个工作流")]])]
+        m["settings.modelRoutingCallsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])]
+        m["settings.modelRoutingRunningCount"] = [.arg("count"), .text(" 个运行中")]
+        m["settings.modelRoutingWorkflowsFoot"] = [.text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。")]
+        m["settings.subagentsGroup"] = [.text("SubAgents")]
+        m["settings.subagentsEnabledDetail"] = [.text("允许此 Agent 在同一目录下将工作委派给其他提供商。")]
+        m["settings.subagentsWorkflows"] = [.text("工作流")]
+        m["settings.subagentsWorkflowsDetail"] = [.text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。")]
+        m["settings.subagentsWorkflowsNeedsSubagents"] = [.text("需要先开启 SubAgents。")]
+        m["settings.subagentsProviders"] = [.text("提供商")]
+        m["settings.subagentsProvidersDetail"] = [.text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")]
+        m["settings.subagentsProvidersAllowedCount"] = [.arg("allowed"), .text(" / "), .arg("total")]
+        m["settings.subagentsProvidersLine"] = [.text("已允许 "), .arg("allowed"), .text(" / "), .arg("total"), .text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")]
+        m["settings.subagentsProvidersLoadFailed"] = [.text("无法加载提供商")]
+        m["settings.subagentsSaveBlockedFailed"] = [.text("无法保存屏蔽的提供商")]
+        m["settings.subagentsTierSaveFailed"] = [.text("无法保存层级")]
+        m["settings.subagentsNotSet"] = [.text("未设置")]
+        m["settings.subagentsAllLevels"] = [.text("S–XL（按推理强度）")]
+        m["settings.subagentsInheritsUnmeasured"] = [.arg("tiers"), .text(" · 继承自 "), .arg("row"), .text(" · 未实测")]
+        m["settings.subagentsLearnedAdded"] = [.plural("count", ["one": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])]
+        m["settings.subagentsLearnedRemoved"] = [.plural("count", ["one": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])]
+        m["settings.subagentsSubscription"] = [.text("订阅")]
+        m["settings.subagentsYours"] = [.text("自定义")]
+        m["settings.subagentsVaries"] = [.text("各有不同")]
+        m["settings.subagentsTierOfAria"] = [.arg("model"), .text(" 的层级："), .arg("text")]
+        m["settings.subagentsTierOfHelp"] = [.arg("model"), .text(" 的层级")]
+        m["settings.subagentsNotEnoughRatings"] = [.text("评分不足")]
+        m["settings.subagentsNotEnoughTasks"] = [.text("任务不足")]
+        m["settings.subagentsNoRunsYet"] = [.text("暂无运行")]
+        m["settings.subagentsNotEnoughData"] = [.text("数据不足")]
+        m["settings.subagentsQualitySubagentsLine"] = [.arg("rating"), .text(" · 已评 "), .arg("rated"), .text(" / "), .arg("runs"), .text(" 次")]
+        m["settings.subagentsQualityRatedBy"] = [.text("评分来源："), .arg("raters")]
+    }
+
+    private static func fillSettingsZhHans8(_ m: inout [String: [Node]]) {
+        m["settings.subagentsQualityTasksLine"] = [.text("首次通过率 "), .arg("percent"), .text("% · "), .arg("count"), .text(" 个任务")]
+        m["settings.subagentsQualityRatedShort"] = [.text("评分 "), .arg("rating"), .text(" ("), .arg("count"), .text(")")]
+        m["settings.subagentsQualityDetailSubagents"] = [.text("SubAgents："), .arg("text")]
+        m["settings.subagentsQualityDetailTasks"] = [.text("任务："), .arg("text")]
+        m["settings.subagentsQualityFoot"] = [.text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")]
+        m["settings.providersApiKeys"] = [.text("API 密钥")]
+        m["settings.providersAddKey"] = [.text("添加密钥")]
+        m["settings.providersApiKeysWebSubtitle"] = [.text("您账号上的密钥，可在所有机器上使用并按 Token 计费。")]
+        m["settings.providersApiKeysDetail"] = [.text("保存在您的账号上，可在所有机器上使用——按 Token 计费。")]
+        m["settings.providersAccountPools"] = [.text("账号池")]
+        m["settings.providersAccountPoolsDetail"] = [.text("将多个账号归于同一名称下管理。")]
+        m["settings.providersNoKeysYet"] = [.text("暂无密钥")]
+        m["settings.providersEditOnWeb"] = [.text("添加或修改密钥请在网页端操作。")]
+        m["settings.providersPoolGone"] = [.text("该账号池已不存在。")]
+        m["settings.providersKeyGone"] = [.text("该提供商已不存在。")]
+        m["settings.providersSubscriptionToken"] = [.text("订阅令牌")]
+        m["settings.providersSubscriptionTokenOnly"] = [.text("订阅令牌，仅限 Claude Code")]
+        m["settings.providersVendorsAria"] = [.text("厂商")]
+        m["settings.providersAllChip"] = [.text("全部")]
+        m["settings.providersKeysCount"] = [.plural("count", ["one": [.text("1 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])]
+        m["settings.providersAddVendorKeyAria"] = [.text("添加 "), .arg("vendor"), .text(" 密钥")]
+        m["settings.providersAdd"] = [.text("添加")]
+        m["settings.providersNoVendorKeys"] = [.text("暂无 "), .arg("vendor"), .text(" 密钥")]
+        m["settings.providersNoVendorKeysDesc"] = [.text("添加一个后即可在所有机器上使用。")]
+        m["settings.providersPoolsUsingKeys"] = [.text("使用这些密钥的账号池")]
+        m["settings.providersPoolAccountsDispatch"] = [.plural("count", ["one": [.text("1 个账号 · 自动调度至有剩余配额的账号")], "other": [.arg("count"), .text(" 个账号 · 自动调度至有剩余配额的账号")]])]
+        m["settings.providersNewPool"] = [.text("新建账号池")]
+        m["settings.providersDeleted"] = [.text("已删除提供商")]
+        m["settings.providersCreated"] = [.text("已添加提供商")]
+        m["settings.providersUpdated"] = [.text("已更新提供商")]
+        m["settings.providersDeleteTitle"] = [.text("删除 "), .arg("label"), .text("？")]
+        m["settings.providersDeleteKey"] = [.text("删除密钥")]
+        m["settings.providersRunsOn"] = [.text("可用于")]
+        m["settings.providersStartsOn"] = [.text("默认模型")]
+        m["settings.providersInPool"] = [.text("位于账号池“"), .arg("pool"), .text("”")]
+        m["settings.providersLastUsed"] = [.text("上次使用于 "), .arg("when")]
+        m["settings.providersNeverUsed"] = [.text("从未用过")]
+        m["settings.providersDisabled"] = [.text("已禁用")]
+        m["settings.providersRefreshBalance"] = [.text("刷新余额")]
+        m["settings.providersAddProviderTitle"] = [.text("添加提供商")]
+        m["settings.providersAddProviderSubtitle"] = [.text("选择一个模型提供商开始配置。每个提供商均使用您自己的密钥，仅您可见。")]
+        m["settings.providersCantFindProvider"] = [.text("找不到您的提供商？请选择“自定义”手动填写接口地址。")]
+        m["settings.providersAlreadySignedInOn"] = [.text("已在 "), .arg("machine"), .text(" 上登录")]
+        m["settings.providersConnected"] = [.text("已连接")]
+        m["settings.providersConnectedCount"] = [.text("已连接 · "), .arg("count"), .text(" 个密钥")]
+        m["settings.providersCustom"] = [.text("自定义")]
+        m["settings.providersManualEndpoint"] = [.text("手动填写接口地址")]
+        m["settings.providersEditKey"] = [.text("编辑密钥")]
+        m["settings.providersEditProviderTitle"] = [.text("编辑 "), .arg("label")]
+        m["settings.providersConnectVendorTitle"] = [.text("连接 "), .arg("vendor")]
+        m["settings.providersAddCustomTitle"] = [.text("添加自定义提供商")]
+        m["settings.providersBackAll"] = [.text("‹ 所有提供商")]
+        m["settings.providersBackProviders"] = [.text("‹ 提供商")]
+        m["settings.providersNameThis"] = [.text("命名此提供商")]
+        m["settings.providersNamePlaceholder"] = [.text("例如：我的提供商")]
+        m["settings.providersAlreadyHaveKeys"] = [.plural("count", ["one": [.text("您已有 1 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")], "other": [.text("您已有 "), .arg("count"), .text(" 个 "), .arg("vendor"), .text(" 密钥——名称用于在选择模型时加以区分。")]])]
+        m["settings.providersEndpoint"] = [.text("接口地址")]
+        m["settings.providersApiDialect"] = [.text("API 协议")]
+        m["settings.providersDialectClaude"] = [.text("Anthropic 兼容 (Claude)")]
+        m["settings.providersDialectCodex"] = [.text("OpenAI 兼容 (Codex)")]
+        m["settings.providersDialectHintCodex"] = [.text("此接口使用的 API 协议及其基础 URL（例如到 /v1 为止）。")]
+        m["settings.providersDialectHintClaude"] = [.text("此接口使用的 API 协议及其基础 URL（厂商为 Claude Code 提供的接口地址）。")]
+        m["settings.providersUsePlanTitle"] = [.text("使用您的 "), .arg("plan"), .text(" 套餐")]
+        m["settings.providersPasteKeyTitle"] = [.text("粘贴您的 "), .arg("vendor"), .text(" API 密钥")]
+        m["settings.providersApiKey"] = [.text("API 密钥")]
+        m["settings.providersGetApiKey"] = [.text("获取 API 密钥 ↗")]
+        m["settings.providersKeyType"] = [.text("密钥类型")]
+        m["settings.providersPayAsYouGo"] = [.text("按量计费")]
+        m["settings.providersSignInPlanLead"] = [.tag(0, [.arg("plan"), .text(" 通过在机器上登录使用，无需填写密钥。")]), .text("请在您的任意一台机器上使用 Kimi CLI 登录 Kimi Code（支持 kimi.com 或 kimi.ai），对应会话将自动使用您的套餐。")]
+        m["settings.providersOpenMachines"] = [.text("前往机器设置")]
+        m["settings.providersYourAccountIsOn"] = [.text("账号所在区域")]
+        m["settings.providersPlatformAria"] = [.arg("vendor"), .text(" 平台")]
+        m["settings.providersKeepCurrentKeyPlaceholder"] = [.text("留空以保留当前密钥")]
+        m["settings.providersProviderApiKeyPlaceholder"] = [.text("提供商 API 密钥")]
+        m["settings.providersStoredEncrypted"] = [.text("加密存储——仅您本人可见。")]
+        m["settings.providersShowCurrentKey"] = [.text("查看当前密钥")]
+        m["settings.providersCouldNotLoadKey"] = [.text("无法加载密钥")]
+        m["settings.providersCheckWithCursorFirst"] = [.arg("action"), .text("前会先通过 Cursor 验证。")]
+        m["settings.providersTestRequestFirst"] = [.arg("action"), .text("前会先发送一次轻量测试请求。")]
+        m["settings.providersActionSaving"] = [.text("保存")]
+        m["settings.providersActionConnecting"] = [.text("连接")]
+        m["settings.providersAgyPrivacyHint"] = [.text("Antigravity CLI、OpenCode 和 Pi 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。agy 还会向 Google 发送使用统计信息（不含对话内容），且无法关闭。")]
+        m["settings.providersWhoGetsKey"] = [.text("谁会获取此密钥")]
+        m["settings.providersWhoCliEnv"] = [.arg("engines"), .text(" 上的会话会将此密钥注入 CLI 的环境变量，Agent 运行的命令可读取到它。")]
+        m["settings.providersWhoClaudeGateway"] = [.arg("engine"), .text(" 上的会话永远不会获取该密钥：密钥仅保存在 Orbit 服务器上由服务器转发请求，Runner 只会获得仅限该会话使用的临时令牌。")]
+        m["settings.providersWhoOrbitTest"] = [.text("Orbit 服务器仅在连接时使用它进行测试。")]
+        m["settings.providersWhoCursorCli"] = [.arg("engine"), .text(" 上的会话会将其交给 Runner 上的 CLI，Agent 运行的命令无法读取。")]
+        m["settings.providersWhoCursorCheck"] = [.text("连接时由安装了 "), .arg("engine"), .text(" 的 Runner 进行验证，不会消耗您的请求额度。")]
+        m["settings.providersWhoCursorExclusive"] = [.text("它不会用于其他引擎，其他密钥也不能用于 "), .arg("engine"), .text("。")]
+        m["settings.providersWhoDsh"] = [.text("DeepSeek Harness 不会将其暴露给所执行的命令，但以同一 Runner 用户身份运行的其他程序仍可从 Harness 进程中读取。")]
+        m["settings.providersWhoOrbitTestBalance"] = [.text("Orbit 服务器在连接测试以及查询此 DeepSeek 账号余额时会使用该密钥。")]
+        m["settings.providersWorksWith"] = [.text("适用引擎")]
+        m["settings.providersWorksWithConnectingNote"] = [.text("— 启动会话时选择引擎，此密钥可作为其提供商之一")]
+        m["settings.providersWorksWithSavedNote"] = [.text("— 在任意适用引擎的会话提供商菜单中选择使用")]
+        m["settings.providersWorksWithFooter"] = [.text("在输入框的模型菜单 → 提供商中选择此密钥即可用于这些引擎的会话。")]
+        m["settings.providersWorksWithCursorNote"] = [.text("— 仅限 "), .arg("engine"), .text("；使用此密钥的会话将计入其 Cursor 套餐")]
+        m["settings.providersWorksWithCursorHow"] = [.text("Cursor 自带 Agent · 使用各机器上 Cursor 提供的模型")]
+        m["settings.providersWorksWithDshHow"] = [.text("DeepSeek 官方 Agent")]
+        m["settings.providersWorksWithOpenCodeHow"] = [.text("作为 OpenCode 提供商")]
+        m["settings.providersWorksWithPiHow"] = [.text("作为 Pi 提供商")]
+    }
+
+    private static func fillSettingsZhHans9(_ m: inout [String: [Node]]) {
+        m["settings.providersWorksWithAnthropicHow"] = [.text("DeepSeek 的 Anthropic 兼容 API")]
+        m["settings.providersWorksWithDshModels"] = [.text("使用各机器上目录中的模型")]
+        m["settings.providersAdvanced"] = [.text("高级设置")]
+        m["settings.providersFromPreset"] = [.text("来自预设")]
+        m["settings.providersAutoFilled"] = [.text("自动填充")]
+        m["settings.providersModels"] = [.text("模型")]
+        m["settings.providersModelsFromRuntime"] = [.text("由各 Runner 上的 "), .arg("cli"), .text(" CLI 自动提供并刷新——新模型会自动出现，无需在此修改。")]
+        m["settings.providersDefaultTag"] = [.arg("model"), .text("（默认）")]
+        m["settings.providersModelsMaintainedDsh"] = [.text("供 "), .arg("engines"), .text(" 使用——由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护。DeepSeek Harness 在各机器上自行列出模型。")]
+        m["settings.providersModelsMaintained"] = [.text("由 Orbit 根据 "), .arg("vendor"), .text(" 官方目录维护并自动刷新——新模型会自动出现，最新模型将自动设为默认。")]
+        m["settings.providersModelId"] = [.text("模型 ID")]
+        m["settings.providersDisplayName"] = [.text("显示名称")]
+        m["settings.providersContext"] = [.text("上下文")]
+        m["settings.providersContextWindowAria"] = [.text("上下文窗口")]
+        m["settings.providersAddModel"] = [.text("添加模型")]
+        m["settings.providersNoModelsConfigured"] = [.text("未配置模型")]
+        m["settings.providersNoModelsWarning"] = [.text("未配置模型。您可以保存此密钥，但在添加至少一个模型前无法用它启动会话。")]
+        m["settings.providersNoModelsUseSuffix"] = [.text("正在使用此密钥，其下一轮将无法启动。")]
+        m["settings.providersListYoursToMaintain"] = [.text("此列表由您自行维护。")]
+        m["settings.providersFollowCatalogueAgain"] = [.text("重新跟随 "), .arg("vendor"), .text(" 官方目录")]
+        m["settings.providersEnabled"] = [.text("已启用")]
+        m["settings.providersEnabledOffStops"] = [.text("关闭后将在 "), .arg("engines"), .text(" 上停用，并从它们的提供商菜单中隐藏。")]
+        m["settings.providersDisabledHidden"] = [.text("已禁用的提供商将在选择器中隐藏。")]
+        m["settings.providersSaveFailed"] = [.text("无法保存提供商。")]
+        m["settings.providersConnectFailed"] = [.text("无法连接提供商。")]
+        m["settings.providersTestFailed"] = [.text("连接测试失败")]
+        m["settings.providersPlanKeyTypeHint"] = [.arg("plan"), .text(" 密钥需要将密钥类型设为："), .arg("plan"), .text("。")]
+        m["settings.providersFixWithAgent"] = [.text("让 Agent 协助排查")]
+        m["settings.providersSaveAnyway"] = [.text("仍要保存")]
+        m["settings.providersFixWithAgentHelp"] = [.text("将以禁用状态保存此密钥，并为您准备好待确认发送的排查消息。")]
+        m["settings.providersTestingConnection"] = [.text("正在测试连接…")]
+        m["settings.providersKeyAccepted"] = [.text("密钥已接受。")]
+        m["settings.providersSwitchToRegion"] = [.text("切换至 "), .arg("region")]
+        m["settings.providersTestAndEnable"] = [.text("测试并启用")]
+        m["settings.providersSaveKey"] = [.text("保存密钥")]
+        m["settings.providersConnect"] = [.text("连接")]
+        m["settings.providersIsOn"] = [.text("已启用 "), .arg("label")]
+        m["settings.providersTurnOffTitle"] = [.text("停用 "), .arg("label"), .text("？")]
+        m["settings.providersTurnOff"] = [.text("停用")]
+        m["settings.providersCouldNotCheckKey"] = [.text("无法校验密钥")]
+        m["settings.providersCouldNotReachEndpoint"] = [.text("无法访问该接口地址")]
+        m["settings.providersCouldNotTestKey"] = [.text("无法测试该密钥")]
+        m["settings.providersDeleteSimpleTitle"] = [.text("删除“"), .arg("label"), .text("”？")]
+        m["settings.providersDeleteSimpleDetail"] = [.text("会话将无法再使用此密钥。此操作不可撤销。")]
+        m["settings.providersKeyHeader"] = [.text("密钥")]
+        m["settings.providersProtocol"] = [.text("协议")]
+        m["settings.providersDefaultModel"] = [.text("默认模型")]
+        m["settings.providersTurnOffNote"] = [.text("关闭后将在 "), .arg("engines"), .text(" 上停用。")]
+        m["settings.providersEndpointNoteCodex"] = [.arg("vendor"), .text(" 的 OpenAI 兼容接口地址。")]
+        m["settings.providersEndpointNoteKimi"] = [.arg("vendor"), .text(" 官方 API，由 Kimi CLI 原生调用。")]
+        m["settings.providersEndpointNoteAntigravity"] = [.arg("vendor"), .text(" 官方 API，由 Antigravity CLI 原生调用。")]
+        m["settings.providersEndpointNoteCursor"] = [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 直接使用该密钥通信。")]
+        m["settings.providersEndpointNoteGrok"] = [.arg("vendor"), .text(" 官方 API，由 "), .arg("engine"), .text(" 原生调用。")]
+        m["settings.providersEndpointNoteHarness"] = [.arg("vendor"), .text(" 的 Anthropic 兼容 API——"), .arg("engines"), .text(" 均通过它调用。")]
+        m["settings.providersEndpointNoteClaude"] = [.arg("vendor"), .text(" 为 Claude Code 提供的接口地址。")]
+        m["settings.providersImpactOpenSessions"] = [.plural("count", ["one": [.text("1 个活跃会话")], "other": [.arg("count"), .text(" 个活跃会话")]])]
+        m["settings.providersImpactTasksPinned"] = [.plural("count", ["one": [.text("1 个已固定任务")], "other": [.arg("count"), .text(" 个已固定任务")]])]
+        m["settings.providersImpactNotInUse"] = [.text("未使用")]
+        m["settings.providersImpactNotInUseTitle"] = [.text("未使用")]
+        m["settings.providersImpactNoEngine"] = [.text("没有引擎使用它。")]
+        m["settings.providersImpactDeleteEngines"] = [.text("它将从所有适用的 "), .arg("engines"), .text(" 中移除：")]
+        m["settings.providersImpactStopEngines"] = [.text("它将在所有适用的 "), .arg("engines"), .text(" 上停用：")]
+        m["settings.providersImpactOneEngine"] = [.text("这 1 个引擎")]
+        m["settings.providersImpactBothEngines"] = [.text("这 2 个引擎")]
+        m["settings.providersImpactAllEngines"] = [.text("全部 "), .arg("count"), .text(" 个引擎")]
+        m["settings.providersImpactCheckFailed"] = [.text("无法检查使用情况："), .arg("reason")]
+        m["settings.providersImpactNothingUses"] = [.text("当前没有任何会话或任务在使用它。")]
+        m["settings.providersImpactTurnOffSingle"] = [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将其切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")]
+        m["settings.providersImpactTurnOffMany"] = [.arg("who"), .text("将保留其当前引擎且无法运行，直到您重新启用此密钥或将它们切换至其他密钥——不会自动回退到 Runner 自身的登录账号。")]
+        m["settings.providersImpactDeleteSingle"] = [.text("它将保留其当前引擎且无法运行，直到您将其切换至其他密钥。如需暂时停用，请关闭此密钥。")]
+        m["settings.providersImpactDeleteMany"] = [.text("它们将保留其当前引擎且无法运行，直到您将它们切换至其他密钥。如需暂时停用，请关闭此密钥。")]
+        m["settings.providersImpactThatSession"] = [.text("该会话")]
+        m["settings.providersImpactThoseSessions"] = [.text("这些会话")]
+        m["settings.providersImpactThePinnedTask"] = [.text("该已固定任务")]
+        m["settings.providersImpactThePinnedTasks"] = [.text("这些已固定任务")]
+        m["settings.providersImpactSessionsAndTasks"] = [.arg("sessions"), .text("和"), .arg("tasks")]
+        m["settings.deepseekBalanceTitle"] = [.text("DeepSeek 账号余额")]
+        m["settings.deepseekTopUp"] = [.text("前往 DeepSeek 充值")]
+        m["settings.deepseekTopUpArrow"] = [.text("前往 DeepSeek 充值 ↗")]
+        m["settings.deepseekTotal"] = [.text("总计")]
+        m["settings.deepseekGranted"] = [.text("赠送余额")]
+        m["settings.deepseekToppedUp"] = [.text("充值余额")]
+        m["settings.deepseekRefresh"] = [.text("刷新")]
+        m["settings.deepseekUpdated"] = [.text("更新时间")]
+        m["settings.deepseekUpdatedAgo"] = [.text("更新于 "), .arg("ago")]
+        m["settings.deepseekUpdatedLowerAgo"] = [.text("更新于 "), .arg("ago")]
+        m["settings.deepseekTriedAgo"] = [.text("尝试于 "), .arg("ago")]
+        m["settings.deepseekLastTried"] = [.text("上次尝试")]
+        m["settings.deepseekBalance"] = [.text("余额")]
+        m["settings.deepseekAccountBalance"] = [.text("账号余额")]
+        m["settings.deepseekUnknown"] = [.text("未知")]
+        m["settings.deepseekBalanceUnknown"] = [.text("余额未知")]
+        m["settings.deepseekChecking"] = [.text("正在查询余额…")]
+        m["settings.deepseekCheckingAccount"] = [.text("正在查询账号余额…")]
+        m["settings.deepseekUnavailable"] = [.text("不可用")]
+        m["settings.deepseekUnavailableReason"] = [.text("余额不可用："), .arg("reason")]
+        m["settings.deepseekRefreshFailed"] = [.text("无法刷新余额")]
+        m["settings.deepseekRefreshAria"] = [.text("刷新余额")]
+        m["settings.deepseekFailedTitle"] = [.text("无法获取余额")]
+        m["settings.deepseekKeyRejectedNext"] = [.text("请在上方粘贴有效密钥并保存，然后重试。")]
+    }
+
+    private static func fillSettingsZhHans10(_ m: inout [String: [Node]]) {
+        m["settings.deepseekEditKeyThenRetry"] = [.text("请编辑密钥后重试。")]
+        m["settings.deepseekLowLine"] = [.text("余额 "), .tag(0, [.arg("amounts")]), .text("——余额过低，DeepSeek 调用将会失败")]
+        m["settings.deepseekLowTitle"] = [.text("余额过低——DeepSeek 调用将会失败")]
+        m["settings.deepseekLowDetailWeb"] = [.text("DeepSeek 返回该账号余额不足，无法支付更多请求。所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")]
+        m["settings.deepseekLowDetail"] = [.text("所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")]
+        m["settings.deepseekTopUpHint"] = [.text("将打开 platform.deepseek.com——充值完成后请在此刷新。")]
+        m["settings.deepseekMultiCurrency"] = [.text("各币种余额相互独立，DeepSeek 不会在不同币种之间换算。")]
+        m["settings.deepseekNoteWeb"] = [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的应用与成员都会消耗它，因此并非 Orbit 或当前会话的单独花费。赠送余额优先于充值余额消耗。")]
+        m["settings.deepseekNote"] = [.text("此处显示的是此密钥所属整个 DeepSeek 账号的余额——所有使用该账号的请求都会消耗它，因此并非 Orbit 或单个会话的花费。优先消耗赠送余额。")]
+        m["settings.deepseekOpensInSafari"] = [.text("将在 Safari 中打开 platform.deepseek.com/top_up。")]
+        m["settings.deepseekOpensInBrowser"] = [.text("将在浏览器中打开 platform.deepseek.com/top_up。")]
+        m["settings.deepseekNoAmountYet"] = [.text("在 DeepSeek 返回结果前不显示金额。")]
+        m["settings.deepseekSameAccountOne"] = [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")]
+        m["settings.deepseekSameAccountMany"] = [.text("与 "), .tag(0, [.arg("names")]), .text(" 共用同一个 DeepSeek 账号——均显示同一余额。")]
+        m["settings.deepseekSameAccountLead"] = [.text("与 ")]
+        m["settings.deepseekSameAccountTailOne"] = [.text(" 共用同一个 DeepSeek 账号——两者显示同一余额。")]
+        m["settings.deepseekSameAccountTailMany"] = [.text(" 共用同一个 DeepSeek 账号——均显示同一余额。")]
+        m["settings.deepseekFailKeyRejected"] = [.text("API 密钥被拒绝")]
+        m["settings.deepseekFailNetwork"] = [.text("网络错误")]
+        m["settings.deepseekFailUpstream"] = [.text("DeepSeek 服务错误")]
+        m["settings.deepseekFailCouldNotLoad"] = [.text("无法加载")]
+        m["settings.deepseekAgoJustNow"] = [.text("刚刚")]
+        m["settings.deepseekAgoJustNowCap"] = [.text("刚刚")]
+        m["settings.deepseekAgoMin"] = [.arg("count"), .text(" 分钟前")]
+        m["settings.deepseekAgoHour"] = [.arg("count"), .text(" 小时前")]
+        m["settings.deepseekAgoDay"] = [.arg("count"), .text(" 天前")]
+        m["settings.claudeRegionSupportedRegions"] = [.text("支持的地区")]
+        m["settings.claudeRegionCantUseOn"] = [.text("Claude Code 无法在 "), .arg("machine"), .text(" 上使用 Anthropic")]
+        m["settings.claudeRegionConnectionIsIn"] = [.arg("machine"), .text(" 连接 Anthropic 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务。")]
+        m["settings.claudeRegionCheckedProxy"] = [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（通过代理）")]
+        m["settings.claudeRegionCheckedNoProxy"] = [.text("检查于 "), .arg("when"), .text(" · Claude 连接地区："), .arg("region"), .text("（未使用代理）")]
+        m["settings.claudeRegionUseAnotherProvider"] = [.text("改用其他提供商")]
+        m["settings.claudeRegionMoveToAnotherMachine"] = [.text("迁移到其他机器")]
+        m["settings.claudeRegionCheckAgain"] = [.text("重新检查")]
+        m["settings.claudeRegionCheckAgainTitle"] = [.text("重新检查")]
+        m["settings.claudeRegionAnthropicUnavailableOn"] = [.text("Anthropic 在 "), .arg("machine"), .text(" 上不可用")]
+        m["settings.claudeRegionAttention"] = [.text("Claude Code 无法在此使用 Anthropic")]
+        m["settings.claudeRegionNotSupported"] = [.text("不支持该地区")]
+        m["settings.claudeRegionMachineNote"] = [.text("此机器连接 Claude 的出口位于 "), .arg("region"), .text("，Anthropic 未在该地区提供 Claude 服务，因此 Orbit 不会在此使用 Anthropic 账号或密钥，也不会发起 Claude 登录。Claude Code 仍可使用其他提供商的密钥运行。")]
+        m["settings.claudeRegionAttentionDetail"] = [.text("Anthropic 未在 "), .arg("region"), .text(" 提供 Claude 服务。")]
+        m["settings.claudeRegionAccountsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])]
+        m["settings.claudeRegionDetails"] = [.text("详情")]
+        m["settings.claudeRegionCheckFailed"] = [.text("无法重新检查")]
+        m["settings.poolAvailableAccounts"] = [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("可用")]
+        m["settings.poolAvailableKeysYouCanRunOn"] = [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]]), .text("就绪")]
+        m["settings.poolAvailableAccountsYouCanRunOn"] = [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]]), .text("就绪")]
+        m["settings.poolAvailableAccountsAndKeysYouCanRunOn"] = [.arg("available"), .text(" / "), .arg("total"), .text(" "), .plural("total", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]]), .text("就绪")]
+        m["settings.poolAvailableCompact"] = [.arg("available"), .text(" / "), .arg("total"), .text(" 可用")]
+        m["settings.poolNounAccounts"] = [.plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]])]
+        m["settings.poolNounKeysYouCanRunOn"] = [.plural("count", ["one": [.text("个可用密钥")], "other": [.text("个可用密钥")]])]
+        m["settings.poolNounAccountsYouCanRunOn"] = [.plural("count", ["one": [.text("个可用账号")], "other": [.text("个可用账号")]])]
+        m["settings.poolNounAccountsAndKeysYouCanRunOn"] = [.plural("count", ["one": [.text("个可用账号与密钥")], "other": [.text("个可用账号与密钥")]])]
+        m["settings.poolCountAccounts"] = [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])]
+        m["settings.poolCountKeys"] = [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])]
+        m["settings.poolCountPeople"] = [.plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])]
+        m["settings.poolCountSessions"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
+        m["settings.poolNoKey"] = [.text("无密钥")]
+        m["settings.poolNoKeyLower"] = [.text("无密钥")]
+        m["settings.poolAllSpent"] = [.text("已全部用尽")]
+        m["settings.poolAllOutOfBudget"] = [.text("已全部超出预算")]
+        m["settings.poolAllAtCap"] = [.text("已全部达到上限")]
+        m["settings.poolSpentResets"] = [.arg("spent"), .text(" · "), .arg("when"), .text(" 重置")]
+        m["settings.poolResetsWhen"] = [.arg("when"), .text(" 重置")]
+        m["settings.poolNextSessionStartsOn"] = [.text("下一个会话将从 "), .arg("label"), .text(" 启动")]
+        m["settings.poolNextForYou"] = [.text("您的下一个："), .arg("label")]
+        m["settings.poolNext"] = [.text("下一个："), .arg("label")]
+        m["settings.poolNoLimit"] = [.text("无上限")]
+        m["settings.poolNoQuotaReported"] = [.text("未上报配额")]
+        m["settings.poolChangeDuration"] = [.text("更改时长")]
+        m["settings.poolPauseEllipsis"] = [.text("暂停…")]
+        m["settings.poolResumeNow"] = [.text("立即恢复")]
+        m["settings.poolChipNext"] = [.text("下一个")]
+        m["settings.poolChipShared"] = [.text("已共享")]
+        m["settings.poolChipSharedUpper"] = [.text("已共享")]
+        m["settings.poolChipOwner"] = [.text("所有者")]
+        m["settings.poolChipAdmin"] = [.text("管理员")]
+        m["settings.poolYou"] = [.text("你")]
+        m["settings.poolYouCap"] = [.text("您")]
+        m["settings.poolSomeone"] = [.text("某人")]
+        m["settings.poolSignedIn"] = [.text("已登录")]
+        m["settings.poolReaddKey"] = [.text("重新添加密钥")]
+        m["settings.poolRemoveFromPool"] = [.text("从池中移除")]
+        m["settings.poolRemove"] = [.text("移除")]
+        m["settings.poolEveryoneHere"] = [.text("池中所有人")]
+        m["settings.poolOthers"] = [.text("其他成员")]
+        m["settings.poolOthersTooltip"] = [.text("其他成员本月在此密钥上的花费")]
+        m["settings.poolOthersTooltipCap"] = [.text("其他成员本月在此密钥上的花费，贡献者设定的上限为 $"), .arg("cap")]
+        m["settings.poolSpentOfCap"] = [.arg("spent"), .text(" / $"), .arg("cap")]
+        m["settings.poolReplaceKey"] = [.text("替换密钥")]
+        m["settings.poolDisable"] = [.text("禁用")]
+        m["settings.poolEnable"] = [.text("启用")]
+        m["settings.poolRemoveKeyTitle"] = [.text("移除 "), .arg("label"), .text("？")]
+        m["settings.poolRemoveKeyNote"] = [.text("该密钥将从 Orbit 服务器删除，之后不会再有会话使用它。")]
+        m["settings.poolKeyRejectedReplace"] = [.text("被 OpenAI 拒绝——请替换为有效密钥以重新加入池中。")]
+        m["settings.poolKeyRejectedAdmins"] = [.text("被 OpenAI 拒绝——仅 "), .arg("name"), .text(" 或池管理员可以替换它。")]
+        m["settings.poolSignInAgain"] = [.text("重新登录")]
+        m["settings.poolSignOut"] = [.text("退出登录")]
+        m["settings.poolSignOutTitle"] = [.text("退出 "), .arg("label"), .text("？")]
+        m["settings.poolSignOutLabel"] = [.text("退出 "), .arg("label")]
+        m["settings.poolSignOutNoteAlone"] = [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前此池无法运行任何会话。")]
+    }
+
+    private static func fillSettingsZhHans11(_ m: inout [String: [Node]]) {
+        m["settings.poolSignOutNoteOthers"] = [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前无法运行会话——"), .arg("pool"), .text(" 将继续使用其他 "), .plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("运行。")]
+        m["settings.poolSignedOutReason"] = [.text("OpenAI 已退出此账号登录——请重新登录以放回池中。")]
+        m["settings.poolSignedOutReasonNotYours"] = [.text("OpenAI 已退出此账号登录——仅 "), .arg("name"), .text(" 可重新登录。")]
+        m["settings.poolSignedOutReasonNoRule"] = [.text("OpenAI 已退出此账号登录——此池不允许成员添加账号；管理员可以开启该权限。")]
+        m["settings.poolPersonWhoSignedIn"] = [.text("登录该账号的人")]
+        m["settings.poolNoAccountYetYou"] = [.text("尚无账号——在您使用 ChatGPT 登录前，此池无法启动会话。")]
+        m["settings.poolNoAccountYetOwner"] = [.text("尚无账号——在所有者使用 ChatGPT 登录前，此池无法启动会话。")]
+        m["settings.poolNoKeysYet"] = [.text("尚无密钥——在添加密钥前，此池无法启动会话。")]
+        m["settings.poolNoAccountsYet"] = [.text("尚无账号——在添加账号前，此池无法启动会话。")]
+        m["settings.poolOneAccountNote"] = [.text("只有一个账号时，使用此池与单独使用 "), .tag(0, [.arg("label")]), .text(" 相同。再添加一个账号后，当前账号耗尽时会话即可自动切换。")]
+        m["settings.poolWhose"] = [.arg("owner"), .text(" 的")]
+        m["settings.poolJustMe"] = [.text("仅我本人")]
+        m["settings.poolManageLabel"] = [.text("管理 "), .arg("label")]
+        m["settings.poolManage"] = [.text("管理")]
+        m["settings.poolAlreadyInPool"] = [.text("已在此池中")]
+        m["settings.poolAdmissionClaudeSub"] = [.text("Claude 订阅 · 上报 5 小时配额窗口")]
+        m["settings.poolAdmissionUnknown"] = [.text("无法判断此密钥是否具有 5 小时配额窗口")]
+        m["settings.poolDefaultClaudeName"] = [.text("Claude 账号池")]
+        m["settings.poolDefaultCodexMeName"] = [.text("我的 Codex")]
+        m["settings.poolDefaultCodexSharedName"] = [.text("Codex 密钥池")]
+        m["settings.poolAddedTo"] = [.text("已添加到 "), .arg("label")]
+        m["settings.poolCreated"] = [.text("已创建账号池")]
+        m["settings.poolCreatedMissed"] = [.text("已创建账号池——未添加："), .arg("missed")]
+        m["settings.poolAddAccountFailed"] = [.text("无法添加账号")]
+        m["settings.poolCreateFailed"] = [.text("无法创建账号池")]
+        m["settings.poolAddAccountToTitle"] = [.text("向 "), .arg("label"), .text(" 添加账号")]
+        m["settings.poolCreateTitle"] = [.text("创建账号池")]
+        m["settings.poolCreateButton"] = [.text("创建账号池")]
+        m["settings.poolNewTitle"] = [.text("新建账号池")]
+        m["settings.poolEngineLabel"] = [.text("引擎")]
+        m["settings.poolEngineHint"] = [.text("Codex 账号池使用您自己的 ChatGPT 账号，共享时也可使用 OpenAI API 密钥。Claude 账号池由您的 Anthropic API 密钥组成。")]
+        m["settings.poolWhoCanUseIt"] = [.text("谁可以使用")]
+        m["settings.poolMeAndPeople"] = [.text("我和我添加的成员")]
+        m["settings.poolJustMeHint"] = [.text("会话将使用您自己的 ChatGPT 账号——创建池后请使用 ChatGPT 登录。其他人无法看到此池。")]
+        m["settings.poolEmailsPlaceholder"] = [.text("其 Orbit 账号邮箱")]
+        m["settings.poolPeopleToAddAria"] = [.text("要添加的成员")]
+        m["settings.poolSharedNewHint"] = [.text("他们将在设置的「账号池」和会话选择器中看到此池，并可在其上启动会话。")]
+        m["settings.poolCanAddOwnKeysShort"] = [.text("允许他们添加自己的密钥")]
+        m["settings.poolAccountsHeader"] = [.text("账号")]
+        m["settings.poolHintEligible"] = [.tag(0, [.text("您的 "), .arg("count"), .text(" 个密钥属于 Claude 订阅。")]), .text("将它们组成账号池后，每个会话将优先使用配额最快重置的账号，避免配额浪费。")]
+        m["settings.poolCreateAPool"] = [.text("创建账号池")]
+        m["settings.poolBackAccountPools"] = [.text("‹ 账号池")]
+        m["settings.poolAccountPoolTitle"] = [.text("账号池")]
+        m["settings.poolCodexPoolTitle"] = [.text("Codex 账号池")]
+        m["settings.poolAccountPoolSubtitle"] = [.text("账号池 · "), .arg("availability"), .text(" · 每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")]
+        m["settings.poolAccountsFooter"] = [.text("每个会话从配额最快重置的账号启动，避免配额浪费，并一直使用直到该账号耗尽。")]
+        m["settings.poolPausedSkippedFooter"] = [.text("已暂停的账号将对此池中的所有人跳过。")]
+        m["settings.poolLeftToast"] = [.arg("label"), .text(" 已移出账号池")]
+        m["settings.poolRemoveAccountFailed"] = [.text("无法从池中移除该账号")]
+        m["settings.poolDeletedToast"] = [.text("已删除账号池")]
+        m["settings.poolDeleteFailed"] = [.text("无法删除账号池")]
+        m["settings.poolLeaveFailed"] = [.text("无法退出账号池")]
+        m["settings.poolLeftPoolToast"] = [.text("您已退出 "), .arg("label")]
+        m["settings.poolAddAccount"] = [.text("添加账号")]
+        m["settings.poolAddAKey"] = [.text("添加密钥")]
+        m["settings.poolDeletePool"] = [.text("删除账号池")]
+        m["settings.poolLeavePool"] = [.text("退出账号池")]
+        m["settings.poolLeave"] = [.text("退出")]
+        m["settings.poolDeleteTitle"] = [.text("删除 "), .arg("label"), .text("？")]
+        m["settings.poolLeaveTitle"] = [.text("退出 "), .arg("label"), .text("？")]
+        m["settings.poolDeleteAccountsStay"] = [.text("其中的账号将保持不变，仅删除此账号池。")]
+        m["settings.poolSignedOutToast"] = [.arg("label"), .text(" 已退出登录")]
+        m["settings.poolSignOutFailed"] = [.text("无法退出该账号")]
+        m["settings.poolEnableKeyFailed"] = [.text("无法启用该密钥")]
+        m["settings.poolDisableKeyFailed"] = [.text("无法禁用该密钥")]
+        m["settings.poolRemovedKeyToast"] = [.arg("label"), .text(" 已移出账号池")]
+        m["settings.poolRemoveKeyFailed"] = [.text("无法移除该密钥")]
+        m["settings.poolLeaveNote"] = [.text("您添加的密钥将随您一同移除。")]
+        m["settings.poolDeleteNoteSignInAlone"] = [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")]
+        m["settings.poolDeleteNoteSignInShared"] = [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")]
+        m["settings.poolDeleteNoteSignInsAlone"] = [.text("其中的 ChatGPT 登录状态将随之从 Orbit 服务器删除。")]
+        m["settings.poolDeleteNoteSignInsShared"] = [.text("其中的 ChatGPT 登录状态将从 Orbit 服务器删除，任何人都无法再使用此池。")]
+        m["settings.poolDeleteNoteKeysAlone"] = [.text("其中的 API 密钥将随之从 Orbit 服务器删除。")]
+        m["settings.poolDeleteNoteKeysShared"] = [.text("其中的 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")]
+        m["settings.poolDeleteNoteSignInAndKeysAlone"] = [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")]
+        m["settings.poolDeleteNoteSignInAndKeysShared"] = [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")]
+        m["settings.poolDeleteNoteSignInsAndKeysAlone"] = [.text("其中的 ChatGPT 登录状态和 API 密钥将随之从 Orbit 服务器删除。")]
+        m["settings.poolDeleteNoteSignInsAndKeysShared"] = [.text("其中的 ChatGPT 登录状态和 API 密钥将从 Orbit 服务器删除，任何人都无法再使用此池。")]
+        m["settings.poolExitBlockedAdmin"] = [.text("管理员需先转为普通成员才能退出——另一位管理员可以更改角色或删除此池。")]
+        m["settings.poolExitBlockedUnread"] = [.text("无法读取此池的访问成员信息，在读取成功前无法删除。")]
+        m["settings.poolRefreshFailed"] = [.text("无法刷新此池："), .arg("reason")]
+        m["settings.poolMeAndOthers"] = [.text("我和另外 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]])]
+        m["settings.poolHowMemberAccounts"] = [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")]
+        m["settings.poolHowMemberAccountsSentence"] = [.text("每个会话优先使用其中的 ChatGPT 账号，全部不可用时回退到 API 密钥。")]
+        m["settings.poolHowMemberKeys"] = [.text("您的会话将使用其中的 API 密钥。")]
+        m["settings.poolHowMemberKeysSentence"] = [.text("您的会话将使用其中的 API 密钥。")]
+        m["settings.poolHowMemberKeysOwnFirst"] = [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")]
+        m["settings.poolHowMemberKeysOwnFirstSentence"] = [.text("您的会话将使用其中的 API 密钥，优先使用您自己的密钥。")]
+        m["settings.poolHowKeys"] = [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")]
+        m["settings.poolHowKeysSentence"] = [.text("每个会话优先使用余量最充足的密钥，并一直使用直到该密钥耗尽。")]
+        m["settings.poolHowShared"] = [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")]
+        m["settings.poolHowSharedSentence"] = [.text("每个会话优先使用您的 ChatGPT 账号，全部不可用时回退到 API 密钥。")]
+        m["settings.poolHowJustMe"] = [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")]
+        m["settings.poolHowJustMeSentence"] = [.text("每个会话从配额最快重置的账号启动，并一直使用直到该账号耗尽。")]
+        m["settings.poolAddAccountModalTitle"] = [.text("向 "), .arg("label"), .text(" 添加账号")]
+        m["settings.poolWhatToAddAria"] = [.text("添加类型")]
+        m["settings.poolContinue"] = [.text("继续")]
+        m["settings.poolKindChatGptFirst"] = [.text("您自己的 ChatGPT 账号。")]
+        m["settings.poolKindChatGptAnother"] = [.text("您的另一个 ChatGPT 账号。")]
+        m["settings.poolKindChatGptBold"] = [.text("池中所有人都会使用它")]
+    }
+
+    private static func fillSettingsZhHans12(_ m: inout [String: [Node]]) {
+        m["settings.poolKindChatGptMineRest"] = [.text("（共享后生效；在此之前仅运行您的会话）。")]
+        m["settings.poolKindChatGptMemberRest"] = [.text("（包括您自己）。")]
+        m["settings.poolKindKeyTitle"] = [.text("粘贴 OpenAI API 密钥")]
+        m["settings.poolKindKeyLead"] = [.text("组织或项目密钥。")]
+        m["settings.poolKindKeyBold"] = [.text("所有有权使用此池的人都会使用它")]
+        m["settings.poolKindKeyRest"] = [.text("，受您设定的每月上限约束。")]
+        m["settings.poolChangeSettingFailed"] = [.text("无法更改设置")]
+        m["settings.poolKeepToSelfFailed"] = [.text("无法设为仅自己可用")]
+        m["settings.poolChangeRoleFailed"] = [.text("无法更改角色")]
+        m["settings.poolRemovePersonFailed"] = [.text("无法从池中移除该成员")]
+        m["settings.poolJustMineTitle"] = [.text("将 "), .arg("label"), .text(" 设为仅自己可用？")]
+        m["settings.poolJustMineConfirm"] = [.text("设为仅我可用")]
+        m["settings.poolShareNote"] = [.text("本月 API 密钥用量占比")]
+        m["settings.poolSetByShareNote"] = [.text("由 "), .arg("owner"), .text(" 设置 · 本月 API 密钥用量占比")]
+        m["settings.poolAddPeople"] = [.text("添加成员")]
+        m["settings.poolTheySeeWeb"] = [.text("他们将在设置的「账号池」和会话选择器中看到 "), .arg("label"), .text("。")]
+        m["settings.poolTheySeeNative"] = [.text("他们将在「机器与模型」页面和会话选择器中看到 "), .arg("label"), .text("。")]
+        m["settings.poolNobodyElse"] = [.text("Orbit 中的其他人都看不到此池或其账号。")]
+        m["settings.poolRuleKeysTitle"] = [.text("允许他们添加自己的 API 密钥")]
+        m["settings.poolRuleKeysHint"] = [.text("关闭后仅您可放入密钥。他们添加的密钥可供池中所有人使用，优先供其本人使用。")]
+        m["settings.poolRuleAccountsTitle"] = [.text("允许他们添加自己的 ChatGPT 账号")]
+        m["settings.poolRuleAccountsHint"] = [.text("关闭后仅您可登录 ChatGPT 账号。他们登录的账号同样可供池中所有人使用，且仅他们本人可重新登录。")]
+        m["settings.poolWhoFootLead"] = [.text("您的 ChatGPT 账号会运行池中所有人的会话。")]
+        m["settings.poolWhoFootRest"] = [.text(" 您添加的成员将优先使用这些账号，全部不可用时回退到 API 密钥。OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")]
+        m["settings.poolWhoWarnLead"] = [.arg("names"), .text(" 尚无法在此启动会话。")]
+        m["settings.poolWhoWarnNoKey"] = [.text(" "), .arg("label"), .text(" 还没有 API 密钥。")]
+        m["settings.poolWhoWarnNoKeyNoAccount"] = [.text(" "), .arg("label"), .text(" 还没有 API 密钥，也未登录 ChatGPT 账号。")]
+        m["settings.poolAddApiKey"] = [.text("添加 API 密钥")]
+        m["settings.poolRunsOnEverything"] = [.text("使用全部凭据——优先使用您的 ChatGPT 账号")]
+        m["settings.poolRunsOnKeys"] = [.text("使用 API 密钥")]
+        m["settings.poolMakeMember"] = [.text("设为成员")]
+        m["settings.poolMakeAdmin"] = [.text("设为管理员")]
+        m["settings.poolRemovePersonTitle"] = [.text("将 "), .arg("name"), .text(" 移出 "), .arg("pool"), .text("？")]
+        m["settings.poolRemovePersonNote"] = [.text("他们添加的密钥将随之一同移除。")]
+        m["settings.poolJustMineLose"] = [.arg("names"), .text(" "), .plural("count", ["one": [.text("将立即失去访问权限")], "other": [.text("将立即失去访问权限")]]), .text("，其正在此池上运行的会话也将停止。")]
+        m["settings.poolJustMineLeaves"] = [.arg("keys"), .text(" "), .plural("count", ["one": [.text("将随")], "other": [.text("将随")]]), .text(" "), .arg("name"), .text(" 一同移除")]
+        m["settings.poolJustMineLeavesBecause"] = [.arg("clauses"), .text("，因为密钥归属其添加者。")]
+        m["settings.poolJustMineYourAccounts"] = [.plural("count", ["one": [.text("您的 ChatGPT 账号")], "other": [.text("您的 ChatGPT 账号")]])]
+        m["settings.poolJustMineStay"] = [.arg("items"), .text(" "), .plural("count", ["one": [.text("将保留")], "other": [.text("将保留")]]), .text("。")]
+        m["settings.poolShareTitle"] = [.text("共享 "), .arg("label")]
+        m["settings.poolShareNotAdded"] = [.text("未添加："), .arg("missed")]
+        m["settings.poolShareFailed"] = [.text("无法共享此池")]
+        m["settings.poolShareAnyway"] = [.text("仍要共享")]
+        m["settings.poolAddApiKeyFirst"] = [.text("先添加 API 密钥")]
+        m["settings.poolShareAction"] = [.text("共享")]
+        m["settings.poolShareRiskLead"] = [.arg("label"), .text(" 尚无 API 密钥。")]
+        m["settings.poolShareRiskRest"] = [.text(" 他们能看到此池，但在添加密钥前无法启动会话。")]
+        m["settings.poolShareRiskRestWithAccounts"] = [.text(" 他们能看到此池，但在添加密钥前无法启动会话，且目前也未登录 ChatGPT 账号。")]
+        m["settings.poolShareFactSeeLead"] = [.text("他们将看到 "), .arg("label")]
+        m["settings.poolShareFactSeeRestWeb"] = [.text("（位于设置的「账号池」与会话选择器中），并可在其上启动会话。")]
+        m["settings.poolShareFactSeeRestNative"] = [.text("（位于「机器与模型」页面与会话选择器中），并可在其上启动会话。")]
+        m["settings.poolShareFactStartAccountsLead"] = [.text("他们的会话将优先使用您的 ChatGPT 账号")]
+        m["settings.poolShareFactStartAccountsWaitRest"] = [.text("，当全部账号不可用时等待——此池尚无可供回退的 API 密钥。")]
+        m["settings.poolShareFactStartAccountsFallRest"] = [.text("，当全部账号不可用时回退到此池的 API 密钥（"), .arg("keys"), .text("）。")]
+        m["settings.poolShareFactRunKeysLead"] = [.text("他们的会话将使用此池的 API 密钥")]
+        m["settings.poolShareFactRunKeysRest"] = [.text("（当前"), .plural("count", ["one": [.text("为")], "other": [.text("包括")]]), .text(" "), .arg("keys"), .text("）。")]
+        m["settings.poolShareFactAddAccountsLead"] = [.text("他们可以登录自己的 ChatGPT 账号")]
+        m["settings.poolShareFactAddAccountsRest"] = [.text("，登录后同样可供池中所有人（包括您和他们自己）运行会话，直到他们将其移出。")]
+        m["settings.poolShareFactShareLead"] = [.text("所有人都能看到每位成员的占比")]
+        m["settings.poolShareFactShareRest"] = [.text("（本月 API 密钥用量）。")]
+        m["settings.poolAddKeyTitle"] = [.text("向 "), .arg("label"), .text(" 添加密钥")]
+        m["settings.poolAddKeyLeadWeb"] = [.text("粘贴一个 OpenAI API 密钥以放入此池。")]
+        m["settings.poolAddKeyLeadNativePrefix"] = [.text("粘贴一个 OpenAI API 密钥以放入 ")]
+        m["settings.poolAddKeyButton"] = [.text("添加密钥")]
+        m["settings.poolAddAnotherKey"] = [.text("添加另一个密钥")]
+        m["settings.poolAddKeyConsentNext"] = [.text("下一步：命名、粘贴密钥，并设置其他成员的每月花费上限。")]
+        m["settings.poolAddKeyFormLead"] = [.text("命名、粘贴密钥，并设置其他成员的每月花费上限。")]
+        m["settings.poolAddKeyFactEveryoneLead"] = [.arg("label"), .text(" 中的所有人都能在其上运行会话")]
+        m["settings.poolAddKeyFactEveryoneRest"] = [.text("——共 "), .plural("count", ["one": [.arg("count"), .text(" 位成员")], "other": [.arg("count"), .text(" 位成员")]]), .text("。他们的会话将消耗此密钥的预算。")]
+        m["settings.poolAddKeyFactServerLead"] = [.text("密钥保存在 Orbit 服务器上。")]
+        m["settings.poolAddKeyFactServerRest"] = [.text(" 密钥永远不会发送到 Runner——Runner 只获取会话令牌，池中任何人都看不到完整密钥。")]
+        m["settings.poolAddKeyFactTakeOutLead"] = [.text("随时可移除或替换。")]
+        m["settings.poolAddKeyFactTakeOutRestWeb"] = [.text(" 其用量会在此页面向池中所有人展示。")]
+        m["settings.poolAddKeyFactTakeOutRestNative"] = [.text(" 其用量会在此池页面向池中所有人展示。")]
+        m["settings.poolAddKeyRiskLead"] = [.text("密钥不可转售。")]
+        m["settings.poolAddKeyRiskRest"] = [.text(" 使用此密钥运行的所有内容都将计入对应账号账单，添加者需对其负责。")]
+        m["settings.poolKeyFieldHint"] = [.text("仅校验一次，之后只显示其指纹（"), .tag(0, [.arg("fingerprint")]), .text("）——密钥本身保存在 Orbit 服务器上。")]
+        m["settings.poolKeyFieldHintPrefix"] = [.text("仅校验一次，之后只显示其指纹（")]
+        m["settings.poolKeyFieldHintSuffix"] = [.text("）——密钥本身保存在 Orbit 服务器上。")]
+        m["settings.poolLimitLabel"] = [.text("上限")]
+        m["settings.poolLimitSuffix"] = [.text("每月")]
+        m["settings.poolLimitHint"] = [.arg("label"), .text(" 中的其他成员每月最多可在此密钥上花费该金额。您自己的会话不受此上限限制。")]
+        m["settings.poolAddKeyDoneTitle"] = [.arg("label"), .text(" 已加入 "), .arg("pool")]
+        m["settings.poolAddKeyDoneDetail"] = [.text(" · 已可用于下一个会话。仅您和池管理员可以替换它。")]
+        m["settings.poolAddKeyDoneRow"] = [.arg("name"), .text(" · "), .arg("fingerprint"), .text(" · 仅显示指纹")]
+        m["settings.poolAddKeyDupTitle"] = [.text("此密钥已在 "), .arg("pool"), .text(" 中")]
+        m["settings.poolAddKeyDupDetail"] = [.arg("who"), .text(" 已添加过该密钥。重复添加同一密钥不会增加预算——请添加其他密钥。")]
+        m["settings.poolReplaceKeyTitle"] = [.text("替换 "), .arg("label")]
+        m["settings.poolReplaceKeyLead"] = [.text("OpenAI 拒绝了 "), .arg("fingerprint"), .text("。请粘贴有效密钥以将 "), .arg("label"), .text(" 放回池中。")]
+        m["settings.poolReplaceKeyDone"] = [.arg("label"), .text(" 已回到 "), .arg("pool")]
+        m["settings.poolReplaceKeyDup"] = [.text("此密钥已在 "), .arg("pool"), .text(" 中——"), .arg("who"), .text(" 添加了它。")]
+        m["settings.poolStatusRunningNow"] = [.text("正在运行")]
+        m["settings.poolStatusAvailable"] = [.text("可用")]
+        m["settings.poolStatusOutOfBudget"] = [.text("超出预算")]
+        m["settings.poolStatusOutOfBudgetResets"] = [.text("超出预算 · "), .arg("when"), .text(" 重置")]
+        m["settings.poolStatusAtCap"] = [.text("已达上限")]
+        m["settings.poolStatusAtCapResets"] = [.text("已达上限 · "), .arg("when"), .text(" 重置")]
+        m["settings.poolStatusSpent"] = [.text("已用尽")]
+        m["settings.poolStatusSpentResets"] = [.text("已用尽 · "), .arg("when"), .text(" 重置")]
+        m["settings.poolStatusInvalid"] = [.text("无效")]
+    }
+
+    private static func fillSettingsZhHans13(_ m: inout [String: [Node]]) {
+        m["settings.poolStatusSignedOut"] = [.text("已退出登录")]
+        m["settings.poolStatusKeyRefused"] = [.text("不可用 · 密钥被拒绝")]
+        m["settings.poolStatusUsageUnreadable"] = [.text("不可用 · 无法读取用量")]
+        m["settings.poolStatusPausedUntil"] = [.text("已暂停至 "), .arg("when")]
+        m["settings.poolStatusPausedCount"] = [.arg("count"), .text(" 个已暂停")]
+        m["settings.poolNoKeyCanRun"] = [.text("没有可用的密钥")]
+        m["settings.poolNoAccountCanRun"] = [.text("没有可用的账号")]
+        m["settings.poolNoKeysShort"] = [.text("无密钥")]
+        m["settings.poolNotSignedIn"] = [.text("未登录")]
+        m["settings.poolAccountHelpRunning"] = [.arg("pool"), .text(" 正在使用 "), .arg("member"), .text(" 运行此会话")]
+        m["settings.poolAccountHelpStartsKey"] = [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——当前为您选择的密钥")]
+        m["settings.poolAccountHelpStartsAccount"] = [.text("在 "), .arg("pool"), .text(" 上启动的会话将使用 "), .arg("member"), .text("——配额最快重置的账号")]
+        m["settings.poolResetDateAtTime"] = [.arg("date"), .text(" "), .arg("time")]
+        m["settings.codexSignInTitle"] = [.text("使用 ChatGPT 登录")]
+        m["settings.codexSignInGetCode"] = [.text("获取验证码")]
+        m["settings.codexSignInTryAgain"] = [.text("重试")]
+        m["settings.codexSignInNewCode"] = [.text("获取新验证码")]
+        m["settings.codexSignInCopyCode"] = [.text("复制验证码")]
+        m["settings.codexSignInCopied"] = [.text("已复制")]
+        m["settings.codexSignInStarting"] = [.text("正在启动…")]
+        m["settings.codexSignInChatGptAccount"] = [.text("ChatGPT 账号")]
+        m["settings.codexSignInYourChatGptAccount"] = [.text("您的 ChatGPT 账号")]
+        m["settings.codexSignInThisAccount"] = [.text("此账号")]
+        m["settings.codexSignInLeadFirst"] = [.text("使用您自己的 ChatGPT 账号登录，以供 "), .tag(0, [.arg("pool")]), .text(" 运行。")]
+        m["settings.codexSignInLeadFirstPrefix"] = [.text("使用您自己的 ChatGPT 账号登录，以供 ")]
+        m["settings.codexSignInLeadFirstSuffix"] = [.text(" 运行。")]
+        m["settings.codexSignInLeadAgain"] = [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 "), .tag(0, [.arg("pool")]), .text("。")]
+        m["settings.codexSignInLeadAgainPrefix"] = [.text("OpenAI 已退出 "), .arg("account"), .text(" 的登录。请重新登录以将其放回 ")]
+        m["settings.codexSignInLeadAnother"] = [.text("使用您的另一个 ChatGPT 账号登录并添加到 "), .tag(0, [.arg("pool")]), .text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")]
+        m["settings.codexSignInLeadAnotherPrefix"] = [.text("使用您的另一个 ChatGPT 账号登录并添加到 ")]
+        m["settings.codexSignInLeadAnotherSuffix"] = [.text("。当前已有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。")]
+        m["settings.codexSignInFactYoursLead"] = [.text("归您所有，也供您添加的成员使用。")]
+        m["settings.codexSignInFactYoursRest"] = [.text(" 仅自己可用的池只运行您的会话；添加成员后，他们的会话也会优先使用此账号。")]
+        m["settings.codexSignInFactEveryoneThisLead"] = [.text("此池中的所有人都会使用它。")]
+        m["settings.codexSignInFactEveryoneThisRest"] = [.text(" 添加后，包括您在内的所有池成员都会在此账号上运行会话。")]
+        m["settings.codexSignInFactServerLead"] = [.text("登录状态保存在 Orbit 服务器上。")]
+        m["settings.codexSignInFactServerRest"] = [.text(" 永远不会发送到 Runner——Runner 只获取会话令牌，任何人都看不到其令牌。")]
+        m["settings.codexSignInFactSignOutLead"] = [.text("随时可退出登录。")]
+        m["settings.codexSignInFactSignOutRest"] = [.text(" 其用量及重置时间会显示在此池页面上。")]
+        m["settings.codexSignInRiskMineLead"] = [.text("添加成员会共享您的账号。")]
+        m["settings.codexSignInRiskMemberLead"] = [.text("池中所有人都会使用您的账号。")]
+        m["settings.codexSignInRiskRest"] = [.text(" 他们的会话会在该账号上运行——OpenAI 条款将账号共享视为违规行为，以此方式使用的账号可能会被封禁。")]
+        m["settings.codexSignInAnotherEveryoneLead"] = [.text("池中所有人都会使用它。")]
+        m["settings.codexSignInAnotherEveryoneMineRest"] = [.text(" 一旦共享 "), .arg("pool"), .text("，您添加的成员也会在此账号上运行会话，并在池页面上看到它及其实时用量。")]
+        m["settings.codexSignInAnotherEveryoneMemberRest"] = [.text(" 包括您在内的所有池成员都会在此账号上运行会话，并在池页面上看到它及其实时用量。")]
+        m["settings.codexSignInAnotherServerRest"] = [.text(" 永远不会发送到 Runner。Runner 只获取会话令牌，而非您的登录凭据。")]
+        m["settings.codexSignInAnotherSignOutRest"] = [.text(" "), .arg("pool"), .text(" 将继续使用其他账号运行。")]
+        m["settings.codexSignInAnotherRiskLead"] = [.text("仅限您本人的账号。")]
+        m["settings.codexSignInAnotherRiskRest"] = [.text(" 使用他人的 ChatGPT 账号登录属于共享账号，将自己的账号放入他人共用的池中也是如此：OpenAI 条款将两者都视为违规行为，以此方式使用的账号可能会被封禁。")]
+        m["settings.codexSignInOpenPage"] = [.text("打开登录页面")]
+        m["settings.codexSignInEnterCode"] = [.text("在页面中登录，然后输入以下一次性验证码：")]
+        m["settings.codexSignInEnterCodeAs"] = [.text("在页面中以 "), .tag(0, [.arg("email")]), .text(" 登录，然后输入以下一次性验证码：")]
+        m["settings.codexSignInEnterCodeAsPrefix"] = [.text("在页面中以 ")]
+        m["settings.codexSignInEnterCodeAsSuffix"] = [.text(" 登录，然后输入以下一次性验证码：")]
+        m["settings.codexSignInWaiting"] = [.text("正在等待您批准…")]
+        m["settings.codexSignInExpiry"] = [.text("验证码有效期至 "), .arg("time"), .text("。")]
+        m["settings.codexSignInDoneTitle"] = [.arg("account"), .text(" 已加入 "), .arg("pool")]
+        m["settings.codexSignInDoneDetail"] = [.arg("pool"), .text(" 现有 "), .plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]]), .text("。当前账号耗尽时，会话将自动切换到此账号。")]
+        m["settings.codexSignInDoneRow"] = [.arg("line"), .text(" · 登录状态保存在 Orbit 服务器上")]
+        m["settings.codexSignInExpiredTitle"] = [.text("验证码已过期")]
+        m["settings.codexSignInExpiredDetail"] = [.text("未能在有效期内批准。请获取新验证码后重试。")]
+        m["settings.codexSignInFailedTitle"] = [.text("登录未完成")]
+        m["settings.codexSignInDupTitle"] = [.text("此 ChatGPT 账号已在 "), .arg("pool"), .text(" 中")]
+        m["settings.codexSignInDupDetailEmail"] = [.arg("email"), .text(" 已经是此池的账号，重复登录不会增加配额。请改用其他账号登录。")]
+        m["settings.codexSignInDupDetailGeneric"] = [.text("该账号已经在此池中，重复登录不会增加配额。请改用其他账号登录。")]
+        m["settings.codexSignInReasonCancelled"] = [.text("登录已取消")]
+        m["settings.codexSignInReasonCliStopped"] = [.text("codex CLI 在未完成登录的情况下退出")]
+        m["settings.codexSignInReasonNoSignIn"] = [.text("Orbit 服务器当前没有进行中的该池登录流程")]
+        m["settings.codexSignInReasonPoolGone"] = [.text("此账号池已不存在")]
+        m["settings.machinesSubtitle"] = [.text("您的 Agent 运行的位置，以及消耗谁的模型配额。")]
+        m["settings.machinesAddMachine"] = [.text("添加机器")]
+        m["settings.machinesDetail"] = [.text("在此登录的订阅仅由该机器上的会话消耗。")]
+        m["settings.machinesDetails"] = [.text("详情")]
+        m["settings.machinesOfflineLine"] = [.arg("machine"), .text(" 已离线")]
+        m["settings.machinesLastSeen"] = [.text("上次在线 "), .arg("ago")]
+        m["settings.machinesNeverCheckedIn"] = [.text("从未上线")]
+        m["settings.machinesOfflineDetail"] = [.arg("seen"), .text(" · 恢复在线前其订阅不可用")]
+        m["settings.machinesNoCliLine"] = [.arg("machine"), .text(" 未登录任何编码 CLI")]
+        m["settings.machinesPoolLine"] = [.arg("pool"), .text(" 不可用")]
+        m["settings.machinesPoolDetail"] = [.arg("reason"), .text(" · 无法在其上启动会话")]
+        m["settings.machinesUpdatingLine"] = [.arg("machine"), .text(" 正在更新——"), .arg("waiting"), .text("等待中")]
+        m["settings.machinesStoppingLine"] = [.arg("machine"), .text(" 正在停止——"), .arg("waiting"), .text("等待中")]
+        m["settings.machinesWaitingSessions"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
+        m["settings.machinesWaitingMessages"] = [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])]
+        m["settings.machinesWaitingBoth"] = [.arg("sessions"), .text("和"), .arg("messages")]
+        m["settings.machinesStoppingNow"] = [.text("不再接收新任务 · 立即停止")]
+        m["settings.machinesStoppingTurns"] = [.text("不再接收新任务 · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后停止")]
+        m["settings.machinesUpdatingTo"] = [.text("正在更新至 "), .arg("version")]
+        m["settings.machinesUpdating"] = [.text("正在更新")]
+        m["settings.machinesUpdatingRestarts"] = [.arg("updating"), .text(" · 空闲后自动重启")]
+        m["settings.machinesUpdatingTurns"] = [.arg("updating"), .text(" · 待 "), .plural("count", ["one": [.text("1 个轮次")], "other": [.arg("count"), .text(" 个轮次")]]), .text("结束后再接收新任务")]
+        m["settings.machinesSlotsBusy"] = [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]]), .text(" · "), .arg("busy"), .text(" / "), .arg("all"), .text(" 个槽位繁忙")]
+        m["settings.machinesRunningSlots"] = [.arg("active"), .text(" / "), .arg("max"), .text(" 运行中")]
+        m["settings.machinesUpdateFailed"] = [.text("更新失败")]
+        m["settings.machinesInstallFailed"] = [.text("安装失败")]
+        m["settings.machinesUpdatingEllipsis"] = [.text("正在更新…")]
+        m["settings.machinesInstallingEllipsis"] = [.text("正在安装…")]
+        m["settings.machinesEnginesNotReported"] = [.text("未上报引擎")]
+        m["settings.machinesEnginesNotUpdating"] = [.plural("count", ["one": [.text("1 个引擎未更新")], "other": [.arg("count"), .text(" 个引擎未更新")]])]
+        m["settings.machinesAllSignedIn"] = [.text("全部已登录")]
+    }
+
+    private static func fillSettingsZhHans14(_ m: inout [String: [Node]]) {
+        m["settings.machinesSignedInOf"] = [.arg("ready"), .text(" / "), .arg("total"), .text(" 已登录")]
+        m["settings.machinesInstallEngine"] = [.text("安装 "), .arg("engine")]
+        m["settings.machinesLoadFailed"] = [.text("无法加载机器列表")]
+        m["settings.keyFixReady"] = [.text("已准备好用于修复“"), .arg("label"), .text("”的消息。")]
+        m["settings.keyFixUseIt"] = [.text("使用此消息")]
+        m["settings.keyNoModelsComposerNote"] = [.text("“"), .arg("label"), .text("”未配置模型，无法在其上启动会话。")]
+        m["settings.keyNoModelsAddModel"] = [.text("添加模型 →")]
+        m["settings.keyNoModelsMenuNote"] = [.text("此密钥未配置模型。使用它运行会话至少需要一个模型。")]
+        m["settings.keyNoModelsMenuAddModel"] = [.text("前往设置添加模型 →")]
+        m["settings.keyNoModelsSendHint"] = [.text("请先为“"), .arg("label"), .text("”添加模型")]
+        m["settings.githubRowHint"] = [.text("将你的代码仓库克隆到工作区，并将成果合并回仓库。")]
+        m["settings.githubNotSetUp"] = [.text("此 Orbit 服务器尚未配置 GitHub — 请联系管理员。")]
+        m["settings.githubLoadFailed"] = [.text("无法加载你的 GitHub 连接")]
+        m["settings.githubAccount"] = [.text("你的 GitHub 账号")]
+        m["settings.githubBadgeSignInAgain"] = [.text("请重新登录")]
+        m["settings.githubBadgeConnected"] = [.text("已连接")]
+        m["settings.githubNeedsSignInAgain"] = [.text("@"), .arg("login"), .text(" 需要重新登录")]
+        m["settings.githubSeesOnly"] = [.text("Orbit 只能看到你安装其应用的仓库。")]
+        m["settings.githubConnectedSince"] = [.text("已于 "), .arg("date"), .text(" 连接 · Orbit 只能看到你安装其应用的仓库。")]
+        m["settings.githubReconnect"] = [.text("重新连接")]
+        m["settings.githubDisconnect"] = [.text("断开连接")]
+        m["settings.githubDisconnectTitle"] = [.text("断开 GitHub 连接？")]
+        m["settings.githubDisconnectNoWorkspaces"] = [.text("Orbit 将移除你的 GitHub 登录状态。你可以随时重新连接。")]
+        m["settings.githubDisconnectWarning"] = [.plural("count", ["one": [.text("1 个工作区将保留其文件夹。")], "other": [.arg("count"), .text(" 个工作区将保留其文件夹。")]]), .text("需要 GitHub 的克隆和合并操作将暂停，直到你重新连接。")]
+        m["settings.githubConnectLead"] = [.text("连接 GitHub 以将仓库克隆到工作区。Orbit 只能看到你安装其应用的仓库。")]
+        m["settings.githubConnect"] = [.text("连接")]
+        m["settings.githubInstalledWhere"] = [.text("Orbit 应用已安装位置")]
+        m["settings.githubNoAnswer"] = [.text("GitHub 没有响应，请稍后重试。")]
+        m["settings.githubConfigureOnGithub"] = [.text("在 GitHub 上配置")]
+        m["settings.githubInstallOnGithub"] = [.text("在 GitHub 上安装")]
+        m["settings.githubInstallOnAnother"] = [.text("在其他账号上安装")]
+        m["settings.githubWorkspacesFromGithub"] = [.text("来自 GitHub 的工作区")]
+        m["settings.githubOnMachine"] = [.text("位于 "), .arg("machine")]
+        m["settings.githubConnectedToast"] = [.text("GitHub 已连接")]
+        m["settings.githubDisconnectedToast"] = [.text("GitHub 已断开连接")]
+        m["settings.githubDisconnectFailed"] = [.text("无法断开 GitHub 连接")]
+        m["settings.githubConnectFailed"] = [.text("无法开始连接 GitHub")]
+        m["settings.githubCredentialApp"] = [.text("使用 Orbit 的 GitHub 应用")]
+        m["settings.githubCredentialMachine"] = [.text("使用此机器的 Git 凭据")]
+        m["settings.githubCredentialCloning"] = [.text("正在克隆")]
+        m["settings.githubCredentialFailed"] = [.text("克隆失败")]
+        m["settings.githubCredentialNotReported"] = [.text("未上报凭据")]
+        m["settings.githubErrorAccountInUse"] = [.text("该 GitHub 账号已连接到另一个 Orbit 账号。请先在那里断开连接，或使用其他账号登录 GitHub。")]
+        m["settings.githubErrorDenied"] = [.text("GitHub 登录已取消。")]
+        m["settings.githubErrorFlowExpired"] = [.text("GitHub 登录已过期或已在其他浏览器中完成，请重试。")]
+        m["settings.githubErrorFallback"] = [.text("GitHub 未确认此次登录，请重试。")]
+        m["settings.githubKindOrganization"] = [.text("组织")]
+        m["settings.githubKindPersonal"] = [.text("个人账号")]
+        m["settings.githubReposAll"] = [.text("所有仓库（"), .arg("count"), .text("）")]
+        m["settings.githubReposSelected"] = [.plural("count", ["one": [.text("已选 "), .arg("count"), .text(" 个仓库")], "other": [.text("已选 "), .arg("count"), .text(" 个仓库")]])]
+        m["settings.githubInstallationSummary"] = [.arg("kind"), .text(" · "), .arg("repositories")]
+        m["settings.feishuPageDescription"] = [.text("将你自己的飞书或 Lark 应用连接到 Orbit 作为机器人。Orbit 通过主动发起的长连接与飞书通信，因此服务器无需公网地址。")]
+        m["settings.feishuLoadFailed"] = [.text("无法加载你的飞书设置")]
+        m["settings.feishuNotAllowedNotice"] = [.text("管理员已在此 Orbit 服务器上关闭飞书机器人。")]
+        m["settings.feishuNotAllowedWithApp"] = [.text("你的应用配置会保留，但 Orbit 不会连接它。")]
+        m["settings.feishuNotAllowedNoApp"] = [.text("重新启用后即可连接应用。")]
+        m["settings.feishuSecretUnreadableNotice"] = [.text("已保存的 App Secret 无法再解密，通常是因为此服务器更改了 PROVIDER_SECRET_KEY。在重新输入 App Secret 之前，Orbit 无法以此应用访问飞书。")]
+        m["settings.feishuOneConsumerNote"] = [.text("请将此应用专用于 Orbit。飞书会将应用的每个事件随机分发给其中一个长连接，因此连接同一应用的其他工具或 Orbit 服务器会分走部分事件。")]
+        m["settings.feishuPlatformFeishu"] = [.text("飞书")]
+        m["settings.feishuPlatformLark"] = [.text("Lark")]
+        m["settings.feishuScopeSendAsBot"] = [.text("以应用身份发送消息")]
+        m["settings.feishuScopeP2pMsg"] = [.text("读取用户发给机器人的私聊消息")]
+        m["settings.feishuScopeGroupAtMsg"] = [.text("读取群聊中 @机器人的消息")]
+        m["settings.feishuScopeChatRead"] = [.text("读取群组信息")]
+        m["settings.feishuScopeUserBase"] = [.text("读取用户基本信息以显示姓名")]
+        m["settings.feishuScopeAppSelfManage"] = [.text("在机器人回复前检查用户是否在应用可用范围内")]
+        m["settings.feishuAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。")]
+        m["settings.feishuMessageDetailHint"] = [.text("默认开启：通知包含工具输入、摘要、失败原因、代理的消息与提问以及待办文本，且均会存储在飞书服务器。关闭后，仅包含会话或项目标题、事件类型和工具名称。")]
+        m["settings.feishuApprovalsHint"] = [.text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
+        m["settings.feishuShowOrbitHint"] = [.text("关闭后，卡片不显示“在 Orbit 中打开”按钮，机器人也不会发送任何 Orbit 链接。已发送的通知卡片仍可在飞书内回复；其他操作请自行打开 Orbit。")]
+        m["settings.feishuDefaultWorkspaceHint"] = [.text("向机器人发送新私聊时将在此工作区启动会话。未选择时，机器人会在飞书中请你选择。")]
+        m["settings.feishuCopyNameAria"] = [.text("复制 "), .arg("name")]
+        m["settings.feishuConnNotConnected"] = [.text("未连接")]
+        m["settings.feishuConnReplicas"] = [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]])]
+        m["settings.feishuChangeAppFailed"] = [.text("无法更新应用设置")]
+        m["settings.feishuAppRemoved"] = [.text("已移除飞书应用")]
+        m["settings.feishuRemoveAppFailed"] = [.text("无法移除应用")]
+        m["settings.feishuBadgeNeedsSecret"] = [.text("需要重新输入 App Secret")]
+        m["settings.feishuBadgeSaved"] = [.text("已保存")]
+        m["settings.feishuYourApp"] = [.text("你的应用")]
+        m["settings.feishuAppProblemTitle"] = [.text("飞书报告此应用存在问题")]
+        m["settings.feishuPlatformLabel"] = [.text("平台")]
+        m["settings.feishuAppIdLabel"] = [.text("App ID")]
+        m["settings.feishuAppSecretLabel"] = [.text("App Secret")]
+        m["settings.feishuSecretUnreadableState"] = [.text("已保存，但无法读取")]
+        m["settings.feishuSecretSavedState"] = [.text("已保存，不会再次显示。")]
+        m["settings.feishuConnectionLabel"] = [.text("连接状态")]
+        m["settings.feishuBotLabel"] = [.text("机器人")]
+        m["settings.feishuLastEventLabel"] = [.text("最近事件")]
+        m["settings.feishuNoEventsYet"] = [.text("尚未收到事件")]
+        m["settings.feishuUseThisApp"] = [.text("启用此应用")]
+        m["settings.feishuUseThisAppHint"] = [.text("关闭后，Orbit 保留应用配置，但既不建立连接也不通过它发送任何消息。")]
+        m["settings.feishuSendAlerts"] = [.text("向飞书发送通知")]
+        m["settings.feishuIncludeDetails"] = [.text("在通知中包含详细内容")]
+        m["settings.feishuAnswerApprovals"] = [.text("在飞书中处理审批")]
+        m["settings.feishuShowOrbit"] = [.text("在飞书中显示 Orbit 入口")]
+        m["settings.feishuDefaultWorkspace"] = [.text("默认工作区")]
+        m["settings.feishuNoDefaultWorkspace"] = [.text("无默认工作区")]
+        m["settings.feishuReplaceCredentials"] = [.text("更换凭据")]
+        m["settings.feishuRemoveAppTitle"] = [.text("从 Orbit 移除此飞书应用？")]
+    }
+
+    private static func fillSettingsZhHans15(_ m: inout [String: [Node]]) {
+        m["settings.feishuRemoveAppDescription"] = [.text("Orbit 将删除其 App ID 和 App Secret。应用本身仍保留在飞书开发者后台。")]
+        m["settings.feishuRemoveApp"] = [.text("移除应用")]
+        m["settings.feishuConnectAccount"] = [.text("绑定你的飞书账号")]
+        m["settings.feishuOpenBot"] = [.text("在飞书中打开机器人")]
+        m["settings.feishuSendTest"] = [.text("给我发送测试消息")]
+        m["settings.feishuOwnerHint"] = [.text("Orbit 会将你的通知发送至此飞书账号，且仅接受该账号的私聊和卡片回复。向机器人发送此处生成的验证码的人将成为拥有者，请妥善保管验证码。")]
+        m["settings.feishuGenerateCodeFailed"] = [.text("无法生成验证码")]
+        m["settings.feishuOwnerDisconnected"] = [.text("飞书账号已解绑")]
+        m["settings.feishuOwnerDisconnectedDetail"] = [.text("重新绑定账号前，Orbit 将停止向飞书发送通知。")]
+        m["settings.feishuDisconnectFailed"] = [.text("无法断开连接")]
+        m["settings.feishuTestSent"] = [.text("测试消息已发送")]
+        m["settings.feishuTestSentDetail"] = [.text("请查看你与机器人的私聊消息。")]
+        m["settings.feishuTestFailed"] = [.text("无法发送测试消息")]
+        m["settings.feishuCodeCopied"] = [.text("验证码已复制")]
+        m["settings.feishuCopyCodeFailed"] = [.text("无法复制验证码")]
+        m["settings.feishuCopyByHand"] = [.text("请手动选中并复制。")]
+        m["settings.feishuYourFeishuAccount"] = [.text("你的飞书账号")]
+        m["settings.feishuNotConnected"] = [.text("未连接")]
+        m["settings.feishuConnectedAs"] = [.text("已绑定为 "), .tag(0, [.arg("name")]), .text("。")]
+        m["settings.feishuUnknownOwnerName"] = [.text("Orbit 无法读取姓名的飞书用户")]
+        m["settings.feishuNoOwnerYet"] = [.text("尚未绑定飞书账号，Orbit 暂时无法向你发送通知。")]
+        m["settings.feishuOwnerNameMissingTitle"] = [.text("Orbit 无法从飞书读取你的姓名")]
+        m["settings.feishuOwnerNameMissingDesc"] = [.text("请在应用的“权限管理”中授予 contact:user.base:readonly 权限并发布新版本，然后重新绑定账号。")]
+        m["settings.feishuCopyFixPrompt"] = [.text("复制修复提示词")]
+        m["settings.feishuYourCodeAria"] = [.text("你的验证码")]
+        m["settings.feishuSendCodeHint"] = [.text("请通过私聊（而非群聊）将此验证码发给机器人。验证码仅一次有效，截止 "), .arg("time"), .text("。")]
+        m["settings.feishuDisconnectOwnerTitle"] = [.text("解绑你的飞书账号？")]
+        m["settings.feishuDisconnectOwnerDesc"] = [.text("Orbit 将停止向飞书发送通知。应用本身保持连接，你随时可以用新验证码重新绑定账号。")]
+        m["settings.feishuConnectAccountFirst"] = [.text("请先绑定你的飞书账号")]
+        m["settings.feishuGenerateAnotherCode"] = [.text("重新生成验证码")]
+        m["settings.feishuConnectDifferentAccount"] = [.text("绑定其他账号")]
+        m["settings.feishuAccessOwnerOnly"] = [.text("仅限你本人")]
+        m["settings.feishuAccessOwnerOnlyHint"] = [.text("将拒绝其他人的私聊，群聊也仅在你手动连接后可用。")]
+        m["settings.feishuAccessAvailability"] = [.text("飞书应用可用范围内的所有人")]
+        m["settings.feishuAccessAvailabilityHint"] = [.text("由飞书的应用可用范围决定。他们可以直接私聊机器人，或在组织内机器人所在的任意群聊中 @机器人，无需逐个连接群聊。")]
+        m["settings.feishuOpenToOthers"] = [.text("向他人开放")]
+        m["settings.feishuOpenAccessConsequence"] = [.text("审批和代理的提问仍只会发给你本人，不会发给提问者。对方只会收到每轮对话的最终回复：不含工具输出、文件或 Orbit 链接。")]
+        m["settings.feishuOpenAccessAvailability"] = [.text("应用的可用范围在飞书开发者后台的“可用范围”中设置。")]
+        m["settings.feishuAccessOwnerChannelNote"] = [.text("仅限登录 Orbit 的你本人更改此项，访问令牌无法修改。")]
+        m["settings.feishuOpenAccessConsequenceTitle"] = [.text("飞书应用可用范围内的任何人都可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")]
+        m["settings.feishuBotOpenToast"] = [.text("机器人已向他人开放")]
+        m["settings.feishuBotOwnerOnlyToast"] = [.text("现在仅你本人可使用该机器人")]
+        m["settings.feishuWhoCanUseBot"] = [.text("谁可以使用机器人")]
+        m["settings.feishuSessionsOthersStart"] = [.text("他人发起的会话")]
+        m["settings.feishuWorkspaceLabel"] = [.text("工作区")]
+        m["settings.feishuWorkspaceSafeHint"] = [.text("建议使用独立的工作区，且文件夹中不包含敏感内容。")]
+        m["settings.feishuChooseWorkspace"] = [.text("选择工作区")]
+        m["settings.feishuPermissionModeLabel"] = [.text("权限模式")]
+        m["settings.feishuLimitsLabel"] = [.text("用量限制")]
+        m["settings.feishuLimitsHint"] = [.text("超出限制的消息不会启动新会话，机器人会告知原因。")]
+        m["settings.feishuEachPerson"] = [.text("每人")]
+        m["settings.feishuEachPersonAtATime"] = [.text("每人同时运行数")]
+        m["settings.feishuEachPersonADay"] = [.text("每人每日会话数")]
+        m["settings.feishuEveryoneTogether"] = [.text("所有人合计")]
+        m["settings.feishuEveryoneAtATime"] = [.text("所有人合计同时运行数")]
+        m["settings.feishuEveryoneADay"] = [.text("所有人合计每日会话数")]
+        m["settings.feishuAtATime"] = [.text("同时运行")]
+        m["settings.feishuADay"] = [.text("每天")]
+        m["settings.feishuOpenDevConsole"] = [.text("打开开发者后台 ↗")]
+        m["settings.feishuSaveAccessFailed"] = [.text("无法保存机器人使用范围")]
+        m["settings.feishuOffReasonBotRemoved"] = [.text("机器人已被移出该群聊。请将其重新拉入群并发送“@bot connect”重新连接。")]
+        m["settings.feishuOffReasonOwner"] = [.text("已关闭：群内 @机器人 不会启动任何会话。")]
+        m["settings.feishuOwnSettings"] = [.text("独立设置")]
+        m["settings.feishuUsesSettingsAbove"] = [.text("使用上方设置")]
+        m["settings.feishuOpenGroupOff"] = [.text("已关闭：群内 @机器人 不会启动会话，机器人会回复提示。")]
+        m["settings.feishuOpenGroupIdle"] = [.text("仅限你本人使用时暂不生效。")]
+        m["settings.feishuFirstUseUnknown"] = [.text("飞书未提供姓名的用户")]
+        m["settings.feishuFirstUseTodayAt"] = [.text("今天 "), .arg("time")]
+        m["settings.feishuFirstUseOnDateAt"] = [.arg("date"), .text(" "), .arg("time")]
+        m["settings.feishuSessionsToday"] = [.plural("count", ["one": [.text("今日 1 个会话")], "other": [.text("今日 "), .arg("count"), .text(" 个会话")]])]
+        m["settings.feishuFirstUsedBy"] = [.text("首次由 "), .arg("who"), .text(" 于"), .arg("when"), .text("使用 · "), .arg("today")]
+        m["settings.feishuChangeGroupFailed"] = [.text("无法更新群聊设置")]
+        m["settings.feishuUnnamedGroup"] = [.text("未命名群聊")]
+        m["settings.feishuGroupRemoved"] = [.text("已移除群聊")]
+        m["settings.feishuRemoveGroupFailed"] = [.text("无法移除群聊")]
+        m["settings.feishuEveryoneInGroup"] = [.text("群内所有人")]
+        m["settings.feishuPeopleAndYou"] = [.plural("count", ["one": [.arg("count"), .text(" 人和你")], "other": [.arg("count"), .text(" 人和你")]])]
+        m["settings.feishuGroupSummary"] = [.arg("workspace"), .text(" · "), .arg("mode"), .text("模式 · "), .arg("who"), .text(" · 最多同时 "), .arg("concurrent"), .text(" 个，每天 "), .arg("perDay"), .text(" 个")]
+        m["settings.feishuCopiedFixPrompt"] = [.text("已复制修复提示词")]
+        m["settings.feishuRemoveGroupTitle"] = [.text("从 Orbit 移除“"), .arg("name"), .text("”？")]
+        m["settings.feishuRemoveGroupDesc"] = [.text("重新连接前，群内 @机器人 不会启动新会话。已启动的会话会保留。")]
+        m["settings.feishuRemoveGroup"] = [.text("移除群聊")]
+        m["settings.feishuGroupsHintOwnerOnly"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会回复链接，供你选择工作区、权限模式和允许发起会话的成员。仅支持连接本组织内的群聊。")]
+        m["settings.feishuGroupsHintOpen"] = [.text("应用可用范围内的所有人都可以在机器人所在的任意组织内群聊中使用上方设置与机器人对话。如需为某个群单独配置工作区、模式或成员，请在群内发送“@bot connect”。含外部组织成员的群聊不会被响应。")]
+        m["settings.feishuAWorkspace"] = [.text("某个工作区")]
+        m["settings.feishuGroupsTitle"] = [.text("群聊")]
+        m["settings.feishuLoadGroupsFailed"] = [.text("无法加载群聊列表")]
+        m["settings.feishuNoGroupUsedYet"] = [.text("尚无群聊使用过该机器人。")]
+        m["settings.feishuNoGroupsConnected"] = [.text("尚未连接任何群聊。")]
+        m["settings.feishuAppSaved"] = [.text("飞书应用已保存")]
+        m["settings.feishuAppSavedDetail"] = [.text("飞书已验证通过该 App ID 和 App Secret。")]
+        m["settings.feishuConnectYourApp"] = [.text("连接你的应用")]
+        m["settings.feishuSecretReenterPlaceholder"] = [.text("再次输入 App Secret")]
+        m["settings.feishuSecretPastePlaceholder"] = [.text("粘贴 App Secret")]
+        m["settings.feishuSecretVerifyHint"] = [.text("保存前 Orbit 会向飞书验证凭据是否有效，密钥会加密保存且永不再展示。")]
+        m["settings.feishuSaveAppFailed"] = [.text("无法保存应用")]
+        m["settings.feishuCopiedName"] = [.text("已复制 "), .arg("name")]
+        m["settings.feishuCopyNameFailed"] = [.text("无法复制 "), .arg("name")]
+        m["settings.feishuSetupStepsTitle"] = [.text("在飞书中配置应用")]
+        m["settings.feishuStep1Title"] = [.text("创建企业自建应用")]
+    }
+
+    private static func fillSettingsZhHans16(_ m: inout [String: [Node]]) {
+        m["settings.feishuStep1Body"] = [.text("在"), .tag(0, [.text("飞书")]), .text("或"), .tag(1, [.text("Lark")]), .text("开发者后台创建企业自建应用并添加机器人能力。在企业工作区中，发布应用通常需要管理员审批。")]
+        m["settings.feishuStep2Title"] = [.text("授予以下权限")]
+        m["settings.feishuStep2Note"] = [.text("请勿授予读取群内全部消息的权限：只有 @机器人的消息才会发送给 Orbit。")]
+        m["settings.feishuStep3Title"] = [.text("先在 Orbit 中填写 App ID 和 App Secret")]
+        m["settings.feishuStep3Body"] = [.text("从应用的凭证页面复制并填写到本页表单中保存，然后等待 Orbit 显示已连接。")]
+        m["settings.feishuStep4Title"] = [.text("切换为长连接接收方式")]
+        m["settings.feishuStep4Body"] = [.text("回到开发者后台，将事件和回调的接收方式都设为“使用长连接接收事件”，然后订阅以下事件：")]
+        m["settings.feishuStep4CallbackIntro"] = [.text("以及以下回调：")]
+        m["settings.feishuStep4Note"] = [.text("只有在 Orbit 已连接到应用后，开发者后台才能保存长连接配置，因此需要先在 Orbit 中填写凭据。")]
+        m["settings.feishuStep5Title"] = [.text("发布应用")]
+        m["settings.feishuStep5Body"] = [.text("配置应用可用范围（至少包含你本人以及要使用的群聊成员）并发布一个版本。")]
+        m["settings.feishuGroupModeDefault"] = [.text("默认")]
+        m["settings.feishuGroupModeDefaultHint"] = [.text("代理在编辑文件或运行命令前会先询问你。")]
+        m["settings.feishuGroupModePlan"] = [.text("计划")]
+        m["settings.feishuGroupModePlanHint"] = [.text("代理仅读取与规划，不做任何修改。")]
+        m["settings.feishuGroupModeAcceptEdits"] = [.text("自动接受编辑")]
+        m["settings.feishuGroupModeAcceptEditsHint"] = [.text("代理可直接编辑文件，运行命令前会询问你。")]
+        m["settings.feishuGroupModeAuto"] = [.text("自动")]
+        m["settings.feishuGroupModeAutoHint"] = [.text("代理自行判断哪些操作可以安全执行。")]
+        m["settings.feishuGroupModeDontAsk"] = [.text("不再询问")]
+        m["settings.feishuGroupModeDontAskHint"] = [.text("未预先允许的操作会直接拒绝，不再询问你。")]
+        m["settings.feishuGroupModeBypass"] = [.text("跳过检查")]
+        m["settings.feishuGroupModeBypassHint"] = [.text("代理不经任何检查直接执行所有操作，仅适用于无敏感数据的工作区。")]
+        m["settings.feishuGroupConsequence"] = [.text("此群聊中的成员可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")]
+        m["settings.feishuItsRunner"] = [.text("其运行器")]
+        m["settings.feishuConnectGroupTitle"] = [.text("连接飞书群聊")]
+        m["settings.feishuConnectLinkExpiredTitle"] = [.text("此链接已过期或已被使用")]
+        m["settings.feishuConnectLinkExpiredDesc"] = [.text("请在群聊中重新发送“@bot connect”，并在 30 分钟内打开新卡片中的链接。")]
+        m["settings.feishuBackToFeishuSettings"] = [.text("返回飞书设置")]
+        m["settings.feishuGroupConnectedToast"] = [.text("群聊已连接")]
+        m["settings.feishuGroupConnectedDetail"] = [.text("“"), .arg("group"), .text("”现在可以在“"), .arg("workspace"), .text("”中启动会话。")]
+        m["settings.feishuTheGroup"] = [.text("该群聊")]
+        m["settings.feishuTheWorkspace"] = [.text("该工作区")]
+        m["settings.feishuThisGroup"] = [.text("此群聊")]
+        m["settings.feishuConnectGroupDesc"] = [.text("将"), .tag(0, [.arg("group")]), .text("连接到 Orbit 后，群成员可通过 @机器人 发起会话。他们的消息会作为指令发给机器上的代理，请谨慎选择。")]
+        m["settings.feishuConnectGroupAlreadyConnected"] = [.text(" 此群聊已连接：确认后将覆盖原有设置。")]
+        m["settings.feishuConnectThisGroupAria"] = [.text("连接此群聊")]
+        m["settings.feishuConnectGroupWorkspaceHint"] = [.text("来自此群聊的会话将在此打开。建议使用独立工作区，且文件夹内不含敏感文件。")]
+        m["settings.feishuConnectGroupConsequenceDesc"] = [.text("审批和代理的提问只会私聊发给你本人，不会发到群里。群成员无法更改权限模式。")]
+        m["settings.feishuWhoCanStartSessions"] = [.text("谁可以启动会话")]
+        m["settings.feishuOnlyThesePeople"] = [.text("仅限以下成员")]
+        m["settings.feishuAllowedSendersAria"] = [.text("允许发送者")]
+        m["settings.feishuUnnamedMember"] = [.text("飞书未提供姓名的成员")]
+        m["settings.feishuNobodyElseInGroup"] = [.text("此群聊中暂时没有其他成员。")]
+        m["settings.feishuMembersUnreadableWarning"] = [.text("Orbit 无法从飞书读取群成员列表，目前只能选择允许群内所有人。请检查应用是否具有 im:chat:readonly 权限且仍在群内，然后重新打开链接。")]
+        m["settings.feishuAlwaysStartYourself"] = [.text("你本人始终可以启动会话。")]
+        m["settings.feishuSessionsAtSameTime"] = [.text("同时运行的会话数")]
+        m["settings.feishuNewSessionsPerDay"] = [.text("每日新会话上限")]
+        m["settings.feishuConnectGroupFailed"] = [.text("无法连接群聊")]
+        m["settings.feishuConnectGroupAction"] = [.text("连接群聊")]
+        m["settings.feishuApproveAppAria"] = [.text("批准飞书应用")]
+        m["settings.feishuApproveAppTitle"] = [.text("批准飞书应用？")]
+        m["settings.feishuAppApprovedToast"] = [.text("已批准飞书应用")]
+        m["settings.feishuAppApprovedDetail"] = [.text("Orbit 已保存你的应用并开始连接飞书。")]
+        m["settings.feishuSetupDeclinedToast"] = [.text("已拒绝配置请求")]
+        m["settings.feishuSetupCodeNotFound"] = [.text("未找到此配置码，请让代理重新发起配置请求。")]
+        m["settings.feishuSetupCodeUnavailable"] = [.text("配置码不可用")]
+        m["settings.feishuVerificationCode"] = [.text("验证码")]
+        m["settings.feishuRequestedFrom"] = [.text("请求来源")]
+        m["settings.feishuSameNetworkBadge"] = [.text("与此浏览器处于同一网络")]
+        m["settings.feishuOrbitAccount"] = [.text("Orbit 账号")]
+        m["settings.feishuSetupExpiredTitle"] = [.text("此配置请求已过期")]
+        m["settings.feishuSetupStatusTitle"] = [.text("此配置请求状态为 "), .arg("status")]
+        m["settings.feishuSetupRetryDesc"] = [.text("如果仍想连接此应用，请让代理发起新的配置请求。")]
+        m["settings.feishuReplaceAppWarningTitle"] = [.text("这将替换你当前的飞书应用")]
+        m["settings.feishuReplaceAppWarningNoGroups"] = [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除其已连接的群聊设置、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")]
+        m["settings.feishuReplaceAppWarningWithGroups"] = [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除全部 "), .arg("count"), .text(" 个已连接的群聊路由、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")]
+        m["settings.feishuApproveSecretPlaceholder"] = [.text("从飞书或 Lark 开发者后台粘贴 App Secret")]
+        m["settings.feishuApproveSecretHint"] = [.text("Orbit 会向飞书验证此 App Secret 并加密保存，绝不会向代理或此处再次展示。")]
+        m["settings.feishuReplaceConfirmCheck"] = [.text("我了解这将替换我当前的飞书应用并删除其已连接的群聊设置。")]
+        m["settings.feishuApproveFailed"] = [.text("无法批准应用")]
+        m["settings.feishuDeclineFailed"] = [.text("无法拒绝请求")]
+        m["settings.feishuDecline"] = [.text("拒绝")]
+        m["settings.feishuApproveAndConnect"] = [.text("批准并连接")]
+        m["settings.feishuStartAgentFailed"] = [.text("无法启动 Orbit 配置代理")]
+        m["settings.feishuSetUpWithAgent"] = [.text("使用代理自动配置")]
+        m["settings.feishuSetUpWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中 — 它会引导或操作飞书 / Lark 开发者后台、暂存你的 App ID，并在需要你批准和填写 App Secret 时暂停。")]
+        m["settings.feishuSetUpWithOrbitAgent"] = [.text("使用 Orbit 代理配置")]
+        m["settings.feishuOpensCloudBrowser"] = [.text("将打开带有 Orbit 云浏览器的会话")]
+        m["settings.feishuOr"] = [.text("或")]
+        m["settings.feishuConfigureWithAgentAria"] = [.text("使用代理配置")]
+        m["settings.feishuConfigureWithAgentTitle"] = [.text("使用代理配置或排查故障")]
+        m["settings.feishuConfigureWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用 — 每当需要你的批准或 App Secret 时，Orbit 都会暂停等待确认。")]
+        m["settings.feishuConfigureWithOrbitAgent"] = [.text("使用 Orbit 代理配置")]
+        m["settings.feishuHaveSetupCodeLink"] = [.text("已有代理生成的配置码？在此输入")]
+        m["settings.feishuSetupCodeAria"] = [.text("飞书配置码")]
+        m["settings.feishuCheckCode"] = [.text("验证配置码")]
+        m["settings.feishuGenerateOwnerCodeFailed"] = [.text("无法生成绑定码")]
+        m["settings.feishuCopiedCode"] = [.text("已复制验证码")]
+        m["settings.feishuCopyCodeShortFailed"] = [.text("无法复制验证码")]
+        m["settings.feishuSetupProgressAria"] = [.text("飞书配置进度")]
+        m["settings.feishuTrackerStep1Title"] = [.text("创建并配置应用")]
+        m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" 应用 "), .arg("appId"), .text(" 已保存。")]
+        m["settings.feishuTrackerStep1Staged"] = [.text("代理已暂存一个飞书应用，正在等待你的批准。")]
+        m["settings.feishuTrackerStep1Default"] = [.text("代理将在飞书或 Lark 中创建应用、添加机器人能力、授予 6 项权限并暂存 App ID。")]
+        m["settings.feishuTrackerStep2Title"] = [.text("在 Orbit 中批准")]
+        m["settings.feishuTrackerStep2Done"] = [.text("已批准并使用加密的 App Secret 保存。")]
+        m["settings.feishuTrackerStep2Pending"] = [.text("请在批准卡片或打开的浏览器标签页中核对验证码并粘贴 App Secret。")]
+        m["settings.feishuNoBrowserCodeLink"] = [.text("那台机器没有浏览器？输入配置码")]
+        m["settings.feishuTrackerStep3Title"] = [.text("已连接并启用事件")]
+    }
+
+    private static func fillSettingsZhHans17(_ m: inout [String: [Node]]) {
+        m["settings.feishuTrackerStep3WaitApproval"] = [.text("批准后，Orbit 会建立长连接，随后代理即可开启事件订阅并发布应用。")]
+        m["settings.feishuTrackerStep3Connected"] = [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("。代理现在可以完成长连接配置并发布应用。")]
+        m["settings.feishuTrackerStep3ConnectedAs"] = [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("，机器人为 "), .arg("botName"), .text("。代理现在可以完成长连接配置并发布应用。")]
+        m["settings.feishuTrackerStep3Connecting"] = [.text("正在通过长连接连接到飞书…")]
+        m["settings.feishuTrackerStep4Title"] = [.text("账号已绑定并验证")]
+        m["settings.feishuTrackerStep4WaitPublish"] = [.text("发布应用后，在此生成一次性验证码并私聊发给机器人（切勿发给代理）。")]
+        m["settings.feishuTrackerStep4Ready"] = [.text("应用发布后，在此生成一次性验证码并通过私聊发给机器人。")]
+        m["settings.feishuTrackerStep4ConnectedAs"] = [.text("已绑定为 "), .arg("name"), .text("。")]
+        m["settings.feishuTrackerStep4NameMissing"] = [.text("已绑定，但 Orbit 无法读取你的姓名 — 请检查是否已授予并发布 contact:user.base:readonly 权限。")]
+        m["settings.feishuOneTimeOwnerCodeAria"] = [.text("你的一次性绑定码")]
+        m["settings.feishuOpenBotShort"] = [.text("在飞书中打开机器人")]
+        m["settings.feishuGenerateOwnerCode"] = [.text("生成绑定码")]
+        m["settings.feishuHavingTrouble"] = [.text("遇到问题？")]
+        m["settings.feishuTroublePromptHint"] = [.text("将以下内容粘贴到你的编程代理中，以诊断并修复飞书配置问题：")]
+        m["settings.poolCapResetDatePattern"] = [.text("M月d日")]
+        m["settings.poolListSeparator"] = [.text("、")]
+        m["settings.poolListLastSeparator"] = [.text("、")]
+        m["settings.runnerAccountRemoveTitle"] = [.text("移除 "), .arg("name"), .text("？")]
+        m["settings.runnerAccountRemoveDetail"] = [.text("其会话会先迁移到其他账号。使用它的工作区将切换为默认账号。")]
+        m["settings.runnerDefaultRemoveDetail"] = [.text("Orbit 将停止在 "), .arg("runner"), .text(" 上使用该账号。其登录状态仍保留在机器上，终端里的 "), .arg("cli"), .text(" 可继续使用。指定该账号的工作区将改为自动选择。")]
+        m["settings.runnerAccountRemoveDetailAutomatic"] = [.text("其会话会先迁移到其他账号，然后从 "), .arg("runner"), .text(" 删除该登录状态。指定该账号的工作区将改为自动选择。")]
+        m["settings.runnerAccountRemoveDetailLast"] = [.text("其登录状态将从 "), .arg("runner"), .text(" 删除。删除后，Orbit 会重新在该机器上使用 "), .arg("name"), .text("，指定此账号的工作区也将改用它。")]
+        m["settings.runnerDefaultRemovedLine"] = [.arg("name"), .text(" · Orbit 未使用 "), .arg("dir")]
+        m["settings.runnerDefaultUseAgain"] = [.text("重新启用")]
+        m["settings.runnerDefaultUseAgainFailed"] = [.text("无法重新启用 "), .arg("name")]
+        m["settings.accountSelectDefaultRemoved"] = [.text("已从 Orbit 移除 — 会话将自动选择账号")]
+        m["settings.accountSelectGoneAutomatic"] = [.text("不在此运行器上 — 会话将自动选择账号")]
+        m["settings.runnerAccountInUseOne"] = [.text("此 "), .arg("engine"), .text(" 账号上有一个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")]
+        m["settings.runnerAccountInUseMany"] = [.text("此 "), .arg("engine"), .text(" 账号上有 "), .arg("count"), .text(" 个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")]
+        m["settings.runnerAccountMovingOne"] = [.text("正在将一个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在该轮结束后迁出并移除此账号")]
+        m["settings.runnerAccountMovingMany"] = [.text("正在将 "), .arg("count"), .text(" 个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在轮次结束后迁出并移除此账号")]
+        m["settings.runnerAccountInUseOpen"] = [.text("打开会话")]
+        m["settings.runnerAccountInUseRunning"] = [.text("运行中")]
+        m["settings.runnerAccountInUseWaiting"] = [.text("等待输入")]
+        m["settings.runnerAccountInUseUntitled"] = [.text("未命名会话")]
+        m["settings.runnerAccountSetDefault"] = [.text("设为默认")]
+        m["settings.runnerAccountSetDefaultHint"] = [.text("将此登录移至 ~/.claude，终端也会使用该账号")]
+        m["settings.runnerAccountSetDefaultOffline"] = [.text("运行器已离线")]
+        m["settings.runnerAccountSetDefaultUpdate"] = [.text("请先更新运行器，再在其上设置默认 Claude Code 账号")]
+        m["settings.runnerAccountSetDefaultBusy"] = [.text("此运行器正在切换默认账号")]
+        m["settings.runnerAccountSetDefaultTitle"] = [.text("将 "), .arg("name"), .text(" 设为默认账号？")]
+        m["settings.runnerAccountSetDefaultDetail"] = [.arg("name"), .text(" 的登录将移至 "), .arg("defaultDir"), .text("，"), .arg("defaultName"), .text(" 的登录将移至 "), .arg("dir"), .text("。此后在 "), .arg("runner"), .text(" 终端中运行 Claude Code 将使用 "), .arg("name"), .text("（请重启已打开的终端）。现有会话仍保留在原账号上，进行中的轮次会先完成，工作区也会保留其原账号设置。")]
+        m["settings.runnerAccountSetDefaultConfirm"] = [.text("设为默认")]
+        m["settings.runnerAccountSettingDefault"] = [.text("正在将 "), .arg("name"), .text(" 设为默认账号")]
+        m["settings.runnerAccountSettingDefaultOne"] = [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 1 个会话完成当前轮次")]
+        m["settings.runnerAccountSettingDefaultMany"] = [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 "), .arg("count"), .text(" 个会话完成当前轮次")]
+        m["settings.runnerAccountSettingDefaultTerminal"] = [.text("同时也会等待该机器终端中正在运行的 Claude Code 退出。")]
+        m["settings.runnerAccountSetDefaultFailed"] = [.text("无法将 "), .arg("name"), .text(" 设为默认账号")]
+        m["settings.runnerAccountSetDefaultUnchanged"] = [.text("两个账号的登录均保持原样。")]
+        m["settings.runnerAccountFormerDefault"] = [.text("原默认账号")]
+        m["settings.runnerDefaultSignOutTitle"] = [.text("退出登录 "), .arg("name"), .text("？")]
+        m["settings.runnerDefaultSignOutDetail"] = [.text("其登录状态将从 "), .arg("runner"), .text(" 删除，历史记录和设置会保留。")]
+        m["settings.runnerDefaultSignOutTerminal"] = [.arg("runner"), .text(" 终端中的 "), .arg("command"), .text(" 也会一并退出登录。")]
+        m["settings.runnerDefaultSignOutConfirm"] = [.text("退出登录")]
+        m["settings.runnerDefaultSignOut"] = [.text("退出登录…")]
+        m["settings.runnerDefaultSigningOut"] = [.text("正在退出登录…")]
+        m["settings.runnerDefaultSignOutRunningOne"] = [.arg("name"), .text(" 上有 1 个会话正在运行，仍要退出登录吗？")]
+        m["settings.runnerDefaultSignOutRunningMany"] = [.arg("name"), .text(" 上有 "), .arg("count"), .text(" 个会话正在运行，仍要退出登录吗？")]
+        m["settings.runnerDefaultSignOutRunningDetail"] = [.text("在重新登录之前，这些会话将无法继续运行。")]
+        m["settings.runnerDefaultSignOutFailed"] = [.text("无法退出登录 "), .arg("name")]
+        m["settings.runnerUpdatingTitle"] = [.text("运行器更新中")]
+        m["settings.runnerUpdatingTag"] = [.text("运行器更新中")]
+        m["settings.runnerStoppingTitle"] = [.text("运行器正在停止")]
+        m["settings.runnerStoppingTag"] = [.text("运行器正在停止")]
+        m["settings.runnerUpdatingQueued"] = [.text("排队中")]
+        m["settings.runnerUpdatingTheRunner"] = [.text("运行器")]
+        m["settings.runnerUpdatingIt"] = [.text("它")]
+        m["settings.runnerUpdatingTurnsFinish"] = [.plural("count", ["one": [.text("1 个轮次完成")], "other": [.arg("count"), .text(" 个轮次完成")]])]
+        m["settings.runnerUpdatingMoreTurns"] = [.text("其余 "), .arg("count"), .text(" 个")]
+        m["settings.runnerUpdatingStoppingLead"] = [.arg("who"), .text(" 正在停止。")]
+        m["settings.runnerUpdatingToVersionLead"] = [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。")]
+        m["settings.runnerUpdatingBareLead"] = [.arg("who"), .text(" 正在更新。")]
+        m["settings.runnerUpdatingStartsNoNewWork"] = [.text("在 "), .arg("turns"), .text(" 之前不会启动新任务：")]
+        m["settings.runnerUpdatingTurnsEnd"] = [.text("。")]
+        m["settings.runnerUpdatingSessionStartsRightAfter"] = [.text("完成后此会话将立即启动。")]
+        m["settings.runnerUpdatingSessionStartsOnceBack"] = [.arg("who"), .text(" 恢复后此会话将启动。")]
+        m["settings.runnerUpdatingMessageStopsAfterTurns"] = [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后停止。恢复后将发送此消息。")]
+        m["settings.runnerUpdatingMessageStopsNow"] = [.arg("who"), .text(" 正在停止。恢复后将发送此消息。")]
+        m["settings.runnerUpdatingMessageUpdatesToAfterTurns"] = [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")]
+        m["settings.runnerUpdatingMessageUpdatesAfterTurns"] = [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新。完成后将立即发送此消息。")]
+        m["settings.runnerUpdatingMessageUpdatesToNow"] = [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")]
+        m["settings.runnerUpdatingMessageUpdatesNow"] = [.arg("who"), .text(" 正在更新。完成后将立即发送此消息。")]
+        m["settings.runnerUpdatingWaitingLessThanMinute"] = [.text("已等待不到 1 分钟")]
+        m["settings.runnerUpdatingWaitingMinutes"] = [.text("已等待 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.runnerUpdatingWaitingHours"] = [.text("已等待 "), .arg("hours"), .text(" 小时")]
+        m["settings.runnerUpdatingWaitingHoursMinutes"] = [.text("已等待 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.machineSetupTitle"] = [.text("配置 "), .arg("machine")]
+        m["settings.machineSetupNeedsUpdate"] = [.arg("machine"), .text(" 当前版本无法检查文件夹，且无法自动更新。")]
+        m["settings.machineSetupOpenMachine"] = [.text("打开机器")]
+        m["settings.machineSetupFolder"] = [.text("文件夹")]
+        m["settings.machineSetupNewFolderName"] = [.text("名称")]
+        m["settings.machineSetupFolderHint"] = [.text("如果该文件夹已存在则直接使用，否则自动创建。")]
+        m["settings.machineSetupNewFolderMeta"] = [.text("新建文件夹 · 会话启动时创建。")]
+        m["settings.machineSetupNewFolderDone"] = [.text("新建文件夹 · 会话启动时创建")]
+        m["settings.machineSetupNewFolderInvalid"] = [.text("仅限字母、数字、点、短横线和下划线，最多 64 个字符。")]
+        m["settings.machineSetupNewFolderIsFile"] = [.arg("machine"), .text(" 上已存在同名文件，请换一个名称。")]
+        m["settings.machineSetupOr"] = [.text("或")]
+        m["settings.machineSetupFolderNameInstead"] = [.text("改为输入文件夹名称")]
+        m["settings.machineSetupFromGithub"] = [.text("从 GitHub 克隆")]
+        m["settings.machineSetupNewTag"] = [.text("新")]
+    }
+
+    private static func fillSettingsZhHans18(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupGithubMeta"] = [.text("克隆你在 GitHub 上可访问的仓库。Orbit 会代为认证以完成克隆与提交代码，不会在机器上保存凭据。")]
+        m["settings.machineSetupConnectGithub"] = [.text("连接 GitHub")]
+        m["settings.machineSetupConnectGithubMeta"] = [.text("打开 GitHub 完成授权后返回此处。")]
+        m["settings.machineSetupGithubSignInAgain"] = [.text("@"), .arg("login"), .text(" 需要重新登录。")]
+        m["settings.machineSetupReconnectGithub"] = [.text("重新连接 GitHub")]
+        m["settings.machineSetupGithubConnectFailed"] = [.text("无法开始连接 GitHub："), .arg("why")]
+        m["settings.machineSetupGithubAccount"] = [.text("已以 @"), .arg("login"), .text(" 登录 GitHub")]
+        m["settings.machineSetupGithubAccountWithRepos"] = [.plural("count", ["one": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")], "other": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")]])]
+        m["settings.machineSetupGithubSearch"] = [.text("搜索你的仓库")]
+        m["settings.machineSetupGithubNotListed"] = [.text("未在列表中？")]
+        m["settings.machineSetupGithubAddRepositories"] = [.text("在 GitHub 上添加仓库")]
+        m["settings.machineSetupGithubLoading"] = [.text("正在加载你的仓库…")]
+        m["settings.machineSetupGithubNone"] = [.text("没有匹配的仓库。")]
+        m["settings.machineSetupGithubListFailed"] = [.text("无法获取仓库列表："), .arg("why")]
+        m["settings.machineSetupGithubPrivate"] = [.text("私有")]
+        m["settings.machineSetupGithubClonedMeta"] = [.text("会在会话启动前完成克隆，工作成果将提交回 GitHub。")]
+        m["settings.machineSetupOtherBranch"] = [.text("其他分支")]
+        m["settings.machineSetupDefaultBranch"] = [.text("默认分支")]
+        m["settings.machineSetupBranch"] = [.text("分支")]
+        m["settings.machineSetupGithubFolderExists"] = [.arg("machine"), .text(" 上已存在该文件夹，请换一个名称。")]
+        m["settings.machineSetupGithubDone"] = [.text("已在会话启动前克隆")]
+        m["settings.machineSetupGithubDonePath"] = [.arg("repository"), .text(" → "), .arg("path")]
+        m["settings.machineSetupCloneUpdating"] = [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持克隆。")]
+        m["settings.machineSetupCloneNeedsUpdate"] = [.arg("machine"), .text(" 当前版本无法克隆，且无法自动更新。")]
+        m["settings.machineSetupPushedJustNow"] = [.text("刚刚推送")]
+        m["settings.machineSetupPushedMinutesAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 分钟前推送")], "other": [.arg("count"), .text(" 分钟前推送")]])]
+        m["settings.machineSetupPushedHoursAgo"] = [.plural("count", ["one": [.arg("count"), .text(" 小时前推送")], "other": [.arg("count"), .text(" 小时前推送")]])]
+        m["settings.machineSetupPushedYesterday"] = [.text("昨天推送")]
+        m["settings.machineSetupPushedOnDate"] = [.text("推送于 "), .arg("date")]
+        m["settings.machineSetupDateSameYearPattern"] = [.text("M月d日")]
+        m["settings.machineSetupDateOtherYearPattern"] = [.text("yyyy年M月d日")]
+        m["settings.machineSetupChange"] = [.text("更改")]
+        m["settings.machineSetupChecking"] = [.text("正在 "), .arg("machine"), .text(" 上检查…")]
+        m["settings.machineSetupNoSuchDirectory"] = [.arg("machine"), .text(" 上不存在该目录。")]
+        m["settings.machineSetupFoundPrefix"] = [.text("已找到 · ")]
+        m["settings.machineSetupNotGit"] = [.text("不是 Git 仓库 — 会话将共用此目录而不会隔离。")]
+        m["settings.machineSetupGit"] = [.text("Git 仓库")]
+        m["settings.machineSetupGitBranch"] = [.text("Git 仓库 · "), .arg("branch")]
+        m["settings.machineSetupNotADirectory"] = [.arg("machine"), .text(" 上该路径不是目录。")]
+        m["settings.machineSetupNoAnswer"] = [.arg("machine"), .text(" 未响应。")]
+        m["settings.machineSetupCouldNotCheck"] = [.text("无法在 "), .arg("machine"), .text(" 上检查："), .arg("why")]
+        m["settings.machineSetupCheckAgain"] = [.text("重新检查")]
+        m["settings.machineSetupOnAKey"] = [.text("API 密钥")]
+        m["settings.machineSetupOnAPool"] = [.text("账号池")]
+        m["settings.machineSetupNewWorkspaceTitle"] = [.text("在 "), .arg("machine"), .text(" 上新建工作区")]
+        m["settings.machineSetupNewWorkspaceLead"] = [.text("选择此工作区在 "), .arg("machine"), .text(" 上使用的文件夹。其会话可读写该文件夹中的所有内容。")]
+        m["settings.machineSetupNewFolderWithWorkspace"] = [.text("新建文件夹 · 随工作区一同创建。")]
+        m["settings.machineSetupName"] = [.text("名称")]
+        m["settings.machineSetupNamePlaceholder"] = [.text("与文件夹同名")]
+        m["settings.machineSetupNameHint"] = [.text("未修改时与文件夹同名，将显示在侧边栏中。")]
+        m["settings.machineSetupNameEdited"] = [.text("将显示在侧边栏中，之后可随时重命名。")]
+        m["settings.machineSetupNameEmpty"] = [.text("请为工作区输入名称。")]
+        m["settings.machineSetupOfflineCreate"] = [.arg("machine"), .text(" 已离线，恢复在线后才能检查文件夹。")]
+        m["settings.machineSetupConnectingCreate"] = [.text("正在等待 "), .arg("machine"), .text(" 连接，连上后即可检查文件夹。")]
+        m["settings.machineSetupUpdatingCreate"] = [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持检查文件夹。")]
+        m["settings.machineSetupFolderOrPathHint"] = [.arg("root"), .text(" 下的文件夹名或完整路径。已存在则直接使用，否则自动创建。")]
+        m["settings.machineSetupPathUnchecked"] = [.arg("machine"), .text(" 上线后会检查完整路径。")]
+        m["settings.machineSetupCreate"] = [.text("创建工作区")]
+        m["settings.machineSetupCreateFailed"] = [.text("无法创建工作区："), .arg("why")]
+        m["settings.machineSetupComposerPlaceholder"] = [.text("向 "), .arg("machine"), .text(" 发送任务…")]
+        m["settings.machineSetupHeldWaiting"] = [.text("正在等待 "), .arg("machine"), .text(" — 两步完成后立即发送")]
+        m["settings.machineSetupCreatedWorkspace"] = [.text("已创建工作区")]
+        m["settings.machineSetupCreatedOn"] = [.text("位于")]
+        m["settings.machineSetupCreatedRename"] = [.text("重命名")]
+        m["settings.machineSetupCreatedSettings"] = [.text("设置")]
+        m["settings.machineSetupCreatedRenameLabel"] = [.text("工作区名称")]
+        m["settings.machineSetupCreatedRenameFailed"] = [.text("无法重命名工作区")]
+        m["settings.machineSetupCloneCloning"] = [.text("正在克隆")]
+        m["settings.machineSetupCloneWaiting"] = [.text("等待克隆")]
+        m["settings.machineSetupCloneCouldNot"] = [.text("无法克隆 "), .arg("repository"), .text("。")]
+        m["settings.machineSetupCloneCouldNotWhy"] = [.text("无法克隆 "), .arg("repository"), .text("："), .arg("why")]
+        m["settings.machineSetupCloneAppRemoved"] = [.text("Orbit 的 GitHub App 已从 "), .arg("repository"), .text(" 移除。")]
+        m["settings.machineSetupCloneInstallOnGithub"] = [.text("在 GitHub 上安装")]
+        m["settings.machineSetupCloneSignInExpired"] = [.text("你的 GitHub 登录已过期。")]
+        m["settings.machineSetupCloneReconnect"] = [.text("重新连接 GitHub")]
+        m["settings.machineSetupCloneRetry"] = [.text("重试")]
+        m["settings.machineSetupCloneRetryFailed"] = [.text("无法重试克隆")]
+        m["settings.machineSetupCloneStartsWhenDone"] = [.text("克隆完成后启动")]
+        m["settings.machineSetupStartASession"] = [.text("发起会话")]
+        m["settings.machineSetupEnrollNextTitle"] = [.text("下一步：发起你的第一个会话")]
+        m["settings.machineSetupEnrollNextBody"] = [.text("直接说出你想做的事。Orbit 会在同一界面只向你确认两件需要你决定的事：工作文件夹以及要登录的编程 CLI。")]
+        m["settings.machineSetupEnrollOpenMachine"] = [.text("改为打开机器页面")]
+        m["settings.machineSetupRegisterNext"] = [.text("现在已显示在“机器与模型”页面的“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")]
+        m["settings.machineSetupRegisterNextInSettings"] = [.text("现在已显示在左侧“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")]
+        m["settings.machineSetupMachineEmpty"] = [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹，或直接在此新建。")]
+        m["settings.machineSetupUseApiKey"] = [.text("使用 API 密钥")]
+        m["settings.machineSetupPageTitle"] = [.text("新建会话")]
+        m["settings.machineSetupMachineEmptyHere"] = [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹。")]
+        m["settings.machineSetupRunnerWorkspacesTap"] = [.text("点按工作区即可打开其会话。")]
+        m["settings.machineSetupNoWorkspacesYet"] = [.text("还没有工作区")]
+        m["settings.machineSetupNoWorkspacesDetail"] = [.text("会话启动时会自动创建对应的工作区。")]
+        m["settings.runnerOnline"] = [.text("在线")]
+        m["settings.runnerOffline"] = [.text("离线")]
+        m["settings.runnerLineSeparator"] = [.text(" · ")]
+        m["settings.runnerOfflineLastSeen"] = [.text("离线 · 上次在线 "), .arg("when")]
+        m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
+        m["settings.runnerLocationViaProxy"] = [.text("📍 "), .arg("place"), .text("（经代理）")]
+        m["settings.runnerVersionTag"] = [.text("v"), .arg("version")]
+        m["settings.runnerRunningOf"] = [.text("运行中 "), .arg("active"), .text("/"), .arg("max")]
+        m["settings.runnerSlots"] = [.arg("active"), .text("/"), .arg("max")]
+    }
+
+    private static func fillSettingsZhHans19(_ m: inout [String: [Node]]) {
+        m["settings.runnerAdd"] = [.text("添加机器")]
+        m["settings.runnerAddFooter"] = [.text("在新机器上运行一条命令 — 它会安装 Orbit，然后让你确认该机器归你所有。")]
+        m["settings.runnerNeedsAttention"] = [.text("需要注意")]
+        m["settings.runnerCapacity"] = [.text("容量")]
+        m["settings.runnerEngines"] = [.text("引擎")]
+        m["settings.runnerWorkspaces"] = [.text("工作区")]
+        m["settings.runnerAbout"] = [.text("关于此运行器")]
+        m["settings.runnerResources"] = [.text("资源")]
+        m["settings.managedRunnerNotReported"] = [.text("运行器就绪后即可查看。")]
+        m["settings.runnerResourcesCpu"] = [.text("CPU")]
+        m["settings.runnerResourcesMemory"] = [.text("内存")]
+        m["settings.runnerResourcesLive"] = [.text("实时 · 每 30 秒 · 最近 1 小时")]
+        m["settings.runnerResourcesOffline"] = [.text("离线")]
+        m["settings.runnerResourcesDiskOnly"] = [.text("磁盘数据读取自你的工作区")]
+        m["settings.runnerResourcesUpdate"] = [.text("更新运行器")]
+        m["settings.runnerResourcesNoReading"] = [.text("暂无读数")]
+        m["settings.runnerResourcesMemoryFull"] = [.text("内存将满 — 新会话启动可能会变慢。")]
+        m["settings.runnerResourcesLastReading"] = [.text("离线 · 上次读数 "), .arg("ago")]
+        m["settings.runnerResourcesPredates"] = [.text("此运行器版本过旧，不支持 "), .arg("what"), .text(" 读数。")]
+        m["settings.runnerCpuOneCore"] = [.text("1 核")]
+        m["settings.runnerCpuCores"] = [.arg("count"), .text(" 核")]
+        m["settings.runnerCpuLoad"] = [.text("负载 "), .arg("load")]
+        m["settings.runnerDiskFree"] = [.text("剩余 "), .arg("free"), .text(" GB")]
+        m["settings.runnerMaxConcurrent"] = [.text("最大并发数")]
+        m["settings.runnerMaxConcurrentHint"] = [.text("此机器同时运行的最大会话数。")]
+        m["settings.runnerMaxConcurrentUnit"] = [.text("个同时会话")]
+        m["settings.runnerMaxConcurrentDecrease"] = [.text("减少最大并发数")]
+        m["settings.runnerMaxConcurrentIncrease"] = [.text("增加最大并发数")]
+        m["settings.runnerRunningNow"] = [.arg("active"), .text(" 个运行中")]
+        m["settings.runnerMaxBelowRunning"] = [.text("当前运行中的 "), .arg("active"), .text(" 个会话会继续；新会话需等待运行数少于 "), .arg("max"), .text(" 时才会启动。")]
+        m["settings.runnerEdit"] = [.text("编辑")]
+        m["settings.runnerDisk"] = [.text("磁盘")]
+        m["settings.runnerKeepFree"] = [.text("保留可用空间")]
+        m["settings.runnerKeepFreeOff"] = [.text("关闭")]
+        m["settings.runnerKeepFree10Gb"] = [.text("10 GB")]
+        m["settings.runnerKeepFree20Gb"] = [.text("20 GB")]
+        m["settings.runnerKeepFree50Gb"] = [.text("50 GB")]
+        m["settings.runnerCapacityFooter"] = [.text("可用空间低于保留阈值时，新会话和任务运行会等待空间释放，且已结束的工作树会更早清理。")]
+        m["settings.runnerGb"] = [.arg("amount"), .text(" GB")]
+        m["settings.runnerDiskUsed"] = [.text("已用 "), .arg("used"), .text(" / "), .arg("total"), .text(" GB")]
+        m["settings.runnerEngineSignedIn"] = [.text("已登录")]
+        m["settings.runnerEngineSignedOut"] = [.text("未登录")]
+        m["settings.runnerEngineNotInstalled"] = [.text("未安装")]
+        m["settings.runnerEngineUpToDate"] = [.text("已是最新")]
+        m["settings.runnerEngineNoQuota"] = [.text("未上报配额")]
+        m["settings.runnerEngineNoQuotaLimit"] = [.text("无配额限制")]
+        m["settings.runnerEngineCouldntCheck"] = [.text("无法检查")]
+        m["settings.runnerEngineNoReading"] = [.text("无读数")]
+        m["settings.runnerEngineQuotaUnread"] = [.text("无法读取配额")]
+        m["settings.runnerEngineQuotaNoAnswer"] = [.text("无法读取配额 — Google 未响应")]
+        m["settings.runnerEngineQuotaCheckNetwork"] = [.text("请检查此机器访问 googleapis.com 的网络或代理设置")]
+        m["settings.runnerEngineUsesApiKeys"] = [.text("使用 API 密钥")]
+        m["settings.runnerEngineNoProviderKey"] = [.text("未配置提供商密钥")]
+        m["settings.runnerSignIn"] = [.text("登录")]
+        m["settings.runnerUpdateEnginesNow"] = [.text("立即更新引擎")]
+        m["settings.runnerRefreshModelLists"] = [.text("刷新模型列表")]
+        m["settings.runnerEnginesFooter"] = [.text("Orbit 每 30 分钟自动更新这些 CLI。登录状态保存在此机器上 — 会话直接消耗该订阅，无需粘贴密钥。")]
+        m["settings.engineKeysOr"] = [.text("或")]
+        m["settings.engineKeysLead"] = [.text("使用 API 密钥运行以上任意引擎")]
+        m["settings.engineKeysRest"] = [.text("以代替登录：密钥保存在你的账号中，可在所有机器上通用，按 token 计费。")]
+        m["settings.engineKeysConnect"] = [.text("连接提供商")]
+        m["settings.engineKeysTag"] = [.text("密钥")]
+        m["settings.engineKeysManage"] = [.text("管理")]
+        m["settings.runnerEnginesManagedFooter"] = [.text("Orbit 会随每次版本发布更新这些 CLI。登录状态保存在此运行器上 — 会话直接消耗该订阅，无需粘贴密钥。")]
+        m["settings.runnerEnginesOfflineFooter"] = [.text("登录和更新需要运行器在线。")]
+        m["settings.runnerAddKey"] = [.text("添加密钥")]
+        m["settings.runnerDshReady"] = [.text("就绪 · 每个会话使用启动时所选的 DeepSeek 密钥")]
+        m["settings.runnerDshFooter"] = [.text("Orbit 每 30 分钟自动更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")]
+        m["settings.runnerDshManagedFooter"] = [.text("Orbit 会随每次版本发布更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")]
+        m["settings.runnerEngineRenew"] = [.text("续期")]
+        m["settings.runnerEngineLoginExpires"] = [.text("登录将在 "), .arg("count"), .text(" "), .arg("unit"), .text(" 后过期")]
+        m["settings.runnerEngineAccountSignedOutNote"] = [.text("重新登录前，会话无法使用此账号。")]
+        m["settings.runnerEngineSignedOutAlone"] = [.text("重新登录前，此运行器上的会话无法使用 "), .arg("engine"), .text("。")]
+        m["settings.runnerEnginesChecked"] = [.text("已检查于 "), .arg("when")]
+        m["settings.runnerEnginesReported"] = [.text("已上报于 "), .arg("when")]
+        m["settings.runnerEngineAccountsSignedIn"] = [.text("已登录 "), .arg("count"), .text(" 个账号")]
+        m["settings.runnerEngineCouldntCheckAccounts"] = [.text("无法检查 "), .arg("count"), .text(" 个账号")]
+        m["settings.runnerEngineQuotaTried"] = [.text("上次尝试 "), .arg("when")]
+        m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" 个无法检查")]
+        m["settings.runnerEngineCouldntCheckNote"] = [.text("运行器此次未响应登录状态检查。它会每 5 分钟重试一次，会话仍可正常启动。")]
+        m["settings.runnerEngineKeychainUnreadableNote"] = [.text("运行器无法打开此 Mac 的登录钥匙串（Claude Code 将登录凭据存放在此处）。请在 Mac 屏幕登录以解锁钥匙串。运行器会每 5 分钟重新检查一次。")]
+        m["settings.runnerEngineNext"] = [.text("下一个："), .arg("account")]
+        m["settings.runnerEngineUpdateFailed"] = [.text("更新至 "), .arg("version"), .text(" 失败（"), .arg("when"), .text("）")]
+        m["settings.runnerEngineUpdateWarningDismissed"] = [.text(" · 已忽略警告")]
+        m["settings.runnerEngineUpdateDismissFailed"] = [.text("无法忽略该警告")]
+        m["settings.runnerWorkspaceWorktrees"] = [.text("工作树")]
+        m["settings.runnerWorkspaceRunning"] = [.arg("count"), .text(" 个运行中")]
+        m["settings.runnerAboutName"] = [.text("名称")]
+        m["settings.runnerAboutHostname"] = [.text("主机名")]
+        m["settings.runnerAboutVersion"] = [.text("版本")]
+        m["settings.runnerAboutRunsAs"] = [.text("运行用户")]
+        m["settings.runnerAboutReposFolder"] = [.text("仓库文件夹")]
+        m["settings.runnerAboutLastCheckIn"] = [.text("上次心跳")]
+        m["settings.runnerAboutRegistered"] = [.text("注册时间")]
+        m["settings.runnerAboutLastUpdate"] = [.text("上次更新")]
+        m["settings.runnerVersionLatest"] = [.text("最新")]
+        m["settings.runnerVersionInstallsWhenIdle"] = [.text("将在无轮次运行时安装")]
+        m["settings.runnerVersionInstallsWhenQuiet"] = [.text("将在运行器空闲 "), .arg("minutes"), .text(" 分钟后安装")]
+        m["settings.runnerVersionNotRolledOut"] = [.text("尚未灰度推送至此运行器")]
+        m["settings.runnerVersionUpdatingTo"] = [.text("正在更新至 "), .arg("version")]
+    }
+
+    private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
+        m["settings.managedRunnerLabel"] = [.text("Orbit Cloud")]
+        m["settings.managedRunnerKeptUpToDate"] = [.text("由 Orbit 保持最新")]
+        m["settings.managedRunnerUpdatedByOrbit"] = [.text("Orbit 会自动将其升级至每个新构建。")]
+        m["settings.managedBuildLine"] = [.text("构建 "), .arg("sha")]
+        m["settings.managedBuildLineBuilt"] = [.text("构建 "), .arg("sha"), .text(" · "), .arg("built")]
+        m["settings.managedBuildNamed"] = [.arg("name"), .text(" 构建")]
+        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" 已可用")]
+        m["settings.runnerBetaHeldTitle"] = [.text("测试版 "), .arg("latest"), .text(" 可用 · 测试版更新已关闭")]
+        m["settings.runnerBetaHeldAction"] = [.text("测试版更新…")]
+        m["settings.managedUpdateRowLabel"] = [.text("更新")]
+        m["settings.managedUpdateRowTitle"] = [.text("有新构建可用")]
+        m["settings.managedUpdateAvailableBody"] = [.text("它将在下次空闲时自动切换。“立即更新”会现在就以新构建重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")]
+        m["settings.managedUpdateRestartingTitle"] = [.text("正在以 "), .arg("build"), .text(" 重启…")]
+        m["settings.managedUpdateUpdatedTitle"] = [.text("已更新至 "), .arg("build")]
+        m["settings.managedUpdateTagUpdated"] = [.text("已更新")]
+        m["settings.managedUpdateNowBodyNone"] = [.text("当前无正在运行的轮次。将以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")]
+        m["settings.managedUpdateNowBodyOne"] = [.text("这将中断当前轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")]
+        m["settings.managedUpdateNowBodyMany"] = [.text("这将中断这些轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")]
+        m["settings.managedUpdateNowJobs"] = [.text("这些会话中的 "), .arg("jobs"), .text(" 个 "), .arg("noun"), .text(" 以及它们启动的服务将会停止。等待中的任务将在恢复后启动。")]
+        m["settings.managedUpdateNowServices"] = [.text("这些会话中启动的服务将会停止。等待中的任务将在恢复后启动。")]
+        m["settings.runnerRunsAsRoot"] = [.text("root")]
+        m["settings.runnerRunsAsRegularUser"] = [.text("普通用户")]
+        m["settings.runnerRootNoBypass"] = [.text("以 root 身份运行，因此此处的会话无法使用绕过权限模式。")]
+        m["settings.runnerUpdatedFromTo"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["settings.runnerRotateToken"] = [.text("轮换令牌…")]
+        m["settings.runnerRotateTokenFooter"] = [.text("替换此运行器的凭据。在将新令牌写入其 ~/.orbit/config.json 并重启前，它将保持离线。")]
+        m["settings.runnerRemove"] = [.text("移除运行器")]
+        m["settings.runnerRemoveFooter"] = [.text("从你的账号中移除此运行器及其工作区。重新注册该机器即可再次添加。")]
+        m["settings.runnerRemoveFooterApple"] = [.text("删除此机器会删除其本地文件夹工作区，并将其与 GitHub 工作区解绑。如果这是最后一台机器，请绑定另一台机器以启动新会话。")]
+        m["settings.runnerAskAgent"] = [.text("让该机器上的代理代为配置")]
+        m["settings.runnerAskAgentHelp"] = [.text("将此内容粘贴到你要添加的电脑上的 Claude Code、Codex 或 Kimi 中。它会自动安装 Orbit、在后台启动，并打开浏览器请你确认机器归属。")]
+        m["settings.runnerRunYourself"] = [.text("或者自行运行命令")]
+        m["settings.runnerAddLead"] = [.text("在你要添加的机器上运行此命令。它会安装 Orbit，然后让你确认该机器归你所有。")]
+        m["settings.runnerPlatformMacos"] = [.text("macOS")]
+        m["settings.runnerPlatformLinux"] = [.text("Linux")]
+        m["settings.runnerPlatformWindows"] = [.text("Windows")]
+        m["settings.runnerCopy"] = [.text("复制")]
+        m["settings.runnerShare"] = [.text("分享")]
+        m["settings.runnerWaitingForNew"] = [.text("正在等待新运行器上线…")]
+        m["settings.runnerNoBrowser"] = [.text("那台机器没有浏览器？")]
+        m["settings.runnerDeviceCode"] = [.text("验证码")]
+        m["settings.runnerDeviceCodePlaceholder"] = [.text("ABCD-1234")]
+        m["settings.runnerDeviceCodeFooter"] = [.text("orbit register 会在那里输出一个验证码。输入它即可在此手机上批准该机器 — 确认前会显示其名称和主机名。")]
+        m["settings.runnerApprove"] = [.text("批准")]
+        m["settings.runnerReregister"] = [.text("重新注册")]
+        m["settings.runnerDeny"] = [.text("拒绝")]
+        m["settings.runnerDeviceApproved"] = [.text("机器已注册")]
+        m["settings.runnerDeviceApprovedDetail"] = [.arg("name"), .text(" 已添加到你的账号。请返回终端 — 它会自动完成剩余配置。")]
+        m["settings.runnerDeviceDenied"] = [.text("请求已拒绝")]
+        m["settings.runnerDeviceDeniedDetail"] = [.text("未向你的账号添加任何内容。该终端中的 orbit register 会停止并提示请求已被拒绝。")]
+        m["settings.runnerDeviceNameTaken"] = [.text("你的账号中已存在“"), .arg("name"), .text("”")]
+        m["settings.runnerDeviceLastOnline"] = [.text("上次在线于 "), .arg("when"), .text("。")]
+        m["settings.runnerDeviceNameTakenDetail"] = [.text("批准会为它发放新凭据并使旧凭据失效；其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该机器上运行 "), .arg("command"), .text("。")]
+        m["settings.runnerEnrollTitle"] = [.text("批准此机器？")]
+        m["settings.runnerEnrollReregisterTitle"] = [.text("重新注册此机器？")]
+        m["settings.runnerEnrollLead"] = [.text("有终端运行了 orbit register 并正在等待确认。仅当这是你刚刚本人操作时才批准。")]
+        m["settings.runnerEnrollCodeHint"] = [.text("应与终端中显示的验证码一致。")]
+        m["settings.runnerEnrollNote"] = [.text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行代理。你随时可以在“设置 → 机器与模型”中将其移除。")]
+        m["settings.runnerEnrollExpired"] = [.text("此链接已过期")]
+        m["settings.runnerEnrollExpiredDetail"] = [.text("注册链接仅一次有效，有效期 10 分钟。请在该机器上重新运行 orbit register 以生成新链接。")]
+        m["settings.runnerWindowsNote"] = [.text("请在 PowerShell 中运行。需要 Git for Windows，如未安装则会提示你安装。")]
+        m["settings.runnerLoginClaude"] = [.text("Claude")]
+        m["settings.runnerLoginCodex"] = [.text("Codex")]
+        m["settings.runnerLoginKimi"] = [.text("Kimi")]
+        m["settings.runnerNamesTwo"] = [.arg("first"), .text(" 和 "), .arg("second")]
+        m["settings.runnerNamesMore"] = [.arg("first"), .text(" 等其余 "), .arg("others"), .text(" 个")]
+        m["settings.runnerNamesComma"] = [.text("、")]
+        m["settings.runnerUnitMinute"] = [.text("分钟")]
+        m["settings.runnerUnitMinutes"] = [.text("分钟")]
+        m["settings.runnerUnitHour"] = [.text("小时")]
+        m["settings.runnerUnitHours"] = [.text("小时")]
+        m["settings.runnerUnitDay"] = [.text("天")]
+        m["settings.runnerUnitDays"] = [.text("天")]
+        m["settings.attentionNeverCheckedIn"] = [.text("从未上线")]
+        m["settings.attentionOfflineOneSessionWaits"] = [.text("其 1 个会话将等待它重新上线。")]
+        m["settings.attentionOfflineWake"] = [.text("在该机器上启动运行器 — 它会在 30 秒内重新连接。")]
+        m["settings.attentionOfflineFor"] = [.text("已离线 "), .arg("count"), .text(" "), .arg("unit")]
+        m["settings.attentionOfflineSessionsWait"] = [.text("其 "), .arg("count"), .text(" 个会话将等待它重新上线。")]
+        m["settings.attentionNoCliSignedInShort"] = [.text("未登录任何编程 CLI")]
+        m["settings.attentionNoCliSignedIn"] = [.text("未登录任何编程 CLI")]
+        m["settings.attentionNoCliSignedInDetail"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("cli"), .text("。")]
+        m["settings.attentionNoCliSignedInDetailMany"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("clis"), .text("。")]
+        m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" 未登录")]
+        m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" 已退出登录")]
+        m["settings.attentionSignedOutDetail"] = [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
+        m["settings.attentionSignedOutDetailMany"] = [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")]
+        m["settings.runnerRepair"] = [.text("修复")]
+        m["settings.runnerGitMerge"] = [.text("合并操作")]
+        m["settings.runnerGitRebase"] = [.text("变基操作")]
+        m["settings.runnerGitCherryPick"] = [.text("cherry-pick 操作")]
+        m["settings.runnerGitRevert"] = [.text("回滚操作")]
+        m["settings.runnerGitConflict"] = [.text("冲突状态")]
+        m["settings.attentionCheckoutDetail"] = [.text("清理之前无法合并到此检出目录。点击“修复”会将其中内容保存到 orbit/rescue-… 分支，然后恢复至最新提交。")]
+        m["settings.attentionCheckoutStuck"] = [.arg("workspace"), .text(" 的检出目录卡在"), .arg("operation"), .text("中")]
+        m["settings.runnerQuotaFiveHour"] = [.text("5 小时限额")]
+        m["settings.runnerQuotaDaily"] = [.text("每日限额")]
+        m["settings.runnerQuotaWeekly"] = [.text("每周限额")]
+        m["settings.runnerQuotaWeeklyOpus"] = [.text("Opus 每周限额")]
+        m["settings.runnerQuotaWeeklySonnet"] = [.text("Sonnet 每周限额")]
+        m["settings.runnerQuotaMonthly"] = [.text("每月限额")]
+    }
+
+    private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
+        m["settings.runnerQuotaAnnual"] = [.text("年度限额")]
+        m["settings.runnerQuotaOther"] = [.text("用量限额")]
+        m["settings.attentionQuotaShort"] = [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")]
+        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text("已达 "), .arg("percent"), .text("%")]
+        m["settings.attentionQuotaResets"] = [.text("将于 "), .arg("when"), .text(" 重置。")]
+        m["settings.attentionQuotaDetail"] = [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")]
+        m["settings.attentionQuotaDetailMany"] = [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")]
+        m["settings.runnerSetAReserve"] = [.text("设置保留空间…")]
+        m["settings.attentionDiskFull"] = [.text("磁盘已用 "), .arg("percent"), .text("%")]
+        m["settings.attentionDiskNoReserve"] = [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB。未设置保留空间，任务运行会继续分配至此直到磁盘写满。")]
+        m["settings.attentionDiskBelowReserve"] = [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB，低于保留空间 "), .arg("reserve"), .text(" GB — 新会话和任务运行将等待空间释放。")]
+        m["settings.attentionCantUpdateItself"] = [.text("无法自动更新")]
+        m["settings.runnerCopyCommand"] = [.text("复制命令")]
+        m["settings.attentionCantUpdateItselfDetail"] = [.text("它以普通用户身份运行，无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行 "), .arg("command"), .text("。")]
+        m["settings.attentionInstallFolderNotWritable"] = [.text("安装目录不可写")]
+        m["settings.runnerInstallFolder"] = [.text("其安装目录")]
+        m["settings.attentionUpdatesTurnedOff"] = [.text("自动更新已关闭")]
+        m["settings.attentionUpdaterOff"] = [.text("自动更新程序已关闭")]
+        m["settings.attentionUpdatesTurnOn"] = [.text("要重新开启，请从运行器环境变量中移除 ORBIT_NO_SELFUPDATE 并重启它 — 在 Mac 上直接打开最新版 Orbit 应用即可。")]
+        m["settings.attentionRunnerUpdateFailed"] = [.text("运行器更新失败")]
+        m["settings.attentionUpdateDidntGoThrough"] = [.text("上次更新未能完成")]
+        m["settings.runnerUpdateRunnerNow"] = [.text("立即更新运行器")]
+        m["settings.runnerUpdateRunnerRequested"] = [.text("正在检查运行器新版本 — 无轮次运行时将自动安装。")]
+        m["settings.attentionInstallFolderNotWritableDetail"] = [.text("无法写入 "), .arg("folder"), .text("，因此无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行一次 "), .arg("command"), .text("，之后即可自动更新。")]
+        m["settings.attentionUpdatesTurnedOffDetail"] = [.arg("reason"), .text("，因此不会自动更新 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。")]
+        m["settings.attentionRunnerUpdateFailedDetail"] = [.arg("reason"), .text("。当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。每 10 分钟重试一次 — 点击“立即更新运行器”可马上重试。")]
+        m["settings.attentionEngineUpdateFailed"] = [.arg("engine"), .text(" 更新失败")]
+        m["settings.attentionEngineUpdateDetail"] = [.arg("note"), .text("。Orbit 每 30 分钟重试一次 — 点击“立即更新引擎”可马上重试。")]
+        m["settings.agentFixButton"] = [.text("让代理修复")]
+        m["settings.agentFixFixing"] = [.text("代理正在 "), .arg("workspace"), .text(" 中修复此问题 · ")]
+        m["settings.agentFixOpenSession"] = [.text("打开会话")]
+        m["settings.agentFixFixed"] = [.text("已由代理在 "), .arg("workspace"), .text(" 中修复 · ")]
+        m["settings.agentFixStartsIn"] = [.text("将使用 "), .arg("engine"), .text(" 在此机器的 "), .arg("workspace"), .text(" 中启动一个会话。")]
+        m["settings.agentFixSignInAbove"] = [.text(" 请先在上方登录 "), .arg("engine"), .text(" 以使用此功能。")]
+        m["settings.agentFixSignInBelow"] = [.text(" 请先在下方登录 "), .arg("engine"), .text(" 以使用此功能。")]
+        m["settings.agentFixSignInOnMachinePage"] = [.text(" 请先在机器页面登录 "), .arg("engine"), .text(" 以使用此功能。")]
+        m["settings.agentFixFailed"] = [.text("无法启动代理")]
+        m["settings.attentionDismissUntilNextRelease"] = [.text("在下次 "), .arg("engine"), .text(" 发布前忽略")]
+        m["settings.runnerEngineUpdateDismiss"] = [.text("忽略")]
+        m["settings.runnerUpdateTagAvailable"] = [.text("有可用更新")]
+        m["settings.runnerUpdateTagDraining"] = [.text("暂不接收新任务")]
+        m["settings.runnerUpdateTagRestarting"] = [.text("正在重启")]
+        m["settings.runnerUpdateTagPostponed"] = [.text("已推迟")]
+        m["settings.runnerUpdateAvailableTitle"] = [.arg("version"), .text(" 已可用")]
+        m["settings.runnerUpdateAvailableBody"] = [.text("将在无轮次运行时自动安装。如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")]
+        m["settings.runnerUpdateAvailableBodyQuiet"] = [.text("将在运行器空闲 "), .arg("minutes"), .text(" "), .arg("unit"), .text(" 后自动安装。如果持续繁忙满 1 小时，它将停止接收新任务以便现有轮次结束。")]
+        m["settings.runnerUpdateDrainingTitle"] = [.text("正在更新至 "), .arg("version")]
+        m["settings.runnerUpdateDrainingBody"] = [.arg("version"), .text(" 自 "), .arg("since"), .text(" 起一直等待安装。满 1 小时后它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")]
+        m["settings.runnerUpdateDrainingBodyNoSince"] = [.text("它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")]
+        m["settings.runnerUpdateTurn"] = [.text("个轮次")]
+        m["settings.runnerUpdateTurns"] = [.text("个轮次")]
+        m["settings.runnerUpdateWaitingForOf"] = [.text("正在等待 "), .arg("left"), .text("/"), .arg("of"), .text(" "), .arg("unit")]
+        m["settings.runnerUpdateWaitingFor"] = [.text("正在等待 "), .arg("left"), .text(" "), .arg("unit")]
+        m["settings.runnerUpdateWaitedMinutes"] = [.arg("minutes"), .text(" 分钟")]
+        m["settings.runnerUpdateWaitedHoursMinutes"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.runnerUpdateWaitedHours"] = [.arg("hours"), .text(" 小时")]
+        m["settings.runnerUpdateTurnRunning"] = [.text("已运行 "), .arg("duration")]
+        m["settings.runnerUpdateUntitledTurn"] = [.text("未命名会话")]
+        m["settings.runnerUpdateRestartingTitle"] = [.text("正在重启至 "), .arg("version"), .text("…")]
+        m["settings.runnerUpdateRestartingBody"] = [.text("通常不到 1 分钟。")]
+        m["settings.runnerUpdateRestartingBodyOne"] = [.text("恢复后将继续执行 1 个被中断的轮次。通常不到 1 分钟。")]
+        m["settings.runnerUpdateRestartingBodyMany"] = [.text("恢复后将继续执行 "), .arg("turns"), .text(" 个被中断的轮次。通常不到 1 分钟。")]
+        m["settings.runnerUpdateUpdatedTitle"] = [.text("已更新至 "), .arg("version")]
+        m["settings.runnerUpdateTookSeconds"] = [.arg("seconds"), .text(" 秒")]
+        m["settings.runnerUpdateTookMinutesSeconds"] = [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")]
+        m["settings.runnerUpdateTookMinutes"] = [.arg("minutes"), .text(" 分钟")]
+        m["settings.runnerUpdateUpdatedTook"] = [.text("耗时 "), .arg("took"), .text("。")]
+        m["settings.runnerUpdateResumedOne"] = [.text("已恢复 1 个被中断的轮次。")]
+        m["settings.runnerUpdateResumedMany"] = [.text("已恢复 "), .arg("turns"), .text(" 个被中断的轮次。")]
+        m["settings.runnerUpdateNowTitle"] = [.text("立即更新 "), .arg("runner"), .text("？")]
+        m["settings.runnerUpdateNowBodyNone"] = [.text("当前无正在运行的轮次。将安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。")]
+        m["settings.runnerUpdateNowBodyOne"] = [.text("这将中断当前轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")]
+        m["settings.runnerUpdateNowBodyMany"] = [.text("这将中断这些轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")]
+        m["settings.runnerUpdateNowJobsNote"] = [.text("这些会话中的后台任务会继续运行；它们启动的服务会被停止。等待中的任务将在恢复后启动。")]
+        m["settings.runnerUpdateNowConfirmOne"] = [.text("中断 1 个轮次并更新")]
+        m["settings.runnerUpdateNowConfirmMany"] = [.text("中断 "), .arg("turns"), .text(" 个轮次并更新")]
+        m["settings.runnerUpdateNowFailed"] = [.text("无法更新运行器")]
+        m["settings.runnerUpdateNowToast"] = [.text("正在重启至 "), .arg("version"), .text("…")]
+        m["settings.runnerUpdateInterruptedTo"] = [.text("⊘ 已中断 — 运行器已更新至 "), .arg("version")]
+        m["settings.runnerUpdateInterrupted"] = [.text("⊘ 已中断 — 运行器已更新")]
+        m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" 已推迟至 "), .arg("until")]
+        m["settings.runnerUpdateLater"] = [.text("稍后")]
+        m["settings.runnerUpdateChange"] = [.text("更改")]
+        m["settings.runnerUpdateLaterHour"] = [.text("推迟 1 小时")]
+        m["settings.runnerUpdateLaterTonight"] = [.text("推迟至今晚")]
+        m["settings.runnerUpdateLaterTomorrow"] = [.text("推迟至明天")]
+        m["settings.runnerUpdateLaterUntil"] = [.text("至 "), .arg("clock")]
+        m["settings.runnerUpdatePostponedToast"] = [.text("更新已推迟至 "), .arg("clock"), .text(" — 运行器已恢复接收任务。")]
+        m["settings.runnerUpdatePostponeFailed"] = [.text("无法推迟更新")]
+        m["settings.runnerUpdateNow"] = [.text("立即更新…")]
+        m["settings.runnerUpdateNowConfirmTitle"] = [.text("立即更新至 "), .arg("version"), .text("？")]
+        m["settings.runnerUpdateNowConfirmBody"] = [.text("推迟将被取消。无轮次运行时会立即安装；如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")]
+        m["settings.runnerUpdateNowConfirm"] = [.text("立即更新")]
+        m["settings.runnerUpdatePostponedBody"] = [.text("照常接收任务。到 "), .arg("until"), .text(" 时将再次等待运行中的轮次完成，最长等待 1 小时。")]
+        m["settings.accountCopySignInAgain"] = [.text("重新登录")]
+        m["settings.accountCopySignInWithGoogle"] = [.text("使用 Google 登录")]
+        m["settings.accountCopyEnvKey"] = [.text("环境密钥")]
+        m["settings.accountCopyEnvKeyLine"] = [.text("环境密钥 · 使用你的 Gemini 密钥运行")]
+        m["settings.accountCopyHintUpdate"] = [.text("请更新此运行器以使用 Google 登录。")]
+        m["settings.accountCopyGoogleTermsWarning"] = [.text("Google 条款限制通过第三方工具登录个人账号，你的账号可能会被暂停。")]
+    }
+
+    private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
+        m["settings.accountCopyGoogleTerms"] = [.text("Google 条款")]
+        m["settings.accountCopyRename"] = [.text("重命名…")]
+        m["settings.accountCopyPause"] = [.text("暂停…")]
+        m["settings.accountCopyResumeNow"] = [.text("立即恢复")]
+        m["settings.accountCopyChangeDuration"] = [.text("更改时长…")]
+        m["settings.accountCopyRemove"] = [.text("移除…")]
+        m["settings.accountCopyAddAccount"] = [.text("添加账号")]
+        m["settings.accountCopyEnterCode"] = [.text("在登录页面输入此一次性验证码：")]
+        m["settings.accountCopyCopyCodeAndOpen"] = [.text("复制验证码并打开登录页")]
+        m["settings.accountCopyCopied"] = [.text("已复制")]
+        m["settings.accountCopyOpenPage"] = [.text("打开登录页")]
+        m["settings.accountCopyPasteTheCode"] = [.text("粘贴验证码")]
+        m["settings.accountCopyApproveThenPaste"] = [.text("在页面中批准后，粘贴页面给出的验证码：")]
+        m["settings.accountCopySubmit"] = [.text("提交")]
+        m["settings.accountCopyWaitingForApproval"] = [.text("正在等待你批准…")]
+        m["settings.accountHealthTheProvider"] = [.text("该提供商")]
+        m["settings.accountHealthCheckingAgain"] = [.text("正在重新检查：Orbit 将在下次运行中使用此账号")]
+        m["settings.accountHealthCheckFailed"] = [.text("无法重新检查")]
+        m["settings.accountHealthNeedsActionSaid"] = [.text("需要处理 · "), .arg("product"), .text(" 返回：“"), .arg("said"), .text("”")]
+        m["settings.accountHealthNeedsActionRefused"] = [.text("需要处理 · "), .arg("product"), .text(" 拒绝了此账号")]
+        m["settings.accountHealthNotUsedFailedRuns"] = [.text("暂时停用 · 连续 "), .arg("count"), .text(" 次启动运行失败")]
+        m["settings.accountHealthTryingNow"] = [.text("正在尝试")]
+        m["settings.accountHealthTriedAgainAt"] = [.text("将于 "), .arg("time"), .text(" 重试")]
+        m["settings.accountHealthSince"] = [.text("始于 "), .arg("since")]
+        m["settings.accountPauseLeftHoursMinutes"] = [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.accountPauseLeftHours"] = [.text("剩余 "), .arg("hours"), .text(" 小时")]
+        m["settings.accountPauseLeftMinutes"] = [.text("剩余 "), .arg("minutes"), .text(" 分钟")]
+        m["settings.storageFilesPastedImage"] = [.text("粘贴的图片")]
+        m["settings.storageFilesExpiredOn"] = [.text("已于 "), .arg("date"), .text(" 过期")]
+        m["settings.storageFilesPinned"] = [.text("已固定")]
+        m["settings.storageFilesKeptByEvidence"] = [.text("由证据保留")]
+        m["settings.storageFilesKeptWithSession"] = [.text("随会话保留")]
+        m["settings.storageFilesKeptWithTask"] = [.text("随任务保留")]
+        m["settings.storageFilesCannotDeleteExpired"] = [.text("此文件已过期。")]
+        m["settings.storageFilesCannotDeleteEvidence"] = [.text("证据引用了此文件。该证据被退回或替换满 30 天后方可删除。")]
+        m["settings.storageFilesCannotDeleteConversation"] = [.text("此文件属于某个对话，将在删除该会话时一并清除。")]
+        m["settings.storageFilesAddedOn"] = [.text("添加于 "), .arg("date")]
+        m["settings.storageFilesAlsoIn"] = [.plural("count", ["one": [.text("同时存在于另 "), .arg("count"), .text(" 处")], "other": [.text("同时存在于另 "), .arg("count"), .text(" 处")]])]
+        m["settings.storageFilesDeleteThis"] = [.text("这将释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")]
+        m["settings.storageFilesDeleteEverywhere"] = [.plural("count", ["one": [.text("它将从此处以及另一处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")], "other": [.text("它将从此处以及另外 "), .arg("count"), .text(" 处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")]])]
+        m["settings.storageFilesDownload"] = [.text("下载")]
+        m["settings.storageFilesPin"] = [.text("固定")]
+        m["settings.storageFilesUnpin"] = [.text("取消固定")]
+        m["settings.storageFilesGoToSession"] = [.text("前往会话")]
+        m["settings.storageFilesDeleteEllipsis"] = [.text("删除…")]
+        m["settings.storageFilesMoreFor"] = [.arg("name"), .text(" 的更多操作")]
+        m["settings.storageFilesDeleteTitle"] = [.text("删除 "), .arg("name"), .text("？")]
+        m["settings.storageFilesUnpinFailed"] = [.text("无法取消固定文件")]
+        m["settings.storageFilesPinFailed"] = [.text("无法固定文件")]
+        m["settings.storageFilesDownloadFailed"] = [.text("无法下载文件")]
+        m["settings.storageFilesWeekOf"] = [.arg("week"), .text(" 当周")]
+        m["settings.storageFilesSummary"] = [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")]])]
+        m["settings.storageFilesLoadError"] = [.text("无法读取这些文件。")]
+        m["settings.storageFilesSectionDrive"] = [.text("云盘")]
+        m["settings.storageFilesOrderAria"] = [.text("排序")]
+        m["settings.storageFilesOrderLargest"] = [.text("按大小")]
+        m["settings.storageFilesOrderNewest"] = [.text("按最新")]
+        m["settings.storageFilesShowMore"] = [.text("显示更多")]
+        m["settings.storageFilesEmpty"] = [.text("这里已经没有保留的文件了。")]
+    }
 }

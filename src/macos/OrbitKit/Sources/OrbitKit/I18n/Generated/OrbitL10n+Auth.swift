@@ -194,391 +194,411 @@ extension OrbitL10n {
         public static let deleteDataFooter = "auth.deleteDataFooter"
     }
 
-    static let authEn: [String: [Node]] = [
-        "auth.signIn": [.text("Sign in")],
-        "auth.signInButton": [.text("Sign In")],
-        "auth.signingIn": [.text("Signing in…")],
-        "auth.signOut": [.text("Sign out")],
-        "auth.signedIn": [.text("Signed in")],
-        "auth.switchAccountInstance": [.text("Switch account or instance")],
-        "auth.cancelSignIn": [.text("Cancel sign in")],
-        "auth.welcome": [.text("Welcome, "), .arg("name")],
-        "auth.terms": [.text("By continuing, you agree to the "), .tag(0, [.text("Terms of Service")]), .text(" and "), .tag(1, [.text("Privacy Policy")]), .text(".")],
-        "auth.pageTitleSignIn": [.text("Sign in — Orbit")],
-        "auth.welcomeBack": [.text("Welcome back")],
-        "auth.signInSubtitle": [.text("Sign in to continue to Orbit")],
-        "auth.email": [.text("Email")],
-        "auth.emailPlaceholder": [.text("you@example.com")],
-        "auth.password": [.text("Password")],
-        "auth.passwordPlaceholder": [.text("Enter your password")],
-        "auth.showPassword": [.text("Show password")],
-        "auth.hidePassword": [.text("Hide password")],
-        "auth.or": [.text("or")],
-        "auth.continueWithApple": [.text("Continue with Apple")],
-        "auth.continueWithGoogle": [.text("Continue with Google")],
-        "auth.signupAppleAndGoogle": [.text("New to Orbit? Continue with Apple or Google to create an account.")],
-        "auth.signupAppleOnly": [.text("New to Orbit? Sign in with Apple to create an account.")],
-        "auth.signupGoogleOnly": [.text("New to Orbit? Continue with Google to create an account.")],
-        "auth.couldNotSignIn": [.text("Couldn't sign in")],
-        "auth.navDownload": [.text("Download")],
-        "auth.navDocs": [.text("Docs")],
-        "auth.navPricing": [.text("Pricing")],
-        "auth.openOrbit": [.text("Open Orbit")],
-        "auth.getStarted": [.text("Get started")],
-        "auth.changeServer": [.text("Change server")],
-        "auth.serverTitle": [.text("Server")],
-        "auth.serverAddress": [.text("Server address")],
-        "auth.serverHint": [.text("For self-hosted Orbit. Leave as "), .arg("server"), .text(" unless your admin gave you another address.")],
-        "auth.serverInvalid": [.text("Enter a valid server address.")],
-        "auth.serverInvalidUrl": [.text("Enter a valid instance URL")],
-        "auth.serverReset": [.text("Reset to "), .arg("server")],
-        "auth.sessionExpired": [.text("Your session expired. Sign in again.")],
-        "auth.errorInvalidAddress": [.text("Enter an instance address without credentials, query or fragment.")],
-        "auth.errorInvalidCredentials": [.text("Incorrect email or password.")],
-        "auth.errorTooManyAttempts": [.text("Too many sign-in attempts. Wait a few minutes, then try again.")],
-        "auth.errorNetwork": [.text("Couldn't reach the server — check the instance URL and your network connection.")],
-        "auth.errorStorage": [.text("Could not access secure storage. Sign in again.")],
-        "auth.errorTokenNotStored": [.text("Signed in, but this device couldn't save the session to the Keychain.")],
-        "auth.errorServer": [.text("The server ran into an error. Try again in a moment.")],
-        "auth.errorUnexpected": [.text("Sign-in failed — the server's answer wasn't an Orbit sign-in. Check the instance URL.")],
-        "auth.errorAccountDisabled": [.text("This Orbit account is disabled. Ask an administrator to enable it again.")],
-        "auth.errorSetupRequired": [.text("This Orbit server has no accounts yet. Create its first administrator in a browser at /setup, with an email and a password.")],
-        "auth.errorSetupRequiredWeb": [.text("This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password.")],
-        "auth.errorGoogleFailed": [.text("Couldn't sign in with Google. Continue with Google to try again, or sign in with your password.")],
-        "auth.errorGoogleUnavailable": [.text("Couldn't open Google sign-in on this device. Try again, or sign in with your password.")],
-        "auth.errorGoogleUnavailableAndroid": [.text("No browser on this device can open Google sign-in. Install or enable a browser, or sign in with your password.")],
-        "auth.errorGoogleInterrupted": [.text("Google sign-in was interrupted before it finished. Continue with Google to try again.")],
-        "auth.errorGoogleStateMismatch": [.text("That Google sign-in didn't match the one this app started, so it wasn't used. Continue with Google again.")],
-        "auth.errorGoogleNotConfigured": [.text("Google sign-in is turned off on this server. Sign in with your email and password, or ask an administrator to turn it on.")],
-        "auth.errorGoogleNotConfiguredWeb": [.text("Google sign-in is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")],
-        "auth.errorGoogleRateLimited": [.text("Too many Google sign-ins from your network. Wait a minute, then continue with Google again.")],
-        "auth.errorGoogleSignInBusy": [.text("Too many Google sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Google again, or sign in with your password.")],
-        "auth.errorGoogleBadRequest": [.text("Orbit couldn't start Google sign-in from this app. Continue with Google to try again; if it keeps failing, sign in with your password.")],
-        "auth.errorGoogleBadRequestWeb": [.text("Orbit couldn't start Google sign-in from this page. Reload the page, then continue with Google again; if it keeps failing, sign in with your password.")],
-        "auth.errorGoogleFlowExpired": [.text("That Google sign-in expired before it finished. Continue with Google to try again.")],
-        "auth.errorGoogleFlowExpiredWeb": [.text("That Google sign-in expired or was finished in a different browser. Continue with Google again from this page.")],
-        "auth.errorGoogleCancelled": [.text("Google sign-in was cancelled. Continue with Google to try again, or sign in with your password.")],
-        "auth.errorGoogleExchangeFailed": [.text("Orbit couldn't confirm your sign-in with Google. Try again in a moment; if it keeps failing, ask an administrator to check this server's Google sign-in settings.")],
-        "auth.errorGoogleEmailUnverified": [.text("Your Google account's email address isn't verified. Verify it with Google, then continue with Google again.")],
-        "auth.errorGoogleFlowMismatch": [.text("This Google sign-in expired or was already used. Continue with Google to try again.")],
-        "auth.errorGoogleFlowMismatchWeb": [.text("This Google sign-in expired or was already used. Continue with Google again from this page.")],
-        "auth.errorGoogleEmailAmbiguous": [.text("More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")],
-        "auth.errorGoogleAccountMismatch": [.text("The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.")],
-        "auth.errorGoogleEmailNotAuthoritative": [.text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web.")],
-        "auth.errorGoogleEmailNotAuthoritativeWeb": [.text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page.")],
-        "auth.errorGoogleAccountNotFound": [.text("No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.")],
-        "auth.errorGoogleNotFromThisTab": [.text("This Google sign-in didn't start in this browser tab, so it can't finish here. Continue with Google again from this page.")],
-        "auth.errorGoogleUnstartable": [.text("Couldn't start Google sign-in in this browser. Make sure Orbit is open over HTTPS, then try again.")],
-        "auth.errorAppleFailed": [.text("Couldn't sign in with Apple. Try again, or sign in with your password.")],
-        "auth.errorAppleFailedWeb": [.text("Couldn't sign in with Apple. Continue with Apple to try again, or sign in with your password.")],
-        "auth.errorAppleNotConfigured": [.text("Sign in with Apple is turned off on this server. Sign in with your email and password.")],
-        "auth.errorAppleNotConfiguredWeb": [.text("Sign in with Apple is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")],
-        "auth.errorAppleRateLimited": [.text("Too many Apple sign-ins from your network. Wait a minute, then try again.")],
-        "auth.errorAppleRateLimitedWeb": [.text("Too many Apple sign-ins from your network. Wait a minute, then continue with Apple again.")],
-        "auth.errorAppleSignInBusyWeb": [.text("Too many Apple sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Apple again, or sign in with your password.")],
-        "auth.errorAppleBadRequestWeb": [.text("Orbit couldn't start Sign in with Apple from this page. Reload the page, then continue with Apple again; if it keeps failing, sign in with your password.")],
-        "auth.errorAppleFlowExpiredWeb": [.text("That Sign in with Apple expired or was finished in a different browser. Continue with Apple again from this page.")],
-        "auth.errorAppleCancelledWeb": [.text("Sign in with Apple was cancelled. Continue with Apple to try again, or sign in with your password.")],
-        "auth.errorAppleSignInFailed": [.text("Orbit couldn't confirm your sign-in with Apple. Try again.")],
-        "auth.errorAppleSignInFailedWeb": [.text("Orbit couldn't confirm your sign-in with Apple. Try again in a moment, or sign in with your password.")],
-        "auth.errorAppleFlowMismatchWeb": [.text("This Sign in with Apple expired or was already used. Continue with Apple again from this page.")],
-        "auth.errorAppleEmailMissing": [.text("Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead.")],
-        "auth.errorAppleEmailAmbiguous": [.text("More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")],
-        "auth.errorAppleAccountMismatch": [.text("The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.")],
-        "auth.errorAppleEmailNotAuthoritative": [.text("Apple can't confirm that this email address is still yours. Sign in with your password or Google instead.")],
-        "auth.errorAppleAccountNotFound": [.text("No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.")],
-        "auth.errorAppleNotFromThisTab": [.text("This Sign in with Apple didn't start in this browser tab, so it can't finish here. Continue with Apple again from this page.")],
-        "auth.errorAppleUnstartable": [.text("Couldn't start Sign in with Apple in this browser. Make sure Orbit is open over HTTPS, then try again.")],
-        "auth.enrollMachine": [.text("Machine")],
-        "auth.enrollHostname": [.text("Hostname")],
-        "auth.enrollLabels": [.text("Labels")],
-        "auth.enrollFrom": [.text("From")],
-        "auth.enrollSameNetwork": [.text(" · same network as this browser")],
-        "auth.enrollAccount": [.text("Account")],
-        "auth.enrollSwitch": [.text("Switch")],
-        "auth.enrollExpires": [.text("Expires")],
-        "auth.enrollExpiresIn": [.text("in "), .arg("time")],
-        "auth.enrollCouldNotRegister": [.text("Couldn't register this machine")],
-        "auth.enrollCouldNotDeny": [.text("Couldn't deny this request")],
-        "auth.enrollLinkExpired": [.text("This link has expired")],
-        "auth.enrollLinkMissingCode": [.text("This link is missing its code")],
-        "auth.enrollExpiredDetail": [.text("A register link works once, for 10 minutes. Run "), .tag(0, [.text("orbit register")]), .text(" on the machine again — it prints a new one.")],
-        "auth.enrollMissingCodeDetail": [.text("Open the link that "), .tag(0, [.text("orbit register")]), .text(" printed in your terminal.")],
-        "auth.enrollCopyCommand": [.text("Copy orbit register")],
-        "auth.enrollCommandCopied": [.text("Command copied")],
-        "auth.enrollCopyCommandFailed": [.text("Couldn't copy the command")],
-        "auth.enrollGoToOrbit": [.text("Go to Orbit")],
-        "auth.enrollRegisteredTitle": [.text("Machine registered")],
-        "auth.enrollRegisteredDetail": [.tag(0, [.arg("name")]), .text(" is on your account. Go back to the terminal — it finishes setting up by itself.")],
-        "auth.enrollNextTitle": [.text("Next: start your first session")],
-        "auth.enrollNextBody": [.text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")],
-        "auth.enrollStartSession": [.text("Start a session")],
-        "auth.enrollOpenMachine": [.text("Open machine instead")],
-        "auth.enrollDeniedTitle": [.text("Request denied")],
-        "auth.enrollDeniedDetail": [.text("Nothing was added to your account. "), .tag(0, [.text("orbit register")]), .text(" in that terminal stops and says the request was denied.")],
-        "auth.enrollReregisterTitle": [.text("Re-register this machine?")],
-        "auth.enrollApproveTitle": [.text("Approve this machine?")],
-        "auth.enrollPendingSubtitle": [.text("A terminal ran "), .tag(0, [.text("orbit register")]), .text(" and is waiting. Approve only if that was you, just now.")],
-        "auth.enrollVerificationCode": [.text("Verification code")],
-        "auth.enrollVerificationCodeHint": [.text("It should match the code in your terminal.")],
-        "auth.enrollConflictTitle": [.text("\""), .arg("name"), .text("\" is already on your account")],
-        "auth.enrollConflictLastSeen": [.text("Last online "), .arg("ago"), .text(". ")],
-        "auth.enrollConflictDetail": [.text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), .tag(0, [.arg("command")]), .text(" on it.")],
-        "auth.enrollApproving": [.text("Approving…")],
-        "auth.enrollReregister": [.text("Re-register")],
-        "auth.enrollApprove": [.text("Approve")],
-        "auth.enrollDeny": [.text("Deny")],
-        "auth.enrollNote": [.text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")],
-        "auth.setupTitle": [.text("🛰 Orbit · First-run setup")],
-        "auth.setupIntro": [.text("Create the first account for this deployment. This screen is shown only until the first user exists.")],
-        "auth.setupName": [.text("Name")],
-        "auth.setupNamePlaceholder": [.text("Defaults to the email name")],
-        "auth.setupConfirmPassword": [.text("Confirm password")],
-        "auth.setupSubmit": [.text("Create account & sign in")],
-        "auth.setupErrorEmailRequired": [.text("Please enter Email")],
-        "auth.setupErrorEmailInvalid": [.text("Email is not a valid email")],
-        "auth.setupErrorPasswordRequired": [.text("Please enter Password")],
-        "auth.setupErrorPasswordShort": [.text("Password must be at least 6 characters")],
-        "auth.setupErrorConfirmRequired": [.text("Please enter Confirm password")],
-        "auth.setupErrorPasswordMismatch": [.text("passwords do not match")],
-        "auth.setupCreateFailed": [.text("Couldn't create the account")],
-        "auth.cliLoginTitle": [.text("🔑 Approve orbit login")],
-        "auth.cliLoginTokenName": [.text("Token name")],
-        "auth.cliLoginScopes": [.text("Scopes")],
-        "auth.cliLoginExpires": [.text("Expires")],
-        "auth.cliLoginRequestedFrom": [.text("Requested from")],
-        "auth.cliLoginUnknownHost": [.text("Unknown host")],
-        "auth.cliLoginCode": [.text("Code")],
-        "auth.cliLoginLifetime": [.plural("days", ["one": [.arg("days"), .text(" day, until about "), .arg("date")], "other": [.arg("days"), .text(" days, until about "), .arg("date")]])],
-        "auth.cliLoginMissingCode": [.text("Missing login code. Open the link orbit login printed in your terminal.")],
-        "auth.cliLoginApproveFailed": [.text("Couldn't approve this login")],
-        "auth.cliLoginDenyFailed": [.text("Couldn't deny this login")],
-        "auth.cliLoginCannotApprove": [.text("Cannot approve this login")],
-        "auth.cliLoginApprovedTitle": [.text("Login approved")],
-        "auth.cliLoginApprovedDetail": [.text("Return to your terminal — orbit login collects the token \""), .arg("name"), .text("\" and finishes by itself.")],
-        "auth.cliLoginDeniedTitle": [.text("Login denied")],
-        "auth.cliLoginDeniedDetail": [.text("No token was issued. orbit login in that terminal stops and says the request was denied.")],
-        "auth.cliLoginPrompt": [.text("A terminal is asking for a personal access token that acts as you. Approve it only if you just ran "), .tag(0, [.text("orbit login")]), .text(" and the code below matches the one it shows.")],
-        "auth.cliLoginNameInUseTitle": [.text("You already have an access token named \""), .arg("name"), .text("\".")],
-        "auth.cliLoginNameInUseDetail": [.text("Revoke it under Settings → Access tokens, or run "), .tag(0, [.text("orbit login --name")]), .text(" with another name.")],
-        "auth.deleteAccountTitle": [.text("Delete your Orbit account")],
-        "auth.deleteAccountIntro": [.text("You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account.")],
-        "auth.deleteAccountHowTitle": [.text("How to delete it")],
-        "auth.deleteAccountHowApp": [.tag(0, [.text("In the Android, iPhone, iPad or Mac app:")]), .text(" open Settings and choose Delete Account, then confirm.")],
-        "auth.deleteAccountHowEmail": [.tag(0, [.text("Without the app:")]), .text(" write to "), .tag(1, [.arg("email")]), .text(" from the email address you sign in with, asking us to delete your account. We confirm by replying to that address, then delete the account.")],
-        "auth.deleteAccountWhatDeletedTitle": [.text("What is deleted")],
-        "auth.deleteAccountWhatDeletedImmediate": [.text("At once: you are signed out on every device, and your sign-in methods (password, Google and Apple sign-in), access tokens, registered devices, stored keys and connections are removed. Your email address, name, photo and preferences are erased.")],
-        "auth.deleteAccountWhatDeletedWithin30Days": [.text("Within 30 days: everything the account owns, including its workspaces, sessions, tasks, projects and files.")],
-        "auth.deleteAccountWhatKeptTitle": [.text("What is kept")],
-        "auth.deleteAccountWhatKeptBody": [.text("Records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleting an account cannot be undone.")],
-        "auth.deleteAccountFooter": [.text("To delete some of your data and keep your account, see "), .tag(0, [.text("Delete your data")]), .text(". Our "), .tag(1, [.text("Privacy Policy")]), .text(" explains what we collect and why.")],
-        "auth.deleteDataTitle": [.text("Delete your Orbit data")],
-        "auth.deleteDataIntro": [.text("You can delete some or all of your data without deleting your Orbit account. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account and the same data.")],
-        "auth.deleteDataYourselfTitle": [.text("Delete it yourself")],
-        "auth.deleteDataSessions": [.tag(0, [.text("Sessions and their messages:")]), .text(" choose Move to Trash on a session. Sessions in Trash are deleted permanently after 30 days, or at once when you choose Delete Permanently.")],
-        "auth.deleteDataFiles": [.tag(0, [.text("Files:")]), .text(" delete a file or folder in Drive, then delete it permanently from Drive's Trash, or empty Trash. Settings → Storage shows what your files take up and deletes a file everywhere your account keeps it.")],
-        "auth.deleteDataTasks": [.tag(0, [.text("Tasks and projects:")]), .text(" open a task and choose Delete task, or delete a project once its tasks are gone.")],
-        "auth.deleteDataProfile": [.tag(0, [.text("Profile:")]), .text(" in Settings, remove your photo or change your name.")],
-        "auth.deleteDataKeys": [.tag(0, [.text("Keys, tokens and connections:")]), .text(" in Settings, delete the API keys, access tokens and connected accounts you have added.")],
-        "auth.deleteDataWorkspaces": [.tag(0, [.text("Workspaces and machines:")]), .text(" in Settings, remove the ones you no longer use.")],
-        "auth.deleteDataAskTitle": [.text("Ask us to delete it")],
-        "auth.deleteDataAskBody": [.text("To delete data you cannot delete in the app, or all of your data while keeping your account, write to "), .tag(0, [.arg("email")]), .text(" from the email address you sign in with and say what you want deleted. We confirm by replying to that address, then delete it within 30 days.")],
-        "auth.deleteDataWhatKeptTitle": [.text("What is kept")],
-        "auth.deleteDataWhatKeptBody": [.text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored.")],
-        "auth.deleteDataFooter": [.text("To delete your account and all of its data instead, see "), .tag(0, [.text("Delete your account")]), .text(". Our "), .tag(1, [.text("Privacy Policy")]), .text(" explains what we collect and why.")],
-    ]
+    static let authEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 191)
+        fillAuthEn0(&m)
+        fillAuthEn1(&m)
+        return m
+    }()
 
-    static let authZhHans: [String: [Node]] = [
-        "auth.signIn": [.text("登录")],
-        "auth.signInButton": [.text("登录")],
-        "auth.signingIn": [.text("正在登录…")],
-        "auth.signOut": [.text("退出登录")],
-        "auth.signedIn": [.text("已登录")],
-        "auth.switchAccountInstance": [.text("切换账号或服务器")],
-        "auth.cancelSignIn": [.text("取消登录")],
-        "auth.welcome": [.text("欢迎，"), .arg("name")],
-        "auth.terms": [.text("继续即表示你同意"), .tag(0, [.text("服务条款")]), .text("和"), .tag(1, [.text("隐私政策")]), .text("。")],
-        "auth.pageTitleSignIn": [.text("登录 — Orbit")],
-        "auth.welcomeBack": [.text("欢迎回来")],
-        "auth.signInSubtitle": [.text("登录以继续使用 Orbit")],
-        "auth.email": [.text("邮箱")],
-        "auth.emailPlaceholder": [.text("you@example.com")],
-        "auth.password": [.text("密码")],
-        "auth.passwordPlaceholder": [.text("输入密码")],
-        "auth.showPassword": [.text("显示密码")],
-        "auth.hidePassword": [.text("隐藏密码")],
-        "auth.or": [.text("或")],
-        "auth.continueWithApple": [.text("通过 Apple 继续")],
-        "auth.continueWithGoogle": [.text("通过 Google 继续")],
-        "auth.signupAppleAndGoogle": [.text("首次使用 Orbit？通过 Apple 或 Google 继续以创建账号。")],
-        "auth.signupAppleOnly": [.text("首次使用 Orbit？通过 Apple 登录以创建账号。")],
-        "auth.signupGoogleOnly": [.text("首次使用 Orbit？通过 Google 继续以创建账号。")],
-        "auth.couldNotSignIn": [.text("无法登录")],
-        "auth.navDownload": [.text("下载")],
-        "auth.navDocs": [.text("文档")],
-        "auth.navPricing": [.text("定价")],
-        "auth.openOrbit": [.text("打开 Orbit")],
-        "auth.getStarted": [.text("开始使用")],
-        "auth.changeServer": [.text("更改服务器")],
-        "auth.serverTitle": [.text("服务器")],
-        "auth.serverAddress": [.text("服务器地址")],
-        "auth.serverHint": [.text("用于自托管 Orbit。除非管理员提供了其他地址，否则请保持为 "), .arg("server"), .text("。")],
-        "auth.serverInvalid": [.text("请输入有效的服务器地址。")],
-        "auth.serverInvalidUrl": [.text("请输入有效的服务器地址")],
-        "auth.serverReset": [.text("重置为 "), .arg("server")],
-        "auth.sessionExpired": [.text("登录状态已过期，请重新登录。")],
-        "auth.errorInvalidAddress": [.text("请输入不含凭据、查询参数或片段的服务器地址。")],
-        "auth.errorInvalidCredentials": [.text("邮箱或密码不正确。")],
-        "auth.errorTooManyAttempts": [.text("登录尝试次数过多，请几分钟后再试。")],
-        "auth.errorNetwork": [.text("无法连接到服务器，请检查服务器地址和网络连接。")],
-        "auth.errorStorage": [.text("无法访问安全存储，请重新登录。")],
-        "auth.errorTokenNotStored": [.text("已登录，但此设备无法将会话保存到钥匙串。")],
-        "auth.errorServer": [.text("服务器发生错误，请稍后再试。")],
-        "auth.errorUnexpected": [.text("登录失败：服务器返回的不是 Orbit 登录响应，请检查服务器地址。")],
-        "auth.errorAccountDisabled": [.text("此 Orbit 账号已被停用，请联系管理员重新启用。")],
-        "auth.errorSetupRequired": [.text("此 Orbit 服务器尚无账号。请在浏览器中访问 /setup，使用邮箱和密码创建首位管理员。")],
-        "auth.errorSetupRequiredWeb": [.text("此 Orbit 服务器尚无账号。请在 /setup 使用邮箱和密码创建首位管理员。")],
-        "auth.errorGoogleFailed": [.text("无法通过 Google 登录。请重新通过 Google 继续，或使用密码登录。")],
-        "auth.errorGoogleUnavailable": [.text("无法在此设备上打开 Google 登录。请重试，或使用密码登录。")],
-        "auth.errorGoogleUnavailableAndroid": [.text("此设备上没有可打开 Google 登录的浏览器。请安装或启用浏览器，或使用密码登录。")],
-        "auth.errorGoogleInterrupted": [.text("Google 登录在完成前被中断。请重新通过 Google 继续。")],
-        "auth.errorGoogleStateMismatch": [.text("该 Google 登录与此应用发起的请求不匹配，未被使用。请重新通过 Google 继续。")],
-        "auth.errorGoogleNotConfigured": [.text("此服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")],
-        "auth.errorGoogleNotConfiguredWeb": [.text("此 Orbit 服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")],
-        "auth.errorGoogleRateLimited": [.text("你所在网络的 Google 登录请求过多。请等待一分钟后再试。")],
-        "auth.errorGoogleSignInBusy": [.text("此 Orbit 服务器上正在进行的 Google 登录过多。请几分钟后再试，或使用密码登录。")],
-        "auth.errorGoogleBadRequest": [.text("Orbit 无法从此应用启动 Google 登录。请重试；若仍失败，请使用密码登录。")],
-        "auth.errorGoogleBadRequestWeb": [.text("Orbit 无法从此页面启动 Google 登录。请刷新页面后重试；若仍失败，请使用密码登录。")],
-        "auth.errorGoogleFlowExpired": [.text("该 Google 登录在完成前已过期。请重新通过 Google 继续。")],
-        "auth.errorGoogleFlowExpiredWeb": [.text("该 Google 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Google 继续。")],
-        "auth.errorGoogleCancelled": [.text("已取消 Google 登录。请重新通过 Google 继续，或使用密码登录。")],
-        "auth.errorGoogleExchangeFailed": [.text("Orbit 无法向 Google 确认你的登录。请稍后再试；若仍失败，请联系管理员检查此服务器的 Google 登录配置。")],
-        "auth.errorGoogleEmailUnverified": [.text("你的 Google 账号邮箱尚未验证。请先在 Google 验证后再试。")],
-        "auth.errorGoogleFlowMismatch": [.text("此 Google 登录已过期或已被使用。请重新通过 Google 继续。")],
-        "auth.errorGoogleFlowMismatchWeb": [.text("此 Google 登录已过期或已被使用。请从此页面重新通过 Google 继续。")],
-        "auth.errorGoogleEmailAmbiguous": [.text("有多个 Orbit 账号使用此邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")],
-        "auth.errorGoogleAccountMismatch": [.text("使用此邮箱的 Orbit 账号已关联另一个 Google 账号。请使用该 Google 账号继续，或使用密码登录。")],
-        "auth.errorGoogleEmailNotAuthoritative": [.text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在 Orbit 网页版的个人资料页关联 Google。")],
-        "auth.errorGoogleEmailNotAuthoritativeWeb": [.text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在个人资料页关联 Google。")],
-        "auth.errorGoogleAccountNotFound": [.text("尚无 Orbit 账号关联此 Google 账号。请联系管理员为你的邮箱创建账号后再试。")],
-        "auth.errorGoogleNotFromThisTab": [.text("此 Google 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Google 继续。")],
-        "auth.errorGoogleUnstartable": [.text("无法在此浏览器中启动 Google 登录。请确保通过 HTTPS 打开 Orbit 后重试。")],
-        "auth.errorAppleFailed": [.text("无法通过 Apple 登录。请重试，或使用密码登录。")],
-        "auth.errorAppleFailedWeb": [.text("无法通过 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")],
-        "auth.errorAppleNotConfigured": [.text("此服务器已关闭 Apple 登录。请使用邮箱和密码登录。")],
-        "auth.errorAppleNotConfiguredWeb": [.text("此 Orbit 服务器已关闭 Apple 登录。请使用邮箱和密码登录，或联系管理员开启。")],
-        "auth.errorAppleRateLimited": [.text("你所在网络的 Apple 登录请求过多。请等待一分钟后再试。")],
-        "auth.errorAppleRateLimitedWeb": [.text("你所在网络的 Apple 登录请求过多。请等待一分钟后重新通过 Apple 继续。")],
-        "auth.errorAppleSignInBusyWeb": [.text("此 Orbit 服务器上正在进行的 Apple 登录过多。请几分钟后再试，或使用密码登录。")],
-        "auth.errorAppleBadRequestWeb": [.text("Orbit 无法从此页面启动 Apple 登录。请刷新页面后重试；若仍失败，请使用密码登录。")],
-        "auth.errorAppleFlowExpiredWeb": [.text("该 Apple 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Apple 继续。")],
-        "auth.errorAppleCancelledWeb": [.text("已取消 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")],
-        "auth.errorAppleSignInFailed": [.text("Orbit 无法向 Apple 确认你的登录。请重试。")],
-        "auth.errorAppleSignInFailedWeb": [.text("Orbit 无法向 Apple 确认你的登录。请稍后再试，或使用密码登录。")],
-        "auth.errorAppleFlowMismatchWeb": [.text("此 Apple 登录已过期或已被使用。请从此页面重新通过 Apple 继续。")],
-        "auth.errorAppleEmailMissing": [.text("Apple 未为此 Apple ID 共享邮箱地址。请改用密码或 Google 登录。")],
-        "auth.errorAppleEmailAmbiguous": [.text("有多个 Orbit 账号使用你的 Apple ID 邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")],
-        "auth.errorAppleAccountMismatch": [.text("使用此邮箱的 Orbit 账号已关联另一个 Apple ID。请使用该 Apple ID 或密码登录。")],
-        "auth.errorAppleEmailNotAuthoritative": [.text("Apple 无法确认此邮箱仍属于你。请改用密码或 Google 登录。")],
-        "auth.errorAppleAccountNotFound": [.text("尚无 Orbit 账号关联此 Apple ID。请联系管理员为你的邮箱创建账号，或换用其他方式登录。")],
-        "auth.errorAppleNotFromThisTab": [.text("此 Apple 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Apple 继续。")],
-        "auth.errorAppleUnstartable": [.text("无法在此浏览器中启动 Apple 登录。请确保通过 HTTPS 打开 Orbit 后重试。")],
-        "auth.enrollMachine": [.text("机器")],
-        "auth.enrollHostname": [.text("主机名")],
-        "auth.enrollLabels": [.text("标签")],
-        "auth.enrollFrom": [.text("来源")],
-        "auth.enrollSameNetwork": [.text(" · 与当前浏览器同一网络")],
-        "auth.enrollAccount": [.text("账号")],
-        "auth.enrollSwitch": [.text("切换")],
-        "auth.enrollExpires": [.text("过期时间")],
-        "auth.enrollExpiresIn": [.arg("time"), .text("后")],
-        "auth.enrollCouldNotRegister": [.text("无法注册此机器")],
-        "auth.enrollCouldNotDeny": [.text("无法拒绝此请求")],
-        "auth.enrollLinkExpired": [.text("此链接已过期")],
-        "auth.enrollLinkMissingCode": [.text("此链接缺少验证码")],
-        "auth.enrollExpiredDetail": [.text("注册链接仅可使用一次，有效期 10 分钟。请在机器上重新运行 "), .tag(0, [.text("orbit register")]), .text(" 获取新链接。")],
-        "auth.enrollMissingCodeDetail": [.text("请打开终端中 "), .tag(0, [.text("orbit register")]), .text(" 输出的链接。")],
-        "auth.enrollCopyCommand": [.text("复制 orbit register")],
-        "auth.enrollCommandCopied": [.text("已复制命令")],
-        "auth.enrollCopyCommandFailed": [.text("无法复制命令")],
-        "auth.enrollGoToOrbit": [.text("前往 Orbit")],
-        "auth.enrollRegisteredTitle": [.text("机器已注册")],
-        "auth.enrollRegisteredDetail": [.tag(0, [.arg("name")]), .text(" 已添加到你的账号。返回终端，它会自动完成后续配置。")],
-        "auth.enrollNextTitle": [.text("下一步：开始你的第一个会话")],
-        "auth.enrollNextBody": [.text("告诉它你想做什么。Orbit 会在同一页面询问仅能由你决定的两件事：工作目录，以及要登录的编程 CLI。")],
-        "auth.enrollStartSession": [.text("开始会话")],
-        "auth.enrollOpenMachine": [.text("改为打开机器页面")],
-        "auth.enrollDeniedTitle": [.text("请求已拒绝")],
-        "auth.enrollDeniedDetail": [.text("未向你的账号添加任何机器。终端中的 "), .tag(0, [.text("orbit register")]), .text(" 将停止并提示请求已被拒绝。")],
-        "auth.enrollReregisterTitle": [.text("重新注册此机器？")],
-        "auth.enrollApproveTitle": [.text("批准此机器？")],
-        "auth.enrollPendingSubtitle": [.text("有终端运行了 "), .tag(0, [.text("orbit register")]), .text(" 并正在等待。仅在确认是你本人刚刚操作时批准。")],
-        "auth.enrollVerificationCode": [.text("验证码")],
-        "auth.enrollVerificationCodeHint": [.text("请核对是否与终端显示的验证码一致。")],
-        "auth.enrollConflictTitle": [.text("“"), .arg("name"), .text("”已在你的账号中")],
-        "auth.enrollConflictLastSeen": [.text("上次在线："), .arg("ago"), .text("。")],
-        "auth.enrollConflictDetail": [.text("批准后会颁发新凭据并使旧凭据失效，其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该电脑上运行 "), .tag(0, [.arg("command")]), .text("。")],
-        "auth.enrollApproving": [.text("正在批准…")],
-        "auth.enrollReregister": [.text("重新注册")],
-        "auth.enrollApprove": [.text("批准")],
-        "auth.enrollDeny": [.text("拒绝")],
-        "auth.enrollNote": [.text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行 Agent。你随时可以在「设置 → 机器与模型」中移除它。")],
-        "auth.setupTitle": [.text("🛰 Orbit · 首次初始化")],
-        "auth.setupIntro": [.text("为此部署创建首个账号。仅在尚未存在任何用户时显示此页面。")],
-        "auth.setupName": [.text("名称")],
-        "auth.setupNamePlaceholder": [.text("默认使用邮箱前缀")],
-        "auth.setupConfirmPassword": [.text("确认密码")],
-        "auth.setupSubmit": [.text("创建账号并登录")],
-        "auth.setupErrorEmailRequired": [.text("请输入邮箱")],
-        "auth.setupErrorEmailInvalid": [.text("邮箱格式不正确")],
-        "auth.setupErrorPasswordRequired": [.text("请输入密码")],
-        "auth.setupErrorPasswordShort": [.text("密码至少需要 6 个字符")],
-        "auth.setupErrorConfirmRequired": [.text("请再次输入密码")],
-        "auth.setupErrorPasswordMismatch": [.text("两次输入的密码不一致")],
-        "auth.setupCreateFailed": [.text("无法创建账号")],
-        "auth.cliLoginTitle": [.text("🔑 批准 orbit login")],
-        "auth.cliLoginTokenName": [.text("令牌名称")],
-        "auth.cliLoginScopes": [.text("权限范围")],
-        "auth.cliLoginExpires": [.text("过期时间")],
-        "auth.cliLoginRequestedFrom": [.text("请求来源")],
-        "auth.cliLoginUnknownHost": [.text("未知主机")],
-        "auth.cliLoginCode": [.text("验证码")],
-        "auth.cliLoginLifetime": [.plural("days", ["one": [.arg("days"), .text(" 天，约至 "), .arg("date")], "other": [.arg("days"), .text(" 天，约至 "), .arg("date")]])],
-        "auth.cliLoginMissingCode": [.text("缺少登录验证码。请打开终端中 orbit login 输出的链接。")],
-        "auth.cliLoginApproveFailed": [.text("无法批准此登录")],
-        "auth.cliLoginDenyFailed": [.text("无法拒绝此登录")],
-        "auth.cliLoginCannotApprove": [.text("无法批准此登录")],
-        "auth.cliLoginApprovedTitle": [.text("登录已批准")],
-        "auth.cliLoginApprovedDetail": [.text("返回终端，orbit login 将获取令牌“"), .arg("name"), .text("”并自动完成。")],
-        "auth.cliLoginDeniedTitle": [.text("登录已拒绝")],
-        "auth.cliLoginDeniedDetail": [.text("未颁发令牌。终端中的 orbit login 将停止并提示请求已被拒绝。")],
-        "auth.cliLoginPrompt": [.text("有终端正在请求一个代表你的个人访问令牌。仅在确认是你本人刚刚运行 "), .tag(0, [.text("orbit login")]), .text(" 且下方验证码一致时批准。")],
-        "auth.cliLoginNameInUseTitle": [.text("你已有一个名为“"), .arg("name"), .text("”的访问令牌。")],
-        "auth.cliLoginNameInUseDetail": [.text("请在「设置 → 访问令牌」中吊销它，或运行 "), .tag(0, [.text("orbit login --name")]), .text(" 指定其他名称。")],
-        "auth.deleteAccountTitle": [.text("删除你的 Orbit 账号")],
-        "auth.deleteAccountIntro": [.text("你可以随时删除自己的 Orbit 账号及归属数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号。")],
-        "auth.deleteAccountHowTitle": [.text("如何删除")],
-        "auth.deleteAccountHowApp": [.tag(0, [.text("在 Android、iPhone、iPad 或 Mac 应用中：")]), .text("打开「设置」，选择「删除账号」并确认。")],
-        "auth.deleteAccountHowEmail": [.tag(0, [.text("没有应用时：")]), .text("使用登录邮箱致信 "), .tag(1, [.arg("email")]), .text(" 请求删除账号。我们会在回复该邮箱确认后删除账号。")],
-        "auth.deleteAccountWhatDeletedTitle": [.text("将删除哪些内容")],
-        "auth.deleteAccountWhatDeletedImmediate": [.text("立即执行：所有设备退出登录，并移除你的登录方式（密码、Google 和 Apple 登录）、访问令牌、已注册设备、保存的密钥和连接；同时清除你的邮箱地址、姓名、头像和偏好设置。")],
-        "auth.deleteAccountWhatDeletedWithin30Days": [.text("30 天内：清除账号拥有的全部内容，包括工作区、会话、任务、项目和文件。")],
-        "auth.deleteAccountWhatKeptTitle": [.text("将保留哪些内容")],
-        "auth.deleteAccountWhatKeptBody": [.text("依法必须保留的记录，以及在有限期限内保存后会被覆盖的备份。账号删除后无法撤销。")],
-        "auth.deleteAccountFooter": [.text("若想仅删除部分数据并保留账号，请参阅"), .tag(0, [.text("删除你的数据")]), .text("。请参阅我们的"), .tag(1, [.text("隐私政策")]), .text("了解我们收集哪些数据及用途。")],
-        "auth.deleteDataTitle": [.text("删除你的 Orbit 数据")],
-        "auth.deleteDataIntro": [.text("你可以不删除 Orbit 账号而删除部分或全部数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号与同一份数据。")],
-        "auth.deleteDataYourselfTitle": [.text("自行删除")],
-        "auth.deleteDataSessions": [.tag(0, [.text("会话及其消息：")]), .text("对会话选择「移至废纸篓」。废纸篓中的会话将在 30 天后永久删除，或选择「永久删除」立即清除。")],
-        "auth.deleteDataFiles": [.tag(0, [.text("文件：")]), .text("在网盘中删除文件或文件夹，然后从废纸篓中永久删除或清空废纸篓。「设置 → 存储空间」会显示文件占用情况，并可从账号各处彻底删除文件。")],
-        "auth.deleteDataTasks": [.tag(0, [.text("任务与项目：")]), .text("打开任务并选择「删除任务」，或在项目的任务全部清空后删除项目。")],
-        "auth.deleteDataProfile": [.tag(0, [.text("个人资料：")]), .text("在「设置」中移除头像或更改名称。")],
-        "auth.deleteDataKeys": [.tag(0, [.text("密钥、令牌与连接：")]), .text("在「设置」中删除你添加的 API 密钥、访问令牌及已关联账号。")],
-        "auth.deleteDataWorkspaces": [.tag(0, [.text("工作区与机器：")]), .text("在「设置」中移除不再使用的工作区和机器。")],
-        "auth.deleteDataAskTitle": [.text("联系我们删除")],
-        "auth.deleteDataAskBody": [.text("如需删除无法在应用内删除的数据，或在保留账号的前提下删除全部数据，请使用登录邮箱致信 "), .tag(0, [.arg("email")]), .text(" 说明要删除的内容。我们会在回复确认后的 30 天内完成删除。")],
-        "auth.deleteDataWhatKeptTitle": [.text("将保留哪些内容")],
-        "auth.deleteDataWhatKeptBody": [.text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。")],
-        "auth.deleteDataFooter": [.text("若想删除整个账号及全部数据，请参阅"), .tag(0, [.text("删除你的账号")]), .text("。请参阅我们的"), .tag(1, [.text("隐私政策")]), .text("了解我们收集哪些数据及用途。")],
-    ]
+    private static func fillAuthEn0(_ m: inout [String: [Node]]) {
+        m["auth.signIn"] = [.text("Sign in")]
+        m["auth.signInButton"] = [.text("Sign In")]
+        m["auth.signingIn"] = [.text("Signing in…")]
+        m["auth.signOut"] = [.text("Sign out")]
+        m["auth.signedIn"] = [.text("Signed in")]
+        m["auth.switchAccountInstance"] = [.text("Switch account or instance")]
+        m["auth.cancelSignIn"] = [.text("Cancel sign in")]
+        m["auth.welcome"] = [.text("Welcome, "), .arg("name")]
+        m["auth.terms"] = [.text("By continuing, you agree to the "), .tag(0, [.text("Terms of Service")]), .text(" and "), .tag(1, [.text("Privacy Policy")]), .text(".")]
+        m["auth.pageTitleSignIn"] = [.text("Sign in — Orbit")]
+        m["auth.welcomeBack"] = [.text("Welcome back")]
+        m["auth.signInSubtitle"] = [.text("Sign in to continue to Orbit")]
+        m["auth.email"] = [.text("Email")]
+        m["auth.emailPlaceholder"] = [.text("you@example.com")]
+        m["auth.password"] = [.text("Password")]
+        m["auth.passwordPlaceholder"] = [.text("Enter your password")]
+        m["auth.showPassword"] = [.text("Show password")]
+        m["auth.hidePassword"] = [.text("Hide password")]
+        m["auth.or"] = [.text("or")]
+        m["auth.continueWithApple"] = [.text("Continue with Apple")]
+        m["auth.continueWithGoogle"] = [.text("Continue with Google")]
+        m["auth.signupAppleAndGoogle"] = [.text("New to Orbit? Continue with Apple or Google to create an account.")]
+        m["auth.signupAppleOnly"] = [.text("New to Orbit? Sign in with Apple to create an account.")]
+        m["auth.signupGoogleOnly"] = [.text("New to Orbit? Continue with Google to create an account.")]
+        m["auth.couldNotSignIn"] = [.text("Couldn't sign in")]
+        m["auth.navDownload"] = [.text("Download")]
+        m["auth.navDocs"] = [.text("Docs")]
+        m["auth.navPricing"] = [.text("Pricing")]
+        m["auth.openOrbit"] = [.text("Open Orbit")]
+        m["auth.getStarted"] = [.text("Get started")]
+        m["auth.changeServer"] = [.text("Change server")]
+        m["auth.serverTitle"] = [.text("Server")]
+        m["auth.serverAddress"] = [.text("Server address")]
+        m["auth.serverHint"] = [.text("For self-hosted Orbit. Leave as "), .arg("server"), .text(" unless your admin gave you another address.")]
+        m["auth.serverInvalid"] = [.text("Enter a valid server address.")]
+        m["auth.serverInvalidUrl"] = [.text("Enter a valid instance URL")]
+        m["auth.serverReset"] = [.text("Reset to "), .arg("server")]
+        m["auth.sessionExpired"] = [.text("Your session expired. Sign in again.")]
+        m["auth.errorInvalidAddress"] = [.text("Enter an instance address without credentials, query or fragment.")]
+        m["auth.errorInvalidCredentials"] = [.text("Incorrect email or password.")]
+        m["auth.errorTooManyAttempts"] = [.text("Too many sign-in attempts. Wait a few minutes, then try again.")]
+        m["auth.errorNetwork"] = [.text("Couldn't reach the server — check the instance URL and your network connection.")]
+        m["auth.errorStorage"] = [.text("Could not access secure storage. Sign in again.")]
+        m["auth.errorTokenNotStored"] = [.text("Signed in, but this device couldn't save the session to the Keychain.")]
+        m["auth.errorServer"] = [.text("The server ran into an error. Try again in a moment.")]
+        m["auth.errorUnexpected"] = [.text("Sign-in failed — the server's answer wasn't an Orbit sign-in. Check the instance URL.")]
+        m["auth.errorAccountDisabled"] = [.text("This Orbit account is disabled. Ask an administrator to enable it again.")]
+        m["auth.errorSetupRequired"] = [.text("This Orbit server has no accounts yet. Create its first administrator in a browser at /setup, with an email and a password.")]
+        m["auth.errorSetupRequiredWeb"] = [.text("This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password.")]
+        m["auth.errorGoogleFailed"] = [.text("Couldn't sign in with Google. Continue with Google to try again, or sign in with your password.")]
+        m["auth.errorGoogleUnavailable"] = [.text("Couldn't open Google sign-in on this device. Try again, or sign in with your password.")]
+        m["auth.errorGoogleUnavailableAndroid"] = [.text("No browser on this device can open Google sign-in. Install or enable a browser, or sign in with your password.")]
+        m["auth.errorGoogleInterrupted"] = [.text("Google sign-in was interrupted before it finished. Continue with Google to try again.")]
+        m["auth.errorGoogleStateMismatch"] = [.text("That Google sign-in didn't match the one this app started, so it wasn't used. Continue with Google again.")]
+        m["auth.errorGoogleNotConfigured"] = [.text("Google sign-in is turned off on this server. Sign in with your email and password, or ask an administrator to turn it on.")]
+        m["auth.errorGoogleNotConfiguredWeb"] = [.text("Google sign-in is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")]
+        m["auth.errorGoogleRateLimited"] = [.text("Too many Google sign-ins from your network. Wait a minute, then continue with Google again.")]
+        m["auth.errorGoogleSignInBusy"] = [.text("Too many Google sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Google again, or sign in with your password.")]
+        m["auth.errorGoogleBadRequest"] = [.text("Orbit couldn't start Google sign-in from this app. Continue with Google to try again; if it keeps failing, sign in with your password.")]
+        m["auth.errorGoogleBadRequestWeb"] = [.text("Orbit couldn't start Google sign-in from this page. Reload the page, then continue with Google again; if it keeps failing, sign in with your password.")]
+        m["auth.errorGoogleFlowExpired"] = [.text("That Google sign-in expired before it finished. Continue with Google to try again.")]
+        m["auth.errorGoogleFlowExpiredWeb"] = [.text("That Google sign-in expired or was finished in a different browser. Continue with Google again from this page.")]
+        m["auth.errorGoogleCancelled"] = [.text("Google sign-in was cancelled. Continue with Google to try again, or sign in with your password.")]
+        m["auth.errorGoogleExchangeFailed"] = [.text("Orbit couldn't confirm your sign-in with Google. Try again in a moment; if it keeps failing, ask an administrator to check this server's Google sign-in settings.")]
+        m["auth.errorGoogleEmailUnverified"] = [.text("Your Google account's email address isn't verified. Verify it with Google, then continue with Google again.")]
+        m["auth.errorGoogleFlowMismatch"] = [.text("This Google sign-in expired or was already used. Continue with Google to try again.")]
+        m["auth.errorGoogleFlowMismatchWeb"] = [.text("This Google sign-in expired or was already used. Continue with Google again from this page.")]
+        m["auth.errorGoogleEmailAmbiguous"] = [.text("More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")]
+        m["auth.errorGoogleAccountMismatch"] = [.text("The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.")]
+        m["auth.errorGoogleEmailNotAuthoritative"] = [.text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web.")]
+        m["auth.errorGoogleEmailNotAuthoritativeWeb"] = [.text("Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page.")]
+        m["auth.errorGoogleAccountNotFound"] = [.text("No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.")]
+        m["auth.errorGoogleNotFromThisTab"] = [.text("This Google sign-in didn't start in this browser tab, so it can't finish here. Continue with Google again from this page.")]
+        m["auth.errorGoogleUnstartable"] = [.text("Couldn't start Google sign-in in this browser. Make sure Orbit is open over HTTPS, then try again.")]
+        m["auth.errorAppleFailed"] = [.text("Couldn't sign in with Apple. Try again, or sign in with your password.")]
+        m["auth.errorAppleFailedWeb"] = [.text("Couldn't sign in with Apple. Continue with Apple to try again, or sign in with your password.")]
+        m["auth.errorAppleNotConfigured"] = [.text("Sign in with Apple is turned off on this server. Sign in with your email and password.")]
+        m["auth.errorAppleNotConfiguredWeb"] = [.text("Sign in with Apple is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.")]
+        m["auth.errorAppleRateLimited"] = [.text("Too many Apple sign-ins from your network. Wait a minute, then try again.")]
+        m["auth.errorAppleRateLimitedWeb"] = [.text("Too many Apple sign-ins from your network. Wait a minute, then continue with Apple again.")]
+        m["auth.errorAppleSignInBusyWeb"] = [.text("Too many Apple sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Apple again, or sign in with your password.")]
+        m["auth.errorAppleBadRequestWeb"] = [.text("Orbit couldn't start Sign in with Apple from this page. Reload the page, then continue with Apple again; if it keeps failing, sign in with your password.")]
+        m["auth.errorAppleFlowExpiredWeb"] = [.text("That Sign in with Apple expired or was finished in a different browser. Continue with Apple again from this page.")]
+        m["auth.errorAppleCancelledWeb"] = [.text("Sign in with Apple was cancelled. Continue with Apple to try again, or sign in with your password.")]
+        m["auth.errorAppleSignInFailed"] = [.text("Orbit couldn't confirm your sign-in with Apple. Try again.")]
+        m["auth.errorAppleSignInFailedWeb"] = [.text("Orbit couldn't confirm your sign-in with Apple. Try again in a moment, or sign in with your password.")]
+        m["auth.errorAppleFlowMismatchWeb"] = [.text("This Sign in with Apple expired or was already used. Continue with Apple again from this page.")]
+        m["auth.errorAppleEmailMissing"] = [.text("Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead.")]
+        m["auth.errorAppleEmailAmbiguous"] = [.text("More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.")]
+        m["auth.errorAppleAccountMismatch"] = [.text("The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.")]
+        m["auth.errorAppleEmailNotAuthoritative"] = [.text("Apple can't confirm that this email address is still yours. Sign in with your password or Google instead.")]
+        m["auth.errorAppleAccountNotFound"] = [.text("No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.")]
+        m["auth.errorAppleNotFromThisTab"] = [.text("This Sign in with Apple didn't start in this browser tab, so it can't finish here. Continue with Apple again from this page.")]
+        m["auth.errorAppleUnstartable"] = [.text("Couldn't start Sign in with Apple in this browser. Make sure Orbit is open over HTTPS, then try again.")]
+        m["auth.enrollMachine"] = [.text("Machine")]
+        m["auth.enrollHostname"] = [.text("Hostname")]
+        m["auth.enrollLabels"] = [.text("Labels")]
+        m["auth.enrollFrom"] = [.text("From")]
+        m["auth.enrollSameNetwork"] = [.text(" · same network as this browser")]
+        m["auth.enrollAccount"] = [.text("Account")]
+    }
+
+    private static func fillAuthEn1(_ m: inout [String: [Node]]) {
+        m["auth.enrollSwitch"] = [.text("Switch")]
+        m["auth.enrollExpires"] = [.text("Expires")]
+        m["auth.enrollExpiresIn"] = [.text("in "), .arg("time")]
+        m["auth.enrollCouldNotRegister"] = [.text("Couldn't register this machine")]
+        m["auth.enrollCouldNotDeny"] = [.text("Couldn't deny this request")]
+        m["auth.enrollLinkExpired"] = [.text("This link has expired")]
+        m["auth.enrollLinkMissingCode"] = [.text("This link is missing its code")]
+        m["auth.enrollExpiredDetail"] = [.text("A register link works once, for 10 minutes. Run "), .tag(0, [.text("orbit register")]), .text(" on the machine again — it prints a new one.")]
+        m["auth.enrollMissingCodeDetail"] = [.text("Open the link that "), .tag(0, [.text("orbit register")]), .text(" printed in your terminal.")]
+        m["auth.enrollCopyCommand"] = [.text("Copy orbit register")]
+        m["auth.enrollCommandCopied"] = [.text("Command copied")]
+        m["auth.enrollCopyCommandFailed"] = [.text("Couldn't copy the command")]
+        m["auth.enrollGoToOrbit"] = [.text("Go to Orbit")]
+        m["auth.enrollRegisteredTitle"] = [.text("Machine registered")]
+        m["auth.enrollRegisteredDetail"] = [.tag(0, [.arg("name")]), .text(" is on your account. Go back to the terminal — it finishes setting up by itself.")]
+        m["auth.enrollNextTitle"] = [.text("Next: start your first session")]
+        m["auth.enrollNextBody"] = [.text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")]
+        m["auth.enrollStartSession"] = [.text("Start a session")]
+        m["auth.enrollOpenMachine"] = [.text("Open machine instead")]
+        m["auth.enrollDeniedTitle"] = [.text("Request denied")]
+        m["auth.enrollDeniedDetail"] = [.text("Nothing was added to your account. "), .tag(0, [.text("orbit register")]), .text(" in that terminal stops and says the request was denied.")]
+        m["auth.enrollReregisterTitle"] = [.text("Re-register this machine?")]
+        m["auth.enrollApproveTitle"] = [.text("Approve this machine?")]
+        m["auth.enrollPendingSubtitle"] = [.text("A terminal ran "), .tag(0, [.text("orbit register")]), .text(" and is waiting. Approve only if that was you, just now.")]
+        m["auth.enrollVerificationCode"] = [.text("Verification code")]
+        m["auth.enrollVerificationCodeHint"] = [.text("It should match the code in your terminal.")]
+        m["auth.enrollConflictTitle"] = [.text("\""), .arg("name"), .text("\" is already on your account")]
+        m["auth.enrollConflictLastSeen"] = [.text("Last online "), .arg("ago"), .text(". ")]
+        m["auth.enrollConflictDetail"] = [.text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), .tag(0, [.arg("command")]), .text(" on it.")]
+        m["auth.enrollApproving"] = [.text("Approving…")]
+        m["auth.enrollReregister"] = [.text("Re-register")]
+        m["auth.enrollApprove"] = [.text("Approve")]
+        m["auth.enrollDeny"] = [.text("Deny")]
+        m["auth.enrollNote"] = [.text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")]
+        m["auth.setupTitle"] = [.text("🛰 Orbit · First-run setup")]
+        m["auth.setupIntro"] = [.text("Create the first account for this deployment. This screen is shown only until the first user exists.")]
+        m["auth.setupName"] = [.text("Name")]
+        m["auth.setupNamePlaceholder"] = [.text("Defaults to the email name")]
+        m["auth.setupConfirmPassword"] = [.text("Confirm password")]
+        m["auth.setupSubmit"] = [.text("Create account & sign in")]
+        m["auth.setupErrorEmailRequired"] = [.text("Please enter Email")]
+        m["auth.setupErrorEmailInvalid"] = [.text("Email is not a valid email")]
+        m["auth.setupErrorPasswordRequired"] = [.text("Please enter Password")]
+        m["auth.setupErrorPasswordShort"] = [.text("Password must be at least 6 characters")]
+        m["auth.setupErrorConfirmRequired"] = [.text("Please enter Confirm password")]
+        m["auth.setupErrorPasswordMismatch"] = [.text("passwords do not match")]
+        m["auth.setupCreateFailed"] = [.text("Couldn't create the account")]
+        m["auth.cliLoginTitle"] = [.text("🔑 Approve orbit login")]
+        m["auth.cliLoginTokenName"] = [.text("Token name")]
+        m["auth.cliLoginScopes"] = [.text("Scopes")]
+        m["auth.cliLoginExpires"] = [.text("Expires")]
+        m["auth.cliLoginRequestedFrom"] = [.text("Requested from")]
+        m["auth.cliLoginUnknownHost"] = [.text("Unknown host")]
+        m["auth.cliLoginCode"] = [.text("Code")]
+        m["auth.cliLoginLifetime"] = [.plural("days", ["one": [.arg("days"), .text(" day, until about "), .arg("date")], "other": [.arg("days"), .text(" days, until about "), .arg("date")]])]
+        m["auth.cliLoginMissingCode"] = [.text("Missing login code. Open the link orbit login printed in your terminal.")]
+        m["auth.cliLoginApproveFailed"] = [.text("Couldn't approve this login")]
+        m["auth.cliLoginDenyFailed"] = [.text("Couldn't deny this login")]
+        m["auth.cliLoginCannotApprove"] = [.text("Cannot approve this login")]
+        m["auth.cliLoginApprovedTitle"] = [.text("Login approved")]
+        m["auth.cliLoginApprovedDetail"] = [.text("Return to your terminal — orbit login collects the token \""), .arg("name"), .text("\" and finishes by itself.")]
+        m["auth.cliLoginDeniedTitle"] = [.text("Login denied")]
+        m["auth.cliLoginDeniedDetail"] = [.text("No token was issued. orbit login in that terminal stops and says the request was denied.")]
+        m["auth.cliLoginPrompt"] = [.text("A terminal is asking for a personal access token that acts as you. Approve it only if you just ran "), .tag(0, [.text("orbit login")]), .text(" and the code below matches the one it shows.")]
+        m["auth.cliLoginNameInUseTitle"] = [.text("You already have an access token named \""), .arg("name"), .text("\".")]
+        m["auth.cliLoginNameInUseDetail"] = [.text("Revoke it under Settings → Access tokens, or run "), .tag(0, [.text("orbit login --name")]), .text(" with another name.")]
+        m["auth.deleteAccountTitle"] = [.text("Delete your Orbit account")]
+        m["auth.deleteAccountIntro"] = [.text("You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account.")]
+        m["auth.deleteAccountHowTitle"] = [.text("How to delete it")]
+        m["auth.deleteAccountHowApp"] = [.tag(0, [.text("In the Android, iPhone, iPad or Mac app:")]), .text(" open Settings and choose Delete Account, then confirm.")]
+        m["auth.deleteAccountHowEmail"] = [.tag(0, [.text("Without the app:")]), .text(" write to "), .tag(1, [.arg("email")]), .text(" from the email address you sign in with, asking us to delete your account. We confirm by replying to that address, then delete the account.")]
+        m["auth.deleteAccountWhatDeletedTitle"] = [.text("What is deleted")]
+        m["auth.deleteAccountWhatDeletedImmediate"] = [.text("At once: you are signed out on every device, and your sign-in methods (password, Google and Apple sign-in), access tokens, registered devices, stored keys and connections are removed. Your email address, name, photo and preferences are erased.")]
+        m["auth.deleteAccountWhatDeletedWithin30Days"] = [.text("Within 30 days: everything the account owns, including its workspaces, sessions, tasks, projects and files.")]
+        m["auth.deleteAccountWhatKeptTitle"] = [.text("What is kept")]
+        m["auth.deleteAccountWhatKeptBody"] = [.text("Records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleting an account cannot be undone.")]
+        m["auth.deleteAccountFooter"] = [.text("To delete some of your data and keep your account, see "), .tag(0, [.text("Delete your data")]), .text(". Our "), .tag(1, [.text("Privacy Policy")]), .text(" explains what we collect and why.")]
+        m["auth.deleteDataTitle"] = [.text("Delete your Orbit data")]
+        m["auth.deleteDataIntro"] = [.text("You can delete some or all of your data without deleting your Orbit account. This applies to the Orbit apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account and the same data.")]
+        m["auth.deleteDataYourselfTitle"] = [.text("Delete it yourself")]
+        m["auth.deleteDataSessions"] = [.tag(0, [.text("Sessions and their messages:")]), .text(" choose Move to Trash on a session. Sessions in Trash are deleted permanently after 30 days, or at once when you choose Delete Permanently.")]
+        m["auth.deleteDataFiles"] = [.tag(0, [.text("Files:")]), .text(" delete a file or folder in Drive, then delete it permanently from Drive's Trash, or empty Trash. Settings → Storage shows what your files take up and deletes a file everywhere your account keeps it.")]
+        m["auth.deleteDataTasks"] = [.tag(0, [.text("Tasks and projects:")]), .text(" open a task and choose Delete task, or delete a project once its tasks are gone.")]
+        m["auth.deleteDataProfile"] = [.tag(0, [.text("Profile:")]), .text(" in Settings, remove your photo or change your name.")]
+        m["auth.deleteDataKeys"] = [.tag(0, [.text("Keys, tokens and connections:")]), .text(" in Settings, delete the API keys, access tokens and connected accounts you have added.")]
+        m["auth.deleteDataWorkspaces"] = [.tag(0, [.text("Workspaces and machines:")]), .text(" in Settings, remove the ones you no longer use.")]
+        m["auth.deleteDataAskTitle"] = [.text("Ask us to delete it")]
+        m["auth.deleteDataAskBody"] = [.text("To delete data you cannot delete in the app, or all of your data while keeping your account, write to "), .tag(0, [.arg("email")]), .text(" from the email address you sign in with and say what you want deleted. We confirm by replying to that address, then delete it within 30 days.")]
+        m["auth.deleteDataWhatKeptTitle"] = [.text("What is kept")]
+        m["auth.deleteDataWhatKeptBody"] = [.text("Your account itself and the email address you sign in with, which we need to let you sign in. Also records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleted data cannot be restored.")]
+        m["auth.deleteDataFooter"] = [.text("To delete your account and all of its data instead, see "), .tag(0, [.text("Delete your account")]), .text(". Our "), .tag(1, [.text("Privacy Policy")]), .text(" explains what we collect and why.")]
+    }
+
+    static let authZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 191)
+        fillAuthZhHans0(&m)
+        fillAuthZhHans1(&m)
+        return m
+    }()
+
+    private static func fillAuthZhHans0(_ m: inout [String: [Node]]) {
+        m["auth.signIn"] = [.text("登录")]
+        m["auth.signInButton"] = [.text("登录")]
+        m["auth.signingIn"] = [.text("正在登录…")]
+        m["auth.signOut"] = [.text("退出登录")]
+        m["auth.signedIn"] = [.text("已登录")]
+        m["auth.switchAccountInstance"] = [.text("切换账号或服务器")]
+        m["auth.cancelSignIn"] = [.text("取消登录")]
+        m["auth.welcome"] = [.text("欢迎，"), .arg("name")]
+        m["auth.terms"] = [.text("继续即表示你同意"), .tag(0, [.text("服务条款")]), .text("和"), .tag(1, [.text("隐私政策")]), .text("。")]
+        m["auth.pageTitleSignIn"] = [.text("登录 — Orbit")]
+        m["auth.welcomeBack"] = [.text("欢迎回来")]
+        m["auth.signInSubtitle"] = [.text("登录以继续使用 Orbit")]
+        m["auth.email"] = [.text("邮箱")]
+        m["auth.emailPlaceholder"] = [.text("you@example.com")]
+        m["auth.password"] = [.text("密码")]
+        m["auth.passwordPlaceholder"] = [.text("输入密码")]
+        m["auth.showPassword"] = [.text("显示密码")]
+        m["auth.hidePassword"] = [.text("隐藏密码")]
+        m["auth.or"] = [.text("或")]
+        m["auth.continueWithApple"] = [.text("通过 Apple 继续")]
+        m["auth.continueWithGoogle"] = [.text("通过 Google 继续")]
+        m["auth.signupAppleAndGoogle"] = [.text("首次使用 Orbit？通过 Apple 或 Google 继续以创建账号。")]
+        m["auth.signupAppleOnly"] = [.text("首次使用 Orbit？通过 Apple 登录以创建账号。")]
+        m["auth.signupGoogleOnly"] = [.text("首次使用 Orbit？通过 Google 继续以创建账号。")]
+        m["auth.couldNotSignIn"] = [.text("无法登录")]
+        m["auth.navDownload"] = [.text("下载")]
+        m["auth.navDocs"] = [.text("文档")]
+        m["auth.navPricing"] = [.text("定价")]
+        m["auth.openOrbit"] = [.text("打开 Orbit")]
+        m["auth.getStarted"] = [.text("开始使用")]
+        m["auth.changeServer"] = [.text("更改服务器")]
+        m["auth.serverTitle"] = [.text("服务器")]
+        m["auth.serverAddress"] = [.text("服务器地址")]
+        m["auth.serverHint"] = [.text("用于自托管 Orbit。除非管理员提供了其他地址，否则请保持为 "), .arg("server"), .text("。")]
+        m["auth.serverInvalid"] = [.text("请输入有效的服务器地址。")]
+        m["auth.serverInvalidUrl"] = [.text("请输入有效的服务器地址")]
+        m["auth.serverReset"] = [.text("重置为 "), .arg("server")]
+        m["auth.sessionExpired"] = [.text("登录状态已过期，请重新登录。")]
+        m["auth.errorInvalidAddress"] = [.text("请输入不含凭据、查询参数或片段的服务器地址。")]
+        m["auth.errorInvalidCredentials"] = [.text("邮箱或密码不正确。")]
+        m["auth.errorTooManyAttempts"] = [.text("登录尝试次数过多，请几分钟后再试。")]
+        m["auth.errorNetwork"] = [.text("无法连接到服务器，请检查服务器地址和网络连接。")]
+        m["auth.errorStorage"] = [.text("无法访问安全存储，请重新登录。")]
+        m["auth.errorTokenNotStored"] = [.text("已登录，但此设备无法将会话保存到钥匙串。")]
+        m["auth.errorServer"] = [.text("服务器发生错误，请稍后再试。")]
+        m["auth.errorUnexpected"] = [.text("登录失败：服务器返回的不是 Orbit 登录响应，请检查服务器地址。")]
+        m["auth.errorAccountDisabled"] = [.text("此 Orbit 账号已被停用，请联系管理员重新启用。")]
+        m["auth.errorSetupRequired"] = [.text("此 Orbit 服务器尚无账号。请在浏览器中访问 /setup，使用邮箱和密码创建首位管理员。")]
+        m["auth.errorSetupRequiredWeb"] = [.text("此 Orbit 服务器尚无账号。请在 /setup 使用邮箱和密码创建首位管理员。")]
+        m["auth.errorGoogleFailed"] = [.text("无法通过 Google 登录。请重新通过 Google 继续，或使用密码登录。")]
+        m["auth.errorGoogleUnavailable"] = [.text("无法在此设备上打开 Google 登录。请重试，或使用密码登录。")]
+        m["auth.errorGoogleUnavailableAndroid"] = [.text("此设备上没有可打开 Google 登录的浏览器。请安装或启用浏览器，或使用密码登录。")]
+        m["auth.errorGoogleInterrupted"] = [.text("Google 登录在完成前被中断。请重新通过 Google 继续。")]
+        m["auth.errorGoogleStateMismatch"] = [.text("该 Google 登录与此应用发起的请求不匹配，未被使用。请重新通过 Google 继续。")]
+        m["auth.errorGoogleNotConfigured"] = [.text("此服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")]
+        m["auth.errorGoogleNotConfiguredWeb"] = [.text("此 Orbit 服务器已关闭 Google 登录。请使用邮箱和密码登录，或联系管理员开启。")]
+        m["auth.errorGoogleRateLimited"] = [.text("你所在网络的 Google 登录请求过多。请等待一分钟后再试。")]
+        m["auth.errorGoogleSignInBusy"] = [.text("此 Orbit 服务器上正在进行的 Google 登录过多。请几分钟后再试，或使用密码登录。")]
+        m["auth.errorGoogleBadRequest"] = [.text("Orbit 无法从此应用启动 Google 登录。请重试；若仍失败，请使用密码登录。")]
+        m["auth.errorGoogleBadRequestWeb"] = [.text("Orbit 无法从此页面启动 Google 登录。请刷新页面后重试；若仍失败，请使用密码登录。")]
+        m["auth.errorGoogleFlowExpired"] = [.text("该 Google 登录在完成前已过期。请重新通过 Google 继续。")]
+        m["auth.errorGoogleFlowExpiredWeb"] = [.text("该 Google 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Google 继续。")]
+        m["auth.errorGoogleCancelled"] = [.text("已取消 Google 登录。请重新通过 Google 继续，或使用密码登录。")]
+        m["auth.errorGoogleExchangeFailed"] = [.text("Orbit 无法向 Google 确认你的登录。请稍后再试；若仍失败，请联系管理员检查此服务器的 Google 登录配置。")]
+        m["auth.errorGoogleEmailUnverified"] = [.text("你的 Google 账号邮箱尚未验证。请先在 Google 验证后再试。")]
+        m["auth.errorGoogleFlowMismatch"] = [.text("此 Google 登录已过期或已被使用。请重新通过 Google 继续。")]
+        m["auth.errorGoogleFlowMismatchWeb"] = [.text("此 Google 登录已过期或已被使用。请从此页面重新通过 Google 继续。")]
+        m["auth.errorGoogleEmailAmbiguous"] = [.text("有多个 Orbit 账号使用此邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")]
+        m["auth.errorGoogleAccountMismatch"] = [.text("使用此邮箱的 Orbit 账号已关联另一个 Google 账号。请使用该 Google 账号继续，或使用密码登录。")]
+        m["auth.errorGoogleEmailNotAuthoritative"] = [.text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在 Orbit 网页版的个人资料页关联 Google。")]
+        m["auth.errorGoogleEmailNotAuthoritativeWeb"] = [.text("Google 无法确认此邮箱仍属于你。请使用密码登录，然后在个人资料页关联 Google。")]
+        m["auth.errorGoogleAccountNotFound"] = [.text("尚无 Orbit 账号关联此 Google 账号。请联系管理员为你的邮箱创建账号后再试。")]
+        m["auth.errorGoogleNotFromThisTab"] = [.text("此 Google 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Google 继续。")]
+        m["auth.errorGoogleUnstartable"] = [.text("无法在此浏览器中启动 Google 登录。请确保通过 HTTPS 打开 Orbit 后重试。")]
+        m["auth.errorAppleFailed"] = [.text("无法通过 Apple 登录。请重试，或使用密码登录。")]
+        m["auth.errorAppleFailedWeb"] = [.text("无法通过 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")]
+        m["auth.errorAppleNotConfigured"] = [.text("此服务器已关闭 Apple 登录。请使用邮箱和密码登录。")]
+        m["auth.errorAppleNotConfiguredWeb"] = [.text("此 Orbit 服务器已关闭 Apple 登录。请使用邮箱和密码登录，或联系管理员开启。")]
+        m["auth.errorAppleRateLimited"] = [.text("你所在网络的 Apple 登录请求过多。请等待一分钟后再试。")]
+        m["auth.errorAppleRateLimitedWeb"] = [.text("你所在网络的 Apple 登录请求过多。请等待一分钟后重新通过 Apple 继续。")]
+        m["auth.errorAppleSignInBusyWeb"] = [.text("此 Orbit 服务器上正在进行的 Apple 登录过多。请几分钟后再试，或使用密码登录。")]
+        m["auth.errorAppleBadRequestWeb"] = [.text("Orbit 无法从此页面启动 Apple 登录。请刷新页面后重试；若仍失败，请使用密码登录。")]
+        m["auth.errorAppleFlowExpiredWeb"] = [.text("该 Apple 登录已过期或已在其他浏览器中完成。请从此页面重新通过 Apple 继续。")]
+        m["auth.errorAppleCancelledWeb"] = [.text("已取消 Apple 登录。请重新通过 Apple 继续，或使用密码登录。")]
+        m["auth.errorAppleSignInFailed"] = [.text("Orbit 无法向 Apple 确认你的登录。请重试。")]
+        m["auth.errorAppleSignInFailedWeb"] = [.text("Orbit 无法向 Apple 确认你的登录。请稍后再试，或使用密码登录。")]
+        m["auth.errorAppleFlowMismatchWeb"] = [.text("此 Apple 登录已过期或已被使用。请从此页面重新通过 Apple 继续。")]
+        m["auth.errorAppleEmailMissing"] = [.text("Apple 未为此 Apple ID 共享邮箱地址。请改用密码或 Google 登录。")]
+        m["auth.errorAppleEmailAmbiguous"] = [.text("有多个 Orbit 账号使用你的 Apple ID 邮箱（仅大小写不同）。请联系管理员移除重复账号，或使用密码登录。")]
+        m["auth.errorAppleAccountMismatch"] = [.text("使用此邮箱的 Orbit 账号已关联另一个 Apple ID。请使用该 Apple ID 或密码登录。")]
+        m["auth.errorAppleEmailNotAuthoritative"] = [.text("Apple 无法确认此邮箱仍属于你。请改用密码或 Google 登录。")]
+        m["auth.errorAppleAccountNotFound"] = [.text("尚无 Orbit 账号关联此 Apple ID。请联系管理员为你的邮箱创建账号，或换用其他方式登录。")]
+        m["auth.errorAppleNotFromThisTab"] = [.text("此 Apple 登录并非从当前浏览器标签页发起，因此无法在此完成。请从此页面重新通过 Apple 继续。")]
+        m["auth.errorAppleUnstartable"] = [.text("无法在此浏览器中启动 Apple 登录。请确保通过 HTTPS 打开 Orbit 后重试。")]
+        m["auth.enrollMachine"] = [.text("机器")]
+        m["auth.enrollHostname"] = [.text("主机名")]
+        m["auth.enrollLabels"] = [.text("标签")]
+        m["auth.enrollFrom"] = [.text("来源")]
+        m["auth.enrollSameNetwork"] = [.text(" · 与当前浏览器同一网络")]
+        m["auth.enrollAccount"] = [.text("账号")]
+    }
+
+    private static func fillAuthZhHans1(_ m: inout [String: [Node]]) {
+        m["auth.enrollSwitch"] = [.text("切换")]
+        m["auth.enrollExpires"] = [.text("过期时间")]
+        m["auth.enrollExpiresIn"] = [.arg("time"), .text("后")]
+        m["auth.enrollCouldNotRegister"] = [.text("无法注册此机器")]
+        m["auth.enrollCouldNotDeny"] = [.text("无法拒绝此请求")]
+        m["auth.enrollLinkExpired"] = [.text("此链接已过期")]
+        m["auth.enrollLinkMissingCode"] = [.text("此链接缺少验证码")]
+        m["auth.enrollExpiredDetail"] = [.text("注册链接仅可使用一次，有效期 10 分钟。请在机器上重新运行 "), .tag(0, [.text("orbit register")]), .text(" 获取新链接。")]
+        m["auth.enrollMissingCodeDetail"] = [.text("请打开终端中 "), .tag(0, [.text("orbit register")]), .text(" 输出的链接。")]
+        m["auth.enrollCopyCommand"] = [.text("复制 orbit register")]
+        m["auth.enrollCommandCopied"] = [.text("已复制命令")]
+        m["auth.enrollCopyCommandFailed"] = [.text("无法复制命令")]
+        m["auth.enrollGoToOrbit"] = [.text("前往 Orbit")]
+        m["auth.enrollRegisteredTitle"] = [.text("机器已注册")]
+        m["auth.enrollRegisteredDetail"] = [.tag(0, [.arg("name")]), .text(" 已添加到你的账号。返回终端，它会自动完成后续配置。")]
+        m["auth.enrollNextTitle"] = [.text("下一步：开始你的第一个会话")]
+        m["auth.enrollNextBody"] = [.text("告诉它你想做什么。Orbit 会在同一页面询问仅能由你决定的两件事：工作目录，以及要登录的编程 CLI。")]
+        m["auth.enrollStartSession"] = [.text("开始会话")]
+        m["auth.enrollOpenMachine"] = [.text("改为打开机器页面")]
+        m["auth.enrollDeniedTitle"] = [.text("请求已拒绝")]
+        m["auth.enrollDeniedDetail"] = [.text("未向你的账号添加任何机器。终端中的 "), .tag(0, [.text("orbit register")]), .text(" 将停止并提示请求已被拒绝。")]
+        m["auth.enrollReregisterTitle"] = [.text("重新注册此机器？")]
+        m["auth.enrollApproveTitle"] = [.text("批准此机器？")]
+        m["auth.enrollPendingSubtitle"] = [.text("有终端运行了 "), .tag(0, [.text("orbit register")]), .text(" 并正在等待。仅在确认是你本人刚刚操作时批准。")]
+        m["auth.enrollVerificationCode"] = [.text("验证码")]
+        m["auth.enrollVerificationCodeHint"] = [.text("请核对是否与终端显示的验证码一致。")]
+        m["auth.enrollConflictTitle"] = [.text("“"), .arg("name"), .text("”已在你的账号中")]
+        m["auth.enrollConflictLastSeen"] = [.text("上次在线："), .arg("ago"), .text("。")]
+        m["auth.enrollConflictDetail"] = [.text("批准后会颁发新凭据并使旧凭据失效，其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该电脑上运行 "), .tag(0, [.arg("command")]), .text("。")]
+        m["auth.enrollApproving"] = [.text("正在批准…")]
+        m["auth.enrollReregister"] = [.text("重新注册")]
+        m["auth.enrollApprove"] = [.text("批准")]
+        m["auth.enrollDeny"] = [.text("拒绝")]
+        m["auth.enrollNote"] = [.text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行 Agent。你随时可以在「设置 → 机器与模型」中移除它。")]
+        m["auth.setupTitle"] = [.text("🛰 Orbit · 首次初始化")]
+        m["auth.setupIntro"] = [.text("为此部署创建首个账号。仅在尚未存在任何用户时显示此页面。")]
+        m["auth.setupName"] = [.text("名称")]
+        m["auth.setupNamePlaceholder"] = [.text("默认使用邮箱前缀")]
+        m["auth.setupConfirmPassword"] = [.text("确认密码")]
+        m["auth.setupSubmit"] = [.text("创建账号并登录")]
+        m["auth.setupErrorEmailRequired"] = [.text("请输入邮箱")]
+        m["auth.setupErrorEmailInvalid"] = [.text("邮箱格式不正确")]
+        m["auth.setupErrorPasswordRequired"] = [.text("请输入密码")]
+        m["auth.setupErrorPasswordShort"] = [.text("密码至少需要 6 个字符")]
+        m["auth.setupErrorConfirmRequired"] = [.text("请再次输入密码")]
+        m["auth.setupErrorPasswordMismatch"] = [.text("两次输入的密码不一致")]
+        m["auth.setupCreateFailed"] = [.text("无法创建账号")]
+        m["auth.cliLoginTitle"] = [.text("🔑 批准 orbit login")]
+        m["auth.cliLoginTokenName"] = [.text("令牌名称")]
+        m["auth.cliLoginScopes"] = [.text("权限范围")]
+        m["auth.cliLoginExpires"] = [.text("过期时间")]
+        m["auth.cliLoginRequestedFrom"] = [.text("请求来源")]
+        m["auth.cliLoginUnknownHost"] = [.text("未知主机")]
+        m["auth.cliLoginCode"] = [.text("验证码")]
+        m["auth.cliLoginLifetime"] = [.plural("days", ["one": [.arg("days"), .text(" 天，约至 "), .arg("date")], "other": [.arg("days"), .text(" 天，约至 "), .arg("date")]])]
+        m["auth.cliLoginMissingCode"] = [.text("缺少登录验证码。请打开终端中 orbit login 输出的链接。")]
+        m["auth.cliLoginApproveFailed"] = [.text("无法批准此登录")]
+        m["auth.cliLoginDenyFailed"] = [.text("无法拒绝此登录")]
+        m["auth.cliLoginCannotApprove"] = [.text("无法批准此登录")]
+        m["auth.cliLoginApprovedTitle"] = [.text("登录已批准")]
+        m["auth.cliLoginApprovedDetail"] = [.text("返回终端，orbit login 将获取令牌“"), .arg("name"), .text("”并自动完成。")]
+        m["auth.cliLoginDeniedTitle"] = [.text("登录已拒绝")]
+        m["auth.cliLoginDeniedDetail"] = [.text("未颁发令牌。终端中的 orbit login 将停止并提示请求已被拒绝。")]
+        m["auth.cliLoginPrompt"] = [.text("有终端正在请求一个代表你的个人访问令牌。仅在确认是你本人刚刚运行 "), .tag(0, [.text("orbit login")]), .text(" 且下方验证码一致时批准。")]
+        m["auth.cliLoginNameInUseTitle"] = [.text("你已有一个名为“"), .arg("name"), .text("”的访问令牌。")]
+        m["auth.cliLoginNameInUseDetail"] = [.text("请在「设置 → 访问令牌」中吊销它，或运行 "), .tag(0, [.text("orbit login --name")]), .text(" 指定其他名称。")]
+        m["auth.deleteAccountTitle"] = [.text("删除你的 Orbit 账号")]
+        m["auth.deleteAccountIntro"] = [.text("你可以随时删除自己的 Orbit 账号及归属数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号。")]
+        m["auth.deleteAccountHowTitle"] = [.text("如何删除")]
+        m["auth.deleteAccountHowApp"] = [.tag(0, [.text("在 Android、iPhone、iPad 或 Mac 应用中：")]), .text("打开「设置」，选择「删除账号」并确认。")]
+        m["auth.deleteAccountHowEmail"] = [.tag(0, [.text("没有应用时：")]), .text("使用登录邮箱致信 "), .tag(1, [.arg("email")]), .text(" 请求删除账号。我们会在回复该邮箱确认后删除账号。")]
+        m["auth.deleteAccountWhatDeletedTitle"] = [.text("将删除哪些内容")]
+        m["auth.deleteAccountWhatDeletedImmediate"] = [.text("立即执行：所有设备退出登录，并移除你的登录方式（密码、Google 和 Apple 登录）、访问令牌、已注册设备、保存的密钥和连接；同时清除你的邮箱地址、姓名、头像和偏好设置。")]
+        m["auth.deleteAccountWhatDeletedWithin30Days"] = [.text("30 天内：清除账号拥有的全部内容，包括工作区、会话、任务、项目和文件。")]
+        m["auth.deleteAccountWhatKeptTitle"] = [.text("将保留哪些内容")]
+        m["auth.deleteAccountWhatKeptBody"] = [.text("依法必须保留的记录，以及在有限期限内保存后会被覆盖的备份。账号删除后无法撤销。")]
+        m["auth.deleteAccountFooter"] = [.text("若想仅删除部分数据并保留账号，请参阅"), .tag(0, [.text("删除你的数据")]), .text("。请参阅我们的"), .tag(1, [.text("隐私政策")]), .text("了解我们收集哪些数据及用途。")]
+        m["auth.deleteDataTitle"] = [.text("删除你的 Orbit 数据")]
+        m["auth.deleteDataIntro"] = [.text("你可以不删除 Orbit 账号而删除部分或全部数据。这适用于 Android、iPhone、iPad、Mac 版 Orbit 应用以及 orbitd.io：它们共用同一个账号与同一份数据。")]
+        m["auth.deleteDataYourselfTitle"] = [.text("自行删除")]
+        m["auth.deleteDataSessions"] = [.tag(0, [.text("会话及其消息：")]), .text("对会话选择「移至废纸篓」。废纸篓中的会话将在 30 天后永久删除，或选择「永久删除」立即清除。")]
+        m["auth.deleteDataFiles"] = [.tag(0, [.text("文件：")]), .text("在网盘中删除文件或文件夹，然后从废纸篓中永久删除或清空废纸篓。「设置 → 存储空间」会显示文件占用情况，并可从账号各处彻底删除文件。")]
+        m["auth.deleteDataTasks"] = [.tag(0, [.text("任务与项目：")]), .text("打开任务并选择「删除任务」，或在项目的任务全部清空后删除项目。")]
+        m["auth.deleteDataProfile"] = [.tag(0, [.text("个人资料：")]), .text("在「设置」中移除头像或更改名称。")]
+        m["auth.deleteDataKeys"] = [.tag(0, [.text("密钥、令牌与连接：")]), .text("在「设置」中删除你添加的 API 密钥、访问令牌及已关联账号。")]
+        m["auth.deleteDataWorkspaces"] = [.tag(0, [.text("工作区与机器：")]), .text("在「设置」中移除不再使用的工作区和机器。")]
+        m["auth.deleteDataAskTitle"] = [.text("联系我们删除")]
+        m["auth.deleteDataAskBody"] = [.text("如需删除无法在应用内删除的数据，或在保留账号的前提下删除全部数据，请使用登录邮箱致信 "), .tag(0, [.arg("email")]), .text(" 说明要删除的内容。我们会在回复确认后的 30 天内完成删除。")]
+        m["auth.deleteDataWhatKeptTitle"] = [.text("将保留哪些内容")]
+        m["auth.deleteDataWhatKeptBody"] = [.text("你的账号本身及用于登录的邮箱地址，以及依法必须保留的记录和有限期备份。已删除的数据无法恢复。")]
+        m["auth.deleteDataFooter"] = [.text("若想删除整个账号及全部数据，请参阅"), .tag(0, [.text("删除你的账号")]), .text("。请参阅我们的"), .tag(1, [.text("隐私政策")]), .text("了解我们收集哪些数据及用途。")]
+    }
 }

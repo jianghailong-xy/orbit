@@ -4,11 +4,23 @@ extension OrbitL10n {
         public static let title = "drive.title"
     }
 
-    static let driveEn: [String: [Node]] = [
-        "drive.title": [.text("Drive")],
-    ]
+    static let driveEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillDriveEn0(&m)
+        return m
+    }()
 
-    static let driveZhHans: [String: [Node]] = [
-        "drive.title": [.text("云盘")],
-    ]
+    private static func fillDriveEn0(_ m: inout [String: [Node]]) {
+        m["drive.title"] = [.text("Drive")]
+    }
+
+    static let driveZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillDriveZhHans0(&m)
+        return m
+    }()
+
+    private static func fillDriveZhHans0(_ m: inout [String: [Node]]) {
+        m["drive.title"] = [.text("云盘")]
+    }
 }

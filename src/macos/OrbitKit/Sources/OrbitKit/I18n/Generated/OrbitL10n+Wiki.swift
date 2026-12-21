@@ -4,11 +4,23 @@ extension OrbitL10n {
         public static let title = "wiki.title"
     }
 
-    static let wikiEn: [String: [Node]] = [
-        "wiki.title": [.text("Wiki")],
-    ]
+    static let wikiEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillWikiEn0(&m)
+        return m
+    }()
 
-    static let wikiZhHans: [String: [Node]] = [
-        "wiki.title": [.text("知识库")],
-    ]
+    private static func fillWikiEn0(_ m: inout [String: [Node]]) {
+        m["wiki.title"] = [.text("Wiki")]
+    }
+
+    static let wikiZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 1)
+        fillWikiZhHans0(&m)
+        return m
+    }()
+
+    private static func fillWikiZhHans0(_ m: inout [String: [Node]]) {
+        m["wiki.title"] = [.text("知识库")]
+    }
 }

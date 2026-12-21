@@ -44,91 +44,103 @@ extension OrbitL10n {
         public static let untitledSession = "notifications.untitledSession"
     }
 
-    static let notificationsEn: [String: [Node]] = [
-        "notifications.allow": [.text("Allow")],
-        "notifications.deny": [.text("Deny")],
-        "notifications.reply": [.text("Reply")],
-        "notifications.send": [.text("Send")],
-        "notifications.message": [.text("Message")],
-        "notifications.later": [.text("Later")],
-        "notifications.provideKey": [.text("Provide key")],
-        "notifications.answer": [.text("Answer")],
-        "notifications.markDone": [.text("Mark done")],
-        "notifications.review": [.text("Review")],
-        "notifications.signIn": [.text("Sign in")],
-        "notifications.waitingOnYou": [.text("Waiting on you")],
-        "notifications.reminded": [.text("You asked to be reminded.")],
-        "notifications.reminderTitle": [.text("Waiting on you: "), .arg("title")],
-        "notifications.needsApproval": [.text("Needs your approval")],
-        "notifications.pending": [.arg("title"), .text(" — "), .arg("count"), .text(" pending")],
-        "notifications.sessionFailed": [.text("Session failed")],
-        "notifications.sessionFinished": [.text("Session finished")],
-        "notifications.watchMatched": [.text("Watch matched")],
-        "notifications.needsReplyChannel": [.text("Needs your reply")],
-        "notifications.sessionsChannel": [.text("Sessions")],
-        "notifications.updatesChannel": [.text("Project and account updates")],
-        "notifications.uploadsChannel": [.text("Drive uploads")],
-        "notifications.uploadsChannelDescription": [.text("Shows your uploads to Drive while they run in the background.")],
-        "notifications.drive": [.text("Drive")],
-        "notifications.pause": [.text("Pause")],
-        "notifications.show": [.text("Show")],
-        "notifications.uploadPaused": [.arg("name"), .text(" is paused")],
-        "notifications.uploadsPaused": [.arg("count"), .text(" uploads are paused")],
-        "notifications.uploadKept": [.arg("sent"), .text(" of "), .arg("total"), .text(" is kept")],
-        "notifications.uploadOffline": [.text("No connection. "), .arg("kept"), .text("; it goes on from there when you're back online.")],
-        "notifications.uploadResume": [.arg("kept"), .text(". Open Drive to resume.")],
-        "notifications.uploadTo": [.text(" to "), .arg("folder")],
-        "notifications.uploading": [.text("Uploading "), .arg("current"), .text(" of "), .arg("count"), .arg("where")],
-        "notifications.uploadProgress": [.arg("sent"), .text(" of "), .arg("total")],
-        "notifications.uploadUnderMinute": [.text("under a minute left")],
-        "notifications.uploadMinutes": [.text("about "), .arg("count"), .text(" min left")],
-        "notifications.shareKeptFirst": [.text("Only the first "), .arg("max"), .text(" of "), .arg("total"), .text(" items were added.")],
-        "notifications.shareTextReady": [.text("Your text is ready in “"), .arg("title"), .text("” — tap to finish")],
-        "notifications.shareFilesReady": [.plural("count", ["one": [.text("1 file ready")], "other": [.arg("count"), .text(" files ready")]]), .text(" in “"), .arg("title"), .text("” — tap to finish")],
-        "notifications.untitledSession": [.text("Session")],
-    ]
+    static let notificationsEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 41)
+        fillNotificationsEn0(&m)
+        return m
+    }()
 
-    static let notificationsZhHans: [String: [Node]] = [
-        "notifications.allow": [.text("允许")],
-        "notifications.deny": [.text("拒绝")],
-        "notifications.reply": [.text("回复")],
-        "notifications.send": [.text("发送")],
-        "notifications.message": [.text("消息")],
-        "notifications.later": [.text("稍后")],
-        "notifications.provideKey": [.text("提供密钥")],
-        "notifications.answer": [.text("回答")],
-        "notifications.markDone": [.text("标记完成")],
-        "notifications.review": [.text("查看")],
-        "notifications.signIn": [.text("登录")],
-        "notifications.waitingOnYou": [.text("等待你处理")],
-        "notifications.reminded": [.text("你设置了提醒。")],
-        "notifications.reminderTitle": [.text("等待你处理："), .arg("title")],
-        "notifications.needsApproval": [.text("需要你批准")],
-        "notifications.pending": [.arg("title"), .text(" — "), .arg("count"), .text(" 项待处理")],
-        "notifications.sessionFailed": [.text("会话失败")],
-        "notifications.sessionFinished": [.text("会话已完成")],
-        "notifications.watchMatched": [.text("关注条件已匹配")],
-        "notifications.needsReplyChannel": [.text("需要你回复")],
-        "notifications.sessionsChannel": [.text("会话")],
-        "notifications.updatesChannel": [.text("项目和账户更新")],
-        "notifications.uploadsChannel": [.text("云盘上传")],
-        "notifications.uploadsChannelDescription": [.text("显示在后台进行的云盘上传。")],
-        "notifications.drive": [.text("云盘")],
-        "notifications.pause": [.text("暂停")],
-        "notifications.show": [.text("查看")],
-        "notifications.uploadPaused": [.arg("name"), .text(" 已暂停")],
-        "notifications.uploadsPaused": [.arg("count"), .text(" 个上传已暂停")],
-        "notifications.uploadKept": [.text("已保留 "), .arg("sent"), .text(" / "), .arg("total")],
-        "notifications.uploadOffline": [.text("网络已断开。"), .arg("kept"), .text("，联网后将继续上传。")],
-        "notifications.uploadResume": [.arg("kept"), .text("。打开云盘继续上传。")],
-        "notifications.uploadTo": [.text("到 "), .arg("folder")],
-        "notifications.uploading": [.text("正在上传 "), .arg("current"), .text(" / "), .arg("count"), .arg("where")],
-        "notifications.uploadProgress": [.arg("sent"), .text(" / "), .arg("total")],
-        "notifications.uploadUnderMinute": [.text("剩余不到一分钟")],
-        "notifications.uploadMinutes": [.text("剩余约 "), .arg("count"), .text(" 分钟")],
-        "notifications.shareKeptFirst": [.text("仅添加了 "), .arg("total"), .text(" 项中的前 "), .arg("max"), .text(" 项。")],
-        "notifications.shareTextReady": [.text("文本已添加到“"), .arg("title"), .text("” — 点击继续")],
-        "notifications.shareFilesReady": [.plural("count", ["one": [.text("1 个文件已添加")], "other": [.arg("count"), .text(" 个文件已添加")]]), .text("到“"), .arg("title"), .text("” — 点击继续")],
-        "notifications.untitledSession": [.text("会话")],
-    ]
+    private static func fillNotificationsEn0(_ m: inout [String: [Node]]) {
+        m["notifications.allow"] = [.text("Allow")]
+        m["notifications.deny"] = [.text("Deny")]
+        m["notifications.reply"] = [.text("Reply")]
+        m["notifications.send"] = [.text("Send")]
+        m["notifications.message"] = [.text("Message")]
+        m["notifications.later"] = [.text("Later")]
+        m["notifications.provideKey"] = [.text("Provide key")]
+        m["notifications.answer"] = [.text("Answer")]
+        m["notifications.markDone"] = [.text("Mark done")]
+        m["notifications.review"] = [.text("Review")]
+        m["notifications.signIn"] = [.text("Sign in")]
+        m["notifications.waitingOnYou"] = [.text("Waiting on you")]
+        m["notifications.reminded"] = [.text("You asked to be reminded.")]
+        m["notifications.reminderTitle"] = [.text("Waiting on you: "), .arg("title")]
+        m["notifications.needsApproval"] = [.text("Needs your approval")]
+        m["notifications.pending"] = [.arg("title"), .text(" — "), .arg("count"), .text(" pending")]
+        m["notifications.sessionFailed"] = [.text("Session failed")]
+        m["notifications.sessionFinished"] = [.text("Session finished")]
+        m["notifications.watchMatched"] = [.text("Watch matched")]
+        m["notifications.needsReplyChannel"] = [.text("Needs your reply")]
+        m["notifications.sessionsChannel"] = [.text("Sessions")]
+        m["notifications.updatesChannel"] = [.text("Project and account updates")]
+        m["notifications.uploadsChannel"] = [.text("Drive uploads")]
+        m["notifications.uploadsChannelDescription"] = [.text("Shows your uploads to Drive while they run in the background.")]
+        m["notifications.drive"] = [.text("Drive")]
+        m["notifications.pause"] = [.text("Pause")]
+        m["notifications.show"] = [.text("Show")]
+        m["notifications.uploadPaused"] = [.arg("name"), .text(" is paused")]
+        m["notifications.uploadsPaused"] = [.arg("count"), .text(" uploads are paused")]
+        m["notifications.uploadKept"] = [.arg("sent"), .text(" of "), .arg("total"), .text(" is kept")]
+        m["notifications.uploadOffline"] = [.text("No connection. "), .arg("kept"), .text("; it goes on from there when you're back online.")]
+        m["notifications.uploadResume"] = [.arg("kept"), .text(". Open Drive to resume.")]
+        m["notifications.uploadTo"] = [.text(" to "), .arg("folder")]
+        m["notifications.uploading"] = [.text("Uploading "), .arg("current"), .text(" of "), .arg("count"), .arg("where")]
+        m["notifications.uploadProgress"] = [.arg("sent"), .text(" of "), .arg("total")]
+        m["notifications.uploadUnderMinute"] = [.text("under a minute left")]
+        m["notifications.uploadMinutes"] = [.text("about "), .arg("count"), .text(" min left")]
+        m["notifications.shareKeptFirst"] = [.text("Only the first "), .arg("max"), .text(" of "), .arg("total"), .text(" items were added.")]
+        m["notifications.shareTextReady"] = [.text("Your text is ready in “"), .arg("title"), .text("” — tap to finish")]
+        m["notifications.shareFilesReady"] = [.plural("count", ["one": [.text("1 file ready")], "other": [.arg("count"), .text(" files ready")]]), .text(" in “"), .arg("title"), .text("” — tap to finish")]
+        m["notifications.untitledSession"] = [.text("Session")]
+    }
+
+    static let notificationsZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 41)
+        fillNotificationsZhHans0(&m)
+        return m
+    }()
+
+    private static func fillNotificationsZhHans0(_ m: inout [String: [Node]]) {
+        m["notifications.allow"] = [.text("允许")]
+        m["notifications.deny"] = [.text("拒绝")]
+        m["notifications.reply"] = [.text("回复")]
+        m["notifications.send"] = [.text("发送")]
+        m["notifications.message"] = [.text("消息")]
+        m["notifications.later"] = [.text("稍后")]
+        m["notifications.provideKey"] = [.text("提供密钥")]
+        m["notifications.answer"] = [.text("回答")]
+        m["notifications.markDone"] = [.text("标记完成")]
+        m["notifications.review"] = [.text("查看")]
+        m["notifications.signIn"] = [.text("登录")]
+        m["notifications.waitingOnYou"] = [.text("等待你处理")]
+        m["notifications.reminded"] = [.text("你设置了提醒。")]
+        m["notifications.reminderTitle"] = [.text("等待你处理："), .arg("title")]
+        m["notifications.needsApproval"] = [.text("需要你批准")]
+        m["notifications.pending"] = [.arg("title"), .text(" — "), .arg("count"), .text(" 项待处理")]
+        m["notifications.sessionFailed"] = [.text("会话失败")]
+        m["notifications.sessionFinished"] = [.text("会话已完成")]
+        m["notifications.watchMatched"] = [.text("关注条件已匹配")]
+        m["notifications.needsReplyChannel"] = [.text("需要你回复")]
+        m["notifications.sessionsChannel"] = [.text("会话")]
+        m["notifications.updatesChannel"] = [.text("项目和账户更新")]
+        m["notifications.uploadsChannel"] = [.text("云盘上传")]
+        m["notifications.uploadsChannelDescription"] = [.text("显示在后台进行的云盘上传。")]
+        m["notifications.drive"] = [.text("云盘")]
+        m["notifications.pause"] = [.text("暂停")]
+        m["notifications.show"] = [.text("查看")]
+        m["notifications.uploadPaused"] = [.arg("name"), .text(" 已暂停")]
+        m["notifications.uploadsPaused"] = [.arg("count"), .text(" 个上传已暂停")]
+        m["notifications.uploadKept"] = [.text("已保留 "), .arg("sent"), .text(" / "), .arg("total")]
+        m["notifications.uploadOffline"] = [.text("网络已断开。"), .arg("kept"), .text("，联网后将继续上传。")]
+        m["notifications.uploadResume"] = [.arg("kept"), .text("。打开云盘继续上传。")]
+        m["notifications.uploadTo"] = [.text("到 "), .arg("folder")]
+        m["notifications.uploading"] = [.text("正在上传 "), .arg("current"), .text(" / "), .arg("count"), .arg("where")]
+        m["notifications.uploadProgress"] = [.arg("sent"), .text(" / "), .arg("total")]
+        m["notifications.uploadUnderMinute"] = [.text("剩余不到一分钟")]
+        m["notifications.uploadMinutes"] = [.text("剩余约 "), .arg("count"), .text(" 分钟")]
+        m["notifications.shareKeptFirst"] = [.text("仅添加了 "), .arg("total"), .text(" 项中的前 "), .arg("max"), .text(" 项。")]
+        m["notifications.shareTextReady"] = [.text("文本已添加到“"), .arg("title"), .text("” — 点击继续")]
+        m["notifications.shareFilesReady"] = [.plural("count", ["one": [.text("1 个文件已添加")], "other": [.arg("count"), .text(" 个文件已添加")]]), .text("到“"), .arg("title"), .text("” — 点击继续")]
+        m["notifications.untitledSession"] = [.text("会话")]
+    }
 }

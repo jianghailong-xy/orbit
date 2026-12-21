@@ -192,7 +192,6 @@
   "pushScheduleDateToday": "今天",
   "pushScheduleDateTomorrow": "明天",
   "pushScheduleDateYesterday": "昨天",
-  "pushScheduleDateAt": "{day} {time}",
   "pushConditionAgeMinutes": "{count, plural, one {# 分钟} other {# 分钟}}",
   "pushConditionAgeHours": "{count, plural, one {# 小时} other {# 小时}}",
   "pushConditionAgeDays": "{count, plural, one {# 天} other {# 天}}",

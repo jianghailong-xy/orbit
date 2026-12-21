@@ -2856,5715 +2856,5951 @@ extension OrbitL10n {
         public static let readerLinkRunRefused = "sessions.readerLinkRunRefused"
     }
 
-    static let sessionsEn: [String: [Node]] = [
-        "sessions.title": [.text("Sessions")],
-        "sessions.newSession": [.text("New session")],
-        "sessions.translationTranslated": [.text("Translated")],
-        "sessions.translationShowOriginal": [.text("Show original")],
-        "sessions.translationHideOriginal": [.text("Hide original")],
-        "sessions.translationShowBoth": [.text("Show both")],
-        "sessions.translationHideTranslation": [.text("Hide translation")],
-        "sessions.translationShowTranslation": [.text("Show translation")],
-        "sessions.translationOriginal": [.text("Original")],
-        "sessions.translationTranslating": [.text("Translating…")],
-        "sessions.translationRetry": [.text("Retry")],
-        "sessions.translationSendAsWritten": [.text("Send as written")],
-        "sessions.translationCancel": [.text("Cancel")],
-        "sessions.translationReplyPending": [.text("Translates when the reply is done")],
-        "sessions.translationReplyFailed": [.text("Couldn't translate this reply")],
-        "sessions.translationSentToAgent": [.text("Sent to the agent in "), .arg("language")],
-        "sessions.translationShowAgentOriginal": [.text("Show "), .arg("language"), .text(" · "), .arg("count"), .text(" lines")],
-        "sessions.translationTag": [.arg("from"), .text(" → "), .arg("to")],
-        "sessions.translationTagUnavailable": [.arg("tag"), .text(" · unavailable, messages will wait")],
-        "sessions.translationUnavailableTag": [.text("unavailable, messages will wait")],
-        "sessions.translationTagUnavailableHint": [.arg("tag"), .text(". The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation")],
-        "sessions.translationFailTimeoutMessage": [.text("The translator didn't answer in time, so it wasn't sent")],
-        "sessions.translationFailTimeoutAnswer": [.text("The translator didn't answer in time, so your answer wasn't sent")],
-        "sessions.translationFailUnreachableMessage": [.text("The translator was unreachable, so it wasn't sent")],
-        "sessions.translationFailUnreachableAnswer": [.text("The translator was unreachable, so your answer wasn't sent")],
-        "sessions.translationFailRefusedMessage": [.text("The translator refused the message, so it wasn't sent")],
-        "sessions.translationFailRefusedAnswer": [.text("The translator refused the message, so your answer wasn't sent")],
-        "sessions.translationFailTruncatedMessage": [.text("Too long to translate, so it wasn't sent")],
-        "sessions.translationFailTruncatedAnswer": [.text("Too long to translate, so your answer wasn't sent")],
-        "sessions.translationFailDamagedMessage": [.text("The translation came back damaged, so it wasn't sent")],
-        "sessions.translationFailDamagedAnswer": [.text("The translation came back damaged, so your answer wasn't sent")],
-        "sessions.translationFailUnavailableMessage": [.text("Translation is unavailable right now, so it wasn't sent")],
-        "sessions.translationFailUnavailableAnswer": [.text("Translation is unavailable right now, so your answer wasn't sent")],
-        "sessions.translationFailGenericMessage": [.text("Couldn't translate, so it wasn't sent")],
-        "sessions.translationFailGenericAnswer": [.text("Couldn't translate, so it wasn't sent")],
-        "sessions.translationTagHelp": [.text("Translation — hold to open settings")],
-        "sessions.translationTagHint": [.text("Hold to open Translation settings")],
-        "sessions.translationTagOpenSettings": [.text("Open Translation settings")],
-        "sessions.translationTagTitle": [.text("Messages are translated before the agent gets them. Hold to open Settings › Translation")],
-        "sessions.ownerRequestWaitingOnYou": [.text("Waiting on you")],
-        "sessions.ownerRequestTagDecision": [.text("DECISION")],
-        "sessions.ownerRequestTagSecret": [.text("SECRET")],
-        "sessions.ownerRequestTagSteps": [.text("STEPS")],
-        "sessions.ownerRequestTagConfirm": [.text("CONFIRM")],
-        "sessions.ownerRequestTagWiki": [.text("WIKI")],
-        "sessions.ownerRequestTagLandingPolicy": [.text("LANDING POLICY")],
-        "sessions.ownerRequestTagSettings": [.text("SETTINGS")],
-        "sessions.ownerRequestTagReopen": [.text("REOPEN")],
-        "sessions.ownerRequestTagSignIn": [.text("SIGN IN")],
-        "sessions.ownerRequestTagSetting": [.text("SETTING")],
-        "sessions.ownerRequestTagGit": [.text("GIT")],
-        "sessions.ownerRequestSendAnswer": [.text("Send answer")],
-        "sessions.ownerRequestProvideKey": [.text("Provide key")],
-        "sessions.ownerRequestProvideKeys": [.text("Provide "), .arg("count"), .text(" keys")],
-        "sessions.ownerRequestMarkDone": [.text("Mark done")],
-        "sessions.ownerRequestConfirm": [.text("Confirm")],
-        "sessions.ownerRequestCreateWiki": [.text("Create wiki")],
-        "sessions.ownerRequestConfirmPolicy": [.text("Confirm policy update")],
-        "sessions.ownerRequestSaveChanges": [.text("Save changes")],
-        "sessions.ownerRequestReopen": [.text("Reopen")],
-        "sessions.ownerRequestOpenBrowser": [.text("Open browser")],
-        "sessions.ownerRequestApply": [.text("Apply")],
-        "sessions.ownerRequestSaveAndContinue": [.text("Save and continue")],
-        "sessions.ownerRequestDeclineEllipsis": [.text("Decline…")],
-        "sessions.ownerRequestCantDoThis": [.text("Can’t do this…")],
-        "sessions.ownerRequestDecline": [.text("Decline")],
-        "sessions.ownerRequestDeclinePrompt": [.text("Why? The session that asked reads this.")],
-        "sessions.ownerRequestDeclineReasonLabel": [.text("Reason for declining")],
-        "sessions.ownerRequestKeepIt": [.text("Keep it")],
-        "sessions.ownerRequestCancel": [.text("Cancel")],
-        "sessions.ownerRequestRevoke": [.text("Revoke")],
-        "sessions.ownerRequestChat": [.text("Chat about this")],
-        "sessions.ownerRequestChatPlaceholder": [.text("Ask about this request…")],
-        "sessions.ownerRequestRemindLater": [.text("Remind me later")],
-        "sessions.ownerRequestInOneHour": [.text("In 1 hour")],
-        "sessions.ownerRequestInFourHours": [.text("In 4 hours")],
-        "sessions.ownerRequestTomorrow": [.text("Tomorrow")],
-        "sessions.ownerRequestReminder": [.text("Reminder "), .arg("time")],
-        "sessions.ownerRequestShowNow": [.text("Show now")],
-        "sessions.ownerRequestNotRecorded": [.text("That was not recorded")],
-        "sessions.ownerRequestNotRecordedDetail": [.text("That was not recorded: "), .arg("error")],
-        "sessions.ownerRequestIfNobodyAnswers": [.text("If nobody answers:")],
-        "sessions.ownerRequestHowToCheck": [.text("How to check: "), .arg("hint")],
-        "sessions.ownerRequestHoldingUp": [.text("Holding up")],
-        "sessions.ownerRequestTask": [.text("Task")],
-        "sessions.ownerRequestThisRunner": [.text("this runner")],
-        "sessions.ownerRequestStepOpen": [.text("Open")],
-        "sessions.ownerRequestStepCopy": [.text("Copy")],
-        "sessions.ownerRequestStepCopied": [.text("Copied")],
-        "sessions.ownerRequestAsked": [.text("Asked "), .arg("ago")],
-        "sessions.ownerRequestJustNow": [.text("just now")],
-        "sessions.ownerRequestAgo": [.arg("span"), .text(" ago")],
-        "sessions.ownerRequestExpiresIn": [.text("expires in "), .arg("span")],
-        "sessions.ownerRequestExpired": [.text("expired")],
-        "sessions.ownerRequestSpanSeconds": [.arg("count"), .text("s")],
-        "sessions.ownerRequestSpanMinutes": [.arg("count"), .text("m")],
-        "sessions.ownerRequestSpanHours": [.arg("count"), .text("h")],
-        "sessions.ownerRequestSpanHoursMinutes": [.arg("hours"), .text("h "), .arg("minutes"), .text("m")],
-        "sessions.ownerRequestSpanDays": [.arg("count"), .text("d")],
-        "sessions.ownerRequestSpanDaysHours": [.arg("days"), .text("d "), .arg("hours"), .text("h")],
-        "sessions.ownerRequestYourAnswer": [.text("Your answer")],
-        "sessions.ownerRequestAddNote": [.text("Add a note (optional)")],
-        "sessions.ownerRequestOwnAnswer": [.text("Or type your own answer…")],
-        "sessions.ownerRequestRecommended": [.text("Recommended")],
-        "sessions.ownerRequestDeliveredTo": [.text("Delivered to")],
-        "sessions.ownerRequestRemoved": [.text("Removed")],
-        "sessions.ownerRequestRemovedWithSession": [.text("When the session ends, or after 7 days")],
-        "sessions.ownerRequestRemovedWithTask": [.text("When the task ends, or after 7 days")],
-        "sessions.ownerRequestDestination": [.text("Runner "), .tag(0, [.arg("runner")]), .text(" "), .tag(1, [.arg("targets")])],
-        "sessions.ownerRequestTargetEnv": [.text("as "), .tag(0, [.arg("name")])],
-        "sessions.ownerRequestTargetFile": [.text("at "), .tag(0, [.arg("path")])],
-        "sessions.ownerRequestListSeparator": [.text(", ")],
-        "sessions.ownerRequestListLast": [.text(" and ")],
-        "sessions.ownerRequestKeyPlaceholder": [.text("Paste the key")],
-        "sessions.ownerRequestKeyFilled": [.text("Filled")],
-        "sessions.ownerRequestSaveToAccount": [.text("Save to my account secrets for later runs")],
-        "sessions.ownerRequestSaveAs": [.text("Name to save it under")],
-        "sessions.ownerRequestEnterKeyInstead": [.text("Enter a key instead")],
-        "sessions.ownerRequestUsingSaved": [.text("Using saved “"), .arg("label"), .text("”")],
-        "sessions.ownerRequestUseSaved": [.text("Use saved “"), .arg("label"), .text("”")],
-        "sessions.ownerRequestUseSavedPrefix": [.text("Use saved:")],
-        "sessions.ownerRequestSavedFallback": [.text("secret")],
-        "sessions.ownerRequestSecretNotice": [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps it out of this conversation and away from the agent; only commands the agent runs with it can use it. Use a key you can revoke.")],
-        "sessions.ownerRequestSecretNoticeFile": [.text("Goes straight to "), .arg("runner"), .text(" as a file. Orbit keeps it out of this conversation, but any program running as the runner’s user on "), .arg("runner"), .text(" can read the file until it is removed. Use a key you can revoke.")],
-        "sessions.ownerRequestKeysNotice": [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them. Use keys you can revoke.")],
-        "sessions.ownerRequestKeysNoticeFile": [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps these keys out of this conversation, but any program running as the runner’s user on "), .arg("runner"), .text(" can read a key written to a file until it is removed. Use keys you can revoke.")],
-        "sessions.ownerRequestKeyOnItsWay": [.text("Key is on its way to "), .arg("runner"), .text(".")],
-        "sessions.ownerRequestKeysOnTheirWay": [.arg("count"), .text(" keys are on their way to "), .arg("runner"), .text(".")],
-        "sessions.ownerRequestOfflineKey": [.arg("runner"), .text(" is offline. Orbit will deliver this when it comes back.")],
-        "sessions.ownerRequestOfflineKeyUntil": [.arg("runner"), .text(" is offline. Orbit will deliver this when it comes back, until "), .arg("time"), .text(".")],
-        "sessions.ownerRequestOfflineKeys": [.arg("runner"), .text(" is offline. Orbit will deliver these when it comes back.")],
-        "sessions.ownerRequestOfflineKeysUntil": [.arg("runner"), .text(" is offline. Orbit will deliver these when it comes back, until "), .arg("time"), .text(".")],
-        "sessions.ownerRequestReenterKey": [.text("You can enter a key again once "), .arg("runner"), .text(" confirms the earlier one is gone.")],
-        "sessions.ownerRequestReenterKeys": [.text("You can enter the keys again once "), .arg("runner"), .text(" confirms the earlier ones are gone.")],
-        "sessions.ownerRequestKeyDidNotReach": [.text("The key did not reach "), .arg("runner")],
-        "sessions.ownerRequestEnterItAgain": [.text("Enter it again.")],
-        "sessions.ownerRequestAKey": [.text("A key")],
-        "sessions.ownerRequestTwoKeysDidNotReach": [.arg("key"), .text(" did not reach "), .arg("runner"), .text(", so neither key was delivered")],
-        "sessions.ownerRequestManyKeysDidNotReach": [.arg("key"), .text(" did not reach "), .arg("runner"), .text(", so none of the keys were delivered")],
-        "sessions.ownerRequestEnterBothAgain": [.text("Enter both again.")],
-        "sessions.ownerRequestEnterAllAgain": [.text("Enter them all again.")],
-        "sessions.ownerRequestEnterBothAgainOnce": [.text("You can enter both again once "), .arg("runner"), .text(" confirms the one it received is gone.")],
-        "sessions.ownerRequestEnterAllAgainOnce": [.text("You can enter them all again once "), .arg("runner"), .text(" confirms the one it received is gone.")],
-        "sessions.ownerRequestGrantKeyIn": [.text("Key is in · expires "), .arg("time")],
-        "sessions.ownerRequestGrantKeysIn": [.text("Keys are in · expires "), .arg("time")],
-        "sessions.ownerRequestRemovalPendingOffline": [.text("Removal pending: "), .arg("runner"), .text(" has not been online since "), .arg("time")],
-        "sessions.ownerRequestRemovalPending": [.text("Removal pending: waiting for "), .arg("runner"), .text(" to confirm")],
-        "sessions.ownerRequestGrantTaskEnded": [.text("Removed when the task ended")],
-        "sessions.ownerRequestGrantSessionEnded": [.text("Removed when the session ended")],
-        "sessions.ownerRequestGrantExpired": [.text("Removed when it expired")],
-        "sessions.ownerRequestGrantWithdrawn": [.text("Removed: the agent released it")],
-        "sessions.ownerRequestGrantRevoked": [.text("Removed: you revoked it")],
-        "sessions.ownerRequestGrantMoved": [.text("Removed when the session moved to another runner")],
-        "sessions.ownerRequestGrantRunnerDeleted": [.text("The runner was deleted; removal unconfirmed")],
-        "sessions.ownerRequestGrantKeyUnreadable": [.text("Removed: the stored key could not be read")],
-        "sessions.ownerRequestGrantDeliveryFailed": [.text("Delivery failed")],
-        "sessions.ownerRequestGrantRemoved": [.text("Removed")],
-        "sessions.ownerRequestGrantRemovedNote": [.arg("reason"), .text(". "), .arg("note")],
-        "sessions.ownerRequestDeclined": [.text("Declined")],
-        "sessions.ownerRequestDeclinedNote": [.text("Declined: “"), .arg("note"), .text("”")],
-        "sessions.ownerRequestExpiredUnanswered": [.text("Expired before anyone answered")],
-        "sessions.ownerRequestWithdrawn": [.text("Withdrawn")],
-        "sessions.ownerRequestWithdrawnNote": [.text("Withdrawn: “"), .arg("note"), .text("”")],
-        "sessions.ownerRequestDelivered": [.text("Delivered to "), .arg("runner"), .text(" "), .arg("targets")],
-        "sessions.ownerRequestAnsweredWith": [.arg("option"), .text(": “"), .arg("text"), .text("”")],
-        "sessions.ownerRequestQuoted": [.text("“"), .arg("text"), .text("”")],
-        "sessions.ownerRequestAnswered": [.text("Answered")],
-        "sessions.ownerRequestWikiCreated": [.text("Wiki created")],
-        "sessions.ownerRequestWikiCreatedNamed": [.text("Created the wiki "), .arg("name")],
-        "sessions.ownerRequestSaved": [.text("Saved")],
-        "sessions.ownerRequestConfirmed": [.text("Confirmed")],
-        "sessions.ownerRequestMarkedDone": [.text("Marked done")],
-        "sessions.ownerRequestPolicyUpdated": [.text("Landing policy updated")],
-        "sessions.ownerRequestByYou": [.text("by you")],
-        "sessions.ownerRequestBySession": [.text("by the session that asked")],
-        "sessions.ownerRequestVia": [.text("via "), .arg("device")],
-        "sessions.ownerRequestDeviceWeb": [.text("Web")],
-        "sessions.ownerRequestProgressQueued": [.text("Agent reads it next turn")],
-        "sessions.ownerRequestProgressSendNow": [.text("Send now")],
-        "sessions.ownerRequestProgressSendNowTip": [.text("Send into the current turn now")],
-        "sessions.ownerRequestProgressSending": [.text("Sending…")],
-        "sessions.ownerRequestProgressSteered": [.text("Sent into this turn")],
-        "sessions.ownerRequestProgressRead": [.text("Agent has it")],
-        "sessions.ownerRequestTurnDone": [.text("Owner action resolved · turn started automatically")],
-        "sessions.ownerRequestTurnDeclined": [.text("Owner declined the request · turn started automatically")],
-        "sessions.ownerRequestTurnExpired": [.text("Owner request expired · turn started automatically")],
-        "sessions.ownerRequestTurnWithdrawn": [.text("Owner request withdrawn · turn started automatically")],
-        "sessions.ownerRequestSignInEyebrow": [.text("Sign in needed · Orbit Cloud browser")],
-        "sessions.ownerRequestSignInFrom": [.text("From session "), .arg("title")],
-        "sessions.ownerRequestSignInNote": [.text("You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.")],
-        "sessions.ownerRequestImSignedIn": [.text("I’m signed in")],
-        "sessions.ownerRequestNotNow": [.text("Not now")],
-        "sessions.ownerRequestSignedInTo": [.text("Signed in to "), .arg("site")],
-        "sessions.ownerRequestSignedIn": [.text("Signed in")],
-        "sessions.ownerRequestSignIn": [.text("Sign in")],
-        "sessions.ownerRequestMaxConcurrent": [.text("Max Concurrent")],
-        "sessions.ownerRequestChangeSetting": [.arg("runner"), .text(" · Max Concurrent")],
-        "sessions.ownerRequestChangeRunning": [.arg("count"), .text(" running now")],
-        "sessions.ownerRequestChangeWas": [.text("Was "), .arg("before"), .text(" when asked.")],
-        "sessions.ownerRequestChangeLowering": [.text("Nothing running stops. New sessions wait until fewer than "), .arg("count"), .text(" run.")],
-        "sessions.ownerRequestChangeRaising": [.text("Up to "), .arg("count"), .text(" sessions can run at once on this machine.")],
-        "sessions.ownerRequestChangeApplied": [.text("Applied: "), .arg("runner"), .text(" Max Concurrent "), .arg("from"), .text(" → "), .arg("to")],
-        "sessions.ownerRequestChangeAppliedOther": [.text("Applied: "), .arg("runner"), .text(" Max Concurrent "), .arg("from"), .text(" → "), .arg("to"), .text(" (asked for "), .arg("requested"), .text(")")],
-        "sessions.ownerRequestChangeDecrease": [.text("Decrease")],
-        "sessions.ownerRequestChangeIncrease": [.text("Increase")],
-        "sessions.ownerRequestChangeFewer": [.text("Max Concurrent: fewer")],
-        "sessions.ownerRequestChangeMore": [.text("Max Concurrent: more")],
-        "sessions.ownerRequestGitName": [.text("Name")],
-        "sessions.ownerRequestGitEmail": [.text("Email")],
-        "sessions.ownerRequestGitWhere": [.text("Saved to "), .arg("root"), .text("/.git/config on "), .arg("runner"), .text(". Your global git config is not changed.")],
-        "sessions.ownerRequestGitPaused": [.plural("count", ["one": [.arg("count"), .text(" paused write will run again.")], "other": [.arg("count"), .text(" paused writes will run again.")]])],
-        "sessions.ownerRequestGitSaved": [.text("Saved "), .arg("identity"), .text("; the paused work is running again.")],
-        "sessions.ownerRequestWikiRepository": [.text("Repository")],
-        "sessions.ownerRequestWikiReadsFrom": [.text("Reads from")],
-        "sessions.ownerRequestWikiOffline": [.text("offline")],
-        "sessions.ownerRequestWikiMaintenance": [.text("Maintenance")],
-        "sessions.ownerRequestWikiMaintenanceOn": [.plural("runs", ["one": [.text("On · "), .arg("runs"), .text(" run a day · last "), .arg("days"), .text(" days")], "other": [.text("On · "), .arg("runs"), .text(" runs a day · last "), .arg("days"), .text(" days")]])],
-        "sessions.ownerRequestWikiChangeSettings": [.text("Change settings…")],
-        "sessions.ownerRequestWikiNotHere": [.text("Not for this repository")],
-        "sessions.ownerRequestCompleteTitle": [.plural("count", ["one": [.text("This session has a question waiting on you")], "other": [.text("This session has "), .arg("count"), .text(" questions waiting on you")]])],
-        "sessions.ownerRequestCompleteDescription": [.plural("count", ["one": [.text("Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.")], "other": [.text("Completing it withdraws them unanswered, and the session goes ahead as if nobody answered.")]])],
-        "sessions.ownerRequestCompleteConfirm": [.text("Complete and withdraw")],
-        "sessions.ownerRequestCompleteCancel": [.text("Keep it open")],
-        "sessions.ownerRequestLinkUnreadable": [.text("Couldn't open that request. Check your connection and try again.")],
-        "sessions.ownerRequestErrorOffline": [.text("Can't reach Orbit. Check your connection and try again.")],
-        "sessions.ownerRequestErrorStatus": [.text("Orbit couldn't do this (error "), .arg("status"), .text("). Try again.")],
-        "sessions.ownerRequestErrorUnknown": [.text("Couldn't reach Orbit. Please try again.")],
-        "sessions.ownerAnswerTold": [.text("What the coordinator was told")],
-        "sessions.ownerAnswerUndelivered": [.text("The session has not confirmed it received this.")],
-        "sessions.ownerAnswerSent": [.text("Sent to the coordinator · "), .arg("time")],
-        "sessions.ownerAnswerSentNoTime": [.text("Sent to the coordinator")],
-        "sessions.ownerAnswerOpens": [.text("Opens what the coordinator was told")],
-        "sessions.listSectionPinned": [.text("Pinned")],
-        "sessions.listSectionWorking": [.text("Working")],
-        "sessions.listToday": [.text("Today")],
-        "sessions.listYesterday": [.text("Yesterday")],
-        "sessions.listDays2To7": [.text("2–7 days ago")],
-        "sessions.listDays8To30": [.text("8–30 days ago")],
-        "sessions.listOlder": [.text("Older")],
-        "sessions.listUntagged": [.text("Untagged")],
-        "sessions.listAll": [.text("All")],
-        "sessions.listFilterByTag": [.text("Filter by Tag")],
-        "sessions.listGroupByTag": [.text("Group by Tag")],
-        "sessions.listSettings": [.text("Settings")],
-        "sessions.listUpdating": [.text("Updating…")],
-        "sessions.listLoadingSessions": [.text("Loading sessions…")],
-        "sessions.listConnecting": [.text("Connecting…")],
-        "sessions.listOfflineRetry": [.text("Offline · Tap to retry")],
-        "sessions.listOfflineLabel": [.text("Offline. Showing the saved list")],
-        "sessions.listOfflineHint": [.text("Reads the session list again")],
-        "sessions.listPinnedShows": [.text("Shows the pinned sessions")],
-        "sessions.listPinnedHides": [.text("Hides the pinned sessions")],
-        "sessions.listNeedsYouShows": [.text("Shows the sessions waiting for you")],
-        "sessions.listNeedsYouHides": [.text("Hides the sessions waiting for you")],
-        "sessions.listWorkspacesFailed": [.text("Workspaces couldn't be loaded")],
-        "sessions.listRequestFailed": [.text("Request failed — check your connection.")],
-        "sessions.listSessionExpired": [.text("Session expired — sign in again.")],
-        "sessions.listUnreachable": [.text("Can't reach Orbit")],
-        "sessions.listScope": [.text("Session scope")],
-        "sessions.listScopeOf": [.text("Session scope, "), .arg("view")],
-        "sessions.listViewOf": [.text("Session view, "), .arg("view")],
-        "sessions.listViewHelp": [.text("Switch view, filter and group")],
-        "sessions.listFiltersAndSettings": [.text("Session filters and workspace settings")],
-        "sessions.listStartSessionWith": [.text("Start a new session with "), .arg("workspace")],
-        "sessions.listStartSessionIn": [.text("Start a new session in "), .arg("folder")],
-        "sessions.listNoneYet": [.text("No sessions yet")],
-        "sessions.listNoneOpen": [.text("No open sessions")],
-        "sessions.listNoneCompleted": [.text("No completed sessions")],
-        "sessions.listNoneTrash": [.text("No trash sessions")],
-        "sessions.listNoSessions": [.text("No sessions")],
-        "sessions.listNoneTagged": [.text("No sessions tagged “"), .arg("tag"), .text("”")],
-        "sessions.listNoneWithThisTag": [.text("No sessions with this tag")],
-        "sessions.listClearFilter": [.text("Clear filter")],
-        "sessions.listNoMatches": [.text("No matches")],
-        "sessions.listNothingMatches": [.text("Nothing matches “"), .arg("query"), .text("”.")],
-        "sessions.listAllSessions": [.text("All sessions")],
-        "sessions.listNamesOnly": [.text("Matching names only — type more to search message text.")],
-        "sessions.listSearchEvery": [.text("Search every session (⌘K)")],
-        "sessions.listSearchingSessions": [.text("Searching sessions…")],
-        "sessions.listSearchFailed": [.text("Search couldn't be loaded")],
-        "sessions.listRecentSessions": [.text("Recent sessions")],
-        "sessions.listRecentAppearHere": [.text("Recent sessions will appear here.")],
-        "sessions.listTryAnother": [.text("Try another name or message.")],
-        "sessions.listMatchingCount": [.arg("shown"), .text(" of "), .arg("total"), .text(" matching sessions")],
-        "sessions.listCouldNotLoad": [.text("Couldn't load sessions")],
-        "sessions.listSessionCount": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
-        "sessions.listUntitled": [.text("Untitled session")],
-        "sessions.listSession": [.text("Session")],
-        "sessions.listASession": [.text("A session")],
-        "sessions.listDraft": [.text("Draft")],
-        "sessions.listOptionsFor": [.text("Options for "), .arg("name")],
-        "sessions.listCoordinator": [.text("Coordinator")],
-        "sessions.listProjectCoordinator": [.text("Project coordinator")],
-        "sessions.listCoordinates": [.text("Coordinates "), .arg("project")],
-        "sessions.listCoordinatesAProject": [.text("Coordinates a project")],
-        "sessions.listMoreActions": [.text("More actions")],
-        "sessions.listSelectWorkspace": [.text("Select a workspace")],
-        "sessions.listSelectWorkspaceDetail": [.text("Pick a workspace in the sidebar to see its sessions and settings.")],
-        "sessions.listSelectedCount": [.arg("count"), .text(" selected")],
-        "sessions.listClearSelection": [.text("Clear selection")],
-        "sessions.listComplete": [.text("Complete")],
-        "sessions.listMoveToOpen": [.text("Move to Open")],
-        "sessions.listMoveToTrash": [.text("Move to Trash")],
-        "sessions.listDelete": [.text("Delete")],
-        "sessions.listDeleteEllipsis": [.text("Delete…")],
-        "sessions.listDeletePermanently": [.text("Delete Permanently")],
-        "sessions.listDeletePermanentlyEllipsis": [.text("Delete Permanently…")],
-        "sessions.listDeletePermanentlyTitle": [.text("Delete permanently?")],
-        "sessions.listDeletePermanentlyDetail": [.text("This session and its full transcript will be permanently deleted. This can't be undone.")],
-        "sessions.listDeleteCountTitle": [.text("Delete "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" permanently?")],
-        "sessions.listDeleteCountDetail": [.text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")],
-        "sessions.listWithdrawTitle": [.plural("count", ["one": [.text("One of them has questions waiting on you")], "other": [.arg("count"), .text(" of them have questions waiting on you")]])],
-        "sessions.listWithdrawAction": [.text("Complete and withdraw")],
-        "sessions.listWithdrawDetail": [.text("Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.")],
-        "sessions.listCannotComplete": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" can't be completed right now")],
-        "sessions.listAutoDeletes": [.text("Auto-deletes after 30 days")],
-        "sessions.listEmptyTrash": [.text("Empty Trash")],
-        "sessions.listEmptyTrashEllipsis": [.text("Empty Trash…")],
-        "sessions.listEmptyTrashTitle": [.text("Empty Trash?")],
-        "sessions.listEmptyTrashDetail": [.plural("count", ["one": [.text("The 1 session in "), .arg("workspace"), .text("'s Trash and its full transcript will be permanently deleted. It can't be recovered.")], "other": [.text("All "), .arg("count"), .text(" sessions in "), .arg("workspace"), .text("'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")]])],
-        "sessions.listActionUnavailable": [.text("This action isn't available in the current session state.")],
-        "sessions.listRefreshFirst": [.text("Refresh the directory before making changes.")],
-        "sessions.listSaving": [.text("Saving…")],
-        "sessions.listRename": [.text("Rename…")],
-        "sessions.listRenameSession": [.text("Rename session")],
-        "sessions.listShare": [.text("Share")],
-        "sessions.listShareEllipsis": [.text("Share…")],
-        "sessions.listShareSession": [.text("Share session")],
-        "sessions.listPin": [.text("Pin")],
-        "sessions.listUnpin": [.text("Unpin")],
-        "sessions.listSessionName": [.text("Session name")],
-        "sessions.listShared": [.text("Shared")],
-        "sessions.listCompletedToast": [.text("Session completed")],
-        "sessions.listCompleteFailed": [.text("Couldn't complete the session")],
-        "sessions.listCompleteProjectFailed": [.text("Couldn't complete the project's sessions")],
-        "sessions.listMovedToOpen": [.text("Moved to Open")],
-        "sessions.listMoveToOpenFailed": [.text("Couldn't move to Open")],
-        "sessions.listMovedToTrash": [.text("Moved to Trash")],
-        "sessions.listMoveToTrashFailed": [.text("Couldn't move to Trash")],
-        "sessions.listRenameFailed": [.text("Couldn't rename the session")],
-        "sessions.listNoPermission": [.text("You don't have permission to access this item.")],
-        "sessions.listItemGone": [.text("This item is no longer available.")],
-        "sessions.listItemChanged": [.text("This item changed. Refresh and try again.")],
-        "sessions.listAccessChanged": [.text("Your access changed. Please try again.")],
-        "sessions.listCannotReach": [.text("Can't reach Orbit. Check your connection and try again.")],
-        "sessions.listLoadFailed": [.text("Couldn't load this from Orbit. Please try again.")],
-        "sessions.listUnreadable": [.text("Orbit returned an unreadable directory. Please retry.")],
-        "sessions.listFolderGone": [.text("It may have been deleted or moved.")],
-        "sessions.listWorkspaceLabel": [.text("Workspace: "), .arg("name")],
-        "sessions.listShowing": [.text("Showing "), .arg("view")],
-        "sessions.listSwitchLabel": [.arg("subject"), .text(": "), .arg("name"), .text(". Switch")],
-        "sessions.listEngine": [.text("Engine")],
-        "sessions.listEngineSwitch": [.text("Engine: "), .arg("engine"), .text(". Switch")],
-        "sessions.listConnectProvider": [.text("Connect a provider…")],
-        "sessions.listFixIt": [.text("Fix it")],
-        "sessions.listOnThisRunner": [.arg("reason"), .text(" on this runner · "), .arg("action")],
-        "sessions.listNewProjectTitle": [.text("Start a new project")],
-        "sessions.listNewProjectDetail": [.text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")],
-        "sessions.listNewProjectStrip": [.text("This will create a new project")],
-        "sessions.listNewProjectStripDetail": [.text("Describe the outcome you want; Orbit will read the repository before working out the plan with you")],
-        "sessions.listNewProjectDismiss": [.text("Dismiss project intent")],
-        "sessions.listWorkspaceSettings": [.arg("name"), .text(" settings")],
-        "sessions.listFormGeneral": [.text("General")],
-        "sessions.listFormName": [.text("Name")],
-        "sessions.listFormNameExample": [.text("e.g. tea-cli builder")],
-        "sessions.listFormWorkDir": [.text("Working directory")],
-        "sessions.listFormWorkDirExample": [.text("/path/to/project on the runner (optional)")],
-        "sessions.listFormMachines": [.text("Machines")],
-        "sessions.listFormSessions": [.text("Sessions")],
-        "sessions.listFormEffort": [.text("Effort")],
-        "sessions.listFormEnvironment": [.text("Agent environment")],
-        "sessions.listFormInstructions": [.text("Instructions")],
-        "sessions.listFormInstructionsHint": [.text("Added to every run's runtime instructions (optional).")],
-        "sessions.listFormEnvHint": [.text("Env editing is coming in a follow-up.")],
-        "sessions.listFormDisable": [.text("Disable workspace")],
-        "sessions.listFormDisableHint": [.text("Park it: no new sessions start here until you turn it back on.")],
-        "sessions.listFormDelete": [.text("Delete workspace")],
-        "sessions.listFormDeleteTitle": [.text("Delete "), .arg("name"), .text("?")],
-        "sessions.listLeaveFailed": [.text("Couldn’t leave")],
-        "sessions.listSwipeNew": [.text("New")],
-        "sessions.listSwipeRename": [.text("Rename")],
-        "sessions.listRecap": [.text("Recap")],
-        "sessions.listHideRecap": [.text("Hide recap")],
-        "sessions.folderFolder": [.text("Folder")],
-        "sessions.folderActions": [.text("Folder actions")],
-        "sessions.folderActionsHelp": [.text("Rename or delete this folder")],
-        "sessions.folderBack": [.text("Back to "), .arg("workspace")],
-        "sessions.folderBackToList": [.text("Back to the workspace's sessions")],
-        "sessions.folderNewSession": [.text("New Session")],
-        "sessions.folderNewFolder": [.text("New Folder…")],
-        "sessions.folderNewFolderTitle": [.text("New Folder")],
-        "sessions.folderNewFolderAppears": [.text("It appears at the top of this list.")],
-        "sessions.folderNewFolderMovesInto": [.text("The session moves into it.")],
-        "sessions.folderNewFolderName": [.text("New folder name")],
-        "sessions.folderDialogNew": [.text("New folder")],
-        "sessions.folderDialogOptions": [.text("Folder options")],
-        "sessions.folderDialogName": [.text("Folder name")],
-        "sessions.folderDialogDelete": [.text("Delete folder…")],
-        "sessions.folderDelete": [.text("Delete Folder…")],
-        "sessions.folderDeleteTitle": [.text("Delete “"), .arg("name"), .text("”?")],
-        "sessions.folderDeleteMessage": [.text("Its sessions move back to the list. No session is deleted.")],
-        "sessions.folderTrashLeaves": [.text("Opens the workspace’s Trash")],
-        "sessions.folderRenameTitle": [.text("Rename Folder")],
-        "sessions.folderEditHint": [.text("Enter to save · Esc to cancel")],
-        "sessions.folderNamePlaceholder": [.text("Name")],
-        "sessions.folderCreate": [.text("Create")],
-        "sessions.folderCouldNotRename": [.text("Couldn’t Rename Folder")],
-        "sessions.folderCouldNotDelete": [.text("Couldn’t Delete Folder")],
-        "sessions.folderCouldNotCreate": [.text("Couldn’t Create Folder")],
-        "sessions.folderNameTaken": [.text("There’s already a folder named “"), .arg("name"), .text("” in "), .arg("workspace"), .text(". Choose another name.")],
-        "sessions.folderRenameFailure": [.text("The folder couldn’t be renamed: "), .arg("reason"), .text(".")],
-        "sessions.folderCreateFailure": [.text("The folder couldn’t be created: "), .arg("reason"), .text(".")],
-        "sessions.folderDeleteFailure": [.text("The folder couldn’t be deleted: "), .arg("reason"), .text(".")],
-        "sessions.folderSomethingWrong": [.text("something went wrong")],
-        "sessions.folderSearchIn": [.text("Search in "), .arg("folder")],
-        "sessions.folderSearchInEllipsis": [.text("Search in "), .arg("folder"), .text("…")],
-        "sessions.folderClearTag": [.text("Clear the “"), .arg("tag"), .text("” filter")],
-        "sessions.folderThisFolder": [.text("this folder")],
-        "sessions.folderEmptyIn": [.text("No sessions in "), .arg("place"), .text(".")],
-        "sessions.folderEmptyCompletedIn": [.text("No completed sessions in "), .arg("place"), .text(".")],
-        "sessions.folderEmptyTaggedIn": [.text("No sessions with “"), .arg("tag"), .text("” in "), .arg("place"), .text(".")],
-        "sessions.folderEmptyCompletedTaggedIn": [.text("No completed sessions with “"), .arg("tag"), .text("” in "), .arg("place"), .text(".")],
-        "sessions.folderNothing": [.text("Nothing in this folder")],
-        "sessions.folderNoneCompleted": [.text("No completed sessions in this folder")],
-        "sessions.folderNoneTrash": [.text("No trash sessions in this folder")],
-        "sessions.folderNoneTagged": [.text("No sessions tagged “"), .arg("tag"), .text("” in this folder")],
-        "sessions.folderNoneCompletedTagged": [.text("No completed sessions tagged “"), .arg("tag"), .text("” in this folder")],
-        "sessions.folderNoneTrashTagged": [.text("No trash sessions tagged “"), .arg("tag"), .text("” in this folder")],
-        "sessions.folderMenuLabel": [.text("Folder view, filters and actions, "), .arg("view")],
-        "sessions.folderSessions": [.arg("count"), .text(" sessions")],
-        "sessions.folderHeldByFullRunner": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" waiting for a free slot")],
-        "sessions.folderMove": [.text("Move")],
-        "sessions.folderMoveEllipsis": [.text("Move…")],
-        "sessions.folderMoveSession": [.text("Move session")],
-        "sessions.folderNoFolder": [.text("No Folder")],
-        "sessions.folderNoFolderSentence": [.text("No folder")],
-        "sessions.folderFolderIn": [.text("Folder in "), .arg("workspace")],
-        "sessions.folderAnotherWorkspace": [.text("Move to Another Workspace")],
-        "sessions.folderAnotherWorkspaceSentence": [.text("Move to another workspace")],
-        "sessions.folderInThisWorkspace": [.text("In this workspace")],
-        "sessions.folderThisWorkspace": [.text("this workspace")],
-        "sessions.folderLoadingWorkspaces": [.text("Loading workspaces…")],
-        "sessions.folderLoadingDestinations": [.text("Loading destinations…")],
-        "sessions.folderMoveUnavailable": [.text("Move unavailable")],
-        "sessions.folderMoving": [.text("Moving…")],
-        "sessions.folderCoordinatorOf": [.text("Coordinator of "), .arg("project")],
-        "sessions.folderCoordinatorMoves": [.text("The project’s coordinator moves with it.")],
-        "sessions.folderMovedTo": [.text("Moved to “"), .arg("folder"), .text("”")],
-        "sessions.folderMovedOut": [.text("Moved out of “"), .arg("folder"), .text("”")],
-        "sessions.folderMovedOutOfFolder": [.text("Moved out of its folder")],
-        "sessions.folderMovedToWorkspace": [.text("Moved to "), .arg("workspace")],
-        "sessions.folderMoveFailed": [.text("Couldn't move the session")],
-        "sessions.folderMoveFailedShort": [.text("Could not move session")],
-        "sessions.folderCannotMoveTo": [.text("It can't move to "), .arg("workspace"), .text(".")],
-        "sessions.folderSameRunner": [.text("Same runner. The conversation carries over as it is.")],
-        "sessions.folderSameRunnerNamed": [.text("Same runner ("), .arg("runner"), .text("). The conversation carries over as it is.")],
-        "sessions.folderOtherRunner": [.text("Another runner. The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent.")],
-        "sessions.folderOtherRunnerNamed": [.text("Another runner ("), .arg("runner"), .text("). The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent.")],
-        "sessions.folderRunsOn": [.text("It runs on "), .arg("runner"), .text(".")],
-        "sessions.folderWorksIn": [.text("The agent works in "), .arg("folder"), .text(" from your next message.")],
-        "sessions.folderRunnerOffline": [.arg("runner"), .text(" is offline: your next message waits for it.")],
-        "sessions.folderTheRunnerOffline": [.text("The runner is offline: your next message waits for it.")],
-        "sessions.folderConfirmTitle": [.text("Move to "), .arg("workspace"), .text("?")],
-        "sessions.folderConfirmCoordinatorTitle": [.text("Move the coordinator to "), .arg("workspace"), .text("?")],
-        "sessions.folderConfirmConversation": [.text("The conversation moves with it. Your next message continues it in "), .arg("workspace"), .text(".")],
-        "sessions.folderConfirmSummarized": [.text("Earlier parts of the conversation are summarized for the agent.")],
-        "sessions.folderConfirmCoordinates": [.arg("project"), .text(" is coordinated from "), .arg("workspace"), .text(" from now on, and its row moves to "), .arg("workspace"), .text("’s list. Its tasks keep running where they are.")],
-        "sessions.folderConfirmUpdatesWait": [.text("Until you message it again, Orbit’s updates for the project wait on the project page.")],
-        "sessions.folderFilesStay": [.text("Changes made so far stay on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")],
-        "sessions.folderFilesUnmerged": [.plural("count", ["one": [.text("1 changed file isn’t merged into "), .arg("target"), .text(" yet. It stays on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")], "other": [.arg("count"), .text(" changed files aren’t merged into "), .arg("target"), .text(" yet. They stay on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")]])],
-        "sessions.tagTags": [.text("Tags")],
-        "sessions.tagTagsEllipsis": [.text("Tags…")],
-        "sessions.tagTagsOf": [.text("Tags: "), .arg("names")],
-        "sessions.tagSave": [.text("Save tags")],
-        "sessions.tagNew": [.text("New tag")],
-        "sessions.tagCreate": [.text("Create tag")],
-        "sessions.tagCreateNamed": [.text("Create "), .arg("name")],
-        "sessions.tagCreateQuoted": [.text("Create \""), .arg("name"), .text("\"")],
-        "sessions.tagCreating": [.text("Creating…")],
-        "sessions.tagCreateFailed": [.text("Could not create the tag")],
-        "sessions.tagOnSession": [.text("On this session")],
-        "sessions.tagRecent": [.text("Recent")],
-        "sessions.tagNewest": [.text("Newest")],
-        "sessions.tagAllCount": [.text("All "), .arg("count"), .text(" tags…")],
-        "sessions.tagAllTags": [.text("All tags")],
-        "sessions.tagSearchOrCreate": [.text("Search or create a tag")],
-        "sessions.tagColors": [.text("Colors")],
-        "sessions.displayQueued": [.text("Queued")],
-        "sessions.displayRunning": [.text("Running")],
-        "sessions.displayIdle": [.text("Idle")],
-        "sessions.displaySandboxQueued": [.text("Sandbox waiting for room")],
-        "sessions.displayRunnerStopped": [.text("Runner stopped")],
-        "sessions.displayRunnerStoppedLine": [.text("Runner stopped — resumes when it restarts")],
-        "sessions.displayFailed": [.text("Failed")],
-        "sessions.displayRetrying": [.text("Retrying")],
-        "sessions.displayOnHold": [.text("On hold")],
-        "sessions.displayAccountPaused": [.text("Account paused")],
-        "sessions.displayRunnerUnreachable": [.text("Runner unreachable")],
-        "sessions.displayBackground": [.text("Background work running")],
-        "sessions.displayWillResume": [.text("Will resume")],
-        "sessions.displayRunningInBackground": [.text("Running in background")],
-        "sessions.displayWaitingToResume": [.text("Waiting to resume")],
-        "sessions.displayAwaitingReply": [.text("Awaiting reply")],
-        "sessions.displayFinished": [.text("Finished")],
-        "sessions.displayInterrupted": [.text("Interrupted")],
-        "sessions.displayEnded": [.text("Ended")],
-        "sessions.displayWaitingForOwner": [.text("Waiting for owner")],
-        "sessions.displayTasksRunning": [.plural("count", ["one": [.arg("count"), .text(" task running")], "other": [.arg("count"), .text(" tasks running")]])],
-        "sessions.displayTasksQueued": [.plural("count", ["one": [.arg("count"), .text(" task queued")], "other": [.arg("count"), .text(" tasks queued")]])],
-        "sessions.displayTasksDone": [.plural("count", ["one": [.arg("done"), .text(" of "), .arg("count"), .text(" task done")], "other": [.arg("done"), .text(" of "), .arg("count"), .text(" tasks done")]])],
-        "sessions.displayCountRunning": [.arg("count"), .text(" running")],
-        "sessions.displayCountQueued": [.arg("count"), .text(" queued")],
-        "sessions.displayCountOpen": [.arg("count"), .text(" open")],
-        "sessions.displayCountFailed": [.arg("count"), .text(" failed")],
-        "sessions.displaySuffixResumeOpen": [.text(" Sending a message will resume this session in Open.")],
-        "sessions.displaySuffixResume": [.text(" Send a message to resume this session.")],
-        "sessions.displaySuffixNew": [.text(" Sending a message starts a new session.")],
-        "sessions.displaySuffixManaged": [.text(" "), .arg("runner"), .text(" can't take messages right now.")],
-        "sessions.displaySuffixOffline": [.text(" Runner offline — bring it online to resume.")],
-        "sessions.displayEndedTaskFinished": [.text("The linked task is done, so the session finished.")],
-        "sessions.displayEndedFinished": [.text("Session finished.")],
-        "sessions.displayEndedRetrying": [.text("Retrying automatically.")],
-        "sessions.displayEndedInterrupted": [.text("Session interrupted.")],
-        "sessions.displayEndedFailed": [.text("Session failed.")],
-        "sessions.displayEndedCompleted": [.text("Session completed.")],
-        "sessions.displayEndedCancelled": [.text("Session cancelled.")],
-        "sessions.displayEndedTaskDone": [.text("The linked task is done, so the session ended.")],
-        "sessions.displayEndedIdle": [.text("Session ended automatically after a long idle period.")],
-        "sessions.displayEndedPlain": [.text("Session ended.")],
-        "sessions.lineRunning": [.text("Running…")],
-        "sessions.lineRunningTool": [.text("Running "), .arg("tool"), .text("…")],
-        "sessions.lineRunningAgents": [.plural("count", ["one": [.text("Running Agent")], "other": [.text("Running "), .arg("count"), .text(" agents")]])],
-        "sessions.lineRunningAgentsEllipsis": [.plural("count", ["one": [.text("Running Agent…")], "other": [.text("Running "), .arg("count"), .text(" agents…")]])],
-        "sessions.lineAgentDoing": [.plural("count", ["one": [.text("Agent: "), .arg("title"), .text("…")], "other": [.text("Running "), .arg("count"), .text(" agents · "), .arg("title"), .text("…")]])],
-        "sessions.lineBackground": [.plural("count", ["one": [.text("Background process running")], "other": [.arg("count"), .text(" background processes running")]])],
-        "sessions.lineBackgroundEllipsis": [.plural("count", ["one": [.text("Background process running…")], "other": [.arg("count"), .text(" background processes running…")]])],
-        "sessions.lineSaid": [.arg("sender"), .text(": "), .arg("text")],
-        "sessions.lineYou": [.text("You")],
-        "sessions.lineWaitingForReply": [.text("Waiting for your reply")],
-        "sessions.lineSucceeded": [.text("Succeeded")],
-        "sessions.lineDisconnected": [.text("Disconnected")],
-        "sessions.lineWaitingForApproval": [.text("Waiting for approval")],
-        "sessions.lineApproveMerge": [.text("Approve merge to "), .arg("branch")],
-        "sessions.lineCoordinatorQuestion": [.text("Question from coordinator")],
-        "sessions.lineEscalated": [.text("Escalated to you")],
-        "sessions.linePaused": [.text("Paused")],
-        "sessions.lineLandedUnconfirmed": [.text("Landed without your confirmation")],
-        "sessions.lineNeedsReply": [.text("Needs your reply")],
-        "sessions.lineWaitingCount": [.arg("count"), .text(" waiting")],
-        "sessions.lineWaitingAbove": [.arg("count"), .text(" waiting above")],
-        "sessions.lineWaitingBelow": [.arg("count"), .text(" waiting below")],
-        "sessions.lineOpenQuestions": [.plural("count", ["one": [.arg("count"), .text(" open question")], "other": [.arg("count"), .text(" open questions")]])],
-        "sessions.lineOpenQuestionsAbove": [.plural("count", ["one": [.arg("count"), .text(" open question above")], "other": [.arg("count"), .text(" open questions above")]])],
-        "sessions.lineOpenQuestionsBelow": [.plural("count", ["one": [.arg("count"), .text(" open question below")], "other": [.arg("count"), .text(" open questions below")]])],
-        "sessions.lineSessionsNeedYou": [.arg("count"), .text(" sessions need you")],
-        "sessions.lineSessionNeedsYou": [.arg("name"), .text(" needs you")],
-        "sessions.lineDecisionForYou": [.text("Decision for you")],
-        "sessions.lineKeyNeeded": [.text("Key needed")],
-        "sessions.lineStepsForYou": [.text("Steps for you")],
-        "sessions.lineConfirmForYou": [.text("Confirm for you")],
-        "sessions.lineCreateWiki": [.text("Create wiki")],
-        "sessions.lineApproveMoves": [.plural("count", ["one": [.text("Approve task move")], "other": [.text("Approve "), .arg("count"), .text(" task moves")]])],
-        "sessions.projectProgressHint": [.arg("sessions"), .text(" sessions · "), .arg("running"), .text(" running")],
-        "sessions.projectMarkHint": [.arg("title"), .text(" · open its sessions")],
-        "sessions.projectMarkProgressHint": [.arg("title"), .text(" · "), .arg("done"), .text("/"), .arg("total"), .text(" done · open its sessions")],
-        "sessions.projectNoCoordinator": [.text("No coordinator")],
-        "sessions.projectCoordinatorFailed": [.text("Coordinator failed")],
-        "sessions.projectCoordinatorRetrying": [.text("Coordinator retrying")],
-        "sessions.projectCoordinatorEnded": [.text("Coordinator ended")],
-        "sessions.projectProject": [.text("Project")],
-        "sessions.projectOpenSession": [.text("Open Session")],
-        "sessions.projectComplete": [.text("Complete")],
-        "sessions.projectOpenCoordinator": [.text("Open Coordinator")],
-        "sessions.projectSessions": [.text("Sessions")],
-        "sessions.projectOpenProject": [.text("Open Project")],
-        "sessions.projectPause": [.text("Pause")],
-        "sessions.projectResume": [.text("Resume")],
-        "sessions.projectPausedAtLimit": [.text("Paused at the daily limit")],
-        "sessions.projectPausedAtLimitCount": [.text("Paused at the daily limit · "), .arg("observed"), .text("/"), .arg("limit"), .text(" today")],
-        "sessions.projectPausedRuns": [.text("Paused · "), .plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]]), .text(" finishing")],
-        "sessions.projectPaused": [.text("Paused")],
-        "sessions.projectPausedAgo": [.text("Paused · "), .arg("ago")],
-        "sessions.projectPausedTitle": [.text("Project paused")],
-        "sessions.projectPausedStill": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]]), .text(" still going · nothing new starts or merges")],
-        "sessions.projectPausedNothingNew": [.text("Nothing new starts or merges")],
-        "sessions.projectResumedTitle": [.text("Resumed")],
-        "sessions.projectResumedLimitNote": [.text("The daily limit was not raised · Change on the project page")],
-        "sessions.projectPauseRefused": [.text("Couldn't pause the project")],
-        "sessions.projectResumeRefused": [.text("Couldn't resume the project")],
-        "sessions.projectOnlyOwnerPause": [.text("Only the project's owner can pause it")],
-        "sessions.projectOnlyOwnerResume": [.text("Only the project's owner can resume it")],
-        "sessions.projectNotStartedYet": [.text("The project hasn't started yet")],
-        "sessions.projectUndoDescription": [.text("Resume the project")],
-        "sessions.projectPageSubtitle": [.text("Project · "), .arg("count"), .text(" sessions")],
-        "sessions.projectStatusOpen": [.text("Open")],
-        "sessions.projectStatusDone": [.text("Done")],
-        "sessions.projectStatusCancelled": [.text("Cancelled")],
-        "sessions.projectStatusUnknown": [.text("Unknown")],
-        "sessions.projectUnread": [.text("Couldn’t load sessions")],
-        "sessions.projectCoordinatorSection": [.text("Coordinator")],
-        "sessions.projectPageProgress": [.arg("done"), .text("/"), .arg("total"), .text(" done · "), .arg("running"), .text(" running")],
-        "sessions.projectPageNotStarted": [.text("Not started · "), .plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])],
-        "sessions.projectStartAsked": [.text("asked "), .arg("ago")],
-        "sessions.projectSuggestMain": [.text("Directly into "), .arg("branch"), .text(" · "), .arg("count"), .text(" at a time")],
-        "sessions.projectSuggestBranch": [.text("Project branch · "), .arg("count"), .text(" at a time")],
-        "sessions.projectSuggestWhenCommits": [.text("Lands on the project’s branch when a task commits · "), .arg("count"), .text(" at a time")],
-        "sessions.projectStartReview": [.text("Review and start")],
-        "sessions.projectStartNotAsked": [.text("The coordinator hasn’t asked yet")],
-        "sessions.projectStartHint": [.text("Opens the start card: the criteria, the plan and how it runs.")],
-        "sessions.projectLeadConflict": [.text("Resolving a merge conflict")],
-        "sessions.projectLeadChecksFailed": [.text("Checks failed")],
-        "sessions.projectLeadIntegrationError": [.text("Handling an integration error")],
-        "sessions.projectLeadTaskFailed": [.text("Handling a failed task")],
-        "sessions.projectLeadDeliveryReview": [.text("Reviewing a delivery")],
-        "sessions.projectLeadUnobserved": [.text("Handling work not on the line yet")],
-        "sessions.projectNoReportYet": [.text("no report yet")],
-        "sessions.projectNoReportFor": [.text("no report for "), .arg("minutes"), .text("m")],
-        "sessions.projectTimedOut": [.text("timed out")],
-        "sessions.projectNoWord": [.text("no word from runner")],
-        "sessions.projectNoWordFor": [.text("no word from runner · "), .arg("minutes"), .text("m")],
-        "sessions.projectNoProgressFor": [.text("no progress for "), .arg("minutes"), .text("m")],
-        "sessions.projectMergeCheck": [.text("Merge check")],
-        "sessions.projectMergeTo": [.text("Merge to "), .arg("branch")],
-        "sessions.projectCandidatePreparing": [.text("preparing")],
-        "sessions.projectCandidatePlanning": [.text("planning")],
-        "sessions.projectCandidateVerifying": [.text("verifying")],
-        "sessions.projectCandidateVerifyingCount": [.text("verifying ("), .arg("done"), .text("/"), .arg("total"), .text(")")],
-        "sessions.projectCandidateReviewing": [.text("reviewing results")],
-        "sessions.projectCandidateLanding": [.text("landing")],
-        "sessions.projectAwaitingPr": [.text("awaiting PR")],
-        "sessions.projectAwaitingPrNumber": [.text("awaiting PR #"), .arg("number")],
-        "sessions.projectLandingJobs": [.text("Landing · "), .plural("count", ["one": [.arg("count"), .text(" job")], "other": [.arg("count"), .text(" jobs")]])],
-        "sessions.projectJobsCount": [.arg("job"), .text(" "), .arg("count"), .text(" jobs")],
-        "sessions.projectJobIntegration": [.text("Integration")],
-        "sessions.projectJobLanding": [.text("Landing")],
-        "sessions.projectJobStaging": [.text("Staging")],
-        "sessions.projectJobObservation": [.text("Observation")],
-        "sessions.projectJobPreparing": [.text("Preparing candidate")],
-        "sessions.projectJobVerifying": [.text("Verifying")],
-        "sessions.projectJobLandingTo": [.text("Landing to "), .arg("branch")],
-        "sessions.projectStateQueued": [.text("queued")],
-        "sessions.projectStateRunning": [.text("running")],
-        "sessions.projectPhaseFetching": [.text("fetching")],
-        "sessions.projectPhaseSyncing": [.text("syncing "), .arg("branch")],
-        "sessions.projectPhaseRebasing": [.text("rebasing")],
-        "sessions.projectPhaseMerging": [.text("merging")],
-        "sessions.projectPhaseChecking": [.text("checking")],
-        "sessions.projectPhasePushing": [.text("pushing")],
-        "sessions.projectPhaseObserving": [.text("observing")],
-        "sessions.projectWaitingForYou": [.text("Waiting for you")],
-        "sessions.projectHideSessions": [.text("Hide project sessions")],
-        "sessions.projectSessionsButton": [.text("Project sessions")],
-        "sessions.projectActive": [.text("Active")],
-        "sessions.listSearchPlaceholder": [.text("Search sessions…")],
-        "sessions.listRecentIn": [.text("Recent sessions in "), .arg("folder")],
-        "sessions.listSearchEverywhere": [.text("Search everywhere")],
-        "sessions.listSearchRemoveHint": [.text("⌫ removes the folder")],
-        "sessions.listSearchEmptyIn": [.text("No sessions in "), .arg("folder"), .text(".")],
-        "sessions.listSearchEmptyMatchIn": [.text("No sessions in "), .arg("folder"), .text(" match “"), .arg("query"), .text("”.")],
-        "sessions.listSearchEmptyMatch": [.text("No sessions match “"), .arg("query"), .text("”.")],
-        "sessions.listSearchEmpty": [.text("No sessions yet.")],
-        "sessions.listSearchFoot": [.text("Searching IDs, titles, messages, workspaces and tasks")],
-        "sessions.listSearchTop": [.text("Top "), .arg("shown"), .text(" of "), .arg("total"), .text(" matching sessions")],
-        "sessions.listSearchWikiIdle": [.text("Type to search wiki entries")],
-        "sessions.listSearchWikiFoot": [.text("Searching wiki entries")],
-        "sessions.listSearchWikiEmpty": [.text("No wiki entries match “"), .arg("query"), .text("”.")],
-        "sessions.listSearchNoTopic": [.text("No topic")],
-        "sessions.listSearchTypeMore": [.text("Matching names only — type "), .plural("count", ["one": [.arg("count"), .text(" more character")], "other": [.arg("count"), .text(" more characters")]]), .text(" to search message text.")],
-        "sessions.listSearchByWord": [.text("No exact match — matching names by word. Message text needs the exact phrase.")],
-        "sessions.listSearchKeys": [.tag(0, [.text("↑↓")]), .text(" navigate "), .tag(1, [.text("↵")]), .text(" open "), .tag(2, [.text("esc")]), .text(" close")],
-        "sessions.listSearchInId": [.text("in ID")],
-        "sessions.listSearchInPrompt": [.text("in first message")],
-        "sessions.listSearchInReply": [.text("in last reply")],
-        "sessions.listSearchInMessage": [.text("in message")],
-        "sessions.listSearchInBranch": [.text("in branch")],
-        "sessions.listSearchInWorkspace": [.text("in workspace")],
-        "sessions.listSearchInTask": [.text("in task")],
-        "sessions.folderStateNeedsYou": [.arg("waiting"), .text(" waiting for you, "), .arg("count"), .text(" sessions")],
-        "sessions.folderStateRunning": [.text("Session running, "), .arg("count"), .text(" sessions")],
-        "sessions.approvalUnanswerable": [.text("This turn has ended, so an answer here would reach nobody. If it still matters, say so in a new message.")],
-        "sessions.approvalNoLongerWaiting": [.text("No longer waiting for an answer")],
-        "sessions.approvalDeclinePlaceholder": [.text("Say what to do instead…")],
-        "sessions.approvalChatEmoji": [.text("💬 Chat about this")],
-        "sessions.approvalAgent": [.text("Agent")],
-        "sessions.approvalAgentNamed": [.text("Agent · "), .arg("name")],
-        "sessions.approvalApprove": [.text("Approve")],
-        "sessions.approvalReject": [.text("Reject")],
-        "sessions.approvalAllow": [.text("Allow")],
-        "sessions.approvalAllowRemember": [.text("Allow & remember ")],
-        "sessions.approvalDeny": [.text("Deny")],
-        "sessions.approvalAlwaysAllow": [.text("Always allow")],
-        "sessions.approvalAlwaysAllowHint": [.text("Stop asking about calls like this — here and in this workspace's other sessions: "), .arg("rules"), .text(". Revocable in the workspace's settings.")],
-        "sessions.approvalAlwaysAllowRemembers": [.text("Always allow remembers:")],
-        "sessions.approvalMore": [.text("+"), .arg("count"), .text(" more")],
-        "sessions.approvalPlanConfirm": [.text("📋 Confirm: exit plan mode and proceed with this plan?")],
-        "sessions.approvalPlanReady": [.text("Plan ready for review.")],
-        "sessions.approvalPlanReview": [.text("Review this plan")],
-        "sessions.approvalPlanApprove": [.text("Approve & run")],
-        "sessions.approvalPlanKeep": [.text("Keep planning")],
-        "sessions.approvalDagConfirm": [.text("🔗 Confirm: restructure dependencies in "), .arg("list"), .text("?")],
-        "sessions.approvalDagTitle": [.text("Restructure dependencies in "), .arg("list"), .text("?")],
-        "sessions.approvalDagBadge": [.text("dependencies")],
-        "sessions.approvalDagSummary": [.arg("changes"), .text(" changes · "), .arg("before"), .text(" → "), .arg("after"), .text(" edges")],
-        "sessions.approvalDagRunnable": [.plural("count", ["one": [.arg("count"), .text(" task becomes runnable — these start on the next sweep")], "other": [.arg("count"), .text(" tasks become runnable — these start on the next sweep")]])],
-        "sessions.approvalDagStops": [.plural("count", ["one": [.arg("count"), .text(" task stops being runnable")], "other": [.arg("count"), .text(" tasks stop being runnable")]])],
-        "sessions.approvalDagManual": [.plural("count", ["one": [.arg("count"), .text(" stops waiting, but now needs a manual start")], "other": [.arg("count"), .text(" stop waiting, but now need a manual start")]])],
-        "sessions.approvalDagNoChange": [.text("No task changes state — this only rewrites edges")],
-        "sessions.approvalDagCycle": [.text("Rejected: these changes would create a cycle — "), .arg("path")],
-        "sessions.approvalDagEdgesWritten": [.text("Edges written")],
-        "sessions.approvalDagWaitsOn": [.arg("task"), .text(" waits on "), .arg("dependency")],
-        "sessions.approvalDagNoLongerWaitsOn": [.arg("task"), .text(" no longer waits on "), .arg("dependency")],
-        "sessions.approvalDagAlreadySo": [.text("already so")],
-        "sessions.approvalDagAlreadySoLine": [.arg("line"), .text(" (already so)")],
-        "sessions.approvalDagChanges": [.text("Tasks that change state as a result")],
-        "sessions.approvalDagEdges": [.arg("before"), .text(" → "), .arg("after"), .text(" edges")],
-        "sessions.approvalDagApply": [.text("Apply changes")],
-        "sessions.approvalThisList": [.text("this list")],
-        "sessions.approvalBatchConfirm": [.plural("count", ["one": [.text("🧩 Confirm: create "), .arg("count"), .text(" task?")], "other": [.text("🧩 Confirm: create "), .arg("count"), .text(" tasks?")]])],
-        "sessions.approvalBatchTitle": [.text("Create "), .arg("count"), .text(" tasks?")],
-        "sessions.approvalBatchCreate": [.plural("count", ["one": [.text("Create "), .arg("count"), .text(" task")], "other": [.text("Create "), .arg("count"), .text(" tasks")]])],
-        "sessions.approvalBatchInto": [.text("into "), .arg("lists")],
-        "sessions.approvalBatchEdges": [.plural("count", ["one": [.arg("count"), .text(" dependency edge")], "other": [.arg("count"), .text(" dependency edges")]])],
-        "sessions.approvalBatchTasks": [.text("Tasks")],
-        "sessions.approvalBatchTasksShape": [.text("Tasks — "), .arg("shape")],
-        "sessions.approvalBatchShapeSingle": [.text("a single task")],
-        "sessions.approvalBatchShapeIndependent": [.arg("count"), .text(" independent tasks")],
-        "sessions.approvalBatchShapeChain": [.text("a chain of "), .arg("count")],
-        "sessions.approvalBatchShapeAfterOne": [.arg("width"), .text(" in parallel after 1")],
-        "sessions.approvalBatchShapeLevels": [.arg("depth"), .text(" levels, up to "), .arg("width"), .text(" in parallel")],
-        "sessions.approvalBatchWaitsOn": [.text("waits on "), .arg("count")],
-        "sessions.approvalImpactStarting": [.plural("count", ["one": [.arg("count"), .text(" starts running within the minute")], "other": [.arg("count"), .text(" start running within the minute")]])],
-        "sessions.approvalImpactWaiting": [.plural("count", ["one": [.arg("count"), .text(" waits on a prerequisite")], "other": [.arg("count"), .text(" wait on a prerequisite")]])],
-        "sessions.approvalImpactManual": [.plural("count", ["one": [.arg("count"), .text(" needs a manual start — nothing will trigger it")], "other": [.arg("count"), .text(" need a manual start — nothing will trigger them")]])],
-        "sessions.approvalImpactCannotRun": [.arg("count"), .text(" cannot run — unassigned, no runner, auto-run off, or the list is paused")],
-        "sessions.approvalCreateProjectConfirm": [.text("📁 Confirm: create project “"), .arg("title"), .text("”?")],
-        "sessions.approvalCreateProjectTitle": [.text("Create project “"), .arg("title"), .text("”?")],
-        "sessions.approvalCreateProjectBadge": [.text("new project")],
-        "sessions.approvalCreateTaskConfirm": [.text("📝 Confirm: create 1 task?")],
-        "sessions.approvalCreateTaskTitle": [.text("Create 1 task?")],
-        "sessions.approvalCreateTaskBadge": [.text("new task")],
-        "sessions.approvalCreateIt": [.text("Create it")],
-        "sessions.approvalCreateAndStart": [.text("Create and start")],
-        "sessions.approvalCreateAndStartHint": [.text("Create the task and start its run now, so you are not asked again to start it.")],
-        "sessions.approvalCreateDoneWhen": [.text("Done when")],
-        "sessions.approvalCreateCriteriaConfirmedAtStart": [.text("You’ll confirm these when the project starts.")],
-        "sessions.approvalCreateFoldGoal": [.text("the goal ("), .arg("chars"), .text(" characters)")],
-        "sessions.approvalCreateFoldDescription": [.text("the description ("), .arg("chars"), .text(" characters)")],
-        "sessions.approvalCreateFoldBrief": [.text("the brief ("), .arg("chars"), .text(" characters)")],
-        "sessions.approvalCreateHideGoal": [.text("hide the goal")],
-        "sessions.approvalCreateHideDescription": [.text("hide the description")],
-        "sessions.approvalCreateHideBrief": [.text("hide the brief")],
-        "sessions.approvalCreateCoordinatorBind": [.text("This session becomes this project's coordinator.")],
-        "sessions.approvalCreateCoordinatorStays": [.text("This session coordinates "), .arg("project"), .text(" and stays with it.")],
-        "sessions.approvalCreateCoordinatorNew": [.text("Approving creates this project and opens a new coordinator session.")],
-        "sessions.approvalCreateCoordinatorNewIn": [.text("Approving creates this project and opens a new coordinator session in "), .arg("workspace"), .text(".")],
-        "sessions.approvalCreatedOpenCoordinator": [.text("Created · Open coordinator")],
-        "sessions.approvalCreatedOpenProject": [.text("Created · Open project")],
-        "sessions.approvalShowAll": [.text("Show all")],
-        "sessions.approvalBlockerConfirm": [.text("🚧 Confirm: this no longer blocks "), .arg("project"), .text("?")],
-        "sessions.approvalBlockerTheProject": [.text("the project")],
-        "sessions.approvalBlockerAbout": [.text("About "), .arg("subject")],
-        "sessions.approvalBlockerReason": [.text("The agent says it no longer blocks")],
-        "sessions.approvalBlockerResolve": [.text("Resolve it")],
-        "sessions.approvalBlockerResolveTitle": [.text("Resolve blocker")],
-        "sessions.approvalBlockerUnblock": [.text("Unblock “"), .arg("project"), .text("”?")],
-        "sessions.approvalBlockerUnblockThis": [.text("Unblock this blocker?")],
-        "sessions.approvalBlockerBadge": [.text("blocker")],
-        "sessions.approvalSkipConfirm": [.text("⏭ Confirm: land "), .arg("task"), .text(" without the merge check?")],
-        "sessions.approvalSkipThisTask": [.text("this task")],
-        "sessions.approvalSkipTitle": [.text("Land without the check?")],
-        "sessions.approvalSkipTaskFallback": [.text("This task")],
-        "sessions.approvalSkipIn": [.text("In "), .arg("project")],
-        "sessions.approvalSkipCommand": [.text("This landing runs without the merge check")],
-        "sessions.approvalSkipReason": [.text("The agent says this red is the check’s, not the work’s")],
-        "sessions.approvalSkipNote": [.text("Once, and only this landing: the project’s check command is unchanged, and the next landing and every merge into "), .arg("branch"), .text(" are checked as before.")],
-        "sessions.approvalSkipAction": [.text("Land it without the check")],
-        "sessions.approvalMergeCheck": [.text("Merge check")],
-        "sessions.approvalMergeCheckBadge": [.text("merge check")],
-        "sessions.approvalMergeCheckNow": [.text("now")],
-        "sessions.approvalMergeCheckAfter": [.text("after")],
-        "sessions.approvalMergeCheckNone": [.text("no check configured")],
-        "sessions.approvalMergeCheckSeconds": [.arg("count"), .text(" seconds")],
-        "sessions.approvalMergeCheckThisProject": [.text("This project")],
-        "sessions.approvalDeleteRunnerConfirm": [.text("🗑 Confirm: delete runner “"), .arg("name"), .text("”?")],
-        "sessions.approvalDeleteWorkspaceConfirm": [.text("🗑 Confirm: delete workspace “"), .arg("name"), .text("”?")],
-        "sessions.approvalDeleteRunnerTitle": [.text("Delete this runner?")],
-        "sessions.approvalDeleteWorkspaceTitle": [.text("Delete this workspace?")],
-        "sessions.approvalRunnerBadge": [.text("runner")],
-        "sessions.approvalWorkspaceBadge": [.text("workspace")],
-        "sessions.approvalThisRunner": [.text("this runner")],
-        "sessions.approvalThisWorkspace": [.text("this workspace")],
-        "sessions.approvalOnRunner": [.text("On "), .arg("runner")],
-        "sessions.approvalOnNoRunner": [.text("On no runner")],
-        "sessions.approvalDeleteGoesWith": [.text("Deleted with it")],
-        "sessions.approvalDeleteNoWorkspaces": [.text("No workspaces are bound to it.")],
-        "sessions.approvalDeleteRunnerNote": [.text("This removes the runner and its workspaces from your account. Re-register the machine to add it back.")],
-        "sessions.approvalDeleteWorkspaceNote": [.text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.")],
-        "sessions.approvalDeleteIt": [.text("Delete it")],
-        "sessions.approvalWorkspaceCreateConfirm": [.text("⚙️ Confirm: create workspace “"), .arg("name"), .text("”?")],
-        "sessions.approvalWorkspaceChangeConfirm": [.text("⚙️ Confirm: change workspace “"), .arg("name"), .text("”?")],
-        "sessions.approvalWorkspaceCreateTitle": [.text("Create this workspace?")],
-        "sessions.approvalWorkspaceChangeTitle": [.text("Change this workspace?")],
-        "sessions.approvalWorkspaceNote": [.text("Every later session in this workspace starts with this, in any permission mode. A variable can run code as soon as the engine starts.")],
-        "sessions.approvalWorkspaceDirectory": [.text("Working directory")],
-        "sessions.approvalWorkspaceBaseInstructions": [.text("Base instructions")],
-        "sessions.approvalWorkspaceRuntimeInstructions": [.text("Runtime instructions")],
-        "sessions.approvalWorkspaceRunner": [.text("Runner")],
-        "sessions.approvalWorkspaceWorktree": [.text("Worktree")],
-        "sessions.approvalWorkspaceWorktreeOn": [.text("Each session gets its own git worktree")],
-        "sessions.approvalWorkspaceWorktreeOff": [.text("Sessions run in the shared folder")],
-        "sessions.approvalWorkspaceName": [.text("Name")],
-        "sessions.approvalWorkspaceDescription": [.text("Description")],
-        "sessions.approvalWorkspaceMergeTarget": [.text("Merge target")],
-        "sessions.approvalWorkspaceCleared": [.text("Cleared")],
-        "sessions.approvalWorkspaceVariables": [.text("Environment variables")],
-        "sessions.approvalWorkspaceNoVariables": [.text("No variables")],
-        "sessions.approvalWorkspaceVariablesRemoved": [.text("Variables removed")],
-        "sessions.approvalSaveChanges": [.text("Save changes")],
-        "sessions.approvalProviderAddConfirm": [.text("🔌 Confirm: add provider?")],
-        "sessions.approvalProviderAddNamedConfirm": [.text("🔌 Confirm: add provider “"), .arg("name"), .text("”?")],
-        "sessions.approvalProviderChangeConfirm": [.text("🔌 Confirm: change provider?")],
-        "sessions.approvalProviderChangeNamedConfirm": [.text("🔌 Confirm: change provider “"), .arg("name"), .text("”?")],
-        "sessions.approvalProviderDeleteConfirm": [.text("🔌 Confirm: delete provider?")],
-        "sessions.approvalProviderDeleteNamedConfirm": [.text("🔌 Confirm: delete provider “"), .arg("name"), .text("”?")],
-        "sessions.approvalProviderAddTitle": [.text("Add this provider?")],
-        "sessions.approvalProviderChangeTitle": [.text("Change this provider?")],
-        "sessions.approvalProviderDeleteTitle": [.text("Delete this provider?")],
-        "sessions.approvalProviderBadge": [.text("provider")],
-        "sessions.approvalProviderAdd": [.text("Add it")],
-        "sessions.approvalProviderLabel": [.text("Label")],
-        "sessions.approvalProviderProtocol": [.text("Protocol")],
-        "sessions.approvalProviderBaseUrl": [.text("Base URL")],
-        "sessions.approvalProviderApiKey": [.text("API key")],
-        "sessions.approvalProviderKeySet": [.text("Set — not shown")],
-        "sessions.approvalProviderDefaultModel": [.text("Default model")],
-        "sessions.approvalProviderContext": [.arg("size"), .text(" context")],
-        "sessions.approvalProviderModels": [.text("Models")],
-        "sessions.approvalProviderModelsReplace": [.text("Models · replaces the current list")],
-        "sessions.approvalProviderDefault": [.text("default")],
-        "sessions.approvalProviderChangeNote": [.text("Only the fields shown change. Everything else stays as it is.")],
-        "sessions.approvalProviderDeleteNote": [.text("The provider and its key are removed from your account.")],
-        "sessions.approvalToolRunCommand": [.text("Run a command?")],
-        "sessions.approvalToolEditFile": [.text("Edit a file?")],
-        "sessions.approvalToolWriteFile": [.text("Write a file?")],
-        "sessions.approvalToolReadFile": [.text("Read a file?")],
-        "sessions.approvalToolEditNotebook": [.text("Edit a notebook?")],
-        "sessions.approvalToolFetchPage": [.text("Fetch a web page?")],
-        "sessions.approvalToolSearchWeb": [.text("Search the web?")],
-        "sessions.approvalToolSearchFiles": [.text("Search files?")],
-        "sessions.approvalToolCall": [.text("Approve tool call?")],
-        "sessions.approvalQuestionTitle": [.text("Claude has a question for you")],
-        "sessions.approvalQuestionHead": [.text("❓ Claude has a question for you")],
-        "sessions.approvalQuestionForYou": [.text("A question for you")],
-        "sessions.approvalQuestionCount": [.plural("count", ["one": [.arg("count"), .text(" question")], "other": [.arg("count"), .text(" questions")]])],
-        "sessions.approvalQuestionMultiple": [.text("Multiple choice")],
-        "sessions.approvalQuestionSubmit": [.text("Submit")],
-        "sessions.approvalCoordinatorHeading": [.text("The coordinator has a question")],
-        "sessions.approvalCoordinatorFrom": [.text("FROM COORDINATOR")],
-        "sessions.approvalCoordinatorFromTitle": [.text("Orbit filed this question on behalf of the conversation coordinating this project. It is not something an agent turn wrote into this page.")],
-        "sessions.approvalCoordinatorOther": [.text("Other — say it in my own words")],
-        "sessions.approvalCoordinatorAnswered": [.text("Answered")],
-        "sessions.approvalCoordinatorWaiting": [.text("Waiting for this project’s next coordinator")],
-        "sessions.approvalCoordinatorQueued": [.text("Queued — the coordinator reads it when its current turn ends")],
-        "sessions.approvalCoordinatorDelivered": [.text("Delivered to the current coordinator")],
-        "sessions.approvalCoordinatorWithdrawn": [.text("Withdrawn")],
-        "sessions.approvalCoordinatorAnsweredByYou": [.text("Answered by you")],
-        "sessions.approvalCoordinatorWithdrawnByCoordinator": [.text("Withdrawn by the coordinator")],
-        "sessions.approvalCoordinatorWithdrawnByYou": [.text("Withdrawn by you")],
-        "sessions.approvalCoordinatorItWithdrew": [.text("The coordinator withdrew it")],
-        "sessions.approvalCoordinatorYouWithdrew": [.text("You withdrew it")],
-        "sessions.approvalCoordinatorYourNote": [.text("Your note")],
-        "sessions.approvalCoordinatorViewDetails": [.text("View details")],
-        "sessions.approvalCoordinatorHideDetails": [.text("Hide details")],
-        "sessions.approvalCoordinatorAttachedFile": [.text("Attached file")],
-        "sessions.approvalCoordinatorGone": [.text("This question is no longer open.")],
-        "sessions.approvalCoordinatorUnreadable": [.text("Couldn’t read this question — pull to retry.")],
-        "sessions.approvalCoordinatorImage": [.text("Image")],
-        "sessions.approvalCoordinatorOneImage": [.text("1 image · tap to open it full size")],
-        "sessions.approvalCoordinatorImages": [.arg("count"), .text(" images · tap any to open it full size")],
-        "sessions.approvalCoordinatorMeta": [.arg("count"), .text(" options · asked "), .arg("ago")],
-        "sessions.approvalCoordinatorAsked": [.text("asked "), .arg("ago")],
-        "sessions.approvalCoordinatorAskedAt": [.text("asked "), .arg("time")],
-        "sessions.approvalCoordinatorNotRecorded": [.text("That answer was not recorded")],
-        "sessions.approvalSettingsHeading": [.plural("count", ["one": [.text("⚙️ Confirm: change "), .arg("count"), .text(" setting?")], "other": [.text("⚙️ Confirm: change "), .arg("count"), .text(" settings?")]])],
-        "sessions.approvalSettingsNewSessionsOnly": [.text("Applies to new sessions only.")],
-        "sessions.approvalSettingsAgentSays": [.text("The agent says: "), .arg("why")],
-        "sessions.approvalSettingsFoot": [.text("Only these change. You can change them back in Settings.")],
-        "sessions.approvalSettingsDeclinePlaceholder": [.text("What should the agent know? It reads this.")],
-        "sessions.approvalSettingsChanged": [.plural("count", ["one": [.text("✓ Changed "), .arg("count"), .text(" setting")], "other": [.text("✓ Changed "), .arg("count"), .text(" settings")]])],
-        "sessions.approvalSettingsUndone": [.text("Undone")],
-        "sessions.approvalSettingsStale": [.text("This setting changed since it was proposed.")],
-        "sessions.approvalSettingsOpen": [.text("Open in Settings")],
-        "sessions.approvalSettingsTurnedOn": [.text("Turned on from")],
-        "sessions.approvalSettingsTurnedOff": [.text("Turned off from")],
-        "sessions.approvalSettingsSetFrom": [.text("Set from")],
-        "sessions.approvalSettingsAConversation": [.text("a conversation")],
-        "sessions.approvalSettingsUntitled": [.text("Untitled conversation")],
-        "sessions.approvalSettingsSaved": [.text("Setting saved")],
-        "sessions.approvalSettingsSaveFailed": [.text("Couldn't save the setting")],
-        "sessions.approvalSettingsEngineDefault": [.text("Engine default")],
-        "sessions.approvalSettingsDefault": [.text("Default")],
-        "sessions.approvalSettingsDefaultModels": [.text("Default model per provider")],
-        "sessions.approvalSettingsDefaultEffort": [.text("Default effort")],
-        "sessions.approvalSettingsSubagentProviders": [.text("SubAgent providers")],
-        "sessions.approvalSettingsLivenessWindow": [.text("Coordinator liveness window")],
-        "sessions.approvalSettingsPinnedElsewhere": [.text("Run pinned tasks elsewhere when their account can't run")],
-        "sessions.folderOtherWorkspacesFailed": [.text("Couldn’t load the other workspaces: "), .arg("reason"), .text(".")],
-        "sessions.optimizerCardTitle": [.text("Optimized prompt")],
-        "sessions.optimizerBasedOnEarlier": [.text("Based on an earlier draft")],
-        "sessions.optimizerUsed": [.text("Used:")],
-        "sessions.optimizerUsedLine": [.text("Used "), .arg("sources")],
-        "sessions.optimizerUse": [.text("Use")],
-        "sessions.optimizerEditThenUse": [.text("Edit, then use")],
-        "sessions.optimizerEdit": [.text("Edit")],
-        "sessions.optimizerTryAgain": [.text("Try again")],
-        "sessions.optimizerKeysHint": [.tag(0, [.text("Tab uses it · ")]), .text("Esc dismisses · your draft is kept")],
-        "sessions.optimizerShowIn": [.text("Show in "), .arg("language")],
-        "sessions.optimizerAgentReceives": [.text("The agent receives the "), .arg("language"), .text(" version.")],
-        "sessions.optimizerAgentReceivesTranslated": [.text("The agent receives the translated version.")],
-        "sessions.optimizerAgentReceivesOriginal": [.text("The agent receives the original prompt.")],
-        "sessions.optimizerShow": [.text("Show")],
-        "sessions.optimizerHide": [.text("Hide")],
-        "sessions.optimizerReplaced": [.text("Draft replaced with the optimized prompt")],
-        "sessions.optimizerUndo": [.text("Undo")],
-        "sessions.optimizerUndoLabel": [.text("Undo: put your draft back")],
-        "sessions.optimizerFailed": [.text("Couldn't optimize this draft.")],
-        "sessions.optimizerDailyLimit": [.text("You've reached today's limit for ✦ Optimize.")],
-        "sessions.optimizerOptimize": [.text("Optimize")],
-        "sessions.optimizerOptimizing": [.text("Optimizing…")],
-        "sessions.optimizerOptimizingCancel": [.text("Optimizing… press to cancel")],
-        "sessions.optimizerOptimizeDraft": [.text("Optimize this draft")],
-        "sessions.optimizerOptimizeDraftKeys": [.text("Optimize this draft · Tab · "), .arg("shortcut")],
-        "sessions.optimizerTabHint": [.text("Press Tab to optimize this draft.")],
-        "sessions.optimizerHelp": [.text("Have DeepSeek improve this draft before you send it")],
-        "sessions.optimizerCancelHelp": [.text("Stop optimizing")],
-        "sessions.optimizerSourceTurns": [.plural("count", ["one": [.text("this session's last "), .arg("count"), .text(" turn")], "other": [.text("this session's last "), .arg("count"), .text(" turns")]])],
-        "sessions.optimizerSourceLastTurn": [.text("this session's last turn")],
-        "sessions.optimizerSourceRecap": [.text("session recap")],
-        "sessions.optimizerSourceProject": [.text("project \""), .arg("title"), .text("\" goal")],
-        "sessions.optimizerSourceWiki": [.plural("count", ["one": [.arg("count"), .text(" wiki entry")], "other": [.arg("count"), .text(" wiki entries")]])],
-        "sessions.optimizerSourceWorkspace": [.text("workspace "), .arg("name")],
-        "sessions.optimizerSourceWorkspaceQuoted": [.text("workspace \""), .arg("name"), .text("\"")],
-        "sessions.lineLandingPolicy": [.text("Landing policy")],
-        "sessions.transcriptThisRunner": [.text("this runner")],
-        "sessions.transcriptThisRunnerCap": [.text("This runner")],
-        "sessions.transcriptTheRunner": [.text("the runner")],
-        "sessions.transcriptUnknownVersion": [.text("an unknown version")],
-        "sessions.transcriptDshNeedsKeyTitle": [.text("DeepSeek Harness needs a DeepSeek key")],
-        "sessions.transcriptDshInvalidKeyTitle": [.text("DeepSeek rejected this API key")],
-        "sessions.transcriptWaitingNewerRunner": [.text("Waiting for a newer runner")],
-        "sessions.transcriptDshNotInstalledTitle": [.text("DeepSeek Harness isn't installed on "), .arg("machine")],
-        "sessions.transcriptDshCantRunTitle": [.text("DeepSeek Harness can't run on "), .arg("machine")],
-        "sessions.transcriptDshNeedsKeyDesc": [.text("This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again.")],
-        "sessions.transcriptDshInvalidKeyDesc": [.text("Update "), .arg("key"), .text(" on the Machines & models page, then send your message again.")],
-        "sessions.transcriptDshTheKey": [.text("the DeepSeek key")],
-        "sessions.transcriptDshOldRunnerDesc": [.arg("machine"), .text(" runs Orbit runner "), .arg("version"), .text(", which predates DeepSeek Harness. The runner updates itself when no session is running on it.")],
-        "sessions.transcriptInstallFromMachines": [.text("Install it from the Machines & models page, then send your message again.")],
-        "sessions.transcriptDshUnsupportedDesc": [.text("DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.")],
-        "sessions.transcriptUpdateApiKey": [.text("Update the API key")],
-        "sessions.transcriptInstall": [.text("Install")],
-        "sessions.transcriptRetryResend": [.text("Retry — re-send my last message")],
-        "sessions.transcriptAgyNeedsAuthTitle": [.text("Antigravity needs authentication")],
-        "sessions.transcriptAgyNotInstalledTitle": [.text("Antigravity CLI isn't installed on "), .arg("machine")],
-        "sessions.transcriptAgyNeedsKeyDesc": [.text("Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page.")],
-        "sessions.transcriptAgyOldRunnerDesc": [.arg("machine"), .text(" runs Orbit runner "), .arg("version"), .text("; Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then.")],
-        "sessions.transcriptAgyUpdateToSignIn": [.text("Update this runner to sign in with Google.")],
-        "sessions.transcriptConnectGemini": [.text("Connect Gemini")],
-        "sessions.transcriptSwitchToGemini": [.text("Switch to Gemini")],
-        "sessions.transcriptOpenInMachines": [.text("Open in Machines & models")],
-        "sessions.transcriptInvalidPatch": [.text("Invalid patch")],
-        "sessions.transcriptInvalidPatchDetail": [.text("Invalid patch: "), .arg("detail")],
-        "sessions.transcriptExpectedLinesNotFound": [.text("Expected lines not found")],
-        "sessions.transcriptPatchVerificationFailed": [.text("Patch verification failed")],
-        "sessions.transcriptToolCall": [.text("Tool call")],
-        "sessions.transcriptFailed": [.text("Failed")],
-        "sessions.transcriptShowFullLog": [.text("Show full log")],
-        "sessions.transcriptHideFullLog": [.text("Hide full log")],
-        "sessions.transcriptTurnEndedWithoutReply": [.text("This turn ended without a reply — send the message again to retry.")],
-        "sessions.transcriptDiffsWithheld": [.plural("count", ["one": [.text("Orbit held back the diff of "), .arg("count"), .text(" file while it checked this runner for a removed secret. No secret was found in it.")], "other": [.text("Orbit held back the diffs of "), .arg("count"), .text(" files while it checked this runner for a removed secret. No secret was found in them.")]])],
-        "sessions.transcriptInterrupted": [.text("interrupted")],
-        "sessions.transcriptInterruptedRestart": [.text("interrupted — the runner restarted")],
-        "sessions.transcriptDiagnosticStartup": [.text("Startup")],
-        "sessions.transcriptFreeModelUnavailable": [.text("The free model is unavailable right now.")],
-        "sessions.transcriptTryModel": [.text("Try "), .arg("model")],
-        "sessions.transcriptAuthFailed": [.text("Authentication failed")],
-        "sessions.transcriptPiNoKey": [.text("Pi has no API key")],
-        "sessions.transcriptPiNoKeyOn": [.text("Pi has no API key on “"), .arg("machine"), .text("”")],
-        "sessions.transcriptSignInExpired": [.text("Sign-in expired")],
-        "sessions.transcriptSignInExpiredFor": [.text("Sign-in expired for "), .arg("account")],
-        "sessions.transcriptSignInExpiredOn": [.text("Sign-in expired on “"), .arg("machine"), .text("”")],
-        "sessions.transcriptSignInExpiredForOn": [.text("Sign-in expired for "), .arg("account"), .text(" on “"), .arg("machine"), .text("”")],
-        "sessions.transcriptProviderAuthFailed": [.text("Provider authentication failed")],
-        "sessions.transcriptAuthResolved": [.arg("title"), .text(" — resolved")],
-        "sessions.transcriptSignedInTo": [.text("Signed in to "), .arg("engine")],
-        "sessions.transcriptSignedInToAccount": [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(")")],
-        "sessions.transcriptSignedInToOn": [.text("Signed in to "), .arg("engine"), .text(" on “"), .arg("machine"), .text("”")],
-        "sessions.transcriptSignedInToAccountOn": [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(") on “"), .arg("machine"), .text("”")],
-        "sessions.transcriptRunnerReady": [.text("This runner is ready.")],
-        "sessions.transcriptRunnerReadyContinue": [.text("This runner is ready — nothing to re-send, so continue where it left off.")],
-        "sessions.transcriptPiNoKeyDesc": [.text("Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to "), .tag(0, [.text("~/.pi/agent")]), .text(" on that machine, then send your message again.")],
-        "sessions.transcriptUseApiKey": [.text("Use an API key")],
-        "sessions.transcriptOpenCodeSignInDesc": [.text("Run "), .tag(0, [.text("opencode auth login")]), .text(" on that machine and choose the provider there — OpenCode's sign-in is provider-specific, so it can't be driven from here.")],
-        "sessions.transcriptKeyRejected": [.arg("key"), .text(" was rejected. Update it on the Machines & models page, then send your message again.")],
-        "sessions.transcriptTheApiKey": [.text("The API key")],
-        "sessions.transcriptContinue": [.text("Continue")],
-        "sessions.transcriptSendsMessage": [.text("Sends “"), .arg("message"), .text("”")],
-        "sessions.transcriptQuotaModelTitle": [.arg("model"), .text(" limit reached")],
-        "sessions.transcriptQuotaFiveHourTitle": [.text("5-hour limit reached")],
-        "sessions.transcriptQuotaWeeklyTitle": [.text("Weekly limit reached")],
-        "sessions.transcriptQuotaTitle": [.text("Usage limit reached")],
-        "sessions.transcriptQuotaModelWhat": [.text("The "), .arg("model"), .text(" quota")],
-        "sessions.transcriptQuotaFiveHourWhat": [.text("The 5-hour quota")],
-        "sessions.transcriptQuotaWeeklyWhat": [.text("The weekly quota")],
-        "sessions.transcriptQuotaWhat": [.text("The quota")],
-        "sessions.transcriptQuotaUsedUp": [.arg("what"), .text(" for "), .arg("who"), .text(" is used up.")],
-        "sessions.transcriptQuotaUsedUpOn": [.arg("what"), .text(" for "), .arg("who"), .text(" on “"), .arg("machine"), .text("” is used up.")],
-        "sessions.transcriptThisProvider": [.text("this provider")],
-        "sessions.transcriptOtherModelsHaveQuota": [.text(" Other models still have quota.")],
-        "sessions.transcriptNothingToResendQuota": [.text(" Nothing to re-send — the limit landed on a turn that wasn’t yours.")],
-        "sessions.transcriptNothingToResendFailure": [.text(" Nothing to re-send — the failure landed on a turn that wasn’t yours.")],
-        "sessions.transcriptAutoRetryOff": [.text(" Auto-retry is off.")],
-        "sessions.transcriptGaveUpTitle": [.text("Auto-retry gave up")],
-        "sessions.transcriptDroppedTitle": [.text("Connection dropped")],
-        "sessions.transcriptUnreachableTitle": [.text("Can’t reach Google")],
-        "sessions.transcriptExitedTitle": [.text("Antigravity exited unexpectedly")],
-        "sessions.transcriptCheckoutTitle": [.text("Couldn’t read the checkout")],
-        "sessions.transcriptProviderUnavailableTitle": [.text("Provider unavailable")],
-        "sessions.transcriptGaveUpQuota": [.text("Tried "), .arg("attempts"), .text(" times — the quota still reports as spent. Over to you.")],
-        "sessions.transcriptGaveUpDropped": [.text("Tried "), .arg("attempts"), .text(" times — the connection to Google still drops. Check "), .arg("runner"), .text("’s network, then retry.")],
-        "sessions.transcriptGaveUpUnreachable": [.text("Tried "), .arg("attempts"), .text(" times — "), .arg("runner"), .text(" still can’t reach Google. Check its network, then retry.")],
-        "sessions.transcriptGaveUpExited": [.text("Tried "), .arg("attempts"), .text(" times — Antigravity keeps exiting on "), .arg("runner"), .text(". Check its memory and disk space, then retry.")],
-        "sessions.transcriptGaveUpCheckout": [.text("Tried "), .arg("attempts"), .text(" times — "), .arg("runner"), .text(" still can’t read the checkout. Check its disk, then retry.")],
-        "sessions.transcriptGaveUpApi": [.text("Tried "), .arg("attempts"), .text(" times — the API is still failing. Over to you.")],
-        "sessions.transcriptDroppedDesc": [.text("The connection from "), .arg("runner"), .text(" to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.")],
-        "sessions.transcriptUnreachableDesc": [.arg("runner"), .text(" couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.")],
-        "sessions.transcriptExitedDesc": [.text("Antigravity stopped on "), .arg("runner"), .text(" before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.")],
-        "sessions.transcriptCheckoutDesc": [.arg("runner"), .text(" hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.")],
-        "sessions.transcriptApiNoAnswer": [.text("The "), .arg("provider"), .text(" API could not answer — nothing about your message caused it.")],
-        "sessions.transcriptProviderWord": [.text("provider")],
-        "sessions.transcriptCursorAnswered": [.text("Cursor answered “"), .arg("answer"), .text("”.")],
-        "sessions.transcriptCursorPlanNamed": [.arg("plan"), .text(" plan")],
-        "sessions.transcriptCursorPlan": [.text("plan")],
-        "sessions.transcriptCursorNoRequests": [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no requests left.")],
-        "sessions.transcriptCursorNoRequestsUntil": [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no requests left until "), .arg("date"), .text(".")],
-        "sessions.transcriptCursorNoUsage": [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no included usage left.")],
-        "sessions.transcriptCursorNoUsageUntil": [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no included usage left until "), .arg("date"), .text(".")],
-        "sessions.transcriptCursorElsewhere": [.text("This conversation can’t move to "), .arg("account"), .text(" yet — "), .tag(0, [.text("start a new session on "), .arg("account")]), .text(".")],
-        "sessions.transcriptWillResend": [.text("Will re-send:")],
-        "sessions.transcriptResetsAt": [.text("Resets "), .tag(0, [.arg("time")]), .text(" "), .tag(1, [.text("· "), .arg("countdown")])],
-        "sessions.transcriptContinuesAt": [.text("Continues "), .tag(0, [.arg("time")]), .text(" "), .tag(1, [.text("· "), .arg("countdown")])],
-        "sessions.transcriptRetryingIn": [.text("Retrying "), .tag(0, [.arg("countdown")])],
-        "sessions.transcriptContinuingIn": [.text("Continuing "), .tag(0, [.arg("countdown")])],
-        "sessions.transcriptInSeconds": [.text("in "), .arg("count"), .text(" sec")],
-        "sessions.transcriptInMinutes": [.text("in "), .arg("count"), .text(" min")],
-        "sessions.transcriptInHours": [.text("in "), .arg("count"), .text(" hr")],
-        "sessions.transcriptInDays": [.text("in "), .arg("count"), .text(" days")],
-        "sessions.transcriptRetryOn": [.text("Retry on "), .arg("model")],
-        "sessions.transcriptContinueOn": [.text("Continue on "), .arg("model")],
-        "sessions.transcriptOtherModel": [.text("Other model…")],
-        "sessions.transcriptOrWaitRetry": [.text("Or wait: retry on "), .arg("model"), .text(" when it resets")],
-        "sessions.transcriptOrWaitContinue": [.text("Or wait: continue on "), .arg("model"), .text(" when it resets")],
-        "sessions.transcriptContinueWhenQuotaResets": [.text("Continue when the quota resets")],
-        "sessions.transcriptContinueUsuallyClears": [.text("Continue — this usually clears")],
-        "sessions.transcriptAutoRetryWhenQuotaResets": [.text("Auto-retry when the quota resets")],
-        "sessions.transcriptAutoRetryUsuallyClears": [.text("Auto-retry — this usually clears")],
-        "sessions.transcriptRunsOnServerTab": [.text("Runs on the server — you can close this tab.")],
-        "sessions.transcriptRunsOnServer": [.text("Runs on the server — you don't have to stay here.")],
-        "sessions.transcriptOffContinue": [.text("Off — nothing will continue until you do.")],
-        "sessions.transcriptOffResend": [.text("Off — nothing will re-send until you do.")],
-        "sessions.transcriptAutoRetry": [.text("Auto-retry")],
-        "sessions.transcriptContinuingNow": [.text("Continuing — picking up where it left off…")],
-        "sessions.transcriptRetryingNow": [.text("Retrying — re-sending your message…")],
-        "sessions.transcriptContinueAnyway": [.text("Continue now anyway")],
-        "sessions.transcriptRetryAnyway": [.text("Retry now anyway")],
-        "sessions.transcriptRetryNow": [.text("Retry now")],
-        "sessions.transcriptRetryNoteQuota": [.text("The quota hasn’t reset yet — this will likely fail again.")],
-        "sessions.transcriptRetryNoteConnection": [.text("The connection may still drop — this could fail again.")],
-        "sessions.transcriptRetryNoteExited": [.text("The runner may still be under load — this could fail again.")],
-        "sessions.transcriptRetryNoteCheckout": [.text("The disk error may not have cleared — this could fail again.")],
-        "sessions.transcriptRetryNoteApi": [.text("The API may still be failing — this could fail again.")],
-        "sessions.transcriptOrAnotherModel": [.text("Or another model:")],
-        "sessions.trayLabel": [.text("Messages not read yet")],
-        "sessions.trayStateSending": [.text("Sending…")],
-        "sessions.trayStateWaiting": [.text("Waiting to be read")],
-        "sessions.trayStateRead": [.text("Read in this turn")],
-        "sessions.trayStateRequeued": [.text("Queued for next turn instead")],
-        "sessions.trayStateNotDelivered": [.text("Not delivered")],
-        "sessions.trayStateUnconfirmed": [.text("Couldn't confirm it was read")],
-        "sessions.trayQueued": [.text("Queued for next turn")],
-        "sessions.trayWithdrawing": [.text("Withdrawing…")],
-        "sessions.traySteer": [.text("Steer")],
-        "sessions.traySteerHint": [.text("Send into the current turn now")],
-        "sessions.trayWithdraw": [.text("Withdraw")],
-        "sessions.trayWithdrawHint": [.text("Withdraw — back to the composer")],
-        "sessions.trayIntoTurn": [.text("Into the current turn")],
-        "sessions.trayNextTurn": [.text("Queued for the next turn")],
-        "sessions.trayQueueForNextTurn": [.text("Queue for next turn")],
-        "sessions.trayImageSent": [.text("Image you sent")],
-        "sessions.trayImages": [.plural("count", ["one": [.arg("count"), .text(" image")], "other": [.arg("count"), .text(" images")]])],
-        "sessions.trayFiles": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
-        "sessions.trayImagesAndFiles": [.arg("images"), .text(", "), .arg("files")],
-        "sessions.traySteerRefused": [.text("Couldn't send it into this turn")],
-        "sessions.traySteerUnsupported": [.text("This agent can't take a message mid-turn. It stays queued for the next turn.")],
-        "sessions.trayTurnOver": [.text("The turn is over or being stopped. It stays queued for the next turn.")],
-        "sessions.trayTooLate": [.text("Too late to withdraw")],
-        "sessions.trayAlreadyRead": [.arg("engine"), .text(" has already read it.")],
-        "sessions.trayAlreadyReadAgent": [.text("The agent has already read it.")],
-        "sessions.trayCouldNotWithdraw": [.text("Couldn't withdraw the message")],
-        "sessions.trayAlreadyProcessing": [.text("This message is already being processed and can't be withdrawn")],
-        "sessions.trayAlreadyProcessingWeb": [.text("This message is already being processed and cannot be withdrawn")],
-        "sessions.trayWhyTurnFinished": [.text("The turn finished before it was read.")],
-        "sessions.trayWhyInterrupted": [.text("The turn was interrupted before it was read.")],
-        "sessions.trayWhySessionEnded": [.text("The session ended before it was read.")],
-        "sessions.trayWhyRunnerGone": [.text("The runner disappeared while it was being delivered.")],
-        "sessions.trayWhyRejected": [.text("The engine rejected it.")],
-        "sessions.trayPutBack": [.text("Put back in the composer")],
-        "sessions.trayCouldNotDiscard": [.text("Couldn't discard the message")],
-        "sessions.trayExpanded": [.text("Expanded")],
-        "sessions.trayCollapsed": [.text("Collapsed")],
-        "sessions.approvalViewAndAct": [.text("View details & act")],
-        "sessions.approvalSending": [.text("Sending your answer…")],
-        "sessions.approvalSendingTitle": [.text("Sending")],
-        "sessions.approvalDecisionRecorded": [.text("Decision recorded")],
-        "sessions.approvalSentToAgent": [.text("Sent to the agent")],
-        "sessions.approvalRunningPlan": [.text("The agent is running the plan")],
-        "sessions.approvalGoesOnPlanning": [.text("The agent goes on planning")],
-        "sessions.approvalYourAnswerCaps": [.text("YOUR ANSWER")],
-        "sessions.approvalRequestClosed": [.text("Request closed")],
-        "sessions.approvalRequestNotWaiting": [.text("This request is no longer waiting for an answer.")],
-        "sessions.approvalReview": [.text("Review ›")],
-        "sessions.approvalChosen": [.text("Chosen")],
-        "sessions.approvalInputNeeded": [.text("Your input is needed")],
-        "sessions.approvalCreateTask": [.text("Create task")],
-        "sessions.approvalCreateProject": [.text("Create project")],
-        "sessions.approvalCreateTasks": [.text("Create tasks")],
-        "sessions.approvalCriteriaWeaken": [.text("Weaken this ruler?")],
-        "sessions.approvalCriteriaBadge": [.text("criteria")],
-        "sessions.approvalCriteriaConfirmNew": [.text("Confirm the new criteria?")],
-        "sessions.approvalCriteriaWhatChanged": [.text("What changed · "), .arg("count")],
-        "sessions.approvalCriteriaDoneWhen": [.text("When is this project done?")],
-        "sessions.approvalCriteriaSummary": [.arg("title"), .text(" · "), .arg("count"), .text(" criteria")],
-        "sessions.approvalStartTitle": [.text("Start this project?")],
-        "sessions.approvalStartSummary": [.arg("title"), .text(" · "), .arg("criteria"), .text(" criteria · "), .arg("tasks"), .text(" tasks")],
-        "sessions.approvalMergeTo": [.text("Merge to "), .arg("branch")],
-        "sessions.approvalMergeBlocked": [.text("Merge to "), .arg("branch"), .text(" blocked")],
-        "sessions.approvalMergeDone": [.text("✓ Merged into "), .arg("branch")],
-        "sessions.approvalMergeNotOnOffer": [.text("This merge is no longer on offer")],
-        "sessions.approvalMergeTasks": [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])],
-        "sessions.approvalMergeCommits": [.plural("count", ["one": [.arg("count"), .text(" commit")], "other": [.arg("count"), .text(" commits")]])],
-        "sessions.approvalMergeChecksNone": [.text("No checks recorded")],
-        "sessions.approvalMergeChecksTimedOut": [.text("Checks timed out")],
-        "sessions.approvalMergeChecksPassed": [.text("✓ Checks passed")],
-        "sessions.approvalMergeChecksFailed": [.text("✕ Checks failed")],
-        "sessions.approvalDiffUnreadable": [.text("nothing this reader could read")],
-        "sessions.approvalDiffReworded": [.arg("count"), .text(" reworded")],
-        "sessions.approvalDiffDropped": [.arg("count"), .text(" dropped")],
-        "sessions.approvalDiffAdded": [.arg("count"), .text(" added")],
-        "sessions.approvalDiffUnchanged": [.arg("count"), .text(" unchanged")],
-        "sessions.approvalDiffNothingMoves": [.text("nothing moves")],
-        "sessions.approvalRecordAnswered": [.text("Answered by you · "), .arg("time")],
-        "sessions.approvalRecordApproved": [.text("Approved by you · "), .arg("time")],
-        "sessions.approvalRecordKept": [.text("Kept planning · by you · "), .arg("time")],
-        "sessions.approvalRecordDone": [.text("Confirmed done by you · "), .arg("time")],
-        "sessions.approvalRecordConfirmed": [.text("Confirmed by you · "), .arg("time")],
-        "sessions.approvalRecordStarted": [.text("Started by you · "), .arg("time")],
-        "sessions.approvalRecordRefused": [.text("Refused by you · "), .arg("time")],
-        "sessions.approvalRecordOnReport": [.text("Recorded on the "), .arg("time"), .text(" report")],
-        "sessions.approvalRecordSealStays": [.text("The criteria stay at seal "), .arg("seal")],
-        "sessions.approvalRecordResealed": [.text("Re-sealed: "), .arg("from"), .text(" → "), .arg("to")],
-        "sessions.approvalReceiptStarted": [.text("You started the project on "), .arg("count"), .text(" criteria")],
-        "sessions.approvalReceiptConfirmed": [.text("You confirmed "), .arg("count"), .text(" criteria")],
-        "sessions.approvalReceiptMovedNew": [.arg("count"), .text(" new")],
-        "sessions.approvalReceiptMovedStricter": [.arg("count"), .text(" stricter")],
-        "sessions.approvalReceiptMovedChanged": [.arg("count"), .text(" changed")],
-        "sessions.approvalReceiptMovedRemoved": [.arg("count"), .text(" removed")],
-        "sessions.approvalReceiptOpen": [.plural("count", ["one": [.text("What this confirmed · "), .arg("count"), .text(" criterion")], "other": [.text("What this confirmed · "), .arg("count"), .text(" criteria")]])],
-        "sessions.approvalReceiptHide": [.text("Hide what this confirmed")],
-        "sessions.approvalReceiptWordsGone": [.text("Its words are not on record")],
-        "sessions.approvalReceiptTagNew": [.text("new")],
-        "sessions.approvalReceiptTagEdited": [.text("edited since")],
-        "sessions.approvalReceiptTagRemoved": [.text("removed since")],
-        "sessions.approvalReceiptNotKept": [.text("This confirmation was recorded before Orbit kept the wording. Criteria that still match it show their words today, which are the same words.")],
-        "sessions.approvalReceiptNotKeptGone": [.plural("count", ["one": [.text(" One criterion has changed since and its old words are gone.")], "other": [.text(" "), .arg("count"), .text(" criteria have changed since and their old words are gone.")]])],
-        "sessions.approvalReceiptMovedOne": [.text("These are the words you confirmed. Criterion "), .arg("ordinal"), .text(" has changed since; Orbit asks about the criteria standing now on its own card.")],
-        "sessions.approvalReceiptMovedMany": [.text("These are the words you confirmed. Criteria "), .arg("ordinals"), .text(" and "), .arg("last"), .text(" have changed since; Orbit asks about the criteria standing now on its own card.")],
-        "sessions.approvalReceiptSeal": [.text("Seal "), .arg("seal")],
-        "sessions.approvalReceiptSealUnreadable": [.text("(unreadable)")],
-        "sessions.approvalReceiptRowNew": [.arg("ordinal"), .text(" · New")],
-        "sessions.approvalReceiptRowStricter": [.arg("ordinal"), .text(" · Stricter check")],
-        "sessions.approvalReceiptRowChanged": [.arg("ordinal"), .text(" · Changed")],
-        "sessions.approvalReceiptRowWas": [.text("was: "), .arg("check")],
-        "sessions.approvalPressAccepted": [.text("Request accepted. Checking the server's current state…")],
-        "sessions.approvalPressUncertain": [.text("The request may have reached the server. Check status before taking another action; it has not been resent.")],
-        "sessions.approvalPressOther": [.text("Another decision is being sent. Check status before answering this card.")],
-        "sessions.approvalPressReconnect": [.text("Reconnect to check this card before answering.")],
-        "sessions.approvalPressAlready": [.text("Request already accepted. Refresh its server record.")],
-        "sessions.approvalPressChecking": [.text("Checking current state…")],
-        "sessions.approvalPressSessionChanged": [.text("The session changed. Refresh this card.")],
-        "sessions.approvalPressCardChanged": [.text("This card changed or was handled elsewhere. Refresh to read the current state.")],
-        "sessions.approvalPressNotAccepted": [.text("The server did not accept this request.")],
-        "sessions.approvalPressAllowed": [.text("Allowed · recorded by the server")],
-        "sessions.approvalPressDenied": [.text("Denied · recorded by the server")],
-        "sessions.approvalPressExpired": [.text("This approval expired.")],
-        "sessions.approvalPressAnswered": [.text("Request answered. Refresh to read the server record.")],
-        "sessions.approvalPressAnswerDelivered": [.text("Answer recorded and delivered.")],
-        "sessions.approvalPressAnswerWaiting": [.text("Answer recorded. Waiting for a coordinator.")],
-        "sessions.approvalPressRefreshing": [.text("Request accepted. Refreshing the server's current state…")],
-        "sessions.approvalPressServerReturned": [.text("the server returned "), .arg("status")],
-        "sessions.approvalPressForbidden": [.text("Permission denied. Refresh to check your access.")],
-        "sessions.approvalPressRefused": [.arg("headline"), .text(" — "), .arg("reason"), .text(".")],
-        "sessions.approvalPressStatusUnchanged": [.text("Task status was not changed")],
-        "sessions.approvalPressGone": [.text("This card changed, expired, or was handled elsewhere.")],
-        "sessions.approvalPressRequestRefused": [.text("The request was refused.")],
-        "sessions.approvalPressRefresh": [.text("Refresh this card.")],
-        "sessions.approvalPressCheckFailed": [.text("Couldn't check this card. Reconnect and refresh.")],
-        "sessions.approvalRequireAction": [.text("This action is no longer available.")],
-        "sessions.approvalRequireComplete": [.text("The card is incomplete. Refresh it.")],
-        "sessions.approvalRequireReason": [.text("Enter a reason (up to "), .arg("count"), .text(" characters).")],
-        "sessions.approvalRequireQuestions": [.text("The questions could not be read.")],
-        "sessions.approvalRequireAnswers": [.text("Answer every question.")],
-        "sessions.approvalRequireAnswer": [.text("Choose an option or enter an answer.")],
-        "sessions.approvalRequireReviewAnswers": [.text("Answer every review question.")],
-        "sessions.approvalRequirePushing": [.text("This merge is already being pushed and cannot be called back.")],
-        "sessions.approvalRequireEdit": [.text("Enter an edit before saving.")],
-        "sessions.approvalToolShowRaw": [.text("Show raw input")],
-        "sessions.approvalToolHideRaw": [.text("Hide raw input")],
-        "sessions.approvalToolTimeout": [.text("timeout "), .arg("duration")],
-        "sessions.approvalToolMinutes": [.arg("count"), .text(" min")],
-        "sessions.approvalToolSeconds": [.arg("count"), .text(" s")],
-        "sessions.approvalToolBackground": [.text("runs in background")],
-        "sessions.approvalToolSandboxOff": [.text("sandbox off")],
-        "sessions.approvalToolEveryOccurrence": [.text("Every occurrence")],
-        "sessions.approvalToolEdits": [.plural("count", ["one": [.arg("count"), .text(" edit")], "other": [.arg("count"), .text(" edits")]])],
-        "sessions.approvalToolLines": [.plural("count", ["one": [.arg("count"), .text(" line")], "other": [.arg("count"), .text(" lines")]])],
-        "sessions.approvalToolLineRange": [.text("lines "), .arg("from"), .text("–"), .arg("to")],
-        "sessions.approvalToolLineFrom": [.text("from line "), .arg("from")],
-        "sessions.approvalToolIn": [.text("in "), .arg("path")],
-        "sessions.approvalToolShowMore": [.text("Show "), .arg("count"), .text(" more lines")],
-        "sessions.approvalToolUnchanged": [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" unchanged line ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" unchanged lines ⋯")]])],
-        "sessions.approvalToolParameters": [.text("Tool parameters")],
-        "sessions.approvalQuestionReplied": [.text("Replied in chat")],
-        "sessions.approvalBatchWaitsOnHeading": [.text("Waits on")],
-        "sessions.approvalBatchOutsideTask": [.text("a task outside")],
-        "sessions.approvalBatchAndOutsideTask": [.text("and a task outside")],
-        "sessions.approvalBatchOutsideSection": [.text("A task outside")],
-        "sessions.approvalBatchNeededBy": [.text("Needed by")],
-        "sessions.approvalBatchJudgedCommand": [.text("Judged by · its acceptance command")],
-        "sessions.approvalBatchJudgedCheck": [.text("Judged by · an independent check")],
-        "sessions.approvalBatchJudgedEvidence": [.text("Judged by · submitted evidence")],
-        "sessions.approvalBatchJudgedOwner": [.text("Judged by · the account owner")],
-        "sessions.approvalBatchLevel": [.text("Level "), .arg("number")],
-        "sessions.approvalBatchParallel": [.arg("count"), .text(" in parallel")],
-        "sessions.approvalBatchTaskOf": [.text("Task "), .arg("number"), .text(" of "), .arg("total")],
-        "sessions.approvalBatchTaskNumber": [.text("Task "), .arg("number")],
-        "sessions.approvalBatchUnreadable": [.text("The task preview could not be read.")],
-        "sessions.approvalShow": [.text("Show "), .arg("label")],
-        "sessions.approvalHide": [.text("Hide "), .arg("label")],
-        "sessions.approvalCreateInto": [.text("Into "), .arg("list")],
-        "sessions.approvalCreateGoal": [.text("Goal")],
-        "sessions.approvalCreateCriteriaNote": [.text("The criteria are confirmed when you start the project.")],
-        "sessions.approvalDagDependencies": [.text("Dependencies")],
-        "sessions.approvalNote": [.text("Note")],
-        "sessions.approvalQuestion": [.text("Question")],
-        "sessions.approvalProviderIsDefault": [.text("· default")],
-        "sessions.approvalEvidenceCriterion": [.text("Criterion")],
-        "sessions.approvalEvidenceClaim": [.text("What the submitter says was established")],
-        "sessions.approvalEvidenceGaps": [.text("Not established")],
-        "sessions.approvalEvidenceCitations": [.text("Cited checks")],
-        "sessions.approvalEvidenceFound": [.text("Reference found")],
-        "sessions.approvalEvidenceNotFound": [.text("Reference not found: "), .arg("reason")],
-        "sessions.approvalEvidenceUnresolved": [.text("unresolved")],
-        "sessions.approvalCriteriaOnRecord": [.text("On record")],
-        "sessions.approvalCriteriaProposed": [.text("Proposed")],
-        "sessions.approvalCriteriaVerification": [.text("Verification")],
-        "sessions.approvalCriteriaConfirmedAt": [.text("Confirmed at")],
-        "sessions.approvalCriteriaConfirmedFold": [.text("confirmed criteria")],
-        "sessions.approvalFieldTitle": [.text("Title")],
-        "sessions.approvalFieldDecision": [.text("Decision")],
-        "sessions.approvalFieldDecidedAt": [.text("Decided At")],
-        "sessions.approvalFieldDecidedByType": [.text("Decided By Type")],
-        "sessions.approvalFieldReport": [.text("Report")],
-        "sessions.approvalFieldReview": [.text("Review")],
-        "sessions.approvalFieldAnswers": [.text("Answers")],
-        "sessions.approvalFieldReason": [.text("Reason")],
-        "sessions.approvalFieldProblems": [.text("Problems")],
-        "sessions.approvalFieldResultingSeal": [.text("Resulting Seal")],
-        "sessions.approvalFieldProjectTitle": [.text("Project Title")],
-        "sessions.approvalFieldListTitle": [.text("List Title")],
-        "sessions.approvalFieldCompletionCriterion": [.text("Completion Criterion")],
-        "sessions.approvalFieldBecomingRunnable": [.text("Becoming Runnable")],
-        "sessions.approvalFieldBecomingManual": [.text("Becoming Manual")],
-        "sessions.approvalFieldBecomingBlocked": [.text("Becoming Blocked")],
-        "sessions.approvalFieldCycle": [.text("Cycle")],
-        "sessions.approvalFieldKind": [.text("Kind")],
-        "sessions.approvalFieldSubjectTitle": [.text("Subject Title")],
-        "sessions.approvalFieldRequiredAction": [.text("Required Action")],
-        "sessions.approvalFieldRefusal": [.text("Refusal")],
-        "sessions.approvalFieldDisqualification": [.text("Disqualification")],
-        "sessions.approvalFieldFiledAt": [.text("Filed At")],
-        "sessions.approvalFieldBaselineSeal": [.text("Baseline Seal")],
-        "sessions.approvalFieldCurrentSeal": [.text("Current Seal")],
-        "sessions.approvalFieldChangesSinceConfirmed": [.text("Changes Since Confirmed")],
-        "sessions.approvalFieldCriteriaMaterial": [.text("Criteria Material")],
-        "sessions.approvalFieldStartedWith": [.text("Started With")],
-        "sessions.approvalFieldDetailLine": [.text("Detail Line")],
-        "sessions.approvalFieldWaitingSince": [.text("Waiting Since")],
-        "sessions.approvalFieldBlocksTaskIds": [.text("Blocks Task Ids")],
-        "sessions.approvalFieldIfUnanswered": [.text("If Unanswered")],
-        "sessions.approvalPlanReadyTitle": [.text("Plan ready for review")],
-        "sessions.approvalCreateThisTask": [.text("Create this task?")],
-        "sessions.approvalCreateThisProject": [.text("Create this project?")],
-        "sessions.approvalCreateTheseTasks": [.text("Create these tasks?")],
-        "sessions.approvalDagChange": [.text("Change dependencies?")],
-        "sessions.approvalBlockerResolveThis": [.text("Resolve this blocker?")],
-        "sessions.listDisabledBadge": [.text("disabled")],
-        "sessions.listSettingsEllipsis": [.text("Settings…")],
-        "sessions.ownerRequestShowsWaitingHere": [.text("Shows what is waiting in this conversation")],
-        "sessions.ownerRequestOpensWaitingSession": [.text("Opens the session waiting on you")],
-        "sessions.ownerRequestOpensWaitingCard": [.text("Opens the card waiting on you")],
-        "sessions.ownerRequestAndMore": [.text("and "), .arg("count"), .text(" more")],
-        "sessions.transcriptRunnerUpdateResume": [.text("The runner update interrupted this turn; continue.")],
-        "sessions.approvalConfirmedDone": [.text("Confirmed done")],
-        "sessions.approvalStaleStatus": [.text("No longer pending · check the server record")],
-        "sessions.folderUnavailable": [.text("Folder unavailable")],
-        "sessions.composerSend": [.text("Send")],
-        "sessions.composerStop": [.text("Stop")],
-        "sessions.composerStopTurn": [.text("Stop the current turn")],
-        "sessions.composerStopAndSend": [.text("Stop and send")],
-        "sessions.composerStopAndSendHelp": [.text("Stop the current turn and send this instead")],
-        "sessions.composerAddToCurrentWork": [.text("Add to current work")],
-        "sessions.composerSendTip": [.text("Send into the current turn · "), .arg("shortcut"), .text(", or hold, to queue it for the next turn")],
-        "sessions.composerSendTipMac": [.text("Send into the current turn — right-click to queue it for the next turn")],
-        "sessions.composerUploading": [.text("Uploading…")],
-        "sessions.composerMessagePlaceholder": [.text("Message…")],
-        "sessions.composerReplyPlaceholder": [.text("Reply…")],
-        "sessions.composerResizeTip": [.text("Drag to resize · double-click to reset")],
-        "sessions.composerSlashSkill": [.text("skill")],
-        "sessions.composerSlashLocal": [.text("local")],
-        "sessions.composerSlashCommand": [.text("cmd")],
-        "sessions.composerSlashProject": [.text("project")],
-        "sessions.composerRefProjectsAndTasks": [.text("Projects and tasks")],
-        "sessions.composerRefPasteHint": [.text("Paste a project or task link to reference it")],
-        "sessions.composerMentionMatching": [.text("Matching “"), .arg("query"), .text("”")],
-        "sessions.composerMentionPasteHint": [.text("Paste a session link to reference it")],
-        "sessions.composerMentionTypeHint": [.text("Type a workspace or machine name too")],
-        "sessions.composerMentionMachines": [.text("Machines")],
-        "sessions.composerRefOnRunner": [.text("on "), .arg("runner")],
-        "sessions.composerRefOnRunnerOffline": [.text("on "), .arg("runner"), .text(" (offline)")],
-        "sessions.composerRefNoMachine": [.text("No machine")],
-        "sessions.composerRefRuns": [.text("Runs "), .arg("name")],
-        "sessions.composerRefRunsMore": [.text("Runs "), .arg("name"), .text(" and "), .arg("count"), .text(" more")],
-        "sessions.composerRefSlots": [.arg("active"), .text(" of "), .arg("total"), .text(" slots")],
-        "sessions.composerRefBranch": [.text("branch "), .arg("branch")],
-        "sessions.composerRefTask": [.text("Task")],
-        "sessions.composerRefOwnProject": [.text("This conversation's project")],
-        "sessions.composerRefTasksDone": [.arg("done"), .text(" of "), .arg("total"), .text(" tasks done")],
-        "sessions.composerRefNothing": [.text("Nothing matches. Keep typing, or press Esc to write it as text.")],
-        "sessions.composerRemoveImage": [.text("Remove image")],
-        "sessions.composerRemoveFile": [.text("Remove file")],
-        "sessions.composerRemoveVideo": [.text("Remove video")],
-        "sessions.composerRemoveNamed": [.text("Remove "), .arg("name")],
-        "sessions.composerPreviewImage": [.text("Preview image")],
-        "sessions.composerPreviewNamed": [.text("Preview "), .arg("name")],
-        "sessions.composerPlayVideo": [.text("Play video")],
-        "sessions.composerPlayNamed": [.text("Play "), .arg("name")],
-        "sessions.composerAttachImage": [.text("Attach image")],
-        "sessions.composerAddAttachment": [.text("Add attachment")],
-        "sessions.composerAdd": [.text("Add")],
-        "sessions.composerAddHelp": [.text("Add a command, skill, shell command, or attachment")],
-        "sessions.composerLeaveShell": [.text("Leave shell mode")],
-        "sessions.composerMenuFile": [.text("File")],
-        "sessions.composerMenuImage": [.text("Image")],
-        "sessions.composerMenuPasteImage": [.text("Paste image")],
-        "sessions.composerMenuDrive": [.text("Drive")],
-        "sessions.composerMenuShell": [.text("Shell")],
-        "sessions.composerMenuShellUnavailable": [.text("Shell (session unavailable)")],
-        "sessions.composerMenuSkill": [.text("Skill")],
-        "sessions.composerMenuCommand": [.text("Command")],
-        "sessions.composerNoCommands": [.text("No commands reported for this runtime.")],
-        "sessions.composerNoSkills": [.text("No skills reported for this runtime.")],
-        "sessions.composerRetryCatalog": [.text("Retry catalog")],
-        "sessions.composerAttachNeedsRunner": [.text("Attachments need a live session and an online runner")],
-        "sessions.composerAttachEmpty": [.arg("name"), .text(" is empty")],
-        "sessions.composerAttachImageTooLarge": [.text("Image exceeds the 5MB limit")],
-        "sessions.composerAttachFileTooLarge": [.text("File exceeds the 25MB limit")],
-        "sessions.composerUploadImageFailed": [.text("Couldn't upload the image")],
-        "sessions.composerUploadFileFailed": [.text("Couldn't upload the file")],
-        "sessions.composerUploadFailed": [.text("Upload failed — "), .arg("name"), .text(": "), .arg("reason")],
-        "sessions.composerUploadsUnfinished": [.text("Retry or remove failed uploads before sending.")],
-        "sessions.composerSavedCopyGone": [.text("Select the file again; its saved copy is unavailable.")],
-        "sessions.composerImageDetached": [.text("This image is no longer attached.")],
-        "sessions.composerAttachmentName": [.text("Attachment")],
-        "sessions.composerImagesOnly": [.text("Only PNG, JPEG, WebP or GIF images can be attached")],
-        "sessions.composerFirstFivePhotos": [.text("Only the first five selected photos were added.")],
-        "sessions.composerPhotoUnreadable": [.text("Couldn’t read that photo")],
-        "sessions.composerVideoNeedsDrive": [.text("Videos are sent through Drive, which this server doesn’t have")],
-        "sessions.composerVideoUnreadable": [.text("Couldn’t read that video")],
-        "sessions.composerSuggestionDoubleTap": [.text("Double-tap")],
-        "sessions.composerSuggestionUse": [.text("Use")],
-        "sessions.composerSuggestionUseThis": [.text("Use this suggestion")],
-        "sessions.composerSuggestionUseNamed": [.text("Use suggestion: "), .arg("text")],
-        "sessions.composerSuggestionUseAction": [.text("Use suggestion")],
-        "sessions.composerSuggestionReply": [.text("Suggested reply: "), .arg("text"), .text(".")],
-        "sessions.composerSuggestionTab": [.text("Press Tab to use it.")],
-        "sessions.composerCheckAgain": [.text("Check Again")],
-        "sessions.composerCompletedNotice": [.text("Completed · Send a message to reopen this session.")],
-        "sessions.composerDismissError": [.text("Dismiss error")],
-        "sessions.composerRetryDraft": [.text("Retry draft restore")],
-        "sessions.composerDraftNotRestored": [.text("Couldn't restore the draft. Retry to read the saved copy.")],
-        "sessions.composerConfirmationUnsaved": [.text("Session created. Save its confirmation to continue.")],
-        "sessions.composerRetryConfirmation": [.text("Retry saving confirmation")],
-        "sessions.composerDeliveryUnconfirmed": [.text("Delivery unconfirmed: "), .arg("text")],
-        "sessions.composerCreationUnconfirmed": [.text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")],
-        "sessions.composerCreatedWithoutId": [.text("Creation response has no session id.")],
-        "sessions.composerOpenTranslationSettings": [.text("Open Translation settings")],
-        "sessions.composerStatusLine": [.text("Engine: "), .arg("engine"), .text(" · Provider: "), .arg("provider"), .text(" · Model: "), .arg("model"), .text(" · Session: "), .arg("session"), .text(" · Permission: "), .arg("permission")],
-        "sessions.composerWorkspaceDisabled": [.text("Workspace is disabled.")],
-        "sessions.composerSentToSession": [.text("Sent to session "), .arg("session"), .text(".")],
-        "sessions.composerStopRequested": [.text("Stop requested.")],
-        "sessions.composerStopFailedRetry": [.text("Couldn't stop the session. Try again.")],
-        "sessions.composerRequestAccepted": [.text("Request accepted.")],
-        "sessions.composerAppliesOnResume": [.text("Applies when this session resumes.")],
-        "sessions.composerAppliesOnStart": [.text("Applies when this session starts.")],
-        "sessions.composerSelectionSaved": [.text("Selection saved.")],
-        "sessions.composerContext": [.text("Context")],
-        "sessions.composerContextWindow": [.text("Context window")],
-        "sessions.composerContextUnavailable": [.text("Context window unavailable")],
-        "sessions.composerContextNotReported": [.text("Context window not reported yet")],
-        "sessions.composerContextNotReportedWindow": [.text("Context window not reported yet · "), .arg("window"), .text(" window")],
-        "sessions.composerContextUsed": [.text("Context window "), .arg("percent"), .text("%")],
-        "sessions.composerContextUsedOf": [.text("Context window "), .arg("percent"), .text("% · "), .arg("tokens"), .text(" / "), .arg("window")],
-        "sessions.composerContextTokens": [.text("Context "), .arg("tokens"), .text(" tokens, window not reported")],
-        "sessions.composerContextTokensDot": [.text("Context "), .arg("tokens"), .text(" tokens · window not reported")],
-        "sessions.composerNotReported": [.text("Not reported yet")],
-        "sessions.composerNotReportedWindow": [.text("Not reported yet · "), .arg("window"), .text(" window")],
-        "sessions.composerTokensOf": [.arg("tokens"), .text(" / "), .arg("window"), .text(" tokens")],
-        "sessions.composerTokensNoWindow": [.arg("tokens"), .text(" tokens · window not reported")],
-        "sessions.composerContextSpokenUnavailable": [.text("Context: Unavailable")],
-        "sessions.composerContextSpokenNone": [.text("Context: no reading yet")],
-        "sessions.composerContextSpokenTokens": [.text("Context: "), .arg("tokens"), .text(" tokens")],
-        "sessions.composerContextSpokenUsed": [.text("Context "), .arg("percent"), .text("% used")],
-        "sessions.composerContextAndPlan": [.text("Context and plan usage")],
-        "sessions.composerPlanUsage": [.text("Plan usage")],
-        "sessions.composerPlanUsageReading": [.text("Plan usage "), .arg("reading")],
-        "sessions.composerPlanUsageResetting": [.text("Plan usage "), .arg("reading"), .text(", reset in progress")],
-        "sessions.composerPlanUsageAnd": [.text("Plan usage "), .arg("reading"), .text(", "), .arg("context")],
-        "sessions.composerRetryUsage": [.text("Retry usage")],
-        "sessions.composerNoQuota": [.text("No quota reported for this account.")],
-        "sessions.composerCredits": [.text("Credits")],
-        "sessions.composerCreditsUnlimited": [.text("Unlimited")],
-        "sessions.composerCreditsUnreported": [.text("Unreported")],
-        "sessions.composerThirdPartyModels": [.text("Third-party (3P)")],
-        "sessions.composerAccountAutomaticStart": [.text("Automatic — the account whose quota resets soonest")],
-        "sessions.composerAccountAutomaticMove": [.text("Automatic — moves to another account when this one hits its limit")],
-        "sessions.composerOtherAccounts": [.text("Other accounts")],
-        "sessions.composerSwitchAccount": [.text("Switch account")],
-        "sessions.composerSwitchingTo": [.text("Switching to "), .arg("account")],
-        "sessions.composerSwitchTo": [.text("Switch to "), .arg("account")],
-        "sessions.composerSignIn": [.text("Sign in")],
-        "sessions.composerSignInTo": [.text("Sign in to "), .arg("account")],
-        "sessions.composerSignedOut": [.text("Signed out")],
-        "sessions.composerResets": [.text(" · resets "), .arg("time")],
-        "sessions.composerResetQuestion": [.text("Use reset credit?")],
-        "sessions.composerResetUse": [.text("Use reset")],
-        "sessions.composerResetBody": [.text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.")],
-        "sessions.pickerModel": [.text("Model")],
-        "sessions.pickerModelNamed": [.text("Model "), .arg("model")],
-        "sessions.pickerModelEffort": [.text("Model "), .arg("model"), .text(", effort "), .arg("effort")],
-        "sessions.pickerPickedBySmart": [.text(", picked by smart selection")],
-        "sessions.pickerSmartTier": [.text("Picked by smart selection · tier "), .arg("level")],
-        "sessions.pickerSmartNote": [.text("Changing the model here applies to this run only. To fix the model for every run, set it on the task.")],
-        "sessions.pickerOpenTask": [.text("Open task ›")],
-        "sessions.pickerProvider": [.text("Provider")],
-        "sessions.pickerEffort": [.text("Effort")],
-        "sessions.pickerSpeed": [.text("Speed")],
-        "sessions.pickerFast": [.text("Fast")],
-        "sessions.pickerStandard": [.text("Standard")],
-        "sessions.pickerEffortDefault": [.text("Default")],
-        "sessions.pickerEffortOff": [.text("Off")],
-        "sessions.pickerEffortMinimal": [.text("Minimal")],
-        "sessions.pickerEffortLow": [.text("Low")],
-        "sessions.pickerEffortMedium": [.text("Medium")],
-        "sessions.pickerEffortHigh": [.text("High")],
-        "sessions.pickerEffortXhigh": [.text("xHigh")],
-        "sessions.pickerEffortMax": [.text("Max")],
-        "sessions.pickerEffortUltra": [.text("Ultra")],
-        "sessions.pickerFreeModels": [.text("Free models")],
-        "sessions.pickerFreeModelsNote": [.text("Free models · no key needed")],
-        "sessions.pickerConnectOwnModel": [.text("Connect a model for better results →")],
-        "sessions.pickerGroupOwn": [.text("Your models")],
-        "sessions.pickerGroupSafe": [.text("Keeps nothing")],
-        "sessions.pickerGroupUnsafe": [.text("May keep or train on your code")],
-        "sessions.pickerRecommended": [.text("Recommended")],
-        "sessions.pickerRuntimeDefault": [.text("Runtime default")],
-        "sessions.pickerNoReportedModels": [.text("This provider has not reported available models.")],
-        "sessions.pickerRetryCatalog": [.text("Retry model catalog")],
-        "sessions.pickerCurrent": [.text("Current")],
-        "sessions.pickerCurrentDetail": [.text("Current · "), .arg("detail")],
-        "sessions.pickerAutomatic": [.text("Automatic")],
-        "sessions.pickerSoonestReset": [.text("Switches to soonest reset")],
-        "sessions.pickerAutomaticSoonest": [.text("Automatic · Switches to soonest reset")],
-        "sessions.pickerAutomaticStarts": [.text("Automatic: starts on the "), .arg("engine"), .text(" account whose quota resets soonest")],
-        "sessions.pickerAutomaticMoves": [.text("Automatic: starts on the "), .arg("engine"), .text(" account whose quota resets soonest, and switches when it hits its limit")],
-        "sessions.pickerSignInSuffix": [.arg("reason"), .text(", sign in →")],
-        "sessions.pickerUnavailable": [.arg("name"), .text(" — "), .arg("reason")],
-        "sessions.pickerUnavailableSignIn": [.arg("name"), .text(" — "), .arg("reason"), .text(", sign in →")],
-        "sessions.pickerDeleted": [.text("Deleted")],
-        "sessions.pickerMode": [.text("Permission mode")],
-        "sessions.pickerModeSpoken": [.text("Permission mode "), .arg("mode")],
-        "sessions.pickerModeAria": [.text("Mode: "), .arg("mode")],
-        "sessions.pickerModeDefault": [.text("Default")],
-        "sessions.pickerModePlan": [.text("Plan")],
-        "sessions.pickerModeAcceptEdits": [.text("Accept Edits")],
-        "sessions.pickerModeAuto": [.text("Auto")],
-        "sessions.pickerModeDontAsk": [.text("Don't Ask")],
-        "sessions.pickerModeBypass": [.text("Bypass")],
-        "sessions.pickerRootRunner": [.text("Unavailable on a root runner")],
-        "sessions.pickerDshMode": [.text("Unavailable on DeepSeek Harness")],
-        "sessions.pickerModeNoAutoRuns": [.text("not on "), .arg("model"), .text(", runs as Default")],
-        "sessions.pickerModeNoAutoStarts": [.text("not on "), .arg("model"), .text(", starts in Default")],
-        "sessions.pickerModeRunningIn": [.text("Running in "), .arg("mode"), .text(".")],
-        "sessions.pickerModeStartsIn": [.text("Starts in "), .arg("mode"), .text(".")],
-        "sessions.pickerModeAsked": [.text("You asked for "), .arg("mode"), .text(".")],
-        "sessions.pickerModeRefused": [.text("You asked for "), .arg("mode"), .text(", but the runner couldn’t switch Claude to it.")],
-        "sessions.pickerModeRefusedReason": [.text("You asked for "), .arg("mode"), .text(", but the runner couldn’t switch Claude to it: "), .arg("reason")],
-        "sessions.pickerModeRootStarted": [.text("You asked for Bypass, but Bypass can’t run on a root runner.")],
-        "sessions.pickerModeRootStartedNoAuto": [.text("You asked for Bypass, but Bypass can’t run on a root runner, and "), .arg("model"), .text(" has no Auto.")],
-        "sessions.pickerModeRoot": [.text("Bypass can’t run on a root runner.")],
-        "sessions.pickerModeRootNoAuto": [.text("Bypass can’t run on a root runner, and "), .arg("model"), .text(" has no Auto.")],
-        "sessions.pickerModeNoAutoAsked": [.text("You asked for Auto, but "), .arg("model"), .text(" has no Auto. Pick a model with Auto to get it back.")],
-        "sessions.pickerModeNoAutoKept": [.arg("model"), .text(" has no Auto; your pick stays Auto and applies on a model that has it.")],
-        "sessions.pickerModeCondition": [.text("Runs started by a condition always use "), .arg("mode"), .text(".")],
-        "sessions.pickerModeSettledBelow": [.text("Claude started below the Auto you asked for; the runner is switching it to Auto now.")],
-        "sessions.pickerModeStillBelow": [.text("Claude started below the Auto you asked for, and the runner hasn’t switched it back.")],
-        "sessions.pickerModeSwitching": [.text("Switching to "), .arg("mode"), .text(" now.")],
-        "sessions.pickerModeNotSwitched": [.text("You asked for "), .arg("mode"), .text("; the engine hasn’t switched yet.")],
-        "sessions.consoleModeStartedIn": [.text("Started in "), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeResumedIn": [.text("Resumed in "), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeSetBy": [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" "), .arg("who"), .arg("why")],
-        "sessions.consoleModeSetByRunner": [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" by the runner")],
-        "sessions.consoleModeSetByOrbit": [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" by Orbit"), .arg("why")],
-        "sessions.consoleModeNow": [.text("Mode now "), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeNowPicked": [.text("Mode now "), .tag(0, [.arg("mode")]), .text(" — you picked "), .arg("model"), .text(", which has no Auto")],
-        "sessions.consoleModeClaudeStartedIn": [.text("Claude started in "), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeSetBackStarted": [.text("Mode set back to "), .tag(0, [.arg("mode")]), .text(" by the runner — Claude had started in "), .arg("from")],
-        "sessions.consoleModeSetBackRestarted": [.text("Mode set back to "), .tag(0, [.arg("mode")]), .text(" by the runner — Claude had restarted in "), .arg("from")],
-        "sessions.consoleModeReapplied": [.text("Claude restarted; mode "), .tag(0, [.arg("mode")]), .text(" re-applied")],
-        "sessions.consoleModeRestartedIn": [.text("Claude restarted in "), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeStaysIn": [.text("Claude stays in "), .tag(0, [.arg("mode")]), .text(" — the runner couldn’t switch it to "), .arg("asked")],
-        "sessions.consoleModeStaysInReason": [.text("Claude stays in "), .tag(0, [.arg("mode")]), .text(" — the runner couldn’t switch it to "), .arg("asked"), .text(": "), .arg("reason")],
-        "sessions.consoleModeWhyRoot": [.text(", not "), .arg("asked"), .text(" — "), .arg("asked"), .text(" can’t run on a root runner")],
-        "sessions.consoleModeWhyNoAuto": [.text(" — "), .arg("model"), .text(" has no Auto")],
-        "sessions.consoleModeWhyNot": [.text(", not "), .arg("asked")],
-        "sessions.consoleModeWhyScheduled": [.text(" — scheduled runs always use Auto")],
-        "sessions.consoleModeWhyCondition": [.text(" — runs started by a condition always use Default")],
-        "sessions.consoleModeByWeb": [.text("by you, on the web")],
-        "sessions.consoleModeByIphone": [.text("by you, on iPhone")],
-        "sessions.consoleModeByMac": [.text("by you, on Mac")],
-        "sessions.consoleModeByAndroid": [.text("by you, on Android")],
-        "sessions.consoleModeByTerminal": [.text("by you, in the terminal")],
-        "sessions.consoleModeByFeishu": [.text("by you, in Feishu")],
-        "sessions.consoleModeBySession": [.text("by another session")],
-        "sessions.consoleModeByToken": [.text("with an access token")],
-        "sessions.consoleModeByYou": [.text("by you")],
-        "sessions.transcriptThinking": [.text("Thinking…")],
-        "sessions.transcriptThinkingSize": [.arg("size"), .text(" chars")],
-        "sessions.transcriptThinkingBlocks": [.arg("count"), .text(" blocks")],
-        "sessions.transcriptThoughtFor": [.text("Thought for "), .arg("duration")],
-        "sessions.transcriptThought": [.text("Thought")],
-        "sessions.transcriptSpanMinutesSeconds": [.arg("minutes"), .text("m "), .arg("seconds"), .text("s")],
-        "sessions.transcriptSpanWeeks": [.arg("count"), .text("w")],
-        "sessions.transcriptWorkedFor": [.text("Worked for "), .arg("duration")],
-        "sessions.transcriptWorkingFor": [.text("Working for "), .arg("duration")],
-        "sessions.transcriptWorking": [.text("Working…")],
-        "sessions.transcriptCopyReply": [.text("Copy reply")],
-        "sessions.transcriptCopied": [.text("Copied")],
-        "sessions.transcriptImage": [.text("Image")],
-        "sessions.transcriptImageSentByUser": [.text("Image sent by user")],
-        "sessions.transcriptVideoSentByUser": [.text("Video sent by user")],
-        "sessions.transcriptExpired": [.text("Expired")],
-        "sessions.transcriptExpiredOn": [.text("Expired "), .arg("date")],
-        "sessions.transcriptUntitledFile": [.text("Untitled file")],
-        "sessions.transcriptFileWord": [.text("file")],
-        "sessions.transcriptOpenNamed": [.text("Open "), .arg("name")],
-        "sessions.transcriptRetryOpening": [.text("Retry opening "), .arg("name")],
-        "sessions.transcriptDownload": [.text("Download")],
-        "sessions.transcriptDownloadNamed": [.text("Download "), .arg("name")],
-        "sessions.transcriptRetryDownload": [.text("Retry download "), .arg("name")],
-        "sessions.transcriptDownloading": [.text("Downloading…")],
-        "sessions.transcriptDownloadFailedRetry": [.text("Couldn't download · Click to retry")],
-        "sessions.transcriptShowAllPictures": [.text("Show all "), .arg("count"), .text(" pictures")],
-        "sessions.transcriptPreviewNamed": [.text("Preview "), .arg("name")],
-        "sessions.transcriptCloseNamed": [.text("Close "), .arg("name")],
-        "sessions.transcriptCouldNotLoad": [.text("Couldn't load "), .arg("name"), .text(".")],
-        "sessions.transcriptTryAgain": [.text("Try again")],
-        "sessions.transcriptLoadingPreview": [.text("Loading preview…")],
-        "sessions.transcriptDiagram": [.text("Diagram")],
-        "sessions.transcriptExpandDiagram": [.text("Expand diagram")],
-        "sessions.transcriptViewDiagram": [.text("View diagram")],
-        "sessions.transcriptViewCode": [.text("View code")],
-        "sessions.transcriptCopyCode": [.text("Copy code")],
-        "sessions.transcriptResetZoom": [.text("Reset zoom")],
-        "sessions.transcriptWorkflowSource": [.text("Workflow source")],
-        "sessions.transcriptStepListed": [.plural("count", ["one": [.text("listed "), .arg("count"), .text(" directory")], "other": [.text("listed "), .arg("count"), .text(" directories")]])],
-        "sessions.transcriptStepRan": [.plural("count", ["one": [.text("ran "), .arg("count"), .text(" shell command")], "other": [.text("ran "), .arg("count"), .text(" shell commands")]])],
-        "sessions.transcriptStepRead": [.plural("count", ["one": [.text("read "), .arg("count"), .text(" file")], "other": [.text("read "), .arg("count"), .text(" files")]])],
-        "sessions.transcriptStepSearched": [.plural("count", ["one": [.text("searched "), .arg("count"), .text(" time")], "other": [.text("searched "), .arg("count"), .text(" times")]])],
-        "sessions.transcriptStepEdited": [.plural("count", ["one": [.text("edited "), .arg("count"), .text(" file")], "other": [.text("edited "), .arg("count"), .text(" files")]])],
-        "sessions.transcriptStepWrote": [.plural("count", ["one": [.text("wrote "), .arg("count"), .text(" file")], "other": [.text("wrote "), .arg("count"), .text(" files")]])],
-        "sessions.transcriptStepFetched": [.plural("count", ["one": [.text("fetched "), .arg("count"), .text(" page")], "other": [.text("fetched "), .arg("count"), .text(" pages")]])],
-        "sessions.transcriptStepWebSearched": [.plural("count", ["one": [.text("searched the web "), .arg("count"), .text(" time")], "other": [.text("searched the web "), .arg("count"), .text(" times")]])],
-        "sessions.transcriptStepPlan": [.text("updated the plan")],
-        "sessions.transcriptStepTools": [.plural("count", ["one": [.text("used "), .arg("count"), .text(" tool")], "other": [.text("used "), .arg("count"), .text(" tools")]])],
-        "sessions.transcriptListSeparator": [.text(", ")],
-        "sessions.transcriptToolTodos": [.text("Todos")],
-        "sessions.transcriptToolBackground": [.text("Background")],
-        "sessions.transcriptToolWorkflow": [.text("Workflow")],
-        "sessions.transcriptToolPlan": [.text("Plan")],
-        "sessions.transcriptToolRestructure": [.text("Restructure dependencies")],
-        "sessions.transcriptToolEdits": [.arg("count"), .text(" edits")],
-        "sessions.transcriptToolEdges": [.text("+"), .arg("added"), .text(" / −"), .arg("removed"), .text(" edges")],
-        "sessions.transcriptLoadingImage": [.text("loading image")],
-        "sessions.transcriptResultError": [.text("error")],
-        "sessions.transcriptResultOutput": [.text("output")],
-        "sessions.transcriptShowRawReceipt": [.text("Show raw receipt")],
-        "sessions.transcriptHideRawReceipt": [.text("Hide raw receipt")],
-        "sessions.transcriptNewSession": [.text("New session")],
-        "sessions.transcriptOpen": [.text("Open")],
-        "sessions.transcriptHide": [.text("Hide")],
-        "sessions.transcriptDetails": [.text("Details")],
-        "sessions.transcriptStop": [.text("Stop")],
-        "sessions.transcriptOnPlace": [.text("on "), .arg("place")],
-        "sessions.transcriptWhatAgentRead": [.text("What the agent read")],
-        "sessions.transcriptFromOrbit": [.text("From Orbit")],
-        "sessions.transcriptEventContext": [.text("context")],
-        "sessions.transcriptCopySandboxId": [.text("Copy sandbox ID")],
-        "sessions.transcriptOpenInSandboxes": [.text("Open in Sandboxes ›")],
-        "sessions.messageNotSent": [.text("Not sent")],
-        "sessions.messageNotSentYet": [.text("Not sent yet")],
-        "sessions.messageShowMoreCharacters": [.text("Show "), .arg("count"), .text(" more characters")],
-        "sessions.messageCopy": [.text("Copy message")],
-        "sessions.messageReply": [.text("Reply")],
-        "sessions.messageReplyTo": [.text("Reply to message")],
-        "sessions.messageFrom": [.text("From")],
-        "sessions.messageFromSession": [.text("Sent by another Orbit session, not by you")],
-        "sessions.messageItsTask": [.text("Its task ↗")],
-        "sessions.messageUndelivered": [.text("The session has not confirmed it received this.")],
-        "sessions.messageNarrower": [.text("Sender runs in "), .arg("from"), .text(", narrower than this session's "), .arg("to"), .text(": not taken as your approval")],
-        "sessions.messageShowMore": [.text("Show more")],
-        "sessions.messageAskedForReply": [.text("Asked for a reply")],
-        "sessions.messageReplyDue": [.text("due "), .arg("time")],
-        "sessions.messageRequestOpen": [.text("Waiting for a reply")],
-        "sessions.messageRequestReplied": [.text("Replied")],
-        "sessions.messageRequestNoReply": [.text("Closed: went idle without replying")],
-        "sessions.messageRequestEnded": [.text("Closed: this session ended")],
-        "sessions.messageRequestExpired": [.text("Closed: the deadline passed")],
-        "sessions.messageRequestUndelivered": [.text("Closed: never delivered")],
-        "sessions.messageReplyFrom": [.text("Reply from")],
-        "sessions.messageOutcomeNoReply": [.text("No reply")],
-        "sessions.messageOutcomeEnded": [.text("Session ended")],
-        "sessions.messageOutcomeExpired": [.text("Expired")],
-        "sessions.messageOutcomeUndelivered": [.text("Not delivered")],
-        "sessions.messageYouAsked": [.text("You asked")],
-        "sessions.messageLastWords": [.text("Its last words, not a reply")],
-        "sessions.messageChose": [.text("Chose")],
-        "sessions.messageOpenRequest": [.text("Open the request ↗")],
-        "sessions.messageHandedBack": [.text("Handed back by Orbit, not typed by you")],
-        "sessions.messageNeverSeen": [.text("The session never saw the request.")],
-        "sessions.messageFromFeishu": [.text("From Feishu")],
-        "sessions.messageFromFeishuNamed": [.text("From Feishu · "), .arg("name")],
-        "sessions.messageFromNamed": [.text("From "), .arg("name")],
-        "sessions.exchangeMessageFrom": [.text("Message from "), .arg("title")],
-        "sessions.exchangeMessage": [.text("Message")],
-        "sessions.exchangeRunNoticeNamed": [.text("Run notice: "), .arg("title")],
-        "sessions.exchangeRunNotice": [.text("Run notice")],
-        "sessions.exchangeReplyFrom": [.text("Reply from "), .arg("title")],
-        "sessions.exchangeKindEvidence": [.plural("count", ["one": [.arg("count"), .text(" evidence")], "other": [.arg("count"), .text(" evidence")]])],
-        "sessions.exchangeKindReady": [.plural("count", ["one": [.arg("count"), .text(" can start")], "other": [.arg("count"), .text(" can start")]])],
-        "sessions.exchangeKindProject": [.plural("count", ["one": [.arg("count"), .text(" project update")], "other": [.arg("count"), .text(" project updates")]])],
-        "sessions.exchangeKindWatch": [.plural("count", ["one": [.arg("count"), .text(" watch")], "other": [.arg("count"), .text(" watches")]])],
-        "sessions.exchangeKindJob": [.plural("count", ["one": [.arg("count"), .text(" background job")], "other": [.arg("count"), .text(" background jobs")]])],
-        "sessions.exchangeKindNotice": [.plural("count", ["one": [.arg("count"), .text(" run notice")], "other": [.arg("count"), .text(" run notices")]])],
-        "sessions.exchangeKindMessage": [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])],
-        "sessions.exchangeKindReply": [.plural("count", ["one": [.arg("count"), .text(" reply")], "other": [.arg("count"), .text(" replies")]])],
-        "sessions.exchangeUpdatesHandled": [.arg("count"), .text(" Orbit updates handled")],
-        "sessions.exchangeUpdates": [.plural("count", ["one": [.arg("count"), .text(" update")], "other": [.arg("count"), .text(" updates")]])],
-        "sessions.exchangeDownstream": [.arg("count"), .text(" downstream")],
-        "sessions.exchangeLast": [.text("last: "), .arg("reply")],
-        "sessions.exchangeNotAboutTask": [.text("Not about a task")],
-        "sessions.exchangeTaskShort": [.text("Task "), .arg("id")],
-        "sessions.subagentWaitingForApproval": [.text("Waiting for approval · "), .arg("action")],
-        "sessions.subagentRemovedMachine": [.text("Removed machine")],
-        "sessions.subagentSynced": [.arg("machine"), .text(" · synced "), .tag(0, [.arg("sha")])],
-        "sessions.subagentReturned": [.text("returned "), .tag(0, [.arg("sha")])],
-        "sessions.subagentWhy": [.text("Why")],
-        "sessions.subagentRemovedHeading": [.text("Removed:")],
-        "sessions.subagentRemovedLine": [.text("Removed · "), .arg("line")],
-        "sessions.subagentBecauseInterrupted": [.text("The runner hosting it stopped (a restart, an update or a crash) before it finished.")],
-        "sessions.subagentBecauseFailed": [.text("It did not finish its work.")],
-        "sessions.subagentBecauseStopped": [.text("Stopped by the agent.")],
-        "sessions.subagentDone": [.text("done")],
-        "sessions.subagentFailed": [.text("failed")],
-        "sessions.subagentInterrupted": [.text("interrupted")],
-        "sessions.subagentStopped": [.text("stopped")],
-        "sessions.subagentQueued": [.text("queued")],
-        "sessions.subagentFilesLeft": [.plural("count", ["one": [.arg("count"), .text(" file left uncommitted")], "other": [.arg("count"), .text(" files left uncommitted")]])],
-        "sessions.subagentFilesLeftInTree": [.plural("count", ["one": [.arg("count"), .text(" file left uncommitted in the working tree:")], "other": [.arg("count"), .text(" files left uncommitted in the working tree:")]])],
-        "sessions.subagentShowFiles": [.text("Show files")],
-        "sessions.subagentMoreFiles": [.text("… "), .arg("count"), .text(" more")],
-        "sessions.subagentWaitingForSlot": [.text("Waiting for a free slot")],
-        "sessions.subagentWaitingForSlotOn": [.text("Waiting for a free slot on "), .arg("runner")],
-        "sessions.subagentQueuePosition": [.text("#"), .arg("position"), .text(" in queue")],
-        "sessions.subagentFifoPosition": [.text("#"), .arg("position"), .text(" in FIFO queue")],
-        "sessions.subagentSlotsInUse": [.arg("active"), .text(" of "), .arg("limit"), .text(" slots are in use")],
-        "sessions.subagentAllSlotsInUse": [.text("All runner slots are in use")],
-        "sessions.subagentStartsWhenFree": [.arg("slots"), .text(". Starts automatically as soon as a slot frees.")],
-        "sessions.subagentWaited": [.text("waiting "), .arg("duration")],
-        "sessions.subagentStopping": [.text("Stopping…")],
-        "sessions.subagentWaitingToRead": [.text("Waiting for the agent to read it ·")],
-        "sessions.subagentDontSend": [.text("Don't send")],
-        "sessions.subagentStoppedWhen": [.text("Stopped "), .arg("when"), .text(" by the agent.")],
-        "sessions.subagentFailedHead": [.text("Failed: "), .arg("reason")],
-        "sessions.subagentFailedWhen": [.text("Failed "), .arg("when"), .text(": "), .arg("reason")],
-        "sessions.subagentInterruptedHead": [.text("Interrupted: "), .arg("reason")],
-        "sessions.subagentInterruptedWhen": [.text("Interrupted "), .arg("when"), .text(": "), .arg("reason")],
-        "sessions.subagentRun": [.text("Run "), .arg("id")],
-        "sessions.subagentReadAt": [.text("read by the agent at "), .arg("time")],
-        "sessions.subagentAgents": [.text("Agents")],
-        "sessions.subagentShowAgents": [.text("Show agents")],
-        "sessions.subagentHideAgents": [.text("Hide agents")],
-        "sessions.subagentMachines": [.arg("count"), .text(" machines")],
-        "sessions.subagentMachinesWord": [.text(" machines")],
-        "sessions.subagentRanOn": [.text("Ran on")],
-        "sessions.subagentThisMachine": [.text("This machine")],
-        "sessions.subagentPlaceIn": [.arg("machine"), .text(" · in "), .arg("workspace")],
-        "sessions.subagentReadOnly": [.text("Read-only")],
-        "sessions.subagentSpoken": [.text("Agents: "), .arg("band")],
-        "sessions.subagentRuns": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])],
-        "sessions.transcriptJobKilled": [.text("killed")],
-        "sessions.transcriptJobStopTitle": [.text("Stop this job?")],
-        "sessions.transcriptJobQuiet": [.text("quiet "), .arg("span")],
-        "sessions.transcriptJobNewOutput": [.text("new output")],
-        "sessions.transcriptJobExit": [.text("exit "), .arg("code")],
-        "sessions.transcriptJobShowFull": [.text("Show full output")],
-        "sessions.transcriptJobStarted": [.text("started "), .arg("time")],
-        "sessions.transcriptJobRan": [.text("ran "), .arg("duration")],
-        "sessions.transcriptJobShowAll": [.text("Show all "), .arg("count"), .text(" lines")],
-        "sessions.transcriptJobWoke": [.plural("count", ["one": [.text("Woke the agent "), .arg("count"), .text(" time")], "other": [.text("Woke the agent "), .arg("count"), .text(" times")]])],
-        "sessions.transcriptJobKilledByAgent": [.text("Killed by the agent.")],
-        "sessions.transcriptJobKilledByOwner": [.text("The person who owns this session stopped it from the app.")],
-        "sessions.transcriptJobKilledWithRunner": [.text("The runner process hosting it stopped — a restart or a self-update — and the job was killed with it.")],
-        "sessions.transcriptJobKilledWithSession": [.text("The session was cancelled, or handed to another runner process, and the job was killed with it.")],
-        "sessions.transcriptJobNotAllowed": [.text("It never ran: this session's permission mode asked the owner first, and they did not allow it.")],
-        "sessions.transcriptSandboxes": [.text("Sandboxes")],
-        "sessions.transcriptSandboxesNamed": [.text("Sandboxes, "), .arg("summary")],
-        "sessions.transcriptHideSandboxes": [.text("Hide sandboxes")],
-        "sessions.transcriptSandboxStopDesc": [.text("Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was.")],
-        "sessions.transcriptTasks": [.text("Tasks")],
-        "sessions.transcriptShowTasks": [.text("Show tasks")],
-        "sessions.transcriptHideTasks": [.text("Hide tasks")],
-        "sessions.transcriptTasksWatched": [.text("Watched by this session")],
-        "sessions.transcriptTasksWatching": [.text("Watching")],
-        "sessions.transcriptTasksReplaces": [.text("Replaces "), .arg("title")],
-        "sessions.transcriptTasksOpenProject": [.text("Open project ›")],
-        "sessions.transcriptTasksElsewhere": [.text("elsewhere")],
-        "sessions.transcriptTasksDone": [.arg("done"), .text("/"), .arg("total"), .text(" done")],
-        "sessions.transcriptCapacityRunNow": [.text("Run now")],
-        "sessions.transcriptCapacityRunNowFailed": [.text("Couldn't run now")],
-        "sessions.transcriptCapacityStartsNow": [.text("Starts this turn now. The limit stays the same.")],
-        "sessions.transcriptCapacityStartsAs": [.text("Starts it as the "), .arg("ordinal"), .text(" session on this runner. This turn only; the limit stays "), .arg("limit"), .text(".")],
-        "sessions.transcriptCapacityStartsAsOn": [.text("Starts it as the "), .arg("ordinal"), .text(" session on "), .arg("machine"), .text(". This turn only; the limit stays "), .arg("limit"), .text(".")],
-        "sessions.transcriptOrdinalSt": [.arg("count"), .text("st")],
-        "sessions.transcriptOrdinalNd": [.arg("count"), .text("nd")],
-        "sessions.transcriptOrdinalRd": [.arg("count"), .text("rd")],
-        "sessions.transcriptOrdinalTh": [.arg("count"), .text("th")],
-        "sessions.transcriptCapacityOverLimit": [.text("over limit · "), .arg("active"), .text("/"), .arg("limit")],
-        "sessions.transcriptCapacityStartedOver": [.text("Started over the runner's limit by you")],
-        "sessions.transcriptCapacityStartedOverOn": [.text("Started over "), .arg("runner"), .text("'s limit by you")],
-        "sessions.transcriptCapacityRunnerFull": [.text("Runner full")],
-        "sessions.transcriptCapacityRunnerFullTag": [.text("runner full")],
-        "sessions.transcriptCapacityRunFull": [.text("Run full")],
-        "sessions.transcriptCapacityRunFullTag": [.text("run full")],
-        "sessions.transcriptCapacityBatchFull": [.text("Batch full")],
-        "sessions.transcriptCapacityBatchFullTag": [.text("batch full")],
-        "sessions.transcriptCapacityMachineFull": [.arg("machine"), .text(" is full")],
-        "sessions.transcriptCapacityWaiting": [.arg("count"), .text(" waiting")],
-        "sessions.transcriptCapacityWaitingTitle": [.text("Waiting")],
-        "sessions.transcriptCapacitySlotNote": [.text("Each starts as soon as a slot frees up.")],
-        "sessions.transcriptCapacityWaitingSlots": [.arg("count"), .text(" waiting for a free slot")],
-        "sessions.transcriptCapacityWaitingSandboxes": [.arg("count"), .text(" sandbox waiting for room")],
-        "sessions.transcriptCapacitySessionsWaiting": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" waiting: "), .arg("lines")],
-        "sessions.transcriptCapacityTheRunner": [.text("The runner")],
-        "sessions.transcriptCapacityRunSlots": [.text("This run is already using all its slots"), .arg("counts")],
-        "sessions.transcriptCapacityBatchMax": [.text("This batch is running its maximum"), .arg("counts")],
-        "sessions.transcriptCapacityAllSlots": [.arg("who"), .text(" is using all its slots")],
-        "sessions.transcriptCapacityAllSlotsOf": [.arg("who"), .text(" is using all "), .arg("limit"), .text(" slots")],
-        "sessions.transcriptCapacityRunningOf": [.arg("who"), .text(" is running "), .arg("active"), .text(" of "), .plural("limit", ["one": [.arg("limit"), .text(" session")], "other": [.arg("limit"), .text(" sessions")]])],
-        "sessions.transcriptCapacitySplit": [.plural("turns", ["one": [.arg("turns"), .text(" session is")], "other": [.arg("turns"), .text(" sessions are")]]), .text(" running a turn and "), .plural("held", ["one": [.arg("held"), .text(" holds")], "other": [.arg("held"), .text(" hold")]]), .text(" a slot with a background job")],
-        "sessions.transcriptCapacityWhenSessionFinishes": [.text("as soon as one of its sessions finishes")],
-        "sessions.transcriptCapacityWhenFrees": [.text("as soon as one frees up")],
-        "sessions.transcriptCapacityWhenFinishes": [.text("as soon as one finishes")],
-        "sessions.transcriptCapacitySent": [.text("Sent "), .arg("when"), .text(".")],
-        "sessions.transcriptCapacityMessageSent": [.text("This message is sent "), .arg("when"), .text(".")],
-        "sessions.transcriptCapacityRunStarts": [.text("The run starts "), .arg("when"), .text(".")],
-        "sessions.transcriptCapacitySentence": [.arg("headline"), .text(". "), .arg("then")],
-        "sessions.transcriptCapacitySentenceSplit": [.arg("headline"), .text(": "), .arg("split"), .text(". "), .arg("then")],
-        "sessions.transcriptCapacityRunningTurn": [.arg("count"), .text(" running a turn")],
-        "sessions.transcriptCapacityAgentsAhead": [.plural("count", ["one": [.arg("count"), .text(" agent")], "other": [.arg("count"), .text(" agents")]]), .text(" waiting ahead in FIFO")],
-        "sessions.approvalMergeBranch": [.text("Branch")],
-        "sessions.approvalMergeChecks": [.text("Checks")],
-        "sessions.approvalMergeCriteria": [.text("Criteria")],
-        "sessions.approvalMergeLands": [.text("Lands")],
-        "sessions.approvalMergeLanded": [.text("Landed")],
-        "sessions.approvalMergeChanges": [.text("Changes")],
-        "sessions.approvalMergeStatus": [.text("Status")],
-        "sessions.approvalMergeCommit": [.text("Commit")],
-        "sessions.approvalMergeOpensReview": [.text("Opens the merge review")],
-        "sessions.approvalMergeOpensReceipt": [.text("Opens the merge's receipt")],
-        "sessions.approvalPlanFit": [.text("Fit the whole plan")],
-        "sessions.approvalShowDetails": [.text("Show details")],
-        "sessions.approvalOpenTaskSession": [.text("Open task session")],
-        "sessions.approvalAccept": [.text("Accept")],
-        "sessions.approvalTool": [.text("Tool")],
-        "sessions.approvalRecordOnRev": [.text("Recorded on rev "), .arg("revision")],
-        "sessions.approvalRecordOnCriteria": [.plural("count", ["one": [.text("On "), .arg("count"), .text(" criterion at seal "), .arg("seal")], "other": [.text("On "), .arg("count"), .text(" criteria at seal "), .arg("seal")]])],
-        "sessions.approvalRecordCriteria": [.plural("count", ["one": [.arg("count"), .text(" criterion at seal "), .arg("seal")], "other": [.arg("count"), .text(" criteria at seal "), .arg("seal")]])],
-        "sessions.composerRefMatchingQuery": [.text("matching “"), .arg("query"), .text("”")],
-        "sessions.composerRefChoose": [.text("choose")],
-        "sessions.composerRefInsert": [.text("insert")],
-        "sessions.composerRefClose": [.text("close")],
-        "sessions.composerRefNow": [.text("now")],
-        "sessions.pickerMachineNone": [.text("No machine ready")],
-        "sessions.pickerMachinePinned": [.text("Runs on "), .arg("machine"), .text(", pinned")],
-        "sessions.pickerMachineAuto": [.text("Runs on "), .arg("machine"), .text(", picked automatically")],
-        "sessions.pickerMachineAutoFull": [.text("Runs on "), .arg("machine"), .text(", picked automatically, all slots busy")],
-        "sessions.pickerMachineChoose": [.text("No machine ready. Choose a machine")],
-        "sessions.pickerMachinePinnedTip": [.text("Runs on "), .arg("machine"), .text(", pinned to this machine.")],
-        "sessions.pickerMachineFullTip": [.text("Runs on "), .arg("machine"), .text(". All "), .arg("total"), .text(" slots are busy, so this session waits for one. No other machine can take it; open the menu to see why.")],
-        "sessions.pickerMachineAutoTip": [.text("Runs on "), .arg("machine"), .text(". Orbit picks the first ready machine for this model; choose one to pin it.")],
-        "sessions.pickerMachineNoneTip": [.text("No machine ready. Choose a machine to run this session on.")],
-        "sessions.pickerMachineNowFull": [.text("Now: "), .arg("machine"), .text(" · all "), .arg("total"), .text(" slots busy, so it waits for one. No other machine can take it.")],
-        "sessions.pickerMachineNowFirst": [.text("Now: "), .arg("machine"), .text(" · first ready machine in priority order")],
-        "sessions.pickerMachineForMe": [.text("Pick for me")],
-        "sessions.pickerMachineCloneFailed": [.text("Clone failed")],
-        "sessions.pickerMachineCloning": [.text("Cloning")],
-        "sessions.pickerMachineAllBusy": [.text("All "), .arg("total"), .text(" slots busy")],
-        "sessions.pickerMachineWaiting": [.arg("count"), .text(" waiting")],
-        "sessions.pickerMachineManual": [.text("Manual only")],
-        "sessions.pickerMachineFull": [.text("Full")],
-        "sessions.pickerNoteUnsupported": [.text("unsupported on "), .arg("engine"), .text("; session configuration is rejected")],
-        "sessions.pickerNotePartly": [.text("partly enforced, edits inside the workspace still run")],
-        "sessions.pickerNoteRoot": [.text("unavailable on a root runner")],
-        "sessions.pickerNoteNoAuto": [.text("not available on this model, runs as Default")],
-        "sessions.pickerNoteAllAllowed": [.text("not enforced here, everything is allowed")],
-        "sessions.pickerNoteUnapprovedDenied": [.text("not enforced here, unapproved actions are denied")],
-        "sessions.pickerCursorNotSupported": [.text("Not supported here")],
-        "sessions.pickerCursorUnsupportedVersion": [.text("Unsupported version")],
-        "sessions.pickerCursorPredates": [.text("This runner predates "), .arg("cli"), .text(". It updates itself when no session is running on it.")],
-        "sessions.pickerCursorReinstall": [.text("Orbit runs "), .arg("cli"), .text(" "), .arg("version"), .text(". Reinstall puts that version back on this runner; sessions here can’t start until then.")],
-        "sessions.pickerCursorPlatform": [.text("Orbit doesn’t run "), .arg("cli"), .text(" on this runner’s platform yet.")],
-        "sessions.pickerCursorMoveBlocked": [.arg("cli"), .text(" can’t carry a conversation to another account or key yet. Start a new session to use one of these.")],
-        "sessions.pickerCursorAutoNote": [.text("Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set.")],
-        "sessions.trayCursorNote": [.arg("cli"), .text(" can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.")],
-        "sessions.composerCursorPlaceholder": [.text("Reply — it goes to "), .arg("cli"), .text(" when this turn ends…")],
-        "sessions.composerCursorContext": [.arg("cli"), .text(" doesn’t report how much of the window a session has used, so there is no reading to show.")],
-        "sessions.pickerManagedByProvider": [.text("Managed by the provider")],
-        "sessions.pickerCodexPoolNotice": [.text("Runs Claude Code on your ChatGPT account outside the official Codex CLI. OpenAI may restrict the account.")],
-        "sessions.pickerQuotaLeft": [.arg("window"), .text(" "), .arg("percent"), .text("% left")],
-        "sessions.pickerGoogleAccount": [.text("Google account")],
-        "sessions.pickerOpenCodeSignIn": [.text("OpenCode's own sign-in")],
-        "sessions.pickerPiConfig": [.text("Pi's own config")],
-        "sessions.pickerOwnSignIn": [.text("Own sign-in")],
-        "sessions.pickerOwnConfig": [.text("Own config")],
-        "sessions.pickerNoApiKey": [.text("No API key")],
-        "sessions.pickerKeyNamed": [.text("the key “"), .arg("label"), .text("”")],
-        "sessions.pickerVendorKeyNamed": [.text("the "), .arg("vendor"), .text(" key “"), .arg("label"), .text("”")],
-        "sessions.pickerEngineVia": [.arg("engine"), .text(" via "), .arg("provider")],
-        "sessions.pickerWorkspaceKey": [.text("Workspace key")],
-        "sessions.pickerConnectDeepSeek": [.text("Connect a DeepSeek key")],
-        "sessions.pickerUnavailableFix": [.arg("name"), .text(" — "), .arg("reason"), .text(", fix it →")],
-        "sessions.pickerSessionKey": [.text("This session's key")],
-        "sessions.pickerSignedInOn": [.text("Signed in on "), .arg("runner")],
-        "sessions.pickerOnRunner": [.text("On "), .arg("runner")],
-        "sessions.pickerSubscriptionOnly": [.plural("count", ["one": [.arg("labels"), .text(" isn’t here: a subscription token runs on Claude Code only.")], "other": [.arg("labels"), .text(" aren’t here: a subscription token runs on Claude Code only.")]])],
-        "sessions.pickerKeyDeleted": [.text("Key deleted")],
-        "sessions.transcriptYourQuestion": [.text("Your question")],
-        "sessions.transcriptStopped": [.text("Stopped")],
-        "sessions.subagentFilesChanged": [.plural("count", ["one": [.arg("count"), .text(" file changed")], "other": [.arg("count"), .text(" files changed")]])],
-        "sessions.subagentSteps": [.plural("count", ["one": [.arg("count"), .text(" step")], "other": [.arg("count"), .text(" steps")]])],
-        "sessions.subagentDoneOf": [.arg("done"), .text(" of "), .arg("total"), .text(" done")],
-        "sessions.subagentAllDone": [.text("All done")],
-        "sessions.subagentGroup": [.arg("count"), .text(" Agents")],
-        "sessions.consoleCoordinatesProject": [.text("This session coordinates a project")],
-        "sessions.consoleGuestsTip": [.text("People you invited can reply")],
-        "sessions.consoleSharedTip": [.text("Shared · anyone with the link")],
-        "sessions.consoleMergeConflictTip": [.text("Merge conflict — needs resolving")],
-        "sessions.consoleMergeFailedTip": [.text("Merge failed")],
-        "sessions.consoleProjectActions": [.text("Project actions")],
-        "sessions.consoleCompleteUnavailable": [.text("Complete unavailable right now")],
-        "sessions.consoleCompleteEndsRun": [.text("Ends the run and moves to Completed")],
-        "sessions.consoleOpenUnavailable": [.text("Move to Open unavailable right now")],
-        "sessions.consoleSessionTitle": [.text("Session title")],
-        "sessions.consoleDraftPreview": [.text("Draft: "), .arg("text")],
-        "sessions.consoleRetryingTip": [.text("Retrying — the run resumes on its own")],
-        "sessions.consoleDisconnectedTip": [.text("Disconnected — runner went offline")],
-        "sessions.consoleFolderLoadFailed": [.text("Couldn’t load sessions.")],
-        "sessions.consoleFolderRefreshFailed": [.text("Couldn’t refresh.")],
-        "sessions.consoleShowAll": [.text("Show all "), .arg("count")],
-        "sessions.consoleSessionStatus": [.text("Session status")],
-        "sessions.consoleLoadingConversation": [.text("Loading conversation")],
-        "sessions.consolePickedComplete": [.text("Complete "), .arg("count")],
-        "sessions.consolePickedTrash": [.text("Move "), .arg("count"), .text(" to Trash")],
-        "sessions.consolePickedOpen": [.text("Move "), .arg("count"), .text(" to Open")],
-        "sessions.consolePickedDelete": [.text("Delete "), .arg("count"), .text(" Permanently…")],
-        "sessions.consolePickedFiled": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to “"), .arg("folder"), .text("”")],
-        "sessions.consolePickedUnfiled": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved out of their folders")],
-        "sessions.consoleSelectAll": [.text("Select all")],
-        "sessions.consolePickedPurgeBody": [.plural("count", ["one": [.text("This session and its")], "other": [.text("These "), .arg("count"), .text(" sessions and their")]]), .text(" full transcripts will be permanently deleted. This cannot be undone.")],
-        "sessions.consoleTrashRetention": [.text("Auto-deletes after "), .arg("days"), .text(" days")],
-        "sessions.consoleTrashOf": [.arg("workspace"), .text("'s Trash")],
-        "sessions.consoleThisTrash": [.text("this Trash")],
-        "sessions.consoleEmptyTrashAll": [.text("Every session in "), .arg("trash"), .text(" and its full transcript will be permanently deleted. They cannot be recovered.")],
-        "sessions.consoleEmptyTrashCount": [.plural("count", ["one": [.text("The 1 session in "), .arg("trash"), .text(" and its full transcript will be permanently deleted. It cannot be recovered.")], "other": [.text("All "), .arg("count"), .text(" sessions in "), .arg("trash"), .text(" and their full transcripts will be permanently deleted. They cannot be recovered.")]])],
-        "sessions.consoleSelectedSessions": [.text("Selected sessions")],
-        "sessions.consolePickedCount": [.arg("count"), .tag(0, [.text(" selected")])],
-        "sessions.consoleTrashSomeFailed": [.text("Couldn't move "), .arg("failed"), .text(" of "), .arg("total"), .text(" to Trash")],
-        "sessions.consoleTrashedCount": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to Trash")],
-        "sessions.consoleUndoTrashCount": [.text("Undo moving "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" to Trash")],
-        "sessions.consoleTrashCountTitle": [.text("Move "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" to Trash?")],
-        "sessions.consoleTrashCountShared": [.plural("count", ["one": [.text("One of them has a public link")], "other": [.arg("count"), .text(" of them have public links")]]), .text(", paused while in Trash. Restoring a session turns its link back on.")],
-        "sessions.consoleCompleteSomeFailed": [.text("Couldn't complete "), .arg("failed"), .text(" of "), .arg("total")],
-        "sessions.consoleCompletedCount": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" completed")],
-        "sessions.consoleUndoCompleteCount": [.text("Undo completing "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])],
-        "sessions.consoleOpenSomeFailed": [.text("Couldn't move "), .arg("failed"), .text(" of "), .arg("total"), .text(" to Open")],
-        "sessions.consoleOpenedCount": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to Open")],
-        "sessions.consolePurgeSomeFailed": [.text("Couldn't delete "), .arg("failed"), .text(" of "), .arg("total"), .text(" permanently")],
-        "sessions.consolePurgedCount": [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" permanently deleted")],
-        "sessions.consoleTrashEmptied": [.text("Trash emptied")],
-        "sessions.consoleEmptyTrashFailed": [.text("Couldn't empty Trash")],
-        "sessions.consoleTrashTitle": [.text("Move to Trash?")],
-        "sessions.consoleTrashShared": [.text("Its public link is paused while the session is in Trash. Restoring the session turns the link back on.")],
-        "sessions.consolePurged": [.text("Session permanently deleted")],
-        "sessions.consolePurgeFailed": [.text("Couldn't delete the session permanently")],
-        "sessions.consolePurgeDetail": [.text("This session and its full transcript will be permanently deleted. This cannot be undone.")],
-        "sessions.consoleDeletePermanently": [.text("Delete permanently")],
-        "sessions.consoleJumpToBeginning": [.text("Jump to the beginning")],
-        "sessions.consoleLoadingEarlier": [.text("Loading earlier messages…")],
-        "sessions.consoleSessionSettings": [.text("Session settings")],
-        "sessions.consoleSessionSettingsEllipsis": [.text("Session settings…")],
-        "sessions.consoleScrollToBottom": [.text("Scroll to bottom")],
-        "sessions.consoleWaitingForWorkspace": [.text("Waiting for the workspace…")],
-        "sessions.consoleMergedLocalPending": [.text("Merged into origin/"), .arg("target"), .text("; local sync pending")],
-        "sessions.consoleMergedInto": [.text("Merged into "), .arg("target")],
-        "sessions.consoleMergeSyncLocal": [.text("Sync the local checkout from the recovery panel.")],
-        "sessions.consoleOpenedPrNumber": [.text("Opened pull request #"), .arg("number"), .text(" into "), .arg("target")],
-        "sessions.consoleOpenedPr": [.text("Opened a pull request into "), .arg("target")],
-        "sessions.consolePrRequired": [.arg("target"), .text(" requires a pull request. Orbit merges it once the branch's rules pass.")],
-        "sessions.consoleMergeFailed": [.text("Couldn't merge into "), .arg("target")],
-        "sessions.consoleMergeAborted": [.text("Merge aborted; your branch is unchanged.")],
-        "sessions.consoleSeeStatusBar": [.text("See the status bar for details.")],
-        "sessions.consoleChangesCommitted": [.text("Changes committed")],
-        "sessions.consoleNothingToCommit": [.text("No changes to commit")],
-        "sessions.consoleCommitFailed": [.text("Couldn't commit")],
-        "sessions.consoleModelSwitched": [.text("Model → "), .arg("model")],
-        "sessions.consoleSendBackFailed": [.text("Couldn't send the task back")],
-        "sessions.consoleRestoreBeforeSending": [.text("Restore this session to Open before sending a message")],
-        "sessions.consoleSessionNotFound": [.text("Session not found")],
-        "sessions.consoleSessionNotFoundSentence": [.text("Session not found.")],
-        "sessions.consoleNotFoundWord": [.text("not found")],
-        "sessions.consoleNextModelFailed": [.text("Couldn't try the next model")],
-        "sessions.consoleCompactFailed": [.text("Couldn't compact")],
-        "sessions.consoleSendFailed": [.text("Couldn't send the message")],
-        "sessions.consoleClearPinFailed": [.text("Couldn't clear the task's pin")],
-        "sessions.consoleStopFailed": [.text("Couldn't stop the session")],
-        "sessions.consoleWithdrawWakeTitle": [.text("Withdraw this wake?")],
-        "sessions.consoleWithdrawWake": [.text("Withdraw wake")],
-        "sessions.consoleKeepQueued": [.text("Keep it queued")],
-        "sessions.consoleWithdrawWakeDetail": [.text("If withdrawn, this session is not woken this time, and the watch won't send it again.")],
-        "sessions.consoleWakeProcessing": [.text("This wake is already being processed and cannot be withdrawn")],
-        "sessions.consoleCannotOpenNow": [.text("This session cannot be moved to Open right now.")],
-        "sessions.consoleCannotCompleteNow": [.text("This session cannot be completed right now.")],
-        "sessions.consoleProjectPage": [.text("Project page")],
-        "sessions.consoleProjectPageLimit": [.text("Open the project page to change the daily limit")],
-        "sessions.consoleDownloadFailed": [.text("Couldn't download the HTML")],
-        "sessions.consolePinFailed": [.text("Couldn't pin the session")],
-        "sessions.consoleUnpinFailed": [.text("Couldn't unpin the session")],
-        "sessions.consoleTagsFailed": [.text("Couldn't update the tags")],
-        "sessions.consoleCleanupFailed": [.text("Couldn't clean up the checkout")],
-        "sessions.consoleMergeStartFailed": [.text("Couldn't start the merge")],
-        "sessions.consoleMergeStartFailedInto": [.text("Couldn't start the merge into "), .arg("target")],
-        "sessions.consoleNoRepairContext": [.text("No repair context")],
-        "sessions.consoleMergeRepair": [.text("Merge repair")],
-        "sessions.consoleRepairHanded": [.text("Handed to the existing repair session")],
-        "sessions.consoleRepairStarted": [.text("Repair session started")],
-        "sessions.consoleRepairOpening": [.text("Opening the repair session.")],
-        "sessions.consoleRepairFailed": [.text("Couldn't start the repair session")],
-        "sessions.consoleConflictStarted": [.text("Conflict resolution started")],
-        "sessions.consoleConflictFailed": [.text("Couldn't start resolving the conflict")],
-        "sessions.consoleCommitHanded": [.text("Handed the commit to the session")],
-        "sessions.consoleCommitHandFailed": [.text("Couldn't hand the commit to the session")],
-        "sessions.consoleCommitStartFailed": [.text("Couldn't start the commit")],
-        "sessions.consoleNowTracking": [.text("Now tracking "), .arg("branch")],
-        "sessions.consoleTrackFailed": [.text("Couldn't update the tracked branch")],
-        "sessions.consoleDismissMergeFailed": [.text("Couldn't dismiss the merge failure")],
-        "sessions.consoleProviderFailed": [.text("Couldn't switch the provider")],
-        "sessions.consoleModelFailed": [.text("Couldn't change the model")],
-        "sessions.consoleModeFailed": [.text("Couldn't change the mode")],
-        "sessions.consoleEffortFailed": [.text("Couldn't change the effort")],
-        "sessions.consoleSpeedFailed": [.text("Couldn't change the speed")],
-        "sessions.consoleAccountFailed": [.text("Couldn't switch the account")],
-        "sessions.consolePickSlashCommand": [.text("Pick a slash command before sending")],
-        "sessions.consoleUnknownCommand": [.text("/"), .arg("command"), .text(" isn't in this runner's catalog — sending anyway")],
-        "sessions.consoleNewCoordinatorFailed": [.text("Could not start a new coordinator")],
-        "sessions.consoleReplyingToClaude": [.text("Replying to Claude’s question")],
-        "sessions.consoleReplyingToClaudeAbout": [.text("Replying to Claude’s question: "), .arg("question")],
-        "sessions.consoleReplyToClaude": [.text("Reply to Claude’s question…")],
-        "sessions.consoleResendFailed": [.text("Couldn't re-send the message")],
-        "sessions.consoleAssigneeTriggered": [.text("Assignee workspace triggered")],
-        "sessions.consoleInstallFailed": [.text("Couldn't install "), .arg("engine")],
-        "sessions.consoleAutoRetryOffFailed": [.text("Couldn't turn off auto-retry")],
-        "sessions.consoleAutoRetryOnFailed": [.text("Couldn't turn on auto-retry")],
-        "sessions.consoleSharedFolderGitQueued": [.text("Git will be set up when the next session starts")],
-        "sessions.consoleSharedFolderGitFailed": [.text("Couldn't turn on git setup")],
-        "sessions.consoleSharedFolderConfirmTitle": [.text("Initialize git in this folder?")],
-        "sessions.consoleSharedFolderConfirm": [.text("Initialize git")],
-        "sessions.consoleSharedFolderIsolationOff": [.text("Worktree isolation is off for “"), .arg("workspace"), .text("”")],
-        "sessions.consoleSharedFolderIsolationOffHere": [.text("Worktree isolation is off for this workspace")],
-        "sessions.consoleSharedFolderIsolationOffDetail": [.text("Its sessions keep editing the folder directly, without this notice. Turn it back on in the workspace’s settings.")],
-        "sessions.consoleSharedFolderUndoLabel": [.text("Turn worktree isolation back on")],
-        "sessions.consoleSharedFolderOnFailed": [.text("Couldn't turn worktree isolation back on")],
-        "sessions.consoleSharedFolderOffFailed": [.text("Couldn't turn off worktree isolation")],
-        "sessions.consoleFolderNeedsReply": [.plural("count", ["one": [.arg("count"), .text(" session needs")], "other": [.arg("count"), .text(" sessions need")]]), .text(" your reply · "), .arg("sessions")],
-        "sessions.consoleCollapseFolder": [.text("Collapse "), .arg("folder")],
-        "sessions.consoleExpandFolder": [.text("Expand "), .arg("folder")],
-        "sessions.consoleRestoreToContinue": [.text("Restore this session to continue")],
-        "sessions.consoleSendTask": [.text("Send this workspace a task…")],
-        "sessions.consoleNoneWithTag": [.text("No sessions with this tag.")],
-        "sessions.consoleNoneCompleted": [.text("No completed sessions.")],
-        "sessions.consoleTrashEmpty": [.text("Trash is empty.")],
-        "sessions.consoleResizeList": [.text("Resize list column")],
-        "sessions.consoleDropFiles": [.text("Drop files to upload")],
-        "sessions.consoleBackToSessions": [.text("Back to sessions")],
-        "sessions.consoleOpenProject": [.text("Open project")],
-        "sessions.consoleOpenProjectTitled": [.text("Open project · "), .arg("title")],
-        "sessions.consoleCoordinatorOpen": [.text("Coordinator · Open project")],
-        "sessions.consoleCoordinatorOpenTitled": [.text("Coordinator · Open project "), .arg("title")],
-        "sessions.consoleOpenTask": [.text("Open task")],
-        "sessions.consoleOpenTaskTitled": [.text("Open task · "), .arg("title")],
-        "sessions.consoleTaskOpen": [.text("Task · Open task")],
-        "sessions.consoleTaskOpenTitled": [.text("Task · Open task "), .arg("title")],
-        "sessions.consoleSharedSettings": [.text("Anyone with the link can view this session — open its sharing settings")],
-        "sessions.consoleSharedLive": [.text("Shared · Live")],
-        "sessions.consoleSharedLiveAnyone": [.text("Shared · Live — anyone with the link can view")],
-        "sessions.consoleAgentToolsDown": [.text("The agent here cannot reach Orbit's tools — open Agent tools")],
-        "sessions.consoleAgentToolsNotConnected": [.text("Agent tools not connected")],
-        "sessions.consoleAgentTools": [.text("Agent tools")],
-        "sessions.consoleRestoreToOpen": [.text("Restore to Open")],
-        "sessions.consoleFollow": [.text("Follow…")],
-        "sessions.consolePreparingHtml": [.text("Preparing HTML…")],
-        "sessions.consoleDownloadHtml": [.text("Download HTML")],
-        "sessions.consoleFindInSession": [.text("Find in session")],
-        "sessions.consoleInTrash": [.text("In Trash"), .arg("when"), .text(".")],
-        "sessions.consoleRestoreUnavailableNow": [.text("Restore unavailable right now")],
-        "sessions.consoleRestoreUnavailable": [.text("Restore unavailable")],
-        "sessions.consoleCancelReply": [.text("Cancel reply")],
-        "sessions.consoleThisProject": [.text("this project")],
-        "sessions.consoleNewCoordinatorFor": [.text("This starts a new coordinator for "), .arg("project")],
-        "sessions.consoleNewCoordinatorDetail": [.text("the current one is completed when you send. Pick what it runs on above, and say what it should pick up first")],
-        "sessions.consoleKeepCoordinator": [.text("Keep the current coordinator")],
-        "sessions.consoleKeyFixReady": [.text("A message to fix “"), .arg("label"), .text("” is ready.")],
-        "sessions.subagentChangedFiles": [.text("Changed files")],
-        "sessions.subagentNotCommitted": [.text("not committed")],
-        "sessions.subagentShowsAgents": [.text("Shows the agents")],
-        "sessions.subagentHidesAgents": [.text("Hides the agents")],
-        "sessions.transcriptOpening": [.text("Opening…")],
-        "sessions.transcriptOpenFailed": [.text("Couldn't open that file")],
-        "sessions.transcriptDownloadFailed": [.text("Couldn't download that file")],
-        "sessions.transcriptAgentShowActivity": [.text("Show agent activity")],
-        "sessions.transcriptAgentLatestTool": [.text("Latest tool")],
-        "sessions.transcriptAgentNoDetail": [.text("Detailed activity is not available for this agent.")],
-        "sessions.transcriptAgentNoActivity": [.text("No activity received yet.")],
-        "sessions.transcriptAgentWorking": [.text("Working")],
-        "sessions.transcriptShareHint": [.text("Share a read-only link to this session")],
-        "sessions.transcriptOpenTaskSidebar": [.text("Open task sidebar")],
-        "sessions.transcriptCloseTaskSidebar": [.text("Close task sidebar")],
-        "sessions.transcriptSidebarOpen": [.text("Open")],
-        "sessions.transcriptSidebarClosed": [.text("Closed")],
-        "sessions.transcriptSessionActions": [.text("Session actions")],
-        "sessions.transcriptFilterShown": [.text("Shown")],
-        "sessions.transcriptOpenTask": [.text("Open Task")],
-        "sessions.transcriptStopsRun": [.text("Stops the current run")],
-        "sessions.transcriptJumpToQuestion": [.text("Jump to your last question")],
-        "sessions.transcriptScrollToLatest": [.text("Scroll to latest")],
-        "sessions.transcriptPendingCount": [.arg("count"), .text(" pending")],
-        "sessions.transcriptBandShow": [.text("Show the composer")],
-        "sessions.transcriptBandEmpty": [.text("Empty")],
-        "sessions.transcriptBandAttention": [.text("Needs attention")],
-        "sessions.transcriptBandWatching": [.text("Watching: "), .arg("count")],
-        "sessions.transcriptBandProcesses": [.text("Background processes: "), .arg("count")],
-        "sessions.transcriptBandTasks": [.text("Tasks: "), .arg("count")],
-        "sessions.transcriptBandLines": [.arg("added"), .text(" lines added, "), .arg("deleted"), .text(" removed")],
-        "sessions.transcriptBandMerging": [.text("Merging…")],
-        "sessions.transcriptPhotoSave": [.text("Save to Photos")],
-        "sessions.transcriptPhotoSaved": [.text("Saved to Photos")],
-        "sessions.transcriptPhotoSaveFailed": [.text("Couldn't Save Image")],
-        "sessions.transcriptPhotoDenied": [.text("Can't Save to Photos")],
-        "sessions.transcriptPhotoAllow": [.text("Allow Orbit to add photos in Settings.")],
-        "sessions.transcriptPhotoSettings": [.text("Open Settings")],
-        "sessions.transcriptImageFit": [.text("Fit to window")],
-        "sessions.transcriptImageActualSize": [.text("Actual size")],
-        "sessions.transcriptImageCopy": [.text("Copy Image")],
-        "sessions.transcriptImageOf": [.text("Image "), .arg("index"), .text(" of "), .arg("count")],
-        "sessions.transcriptFileOpen": [.text("Open file")],
-        "sessions.transcriptFileDisplay": [.text("File display")],
-        "sessions.transcriptFileSource": [.text("Source")],
-        "sessions.transcriptFileFind": [.text("Find in file")],
-        "sessions.transcriptCopyAll": [.text("Copy all")],
-        "sessions.transcriptWrap": [.text("Wrap")],
-        "sessions.transcriptWrapLines": [.text("Wrap lines")],
-        "sessions.transcriptJumpToTop": [.text("Jump to top")],
-        "sessions.transcriptJumpToEnd": [.text("Jump to end")],
-        "sessions.transcriptSandboxFailed": [.text("Sandbox action failed")],
-        "sessions.transcriptWorkflowScript": [.text("Workflow script")],
-        "sessions.transcriptWorkflowNoCalls": [.text("No calls yet")],
-        "sessions.transcriptToolOutput": [.text("Tool output")],
-        "sessions.transcriptErrorOutput": [.text("Error output")],
-        "sessions.transcriptOutputViewFull": [.text("View full output")],
-        "sessions.transcriptOutputViewAll": [.text("View all "), .arg("count"), .text(" lines")],
-        "sessions.transcriptOutputShowMore": [.plural("count", ["one": [.text("Show "), .arg("count"), .text(" more line")], "other": [.text("Show "), .arg("count"), .text(" more lines")]])],
-        "sessions.transcriptDiffUnchanged": [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" unchanged line ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" unchanged lines ⋯")]])],
-        "sessions.transcriptToolCallFailed": [.text("Tool call failed")],
-        "sessions.transcriptCapacityWaitedSentence": [.arg("waited"), .text(".")],
-        "sessions.messageNotAnswered": [.text("The server didn't answer in 20 seconds. Retry sends the same message again; it can't arrive twice.")],
-        "sessions.pickerPlaceIn": [.text("in "), .arg("where")],
-        "sessions.pickerPlaceFolders": [.text("Folders")],
-        "sessions.pickerPlaceRunsIn": [.text("Runs in: "), .arg("place")],
-        "sessions.pickerPlaceFind": [.text("Find a workspace or folder")],
-        "sessions.pickerEngineNamed": [.text("Engine: "), .arg("engine")],
-        "sessions.pickerReasonHere": [.arg("reason"), .text(" on this runner")],
-        "sessions.pickerReasonNamed": [.arg("name"), .text(": "), .arg("reason")],
-        "sessions.pickerReasonNamedHere": [.arg("name"), .text(": "), .arg("reason"), .text(" on this runner")],
-        "sessions.pickerReasonNamedOn": [.arg("name"), .text(": "), .arg("reason"), .text(" on "), .tag(0, [.arg("machine")])],
-        "sessions.pickerReasonNamedFix": [.arg("name"), .text(": "), .arg("reason"), .text(" — fix it on the Machines & models page")],
-        "sessions.pickerReasonNamedHereFix": [.arg("name"), .text(": "), .arg("reason"), .text(" on this runner — fix it on the Machines & models page")],
-        "sessions.pickerAnthropicUnavailableOn": [.text("Anthropic unavailable on "), .tag(0, [.arg("machine")])],
-        "sessions.pickerUsing": [.text("Using "), .tag(0, [.arg("provider")])],
-        "sessions.pickerCantRun": [.arg("engine"), .text(" can’t run: "), .arg("reason")],
-        "sessions.pickerCantRunHere": [.arg("engine"), .text(" can’t run on this runner: "), .arg("reason")],
-        "sessions.pickerCantRunOn": [.arg("engine"), .text(" can’t run on "), .tag(0, [.arg("machine")]), .text(": "), .arg("reason")],
-        "sessions.pickerNothingRunsHere": [.text("Nothing on this runner can run a session yet.")],
-        "sessions.pickerNothingRunsOn": [.text("Nothing on "), .tag(0, [.arg("machine")]), .text(" can run a session yet.")],
-        "sessions.consoleLandingRetired": [.text("This landing view has been retired.")],
-        "sessions.consoleSessionGone": [.text("This session doesn't exist or has been deleted.")],
-        "sessions.welcomeTitle": [.text("Welcome to Orbit")],
-        "sessions.welcomeTitleNamed": [.text("Welcome to Orbit, "), .arg("name")],
-        "sessions.welcomeLead": [.text("Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.")],
-        "sessions.welcomeComputer": [.text("A computer to work on")],
-        "sessions.welcomeComputerOwn": [.text("Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:")],
-        "sessions.welcomeCopyPrompt": [.text("Copy prompt")],
-        "sessions.welcomeRunYourself": [.text("Or run this there yourself:")],
-        "sessions.welcomeWaitingConnect": [.text("Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.")],
-        "sessions.welcomeNoBrowser": [.text("No browser on that machine? Enter its code")],
-        "sessions.welcomeHavingTrouble": [.text("Having trouble?")],
-        "sessions.welcomeModel": [.text("A model to think with")],
-        "sessions.welcomeModelHelp": [.text("Sign in with your Claude or ChatGPT subscription, or use an API key. The sign-in stays on that computer.")],
-        "sessions.welcomeAfterStepOne": [.text("Opens after step 1")],
-        "sessions.welcomeFirst": [.text("Your first message")],
-        "sessions.welcomeFirstHelp": [.text("Pick one to try, or write your own below.")],
-        "sessions.welcomeExampleWeather": [.text("Build a one-page site that shows today’s weather for a city")],
-        "sessions.welcomeExampleRepo": [.text("Read github.com/owner/repo and explain how it is put together")],
-        "sessions.welcomeExamplePhotos": [.text("Write a script that renames my photos by the date they were taken")],
-        "sessions.welcomePlaceholder": [.text("Describe a task for the agent…")],
-        "sessions.consoleHandoffConfirmTitle": [.text("Hand over to a new coordinator?")],
-        "sessions.consoleHandoffConfirmBody": [.text("This coordinator writes a handoff note, then "), .tag(0, [.arg("project")]), .text(" continues in a new conversation that starts from that note. This one is completed — nothing is deleted.")],
-        "sessions.consoleHandoffConfirmBodyRunning": [.text("After the current turn ends, this coordinator writes a handoff note, then "), .tag(0, [.arg("project")]), .text(" continues in a new conversation that starts from that note. This one is completed — nothing is deleted.")],
-        "sessions.consoleHandoffPhoneBody": [.text("This coordinator writes a handoff note, then the project continues in a new conversation."), .plural("count", ["=0": [], "one": [.text(" "), .arg("count"), .text(" pending wait moves over.")], "other": [.text(" "), .arg("count"), .text(" pending waits move over.")]]), .text(" Nothing is deleted.")],
-        "sessions.consoleHandoffPhoneBodyRunning": [.text("After the current turn ends, this coordinator writes a handoff note, then the project continues in a new conversation."), .plural("count", ["=0": [], "one": [.text(" "), .arg("count"), .text(" pending wait moves over.")], "other": [.text(" "), .arg("count"), .text(" pending waits move over.")]]), .text(" Nothing is deleted.")],
-        "sessions.consoleHandoffNoteRow": [.text("Handoff note")],
-        "sessions.consoleHandoffNoteRowDetail": [.text("Written by this coordinator before it hands over. Usually under a minute.")],
-        "sessions.consoleHandoffWaitsMoveOver": [.plural("count", ["one": [.arg("count"), .text(" pending wait moves over")], "other": [.arg("count"), .text(" pending waits move over")]])],
-        "sessions.consoleHandoffHandOver": [.text("Hand over")],
-        "sessions.consoleHandoffBadge": [.text("Handing over")],
-        "sessions.consoleHandoffWriting": [.text("Writing the handoff note")],
-        "sessions.consoleHandoffCompacting": [.text("Compacting…")],
-        "sessions.consoleHandoffSkipNote": [.text("Skip the note")],
-        "sessions.consoleHandoffCancel": [.text("Cancel handover")],
-        "sessions.consoleHandoffHandingOver": [.text("Handing over to a new coordinator…")],
-        "sessions.consoleHandoffNoteCard": [.tag(0, [.text("Handoff")]), .text(" from "), .tag(1, [.text("the previous coordinator")])],
-        "sessions.consoleHandoffWaitsMovedHere": [.plural("count", ["one": [.arg("count"), .text(" wait moved here")], "other": [.arg("count"), .text(" waits moved here")]])],
-        "sessions.consoleHandoffPausedSuffix": [.text(" (paused)")],
-        "sessions.consoleHandoffWaitSubAgent": [.text("SubAgent")],
-        "sessions.consoleHandoffWaitJob": [.text("Background job")],
-        "sessions.consoleHandoffWaitWakeup": [.text("Scheduled wakeup")],
-        "sessions.consoleHandoffWaitLoop": [.text("Wakeup loop")],
-        "sessions.consoleHandoffHistoryBefore": [.plural("decisions", ["one": [.arg("decisions"), .text(" decision")], "other": [.arg("decisions"), .text(" decisions")]]), .text(" and "), .plural("merges", ["one": [.arg("merges"), .text(" merge")], "other": [.arg("merges"), .text(" merges")]]), .text(" before this conversation")],
-        "sessions.consoleHandoffOpenPrevious": [.text("Open previous coordinator")],
-        "sessions.consoleHandoffHandedOver": [.text("Handed over to a new coordinator.")],
-        "sessions.consoleHandoffOpenIt": [.text("Open it")],
-        "sessions.consoleHandoffWithoutNote": [.text("Hand over without a note")],
-        "sessions.consoleHandoffKeep": [.text("Keep this coordinator")],
-        "sessions.consoleHandoffRunsOn": [.text("New coordinator runs on")],
-        "sessions.consoleHandoffSame": [.text("Same as this one")],
-        "sessions.consoleHandoffRunsOnDetail": [.text("Pick another if this one's model or provider has stopped working.")],
-        "sessions.consoleHandoffPickModel": [.text("Pick a model…")],
-        "sessions.consoleHandoffFailedChoice": [.arg("label"), .text(" (this one) · "), .arg("reason")],
-        "sessions.consoleHandoffQuotaUsedUp": [.text("Quota used up")],
-        "sessions.consoleHandoffRefused": [.text("Couldn't hand over")],
-        "sessions.consoleHandoffRefusedReason": [.text("Couldn't hand over: "), .arg("reason")],
-        "sessions.consoleHandoffRefusedSentence": [.text("Couldn't hand over: "), .arg("reason"), .text(".")],
-        "sessions.consoleHandoffNotWritten": [.text("The handoff note wasn't written: "), .arg("reason")],
-        "sessions.consoleHandoffWhyTurnFailed": [.text("the turn failed.")],
-        "sessions.consoleHandoffWhyTurnStopped": [.text("the turn was stopped.")],
-        "sessions.consoleHandoffWhyTimedOut": [.text("the turn timed out.")],
-        "sessions.consoleHandoffWhyEmptyNote": [.text("the reply was empty.")],
-        "sessions.consoleHandoffWhyReplaceFailed": [.text("the new coordinator could not be opened.")],
-        "sessions.consoleHandoffWhyCantRun": [.text("the model of this coordinator could not start. Pick another model and hand over without a note.")],
-        "sessions.composerCompact": [.text("Compact")],
-        "sessions.composerCompactDetail": [.text("Summarize earlier turns and keep going here.")],
-        "sessions.composerCompactWhileRunning": [.text("Available when this turn ends.")],
-        "sessions.composerNewCoordinator": [.text("Start a new coordinator")],
-        "sessions.composerNewCoordinatorDetail": [.text("This one writes a handoff note, then the project continues in a fresh conversation.")],
-        "sessions.composerNewCoordinatorWhileRunning": [.text("Begins after this turn ends: a handoff note, then a fresh conversation.")],
-        "sessions.consoleSettingsLabels": [.text("Labels")],
-        "sessions.consoleSettingsLinkLive": [.text("Live · anyone with the link can read it")],
-        "sessions.consoleSettingsLinkOff": [.text("Off · only you can open this session")],
-        "sessions.consoleSettingsLinkOffFailed": [.text("Couldn't turn off the link")],
-        "sessions.consoleSettingsCopyFailed": [.text("Couldn't copy")],
-        "sessions.consoleSettingsEnvironment": [.text("Environment")],
-        "sessions.consoleSettingsEnvironmentNote": [.text("Applies when the engine next starts")],
-        "sessions.consoleSettingsWorktree": [.text("This session's worktree")],
-        "sessions.consoleSettingsWorktreeOn": [.text("This session's worktree on "), .arg("runner")],
-        "sessions.consoleSettingsFolder": [.text("The workspace's folder")],
-        "sessions.consoleSettingsFolderOn": [.text("The workspace's folder on "), .arg("runner")],
-        "sessions.consoleSettingsCompactAt": [.text("Compact at")],
-        "sessions.consoleSettingsCompactAtHint": [.text("Claude Code summarizes the conversation near this size")],
-        "sessions.consoleSettingsTokenCount": [.arg("count"), .text(" tokens")],
-        "sessions.consoleSettingsVariables": [.text("Variables")],
-        "sessions.consoleSettingsAddVariable": [.text("Add variable")],
-        "sessions.consoleSettingsVariableName": [.text("Variable name")],
-        "sessions.consoleSettingsVariableValue": [.text("Variable value")],
-        "sessions.consoleSettingsValuePlaceholder": [.text("value")],
-        "sessions.consoleSettingsValueOf": [.text("Value of "), .arg("name")],
-        "sessions.consoleSettingsBadName": [.text("Use letters, digits and _ for the name, not starting with a digit or ORBIT_")],
-        "sessions.consoleSettingsWaiting": [.arg("name"), .text(" is waiting for the engine to restart.")],
-        "sessions.consoleSettingsWaitingNew": [.text("New variables are waiting for the engine to restart.")],
-        "sessions.consoleSettingsRestartRunning": [.text("A turn is running. Orbit restarts the engine with the new variables when it ends. The conversation is kept.")],
-        "sessions.consoleSettingsRestartNow": [.text("Restart starts the engine again with the new variables. The conversation is kept.")],
-        "sessions.consoleSettingsRestartAfter": [.text("Restart after this turn")],
-        "sessions.consoleSettingsRestartQueued": [.text("The engine restarts when this turn ends")],
-        "sessions.consoleSettingsRestarting": [.text("Restarting the engine")],
-        "sessions.consoleSettingsRestartFailed": [.text("Couldn't restart the engine")],
-        "sessions.consoleSettingsNotificationsNote": [.text("iOS and Android")],
-        "sessions.consoleSettingsWhenFinishes": [.text("When the session finishes")],
-        "sessions.consoleSettingsWhenNeedsYou": [.text("When it needs you")],
-        "sessions.consoleSettingsNeedsYouHint": [.text("Approvals and questions")],
-        "sessions.consoleSettingsInherit": [.text("As in Settings ("), .arg("value"), .text(")")],
-        "sessions.consoleSettingsNotify": [.text("Notify")],
-        "sessions.consoleSettingsDontNotify": [.text("Don't notify")],
-        "sessions.consoleSettingsMute": [.text("Mute this session")],
-        "sessions.consoleSettingsMuteHint": [.text("No notifications at all, until you turn this off")],
-        "sessions.consoleSettingsInfo": [.text("Info")],
-        "sessions.consoleSettingsTokens": [.text("Tokens")],
-        "sessions.consoleSettingsTokensDetail": [.text("in "), .arg("input"), .text(" · out "), .arg("output"), .text(" · cache "), .arg("cache")],
-        "sessions.consoleSettingsTurns": [.plural("count", ["one": [.arg("count"), .text(" turn")], "other": [.arg("count"), .text(" turns")]])],
-        "sessions.consoleSettingsSessionId": [.text("Session ID")],
-        "sessions.consoleSettingsCopySessionId": [.text("Copy session ID")],
-        "sessions.consoleSettingsSessionIdCopied": [.text("Session ID copied")],
-        "sessions.consoleSettingsEngineSession": [.text("Engine session")],
-        "sessions.consoleSettingsCopyEngineSessionId": [.text("Copy engine session ID")],
-        "sessions.consoleSettingsEngineSessionIdCopied": [.text("Engine session ID copied")],
-        "sessions.consoleSettingsClose": [.text("Close session settings")],
-        "sessions.consoleCopyBranch": [.text("Copy branch name")],
-        "sessions.consoleBranchCopied": [.text("Branch name copied")],
-        "sessions.consoleBranchCopyFailed": [.text("Couldn't copy the branch name")],
-        "sessions.consoleWorktreeFiles": [.text("· "), .plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
-        "sessions.consoleWorktreeFilesCommitted": [.text("· "), .plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]]), .text(" · committed")],
-        "sessions.consoleMergeInto": [.text("Merge into "), .arg("target")],
-        "sessions.consoleRetryMergeTo": [.text("Retry merge to "), .arg("target")],
-        "sessions.consoleMergeBranchInto": [.text("Merge this branch into "), .arg("target")],
-        "sessions.consoleMergeElsewhere": [.text("Merge into another branch")],
-        "sessions.consoleMergeChooseBranch": [.text("Choose a branch to merge into")],
-        "sessions.consoleMergeSelected": [.text("selected")],
-        "sessions.consoleMergeNoBranches": [.text("No matching branches")],
-        "sessions.consoleMergeSearchBranches": [.text("Search branches…")],
-        "sessions.consoleMerged": [.text("✓ Merged")],
-        "sessions.consoleMergedArrow": [.text("✓ Merged → "), .arg("target")],
-        "sessions.consoleMergeAlreadyIn": [.text("This branch is already in "), .arg("target")],
-        "sessions.consoleMergeIn": [.text("✓ In "), .arg("target")],
-        "sessions.consoleMergePrOpen": [.text("Pull request open")],
-        "sessions.consoleMergeConflictWith": [.text("Merge conflict with "), .arg("target")],
-        "sessions.consoleMergeConflictAborted": [.text("The merge was aborted and nothing changed.")],
-        "sessions.consoleMergeConflictUse": [.text("Use "), .tag(0, [.arg("action")]), .text(", or resolve it by hand:")],
-        "sessions.consoleMergeConflictByHand": [.text("Resolve it by hand:")],
-        "sessions.consoleMergeConflictInWorktree": [.text("In the session’s worktree")],
-        "sessions.consoleMergeConflictInRepo": [.text("Then in the repo")],
-        "sessions.consoleMergeConflictHint": [.text("Merge conflict — aborted, working tree left clean. Resolve it from the panel below.")],
-        "sessions.consoleMergeConflictResume": [.text("Resume the session to have its workspace rebase onto "), .arg("target"), .text(" and resolve it.")],
-        "sessions.consoleMergeFailedHint": [.text("Merge failed — see the panel below.")],
-        "sessions.consoleMergeFailedNothing": [.text("Merge failed — nothing was changed.")],
-        "sessions.consoleMergeResuming": [.text("Resuming…")],
-        "sessions.consoleRepoUnmerged": [.text("an unresolved merge")],
-        "sessions.consoleRepoMerge": [.text("an unfinished merge")],
-        "sessions.consoleRepoRebase": [.text("an unfinished rebase")],
-        "sessions.consoleRepoCherryPick": [.text("an unfinished cherry-pick")],
-        "sessions.consoleRepoRevert": [.text("an unfinished revert")],
-        "sessions.consoleRepoOther": [.text("a half-finished git operation")],
-        "sessions.consoleRepoStuck": [.text("⚠ This machine’s checkout is stuck in "), .arg("state"), .text(" — merges are blocked for every session here, not just this one.")],
-        "sessions.consoleRepoCleaning": [.text("Cleaning up…")],
-        "sessions.consoleRepoCleanUp": [.text("Clean up checkout")],
-        "sessions.consoleRepoMoreFiles": [.text(" (+"), .arg("count"), .text(" more)")],
-        "sessions.consoleDivergedTip": [.text("This worktree is on \""), .arg("worktree"), .text("\", which Orbit isn't tracking — the session tracks \""), .arg("tracked"), .text("\". Adopt it to merge and diff the work on this branch.")],
-        "sessions.consoleDivergedOn": [.text("⚠ On "), .arg("branch")],
-        "sessions.consoleAdopt": [.text("Adopt")],
-        "sessions.consoleAdopting": [.text("Adopting…")],
-        "sessions.consoleCommitting": [.text("Committing…")],
-        "sessions.consoleRetryCommit": [.text("Retry commit")],
-        "sessions.consoleCommitTip": [.text("Commit the worktree changes onto this branch")],
-        "sessions.consoleCommitTipWait": [.text("Wait for the current turn to finish before committing")],
-        "sessions.consoleCommitTipFailed": [.text("Commit failed — try again")],
-        "sessions.consoleGitOutputShow": [.text("Show git output ▸")],
-        "sessions.consoleGitOutputHide": [.text("Hide git output ▾")],
-        "sessions.consoleSharedFolderNotGit": [.text("⚠ "), .tag(0, [.arg("folder")]), .text(" isn’t a git repository")],
-        "sessions.consoleSharedFolderNotGitHere": [.text("⚠ This folder isn’t a git repository")],
-        "sessions.consoleSharedFolderNoBranch": [.text("⚠ No branch for this session: it edits "), .tag(0, [.arg("folder")]), .text(" directly")],
-        "sessions.consoleSharedFolderNoBranchHere": [.text("⚠ No branch for this session: it edits the folder directly")],
-        "sessions.consoleSharedFolderNotGitDetail": [.text("Sessions here edit the folder directly: no branch or diff to review, and sessions running at the same time can overwrite each other’s changes.")],
-        "sessions.consoleSharedFolderNoBranchDetail": [.text("The folder is a git repository, but git couldn’t add a worktree for this session. A repository with no commits has nothing to branch from.")],
-        "sessions.consoleSharedFolderInitialize": [.text("Initialize git…")],
-        "sessions.consoleSharedFolderKeep": [.text("Keep it as a plain folder")],
-        "sessions.consoleSharedFolderKeepHelp": [.text("Keep it as a plain folder: turns off worktree isolation for this workspace")],
-        "sessions.consoleSharedFolderHide": [.text("Hide for this session")],
-        "sessions.consoleSharedFolderWillIn": [.text("When the next session starts in “"), .arg("workspace"), .text("”, Orbit will:")],
-        "sessions.consoleSharedFolderWillHere": [.text("When the next session starts in this workspace, Orbit will:")],
-        "sessions.consoleSharedFolderStepInit": [.text("run "), .tag(0, [.text("git init")])],
-        "sessions.consoleSharedFolderStepIgnore": [.text("add a "), .tag(0, [.text(".gitignore")]), .text(" for dependencies, build output and "), .tag(1, [.text(".env")]), .text(" files, unless the folder has one")],
-        "sessions.consoleSharedFolderStepCommit": [.text("commit the existing files as “orbit: baseline”. Nothing is pushed anywhere.")],
-        "sessions.consoleSharedFolderAfter": [.text("Each new session then works on its own branch, with a diff you review and merge. This session keeps editing the folder directly.")],
-        "sessions.consoleDiffCommitted": [.text("committed")],
-        "sessions.consoleDiffWorking": [.text("working changes")],
-        "sessions.consoleDiffBinary": [.text("binary")],
-        "sessions.consoleDiffOpen": [.text("View diff · "), .arg("path")],
-        "sessions.consoleDiffCommitFile": [.text("Commit "), .arg("path")],
-        "sessions.consoleDiffMaximize": [.text("Maximize")],
-        "sessions.consoleDiffMaximizeTip": [.text("Maximize to full screen")],
-        "sessions.consoleDiffRestore": [.text("Restore")],
-        "sessions.consoleDiffRestoreTip": [.text("Restore to side panel")],
-        "sessions.consoleDiffResizeTip": [.text("Drag to resize · double-click to reset")],
-        "sessions.consoleDiffResizeList": [.text("Resize file list")],
-        "sessions.consoleDiffSelect": [.text("Select a file to view its diff")],
-        "sessions.consoleDiffPrevious": [.text("Previous file")],
-        "sessions.consoleDiffNext": [.text("Next file")],
-        "sessions.consoleDiffView": [.text("Diff view")],
-        "sessions.consoleDiffUnified": [.text("Unified")],
-        "sessions.consoleDiffSplit": [.text("Split")],
-        "sessions.consoleDiffBinaryNone": [.text("Binary file — no diff to preview")],
-        "sessions.consoleDiffTooLarge": [.text("Diff too large to preview inline")],
-        "sessions.consoleDiffLoading": [.text("Loading diff…")],
-        "sessions.consoleDiffRefreshing": [.text("Refreshing diff…")],
-        "sessions.consoleDiffNone": [.text("No diff to preview")],
-        "sessions.consoleDiffMoreRows": [.text("Show "), .arg("count"), .text(" more rows")],
-        "sessions.pickerCursorReinstallCli": [.text("Reinstall "), .arg("cli")],
-        "sessions.pickerCursorMachineFooter": [.text("Orbit keeps these CLIs updated every 30 min — "), .arg("cli"), .text(" stays on the version Orbit pins. Sign-ins live on this machine — a session spends that subscription, nothing to paste.")],
-        "sessions.pickerCursorEngineFooter": [.text("Orbit keeps "), .arg("cli"), .text(" on the version it pins, "), .arg("version"), .text(". Sign-ins live on this machine — a session spends that account’s Cursor plan.")],
-        "sessions.pickerCursorUsageUnknown": [.text("Usage unavailable — Cursor doesn’t report how much of this account’s usage is left.")],
-        "sessions.pickerCursorUsageFree": [.text("Usage unavailable — Cursor doesn’t report how many of the Free plan’s requests are left.")],
-        "sessions.pickerCursorUsagePlan": [.text("Usage unavailable — Cursor doesn’t report how much of the "), .arg("plan"), .text(" plan’s usage is left.")],
-        "sessions.pickerCursorCentsLeft": [.arg("amount"), .text(" left")],
-        "sessions.pickerCursorKeyRejected": [.text("Rejected")],
-        "sessions.pickerCursorKeyValid": [.text("Valid")],
-        "sessions.pickerCursorKeyNotChecked": [.text("Not checked yet")],
-        "sessions.pickerCursorCheckRejected": [.text("Cursor said “The provided API key is invalid.” Paste a new key on the web, then check again.")],
-        "sessions.pickerCursorCheckUnreachable": [.text("Couldn’t reach Cursor from the runner that checks keys. The key itself may be fine.")],
-        "sessions.pickerCursorCheckHow": [.text("A runner with "), .arg("cli"), .text(" checks the key with Cursor (no request is spent).")],
-        "sessions.pickerCursorKeyBilled": [.text("Billed to this key’s Cursor plan")],
-        "sessions.pickerCursorKeyRuns": [.text("Pick it for a "), .arg("cli"), .text(" session in the composer’s model menu → Provider. It runs no other engine.")],
-        "sessions.pickerCursorKeyPage": [.text("Adding or changing a key happens on the web. Turning it off there stops it on "), .arg("cli"), .text(".")],
-        "sessions.transcriptAgentTools": [.text("Agent Tools")],
-        "sessions.transcriptJumpToLatest": [.text("Jump to latest")],
-        "sessions.transcriptLoadingNewer": [.text("Loading newer messages…")],
-        "sessions.transcriptInterruptedByRestart": [.text("Interrupted — the runner restarted")],
-        "sessions.transcriptLineCount": [.plural("count", ["one": [.arg("total"), .text(" line")], "other": [.arg("total"), .text(" lines")]])],
-        "sessions.transcriptLineOf": [.text("Line "), .arg("line"), .text(" of "), .arg("total")],
-        "sessions.transcriptLineHud": [.text("Line "), .arg("line"), .text(" / "), .arg("total")],
-        "sessions.transcriptFindPlaceholder": [.text("Find in session…")],
-        "sessions.transcriptFindSearching": [.text("Searching…")],
-        "sessions.transcriptFindNewestFirst": [.text("Newest first")],
-        "sessions.transcriptFindOlder": [.text("older history")],
-        "sessions.transcriptFindPrevious": [.text("Previous match")],
-        "sessions.transcriptFindNext": [.text("Next match")],
-        "sessions.transcriptFindClose": [.text("Close find")],
-        "sessions.transcriptFindClear": [.text("Clear search")],
-        "sessions.transcriptFindEdit": [.text("Edit search")],
-        "sessions.transcriptFindHint": [.text("Search messages, tool calls, and thinking across the entire session.")],
-        "sessions.transcriptFindFailed": [.text("Couldn't search this session.")],
-        "sessions.transcriptFindMatches": [.plural("count", ["one": [.arg("total"), .text(" match")], "other": [.arg("total"), .text(" matches")]])],
-        "sessions.transcriptFindShownOf": [.arg("shown"), .text(" of "), .arg("total"), .text(" matches")],
-        "sessions.transcriptFindCountOf": [.arg("shown"), .text(" of "), .arg("total")],
-        "sessions.transcriptFindThinking": [.text("Thinking")],
-        "sessions.transcriptFindError": [.text("Error")],
-        "sessions.composerResetsAt": [.text("Resets "), .arg("time")],
-        "sessions.composerPercentLeft": [.arg("percent"), .text("% left")],
-        "sessions.composerPercentRemaining": [.arg("percent"), .text("% remaining")],
-        "sessions.composerWindowFiveHourLimit": [.text("5h limit")],
-        "sessions.composerWindowDailyLimit": [.text("Daily limit")],
-        "sessions.composerWindowWeeklyLimit": [.text("Weekly limit")],
-        "sessions.composerWindowMonthlyLimit": [.text("Monthly limit")],
-        "sessions.composerWindowAnnualLimit": [.text("Annual limit")],
-        "sessions.composerWindowWeeklyAll": [.text("Weekly · all models")],
-        "sessions.composerWindowUsageLimit": [.text("Usage limit")],
-        "sessions.composerWindowSecondaryLimit": [.text("Secondary usage limit")],
-        "sessions.composerWindowFiveHour": [.text("5-hour")],
-        "sessions.composerWindowFiveHourShort": [.text("5h")],
-        "sessions.composerWindowWeekly": [.text("Weekly")],
-        "sessions.composerWindowNamed": [.arg("name"), .text(" limit")],
-        "sessions.pickerManagedBy": [.text("Managed by "), .arg("engine")],
-        "sessions.composerBlockedResume": [.text("This session cannot be resumed right now.")],
-        "sessions.composerBlockedResumeTrashed": [.text("Move this session to Open before resuming.")],
-        "sessions.composerBlockedResumeEnding": [.text("This session is ending. Try again when it finishes.")],
-        "sessions.composerBlockedResumeActive": [.text("This session is still active and does not need to be resumed.")],
-        "sessions.composerBlockedResumeNotStarted": [.text("This session never started, so there is no context to resume.")],
-        "sessions.composerBlockedResumeNoContext": [.text("The previous session context is no longer available.")],
-        "sessions.composerBlockedResumeNoRunner": [.text("No runner is assigned to this session.")],
-        "sessions.composerBlockedResumeOffline": [.text("The assigned runner is offline.")],
-        "sessions.composerBlockedSend": [.text("This session cannot accept messages right now.")],
-        "sessions.composerBlockedSendTrashed": [.text("Move this session to Open before sending a message.")],
-        "sessions.composerBlockedSendEnding": [.text("This session is ending and cannot accept messages right now.")],
-        "sessions.composerBlockedSendNoRunner": [.text("This session has no assigned runner and cannot accept messages.")],
-        "sessions.composerBlockedSendOffline": [.text("The assigned runner is offline, so this session cannot accept messages.")],
-        "sessions.transcriptBackgroundSpoken": [.text("Background processes, "), .arg("summary")],
-        "sessions.transcriptBackgroundTitle": [.text("Background processes")],
-        "sessions.transcriptBackgroundHide": [.text("Hide background processes")],
-        "sessions.transcriptBackgroundProcess": [.text("Background process")],
-        "sessions.transcriptBackgroundTotal": [.arg("count"), .text(" total")],
-        "sessions.transcriptBackgroundNoOutput": [.text("No output captured yet — either the process hasn't written any, or the agent hasn't read its .output file.")],
-        "sessions.transcriptNoProgress": [.text("No progress reported yet.")],
-        "sessions.transcriptGoToCard": [.text("Go to card")],
-        "sessions.transcriptShowOutput": [.text("Show output")],
-        "sessions.transcriptHideOutput": [.text("Hide output")],
-        "sessions.transcriptShowsOutput": [.text("Shows the output")],
-        "sessions.transcriptHidesOutput": [.text("Hides the output")],
-        "sessions.transcriptFullMessageFailed": [.text("Couldn't load full message · Retry")],
-        "sessions.transcriptReadFullMessage": [.text("Read full message")],
-        "sessions.transcriptFullOutputFailed": [.text("Couldn't load full output · Retry")],
-        "sessions.transcriptAnotherSession": [.text("another Orbit session")],
-        "sessions.transcriptAssistant": [.text("Assistant")],
-        "sessions.transcriptNotice": [.text("Notice")],
-        "sessions.transcriptLive": [.arg("label"), .text(" · Live")],
-        "sessions.transcriptSubagentLabel": [.text("Subagent · "), .arg("label")],
-        "sessions.transcriptShowOptions": [.text("Show options")],
-        "sessions.transcriptHideOptions": [.text("Hide options")],
-        "sessions.transcriptResultComplete": [.text("Complete")],
-        "sessions.transcriptAwaitingResult": [.text("Awaiting result")],
-        "sessions.transcriptOutput": [.text("Output")],
-        "sessions.transcriptOpenSubagent": [.text("Open subagent transcript")],
-        "sessions.transcriptCloseSubagent": [.text("Close subagent transcript")],
-        "sessions.transcriptSubagentRecords": [.arg("count"), .text(" subagent records")],
-        "sessions.transcriptShowMessage": [.text("Show message")],
-        "sessions.transcriptHideMessage": [.text("Hide message")],
-        "sessions.transcriptSignInFailed": [.text("Sign-in failed")],
-        "sessions.transcriptShowThinking": [.text("Show thinking")],
-        "sessions.transcriptHideThinking": [.text("Hide thinking")],
-        "sessions.transcriptShowSteps": [.text("Show steps")],
-        "sessions.transcriptHideSteps": [.text("Hide steps")],
-        "sessions.transcriptResultImage": [.text("Tool result image")],
-        "sessions.transcriptOrbitAttached": [.text("Orbit attached: "), .arg("label")],
-        "sessions.transcriptRecordedByOrbit": [.text("Recorded by Orbit")],
-        "sessions.transcriptOpenSenderSession": [.text("Open sender session")],
-        "sessions.transcriptOpenReviewerSession": [.text("Open reviewer session")],
-        "sessions.transcriptNotConnected": [.text("Task and project details are not connected yet.")],
-        "sessions.transcriptSessionUnavailable": [.text("Session unavailable")],
-        "sessions.transcriptMessagesFailed": [.text("Couldn't load messages")],
-        "sessions.transcriptLoadingEarlier": [.text("Loading earlier messages")],
-        "sessions.transcriptTheEngine": [.text("The engine")],
-        "sessions.transcriptInstallingNamed": [.text("Installing "), .arg("name"), .text("…")],
-        "sessions.transcriptInstallFailed": [.text("Couldn't install "), .arg("name"), .text(" — "), .arg("error"), .text(".")],
-        "sessions.transcriptAutoRetryChangeFailed": [.text("Couldn't change auto-retry — "), .arg("error"), .text(".")],
-        "sessions.transcriptSignInOnRunner": [.text("Sign in to "), .arg("engine"), .text(" on the runner this session belongs to.")],
-        "sessions.transcriptReadyOn": [.text("Ready to run on "), .arg("provider")],
-        "sessions.transcriptPositionFailed": [.text("Couldn't save reading position. Keep this session open and retry.")],
-        "sessions.transcriptMessageNotHere": [.text("That message is not in this session")],
-        "sessions.transcriptCancelFailed": [.text("Couldn't cancel the message")],
-        "sessions.transcriptSandboxActionFailed": [.text("The sandbox action failed.")],
-        "sessions.composerWindowDaily": [.text("Daily")],
-        "sessions.composerWindowMonthly": [.text("Monthly")],
-        "sessions.composerWindowAnnual": [.text("Annual")],
-        "sessions.composerWindowUsage": [.text("Usage")],
-        "sessions.composerWindowSecondary": [.text("Secondary usage")],
-        "sessions.pickerModeUnconfirmed": [.text("Mode unconfirmed")],
-        "sessions.pickerModeScheduled": [.text("Scheduled runs always use Auto.")],
-        "sessions.pickerModeRootAsked": [.text("You asked for Bypass, which can’t run on a root runner.")],
-        "sessions.pickerModePickAuto": [.text("Claude started below the Auto you asked for. Pick Auto to switch it.")],
-        "sessions.pickerModeSwitchingTo": [.arg("from"), .text(", switching to "), .arg("to")],
-        "sessions.consoleModeChangedTo": [.text("Mode changed to "), .tag(0, [.arg("mode")])],
-        "sessions.pickerEngineFooter": [.text("Pick the provider and account in the composer's model menu.")],
-        "sessions.pickerPlaceFoldersIn": [.text("Folders in "), .arg("workspace")],
-        "sessions.pickerNewWorkspaceOn": [.text("New workspace on")],
-        "sessions.pickerWorkspacesHeld": [.plural("count", ["=0": [.text("No workspaces yet")], "one": [.arg("count"), .text(" workspace")], "other": [.arg("count"), .text(" workspaces")]])],
-        "sessions.composerSwitchInFlight": [.text("The turn in flight finishes on "), .arg("from"), .text(". Your next one uses "), .arg("to"), .text(".")],
-        "sessions.composerSwitchNext": [.text("Your next message uses "), .arg("to"), .text(".")],
-        "sessions.composerCannotReceive": [.text("This session cannot receive messages.")],
-        "sessions.composerRestoreFirst": [.text("Restore this session before sending.")],
-        "sessions.composerStateUnavailable": [.text("Session state is unavailable.")],
-        "sessions.composerRetryWorkspace": [.text("Retry workspace")],
-        "sessions.composerWorkspaceNoId": [.text("The server didn't answer the workspace's id.")],
-        "sessions.composerRunnerGone": [.text("This runner is no longer on your account.")],
-        "sessions.composerRunnerUnavailable": [.text("Runner is unavailable.")],
-        "sessions.composerRunnerNotAssigned": [.text("Runner is not assigned.")],
-        "sessions.composerNoMachineCanStart": [.text("No machine can start this session.")],
-        "sessions.composerUploadNoId": [.text("Upload response has no attachment id.")],
-        "sessions.composerAddImage": [.text("Add an image")],
-        "sessions.composerAttachments": [.plural("count", ["one": [.arg("count"), .text(" attachment")], "other": [.arg("count"), .text(" attachments")]])],
-        "sessions.composerSizeZero": [.text("Zero KB")],
-        "sessions.composerSizeBytes": [.arg("count"), .text(" bytes")],
-        "sessions.welcomeUseApiKey": [.text("Use an API key instead")],
-        "sessions.welcomeKeyHint": [.text("Signing in fixes this runner. A key is account-wide — switch to its model to use it.")],
-        "sessions.welcomeInstallCommand": [.text("Install command")],
-        "sessions.consoleManagedRetryFailed": [.text("Couldn't retry the managed runner")],
-        "sessions.consoleManagedSetUpFailed": [.text("Couldn't set up the managed runner")],
-        "sessions.consoleManagedWakeFailed": [.text("Couldn't wake the managed runner")],
-        "sessions.pickerPickedBy": [.text("Picked by "), .arg("engine")],
-        "sessions.transcriptDshRunnerPredates": [.text("This runner predates DeepSeek Harness. It updates itself when no session is running on it.")],
-        "sessions.consoleMachinesNone": [.text("No machines attached. Add a machine to start new sessions in this workspace.")],
-        "sessions.consolePreviousAvailable": [.text("Previous conversations are still available.")],
-        "sessions.consoleAllConversations": [.text("All conversations")],
-        "sessions.composerAttachMachine": [.text("Attach a machine to start a session")],
-        "sessions.consoleGithubNoPage": [.text("The server named no GitHub page to open")],
-        "sessions.consoleManagedOpenMachines": [.text("Open Machines & models")],
-        "sessions.consoleManagedSetUp": [.text("Set up")],
-        "sessions.consoleManagedSetupTitle": [.text("Set up a managed runner")],
-        "sessions.consoleManagedSetupDetail": [.text("This Orbit server can run a runner for you, so you can start sessions without setting up a machine of your own.")],
-        "sessions.consoleManagedNoneTitle": [.text("No managed runner")],
-        "sessions.consoleManagedNoneDetail": [.text("This Orbit server does not give your account a managed runner. Your own runners are unaffected.")],
-        "sessions.consoleManagedPreparing": [.text("Preparing")],
-        "sessions.consoleManagedPreparingTitle": [.text("Preparing your managed runner")],
-        "sessions.consoleManagedPreparingDetail": [.text("Orbit is setting up a runner for you. Sessions can start here once it is ready.")],
-        "sessions.consoleManagedWaking": [.text("Waking up…")],
-        "sessions.consoleManagedWakingTitle": [.text("Waking your managed runner")],
-        "sessions.consoleManagedWakingDetail": [.text("It is starting again. Messages sent meanwhile wait for it and run once it is up.")],
-        "sessions.consoleManagedNeedsModel": [.text("Needs a model")],
-        "sessions.consoleManagedNeedsModelTitle": [.text("Your managed runner needs a model")],
-        "sessions.consoleManagedNeedsModelDetail": [.text("None of its runtimes is signed in yet and none of your model keys runs on it, so it cannot start a session. Sign one in, or add a model key, from the Machines & models page.")],
-        "sessions.consoleManagedWaitingCapacity": [.text("Waiting for capacity")],
-        "sessions.consoleManagedWaitingCapacityDetail": [.text("The managed environment has no room for it right now. It starts by itself when room frees up.")],
-        "sessions.consoleManagedReady": [.text("Ready")],
-        "sessions.consoleManagedReadyTitle": [.text("Managed runner ready")],
-        "sessions.consoleManagedReadyDetail": [.text("Sessions here run on the runner Orbit manages for you.")],
-        "sessions.consoleManagedUnresponsive": [.text("Not responding")],
-        "sessions.consoleManagedUnresponsiveTitle": [.text("Managed runner not responding")],
-        "sessions.consoleManagedUnresponsiveDetail": [.text("Orbit has not heard from it recently. Messages sent meanwhile wait for it.")],
-        "sessions.consoleManagedStopping": [.text("Going to sleep")],
-        "sessions.consoleManagedStoppingTitle": [.text("Managed runner going to sleep")],
-        "sessions.consoleManagedStoppingDetail": [.text("It was idle and is stopping. Work sent now waits, and starts it again once it has stopped.")],
-        "sessions.consoleManagedAsleep": [.text("Asleep")],
-        "sessions.consoleManagedAsleepTitle": [.text("Managed runner asleep")],
-        "sessions.consoleManagedAsleepDetail": [.text("It went to sleep while idle. Send a message to wake it; its workspace and files are kept.")],
-        "sessions.consoleManagedAsleepRow": [.text("Wakes automatically when you start a session")],
-        "sessions.consoleManagedAsleepComposer": [.text("Your managed runner is asleep. Sending wakes it (about 10 s).")],
-        "sessions.consoleManagedWaitingOperator": [.text("Waiting for an operator")],
-        "sessions.consoleManagedWaitingOperatorDetail": [.text("Nothing proves its previous instance stopped, so no new one starts and its data is kept until an operator acts.")],
-        "sessions.consoleManagedFailedTitle": [.text("Managed runner failed")],
-        "sessions.consoleManagedFailedDetail": [.text("It could not be started.")],
-        "sessions.consoleManagedRemoving": [.text("Removing")],
-        "sessions.consoleManagedRemovingTitle": [.text("Removing managed runner")],
-        "sessions.consoleManagedRemovingDetail": [.text("It is being removed and is not recreated.")],
-        "sessions.consoleManagedRemoved": [.text("Removed")],
-        "sessions.consoleManagedRemovedTitle": [.text("Managed runner removed")],
-        "sessions.consoleManagedRemovedDetail": [.text("It was removed. Signing in again does not recreate it.")],
-        "sessions.consoleManagedEntry": [.text("Managed runner")],
-        "sessions.consoleManagedEntryDetail": [.text("Orbit runs a runner for you on this server.")],
-        "sessions.consoleManagedConfirm": [.text("Set up a managed runner?")],
-        "sessions.consoleManagedConfirmBody": [.text("Orbit will start a runner for you on this server. Your own machines and workspaces stay as they are.")],
-        "sessions.consoleManagedNoticePreparing": [.text("Orbit is setting up your managed runner. You can create the workspace now; your first session starts when it’s ready.")],
-        "sessions.consoleManagedNoticeAsleep": [.text("Your managed runner is asleep. Your first message wakes it (about 10 s).")],
-        "sessions.consoleManagedFolderPreparing": [.text("Not checked until your managed runner is up: used if it’s there, created if not.")],
-        "sessions.consoleManagedFolderAsleep": [.text("Not checked while it’s asleep: used if it’s there, created if not.")],
-        "sessions.consoleManagedJob": [.text("background job")],
-        "sessions.consoleManagedJobs": [.text("background jobs")],
-        "sessions.composerResetCredit": [.text("Reset credit")],
-        "sessions.composerResetUseCredit": [.text("Use reset credit")],
-        "sessions.composerResetAvailable": [.arg("count"), .text(" available")],
-        "sessions.composerResetCountUnknown": [.text("Count unavailable")],
-        "sessions.composerResetExpiryUnknown": [.text("Expiry not reported")],
-        "sessions.composerResetExpiresEarliest": [.text("Earliest listed expires "), .arg("date"), .text(" · partial list")],
-        "sessions.composerResetExpiresNext": [.text("Next expires "), .arg("date")],
-        "sessions.composerResetExpires": [.text("Expires "), .arg("date")],
-        "sessions.composerResetNeverExpiresListed": [.text("Listed credits don't expire · partial list")],
-        "sessions.composerResetNeverExpires": [.text("Doesn't expire")],
-        "sessions.composerResetDatePattern": [.text("MMM d, h:mm a")],
-        "sessions.composerResetUpdatedAhead": [.text("Updated at a time ahead of this device's clock")],
-        "sessions.composerResetOutOfDate": [.arg("updated"), .text(" · out of date")],
-        "sessions.composerResetNotOwnSignIn": [.text("This workspace doesn't run on the runner's own Codex sign-in.")],
-        "sessions.composerResetInProgress": [.text("A reset is already in progress for this Codex account.")],
-        "sessions.composerResetRunnerOffline": [.text("The runner is offline.")],
-        "sessions.composerResetUpdateRunner": [.text("Update this runner to use reset credits.")],
-        "sessions.composerResetNotCheckedIn": [.text("The runner hasn't checked in yet.")],
-        "sessions.composerResetRestarting": [.text("The runner is restarting.")],
-        "sessions.composerResetUnsupported": [.text("Reset credits are not supported by this Codex account.")],
-        "sessions.composerResetUnidentified": [.text("Codex didn't identify this account.")],
-        "sessions.composerResetStale": [.text("Usage is out of date. Waiting for the runner to refresh it.")],
-        "sessions.composerResetNotRefreshed": [.text("Usage hasn't refreshed since the last reset attempt.")],
-        "sessions.composerResetNotReporting": [.text("Codex isn't reporting reset credits right now.")],
-        "sessions.composerResetNone": [.text("No reset credits available.")],
-        "sessions.composerResetUnmatched": [.text("That request couldn't be matched to this runner. Try again.")],
-        "sessions.composerResetNotReported": [.text("This runner hasn't reported reset credits.")],
-        "sessions.composerResetNeedsSignIn": [.text("Reset credits need a ChatGPT sign-in on this runner.")],
-        "sessions.composerResetCliUnsupported": [.text("This runner's Codex CLI doesn't support reset credits.")],
-        "sessions.composerResetWhichAccount": [.text("Codex didn't say which account this is.")],
-        "sessions.composerResetAccountChanged": [.text("The runner's Codex account changed. Check the updated usage.")],
-        "sessions.composerResetWaiting": [.text("Waiting for the runner…")],
-        "sessions.composerResetUsing": [.text("Using reset credit…")],
-        "sessions.composerResetRefreshingAfter": [.text("Limits reset — refreshing usage…")],
-        "sessions.composerResetRefreshing": [.text("Refreshing plan usage…")],
-        "sessions.composerResetRunning": [.text("Reset in progress…")],
-        "sessions.composerResetDone": [.text("Usage limits reset · 1 credit used")],
-        "sessions.composerResetDoneBefore": [.text("Usage limits reset · credit was already used")],
-        "sessions.composerResetNothing": [.text("Nothing to reset")],
-        "sessions.composerResetNoCredit": [.text("No reset credit was available")],
-        "sessions.composerResetDoneStale": [.text("Limits reset · 1 credit used, usage not refreshed")],
-        "sessions.composerResetDoneBeforeStale": [.text("Limits reset · credit was already used, usage not refreshed")],
-        "sessions.composerResetNotAttempted": [.text("The reset was not attempted")],
-        "sessions.composerResetUnknown": [.text("Result unknown · a credit may have been used")],
-        "sessions.composerResetFailed": [.text("Reset could not be completed")],
-        "sessions.composerResetRefused": [.text("Couldn't use reset credit — "), .arg("reason"), .text(".")],
-        "sessions.transcriptLandingGone": [.text("This landing record is no longer available.")],
-        "sessions.composerConnectionDropped": [.text("the connection dropped")],
-        "sessions.composerReplyUnreadable": [.text("the server's reply couldn't be read")],
-        "sessions.transcriptSettingsSaveFailed": [.text("Couldn't save the change")],
-        "sessions.transcriptSettingsClose": [.text("Close settings")],
-        "sessions.transcriptSettingsBack": [.text("Back to settings")],
-        "sessions.transcriptSettingsWork": [.text("Worktree and background jobs")],
-        "sessions.transcriptSettingsNotReported": [.text("Not reported")],
-        "sessions.transcriptSettingsRunnerAccount": [.text("Runner · Account")],
-        "sessions.transcriptSettingsNotAssigned": [.text("Not assigned")],
-        "sessions.transcriptSettingsOpenParent": [.text("Open parent session")],
-        "sessions.transcriptSettingsNoBranch": [.text("No isolated branch")],
-        "sessions.transcriptSettingsAddChip": [.text("+ Add")],
-        "sessions.transcriptSettingsAddLabel": [.text("Add a label")],
-        "sessions.transcriptSettingsNoLabels": [.text("Every label is on this session. Make new ones from the session list's Tags….")],
-        "sessions.transcriptSettingsLinkFailed": [.text("Couldn't change the link")],
-        "sessions.transcriptSettingsLinkOff": [.text("Off · only you can read this session")],
-        "sessions.transcriptSettingsThisSession": [.text("This session")],
-        "sessions.transcriptSettingsNoVariables": [.text("No variables of its own.")],
-        "sessions.transcriptSettingsDeleteNamed": [.text("Delete "), .arg("name")],
-        "sessions.transcriptSettingsFromWorkspace": [.text("From the workspace")],
-        "sessions.transcriptSettingsReplaced": [.text("replaced")],
-        "sessions.transcriptSettingsReplaceNote": [.text("A session variable with the same name replaces the workspace's. They apply when the engine next starts.")],
-        "sessions.transcriptSettingsAddVariable": [.text("Add a variable")],
-        "sessions.transcriptSettingsEditVariable": [.text("Edit variable")],
-        "sessions.transcriptSettingsValue": [.text("Value")],
-        "sessions.transcriptSettingsInherit": [.text("As in Settings")],
-        "sessions.transcriptSettingsNameRequired": [.text("Enter a name.")],
-        "sessions.transcriptSettingsNameChars": [.text("Use letters, digits and _, not starting with a digit.")],
-        "sessions.transcriptSettingsNameReserved": [.text("ORBIT_ variables are Orbit's own.")],
-        "sessions.transcriptSettingsAsWorkspace": [.text("As the workspace ("), .arg("size"), .text(")")],
-        "sessions.transcriptSettingsNoneForSession": [.text("None for this session")],
-        "sessions.transcriptSettingsFromWorkspaceCount": [.arg("names"), .text(" · "), .arg("count"), .text(" from the workspace")],
-        "sessions.transcriptSettingsRestartWaiting": [.text("The new variables are waiting for the engine to restart.")],
-        "sessions.transcriptSettingsRestartNow": [.text("Restart the engine to start using them. The conversation is kept.")],
-        "sessions.transcriptSettingsRestartsAfter": [.text("The engine restarts after this turn")],
-        "sessions.transcriptSettingsEngineEnded": [.text("The engine has ended. It uses the new variables when it next starts.")],
-        "sessions.transcriptInterruptedByUpdate": [.text("Interrupted — the runner updated")],
-        "sessions.transcriptInterruptedByUpdateTo": [.text("Interrupted — the runner updated to "), .arg("version")],
-        "sessions.messageAppClosed": [.text("The app closed before the server answered. Retry sends the same message again; it can't arrive twice.")],
-        "sessions.composerReplyToClaude": [.text("Type your reply to Claude…")],
-        "sessions.composerReplyCoordinator": [.text("Say what the coordinator should do…")],
-        "sessions.composerReplyMainCheckout": [.text("Add anything, or send to ask as it is…")],
-        "sessions.composerReplyMissing": [.text("What's missing?")],
-        "sessions.composerReplyNextVersion": [.text("What does the next version have to show?")],
-        "sessions.composerReplyDone": [.text("What should done mean instead?")],
-        "sessions.composerReplyBeforeStart": [.text("What should change before it starts?")],
-        "sessions.composerReplyCriteria": [.text("What should change about these?")],
-        "sessions.composerReplyAboutRequest": [.text("About your request: "), .arg("title")],
-        "sessions.composerReplyReplyingTo": [.text("Replying to: "), .arg("title")],
-        "sessions.composerReplySendingBack": [.text("Sending back: "), .arg("title")],
-        "sessions.composerReplyAboutPlan": [.text("Talking about this plan: "), .arg("title")],
-        "sessions.composerReplyAboutException": [.text("About this exception: "), .arg("title")],
-        "sessions.composerReplyAboutPause": [.text("About this pause: "), .arg("title")],
-        "sessions.composerReplyAboutMerge": [.text("About this merge: "), .arg("title")],
-        "sessions.composerReplyGraphKept": [.text("Leaving the graph alone: "), .arg("title")],
-        "sessions.composerReplyLeftOpen": [.text("Leaving this open: "), .arg("title")],
-        "sessions.composerReplyChecked": [.text("Checking it after all: "), .arg("title")],
-        "sessions.composerReplyCheckKept": [.text("Leaving the check as it is: "), .arg("title")],
-        "sessions.composerReplyKept": [.text("Keeping it: "), .arg("title")],
-        "sessions.composerReplyLoginsKept": [.text("Keeping the saved logins: "), .arg("title")],
-        "sessions.composerReplyAsItIs": [.text("Leaving it as it is: "), .arg("title")],
-        "sessions.composerReplyNotCreated": [.text("Not creating: "), .arg("title")],
-        "sessions.consoleMoreSettingsTitle": [.text("Session Settings")],
-        "sessions.consoleMoreLinkOffTitle": [.text("Turn off the public link?")],
-        "sessions.consoleMoreLinkOffBody": [.text("The link stops working at once. Turning it on again makes a new link.")],
-        "sessions.consoleMoreLinkOffAction": [.text("Turn Off")],
-        "sessions.consoleMoreCopyIdClick": [.text("Right-click an ID to copy it.")],
-        "sessions.consoleMoreCopyIdTouch": [.text("Touch and hold an ID to copy it.")],
-        "sessions.consoleMoreNoVariables": [.text("No variables of this session's own.")],
-        "sessions.consoleMoreVariableReplaced": [.text("Replaced by this session's")],
-        "sessions.consoleMoreVariablesNote": [.text("A session variable with the same name replaces the workspace's.")],
-        "sessions.consoleMoreVariablesNoteSwipe": [.text("A session variable with the same name replaces the workspace's. Swipe left to delete.")],
-        "sessions.consoleMoreNewVariable": [.text("New Variable")],
-        "sessions.consoleMoreEditVariable": [.text("Edit Variable")],
-        "sessions.consoleMoreNameRequired": [.text("Give the variable a name.")],
-        "sessions.consoleMoreNameReserved": [.text("ORBIT_ variables are set by Orbit.")],
-        "sessions.consoleMoreRestartQueued": [.text("The engine restarts with the new variables.")],
-        "sessions.consoleMoreRestartAfterTurn": [.text("Orbit restarts it when this turn ends. The conversation is kept.")],
-        "sessions.consoleMoreRestartingNow": [.text("Orbit is restarting it now. The conversation is kept.")],
-        "sessions.consoleMoreRestartIdle": [.text("Orbit restarts the engine with the new variables. The conversation is kept.")],
-        "sessions.consoleMoreSettingsUnsupported": [.text("This server doesn't offer session settings yet.")],
-        "sessions.consoleMoreSaveFailed": [.text("Couldn't save")],
-        "sessions.consoleMoreAwaitingRestart": [.text("Waiting for a restart")],
-        "sessions.cardsBusinessNotConnected": [.text("Conversation discussion is not connected yet.")],
-        "sessions.cardsBusinessOther": [.text("Other")],
-        "sessions.cardsBusinessOpenRun": [.text("Open the run")],
-        "sessions.cardsBusinessConfirmDone": [.text("Confirm done")],
-        "sessions.cardsBusinessSendBack": [.text("Send back")],
-        "sessions.cardsBusinessApproveCriteria": [.text("Approve changes")],
-        "sessions.cardsBusinessKeepCriteria": [.text("Keep current criteria")],
-        "sessions.cardsBusinessConfirmCriteria": [.text("Confirm criteria")],
-        "sessions.cardsBusinessRestartTask": [.text("Restart the task")],
-        "sessions.cardsBusinessConfirmTaskTitle": [.text("Confirm this task is done?")],
-        "sessions.cardsBusinessAskedForMore": [.text("Asked for more")],
-        "sessions.cardsBusinessEvidenceTitle": [.text("Completion evidence")],
-        "sessions.cardsBusinessCriteriaTitle": [.text("Change the criteria?")],
-        "sessions.cardsBusinessProjectCriteria": [.text("Project criteria")],
-        "sessions.cardsBusinessMergeCheckTitle": [.text("Change project integration settings?")],
-        "sessions.cardsBusinessThisLanding": [.text("this landing")],
-        "sessions.cardsBusinessNewWorkspaceBadge": [.text("new workspace")],
-        "sessions.cardsBusinessNewProviderBadge": [.text("new provider")],
-        "sessions.cardsBusinessRecorded": [.text("Recorded")],
-        "sessions.attachmentOpenFailed": [.text("Couldn't open that file. Retry or open it in another app.")],
-        "sessions.attachmentActionFailed": [.text("Couldn't open or save this file. Check access and try again.")],
-        "sessions.attachmentLoading": [.text("Loading file…")],
-        "sessions.attachmentSaveToFiles": [.text("Save to Files")],
-        "sessions.attachmentOpenElsewhere": [.text("Open in another app")],
-        "sessions.attachmentCopyFile": [.text("Copy file")],
-        "sessions.attachmentShareFile": [.text("Share file")],
-        "sessions.attachmentNoPreview": [.text("No preview available")],
-        "sessions.attachmentCannotPreview": [.text("This file can’t be previewed here.")],
-        "sessions.attachmentCannotPreviewHint": [.text("Save it to Files or open it in another app.")],
-        "sessions.attachmentPreviewOrOpen": [.text("Preview or open this file")],
-        "sessions.attachmentPreviewFile": [.text("Preview file")],
-        "sessions.attachmentImportEmpty": [.text("File is empty")],
-        "sessions.attachmentImportPermission": [.text("File permission expired. Select the file again.")],
-        "sessions.attachmentImportConvert": [.text("Couldn't convert this image.")],
-        "sessions.attachmentImportUnreadable": [.text("Couldn't read this image.")],
-        "sessions.transcriptViewerDismiss": [.text("Dismiss image")],
-        "sessions.transcriptViewerActions": [.text("Image actions")],
-        "sessions.transcriptViewerUnavailable": [.text("Image unavailable")],
-        "sessions.readerLinkOpen": [.text("Open link")],
-        "sessions.readerLinkNoApp": [.text("No application can open this link.")],
-        "sessions.readerLinkUnavailable": [.text("This file or link is unavailable on this device.")],
-        "sessions.readerLinkImageRetry": [.text("Image unavailable · Retry")],
-        "sessions.markdownOutputClose": [.text("Close output")],
-        "sessions.markdownOutputSave": [.text("Save text")],
-        "sessions.markdownOutputSelect": [.text("Select a portion to copy, or save the complete text.")],
-        "sessions.markdownOutputSaveFailed": [.text("Couldn't save text. Try another destination.")],
-        "sessions.orbitLinkNotAvailable": [.text("Not available")],
-        "sessions.orbitLinkUnavailableReason": [.text("Deleted, or not in this account.")],
-        "sessions.orbitLinkUnassigned": [.text("Unassigned")],
-        "sessions.orbitLinkNeverRun": [.text("never run")],
-        "sessions.orbitLinkNoAnchor": [.text("No anchor")],
-        "sessions.orbitLinkOpen": [.text("Open")],
-        "sessions.orbitLinkNoTasks": [.text("No tasks yet")],
-        "sessions.orbitLinkTaskList": [.text("Task list")],
-        "sessions.orbitLinkStalled": [.plural("count", ["one": [.arg("shown"), .text(" task is ready, but nothing is running.")], "other": [.arg("shown"), .text(" tasks are ready, but nothing is running.")]])],
-        "sessions.orbitLinkRuns": [.plural("count", ["one": [.arg("shown"), .text(" run")], "other": [.arg("shown"), .text(" runs")]])],
-        "sessions.orbitLinkTurns": [.plural("count", ["one": [.arg("shown"), .text(" turn")], "other": [.arg("shown"), .text(" turns")]])],
-        "sessions.orbitLinkTasks": [.plural("count", ["one": [.arg("shown"), .text(" task")], "other": [.arg("shown"), .text(" tasks")]])],
-        "sessions.orbitLinkLastRun": [.text("last "), .arg("word")],
-        "sessions.orbitLinkLastRunTurns": [.text("last "), .arg("word"), .text(", "), .arg("turns")],
-        "sessions.orbitLinkActiveRun": [.text("run "), .arg("number")],
-        "sessions.orbitLinkCountDone": [.arg("count"), .text(" done")],
-        "sessions.orbitLinkRun": [.text("Run")],
-        "sessions.orbitLinkRunStarted": [.text("Run started")],
-        "sessions.deliveryLineEvidenceSubmitted": [.text("Evidence revision "), .arg("revision"), .text(" submitted: "), .arg("task")],
-        "sessions.deliveryLineEvidenceMovedIn": [.text("Evidence revision "), .arg("revision"), .text(" moved in: "), .arg("task")],
-        "sessions.deliveryLineDependentReady": [.text("Can start now: "), .arg("task")],
-        "sessions.deliveryLineDispatchRefused": [.text("Could not start: "), .arg("task")],
-        "sessions.deliveryLineBlockerRaised": [.text("Blocker raised: "), .arg("task")],
-        "sessions.deliveryLineRunStopped": [.text("Run stopped: "), .arg("task")],
-        "sessions.deliveryLineCriterionUnlanded": [.plural("count", ["one": [.text("Work not on main yet: "), .arg("count"), .text(" task")], "other": [.text("Work not on main yet: "), .arg("count"), .text(" tasks")]])],
-        "sessions.deliveryLineLanded": [.plural("count", ["one": [.text("The only criterion landed")], "other": [.text("All "), .arg("count"), .text(" criteria landed")]])],
-        "sessions.deliveryLineLandedHeld": [.plural("count", ["one": [.text("The only criterion landed, Done held back")], "other": [.text("All "), .arg("count"), .text(" criteria landed, Done held back")]])],
-        "sessions.deliveryLineLandedDone": [.plural("count", ["one": [.text("The only criterion landed, recorded Done")], "other": [.text("All "), .arg("count"), .text(" criteria landed, recorded Done")]])],
-        "sessions.deliveryLineLooksFinished": [.text("Looks finished, not recorded Done")],
-        "sessions.deliveryLineSettledUnmerged": [.plural("count", ["one": [.text("Settled with work not on main: "), .arg("count"), .text(" commit")], "other": [.text("Settled with work not on main: "), .arg("count"), .text(" commits")]])],
-        "sessions.deliveryLineMerged": [.plural("count", ["one": [.text("Merged into main: "), .arg("count"), .text(" task")], "other": [.text("Merged into main: "), .arg("count"), .text(" tasks")]])],
-        "sessions.deliveryLineCriteriaApproved": [.text("Criteria proposal approved")],
-        "sessions.deliveryLineCriteriaRejected": [.text("Criteria proposal rejected")],
-        "sessions.deliveryLineNobodyHasThis": [.text("Nobody has this: "), .arg("task")],
-        "sessions.deliveryLineEvidenceUndecided": [.text("Evidence still undecided: "), .arg("task")],
-        "sessions.deliveryLineSentToSession": [.text("Sent to this session · "), .arg("time")],
-        "sessions.deliveryLineSessionTold": [.text("What this session was told")],
-        "sessions.decisionRailOpenQuestions": [.text("Open questions")],
-        "sessions.decisionRailUnread": [.text("Open questions: this queue could not be read.")],
-        "sessions.decisionRailWaitingOnYou": [.text("WAITING ON YOU")],
-        "sessions.decisionRailWaitingCount": [.arg("count"), .text(" waiting on you")],
-        "sessions.decisionRailNeedsDecision": [.arg("count"), .text(" needs your decision")],
-        "sessions.decisionRailResubmit": [.arg("count"), .text(" to resubmit")],
-        "sessions.decisionRailReadyToStart": [.text("Ready to start")],
-        "sessions.decisionRailConfirmDone": [.text("Confirm done: "), .arg("title")],
-        "sessions.decisionRailWeakening": [.text("A weakening change to this project’s ruler needs your decision")],
-        "sessions.decisionRailGoToCard": [.text("Go to its card")],
-        "sessions.decisionRailGoToNext": [.text("Go to the next card")],
-        "sessions.decisionRailNoCriterion": [.text("no stated criterion")],
-        "sessions.decisionRailRevision": [.text("rev "), .arg("revision")],
-        "sessions.decisionRailNoDecision": [.text("no decision can be recorded about this evidence")],
-        "sessions.decisionRailWaitingAction": [.text("This is your own submission, and you are the one who can clear it: submit another evidence revision quoting the project criterion this work serves. Until you do, no decision can be recorded here — not by this session and not by any other.")],
-        "sessions.reviewCardOpen": [.text("Open to review")],
-        "sessions.planUsageRemaining": [.arg("percent"), .text("% remaining")],
-        "sessions.planUsageExtra": [.text("Extra usage")],
-        "sessions.planUsageExtraUsed": [.arg("amount"), .text(" used")],
-        "sessions.planUsageOpenClaude": [.text("Open claude.ai usage")],
-        "sessions.planUsageResetsLeft": [.plural("count", ["one": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly reset to use on claude.ai.")], "other": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly resets to use on claude.ai.")]])],
-        "sessions.planUsageResetsMaybe": [.text("Weekly limit nearly used. If your plan includes a weekly reset, you can use it on claude.ai.")],
-        "sessions.managedNoticeAttemptAt": [.text("Attempt "), .arg("attempt"), .text(" · next automatic try at "), .arg("time")],
-        "sessions.managedNoticeAttemptDue": [.text("Attempt "), .arg("attempt"), .text(" · next automatic try as soon as work is waiting")],
-        "sessions.managedNoticeNeedsModel": [.arg("runner"), .text(" needs a model")],
-        "sessions.managedNoticeNeedsModelDetail": [.text("Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.")],
-        "sessions.managedNoticeConnectModel": [.text("Connect a model")],
-        "sessions.managedNoticeOpen": [.text("Open "), .arg("runner")],
-        "sessions.managedNoticeRegisterOwn": [.text("Register your own machine")],
-        "sessions.listSheetTitle": [.text("Search Sessions")],
-        "sessions.listSheetCloseHint": [.text("Close (Esc)")],
-        "sessions.listSheetResults": [.plural("count", ["one": [.arg("count"), .text(" result")], "other": [.arg("count"), .text(" results")]])],
-        "sessions.listSheetScope": [.text("IDs, titles, messages, agents and tasks")],
-        "sessions.listSheetInAgent": [.text("in agent")],
-        "sessions.consoleMoreCallsOf": [.arg("done"), .text(" of "), .arg("total")],
-        "sessions.consoleMoreSpentOf": [.arg("spent"), .text(" of "), .arg("limit")],
-        "sessions.consoleMoreHiddenCalls": [.arg("count"), .text(" more")],
-        "sessions.consoleMoreCantComplete": [.text("This session can't be completed right now.")],
-        "sessions.consoleMoreCompleteFailed": [.text("Couldn't complete the session.")],
-        "sessions.consoleMoreCantOpen": [.text("This session can't be moved to Open right now.")],
-        "sessions.consoleMorePurgeFailed": [.text("Couldn't delete the session permanently.")],
-        "sessions.consoleMoreTagCreateFailed": [.text("Couldn't create the tag.")],
-        "sessions.consoleMoreTagUpdateFailed": [.text("Couldn't update the tag.")],
-        "sessions.consoleMoreTagDeleteFailed": [.text("Couldn't delete the tag.")],
-        "sessions.consoleMoreStartingRun": [.text("Starting a new run…")],
-        "sessions.consoleMoreStartAgainFailed": [.text("Couldn't start it again")],
-        "sessions.consoleMoreMoveFailed": [.text("Couldn't move this session")],
-        "sessions.consoleMoreAccountResumeFailed": [.text("Couldn't resume the account")],
-        "sessions.consoleMoreChangeFailed": [.text("Couldn't apply change")],
-        "sessions.consoleMoreResumeUnverified": [.text("Couldn't verify whether this session can resume. Check your connection and try again.")],
-        "sessions.consoleMoreRetrying": [.text("Connection problem — retrying…")],
-        "sessions.consoleMoreStartFailed": [.text("Couldn't start the session")],
-        "sessions.consoleMoreInterruptFailed": [.text("Interrupt failed")],
-        "sessions.consoleMoreRetryFailed": [.text("Retry failed")],
-        "sessions.consoleMoreSendAsWrittenFailed": [.text("Send as written failed")],
-        "sessions.consoleMoreAttachmentsUnread": [.text("Its attachments couldn't be read.")],
-        "sessions.consoleMoreFileUnreadable": [.text("Couldn't read "), .arg("name")],
-        "sessions.consoleMorePasteUnreadable": [.text("Couldn’t read the pasted image")],
-        "sessions.consoleMoreDriveUploadFailed": [.text("Couldn’t upload "), .arg("name"), .text(" to Drive")],
-        "sessions.consoleMoreReplyFailed": [.text("Reply failed")],
-        "sessions.consoleMoreApprovalFailed": [.text("Approval failed")],
-        "sessions.readerLinkRunFailed": [.text("Couldn't start the task — "), .arg("reason"), .text(".")],
-        "sessions.readerLinkRunRefused": [.text("the server refused it")],
-    ]
+    static let sessionsEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 2853)
+        fillSessionsEn0(&m)
+        fillSessionsEn1(&m)
+        fillSessionsEn2(&m)
+        fillSessionsEn3(&m)
+        fillSessionsEn4(&m)
+        fillSessionsEn5(&m)
+        fillSessionsEn6(&m)
+        fillSessionsEn7(&m)
+        fillSessionsEn8(&m)
+        fillSessionsEn9(&m)
+        fillSessionsEn10(&m)
+        fillSessionsEn11(&m)
+        fillSessionsEn12(&m)
+        fillSessionsEn13(&m)
+        fillSessionsEn14(&m)
+        fillSessionsEn15(&m)
+        fillSessionsEn16(&m)
+        fillSessionsEn17(&m)
+        fillSessionsEn18(&m)
+        fillSessionsEn19(&m)
+        fillSessionsEn20(&m)
+        fillSessionsEn21(&m)
+        fillSessionsEn22(&m)
+        fillSessionsEn23(&m)
+        fillSessionsEn24(&m)
+        fillSessionsEn25(&m)
+        fillSessionsEn26(&m)
+        fillSessionsEn27(&m)
+        fillSessionsEn28(&m)
+        return m
+    }()
 
-    static let sessionsZhHans: [String: [Node]] = [
-        "sessions.title": [.text("会话")],
-        "sessions.newSession": [.text("新建会话")],
-        "sessions.translationTranslated": [.text("已翻译")],
-        "sessions.translationShowOriginal": [.text("显示原文")],
-        "sessions.translationHideOriginal": [.text("隐藏原文")],
-        "sessions.translationShowBoth": [.text("同时显示")],
-        "sessions.translationHideTranslation": [.text("隐藏译文")],
-        "sessions.translationShowTranslation": [.text("显示译文")],
-        "sessions.translationOriginal": [.text("原文")],
-        "sessions.translationTranslating": [.text("正在翻译…")],
-        "sessions.translationRetry": [.text("重试")],
-        "sessions.translationSendAsWritten": [.text("按原文发送")],
-        "sessions.translationCancel": [.text("取消")],
-        "sessions.translationReplyPending": [.text("回复完成后翻译")],
-        "sessions.translationReplyFailed": [.text("无法翻译这条回复")],
-        "sessions.translationSentToAgent": [.text("已用"), .arg("language"), .text("发送给智能体")],
-        "sessions.translationShowAgentOriginal": [.text("显示"), .arg("language"), .text(" · "), .arg("count"), .text(" 行")],
-        "sessions.translationTag": [.arg("from"), .text(" → "), .arg("to")],
-        "sessions.translationTagUnavailable": [.arg("tag"), .text(" · 暂不可用，消息将等待发送")],
-        "sessions.translationUnavailableTag": [.text("暂不可用，消息将等待发送")],
-        "sessions.translationTagUnavailableHint": [.arg("tag"), .text("。翻译服务出现故障，现在发送的消息会被暂存，直到你选择重试或按原文发送。长按可打开 设置 › 翻译")],
-        "sessions.translationFailTimeoutMessage": [.text("翻译服务未及时响应，因此未发送")],
-        "sessions.translationFailTimeoutAnswer": [.text("翻译服务未及时响应，因此你的回答未发送")],
-        "sessions.translationFailUnreachableMessage": [.text("无法连接翻译服务，因此未发送")],
-        "sessions.translationFailUnreachableAnswer": [.text("无法连接翻译服务，因此你的回答未发送")],
-        "sessions.translationFailRefusedMessage": [.text("翻译服务拒绝了这条消息，因此未发送")],
-        "sessions.translationFailRefusedAnswer": [.text("翻译服务拒绝了这条消息，因此你的回答未发送")],
-        "sessions.translationFailTruncatedMessage": [.text("内容过长无法翻译，因此未发送")],
-        "sessions.translationFailTruncatedAnswer": [.text("内容过长无法翻译，因此你的回答未发送")],
-        "sessions.translationFailDamagedMessage": [.text("返回的译文已损坏，因此未发送")],
-        "sessions.translationFailDamagedAnswer": [.text("返回的译文已损坏，因此你的回答未发送")],
-        "sessions.translationFailUnavailableMessage": [.text("翻译暂不可用，因此未发送")],
-        "sessions.translationFailUnavailableAnswer": [.text("翻译暂不可用，因此你的回答未发送")],
-        "sessions.translationFailGenericMessage": [.text("无法翻译，因此未发送")],
-        "sessions.translationFailGenericAnswer": [.text("无法翻译，因此未发送")],
-        "sessions.translationTagHelp": [.text("翻译 — 长按打开设置")],
-        "sessions.translationTagHint": [.text("长按打开翻译设置")],
-        "sessions.translationTagOpenSettings": [.text("打开翻译设置")],
-        "sessions.translationTagTitle": [.text("消息会在智能体收到之前翻译。长按可打开 设置 › 翻译")],
-        "sessions.ownerRequestWaitingOnYou": [.text("等待你处理")],
-        "sessions.ownerRequestTagDecision": [.text("决策")],
-        "sessions.ownerRequestTagSecret": [.text("密钥")],
-        "sessions.ownerRequestTagSteps": [.text("步骤")],
-        "sessions.ownerRequestTagConfirm": [.text("确认")],
-        "sessions.ownerRequestTagWiki": [.text("WIKI")],
-        "sessions.ownerRequestTagLandingPolicy": [.text("合入策略")],
-        "sessions.ownerRequestTagSettings": [.text("设置")],
-        "sessions.ownerRequestTagReopen": [.text("重新打开")],
-        "sessions.ownerRequestTagSignIn": [.text("登录")],
-        "sessions.ownerRequestTagSetting": [.text("设置项")],
-        "sessions.ownerRequestTagGit": [.text("GIT")],
-        "sessions.ownerRequestSendAnswer": [.text("发送回答")],
-        "sessions.ownerRequestProvideKey": [.text("提供密钥")],
-        "sessions.ownerRequestProvideKeys": [.text("提供 "), .arg("count"), .text(" 个密钥")],
-        "sessions.ownerRequestMarkDone": [.text("标记完成")],
-        "sessions.ownerRequestConfirm": [.text("确认")],
-        "sessions.ownerRequestCreateWiki": [.text("创建 Wiki")],
-        "sessions.ownerRequestConfirmPolicy": [.text("确认更新策略")],
-        "sessions.ownerRequestSaveChanges": [.text("保存更改")],
-        "sessions.ownerRequestReopen": [.text("重新打开")],
-        "sessions.ownerRequestOpenBrowser": [.text("打开浏览器")],
-        "sessions.ownerRequestApply": [.text("应用")],
-        "sessions.ownerRequestSaveAndContinue": [.text("保存并继续")],
-        "sessions.ownerRequestDeclineEllipsis": [.text("拒绝…")],
-        "sessions.ownerRequestCantDoThis": [.text("我做不了…")],
-        "sessions.ownerRequestDecline": [.text("拒绝")],
-        "sessions.ownerRequestDeclinePrompt": [.text("为什么？发起请求的会话会看到这段话。")],
-        "sessions.ownerRequestDeclineReasonLabel": [.text("拒绝原因")],
-        "sessions.ownerRequestKeepIt": [.text("保留")],
-        "sessions.ownerRequestCancel": [.text("取消")],
-        "sessions.ownerRequestRevoke": [.text("撤销")],
-        "sessions.ownerRequestChat": [.text("聊聊这个")],
-        "sessions.ownerRequestChatPlaceholder": [.text("就这个请求提问…")],
-        "sessions.ownerRequestRemindLater": [.text("稍后提醒我")],
-        "sessions.ownerRequestInOneHour": [.text("1 小时后")],
-        "sessions.ownerRequestInFourHours": [.text("4 小时后")],
-        "sessions.ownerRequestTomorrow": [.text("明天")],
-        "sessions.ownerRequestReminder": [.arg("time"), .text(" 提醒")],
-        "sessions.ownerRequestShowNow": [.text("立即显示")],
-        "sessions.ownerRequestNotRecorded": [.text("未能记录")],
-        "sessions.ownerRequestNotRecordedDetail": [.text("未能记录："), .arg("error")],
-        "sessions.ownerRequestIfNobodyAnswers": [.text("如果无人回应：")],
-        "sessions.ownerRequestHowToCheck": [.text("检查方法："), .arg("hint")],
-        "sessions.ownerRequestHoldingUp": [.text("阻塞任务")],
-        "sessions.ownerRequestTask": [.text("任务")],
-        "sessions.ownerRequestThisRunner": [.text("此运行器")],
-        "sessions.ownerRequestStepOpen": [.text("打开")],
-        "sessions.ownerRequestStepCopy": [.text("复制")],
-        "sessions.ownerRequestStepCopied": [.text("已复制")],
-        "sessions.ownerRequestAsked": [.arg("ago"), .text("提出")],
-        "sessions.ownerRequestJustNow": [.text("刚刚")],
-        "sessions.ownerRequestAgo": [.arg("span"), .text("前")],
-        "sessions.ownerRequestExpiresIn": [.arg("span"), .text("后过期")],
-        "sessions.ownerRequestExpired": [.text("已过期")],
-        "sessions.ownerRequestSpanSeconds": [.arg("count"), .text(" 秒")],
-        "sessions.ownerRequestSpanMinutes": [.arg("count"), .text(" 分钟")],
-        "sessions.ownerRequestSpanHours": [.arg("count"), .text(" 小时")],
-        "sessions.ownerRequestSpanHoursMinutes": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "sessions.ownerRequestSpanDays": [.arg("count"), .text(" 天")],
-        "sessions.ownerRequestSpanDaysHours": [.arg("days"), .text(" 天 "), .arg("hours"), .text(" 小时")],
-        "sessions.ownerRequestYourAnswer": [.text("你的回答")],
-        "sessions.ownerRequestAddNote": [.text("添加备注（可选）")],
-        "sessions.ownerRequestOwnAnswer": [.text("或输入你自己的回答…")],
-        "sessions.ownerRequestRecommended": [.text("推荐")],
-        "sessions.ownerRequestDeliveredTo": [.text("送达位置")],
-        "sessions.ownerRequestRemoved": [.text("移除时间")],
-        "sessions.ownerRequestRemovedWithSession": [.text("会话结束时，或 7 天后")],
-        "sessions.ownerRequestRemovedWithTask": [.text("任务结束时，或 7 天后")],
-        "sessions.ownerRequestDestination": [.text("运行器 "), .tag(0, [.arg("runner")]), .text("，"), .tag(1, [.arg("targets")])],
-        "sessions.ownerRequestTargetEnv": [.text("环境变量 "), .tag(0, [.arg("name")])],
-        "sessions.ownerRequestTargetFile": [.text("文件 "), .tag(0, [.arg("path")])],
-        "sessions.ownerRequestListSeparator": [.text("、")],
-        "sessions.ownerRequestListLast": [.text(" 和 ")],
-        "sessions.ownerRequestKeyPlaceholder": [.text("粘贴密钥")],
-        "sessions.ownerRequestKeyFilled": [.text("已填写")],
-        "sessions.ownerRequestSaveToAccount": [.text("保存到我的账户密钥，供以后的运行使用")],
-        "sessions.ownerRequestSaveAs": [.text("保存时使用的名称")],
-        "sessions.ownerRequestEnterKeyInstead": [.text("改为输入密钥")],
-        "sessions.ownerRequestUsingSaved": [.text("正在使用已保存的“"), .arg("label"), .text("”")],
-        "sessions.ownerRequestUseSaved": [.text("使用已保存的“"), .arg("label"), .text("”")],
-        "sessions.ownerRequestUseSavedPrefix": [.text("使用已保存：")],
-        "sessions.ownerRequestSavedFallback": [.text("密钥")],
-        "sessions.ownerRequestSecretNotice": [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让它出现在此对话中，也不会让智能体接触到；只有智能体带着它运行的命令才能使用。请使用可以撤销的密钥。")],
-        "sessions.ownerRequestSecretNoticeFile": [.text("以文件形式直接发送到 "), .arg("runner"), .text("。Orbit 不会让它出现在此对话中，但在文件移除之前，"), .arg("runner"), .text(" 上以运行器用户身份运行的任何程序都能读取它。请使用可以撤销的密钥。")],
-        "sessions.ownerRequestKeysNotice": [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让这些密钥出现在此对话中，也不会让智能体接触到；只有智能体带着它们运行的命令才能使用。请使用可以撤销的密钥。")],
-        "sessions.ownerRequestKeysNoticeFile": [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让这些密钥出现在此对话中，但写入文件的密钥在移除之前，"), .arg("runner"), .text(" 上以运行器用户身份运行的任何程序都能读取。请使用可以撤销的密钥。")],
-        "sessions.ownerRequestKeyOnItsWay": [.text("密钥正在发往 "), .arg("runner"), .text("。")],
-        "sessions.ownerRequestKeysOnTheirWay": [.arg("count"), .text(" 个密钥正在发往 "), .arg("runner"), .text("。")],
-        "sessions.ownerRequestOfflineKey": [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达此密钥。")],
-        "sessions.ownerRequestOfflineKeyUntil": [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达此密钥，截止 "), .arg("time"), .text("。")],
-        "sessions.ownerRequestOfflineKeys": [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达这些密钥。")],
-        "sessions.ownerRequestOfflineKeysUntil": [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达这些密钥，截止 "), .arg("time"), .text("。")],
-        "sessions.ownerRequestReenterKey": [.arg("runner"), .text(" 确认之前的密钥已移除后，你可以重新输入密钥。")],
-        "sessions.ownerRequestReenterKeys": [.arg("runner"), .text(" 确认之前的密钥已移除后，你可以重新输入这些密钥。")],
-        "sessions.ownerRequestKeyDidNotReach": [.text("密钥未能送达 "), .arg("runner")],
-        "sessions.ownerRequestEnterItAgain": [.text("请重新输入。")],
-        "sessions.ownerRequestAKey": [.text("有一个密钥")],
-        "sessions.ownerRequestTwoKeysDidNotReach": [.arg("key"), .text(" 未能送达 "), .arg("runner"), .text("，因此两个密钥都没有送达")],
-        "sessions.ownerRequestManyKeysDidNotReach": [.arg("key"), .text(" 未能送达 "), .arg("runner"), .text("，因此所有密钥都没有送达")],
-        "sessions.ownerRequestEnterBothAgain": [.text("请重新输入这两个密钥。")],
-        "sessions.ownerRequestEnterAllAgain": [.text("请重新输入全部密钥。")],
-        "sessions.ownerRequestEnterBothAgainOnce": [.arg("runner"), .text(" 确认收到的那个密钥已移除后，你可以重新输入这两个密钥。")],
-        "sessions.ownerRequestEnterAllAgainOnce": [.arg("runner"), .text(" 确认收到的那个密钥已移除后，你可以重新输入全部密钥。")],
-        "sessions.ownerRequestGrantKeyIn": [.text("密钥已送达 · "), .arg("time"), .text(" 过期")],
-        "sessions.ownerRequestGrantKeysIn": [.text("密钥均已送达 · "), .arg("time"), .text(" 过期")],
-        "sessions.ownerRequestRemovalPendingOffline": [.text("等待移除："), .arg("runner"), .text(" 自 "), .arg("time"), .text(" 起一直不在线")],
-        "sessions.ownerRequestRemovalPending": [.text("等待移除：正在等待 "), .arg("runner"), .text(" 确认")],
-        "sessions.ownerRequestGrantTaskEnded": [.text("已在任务结束时移除")],
-        "sessions.ownerRequestGrantSessionEnded": [.text("已在会话结束时移除")],
-        "sessions.ownerRequestGrantExpired": [.text("已在过期时移除")],
-        "sessions.ownerRequestGrantWithdrawn": [.text("已移除：智能体不再需要它")],
-        "sessions.ownerRequestGrantRevoked": [.text("已移除：你撤销了它")],
-        "sessions.ownerRequestGrantMoved": [.text("已在会话转移到其他运行器时移除")],
-        "sessions.ownerRequestGrantRunnerDeleted": [.text("运行器已删除；无法确认是否已移除")],
-        "sessions.ownerRequestGrantKeyUnreadable": [.text("已移除：无法读取存储的密钥")],
-        "sessions.ownerRequestGrantDeliveryFailed": [.text("送达失败")],
-        "sessions.ownerRequestGrantRemoved": [.text("已移除")],
-        "sessions.ownerRequestGrantRemovedNote": [.arg("reason"), .text("。"), .arg("note")],
-        "sessions.ownerRequestDeclined": [.text("已拒绝")],
-        "sessions.ownerRequestDeclinedNote": [.text("已拒绝：“"), .arg("note"), .text("”")],
-        "sessions.ownerRequestExpiredUnanswered": [.text("在有人回应前已过期")],
-        "sessions.ownerRequestWithdrawn": [.text("已撤回")],
-        "sessions.ownerRequestWithdrawnNote": [.text("已撤回：“"), .arg("note"), .text("”")],
-        "sessions.ownerRequestDelivered": [.text("已送达 "), .arg("runner"), .text("，"), .arg("targets")],
-        "sessions.ownerRequestAnsweredWith": [.arg("option"), .text("：“"), .arg("text"), .text("”")],
-        "sessions.ownerRequestQuoted": [.text("“"), .arg("text"), .text("”")],
-        "sessions.ownerRequestAnswered": [.text("已回答")],
-        "sessions.ownerRequestWikiCreated": [.text("Wiki 已创建")],
-        "sessions.ownerRequestWikiCreatedNamed": [.text("已创建 Wiki“"), .arg("name"), .text("”")],
-        "sessions.ownerRequestSaved": [.text("已保存")],
-        "sessions.ownerRequestConfirmed": [.text("已确认")],
-        "sessions.ownerRequestMarkedDone": [.text("已标记完成")],
-        "sessions.ownerRequestPolicyUpdated": [.text("合入策略已更新")],
-        "sessions.ownerRequestByYou": [.text("由你处理")],
-        "sessions.ownerRequestBySession": [.text("由发起请求的会话处理")],
-        "sessions.ownerRequestVia": [.text("来自 "), .arg("device")],
-        "sessions.ownerRequestDeviceWeb": [.text("网页端")],
-        "sessions.ownerRequestProgressQueued": [.text("智能体将在下一轮读取")],
-        "sessions.ownerRequestProgressSendNow": [.text("立即发送")],
-        "sessions.ownerRequestProgressSendNowTip": [.text("立即发送到当前轮次")],
-        "sessions.ownerRequestProgressSending": [.text("正在发送…")],
-        "sessions.ownerRequestProgressSteered": [.text("已发送到当前轮次")],
-        "sessions.ownerRequestProgressRead": [.text("智能体已收到")],
-        "sessions.ownerRequestTurnDone": [.text("你的处理已完成 · 自动开始新一轮")],
-        "sessions.ownerRequestTurnDeclined": [.text("你拒绝了请求 · 自动开始新一轮")],
-        "sessions.ownerRequestTurnExpired": [.text("请求已过期 · 自动开始新一轮")],
-        "sessions.ownerRequestTurnWithdrawn": [.text("请求已撤回 · 自动开始新一轮")],
-        "sessions.ownerRequestSignInEyebrow": [.text("需要登录 · Orbit Cloud 浏览器")],
-        "sessions.ownerRequestSignInFrom": [.text("来自会话 "), .arg("title")],
-        "sessions.ownerRequestSignInNote": [.text("由你亲自登录；Orbit 不会看到你的密码。登录状态保留在此运行器上，其上的所有智能体都可以使用。")],
-        "sessions.ownerRequestImSignedIn": [.text("我已登录")],
-        "sessions.ownerRequestNotNow": [.text("暂不")],
-        "sessions.ownerRequestSignedInTo": [.text("已登录 "), .arg("site")],
-        "sessions.ownerRequestSignedIn": [.text("已登录")],
-        "sessions.ownerRequestSignIn": [.text("登录")],
-        "sessions.ownerRequestMaxConcurrent": [.text("最大并发数")],
-        "sessions.ownerRequestChangeSetting": [.arg("runner"), .text(" · 最大并发数")],
-        "sessions.ownerRequestChangeRunning": [.text("当前运行 "), .arg("count"), .text(" 个")],
-        "sessions.ownerRequestChangeWas": [.text("提出请求时为 "), .arg("before"), .text("。")],
-        "sessions.ownerRequestChangeLowering": [.text("正在运行的会话不会停止。新会话会等到运行数少于 "), .arg("count"), .text(" 时再开始。")],
-        "sessions.ownerRequestChangeRaising": [.text("此机器最多可同时运行 "), .arg("count"), .text(" 个会话。")],
-        "sessions.ownerRequestChangeApplied": [.text("已应用："), .arg("runner"), .text(" 最大并发数 "), .arg("from"), .text(" → "), .arg("to")],
-        "sessions.ownerRequestChangeAppliedOther": [.text("已应用："), .arg("runner"), .text(" 最大并发数 "), .arg("from"), .text(" → "), .arg("to"), .text("（请求值为 "), .arg("requested"), .text("）")],
-        "sessions.ownerRequestChangeDecrease": [.text("减少")],
-        "sessions.ownerRequestChangeIncrease": [.text("增加")],
-        "sessions.ownerRequestChangeFewer": [.text("最大并发数：减少")],
-        "sessions.ownerRequestChangeMore": [.text("最大并发数：增加")],
-        "sessions.ownerRequestGitName": [.text("姓名")],
-        "sessions.ownerRequestGitEmail": [.text("邮箱")],
-        "sessions.ownerRequestGitWhere": [.text("保存到 "), .arg("runner"), .text(" 上的 "), .arg("root"), .text("/.git/config。你的全局 git 配置不会改变。")],
-        "sessions.ownerRequestGitPaused": [.plural("count", ["one": [.arg("count"), .text(" 个已暂停的写入将重新运行。")], "other": [.arg("count"), .text(" 个已暂停的写入将重新运行。")]])],
-        "sessions.ownerRequestGitSaved": [.text("已保存 "), .arg("identity"), .text("；已暂停的工作正在重新运行。")],
-        "sessions.ownerRequestWikiRepository": [.text("代码仓库")],
-        "sessions.ownerRequestWikiReadsFrom": [.text("读取自")],
-        "sessions.ownerRequestWikiOffline": [.text("离线")],
-        "sessions.ownerRequestWikiMaintenance": [.text("维护")],
-        "sessions.ownerRequestWikiMaintenanceOn": [.plural("runs", ["one": [.text("已开启 · 每天 "), .arg("runs"), .text(" 次 · 最近 "), .arg("days"), .text(" 天")], "other": [.text("已开启 · 每天 "), .arg("runs"), .text(" 次 · 最近 "), .arg("days"), .text(" 天")]])],
-        "sessions.ownerRequestWikiChangeSettings": [.text("更改设置…")],
-        "sessions.ownerRequestWikiNotHere": [.text("不为此仓库创建")],
-        "sessions.ownerRequestCompleteTitle": [.plural("count", ["one": [.text("此会话有一个问题等待你处理")], "other": [.text("此会话有 "), .arg("count"), .text(" 个问题等待你处理")]])],
-        "sessions.ownerRequestCompleteDescription": [.plural("count", ["one": [.text("完成会话会撤回该未回答的问题，会话将按无人回答继续。")], "other": [.text("完成会话会撤回这些未回答的问题，会话将按无人回答继续。")]])],
-        "sessions.ownerRequestCompleteConfirm": [.text("完成并撤回")],
-        "sessions.ownerRequestCompleteCancel": [.text("保持打开")],
-        "sessions.ownerRequestLinkUnreadable": [.text("无法打开该请求。请检查网络连接后重试。")],
-        "sessions.ownerRequestErrorOffline": [.text("无法连接 Orbit。请检查网络连接后重试。")],
-        "sessions.ownerRequestErrorStatus": [.text("Orbit 无法完成此操作（错误 "), .arg("status"), .text("）。请重试。")],
-        "sessions.ownerRequestErrorUnknown": [.text("无法连接 Orbit。请重试。")],
-        "sessions.ownerAnswerTold": [.text("协调者收到的内容")],
-        "sessions.ownerAnswerUndelivered": [.text("会话尚未确认收到此内容。")],
-        "sessions.ownerAnswerSent": [.text("已发送给协调者 · "), .arg("time")],
-        "sessions.ownerAnswerSentNoTime": [.text("已发送给协调者")],
-        "sessions.ownerAnswerOpens": [.text("打开协调者收到的内容")],
-        "sessions.listSectionPinned": [.text("已置顶")],
-        "sessions.listSectionWorking": [.text("进行中")],
-        "sessions.listToday": [.text("今天")],
-        "sessions.listYesterday": [.text("昨天")],
-        "sessions.listDays2To7": [.text("2–7 天前")],
-        "sessions.listDays8To30": [.text("8–30 天前")],
-        "sessions.listOlder": [.text("更早")],
-        "sessions.listUntagged": [.text("未加标签")],
-        "sessions.listAll": [.text("全部")],
-        "sessions.listFilterByTag": [.text("按标签筛选")],
-        "sessions.listGroupByTag": [.text("按标签分组")],
-        "sessions.listSettings": [.text("设置")],
-        "sessions.listUpdating": [.text("正在更新…")],
-        "sessions.listLoadingSessions": [.text("正在加载会话…")],
-        "sessions.listConnecting": [.text("正在连接…")],
-        "sessions.listOfflineRetry": [.text("离线 · 点按重试")],
-        "sessions.listOfflineLabel": [.text("离线。显示的是已保存的列表")],
-        "sessions.listOfflineHint": [.text("重新读取会话列表")],
-        "sessions.listPinnedShows": [.text("显示已置顶的会话")],
-        "sessions.listPinnedHides": [.text("隐藏已置顶的会话")],
-        "sessions.listNeedsYouShows": [.text("显示待你处理的会话")],
-        "sessions.listNeedsYouHides": [.text("隐藏待你处理的会话")],
-        "sessions.listWorkspacesFailed": [.text("无法加载工作区")],
-        "sessions.listRequestFailed": [.text("请求失败，请检查网络连接。")],
-        "sessions.listSessionExpired": [.text("登录已过期，请重新登录。")],
-        "sessions.listUnreachable": [.text("无法连接到 Orbit")],
-        "sessions.listScope": [.text("会话范围")],
-        "sessions.listScopeOf": [.text("会话范围，"), .arg("view")],
-        "sessions.listViewOf": [.text("会话视图，"), .arg("view")],
-        "sessions.listViewHelp": [.text("切换视图、筛选和分组")],
-        "sessions.listFiltersAndSettings": [.text("会话筛选和工作区设置")],
-        "sessions.listStartSessionWith": [.text("在 "), .arg("workspace"), .text(" 中新建会话")],
-        "sessions.listStartSessionIn": [.text("在“"), .arg("folder"), .text("”中新建会话")],
-        "sessions.listNoneYet": [.text("还没有会话")],
-        "sessions.listNoneOpen": [.text("没有开启的会话")],
-        "sessions.listNoneCompleted": [.text("没有已完成的会话")],
-        "sessions.listNoneTrash": [.text("废纸篓中没有会话")],
-        "sessions.listNoSessions": [.text("没有会话")],
-        "sessions.listNoneTagged": [.text("没有标签为“"), .arg("tag"), .text("”的会话")],
-        "sessions.listNoneWithThisTag": [.text("没有带此标签的会话")],
-        "sessions.listClearFilter": [.text("清除筛选")],
-        "sessions.listNoMatches": [.text("没有匹配项")],
-        "sessions.listNothingMatches": [.text("没有与“"), .arg("query"), .text("”匹配的内容。")],
-        "sessions.listAllSessions": [.text("全部会话")],
-        "sessions.listNamesOnly": [.text("仅匹配名称，继续输入可搜索消息内容。")],
-        "sessions.listSearchEvery": [.text("搜索全部会话 (⌘K)")],
-        "sessions.listSearchingSessions": [.text("正在搜索会话…")],
-        "sessions.listSearchFailed": [.text("无法加载搜索结果")],
-        "sessions.listRecentSessions": [.text("最近的会话")],
-        "sessions.listRecentAppearHere": [.text("最近的会话会显示在这里。")],
-        "sessions.listTryAnother": [.text("换个名称或消息内容试试。")],
-        "sessions.listMatchingCount": [.arg("total"), .text(" 个匹配会话中的 "), .arg("shown"), .text(" 个")],
-        "sessions.listCouldNotLoad": [.text("无法加载会话")],
-        "sessions.listSessionCount": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
-        "sessions.listUntitled": [.text("未命名会话")],
-        "sessions.listSession": [.text("会话")],
-        "sessions.listASession": [.text("一个会话")],
-        "sessions.listDraft": [.text("草稿")],
-        "sessions.listOptionsFor": [.arg("name"), .text("的选项")],
-        "sessions.listCoordinator": [.text("协调者")],
-        "sessions.listProjectCoordinator": [.text("项目协调者")],
-        "sessions.listCoordinates": [.text("协调 "), .arg("project")],
-        "sessions.listCoordinatesAProject": [.text("协调一个项目")],
-        "sessions.listMoreActions": [.text("更多操作")],
-        "sessions.listSelectWorkspace": [.text("选择一个工作区")],
-        "sessions.listSelectWorkspaceDetail": [.text("在边栏中选择工作区，查看其会话和设置。")],
-        "sessions.listSelectedCount": [.text("已选择 "), .arg("count"), .text(" 项")],
-        "sessions.listClearSelection": [.text("清除选择")],
-        "sessions.listComplete": [.text("完成")],
-        "sessions.listMoveToOpen": [.text("移到开启")],
-        "sessions.listMoveToTrash": [.text("移到废纸篓")],
-        "sessions.listDelete": [.text("删除")],
-        "sessions.listDeleteEllipsis": [.text("删除…")],
-        "sessions.listDeletePermanently": [.text("永久删除")],
-        "sessions.listDeletePermanentlyEllipsis": [.text("永久删除…")],
-        "sessions.listDeletePermanentlyTitle": [.text("永久删除？")],
-        "sessions.listDeletePermanentlyDetail": [.text("此会话及其完整记录将被永久删除，且无法撤销。")],
-        "sessions.listDeleteCountTitle": [.text("永久删除 "), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("？")],
-        "sessions.listDeleteCountDetail": [.text("这些会话及其完整记录将被永久删除，且无法撤销。")],
-        "sessions.listWithdrawTitle": [.plural("count", ["one": [.text("其中 1 个会话有问题待你回答")], "other": [.text("其中 "), .arg("count"), .text(" 个会话有问题待你回答")]])],
-        "sessions.listWithdrawAction": [.text("完成并撤回")],
-        "sessions.listWithdrawDetail": [.text("完成后，这些未回答的问题会被撤回，各会话将按无人回答继续。")],
-        "sessions.listCannotComplete": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("现在无法完成")],
-        "sessions.listAutoDeletes": [.text("30 天后自动删除")],
-        "sessions.listEmptyTrash": [.text("清空废纸篓")],
-        "sessions.listEmptyTrashEllipsis": [.text("清空废纸篓…")],
-        "sessions.listEmptyTrashTitle": [.text("清空废纸篓？")],
-        "sessions.listEmptyTrashDetail": [.plural("count", ["one": [.arg("workspace"), .text(" 废纸篓中的 1 个会话及其完整记录将被永久删除，且无法恢复。")], "other": [.arg("workspace"), .text(" 废纸篓中的全部 "), .arg("count"), .text(" 个会话及其完整记录将被永久删除，且无法恢复。")]])],
-        "sessions.listActionUnavailable": [.text("会话当前状态下无法执行此操作。")],
-        "sessions.listRefreshFirst": [.text("请先刷新列表再进行更改。")],
-        "sessions.listSaving": [.text("正在保存…")],
-        "sessions.listRename": [.text("重命名…")],
-        "sessions.listRenameSession": [.text("重命名会话")],
-        "sessions.listShare": [.text("共享")],
-        "sessions.listShareEllipsis": [.text("共享…")],
-        "sessions.listShareSession": [.text("共享会话")],
-        "sessions.listPin": [.text("置顶")],
-        "sessions.listUnpin": [.text("取消置顶")],
-        "sessions.listSessionName": [.text("会话名称")],
-        "sessions.listShared": [.text("共享")],
-        "sessions.listCompletedToast": [.text("会话已完成")],
-        "sessions.listCompleteFailed": [.text("无法完成该会话")],
-        "sessions.listCompleteProjectFailed": [.text("无法完成该项目的会话")],
-        "sessions.listMovedToOpen": [.text("已移到开启")],
-        "sessions.listMoveToOpenFailed": [.text("无法移到开启")],
-        "sessions.listMovedToTrash": [.text("已移到废纸篓")],
-        "sessions.listMoveToTrashFailed": [.text("无法移到废纸篓")],
-        "sessions.listRenameFailed": [.text("无法重命名该会话")],
-        "sessions.listNoPermission": [.text("你无权访问此内容。")],
-        "sessions.listItemGone": [.text("此内容已不可用。")],
-        "sessions.listItemChanged": [.text("此内容已更改，请刷新后重试。")],
-        "sessions.listAccessChanged": [.text("你的访问权限已更改，请重试。")],
-        "sessions.listCannotReach": [.text("无法连接到 Orbit，请检查网络连接后重试。")],
-        "sessions.listLoadFailed": [.text("无法从 Orbit 加载此内容，请重试。")],
-        "sessions.listUnreadable": [.text("Orbit 返回了无法读取的列表，请重试。")],
-        "sessions.listFolderGone": [.text("它可能已被删除或移动。")],
-        "sessions.listWorkspaceLabel": [.text("工作区："), .arg("name")],
-        "sessions.listShowing": [.text("正在显示"), .arg("view")],
-        "sessions.listSwitchLabel": [.arg("subject"), .text("："), .arg("name"), .text("。切换")],
-        "sessions.listEngine": [.text("引擎")],
-        "sessions.listEngineSwitch": [.text("引擎："), .arg("engine"), .text("。切换")],
-        "sessions.listConnectProvider": [.text("连接提供商…")],
-        "sessions.listFixIt": [.text("修复")],
-        "sessions.listOnThisRunner": [.text("此运行器上"), .arg("reason"), .text(" · "), .arg("action")],
-        "sessions.listNewProjectTitle": [.text("新建项目")],
-        "sessions.listNewProjectDetail": [.text("描述你想完成的事情，一起确定目标、验收标准和任务拆分。")],
-        "sessions.listNewProjectStrip": [.text("这将创建一个新项目")],
-        "sessions.listNewProjectStripDetail": [.text("描述你想要的结果；Orbit 会先阅读代码仓库，再与你一起制定计划")],
-        "sessions.listNewProjectDismiss": [.text("取消新建项目")],
-        "sessions.listWorkspaceSettings": [.arg("name"), .text("设置")],
-        "sessions.listFormGeneral": [.text("通用")],
-        "sessions.listFormName": [.text("名称")],
-        "sessions.listFormNameExample": [.text("例如 tea-cli builder")],
-        "sessions.listFormWorkDir": [.text("工作目录")],
-        "sessions.listFormWorkDirExample": [.text("运行器上的 /path/to/project（可选）")],
-        "sessions.listFormMachines": [.text("机器")],
-        "sessions.listFormSessions": [.text("会话")],
-        "sessions.listFormEffort": [.text("推理强度")],
-        "sessions.listFormEnvironment": [.text("Agent 环境")],
-        "sessions.listFormInstructions": [.text("指令")],
-        "sessions.listFormInstructionsHint": [.text("会添加到每次运行的指令中（可选）。")],
-        "sessions.listFormEnvHint": [.text("环境变量编辑功能即将推出。")],
-        "sessions.listFormDisable": [.text("停用工作区")],
-        "sessions.listFormDisableHint": [.text("停用后，在重新启用之前不会在此启动新会话。")],
-        "sessions.listFormDelete": [.text("删除工作区")],
-        "sessions.listFormDeleteTitle": [.text("删除 "), .arg("name"), .text("？")],
-        "sessions.listLeaveFailed": [.text("无法退出")],
-        "sessions.listSwipeNew": [.text("新建")],
-        "sessions.listSwipeRename": [.text("重命名")],
-        "sessions.listRecap": [.text("回顾")],
-        "sessions.listHideRecap": [.text("隐藏回顾")],
-        "sessions.folderFolder": [.text("文件夹")],
-        "sessions.folderActions": [.text("文件夹操作")],
-        "sessions.folderActionsHelp": [.text("重命名或删除此文件夹")],
-        "sessions.folderBack": [.text("返回 "), .arg("workspace")],
-        "sessions.folderBackToList": [.text("返回工作区的会话")],
-        "sessions.folderNewSession": [.text("新建会话")],
-        "sessions.folderNewFolder": [.text("新建文件夹…")],
-        "sessions.folderNewFolderTitle": [.text("新建文件夹")],
-        "sessions.folderNewFolderAppears": [.text("它会显示在此列表顶部。")],
-        "sessions.folderNewFolderMovesInto": [.text("会话会移入其中。")],
-        "sessions.folderNewFolderName": [.text("新文件夹名称")],
-        "sessions.folderDialogNew": [.text("新建文件夹")],
-        "sessions.folderDialogOptions": [.text("文件夹选项")],
-        "sessions.folderDialogName": [.text("文件夹名称")],
-        "sessions.folderDialogDelete": [.text("删除文件夹…")],
-        "sessions.folderDelete": [.text("删除文件夹…")],
-        "sessions.folderDeleteTitle": [.text("删除“"), .arg("name"), .text("”？")],
-        "sessions.folderDeleteMessage": [.text("其中的会话会移回列表，不会删除任何会话。")],
-        "sessions.folderTrashLeaves": [.text("打开工作区的废纸篓")],
-        "sessions.folderRenameTitle": [.text("重命名文件夹")],
-        "sessions.folderEditHint": [.text("按 Enter 保存 · 按 Esc 取消")],
-        "sessions.folderNamePlaceholder": [.text("名称")],
-        "sessions.folderCreate": [.text("创建")],
-        "sessions.folderCouldNotRename": [.text("无法重命名文件夹")],
-        "sessions.folderCouldNotDelete": [.text("无法删除文件夹")],
-        "sessions.folderCouldNotCreate": [.text("无法创建文件夹")],
-        "sessions.folderNameTaken": [.arg("workspace"), .text(" 中已有名为“"), .arg("name"), .text("”的文件夹，请换一个名称。")],
-        "sessions.folderRenameFailure": [.text("无法重命名文件夹："), .arg("reason"), .text("。")],
-        "sessions.folderCreateFailure": [.text("无法创建文件夹："), .arg("reason"), .text("。")],
-        "sessions.folderDeleteFailure": [.text("无法删除文件夹："), .arg("reason"), .text("。")],
-        "sessions.folderSomethingWrong": [.text("出了点问题")],
-        "sessions.folderSearchIn": [.text("在“"), .arg("folder"), .text("”中搜索")],
-        "sessions.folderSearchInEllipsis": [.text("在“"), .arg("folder"), .text("”中搜索…")],
-        "sessions.folderClearTag": [.text("清除“"), .arg("tag"), .text("”筛选")],
-        "sessions.folderThisFolder": [.text("此文件夹")],
-        "sessions.folderEmptyIn": [.arg("place"), .text("中没有会话。")],
-        "sessions.folderEmptyCompletedIn": [.arg("place"), .text("中没有已完成的会话。")],
-        "sessions.folderEmptyTaggedIn": [.arg("place"), .text("中没有带“"), .arg("tag"), .text("”标签的会话。")],
-        "sessions.folderEmptyCompletedTaggedIn": [.arg("place"), .text("中没有带“"), .arg("tag"), .text("”标签的已完成会话。")],
-        "sessions.folderNothing": [.text("此文件夹为空")],
-        "sessions.folderNoneCompleted": [.text("此文件夹中没有已完成的会话")],
-        "sessions.folderNoneTrash": [.text("此文件夹中没有废纸篓会话")],
-        "sessions.folderNoneTagged": [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的会话")],
-        "sessions.folderNoneCompletedTagged": [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的已完成会话")],
-        "sessions.folderNoneTrashTagged": [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的废纸篓会话")],
-        "sessions.folderMenuLabel": [.text("文件夹视图、筛选和操作，"), .arg("view")],
-        "sessions.folderSessions": [.arg("count"), .text(" 个会话")],
-        "sessions.folderHeldByFullRunner": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("正在等待空闲槽位")],
-        "sessions.folderMove": [.text("移动")],
-        "sessions.folderMoveEllipsis": [.text("移动…")],
-        "sessions.folderMoveSession": [.text("移动会话")],
-        "sessions.folderNoFolder": [.text("不放入文件夹")],
-        "sessions.folderNoFolderSentence": [.text("不放入文件夹")],
-        "sessions.folderFolderIn": [.arg("workspace"), .text(" 中的文件夹")],
-        "sessions.folderAnotherWorkspace": [.text("移到其他工作区")],
-        "sessions.folderAnotherWorkspaceSentence": [.text("移到其他工作区")],
-        "sessions.folderInThisWorkspace": [.text("在此工作区中")],
-        "sessions.folderThisWorkspace": [.text("此工作区")],
-        "sessions.folderLoadingWorkspaces": [.text("正在加载工作区…")],
-        "sessions.folderLoadingDestinations": [.text("正在加载目标位置…")],
-        "sessions.folderMoveUnavailable": [.text("无法移动")],
-        "sessions.folderMoving": [.text("正在移动…")],
-        "sessions.folderCoordinatorOf": [.arg("project"), .text(" 的协调者")],
-        "sessions.folderCoordinatorMoves": [.text("项目的协调者会随之移动。")],
-        "sessions.folderMovedTo": [.text("已移到“"), .arg("folder"), .text("”")],
-        "sessions.folderMovedOut": [.text("已移出“"), .arg("folder"), .text("”")],
-        "sessions.folderMovedOutOfFolder": [.text("已移出文件夹")],
-        "sessions.folderMovedToWorkspace": [.text("已移到 "), .arg("workspace")],
-        "sessions.folderMoveFailed": [.text("无法移动该会话")],
-        "sessions.folderMoveFailedShort": [.text("无法移动会话")],
-        "sessions.folderCannotMoveTo": [.text("它无法移到 "), .arg("workspace"), .text("。")],
-        "sessions.folderSameRunner": [.text("同一运行器，对话会原样保留。")],
-        "sessions.folderSameRunnerNamed": [.text("同一运行器（"), .arg("runner"), .text("），对话会原样保留。")],
-        "sessions.folderOtherRunner": [.text("其他运行器。对话会根据 Orbit 的记录重建，较早的部分会为 Agent 生成摘要。")],
-        "sessions.folderOtherRunnerNamed": [.text("其他运行器（"), .arg("runner"), .text("）。对话会根据 Orbit 的记录重建，较早的部分会为 Agent 生成摘要。")],
-        "sessions.folderRunsOn": [.text("它在 "), .arg("runner"), .text(" 上运行。")],
-        "sessions.folderWorksIn": [.text("从你的下一条消息起，Agent 将在 "), .arg("folder"), .text(" 中工作。")],
-        "sessions.folderRunnerOffline": [.arg("runner"), .text(" 已离线：你的下一条消息会等它上线。")],
-        "sessions.folderTheRunnerOffline": [.text("运行器已离线：你的下一条消息会等它上线。")],
-        "sessions.folderConfirmTitle": [.text("移到 "), .arg("workspace"), .text("？")],
-        "sessions.folderConfirmCoordinatorTitle": [.text("将协调者移到 "), .arg("workspace"), .text("？")],
-        "sessions.folderConfirmConversation": [.text("对话会随之移动。你的下一条消息会在 "), .arg("workspace"), .text(" 中继续。")],
-        "sessions.folderConfirmSummarized": [.text("对话较早的部分会为 Agent 生成摘要。")],
-        "sessions.folderConfirmCoordinates": [.arg("project"), .text(" 此后将在 "), .arg("workspace"), .text(" 中协调，它的行会移到 "), .arg("workspace"), .text(" 的列表。其任务会在原处继续运行。")],
-        "sessions.folderConfirmUpdatesWait": [.text("在你再次发送消息之前，Orbit 关于该项目的更新会保留在项目页面上。")],
-        "sessions.folderFilesStay": [.text("目前的更改会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")],
-        "sessions.folderFilesUnmerged": [.plural("count", ["one": [.text("1 个已更改的文件尚未合并到 "), .arg("target"), .text("，会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")], "other": [.arg("count"), .text(" 个已更改的文件尚未合并到 "), .arg("target"), .text("，会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")]])],
-        "sessions.tagTags": [.text("标签")],
-        "sessions.tagTagsEllipsis": [.text("标签…")],
-        "sessions.tagTagsOf": [.text("标签："), .arg("names")],
-        "sessions.tagSave": [.text("保存标签")],
-        "sessions.tagNew": [.text("新标签")],
-        "sessions.tagCreate": [.text("创建标签")],
-        "sessions.tagCreateNamed": [.text("创建 "), .arg("name")],
-        "sessions.tagCreateQuoted": [.text("创建“"), .arg("name"), .text("”")],
-        "sessions.tagCreating": [.text("正在创建…")],
-        "sessions.tagCreateFailed": [.text("无法创建标签")],
-        "sessions.tagOnSession": [.text("此会话的标签")],
-        "sessions.tagRecent": [.text("最近使用")],
-        "sessions.tagNewest": [.text("最新")],
-        "sessions.tagAllCount": [.text("全部 "), .arg("count"), .text(" 个标签…")],
-        "sessions.tagAllTags": [.text("全部标签")],
-        "sessions.tagSearchOrCreate": [.text("搜索或创建标签")],
-        "sessions.tagColors": [.text("颜色")],
-        "sessions.displayQueued": [.text("排队中")],
-        "sessions.displayRunning": [.text("运行中")],
-        "sessions.displayIdle": [.text("空闲")],
-        "sessions.displaySandboxQueued": [.text("沙盒正在等待空位")],
-        "sessions.displayRunnerStopped": [.text("运行器已停止")],
-        "sessions.displayRunnerStoppedLine": [.text("运行器已停止，重启后继续")],
-        "sessions.displayFailed": [.text("失败")],
-        "sessions.displayRetrying": [.text("正在重试")],
-        "sessions.displayOnHold": [.text("已搁置")],
-        "sessions.displayAccountPaused": [.text("账号已暂停")],
-        "sessions.displayRunnerUnreachable": [.text("无法连接运行器")],
-        "sessions.displayBackground": [.text("后台工作运行中")],
-        "sessions.displayWillResume": [.text("将自动继续")],
-        "sessions.displayRunningInBackground": [.text("后台运行中")],
-        "sessions.displayWaitingToResume": [.text("等待继续")],
-        "sessions.displayAwaitingReply": [.text("等待回复")],
-        "sessions.displayFinished": [.text("已结束")],
-        "sessions.displayInterrupted": [.text("已中断")],
-        "sessions.displayEnded": [.text("已停止")],
-        "sessions.displayWaitingForOwner": [.text("等待所有者")],
-        "sessions.displayTasksRunning": [.plural("count", ["one": [.arg("count"), .text(" 个任务运行中")], "other": [.arg("count"), .text(" 个任务运行中")]])],
-        "sessions.displayTasksQueued": [.plural("count", ["one": [.arg("count"), .text(" 个任务排队中")], "other": [.arg("count"), .text(" 个任务排队中")]])],
-        "sessions.displayTasksDone": [.plural("count", ["one": [.text("已完成 "), .arg("done"), .text("/"), .arg("count"), .text(" 个任务")], "other": [.text("已完成 "), .arg("done"), .text("/"), .arg("count"), .text(" 个任务")]])],
-        "sessions.displayCountRunning": [.arg("count"), .text(" 个运行中")],
-        "sessions.displayCountQueued": [.arg("count"), .text(" 个排队中")],
-        "sessions.displayCountOpen": [.arg("count"), .text(" 个未开始")],
-        "sessions.displayCountFailed": [.arg("count"), .text(" 个失败")],
-        "sessions.displaySuffixResumeOpen": [.text("发送消息会将此会话恢复到开启。")],
-        "sessions.displaySuffixResume": [.text("发送消息即可继续此会话。")],
-        "sessions.displaySuffixNew": [.text("发送消息会新建会话。")],
-        "sessions.displaySuffixManaged": [.arg("runner"), .text(" 目前无法接收消息。")],
-        "sessions.displaySuffixOffline": [.text("运行器离线，请将其上线后继续。")],
-        "sessions.displayEndedTaskFinished": [.text("关联任务已完成，会话已结束。")],
-        "sessions.displayEndedFinished": [.text("会话已结束。")],
-        "sessions.displayEndedRetrying": [.text("正在自动重试。")],
-        "sessions.displayEndedInterrupted": [.text("会话已中断。")],
-        "sessions.displayEndedFailed": [.text("会话失败。")],
-        "sessions.displayEndedCompleted": [.text("会话已完成。")],
-        "sessions.displayEndedCancelled": [.text("会话已取消。")],
-        "sessions.displayEndedTaskDone": [.text("关联任务已完成，会话已停止。")],
-        "sessions.displayEndedIdle": [.text("会话因长时间空闲已自动停止。")],
-        "sessions.displayEndedPlain": [.text("会话已停止。")],
-        "sessions.lineRunning": [.text("运行中…")],
-        "sessions.lineRunningTool": [.text("正在运行 "), .arg("tool"), .text("…")],
-        "sessions.lineRunningAgents": [.plural("count", ["one": [.text("Agent 运行中")], "other": [.arg("count"), .text(" 个 Agent 运行中")]])],
-        "sessions.lineRunningAgentsEllipsis": [.plural("count", ["one": [.text("Agent 运行中…")], "other": [.arg("count"), .text(" 个 Agent 运行中…")]])],
-        "sessions.lineAgentDoing": [.plural("count", ["one": [.text("Agent："), .arg("title"), .text("…")], "other": [.arg("count"), .text(" 个 Agent 运行中 · "), .arg("title"), .text("…")]])],
-        "sessions.lineBackground": [.plural("count", ["one": [.text("后台进程运行中")], "other": [.arg("count"), .text(" 个后台进程运行中")]])],
-        "sessions.lineBackgroundEllipsis": [.plural("count", ["one": [.text("后台进程运行中…")], "other": [.arg("count"), .text(" 个后台进程运行中…")]])],
-        "sessions.lineSaid": [.arg("sender"), .text("："), .arg("text")],
-        "sessions.lineYou": [.text("你")],
-        "sessions.lineWaitingForReply": [.text("等待你回复")],
-        "sessions.lineSucceeded": [.text("已成功")],
-        "sessions.lineDisconnected": [.text("已断开连接")],
-        "sessions.lineWaitingForApproval": [.text("等待批准")],
-        "sessions.lineApproveMerge": [.text("批准合并到 "), .arg("branch")],
-        "sessions.lineCoordinatorQuestion": [.text("协调者有问题")],
-        "sessions.lineEscalated": [.text("已转交给你")],
-        "sessions.linePaused": [.text("已暂停")],
-        "sessions.lineLandedUnconfirmed": [.text("未经你确认已合入")],
-        "sessions.lineNeedsReply": [.text("需要你回复")],
-        "sessions.lineWaitingCount": [.arg("count"), .text(" 项待处理")],
-        "sessions.lineWaitingAbove": [.text("上方有 "), .arg("count"), .text(" 项待处理")],
-        "sessions.lineWaitingBelow": [.text("下方有 "), .arg("count"), .text(" 项待处理")],
-        "sessions.lineOpenQuestions": [.plural("count", ["one": [.arg("count"), .text(" 个待回答的问题")], "other": [.arg("count"), .text(" 个待回答的问题")]])],
-        "sessions.lineOpenQuestionsAbove": [.plural("count", ["one": [.text("上方有 "), .arg("count"), .text(" 个待回答的问题")], "other": [.text("上方有 "), .arg("count"), .text(" 个待回答的问题")]])],
-        "sessions.lineOpenQuestionsBelow": [.plural("count", ["one": [.text("下方有 "), .arg("count"), .text(" 个待回答的问题")], "other": [.text("下方有 "), .arg("count"), .text(" 个待回答的问题")]])],
-        "sessions.lineSessionsNeedYou": [.arg("count"), .text(" 个会话待你处理")],
-        "sessions.lineSessionNeedsYou": [.arg("name"), .text(" 待你处理")],
-        "sessions.lineDecisionForYou": [.text("待你决定")],
-        "sessions.lineKeyNeeded": [.text("需要密钥")],
-        "sessions.lineStepsForYou": [.text("需要你操作")],
-        "sessions.lineConfirmForYou": [.text("待你确认")],
-        "sessions.lineCreateWiki": [.text("创建 Wiki")],
-        "sessions.lineApproveMoves": [.plural("count", ["one": [.text("批准移动任务")], "other": [.text("批准移动 "), .arg("count"), .text(" 个任务")]])],
-        "sessions.projectProgressHint": [.arg("sessions"), .text(" 个会话 · "), .arg("running"), .text(" 个运行中")],
-        "sessions.projectMarkHint": [.arg("title"), .text(" · 打开其会话")],
-        "sessions.projectMarkProgressHint": [.arg("title"), .text(" · 已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" · 打开其会话")],
-        "sessions.projectNoCoordinator": [.text("没有协调者")],
-        "sessions.projectCoordinatorFailed": [.text("协调者失败")],
-        "sessions.projectCoordinatorRetrying": [.text("协调者正在重试")],
-        "sessions.projectCoordinatorEnded": [.text("协调者已停止")],
-        "sessions.projectProject": [.text("项目")],
-        "sessions.projectOpenSession": [.text("打开会话")],
-        "sessions.projectComplete": [.text("完成")],
-        "sessions.projectOpenCoordinator": [.text("打开协调者")],
-        "sessions.projectSessions": [.text("会话")],
-        "sessions.projectOpenProject": [.text("打开项目")],
-        "sessions.projectPause": [.text("暂停")],
-        "sessions.projectResume": [.text("继续")],
-        "sessions.projectPausedAtLimit": [.text("已达每日上限，已暂停")],
-        "sessions.projectPausedAtLimitCount": [.text("已达每日上限，已暂停 · 今天 "), .arg("observed"), .text("/"), .arg("limit")],
-        "sessions.projectPausedRuns": [.text("已暂停 · "), .plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]]), .text("正在收尾")],
-        "sessions.projectPaused": [.text("已暂停")],
-        "sessions.projectPausedAgo": [.text("已暂停 · "), .arg("ago")],
-        "sessions.projectPausedTitle": [.text("项目已暂停")],
-        "sessions.projectPausedStill": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]]), .text("仍在进行 · 不会启动或合并新内容")],
-        "sessions.projectPausedNothingNew": [.text("不会启动或合并新内容")],
-        "sessions.projectResumedTitle": [.text("已继续")],
-        "sessions.projectResumedLimitNote": [.text("每日上限未提高 · 可在项目页面更改")],
-        "sessions.projectPauseRefused": [.text("无法暂停该项目")],
-        "sessions.projectResumeRefused": [.text("无法继续该项目")],
-        "sessions.projectOnlyOwnerPause": [.text("只有项目所有者可以暂停")],
-        "sessions.projectOnlyOwnerResume": [.text("只有项目所有者可以继续")],
-        "sessions.projectNotStartedYet": [.text("项目尚未开始")],
-        "sessions.projectUndoDescription": [.text("继续项目")],
-        "sessions.projectPageSubtitle": [.text("项目 · "), .arg("count"), .text(" 个会话")],
-        "sessions.projectStatusOpen": [.text("进行中")],
-        "sessions.projectStatusDone": [.text("已完成")],
-        "sessions.projectStatusCancelled": [.text("已取消")],
-        "sessions.projectStatusUnknown": [.text("未知")],
-        "sessions.projectUnread": [.text("无法加载会话")],
-        "sessions.projectCoordinatorSection": [.text("协调者")],
-        "sessions.projectPageProgress": [.text("已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" · "), .arg("running"), .text(" 个运行中")],
-        "sessions.projectPageNotStarted": [.text("未开始 · "), .plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])],
-        "sessions.projectStartAsked": [.arg("ago"), .text("请求")],
-        "sessions.projectSuggestMain": [.text("直接合入 "), .arg("branch"), .text(" · 同时 "), .arg("count"), .text(" 个")],
-        "sessions.projectSuggestBranch": [.text("项目分支 · 同时 "), .arg("count"), .text(" 个")],
-        "sessions.projectSuggestWhenCommits": [.text("任务提交后合入项目分支 · 同时 "), .arg("count"), .text(" 个")],
-        "sessions.projectStartReview": [.text("查看并开始")],
-        "sessions.projectStartNotAsked": [.text("协调者尚未请求")],
-        "sessions.projectStartHint": [.text("打开开始卡片：验收标准、计划和运行方式。")],
-        "sessions.projectLeadConflict": [.text("正在解决合并冲突")],
-        "sessions.projectLeadChecksFailed": [.text("检查失败")],
-        "sessions.projectLeadIntegrationError": [.text("正在处理集成错误")],
-        "sessions.projectLeadTaskFailed": [.text("正在处理失败的任务")],
-        "sessions.projectLeadDeliveryReview": [.text("正在审核交付")],
-        "sessions.projectLeadUnobserved": [.text("正在处理尚未合入的工作")],
-        "sessions.projectNoReportYet": [.text("尚无汇报")],
-        "sessions.projectNoReportFor": [.arg("minutes"), .text(" 分钟无汇报")],
-        "sessions.projectTimedOut": [.text("已超时")],
-        "sessions.projectNoWord": [.text("运行器无响应")],
-        "sessions.projectNoWordFor": [.text("运行器无响应 · "), .arg("minutes"), .text(" 分钟")],
-        "sessions.projectNoProgressFor": [.arg("minutes"), .text(" 分钟无进展")],
-        "sessions.projectMergeCheck": [.text("合并检查")],
-        "sessions.projectMergeTo": [.text("合并到 "), .arg("branch")],
-        "sessions.projectCandidatePreparing": [.text("准备中")],
-        "sessions.projectCandidatePlanning": [.text("规划中")],
-        "sessions.projectCandidateVerifying": [.text("验证中")],
-        "sessions.projectCandidateVerifyingCount": [.text("验证中（"), .arg("done"), .text("/"), .arg("total"), .text("）")],
-        "sessions.projectCandidateReviewing": [.text("正在审核结果")],
-        "sessions.projectCandidateLanding": [.text("合入中")],
-        "sessions.projectAwaitingPr": [.text("等待 PR")],
-        "sessions.projectAwaitingPrNumber": [.text("等待 PR #"), .arg("number")],
-        "sessions.projectLandingJobs": [.text("合入 · "), .plural("count", ["one": [.arg("count"), .text(" 个作业")], "other": [.arg("count"), .text(" 个作业")]])],
-        "sessions.projectJobsCount": [.arg("job"), .text(" "), .arg("count"), .text(" 个作业")],
-        "sessions.projectJobIntegration": [.text("集成")],
-        "sessions.projectJobLanding": [.text("合入")],
-        "sessions.projectJobStaging": [.text("暂存")],
-        "sessions.projectJobObservation": [.text("观察")],
-        "sessions.projectJobPreparing": [.text("准备候选版本")],
-        "sessions.projectJobVerifying": [.text("验证")],
-        "sessions.projectJobLandingTo": [.text("合入 "), .arg("branch")],
-        "sessions.projectStateQueued": [.text("排队中")],
-        "sessions.projectStateRunning": [.text("运行中")],
-        "sessions.projectPhaseFetching": [.text("正在拉取")],
-        "sessions.projectPhaseSyncing": [.text("正在同步 "), .arg("branch")],
-        "sessions.projectPhaseRebasing": [.text("正在变基")],
-        "sessions.projectPhaseMerging": [.text("正在合并")],
-        "sessions.projectPhaseChecking": [.text("检查中")],
-        "sessions.projectPhasePushing": [.text("正在推送")],
-        "sessions.projectPhaseObserving": [.text("正在观察")],
-        "sessions.projectWaitingForYou": [.text("待你处理")],
-        "sessions.projectHideSessions": [.text("隐藏项目会话")],
-        "sessions.projectSessionsButton": [.text("项目会话")],
-        "sessions.projectActive": [.text("活跃")],
-        "sessions.listSearchPlaceholder": [.text("搜索会话…")],
-        "sessions.listRecentIn": [.text("“"), .arg("folder"), .text("”中最近的会话")],
-        "sessions.listSearchEverywhere": [.text("搜索全部")],
-        "sessions.listSearchRemoveHint": [.text("⌫ 移除文件夹")],
-        "sessions.listSearchEmptyIn": [.text("“"), .arg("folder"), .text("”中没有会话。")],
-        "sessions.listSearchEmptyMatchIn": [.text("“"), .arg("folder"), .text("”中没有与“"), .arg("query"), .text("”匹配的会话。")],
-        "sessions.listSearchEmptyMatch": [.text("没有与“"), .arg("query"), .text("”匹配的会话。")],
-        "sessions.listSearchEmpty": [.text("还没有会话。")],
-        "sessions.listSearchFoot": [.text("正在搜索 ID、标题、消息、工作区和任务")],
-        "sessions.listSearchTop": [.arg("total"), .text(" 个匹配会话中的前 "), .arg("shown"), .text(" 个")],
-        "sessions.listSearchWikiIdle": [.text("输入以搜索 Wiki 条目")],
-        "sessions.listSearchWikiFoot": [.text("正在搜索 Wiki 条目")],
-        "sessions.listSearchWikiEmpty": [.text("没有与“"), .arg("query"), .text("”匹配的 Wiki 条目。")],
-        "sessions.listSearchNoTopic": [.text("无主题")],
-        "sessions.listSearchTypeMore": [.text("仅匹配名称，再输入"), .plural("count", ["one": [.text(" "), .arg("count"), .text(" 个字符")], "other": [.text(" "), .arg("count"), .text(" 个字符")]]), .text("可搜索消息内容。")],
-        "sessions.listSearchByWord": [.text("没有完全匹配，正在按词匹配名称。搜索消息内容需要输入完整词句。")],
-        "sessions.listSearchKeys": [.tag(0, [.text("↑↓")]), .text(" 移动 "), .tag(1, [.text("↵")]), .text(" 打开 "), .tag(2, [.text("esc")]), .text(" 关闭")],
-        "sessions.listSearchInId": [.text("匹配 ID")],
-        "sessions.listSearchInPrompt": [.text("匹配首条消息")],
-        "sessions.listSearchInReply": [.text("匹配最近回复")],
-        "sessions.listSearchInMessage": [.text("匹配消息")],
-        "sessions.listSearchInBranch": [.text("匹配分支")],
-        "sessions.listSearchInWorkspace": [.text("匹配工作区")],
-        "sessions.listSearchInTask": [.text("匹配任务")],
-        "sessions.folderStateNeedsYou": [.arg("waiting"), .text(" 项待你处理，"), .arg("count"), .text(" 个会话")],
-        "sessions.folderStateRunning": [.text("会话运行中，"), .arg("count"), .text(" 个会话")],
-        "sessions.approvalUnanswerable": [.text("本轮已结束，在此回答不会有人收到。如果仍有必要，请发送一条新消息说明。")],
-        "sessions.approvalNoLongerWaiting": [.text("不再等待回答")],
-        "sessions.approvalDeclinePlaceholder": [.text("说说应该改为怎么做…")],
-        "sessions.approvalChatEmoji": [.text("💬 聊聊这个")],
-        "sessions.approvalAgent": [.text("智能体")],
-        "sessions.approvalAgentNamed": [.text("智能体 · "), .arg("name")],
-        "sessions.approvalApprove": [.text("批准")],
-        "sessions.approvalReject": [.text("拒绝")],
-        "sessions.approvalAllow": [.text("允许")],
-        "sessions.approvalAllowRemember": [.text("允许并记住 ")],
-        "sessions.approvalDeny": [.text("拒绝")],
-        "sessions.approvalAlwaysAllow": [.text("始终允许")],
-        "sessions.approvalAlwaysAllowHint": [.text("不再询问此类调用，在此会话及该工作区的其他会话中均生效："), .arg("rules"), .text("。可在工作区设置中撤销。")],
-        "sessions.approvalAlwaysAllowRemembers": [.text("“始终允许”将记住：")],
-        "sessions.approvalMore": [.text("还有 "), .arg("count"), .text(" 项")],
-        "sessions.approvalPlanConfirm": [.text("📋 确认：退出计划模式并按此计划执行？")],
-        "sessions.approvalPlanReady": [.text("计划已就绪，等待审阅。")],
-        "sessions.approvalPlanReview": [.text("审阅此计划")],
-        "sessions.approvalPlanApprove": [.text("批准并执行")],
-        "sessions.approvalPlanKeep": [.text("继续规划")],
-        "sessions.approvalDagConfirm": [.text("🔗 确认：调整 "), .arg("list"), .text(" 中的依赖关系？")],
-        "sessions.approvalDagTitle": [.text("调整 "), .arg("list"), .text(" 中的依赖关系？")],
-        "sessions.approvalDagBadge": [.text("依赖关系")],
-        "sessions.approvalDagSummary": [.arg("changes"), .text(" 处变更 · 依赖边 "), .arg("before"), .text(" → "), .arg("after")],
-        "sessions.approvalDagRunnable": [.plural("count", ["one": [.arg("count"), .text(" 个任务变为可运行，将在下一次调度时开始")], "other": [.arg("count"), .text(" 个任务变为可运行，将在下一次调度时开始")]])],
-        "sessions.approvalDagStops": [.plural("count", ["one": [.arg("count"), .text(" 个任务不再可运行")], "other": [.arg("count"), .text(" 个任务不再可运行")]])],
-        "sessions.approvalDagManual": [.plural("count", ["one": [.arg("count"), .text(" 个任务不再等待，但需要手动开始")], "other": [.arg("count"), .text(" 个任务不再等待，但需要手动开始")]])],
-        "sessions.approvalDagNoChange": [.text("没有任务改变状态，仅改写依赖边")],
-        "sessions.approvalDagCycle": [.text("已拒绝：这些变更会形成循环依赖 — "), .arg("path")],
-        "sessions.approvalDagEdgesWritten": [.text("写入的依赖边")],
-        "sessions.approvalDagWaitsOn": [.arg("task"), .text(" 等待 "), .arg("dependency")],
-        "sessions.approvalDagNoLongerWaitsOn": [.arg("task"), .text(" 不再等待 "), .arg("dependency")],
-        "sessions.approvalDagAlreadySo": [.text("已是如此")],
-        "sessions.approvalDagAlreadySoLine": [.arg("line"), .text("（已是如此）")],
-        "sessions.approvalDagChanges": [.text("因此改变状态的任务")],
-        "sessions.approvalDagEdges": [.text("依赖边 "), .arg("before"), .text(" → "), .arg("after")],
-        "sessions.approvalDagApply": [.text("应用变更")],
-        "sessions.approvalThisList": [.text("此列表")],
-        "sessions.approvalBatchConfirm": [.plural("count", ["one": [.text("🧩 确认：创建 "), .arg("count"), .text(" 个任务？")], "other": [.text("🧩 确认：创建 "), .arg("count"), .text(" 个任务？")]])],
-        "sessions.approvalBatchTitle": [.text("创建 "), .arg("count"), .text(" 个任务？")],
-        "sessions.approvalBatchCreate": [.plural("count", ["one": [.text("创建 "), .arg("count"), .text(" 个任务")], "other": [.text("创建 "), .arg("count"), .text(" 个任务")]])],
-        "sessions.approvalBatchInto": [.text("加入 "), .arg("lists")],
-        "sessions.approvalBatchEdges": [.plural("count", ["one": [.arg("count"), .text(" 条依赖边")], "other": [.arg("count"), .text(" 条依赖边")]])],
-        "sessions.approvalBatchTasks": [.text("任务")],
-        "sessions.approvalBatchTasksShape": [.text("任务 — "), .arg("shape")],
-        "sessions.approvalBatchShapeSingle": [.text("单个任务")],
-        "sessions.approvalBatchShapeIndependent": [.arg("count"), .text(" 个独立任务")],
-        "sessions.approvalBatchShapeChain": [.arg("count"), .text(" 个任务依次执行")],
-        "sessions.approvalBatchShapeAfterOne": [.text("1 个完成后 "), .arg("width"), .text(" 个并行")],
-        "sessions.approvalBatchShapeLevels": [.arg("depth"), .text(" 层，最多 "), .arg("width"), .text(" 个并行")],
-        "sessions.approvalBatchWaitsOn": [.text("等待 "), .arg("count"), .text(" 个任务")],
-        "sessions.approvalImpactStarting": [.plural("count", ["one": [.arg("count"), .text(" 个将在一分钟内开始运行")], "other": [.arg("count"), .text(" 个将在一分钟内开始运行")]])],
-        "sessions.approvalImpactWaiting": [.plural("count", ["one": [.arg("count"), .text(" 个等待前置任务")], "other": [.arg("count"), .text(" 个等待前置任务")]])],
-        "sessions.approvalImpactManual": [.plural("count", ["one": [.arg("count"), .text(" 个需要手动开始，不会自动触发")], "other": [.arg("count"), .text(" 个需要手动开始，不会自动触发")]])],
-        "sessions.approvalImpactCannotRun": [.arg("count"), .text(" 个无法运行：未分配、没有运行器、自动运行已关闭或列表已暂停")],
-        "sessions.approvalCreateProjectConfirm": [.text("📁 确认：创建项目“"), .arg("title"), .text("”？")],
-        "sessions.approvalCreateProjectTitle": [.text("创建项目“"), .arg("title"), .text("”？")],
-        "sessions.approvalCreateProjectBadge": [.text("新项目")],
-        "sessions.approvalCreateTaskConfirm": [.text("📝 确认：创建 1 个任务？")],
-        "sessions.approvalCreateTaskTitle": [.text("创建 1 个任务？")],
-        "sessions.approvalCreateTaskBadge": [.text("新任务")],
-        "sessions.approvalCreateIt": [.text("创建")],
-        "sessions.approvalCreateAndStart": [.text("创建并开始")],
-        "sessions.approvalCreateAndStartHint": [.text("创建任务并立即开始运行，之后不会再询问你是否开始。")],
-        "sessions.approvalCreateDoneWhen": [.text("完成条件")],
-        "sessions.approvalCreateCriteriaConfirmedAtStart": [.text("项目启动时会请你确认这些条件。")],
-        "sessions.approvalCreateFoldGoal": [.text("目标（"), .arg("chars"), .text(" 个字符）")],
-        "sessions.approvalCreateFoldDescription": [.text("描述（"), .arg("chars"), .text(" 个字符）")],
-        "sessions.approvalCreateFoldBrief": [.text("简报（"), .arg("chars"), .text(" 个字符）")],
-        "sessions.approvalCreateHideGoal": [.text("收起目标")],
-        "sessions.approvalCreateHideDescription": [.text("收起描述")],
-        "sessions.approvalCreateHideBrief": [.text("收起简报")],
-        "sessions.approvalCreateCoordinatorBind": [.text("此会话将成为该项目的协调者。")],
-        "sessions.approvalCreateCoordinatorStays": [.text("此会话正在协调 "), .arg("project"), .text("，并会继续协调它。")],
-        "sessions.approvalCreateCoordinatorNew": [.text("批准后将创建该项目，并打开一个新的协调者会话。")],
-        "sessions.approvalCreateCoordinatorNewIn": [.text("批准后将创建该项目，并在 "), .arg("workspace"), .text(" 中打开一个新的协调者会话。")],
-        "sessions.approvalCreatedOpenCoordinator": [.text("已创建 · 打开协调者会话")],
-        "sessions.approvalCreatedOpenProject": [.text("已创建 · 打开项目")],
-        "sessions.approvalShowAll": [.text("显示全部")],
-        "sessions.approvalBlockerConfirm": [.text("🚧 确认：此项不再阻塞 "), .arg("project"), .text("？")],
-        "sessions.approvalBlockerTheProject": [.text("该项目")],
-        "sessions.approvalBlockerAbout": [.text("关于 "), .arg("subject")],
-        "sessions.approvalBlockerReason": [.text("智能体表示它不再构成阻塞")],
-        "sessions.approvalBlockerResolve": [.text("解除阻塞")],
-        "sessions.approvalBlockerResolveTitle": [.text("解除阻塞")],
-        "sessions.approvalBlockerUnblock": [.text("解除“"), .arg("project"), .text("”的阻塞？")],
-        "sessions.approvalBlockerUnblockThis": [.text("解除此阻塞？")],
-        "sessions.approvalBlockerBadge": [.text("阻塞")],
-        "sessions.approvalSkipConfirm": [.text("⏭ 确认：跳过合并检查，直接合入 "), .arg("task"), .text("？")],
-        "sessions.approvalSkipThisTask": [.text("此任务")],
-        "sessions.approvalSkipTitle": [.text("跳过检查直接合入？")],
-        "sessions.approvalSkipTaskFallback": [.text("此任务")],
-        "sessions.approvalSkipIn": [.text("位于 "), .arg("project")],
-        "sessions.approvalSkipCommand": [.text("本次合入将跳过合并检查")],
-        "sessions.approvalSkipReason": [.text("智能体表示失败源于检查本身，而非所做的工作")],
-        "sessions.approvalSkipNote": [.text("仅此一次，且只针对本次合入：项目的检查命令保持不变，下一次合入以及每次合并到 "), .arg("branch"), .text(" 仍会照常检查。")],
-        "sessions.approvalSkipAction": [.text("跳过检查并合入")],
-        "sessions.approvalMergeCheck": [.text("合并检查")],
-        "sessions.approvalMergeCheckBadge": [.text("合并检查")],
-        "sessions.approvalMergeCheckNow": [.text("当前")],
-        "sessions.approvalMergeCheckAfter": [.text("变更后")],
-        "sessions.approvalMergeCheckNone": [.text("未配置检查")],
-        "sessions.approvalMergeCheckSeconds": [.arg("count"), .text(" 秒")],
-        "sessions.approvalMergeCheckThisProject": [.text("此项目")],
-        "sessions.approvalDeleteRunnerConfirm": [.text("🗑 确认：删除运行器“"), .arg("name"), .text("”？")],
-        "sessions.approvalDeleteWorkspaceConfirm": [.text("🗑 确认：删除工作区“"), .arg("name"), .text("”？")],
-        "sessions.approvalDeleteRunnerTitle": [.text("删除此运行器？")],
-        "sessions.approvalDeleteWorkspaceTitle": [.text("删除此工作区？")],
-        "sessions.approvalRunnerBadge": [.text("运行器")],
-        "sessions.approvalWorkspaceBadge": [.text("工作区")],
-        "sessions.approvalThisRunner": [.text("此运行器")],
-        "sessions.approvalThisWorkspace": [.text("此工作区")],
-        "sessions.approvalOnRunner": [.text("位于 "), .arg("runner")],
-        "sessions.approvalOnNoRunner": [.text("未关联运行器")],
-        "sessions.approvalDeleteGoesWith": [.text("将一并删除")],
-        "sessions.approvalDeleteNoWorkspaces": [.text("没有工作区与其关联。")],
-        "sessions.approvalDeleteRunnerNote": [.text("这会从你的账号中移除该运行器及其工作区。如需恢复，请重新注册该机器。")],
-        "sessions.approvalDeleteWorkspaceNote": [.text("该工作区会从你的列表中移除，但不会被清除：其会话和任务都会保留，并仍与其关联。")],
-        "sessions.approvalDeleteIt": [.text("删除")],
-        "sessions.approvalWorkspaceCreateConfirm": [.text("⚙️ 确认：创建工作区“"), .arg("name"), .text("”？")],
-        "sessions.approvalWorkspaceChangeConfirm": [.text("⚙️ 确认：更改工作区“"), .arg("name"), .text("”？")],
-        "sessions.approvalWorkspaceCreateTitle": [.text("创建此工作区？")],
-        "sessions.approvalWorkspaceChangeTitle": [.text("更改此工作区？")],
-        "sessions.approvalWorkspaceNote": [.text("此工作区之后的每个会话都会以此启动，不论权限模式。变量可能在引擎启动时就运行代码。")],
-        "sessions.approvalWorkspaceDirectory": [.text("工作目录")],
-        "sessions.approvalWorkspaceBaseInstructions": [.text("基础指令")],
-        "sessions.approvalWorkspaceRuntimeInstructions": [.text("运行时指令")],
-        "sessions.approvalWorkspaceRunner": [.text("运行器")],
-        "sessions.approvalWorkspaceWorktree": [.text("工作树")],
-        "sessions.approvalWorkspaceWorktreeOn": [.text("每个会话使用独立的 git 工作树")],
-        "sessions.approvalWorkspaceWorktreeOff": [.text("会话在共享文件夹中运行")],
-        "sessions.approvalWorkspaceName": [.text("名称")],
-        "sessions.approvalWorkspaceDescription": [.text("描述")],
-        "sessions.approvalWorkspaceMergeTarget": [.text("合并目标")],
-        "sessions.approvalWorkspaceCleared": [.text("已清空")],
-        "sessions.approvalWorkspaceVariables": [.text("环境变量")],
-        "sessions.approvalWorkspaceNoVariables": [.text("无变量")],
-        "sessions.approvalWorkspaceVariablesRemoved": [.text("移除的变量")],
-        "sessions.approvalSaveChanges": [.text("保存更改")],
-        "sessions.approvalProviderAddConfirm": [.text("🔌 确认：添加提供商？")],
-        "sessions.approvalProviderAddNamedConfirm": [.text("🔌 确认：添加提供商“"), .arg("name"), .text("”？")],
-        "sessions.approvalProviderChangeConfirm": [.text("🔌 确认：更改提供商？")],
-        "sessions.approvalProviderChangeNamedConfirm": [.text("🔌 确认：更改提供商“"), .arg("name"), .text("”？")],
-        "sessions.approvalProviderDeleteConfirm": [.text("🔌 确认：删除提供商？")],
-        "sessions.approvalProviderDeleteNamedConfirm": [.text("🔌 确认：删除提供商“"), .arg("name"), .text("”？")],
-        "sessions.approvalProviderAddTitle": [.text("添加此提供商？")],
-        "sessions.approvalProviderChangeTitle": [.text("更改此提供商？")],
-        "sessions.approvalProviderDeleteTitle": [.text("删除此提供商？")],
-        "sessions.approvalProviderBadge": [.text("提供商")],
-        "sessions.approvalProviderAdd": [.text("添加")],
-        "sessions.approvalProviderLabel": [.text("名称")],
-        "sessions.approvalProviderProtocol": [.text("协议")],
-        "sessions.approvalProviderBaseUrl": [.text("Base URL")],
-        "sessions.approvalProviderApiKey": [.text("API 密钥")],
-        "sessions.approvalProviderKeySet": [.text("已设置，不显示")],
-        "sessions.approvalProviderDefaultModel": [.text("默认模型")],
-        "sessions.approvalProviderContext": [.arg("size"), .text(" 上下文")],
-        "sessions.approvalProviderModels": [.text("模型")],
-        "sessions.approvalProviderModelsReplace": [.text("模型 · 将替换当前列表")],
-        "sessions.approvalProviderDefault": [.text("默认")],
-        "sessions.approvalProviderChangeNote": [.text("仅更改所示字段，其他内容保持不变。")],
-        "sessions.approvalProviderDeleteNote": [.text("该提供商及其密钥将从你的账号中移除。")],
-        "sessions.approvalToolRunCommand": [.text("运行命令？")],
-        "sessions.approvalToolEditFile": [.text("编辑文件？")],
-        "sessions.approvalToolWriteFile": [.text("写入文件？")],
-        "sessions.approvalToolReadFile": [.text("读取文件？")],
-        "sessions.approvalToolEditNotebook": [.text("编辑笔记本？")],
-        "sessions.approvalToolFetchPage": [.text("获取网页？")],
-        "sessions.approvalToolSearchWeb": [.text("搜索网络？")],
-        "sessions.approvalToolSearchFiles": [.text("搜索文件？")],
-        "sessions.approvalToolCall": [.text("批准工具调用？")],
-        "sessions.approvalQuestionTitle": [.text("Claude 有问题想问你")],
-        "sessions.approvalQuestionHead": [.text("❓ Claude 有问题想问你")],
-        "sessions.approvalQuestionForYou": [.text("有个问题想问你")],
-        "sessions.approvalQuestionCount": [.plural("count", ["one": [.arg("count"), .text(" 个问题")], "other": [.arg("count"), .text(" 个问题")]])],
-        "sessions.approvalQuestionMultiple": [.text("可多选")],
-        "sessions.approvalQuestionSubmit": [.text("提交")],
-        "sessions.approvalCoordinatorHeading": [.text("协调者有一个问题")],
-        "sessions.approvalCoordinatorFrom": [.text("来自协调者")],
-        "sessions.approvalCoordinatorFromTitle": [.text("此问题由 Orbit 代表协调该项目的对话提出，并非智能体在某一轮中写入此页面的内容。")],
-        "sessions.approvalCoordinatorOther": [.text("其他 — 用我自己的话说明")],
-        "sessions.approvalCoordinatorAnswered": [.text("已回答")],
-        "sessions.approvalCoordinatorWaiting": [.text("正在等待此项目的下一位协调者")],
-        "sessions.approvalCoordinatorQueued": [.text("已排队，协调者将在当前轮次结束后读取")],
-        "sessions.approvalCoordinatorDelivered": [.text("已送达当前协调者")],
-        "sessions.approvalCoordinatorWithdrawn": [.text("已撤回")],
-        "sessions.approvalCoordinatorAnsweredByYou": [.text("由你回答")],
-        "sessions.approvalCoordinatorWithdrawnByCoordinator": [.text("由协调者撤回")],
-        "sessions.approvalCoordinatorWithdrawnByYou": [.text("由你撤回")],
-        "sessions.approvalCoordinatorItWithdrew": [.text("协调者已撤回此问题")],
-        "sessions.approvalCoordinatorYouWithdrew": [.text("你已撤回此问题")],
-        "sessions.approvalCoordinatorYourNote": [.text("你的备注")],
-        "sessions.approvalCoordinatorViewDetails": [.text("查看详情")],
-        "sessions.approvalCoordinatorHideDetails": [.text("收起详情")],
-        "sessions.approvalCoordinatorAttachedFile": [.text("附件")],
-        "sessions.approvalCoordinatorGone": [.text("此问题已不再开放。")],
-        "sessions.approvalCoordinatorUnreadable": [.text("无法读取此问题，下拉重试。")],
-        "sessions.approvalCoordinatorImage": [.text("图片")],
-        "sessions.approvalCoordinatorOneImage": [.text("1 张图片 · 点按查看大图")],
-        "sessions.approvalCoordinatorImages": [.arg("count"), .text(" 张图片 · 点按任意一张查看大图")],
-        "sessions.approvalCoordinatorMeta": [.arg("count"), .text(" 个选项 · "), .arg("ago"), .text("提出")],
-        "sessions.approvalCoordinatorAsked": [.arg("ago"), .text("提出")],
-        "sessions.approvalCoordinatorAskedAt": [.arg("time"), .text(" 提出")],
-        "sessions.approvalCoordinatorNotRecorded": [.text("未能记录该回答")],
-        "sessions.approvalSettingsHeading": [.plural("count", ["one": [.text("⚙️ 确认：更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("⚙️ 确认：更改 "), .arg("count"), .text(" 项设置？")]])],
-        "sessions.approvalSettingsNewSessionsOnly": [.text("仅对新会话生效。")],
-        "sessions.approvalSettingsAgentSays": [.text("智能体表示："), .arg("why")],
-        "sessions.approvalSettingsFoot": [.text("仅更改以上设置。你可以在“设置”中改回。")],
-        "sessions.approvalSettingsDeclinePlaceholder": [.text("想让智能体知道什么？它会读到这段话。")],
-        "sessions.approvalSettingsChanged": [.plural("count", ["one": [.text("✓ 已更改 "), .arg("count"), .text(" 项设置")], "other": [.text("✓ 已更改 "), .arg("count"), .text(" 项设置")]])],
-        "sessions.approvalSettingsUndone": [.text("已撤销")],
-        "sessions.approvalSettingsStale": [.text("此设置在提出更改后已发生变化。")],
-        "sessions.approvalSettingsOpen": [.text("在“设置”中打开")],
-        "sessions.approvalSettingsTurnedOn": [.text("已开启，来自")],
-        "sessions.approvalSettingsTurnedOff": [.text("已关闭，来自")],
-        "sessions.approvalSettingsSetFrom": [.text("已设置，来自")],
-        "sessions.approvalSettingsAConversation": [.text("某个对话")],
-        "sessions.approvalSettingsUntitled": [.text("未命名对话")],
-        "sessions.approvalSettingsSaved": [.text("设置已保存")],
-        "sessions.approvalSettingsSaveFailed": [.text("无法保存设置")],
-        "sessions.approvalSettingsEngineDefault": [.text("引擎默认")],
-        "sessions.approvalSettingsDefault": [.text("默认")],
-        "sessions.approvalSettingsDefaultModels": [.text("各提供商的默认模型")],
-        "sessions.approvalSettingsDefaultEffort": [.text("默认推理强度")],
-        "sessions.approvalSettingsSubagentProviders": [.text("SubAgent 提供商")],
-        "sessions.approvalSettingsLivenessWindow": [.text("协调者存活检测时长")],
-        "sessions.approvalSettingsPinnedElsewhere": [.text("固定任务的账号无法运行时，改在其他账号运行")],
-        "sessions.folderOtherWorkspacesFailed": [.text("无法加载其他工作区："), .arg("reason"), .text("。")],
-        "sessions.optimizerCardTitle": [.text("优化后的提示词")],
-        "sessions.optimizerBasedOnEarlier": [.text("基于较早的草稿")],
-        "sessions.optimizerUsed": [.text("已参考：")],
-        "sessions.optimizerUsedLine": [.text("已参考 "), .arg("sources")],
-        "sessions.optimizerUse": [.text("使用")],
-        "sessions.optimizerEditThenUse": [.text("编辑后使用")],
-        "sessions.optimizerEdit": [.text("编辑")],
-        "sessions.optimizerTryAgain": [.text("重试")],
-        "sessions.optimizerKeysHint": [.tag(0, [.text("Tab 使用 · ")]), .text("Esc 关闭 · 草稿会保留")],
-        "sessions.optimizerShowIn": [.text("显示"), .arg("language"), .text("版本")],
-        "sessions.optimizerAgentReceives": [.text("智能体收到的是"), .arg("language"), .text("版本。")],
-        "sessions.optimizerAgentReceivesTranslated": [.text("智能体收到的是翻译后的版本。")],
-        "sessions.optimizerAgentReceivesOriginal": [.text("智能体收到的是原始提示词。")],
-        "sessions.optimizerShow": [.text("显示")],
-        "sessions.optimizerHide": [.text("隐藏")],
-        "sessions.optimizerReplaced": [.text("草稿已替换为优化后的提示词")],
-        "sessions.optimizerUndo": [.text("撤销")],
-        "sessions.optimizerUndoLabel": [.text("撤销：恢复你的草稿")],
-        "sessions.optimizerFailed": [.text("无法优化此草稿。")],
-        "sessions.optimizerDailyLimit": [.text("今天的 ✦ 优化次数已用完。")],
-        "sessions.optimizerOptimize": [.text("优化")],
-        "sessions.optimizerOptimizing": [.text("正在优化…")],
-        "sessions.optimizerOptimizingCancel": [.text("正在优化…按一下可取消")],
-        "sessions.optimizerOptimizeDraft": [.text("优化此草稿")],
-        "sessions.optimizerOptimizeDraftKeys": [.text("优化此草稿 · Tab · "), .arg("shortcut")],
-        "sessions.optimizerTabHint": [.text("按 Tab 优化此草稿。")],
-        "sessions.optimizerHelp": [.text("发送前让 DeepSeek 改进此草稿")],
-        "sessions.optimizerCancelHelp": [.text("停止优化")],
-        "sessions.optimizerSourceTurns": [.plural("count", ["one": [.text("此会话最近 "), .arg("count"), .text(" 个轮次")], "other": [.text("此会话最近 "), .arg("count"), .text(" 个轮次")]])],
-        "sessions.optimizerSourceLastTurn": [.text("此会话最近一个轮次")],
-        "sessions.optimizerSourceRecap": [.text("会话回顾")],
-        "sessions.optimizerSourceProject": [.text("项目“"), .arg("title"), .text("”的目标")],
-        "sessions.optimizerSourceWiki": [.plural("count", ["one": [.arg("count"), .text(" 个知识库条目")], "other": [.arg("count"), .text(" 个知识库条目")]])],
-        "sessions.optimizerSourceWorkspace": [.text("工作区 "), .arg("name")],
-        "sessions.optimizerSourceWorkspaceQuoted": [.text("工作区“"), .arg("name"), .text("”")],
-        "sessions.lineLandingPolicy": [.text("合入策略")],
-        "sessions.transcriptThisRunner": [.text("此运行器")],
-        "sessions.transcriptThisRunnerCap": [.text("此运行器")],
-        "sessions.transcriptTheRunner": [.text("该运行器")],
-        "sessions.transcriptUnknownVersion": [.text("未知版本")],
-        "sessions.transcriptDshNeedsKeyTitle": [.text("DeepSeek Harness 需要 DeepSeek 密钥")],
-        "sessions.transcriptDshInvalidKeyTitle": [.text("DeepSeek 拒绝了此 API 密钥")],
-        "sessions.transcriptWaitingNewerRunner": [.text("正在等待运行器更新")],
-        "sessions.transcriptDshNotInstalledTitle": [.arg("machine"), .text(" 上未安装 DeepSeek Harness")],
-        "sessions.transcriptDshCantRunTitle": [.text("DeepSeek Harness 无法在 "), .arg("machine"), .text(" 上运行")],
-        "sessions.transcriptDshNeedsKeyDesc": [.text("此会话没有可用的 DeepSeek 密钥。请在“机器与模型”页面添加或重新启用 DeepSeek 密钥，然后重新发送消息。")],
-        "sessions.transcriptDshInvalidKeyDesc": [.text("请在“机器与模型”页面更新 "), .arg("key"), .text("，然后重新发送消息。")],
-        "sessions.transcriptDshTheKey": [.text("DeepSeek 密钥")],
-        "sessions.transcriptDshOldRunnerDesc": [.arg("machine"), .text(" 运行的 Orbit 运行器版本为 "), .arg("version"), .text("，该版本尚不支持 DeepSeek Harness。没有会话运行时，运行器会自动更新。")],
-        "sessions.transcriptInstallFromMachines": [.text("请在“机器与模型”页面安装，然后重新发送消息。")],
-        "sessions.transcriptDshUnsupportedDesc": [.text("DeepSeek Harness 0.2.0-rc.2 仅支持装有 Node 26 的 Linux、macOS 和 Windows 运行器。请将此工作移至符合条件的运行器。")],
-        "sessions.transcriptUpdateApiKey": [.text("更新 API 密钥")],
-        "sessions.transcriptInstall": [.text("安装")],
-        "sessions.transcriptRetryResend": [.text("重试 — 重新发送我的上一条消息")],
-        "sessions.transcriptAgyNeedsAuthTitle": [.text("Antigravity 需要身份验证")],
-        "sessions.transcriptAgyNotInstalledTitle": [.arg("machine"), .text(" 上未安装 Antigravity CLI")],
-        "sessions.transcriptAgyNeedsKeyDesc": [.text("请在此运行器上使用 Google 登录，或在“机器与模型”页面连接 Gemini API 密钥。")],
-        "sessions.transcriptAgyOldRunnerDesc": [.arg("machine"), .text(" 运行的 Orbit 运行器版本为 "), .arg("version"), .text("；Antigravity 需要 0.1.209 或更高版本。没有会话运行时，运行器会自动更新，届时此会话将启动。")],
-        "sessions.transcriptAgyUpdateToSignIn": [.text("请更新此运行器，以便使用 Google 登录。")],
-        "sessions.transcriptConnectGemini": [.text("连接 Gemini")],
-        "sessions.transcriptSwitchToGemini": [.text("切换到 Gemini")],
-        "sessions.transcriptOpenInMachines": [.text("在“机器与模型”中打开")],
-        "sessions.transcriptInvalidPatch": [.text("补丁无效")],
-        "sessions.transcriptInvalidPatchDetail": [.text("补丁无效："), .arg("detail")],
-        "sessions.transcriptExpectedLinesNotFound": [.text("未找到预期的行")],
-        "sessions.transcriptPatchVerificationFailed": [.text("补丁校验失败")],
-        "sessions.transcriptToolCall": [.text("工具调用")],
-        "sessions.transcriptFailed": [.text("失败")],
-        "sessions.transcriptShowFullLog": [.text("显示完整日志")],
-        "sessions.transcriptHideFullLog": [.text("隐藏完整日志")],
-        "sessions.transcriptTurnEndedWithoutReply": [.text("这一轮没有回复就结束了 — 重新发送消息即可重试。")],
-        "sessions.transcriptDiffsWithheld": [.plural("count", ["one": [.text("Orbit 在检查此运行器上是否有已移除的密钥时，暂未显示 "), .arg("count"), .text(" 个文件的差异。其中未发现密钥。")], "other": [.text("Orbit 在检查此运行器上是否有已移除的密钥时，暂未显示 "), .arg("count"), .text(" 个文件的差异。其中未发现密钥。")]])],
-        "sessions.transcriptInterrupted": [.text("已中断")],
-        "sessions.transcriptInterruptedRestart": [.text("已中断 — 运行器已重启")],
-        "sessions.transcriptDiagnosticStartup": [.text("启动")],
-        "sessions.transcriptFreeModelUnavailable": [.text("免费模型暂时不可用。")],
-        "sessions.transcriptTryModel": [.text("改用 "), .arg("model")],
-        "sessions.transcriptAuthFailed": [.text("身份验证失败")],
-        "sessions.transcriptPiNoKey": [.text("Pi 没有 API 密钥")],
-        "sessions.transcriptPiNoKeyOn": [.text("“"), .arg("machine"), .text("”上的 Pi 没有 API 密钥")],
-        "sessions.transcriptSignInExpired": [.text("登录已过期")],
-        "sessions.transcriptSignInExpiredFor": [.arg("account"), .text(" 的登录已过期")],
-        "sessions.transcriptSignInExpiredOn": [.text("“"), .arg("machine"), .text("”上的登录已过期")],
-        "sessions.transcriptSignInExpiredForOn": [.text("“"), .arg("machine"), .text("”上 "), .arg("account"), .text(" 的登录已过期")],
-        "sessions.transcriptProviderAuthFailed": [.text("提供商身份验证失败")],
-        "sessions.transcriptAuthResolved": [.arg("title"), .text(" — 已解决")],
-        "sessions.transcriptSignedInTo": [.text("已登录 "), .arg("engine")],
-        "sessions.transcriptSignedInToAccount": [.text("已登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")],
-        "sessions.transcriptSignedInToOn": [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine")],
-        "sessions.transcriptSignedInToAccountOn": [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")],
-        "sessions.transcriptRunnerReady": [.text("此运行器已就绪。")],
-        "sessions.transcriptRunnerReadyContinue": [.text("此运行器已就绪 — 没有需要重新发送的消息，可从中断处继续。")],
-        "sessions.transcriptPiNoKeyDesc": [.text("该机器上 Pi 自身的配置中没有密钥。请在此会话的“提供商”菜单中选择你的一个 API 密钥，或在该机器的 "), .tag(0, [.text("~/.pi/agent")]), .text(" 中添加一个，然后重新发送消息。")],
-        "sessions.transcriptUseApiKey": [.text("使用 API 密钥")],
-        "sessions.transcriptOpenCodeSignInDesc": [.text("请在该机器上运行 "), .tag(0, [.text("opencode auth login")]), .text(" 并选择提供商 — OpenCode 的登录因提供商而异，无法从这里完成。")],
-        "sessions.transcriptKeyRejected": [.arg("key"), .text(" 被拒绝。请在“机器与模型”页面更新，然后重新发送消息。")],
-        "sessions.transcriptTheApiKey": [.text("API 密钥")],
-        "sessions.transcriptContinue": [.text("继续")],
-        "sessions.transcriptSendsMessage": [.text("将发送“"), .arg("message"), .text("”")],
-        "sessions.transcriptQuotaModelTitle": [.text("已达到 "), .arg("model"), .text(" 用量上限")],
-        "sessions.transcriptQuotaFiveHourTitle": [.text("已达到 5 小时用量上限")],
-        "sessions.transcriptQuotaWeeklyTitle": [.text("已达到每周用量上限")],
-        "sessions.transcriptQuotaTitle": [.text("已达到用量上限")],
-        "sessions.transcriptQuotaModelWhat": [.text(" "), .arg("model"), .text(" 配额")],
-        "sessions.transcriptQuotaFiveHourWhat": [.text(" 5 小时配额")],
-        "sessions.transcriptQuotaWeeklyWhat": [.text("每周配额")],
-        "sessions.transcriptQuotaWhat": [.text("配额")],
-        "sessions.transcriptQuotaUsedUp": [.arg("who"), .text(" 的"), .arg("what"), .text("已用完。")],
-        "sessions.transcriptQuotaUsedUpOn": [.text("“"), .arg("machine"), .text("”上 "), .arg("who"), .text(" 的"), .arg("what"), .text("已用完。")],
-        "sessions.transcriptThisProvider": [.text("此提供商")],
-        "sessions.transcriptOtherModelsHaveQuota": [.text("其他模型仍有配额。")],
-        "sessions.transcriptNothingToResendQuota": [.text("没有需要重新发送的消息 — 触及上限的那一轮不是由你发起的。")],
-        "sessions.transcriptNothingToResendFailure": [.text("没有需要重新发送的消息 — 失败的那一轮不是由你发起的。")],
-        "sessions.transcriptAutoRetryOff": [.text("自动重试已关闭。")],
-        "sessions.transcriptGaveUpTitle": [.text("自动重试已放弃")],
-        "sessions.transcriptDroppedTitle": [.text("连接已断开")],
-        "sessions.transcriptUnreachableTitle": [.text("无法连接 Google")],
-        "sessions.transcriptExitedTitle": [.text("Antigravity 意外退出")],
-        "sessions.transcriptCheckoutTitle": [.text("无法读取检出目录")],
-        "sessions.transcriptProviderUnavailableTitle": [.text("提供商不可用")],
-        "sessions.transcriptGaveUpQuota": [.text("已尝试 "), .arg("attempts"), .text(" 次 — 配额仍显示已用完。接下来由你处理。")],
-        "sessions.transcriptGaveUpDropped": [.text("已尝试 "), .arg("attempts"), .text(" 次 — 与 Google 的连接仍会断开。请检查"), .arg("runner"), .text("的网络，然后重试。")],
-        "sessions.transcriptGaveUpUnreachable": [.text("已尝试 "), .arg("attempts"), .text(" 次 — "), .arg("runner"), .text("仍无法连接 Google。请检查其网络，然后重试。")],
-        "sessions.transcriptGaveUpExited": [.text("已尝试 "), .arg("attempts"), .text(" 次 — Antigravity 在"), .arg("runner"), .text("上仍不断退出。请检查其内存和磁盘空间，然后重试。")],
-        "sessions.transcriptGaveUpCheckout": [.text("已尝试 "), .arg("attempts"), .text(" 次 — "), .arg("runner"), .text("仍无法读取检出目录。请检查其磁盘，然后重试。")],
-        "sessions.transcriptGaveUpApi": [.text("已尝试 "), .arg("attempts"), .text(" 次 — API 仍然出错。接下来由你处理。")],
-        "sessions.transcriptDroppedDesc": [.arg("runner"), .text("与 Google 的连接在模型回复前中断 — 与你的消息无关，也没有执行任何操作。如果反复出现，请检查该机器的代理或 VPN。")],
-        "sessions.transcriptUnreachableDesc": [.arg("runner"), .text("无法连接 Google 的服务器 — 与你的消息无关。如果反复出现，请检查该机器的代理或 VPN。")],
-        "sessions.transcriptExitedDesc": [.text("Antigravity 在"), .arg("runner"), .text("上还没完成这一轮就停止了 — 与你的消息无关。如果反复出现，请检查该机器的内存和磁盘空间。")],
-        "sessions.transcriptCheckoutDesc": [.arg("runner"), .text("在启动前检查检出目录时遇到文件系统错误 — 与你的消息无关，也没有执行任何操作。如果反复出现，请检查该机器的磁盘。")],
-        "sessions.transcriptApiNoAnswer": [.arg("provider"), .text(" API 未能响应 — 与你的消息无关。")],
-        "sessions.transcriptProviderWord": [.text("提供商")],
-        "sessions.transcriptCursorAnswered": [.text("Cursor 答复“"), .arg("answer"), .text("”。")],
-        "sessions.transcriptCursorPlanNamed": [.text(" "), .arg("plan"), .text(" 套餐")],
-        "sessions.transcriptCursorPlan": [.text("套餐")],
-        "sessions.transcriptCursorNoRequests": [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("已没有剩余请求次数。")],
-        "sessions.transcriptCursorNoRequestsUntil": [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("在 "), .arg("date"), .text("之前没有剩余请求次数。")],
-        "sessions.transcriptCursorNoUsage": [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("已没有剩余的包含用量。")],
-        "sessions.transcriptCursorNoUsageUntil": [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("在 "), .arg("date"), .text("之前没有剩余的包含用量。")],
-        "sessions.transcriptCursorElsewhere": [.text("此对话暂时无法迁移到 "), .arg("account"), .text(" — "), .tag(0, [.text("使用 "), .arg("account"), .text(" 新建会话")]), .text("。")],
-        "sessions.transcriptWillResend": [.text("将重新发送：")],
-        "sessions.transcriptResetsAt": [.tag(0, [.arg("time")]), .text(" 重置 "), .tag(1, [.text("· "), .arg("countdown")])],
-        "sessions.transcriptContinuesAt": [.tag(0, [.arg("time")]), .text(" 继续 "), .tag(1, [.text("· "), .arg("countdown")])],
-        "sessions.transcriptRetryingIn": [.tag(0, [.arg("countdown")]), .text("重试")],
-        "sessions.transcriptContinuingIn": [.tag(0, [.arg("countdown")]), .text("继续")],
-        "sessions.transcriptInSeconds": [.arg("count"), .text(" 秒后")],
-        "sessions.transcriptInMinutes": [.arg("count"), .text(" 分钟后")],
-        "sessions.transcriptInHours": [.arg("count"), .text(" 小时后")],
-        "sessions.transcriptInDays": [.arg("count"), .text(" 天后")],
-        "sessions.transcriptRetryOn": [.text("改用 "), .arg("model"), .text(" 重试")],
-        "sessions.transcriptContinueOn": [.text("改用 "), .arg("model"), .text(" 继续")],
-        "sessions.transcriptOtherModel": [.text("其他模型…")],
-        "sessions.transcriptOrWaitRetry": [.text("或等待："), .arg("model"), .text(" 重置后重试")],
-        "sessions.transcriptOrWaitContinue": [.text("或等待："), .arg("model"), .text(" 重置后继续")],
-        "sessions.transcriptContinueWhenQuotaResets": [.text("配额重置后继续")],
-        "sessions.transcriptContinueUsuallyClears": [.text("继续 — 通常会自行恢复")],
-        "sessions.transcriptAutoRetryWhenQuotaResets": [.text("配额重置后自动重试")],
-        "sessions.transcriptAutoRetryUsuallyClears": [.text("自动重试 — 通常会自行恢复")],
-        "sessions.transcriptRunsOnServerTab": [.text("在服务器上运行 — 你可以关闭此标签页。")],
-        "sessions.transcriptRunsOnServer": [.text("在服务器上运行 — 你无需停留在此。")],
-        "sessions.transcriptOffContinue": [.text("已关闭 — 在你操作之前不会继续。")],
-        "sessions.transcriptOffResend": [.text("已关闭 — 在你操作之前不会重新发送。")],
-        "sessions.transcriptAutoRetry": [.text("自动重试")],
-        "sessions.transcriptContinuingNow": [.text("正在继续 — 从中断处接着进行…")],
-        "sessions.transcriptRetryingNow": [.text("正在重试 — 重新发送你的消息…")],
-        "sessions.transcriptContinueAnyway": [.text("仍立即继续")],
-        "sessions.transcriptRetryAnyway": [.text("仍立即重试")],
-        "sessions.transcriptRetryNow": [.text("立即重试")],
-        "sessions.transcriptRetryNoteQuota": [.text("配额尚未重置 — 很可能再次失败。")],
-        "sessions.transcriptRetryNoteConnection": [.text("连接仍可能断开 — 可能再次失败。")],
-        "sessions.transcriptRetryNoteExited": [.text("运行器可能仍处于高负载 — 可能再次失败。")],
-        "sessions.transcriptRetryNoteCheckout": [.text("磁盘错误可能尚未消除 — 可能再次失败。")],
-        "sessions.transcriptRetryNoteApi": [.text("API 可能仍在出错 — 可能再次失败。")],
-        "sessions.transcriptOrAnotherModel": [.text("或使用其他模型：")],
-        "sessions.trayLabel": [.text("尚未读取的消息")],
-        "sessions.trayStateSending": [.text("正在发送…")],
-        "sessions.trayStateWaiting": [.text("等待读取")],
-        "sessions.trayStateRead": [.text("已在本轮读取")],
-        "sessions.trayStateRequeued": [.text("已改为排到下一轮")],
-        "sessions.trayStateNotDelivered": [.text("未送达")],
-        "sessions.trayStateUnconfirmed": [.text("无法确认是否已读取")],
-        "sessions.trayQueued": [.text("已排到下一轮")],
-        "sessions.trayWithdrawing": [.text("正在撤回…")],
-        "sessions.traySteer": [.text("插入本轮")],
-        "sessions.traySteerHint": [.text("立即发送到当前轮次")],
-        "sessions.trayWithdraw": [.text("撤回")],
-        "sessions.trayWithdrawHint": [.text("撤回，放回输入框")],
-        "sessions.trayIntoTurn": [.text("发送到当前轮次")],
-        "sessions.trayNextTurn": [.text("已排到下一轮次")],
-        "sessions.trayQueueForNextTurn": [.text("排到下一轮")],
-        "sessions.trayImageSent": [.text("你发送的图片")],
-        "sessions.trayImages": [.plural("count", ["one": [.arg("count"), .text(" 张图片")], "other": [.arg("count"), .text(" 张图片")]])],
-        "sessions.trayFiles": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
-        "sessions.trayImagesAndFiles": [.arg("images"), .text("，"), .arg("files")],
-        "sessions.traySteerRefused": [.text("无法发送到本轮")],
-        "sessions.traySteerUnsupported": [.text("此智能体无法在轮次进行中接收消息，消息会继续排到下一轮。")],
-        "sessions.trayTurnOver": [.text("该轮次已结束或正在停止，消息会继续排到下一轮。")],
-        "sessions.trayTooLate": [.text("来不及撤回了")],
-        "sessions.trayAlreadyRead": [.arg("engine"), .text(" 已读取这条消息。")],
-        "sessions.trayAlreadyReadAgent": [.text("智能体已读取这条消息。")],
-        "sessions.trayCouldNotWithdraw": [.text("无法撤回消息")],
-        "sessions.trayAlreadyProcessing": [.text("这条消息已在处理中，无法撤回")],
-        "sessions.trayAlreadyProcessingWeb": [.text("这条消息已在处理中，无法撤回")],
-        "sessions.trayWhyTurnFinished": [.text("该轮次在读取前已结束。")],
-        "sessions.trayWhyInterrupted": [.text("该轮次在读取前已被中断。")],
-        "sessions.trayWhySessionEnded": [.text("会话在读取前已结束。")],
-        "sessions.trayWhyRunnerGone": [.text("送达过程中运行器断开了连接。")],
-        "sessions.trayWhyRejected": [.text("引擎拒绝了这条消息。")],
-        "sessions.trayPutBack": [.text("放回输入框")],
-        "sessions.trayCouldNotDiscard": [.text("无法丢弃消息")],
-        "sessions.trayExpanded": [.text("已展开")],
-        "sessions.trayCollapsed": [.text("已收起")],
-        "sessions.approvalViewAndAct": [.text("查看详情并处理")],
-        "sessions.approvalSending": [.text("正在发送你的回答…")],
-        "sessions.approvalSendingTitle": [.text("正在发送")],
-        "sessions.approvalDecisionRecorded": [.text("决定已记录")],
-        "sessions.approvalSentToAgent": [.text("已发送给智能体")],
-        "sessions.approvalRunningPlan": [.text("智能体正在执行该计划")],
-        "sessions.approvalGoesOnPlanning": [.text("智能体将继续规划")],
-        "sessions.approvalYourAnswerCaps": [.text("你的回答")],
-        "sessions.approvalRequestClosed": [.text("请求已关闭")],
-        "sessions.approvalRequestNotWaiting": [.text("此请求已不再等待回答。")],
-        "sessions.approvalReview": [.text("审阅 ›")],
-        "sessions.approvalChosen": [.text("已选择")],
-        "sessions.approvalInputNeeded": [.text("需要你的输入")],
-        "sessions.approvalCreateTask": [.text("创建任务")],
-        "sessions.approvalCreateProject": [.text("创建项目")],
-        "sessions.approvalCreateTasks": [.text("创建任务")],
-        "sessions.approvalCriteriaWeaken": [.text("放宽此验收标准？")],
-        "sessions.approvalCriteriaBadge": [.text("验收标准")],
-        "sessions.approvalCriteriaConfirmNew": [.text("确认新的验收标准？")],
-        "sessions.approvalCriteriaWhatChanged": [.text("变更内容 · "), .arg("count")],
-        "sessions.approvalCriteriaDoneWhen": [.text("此项目何时算完成？")],
-        "sessions.approvalCriteriaSummary": [.arg("title"), .text(" · "), .arg("count"), .text(" 条验收标准")],
-        "sessions.approvalStartTitle": [.text("启动此项目？")],
-        "sessions.approvalStartSummary": [.arg("title"), .text(" · "), .arg("criteria"), .text(" 条验收标准 · "), .arg("tasks"), .text(" 个任务")],
-        "sessions.approvalMergeTo": [.text("合并到 "), .arg("branch")],
-        "sessions.approvalMergeBlocked": [.text("合并到 "), .arg("branch"), .text(" 受阻")],
-        "sessions.approvalMergeDone": [.text("✓ 已合并到 "), .arg("branch")],
-        "sessions.approvalMergeNotOnOffer": [.text("此合并已失效")],
-        "sessions.approvalMergeTasks": [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])],
-        "sessions.approvalMergeCommits": [.plural("count", ["one": [.arg("count"), .text(" 个提交")], "other": [.arg("count"), .text(" 个提交")]])],
-        "sessions.approvalMergeChecksNone": [.text("没有检查记录")],
-        "sessions.approvalMergeChecksTimedOut": [.text("检查超时")],
-        "sessions.approvalMergeChecksPassed": [.text("✓ 检查通过")],
-        "sessions.approvalMergeChecksFailed": [.text("✕ 检查失败")],
-        "sessions.approvalDiffUnreadable": [.text("没有可读取的内容")],
-        "sessions.approvalDiffReworded": [.arg("count"), .text(" 条改写")],
-        "sessions.approvalDiffDropped": [.arg("count"), .text(" 条删除")],
-        "sessions.approvalDiffAdded": [.arg("count"), .text(" 条新增")],
-        "sessions.approvalDiffUnchanged": [.arg("count"), .text(" 条不变")],
-        "sessions.approvalDiffNothingMoves": [.text("没有变动")],
-        "sessions.approvalRecordAnswered": [.text("由你回答 · "), .arg("time")],
-        "sessions.approvalRecordApproved": [.text("由你批准 · "), .arg("time")],
-        "sessions.approvalRecordKept": [.text("由你选择继续规划 · "), .arg("time")],
-        "sessions.approvalRecordDone": [.text("由你确认完成 · "), .arg("time")],
-        "sessions.approvalRecordConfirmed": [.text("由你确认 · "), .arg("time")],
-        "sessions.approvalRecordStarted": [.text("由你启动 · "), .arg("time")],
-        "sessions.approvalRecordRefused": [.text("由你拒绝 · "), .arg("time")],
-        "sessions.approvalRecordOnReport": [.text("已记录在 "), .arg("time"), .text(" 的报告上")],
-        "sessions.approvalRecordSealStays": [.text("验收标准仍为版本 "), .arg("seal")],
-        "sessions.approvalRecordResealed": [.text("版本已更新："), .arg("from"), .text(" → "), .arg("to")],
-        "sessions.approvalReceiptStarted": [.text("你以 "), .arg("count"), .text(" 条验收标准启动了项目")],
-        "sessions.approvalReceiptConfirmed": [.text("你确认了 "), .arg("count"), .text(" 条验收标准")],
-        "sessions.approvalReceiptMovedNew": [.arg("count"), .text(" 条新增")],
-        "sessions.approvalReceiptMovedStricter": [.arg("count"), .text(" 条更严格")],
-        "sessions.approvalReceiptMovedChanged": [.arg("count"), .text(" 条已更改")],
-        "sessions.approvalReceiptMovedRemoved": [.arg("count"), .text(" 条已移除")],
-        "sessions.approvalReceiptOpen": [.plural("count", ["one": [.text("确认的内容 · "), .arg("count"), .text(" 条验收标准")], "other": [.text("确认的内容 · "), .arg("count"), .text(" 条验收标准")]])],
-        "sessions.approvalReceiptHide": [.text("收起确认的内容")],
-        "sessions.approvalReceiptWordsGone": [.text("未记录其原文")],
-        "sessions.approvalReceiptTagNew": [.text("新增")],
-        "sessions.approvalReceiptTagEdited": [.text("之后已修改")],
-        "sessions.approvalReceiptTagRemoved": [.text("之后已移除")],
-        "sessions.approvalReceiptNotKept": [.text("此次确认记录时，Orbit 尚未保留原文。仍与其一致的标准显示的是当前文字，内容相同。")],
-        "sessions.approvalReceiptNotKeptGone": [.plural("count", ["one": [.text("有 1 条标准之后已更改，原文已无法找回。")], "other": [.text("有 "), .arg("count"), .text(" 条标准之后已更改，原文已无法找回。")]])],
-        "sessions.approvalReceiptMovedOne": [.text("以上是你确认时的原文。第 "), .arg("ordinal"), .text(" 条标准之后已更改；Orbit 会用单独的卡片询问当前的标准。")],
-        "sessions.approvalReceiptMovedMany": [.text("以上是你确认时的原文。第 "), .arg("ordinals"), .text(" 和 "), .arg("last"), .text(" 条标准之后已更改；Orbit 会用单独的卡片询问当前的标准。")],
-        "sessions.approvalReceiptSeal": [.text("版本 "), .arg("seal")],
-        "sessions.approvalReceiptSealUnreadable": [.text("（无法读取）")],
-        "sessions.approvalReceiptRowNew": [.arg("ordinal"), .text(" · 新增")],
-        "sessions.approvalReceiptRowStricter": [.arg("ordinal"), .text(" · 更严格的检查")],
-        "sessions.approvalReceiptRowChanged": [.arg("ordinal"), .text(" · 已更改")],
-        "sessions.approvalReceiptRowWas": [.text("原为："), .arg("check")],
-        "sessions.approvalPressAccepted": [.text("请求已接受，正在查询服务器的当前状态…")],
-        "sessions.approvalPressUncertain": [.text("请求可能已到达服务器。请先查看状态再进行其他操作；请求未重新发送。")],
-        "sessions.approvalPressOther": [.text("正在发送另一个决定。回答此卡片前请先查看状态。")],
-        "sessions.approvalPressReconnect": [.text("请重新连接，确认此卡片状态后再回答。")],
-        "sessions.approvalPressAlready": [.text("请求已被接受。请刷新以查看服务器记录。")],
-        "sessions.approvalPressChecking": [.text("正在查询当前状态…")],
-        "sessions.approvalPressSessionChanged": [.text("会话已发生变化，请刷新此卡片。")],
-        "sessions.approvalPressCardChanged": [.text("此卡片已变化或已在别处处理。请刷新以查看当前状态。")],
-        "sessions.approvalPressNotAccepted": [.text("服务器未接受此请求。")],
-        "sessions.approvalPressAllowed": [.text("已允许 · 服务器已记录")],
-        "sessions.approvalPressDenied": [.text("已拒绝 · 服务器已记录")],
-        "sessions.approvalPressExpired": [.text("此审批已过期。")],
-        "sessions.approvalPressAnswered": [.text("请求已回答。请刷新以查看服务器记录。")],
-        "sessions.approvalPressAnswerDelivered": [.text("回答已记录并送达。")],
-        "sessions.approvalPressAnswerWaiting": [.text("回答已记录，正在等待协调者。")],
-        "sessions.approvalPressRefreshing": [.text("请求已接受，正在刷新服务器的当前状态…")],
-        "sessions.approvalPressServerReturned": [.text("服务器返回 "), .arg("status")],
-        "sessions.approvalPressForbidden": [.text("没有权限。请刷新以确认你的访问权限。")],
-        "sessions.approvalPressRefused": [.arg("headline"), .text(" — "), .arg("reason")],
-        "sessions.approvalPressStatusUnchanged": [.text("任务状态未更改")],
-        "sessions.approvalPressGone": [.text("此卡片已变化、过期或已在别处处理。")],
-        "sessions.approvalPressRequestRefused": [.text("请求被拒绝。")],
-        "sessions.approvalPressRefresh": [.text("请刷新此卡片。")],
-        "sessions.approvalPressCheckFailed": [.text("无法确认此卡片的状态。请重新连接并刷新。")],
-        "sessions.approvalRequireAction": [.text("此操作已不可用。")],
-        "sessions.approvalRequireComplete": [.text("此卡片内容不完整，请刷新。")],
-        "sessions.approvalRequireReason": [.text("请填写原因（最多 "), .arg("count"), .text(" 个字符）。")],
-        "sessions.approvalRequireQuestions": [.text("无法读取这些问题。")],
-        "sessions.approvalRequireAnswers": [.text("请回答所有问题。")],
-        "sessions.approvalRequireAnswer": [.text("请选择一个选项或填写回答。")],
-        "sessions.approvalRequireReviewAnswers": [.text("请回答所有审阅问题。")],
-        "sessions.approvalRequirePushing": [.text("此合并正在推送，无法撤回。")],
-        "sessions.approvalRequireEdit": [.text("请先填写修改内容再保存。")],
-        "sessions.approvalToolShowRaw": [.text("显示原始输入")],
-        "sessions.approvalToolHideRaw": [.text("收起原始输入")],
-        "sessions.approvalToolTimeout": [.text("超时 "), .arg("duration")],
-        "sessions.approvalToolMinutes": [.arg("count"), .text(" 分钟")],
-        "sessions.approvalToolSeconds": [.arg("count"), .text(" 秒")],
-        "sessions.approvalToolBackground": [.text("后台运行")],
-        "sessions.approvalToolSandboxOff": [.text("沙盒已关闭")],
-        "sessions.approvalToolEveryOccurrence": [.text("所有匹配项")],
-        "sessions.approvalToolEdits": [.plural("count", ["one": [.arg("count"), .text(" 处编辑")], "other": [.arg("count"), .text(" 处编辑")]])],
-        "sessions.approvalToolLines": [.plural("count", ["one": [.arg("count"), .text(" 行")], "other": [.arg("count"), .text(" 行")]])],
-        "sessions.approvalToolLineRange": [.text("第 "), .arg("from"), .text("–"), .arg("to"), .text(" 行")],
-        "sessions.approvalToolLineFrom": [.text("从第 "), .arg("from"), .text(" 行起")],
-        "sessions.approvalToolIn": [.text("位于 "), .arg("path")],
-        "sessions.approvalToolShowMore": [.text("再显示 "), .arg("count"), .text(" 行")],
-        "sessions.approvalToolUnchanged": [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")]])],
-        "sessions.approvalToolParameters": [.text("工具参数")],
-        "sessions.approvalQuestionReplied": [.text("已在对话中回复")],
-        "sessions.approvalBatchWaitsOnHeading": [.text("等待")],
-        "sessions.approvalBatchOutsideTask": [.text("一个批次外的任务")],
-        "sessions.approvalBatchAndOutsideTask": [.text("以及一个批次外的任务")],
-        "sessions.approvalBatchOutsideSection": [.text("一个批次外的任务")],
-        "sessions.approvalBatchNeededBy": [.text("被以下任务依赖")],
-        "sessions.approvalBatchJudgedCommand": [.text("判定方式 · 验收命令")],
-        "sessions.approvalBatchJudgedCheck": [.text("判定方式 · 独立检查")],
-        "sessions.approvalBatchJudgedEvidence": [.text("判定方式 · 提交的证据")],
-        "sessions.approvalBatchJudgedOwner": [.text("判定方式 · 账号所有者")],
-        "sessions.approvalBatchLevel": [.text("第 "), .arg("number"), .text(" 层")],
-        "sessions.approvalBatchParallel": [.arg("count"), .text(" 个并行")],
-        "sessions.approvalBatchTaskOf": [.text("任务 "), .arg("number"), .text("/"), .arg("total")],
-        "sessions.approvalBatchTaskNumber": [.text("任务 "), .arg("number")],
-        "sessions.approvalBatchUnreadable": [.text("无法读取任务预览。")],
-        "sessions.approvalShow": [.text("显示"), .arg("label")],
-        "sessions.approvalHide": [.text("收起"), .arg("label")],
-        "sessions.approvalCreateInto": [.text("加入 "), .arg("list")],
-        "sessions.approvalCreateGoal": [.text("目标")],
-        "sessions.approvalCreateCriteriaNote": [.text("验收标准将在你启动项目时确认。")],
-        "sessions.approvalDagDependencies": [.text("依赖关系")],
-        "sessions.approvalNote": [.text("备注")],
-        "sessions.approvalQuestion": [.text("问题")],
-        "sessions.approvalProviderIsDefault": [.text("· 默认")],
-        "sessions.approvalEvidenceCriterion": [.text("验收标准")],
-        "sessions.approvalEvidenceClaim": [.text("提交者说明已证实的内容")],
-        "sessions.approvalEvidenceGaps": [.text("尚未证实")],
-        "sessions.approvalEvidenceCitations": [.text("引用的检查")],
-        "sessions.approvalEvidenceFound": [.text("已找到引用")],
-        "sessions.approvalEvidenceNotFound": [.text("未找到引用："), .arg("reason")],
-        "sessions.approvalEvidenceUnresolved": [.text("无法解析")],
-        "sessions.approvalCriteriaOnRecord": [.text("现有内容")],
-        "sessions.approvalCriteriaProposed": [.text("提议内容")],
-        "sessions.approvalCriteriaVerification": [.text("验证方式")],
-        "sessions.approvalCriteriaConfirmedAt": [.text("确认时间")],
-        "sessions.approvalCriteriaConfirmedFold": [.text("已确认的验收标准")],
-        "sessions.approvalFieldTitle": [.text("标题")],
-        "sessions.approvalFieldDecision": [.text("决定")],
-        "sessions.approvalFieldDecidedAt": [.text("决定时间")],
-        "sessions.approvalFieldDecidedByType": [.text("决定者类型")],
-        "sessions.approvalFieldReport": [.text("报告")],
-        "sessions.approvalFieldReview": [.text("审阅")],
-        "sessions.approvalFieldAnswers": [.text("回答")],
-        "sessions.approvalFieldReason": [.text("原因")],
-        "sessions.approvalFieldProblems": [.text("问题")],
-        "sessions.approvalFieldResultingSeal": [.text("更新后的版本")],
-        "sessions.approvalFieldProjectTitle": [.text("项目名称")],
-        "sessions.approvalFieldListTitle": [.text("列表名称")],
-        "sessions.approvalFieldCompletionCriterion": [.text("完成判定")],
-        "sessions.approvalFieldBecomingRunnable": [.text("变为可运行")],
-        "sessions.approvalFieldBecomingManual": [.text("变为手动开始")],
-        "sessions.approvalFieldBecomingBlocked": [.text("变为被阻塞")],
-        "sessions.approvalFieldCycle": [.text("循环依赖")],
-        "sessions.approvalFieldKind": [.text("类型")],
-        "sessions.approvalFieldSubjectTitle": [.text("对象")],
-        "sessions.approvalFieldRequiredAction": [.text("需要的操作")],
-        "sessions.approvalFieldRefusal": [.text("拒绝原因")],
-        "sessions.approvalFieldDisqualification": [.text("不符合原因")],
-        "sessions.approvalFieldFiledAt": [.text("提交时间")],
-        "sessions.approvalFieldBaselineSeal": [.text("基准版本")],
-        "sessions.approvalFieldCurrentSeal": [.text("当前版本")],
-        "sessions.approvalFieldChangesSinceConfirmed": [.text("确认后的变更")],
-        "sessions.approvalFieldCriteriaMaterial": [.text("验收标准内容")],
-        "sessions.approvalFieldStartedWith": [.text("启动时的设置")],
-        "sessions.approvalFieldDetailLine": [.text("详情")],
-        "sessions.approvalFieldWaitingSince": [.text("等待起始时间")],
-        "sessions.approvalFieldBlocksTaskIds": [.text("阻塞的任务")],
-        "sessions.approvalFieldIfUnanswered": [.text("若未回答")],
-        "sessions.approvalPlanReadyTitle": [.text("计划已就绪")],
-        "sessions.approvalCreateThisTask": [.text("创建此任务？")],
-        "sessions.approvalCreateThisProject": [.text("创建此项目？")],
-        "sessions.approvalCreateTheseTasks": [.text("创建这些任务？")],
-        "sessions.approvalDagChange": [.text("更改依赖关系？")],
-        "sessions.approvalBlockerResolveThis": [.text("解除此阻塞？")],
-        "sessions.listDisabledBadge": [.text("已停用")],
-        "sessions.listSettingsEllipsis": [.text("设置…")],
-        "sessions.ownerRequestShowsWaitingHere": [.text("显示此会话中等待处理的内容")],
-        "sessions.ownerRequestOpensWaitingSession": [.text("打开等待你处理的会话")],
-        "sessions.ownerRequestOpensWaitingCard": [.text("打开等待你处理的卡片")],
-        "sessions.ownerRequestAndMore": [.text("还有 "), .arg("count"), .text(" 个")],
-        "sessions.transcriptRunnerUpdateResume": [.text("运行器更新中断了这一轮；请继续。")],
-        "sessions.approvalConfirmedDone": [.text("已确认完成")],
-        "sessions.approvalStaleStatus": [.text("已不再待处理 · 请查看服务器记录")],
-        "sessions.folderUnavailable": [.text("文件夹不可用")],
-        "sessions.composerSend": [.text("发送")],
-        "sessions.composerStop": [.text("停止")],
-        "sessions.composerStopTurn": [.text("停止当前轮次")],
-        "sessions.composerStopAndSend": [.text("停止并发送")],
-        "sessions.composerStopAndSendHelp": [.text("停止当前轮次，改为发送这条消息")],
-        "sessions.composerAddToCurrentWork": [.text("加入当前工作")],
-        "sessions.composerSendTip": [.text("发送到当前轮次 · 按 "), .arg("shortcut"), .text(" 或长按可排到下一轮")],
-        "sessions.composerSendTipMac": [.text("发送到当前轮次，右键点按可排到下一轮")],
-        "sessions.composerUploading": [.text("正在上传…")],
-        "sessions.composerMessagePlaceholder": [.text("输入消息…")],
-        "sessions.composerReplyPlaceholder": [.text("回复…")],
-        "sessions.composerResizeTip": [.text("拖动调整高度 · 双击还原")],
-        "sessions.composerSlashSkill": [.text("技能")],
-        "sessions.composerSlashLocal": [.text("本地")],
-        "sessions.composerSlashCommand": [.text("命令")],
-        "sessions.composerSlashProject": [.text("项目")],
-        "sessions.composerRefProjectsAndTasks": [.text("项目和任务")],
-        "sessions.composerRefPasteHint": [.text("粘贴项目或任务链接即可引用")],
-        "sessions.composerMentionMatching": [.text("匹配“"), .arg("query"), .text("”")],
-        "sessions.composerMentionPasteHint": [.text("粘贴会话链接即可引用")],
-        "sessions.composerMentionTypeHint": [.text("也可以输入工作区或机器的名称")],
-        "sessions.composerMentionMachines": [.text("机器")],
-        "sessions.composerRefOnRunner": [.text("在 "), .arg("runner"), .text(" 上")],
-        "sessions.composerRefOnRunnerOffline": [.text("在 "), .arg("runner"), .text(" 上（离线）")],
-        "sessions.composerRefNoMachine": [.text("没有机器")],
-        "sessions.composerRefRuns": [.text("运行 "), .arg("name")],
-        "sessions.composerRefRunsMore": [.text("运行 "), .arg("name"), .text(" 和另外 "), .arg("count"), .text(" 个工作区")],
-        "sessions.composerRefSlots": [.text("已用 "), .arg("active"), .text("/"), .arg("total"), .text(" 个槽位")],
-        "sessions.composerRefBranch": [.text("分支 "), .arg("branch")],
-        "sessions.composerRefTask": [.text("任务")],
-        "sessions.composerRefOwnProject": [.text("此会话所属的项目")],
-        "sessions.composerRefTasksDone": [.text("已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" 个任务")],
-        "sessions.composerRefNothing": [.text("没有匹配项。继续输入，或按 Esc 作为普通文本保留。")],
-        "sessions.composerRemoveImage": [.text("移除图片")],
-        "sessions.composerRemoveFile": [.text("移除文件")],
-        "sessions.composerRemoveVideo": [.text("移除视频")],
-        "sessions.composerRemoveNamed": [.text("移除 "), .arg("name")],
-        "sessions.composerPreviewImage": [.text("预览图片")],
-        "sessions.composerPreviewNamed": [.text("预览 "), .arg("name")],
-        "sessions.composerPlayVideo": [.text("播放视频")],
-        "sessions.composerPlayNamed": [.text("播放 "), .arg("name")],
-        "sessions.composerAttachImage": [.text("添加图片")],
-        "sessions.composerAddAttachment": [.text("添加附件")],
-        "sessions.composerAdd": [.text("添加")],
-        "sessions.composerAddHelp": [.text("添加命令、技能、Shell 命令或附件")],
-        "sessions.composerLeaveShell": [.text("退出 Shell 模式")],
-        "sessions.composerMenuFile": [.text("文件")],
-        "sessions.composerMenuImage": [.text("图片")],
-        "sessions.composerMenuPasteImage": [.text("粘贴图片")],
-        "sessions.composerMenuDrive": [.text("网盘")],
-        "sessions.composerMenuShell": [.text("Shell")],
-        "sessions.composerMenuShellUnavailable": [.text("Shell（会话不可用）")],
-        "sessions.composerMenuSkill": [.text("技能")],
-        "sessions.composerMenuCommand": [.text("命令")],
-        "sessions.composerNoCommands": [.text("此运行时没有可用的命令。")],
-        "sessions.composerNoSkills": [.text("此运行时没有可用的技能。")],
-        "sessions.composerRetryCatalog": [.text("重新读取列表")],
-        "sessions.composerAttachNeedsRunner": [.text("会话进行中且运行器在线时才能添加附件")],
-        "sessions.composerAttachEmpty": [.arg("name"), .text(" 是空文件")],
-        "sessions.composerAttachImageTooLarge": [.text("图片超过 5MB 上限")],
-        "sessions.composerAttachFileTooLarge": [.text("文件超过 25MB 上限")],
-        "sessions.composerUploadImageFailed": [.text("无法上传图片")],
-        "sessions.composerUploadFileFailed": [.text("无法上传文件")],
-        "sessions.composerUploadFailed": [.text("上传失败 — "), .arg("name"), .text("："), .arg("reason")],
-        "sessions.composerUploadsUnfinished": [.text("请先重试或移除上传失败的附件，再发送。")],
-        "sessions.composerSavedCopyGone": [.text("请重新选择该文件；已保存的副本不可用。")],
-        "sessions.composerImageDetached": [.text("此图片已不在附件中。")],
-        "sessions.composerAttachmentName": [.text("附件")],
-        "sessions.composerImagesOnly": [.text("只能添加 PNG、JPEG、WebP 或 GIF 图片")],
-        "sessions.composerFirstFivePhotos": [.text("只添加了所选的前五张照片。")],
-        "sessions.composerPhotoUnreadable": [.text("无法读取这张照片")],
-        "sessions.composerVideoNeedsDrive": [.text("视频需通过网盘发送，而此服务器没有网盘")],
-        "sessions.composerVideoUnreadable": [.text("无法读取这个视频")],
-        "sessions.composerSuggestionDoubleTap": [.text("双击")],
-        "sessions.composerSuggestionUse": [.text("使用")],
-        "sessions.composerSuggestionUseThis": [.text("使用此建议")],
-        "sessions.composerSuggestionUseNamed": [.text("使用建议："), .arg("text")],
-        "sessions.composerSuggestionUseAction": [.text("使用建议")],
-        "sessions.composerSuggestionReply": [.text("建议回复："), .arg("text"), .text("。")],
-        "sessions.composerSuggestionTab": [.text("按 Tab 使用。")],
-        "sessions.composerCheckAgain": [.text("重新检查")],
-        "sessions.composerCompletedNotice": [.text("已完成 · 发送消息即可重新打开此会话。")],
-        "sessions.composerDismissError": [.text("关闭错误提示")],
-        "sessions.composerRetryDraft": [.text("重新恢复草稿")],
-        "sessions.composerDraftNotRestored": [.text("无法恢复草稿。请重试以读取已保存的副本。")],
-        "sessions.composerConfirmationUnsaved": [.text("会话已创建。请保存确认信息以继续。")],
-        "sessions.composerRetryConfirmation": [.text("重新保存确认信息")],
-        "sessions.composerDeliveryUnconfirmed": [.text("未确认是否送达："), .arg("text")],
-        "sessions.composerCreationUnconfirmed": [.text("未确认会话是否已创建。再次新建之前，请先查看此工作区的会话。")],
-        "sessions.composerCreatedWithoutId": [.text("创建响应中没有会话 ID。")],
-        "sessions.composerOpenTranslationSettings": [.text("打开翻译设置")],
-        "sessions.composerStatusLine": [.text("引擎："), .arg("engine"), .text(" · 提供商："), .arg("provider"), .text(" · 模型："), .arg("model"), .text(" · 会话："), .arg("session"), .text(" · 权限："), .arg("permission")],
-        "sessions.composerWorkspaceDisabled": [.text("工作区已停用。")],
-        "sessions.composerSentToSession": [.text("已发送到会话 "), .arg("session"), .text("。")],
-        "sessions.composerStopRequested": [.text("已请求停止。")],
-        "sessions.composerStopFailedRetry": [.text("无法停止会话，请重试。")],
-        "sessions.composerRequestAccepted": [.text("请求已受理。")],
-        "sessions.composerAppliesOnResume": [.text("在此会话恢复时生效。")],
-        "sessions.composerAppliesOnStart": [.text("在此会话启动时生效。")],
-        "sessions.composerSelectionSaved": [.text("已保存选择。")],
-        "sessions.composerContext": [.text("上下文")],
-        "sessions.composerContextWindow": [.text("上下文窗口")],
-        "sessions.composerContextUnavailable": [.text("上下文窗口用量不可用")],
-        "sessions.composerContextNotReported": [.text("上下文窗口用量尚未上报")],
-        "sessions.composerContextNotReportedWindow": [.text("上下文窗口用量尚未上报 · 窗口 "), .arg("window")],
-        "sessions.composerContextUsed": [.text("上下文窗口 "), .arg("percent"), .text("%")],
-        "sessions.composerContextUsedOf": [.text("上下文窗口 "), .arg("percent"), .text("% · "), .arg("tokens"), .text(" / "), .arg("window")],
-        "sessions.composerContextTokens": [.text("上下文 "), .arg("tokens"), .text(" 个 token，窗口大小未上报")],
-        "sessions.composerContextTokensDot": [.text("上下文 "), .arg("tokens"), .text(" 个 token · 窗口大小未上报")],
-        "sessions.composerNotReported": [.text("尚未上报")],
-        "sessions.composerNotReportedWindow": [.text("尚未上报 · 窗口 "), .arg("window")],
-        "sessions.composerTokensOf": [.arg("tokens"), .text(" / "), .arg("window"), .text(" 个 token")],
-        "sessions.composerTokensNoWindow": [.arg("tokens"), .text(" 个 token · 窗口大小未上报")],
-        "sessions.composerContextSpokenUnavailable": [.text("上下文：不可用")],
-        "sessions.composerContextSpokenNone": [.text("上下文：暂无读数")],
-        "sessions.composerContextSpokenTokens": [.text("上下文："), .arg("tokens"), .text(" 个 token")],
-        "sessions.composerContextSpokenUsed": [.text("上下文已用 "), .arg("percent"), .text("%")],
-        "sessions.composerContextAndPlan": [.text("上下文与套餐用量")],
-        "sessions.composerPlanUsage": [.text("套餐用量")],
-        "sessions.composerPlanUsageReading": [.text("套餐用量 "), .arg("reading")],
-        "sessions.composerPlanUsageResetting": [.text("套餐用量 "), .arg("reading"), .text("，正在重置")],
-        "sessions.composerPlanUsageAnd": [.text("套餐用量 "), .arg("reading"), .text("，"), .arg("context")],
-        "sessions.composerRetryUsage": [.text("重新读取用量")],
-        "sessions.composerNoQuota": [.text("此账号未上报配额。")],
-        "sessions.composerCredits": [.text("额度")],
-        "sessions.composerCreditsUnlimited": [.text("无限")],
-        "sessions.composerCreditsUnreported": [.text("未上报")],
-        "sessions.composerThirdPartyModels": [.text("第三方（3P）")],
-        "sessions.composerAccountAutomaticStart": [.text("自动 — 使用配额最快重置的账号")],
-        "sessions.composerAccountAutomaticMove": [.text("自动 — 此账号达到上限时切换到其他账号")],
-        "sessions.composerOtherAccounts": [.text("其他账号")],
-        "sessions.composerSwitchAccount": [.text("切换账号")],
-        "sessions.composerSwitchingTo": [.text("正在切换到 "), .arg("account")],
-        "sessions.composerSwitchTo": [.text("切换到 "), .arg("account")],
-        "sessions.composerSignIn": [.text("登录")],
-        "sessions.composerSignInTo": [.text("登录 "), .arg("account")],
-        "sessions.composerSignedOut": [.text("未登录")],
-        "sessions.composerResets": [.text(" · "), .arg("time"), .text(" 重置")],
-        "sessions.composerResetQuestion": [.text("使用重置额度？")],
-        "sessions.composerResetUse": [.text("使用重置")],
-        "sessions.composerResetBody": [.text("这会消耗 1 个已获得的额度，并重置符合条件的 Codex 用量窗口。此操作无法撤销。你的对话和上下文不受影响。")],
-        "sessions.pickerModel": [.text("模型")],
-        "sessions.pickerModelNamed": [.text("模型 "), .arg("model")],
-        "sessions.pickerModelEffort": [.text("模型 "), .arg("model"), .text("，推理强度 "), .arg("effort")],
-        "sessions.pickerPickedBySmart": [.text("，由智能选择挑选")],
-        "sessions.pickerSmartTier": [.text("由智能选择挑选 · "), .arg("level"), .text(" 档")],
-        "sessions.pickerSmartNote": [.text("在此更改模型只对本次运行生效。要固定每次运行的模型，请在任务上设置。")],
-        "sessions.pickerOpenTask": [.text("打开任务 ›")],
-        "sessions.pickerProvider": [.text("提供商")],
-        "sessions.pickerEffort": [.text("推理强度")],
-        "sessions.pickerSpeed": [.text("速度")],
-        "sessions.pickerFast": [.text("快速")],
-        "sessions.pickerStandard": [.text("标准")],
-        "sessions.pickerEffortDefault": [.text("默认")],
-        "sessions.pickerEffortOff": [.text("关闭")],
-        "sessions.pickerEffortMinimal": [.text("最低")],
-        "sessions.pickerEffortLow": [.text("低")],
-        "sessions.pickerEffortMedium": [.text("中")],
-        "sessions.pickerEffortHigh": [.text("高")],
-        "sessions.pickerEffortXhigh": [.text("极高")],
-        "sessions.pickerEffortMax": [.text("最高")],
-        "sessions.pickerEffortUltra": [.text("Ultra")],
-        "sessions.pickerFreeModels": [.text("免费模型")],
-        "sessions.pickerFreeModelsNote": [.text("免费模型 · 无需密钥")],
-        "sessions.pickerConnectOwnModel": [.text("连接自己的模型，效果更好 →")],
-        "sessions.pickerGroupOwn": [.text("你的模型")],
-        "sessions.pickerGroupSafe": [.text("不保留任何内容")],
-        "sessions.pickerGroupUnsafe": [.text("可能保留你的代码或用于训练")],
-        "sessions.pickerRecommended": [.text("推荐")],
-        "sessions.pickerRuntimeDefault": [.text("运行时默认")],
-        "sessions.pickerNoReportedModels": [.text("此提供商尚未上报可用模型。")],
-        "sessions.pickerRetryCatalog": [.text("重新读取模型列表")],
-        "sessions.pickerCurrent": [.text("当前")],
-        "sessions.pickerCurrentDetail": [.text("当前 · "), .arg("detail")],
-        "sessions.pickerAutomatic": [.text("自动")],
-        "sessions.pickerSoonestReset": [.text("切换到最快重置的账号")],
-        "sessions.pickerAutomaticSoonest": [.text("自动 · 切换到最快重置的账号")],
-        "sessions.pickerAutomaticStarts": [.text("自动：从配额最快重置的 "), .arg("engine"), .text(" 账号启动")],
-        "sessions.pickerAutomaticMoves": [.text("自动：从配额最快重置的 "), .arg("engine"), .text(" 账号启动，达到上限时切换")],
-        "sessions.pickerSignInSuffix": [.arg("reason"), .text("，登录 →")],
-        "sessions.pickerUnavailable": [.arg("name"), .text(" — "), .arg("reason")],
-        "sessions.pickerUnavailableSignIn": [.arg("name"), .text(" — "), .arg("reason"), .text("，登录 →")],
-        "sessions.pickerDeleted": [.text("已删除")],
-        "sessions.pickerMode": [.text("权限模式")],
-        "sessions.pickerModeSpoken": [.text("权限模式 "), .arg("mode")],
-        "sessions.pickerModeAria": [.text("模式："), .arg("mode")],
-        "sessions.pickerModeDefault": [.text("默认")],
-        "sessions.pickerModePlan": [.text("计划")],
-        "sessions.pickerModeAcceptEdits": [.text("自动接受编辑")],
-        "sessions.pickerModeAuto": [.text("自动")],
-        "sessions.pickerModeDontAsk": [.text("不再询问")],
-        "sessions.pickerModeBypass": [.text("跳过检查")],
-        "sessions.pickerRootRunner": [.text("root 运行器上不可用")],
-        "sessions.pickerDshMode": [.text("DeepSeek Harness 不支持")],
-        "sessions.pickerModeNoAutoRuns": [.arg("model"), .text(" 不支持，以默认模式运行")],
-        "sessions.pickerModeNoAutoStarts": [.arg("model"), .text(" 不支持，以默认模式启动")],
-        "sessions.pickerModeRunningIn": [.text("当前以"), .arg("mode"), .text("模式运行。")],
-        "sessions.pickerModeStartsIn": [.text("将以"), .arg("mode"), .text("模式启动。")],
-        "sessions.pickerModeAsked": [.text("你选择的是"), .arg("mode"), .text("。")],
-        "sessions.pickerModeRefused": [.text("你选择的是"), .arg("mode"), .text("，但运行器无法将 Claude 切换到该模式。")],
-        "sessions.pickerModeRefusedReason": [.text("你选择的是"), .arg("mode"), .text("，但运行器无法将 Claude 切换到该模式："), .arg("reason")],
-        "sessions.pickerModeRootStarted": [.text("你选择的是跳过检查，但 root 运行器无法使用跳过检查。")],
-        "sessions.pickerModeRootStartedNoAuto": [.text("你选择的是跳过检查，但 root 运行器无法使用跳过检查，且 "), .arg("model"), .text(" 没有自动模式。")],
-        "sessions.pickerModeRoot": [.text("root 运行器无法使用跳过检查。")],
-        "sessions.pickerModeRootNoAuto": [.text("root 运行器无法使用跳过检查，且 "), .arg("model"), .text(" 没有自动模式。")],
-        "sessions.pickerModeNoAutoAsked": [.text("你选择的是自动，但 "), .arg("model"), .text(" 没有自动模式。选择支持自动模式的模型即可恢复。")],
-        "sessions.pickerModeNoAutoKept": [.arg("model"), .text(" 没有自动模式；你的选择仍为自动，会在支持它的模型上生效。")],
-        "sessions.pickerModeCondition": [.text("由条件触发的运行始终使用"), .arg("mode"), .text("模式。")],
-        "sessions.pickerModeSettledBelow": [.text("Claude 启动时的模式低于你选择的自动；运行器正在将其切换为自动。")],
-        "sessions.pickerModeStillBelow": [.text("Claude 启动时的模式低于你选择的自动，运行器尚未将其切换回来。")],
-        "sessions.pickerModeSwitching": [.text("正在切换到"), .arg("mode"), .text("。")],
-        "sessions.pickerModeNotSwitched": [.text("你选择的是"), .arg("mode"), .text("；引擎尚未切换。")],
-        "sessions.consoleModeStartedIn": [.text("以"), .tag(0, [.arg("mode")]), .text("模式启动"), .arg("why")],
-        "sessions.consoleModeResumedIn": [.text("以"), .tag(0, [.arg("mode")]), .text("模式恢复"), .arg("why")],
-        "sessions.consoleModeSetBy": [.arg("who"), .text("将模式设为"), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeSetByRunner": [.text("运行器将模式设为"), .tag(0, [.arg("mode")])],
-        "sessions.consoleModeSetByOrbit": [.text("Orbit 将模式设为"), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeNow": [.text("模式现为"), .tag(0, [.arg("mode")]), .arg("why")],
-        "sessions.consoleModeNowPicked": [.text("模式现为"), .tag(0, [.arg("mode")]), .text(" — 你选择的 "), .arg("model"), .text(" 没有自动模式")],
-        "sessions.consoleModeClaudeStartedIn": [.text("Claude 以"), .tag(0, [.arg("mode")]), .text("模式启动"), .arg("why")],
-        "sessions.consoleModeSetBackStarted": [.text("运行器已将模式改回"), .tag(0, [.arg("mode")]), .text(" — Claude 曾以"), .arg("from"), .text("模式启动")],
-        "sessions.consoleModeSetBackRestarted": [.text("运行器已将模式改回"), .tag(0, [.arg("mode")]), .text(" — Claude 曾以"), .arg("from"), .text("模式重启")],
-        "sessions.consoleModeReapplied": [.text("Claude 已重启；已重新应用"), .tag(0, [.arg("mode")]), .text("模式")],
-        "sessions.consoleModeRestartedIn": [.text("Claude 以"), .tag(0, [.arg("mode")]), .text("模式重启"), .arg("why")],
-        "sessions.consoleModeStaysIn": [.text("Claude 仍为"), .tag(0, [.arg("mode")]), .text("模式 — 运行器无法将其切换到"), .arg("asked")],
-        "sessions.consoleModeStaysInReason": [.text("Claude 仍为"), .tag(0, [.arg("mode")]), .text("模式 — 运行器无法将其切换到"), .arg("asked"), .text("："), .arg("reason")],
-        "sessions.consoleModeWhyRoot": [.text("，而非"), .arg("asked"), .text(" — root 运行器无法使用"), .arg("asked")],
-        "sessions.consoleModeWhyNoAuto": [.text(" — "), .arg("model"), .text(" 没有自动模式")],
-        "sessions.consoleModeWhyNot": [.text("，而非"), .arg("asked")],
-        "sessions.consoleModeWhyScheduled": [.text(" — 定时运行始终使用自动模式")],
-        "sessions.consoleModeWhyCondition": [.text(" — 由条件触发的运行始终使用默认模式")],
-        "sessions.consoleModeByWeb": [.text("你在网页上")],
-        "sessions.consoleModeByIphone": [.text("你在 iPhone 上")],
-        "sessions.consoleModeByMac": [.text("你在 Mac 上")],
-        "sessions.consoleModeByAndroid": [.text("你在 Android 上")],
-        "sessions.consoleModeByTerminal": [.text("你在终端中")],
-        "sessions.consoleModeByFeishu": [.text("你在飞书中")],
-        "sessions.consoleModeBySession": [.text("另一个会话")],
-        "sessions.consoleModeByToken": [.text("通过访问令牌")],
-        "sessions.consoleModeByYou": [.text("你")],
-        "sessions.transcriptThinking": [.text("正在思考…")],
-        "sessions.transcriptThinkingSize": [.arg("size"), .text(" 字")],
-        "sessions.transcriptThinkingBlocks": [.arg("count"), .text(" 段")],
-        "sessions.transcriptThoughtFor": [.text("思考了 "), .arg("duration")],
-        "sessions.transcriptThought": [.text("已思考")],
-        "sessions.transcriptSpanMinutesSeconds": [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")],
-        "sessions.transcriptSpanWeeks": [.arg("count"), .text(" 周")],
-        "sessions.transcriptWorkedFor": [.text("用时 "), .arg("duration")],
-        "sessions.transcriptWorkingFor": [.text("已进行 "), .arg("duration")],
-        "sessions.transcriptWorking": [.text("处理中…")],
-        "sessions.transcriptCopyReply": [.text("复制回复")],
-        "sessions.transcriptCopied": [.text("已复制")],
-        "sessions.transcriptImage": [.text("图片")],
-        "sessions.transcriptImageSentByUser": [.text("用户发送的图片")],
-        "sessions.transcriptVideoSentByUser": [.text("用户发送的视频")],
-        "sessions.transcriptExpired": [.text("已过期")],
-        "sessions.transcriptExpiredOn": [.text("已于 "), .arg("date"), .text(" 过期")],
-        "sessions.transcriptUntitledFile": [.text("未命名文件")],
-        "sessions.transcriptFileWord": [.text("文件")],
-        "sessions.transcriptOpenNamed": [.text("打开 "), .arg("name")],
-        "sessions.transcriptRetryOpening": [.text("重试打开 "), .arg("name")],
-        "sessions.transcriptDownload": [.text("下载")],
-        "sessions.transcriptDownloadNamed": [.text("下载 "), .arg("name")],
-        "sessions.transcriptRetryDownload": [.text("重试下载 "), .arg("name")],
-        "sessions.transcriptDownloading": [.text("正在下载…")],
-        "sessions.transcriptDownloadFailedRetry": [.text("下载失败 · 点击重试")],
-        "sessions.transcriptShowAllPictures": [.text("显示全部 "), .arg("count"), .text(" 张图片")],
-        "sessions.transcriptPreviewNamed": [.text("预览 "), .arg("name")],
-        "sessions.transcriptCloseNamed": [.text("关闭 "), .arg("name")],
-        "sessions.transcriptCouldNotLoad": [.text("无法加载 "), .arg("name"), .text("。")],
-        "sessions.transcriptTryAgain": [.text("重试")],
-        "sessions.transcriptLoadingPreview": [.text("正在加载预览…")],
-        "sessions.transcriptDiagram": [.text("图表")],
-        "sessions.transcriptExpandDiagram": [.text("放大图表")],
-        "sessions.transcriptViewDiagram": [.text("查看图表")],
-        "sessions.transcriptViewCode": [.text("查看代码")],
-        "sessions.transcriptCopyCode": [.text("复制代码")],
-        "sessions.transcriptResetZoom": [.text("重置缩放")],
-        "sessions.transcriptWorkflowSource": [.text("工作流源码")],
-        "sessions.transcriptStepListed": [.plural("count", ["one": [.text("列出了 "), .arg("count"), .text(" 个目录")], "other": [.text("列出了 "), .arg("count"), .text(" 个目录")]])],
-        "sessions.transcriptStepRan": [.plural("count", ["one": [.text("运行了 "), .arg("count"), .text(" 条 shell 命令")], "other": [.text("运行了 "), .arg("count"), .text(" 条 shell 命令")]])],
-        "sessions.transcriptStepRead": [.plural("count", ["one": [.text("读取了 "), .arg("count"), .text(" 个文件")], "other": [.text("读取了 "), .arg("count"), .text(" 个文件")]])],
-        "sessions.transcriptStepSearched": [.plural("count", ["one": [.text("搜索了 "), .arg("count"), .text(" 次")], "other": [.text("搜索了 "), .arg("count"), .text(" 次")]])],
-        "sessions.transcriptStepEdited": [.plural("count", ["one": [.text("编辑了 "), .arg("count"), .text(" 个文件")], "other": [.text("编辑了 "), .arg("count"), .text(" 个文件")]])],
-        "sessions.transcriptStepWrote": [.plural("count", ["one": [.text("写入了 "), .arg("count"), .text(" 个文件")], "other": [.text("写入了 "), .arg("count"), .text(" 个文件")]])],
-        "sessions.transcriptStepFetched": [.plural("count", ["one": [.text("抓取了 "), .arg("count"), .text(" 个网页")], "other": [.text("抓取了 "), .arg("count"), .text(" 个网页")]])],
-        "sessions.transcriptStepWebSearched": [.plural("count", ["one": [.text("联网搜索了 "), .arg("count"), .text(" 次")], "other": [.text("联网搜索了 "), .arg("count"), .text(" 次")]])],
-        "sessions.transcriptStepPlan": [.text("更新了计划")],
-        "sessions.transcriptStepTools": [.plural("count", ["one": [.text("使用了 "), .arg("count"), .text(" 个工具")], "other": [.text("使用了 "), .arg("count"), .text(" 个工具")]])],
-        "sessions.transcriptListSeparator": [.text("，")],
-        "sessions.transcriptToolTodos": [.text("待办")],
-        "sessions.transcriptToolBackground": [.text("后台")],
-        "sessions.transcriptToolWorkflow": [.text("工作流")],
-        "sessions.transcriptToolPlan": [.text("计划")],
-        "sessions.transcriptToolRestructure": [.text("调整依赖关系")],
-        "sessions.transcriptToolEdits": [.arg("count"), .text(" 处编辑")],
-        "sessions.transcriptToolEdges": [.text("+"), .arg("added"), .text(" / −"), .arg("removed"), .text(" 条依赖")],
-        "sessions.transcriptLoadingImage": [.text("正在加载图片")],
-        "sessions.transcriptResultError": [.text("错误")],
-        "sessions.transcriptResultOutput": [.text("输出")],
-        "sessions.transcriptShowRawReceipt": [.text("显示原始回执")],
-        "sessions.transcriptHideRawReceipt": [.text("收起原始回执")],
-        "sessions.transcriptNewSession": [.text("新会话")],
-        "sessions.transcriptOpen": [.text("打开")],
-        "sessions.transcriptHide": [.text("收起")],
-        "sessions.transcriptDetails": [.text("详情")],
-        "sessions.transcriptStop": [.text("停止")],
-        "sessions.transcriptOnPlace": [.text("在 "), .arg("place")],
-        "sessions.transcriptWhatAgentRead": [.text("智能体读到的内容")],
-        "sessions.transcriptFromOrbit": [.text("来自 Orbit")],
-        "sessions.transcriptEventContext": [.text("上下文")],
-        "sessions.transcriptCopySandboxId": [.text("复制沙盒 ID")],
-        "sessions.transcriptOpenInSandboxes": [.text("在“沙盒”中打开 ›")],
-        "sessions.messageNotSent": [.text("未发送")],
-        "sessions.messageNotSentYet": [.text("尚未发送")],
-        "sessions.messageShowMoreCharacters": [.text("再显示 "), .arg("count"), .text(" 个字符")],
-        "sessions.messageCopy": [.text("复制消息")],
-        "sessions.messageReply": [.text("回复")],
-        "sessions.messageReplyTo": [.text("回复此消息")],
-        "sessions.messageFrom": [.text("来自")],
-        "sessions.messageFromSession": [.text("由另一个 Orbit 会话发送，不是你发的")],
-        "sessions.messageItsTask": [.text("它的任务 ↗")],
-        "sessions.messageUndelivered": [.text("会话尚未确认已收到此消息。")],
-        "sessions.messageNarrower": [.text("发送方以 "), .arg("from"), .text(" 模式运行，权限小于此会话的 "), .arg("to"), .text(" 模式：不视为你的批准")],
-        "sessions.messageShowMore": [.text("展开")],
-        "sessions.messageAskedForReply": [.text("请求回复")],
-        "sessions.messageReplyDue": [.text("截止 "), .arg("time")],
-        "sessions.messageRequestOpen": [.text("等待回复")],
-        "sessions.messageRequestReplied": [.text("已回复")],
-        "sessions.messageRequestNoReply": [.text("已关闭：未回复便进入空闲")],
-        "sessions.messageRequestEnded": [.text("已关闭：此会话已结束")],
-        "sessions.messageRequestExpired": [.text("已关闭：已过截止时间")],
-        "sessions.messageRequestUndelivered": [.text("已关闭：始终未送达")],
-        "sessions.messageReplyFrom": [.text("回复来自")],
-        "sessions.messageOutcomeNoReply": [.text("没有回复")],
-        "sessions.messageOutcomeEnded": [.text("会话已结束")],
-        "sessions.messageOutcomeExpired": [.text("已过期")],
-        "sessions.messageOutcomeUndelivered": [.text("未送达")],
-        "sessions.messageYouAsked": [.text("你的请求")],
-        "sessions.messageLastWords": [.text("它最后说的话，并非回复")],
-        "sessions.messageChose": [.text("选择了")],
-        "sessions.messageOpenRequest": [.text("打开该请求 ↗")],
-        "sessions.messageHandedBack": [.text("由 Orbit 转交，不是你输入的")],
-        "sessions.messageNeverSeen": [.text("该会话从未看到这个请求。")],
-        "sessions.messageFromFeishu": [.text("来自飞书")],
-        "sessions.messageFromFeishuNamed": [.text("来自飞书 · "), .arg("name")],
-        "sessions.messageFromNamed": [.text("来自 "), .arg("name")],
-        "sessions.exchangeMessageFrom": [.text("来自 "), .arg("title"), .text(" 的消息")],
-        "sessions.exchangeMessage": [.text("消息")],
-        "sessions.exchangeRunNoticeNamed": [.text("运行通知："), .arg("title")],
-        "sessions.exchangeRunNotice": [.text("运行通知")],
-        "sessions.exchangeReplyFrom": [.text("来自 "), .arg("title"), .text(" 的回复")],
-        "sessions.exchangeKindEvidence": [.plural("count", ["one": [.arg("count"), .text(" 份证据")], "other": [.arg("count"), .text(" 份证据")]])],
-        "sessions.exchangeKindReady": [.plural("count", ["one": [.arg("count"), .text(" 个可以开始")], "other": [.arg("count"), .text(" 个可以开始")]])],
-        "sessions.exchangeKindProject": [.plural("count", ["one": [.arg("count"), .text(" 条项目更新")], "other": [.arg("count"), .text(" 条项目更新")]])],
-        "sessions.exchangeKindWatch": [.plural("count", ["one": [.arg("count"), .text(" 条监控")], "other": [.arg("count"), .text(" 条监控")]])],
-        "sessions.exchangeKindJob": [.plural("count", ["one": [.arg("count"), .text(" 个后台任务")], "other": [.arg("count"), .text(" 个后台任务")]])],
-        "sessions.exchangeKindNotice": [.plural("count", ["one": [.arg("count"), .text(" 条运行通知")], "other": [.arg("count"), .text(" 条运行通知")]])],
-        "sessions.exchangeKindMessage": [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])],
-        "sessions.exchangeKindReply": [.plural("count", ["one": [.arg("count"), .text(" 条回复")], "other": [.arg("count"), .text(" 条回复")]])],
-        "sessions.exchangeUpdatesHandled": [.text("已处理 "), .arg("count"), .text(" 条 Orbit 更新")],
-        "sessions.exchangeUpdates": [.plural("count", ["one": [.arg("count"), .text(" 条更新")], "other": [.arg("count"), .text(" 条更新")]])],
-        "sessions.exchangeDownstream": [.arg("count"), .text(" 个下游任务")],
-        "sessions.exchangeLast": [.text("最近："), .arg("reply")],
-        "sessions.exchangeNotAboutTask": [.text("与任务无关")],
-        "sessions.exchangeTaskShort": [.text("任务 "), .arg("id")],
-        "sessions.subagentWaitingForApproval": [.text("等待批准 · "), .arg("action")],
-        "sessions.subagentRemovedMachine": [.text("已移除的机器")],
-        "sessions.subagentSynced": [.arg("machine"), .text(" · 已同步 "), .tag(0, [.arg("sha")])],
-        "sessions.subagentReturned": [.text("已带回 "), .tag(0, [.arg("sha")])],
-        "sessions.subagentWhy": [.text("原因")],
-        "sessions.subagentRemovedHeading": [.text("已排除：")],
-        "sessions.subagentRemovedLine": [.text("已排除 · "), .arg("line")],
-        "sessions.subagentBecauseInterrupted": [.text("承载它的运行器在它完成前停止了（重启、更新或崩溃）。")],
-        "sessions.subagentBecauseFailed": [.text("它没有完成工作。")],
-        "sessions.subagentBecauseStopped": [.text("已由智能体停止。")],
-        "sessions.subagentDone": [.text("已完成")],
-        "sessions.subagentFailed": [.text("失败")],
-        "sessions.subagentInterrupted": [.text("已中断")],
-        "sessions.subagentStopped": [.text("已停止")],
-        "sessions.subagentQueued": [.text("排队中")],
-        "sessions.subagentFilesLeft": [.plural("count", ["one": [.text("留下 "), .arg("count"), .text(" 个未提交的文件")], "other": [.text("留下 "), .arg("count"), .text(" 个未提交的文件")]])],
-        "sessions.subagentFilesLeftInTree": [.plural("count", ["one": [.text("工作树中留下 "), .arg("count"), .text(" 个未提交的文件：")], "other": [.text("工作树中留下 "), .arg("count"), .text(" 个未提交的文件：")]])],
-        "sessions.subagentShowFiles": [.text("显示文件")],
-        "sessions.subagentMoreFiles": [.text("… 还有 "), .arg("count"), .text(" 个")],
-        "sessions.subagentWaitingForSlot": [.text("正在等待空闲槽位")],
-        "sessions.subagentWaitingForSlotOn": [.text("正在等待 "), .arg("runner"), .text(" 的空闲槽位")],
-        "sessions.subagentQueuePosition": [.text("队列第 "), .arg("position"), .text(" 位")],
-        "sessions.subagentFifoPosition": [.text("先进先出队列第 "), .arg("position"), .text(" 位")],
-        "sessions.subagentSlotsInUse": [.arg("limit"), .text(" 个槽位中已占用 "), .arg("active"), .text(" 个")],
-        "sessions.subagentAllSlotsInUse": [.text("运行器的槽位已全部占用")],
-        "sessions.subagentStartsWhenFree": [.arg("slots"), .text("。有空闲槽位后会自动开始。")],
-        "sessions.subagentWaited": [.text("已等待 "), .arg("duration")],
-        "sessions.subagentStopping": [.text("正在停止…")],
-        "sessions.subagentWaitingToRead": [.text("等待智能体读取 ·")],
-        "sessions.subagentDontSend": [.text("不发送")],
-        "sessions.subagentStoppedWhen": [.arg("when"), .text("由智能体停止。")],
-        "sessions.subagentFailedHead": [.text("失败："), .arg("reason")],
-        "sessions.subagentFailedWhen": [.arg("when"), .text("失败："), .arg("reason")],
-        "sessions.subagentInterruptedHead": [.text("已中断："), .arg("reason")],
-        "sessions.subagentInterruptedWhen": [.arg("when"), .text("中断："), .arg("reason")],
-        "sessions.subagentRun": [.text("运行 "), .arg("id")],
-        "sessions.subagentReadAt": [.text("智能体于 "), .arg("time"), .text(" 读取")],
-        "sessions.subagentAgents": [.text("智能体")],
-        "sessions.subagentShowAgents": [.text("展开智能体")],
-        "sessions.subagentHideAgents": [.text("收起智能体")],
-        "sessions.subagentMachines": [.arg("count"), .text(" 台机器")],
-        "sessions.subagentMachinesWord": [.text(" 台机器")],
-        "sessions.subagentRanOn": [.text("运行于")],
-        "sessions.subagentThisMachine": [.text("本机")],
-        "sessions.subagentPlaceIn": [.arg("machine"), .text(" · 位于 "), .arg("workspace")],
-        "sessions.subagentReadOnly": [.text("只读")],
-        "sessions.subagentSpoken": [.text("智能体："), .arg("band")],
-        "sessions.subagentRuns": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])],
-        "sessions.transcriptJobKilled": [.text("已终止")],
-        "sessions.transcriptJobStopTitle": [.text("停止此后台任务？")],
-        "sessions.transcriptJobQuiet": [.text("已静默 "), .arg("span")],
-        "sessions.transcriptJobNewOutput": [.text("有新输出")],
-        "sessions.transcriptJobExit": [.text("退出码 "), .arg("code")],
-        "sessions.transcriptJobShowFull": [.text("显示完整输出")],
-        "sessions.transcriptJobStarted": [.arg("time"), .text(" 开始")],
-        "sessions.transcriptJobRan": [.text("运行了 "), .arg("duration")],
-        "sessions.transcriptJobShowAll": [.text("显示全部 "), .arg("count"), .text(" 行")],
-        "sessions.transcriptJobWoke": [.plural("count", ["one": [.text("唤醒了智能体 "), .arg("count"), .text(" 次")], "other": [.text("唤醒了智能体 "), .arg("count"), .text(" 次")]])],
-        "sessions.transcriptJobKilledByAgent": [.text("已被智能体终止。")],
-        "sessions.transcriptJobKilledByOwner": [.text("此会话的所有者在应用中停止了它。")],
-        "sessions.transcriptJobKilledWithRunner": [.text("承载它的运行器进程已停止（重启或自动更新），该任务随之被终止。")],
-        "sessions.transcriptJobKilledWithSession": [.text("会话被取消或移交给另一个运行器进程，该任务随之被终止。")],
-        "sessions.transcriptJobNotAllowed": [.text("它从未运行：此会话的权限模式需要先询问所有者，而所有者没有允许。")],
-        "sessions.transcriptSandboxes": [.text("沙盒")],
-        "sessions.transcriptSandboxesNamed": [.text("沙盒，"), .arg("summary")],
-        "sessions.transcriptHideSandboxes": [.text("收起沙盒")],
-        "sessions.transcriptSandboxStopDesc": [.text("其中的进程会结束。磁盘会保留 30 天，之后可按原样唤醒。")],
-        "sessions.transcriptTasks": [.text("任务")],
-        "sessions.transcriptShowTasks": [.text("展开任务")],
-        "sessions.transcriptHideTasks": [.text("收起任务")],
-        "sessions.transcriptTasksWatched": [.text("由此会话监控")],
-        "sessions.transcriptTasksWatching": [.text("监控中")],
-        "sessions.transcriptTasksReplaces": [.text("取代 "), .arg("title")],
-        "sessions.transcriptTasksOpenProject": [.text("打开项目 ›")],
-        "sessions.transcriptTasksElsewhere": [.text("其他位置")],
-        "sessions.transcriptTasksDone": [.text("已完成 "), .arg("done"), .text("/"), .arg("total")],
-        "sessions.transcriptCapacityRunNow": [.text("立即运行")],
-        "sessions.transcriptCapacityRunNowFailed": [.text("无法立即运行")],
-        "sessions.transcriptCapacityStartsNow": [.text("立即开始这一轮，上限保持不变。")],
-        "sessions.transcriptCapacityStartsAs": [.text("作为此运行器上的第 "), .arg("ordinal"), .text(" 个会话开始。仅限这一轮，上限仍为 "), .arg("limit"), .text("。")],
-        "sessions.transcriptCapacityStartsAsOn": [.text("作为 "), .arg("machine"), .text(" 上的第 "), .arg("ordinal"), .text(" 个会话开始。仅限这一轮，上限仍为 "), .arg("limit"), .text("。")],
-        "sessions.transcriptOrdinalSt": [.arg("count")],
-        "sessions.transcriptOrdinalNd": [.arg("count")],
-        "sessions.transcriptOrdinalRd": [.arg("count")],
-        "sessions.transcriptOrdinalTh": [.arg("count")],
-        "sessions.transcriptCapacityOverLimit": [.text("超出上限 · "), .arg("active"), .text("/"), .arg("limit")],
-        "sessions.transcriptCapacityStartedOver": [.text("由你在超出运行器上限时启动")],
-        "sessions.transcriptCapacityStartedOverOn": [.text("由你在超出 "), .arg("runner"), .text(" 上限时启动")],
-        "sessions.transcriptCapacityRunnerFull": [.text("运行器已满")],
-        "sessions.transcriptCapacityRunnerFullTag": [.text("运行器已满")],
-        "sessions.transcriptCapacityRunFull": [.text("运行已满")],
-        "sessions.transcriptCapacityRunFullTag": [.text("运行已满")],
-        "sessions.transcriptCapacityBatchFull": [.text("批次已满")],
-        "sessions.transcriptCapacityBatchFullTag": [.text("批次已满")],
-        "sessions.transcriptCapacityMachineFull": [.arg("machine"), .text(" 已满")],
-        "sessions.transcriptCapacityWaiting": [.arg("count"), .text(" 个等待中")],
-        "sessions.transcriptCapacityWaitingTitle": [.text("等待中")],
-        "sessions.transcriptCapacitySlotNote": [.text("有空闲槽位后会依次开始。")],
-        "sessions.transcriptCapacityWaitingSlots": [.arg("count"), .text(" 个等待空闲槽位")],
-        "sessions.transcriptCapacityWaitingSandboxes": [.arg("count"), .text(" 个沙盒等待空位")],
-        "sessions.transcriptCapacitySessionsWaiting": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("正在等待："), .arg("lines")],
-        "sessions.transcriptCapacityTheRunner": [.text("运行器")],
-        "sessions.transcriptCapacityRunSlots": [.text("此次运行已占满所有槽位"), .arg("counts")],
-        "sessions.transcriptCapacityBatchMax": [.text("此批次已达到最大运行数"), .arg("counts")],
-        "sessions.transcriptCapacityAllSlots": [.arg("who"), .text(" 的槽位已全部占用")],
-        "sessions.transcriptCapacityAllSlotsOf": [.arg("who"), .text(" 的 "), .arg("limit"), .text(" 个槽位已全部占用")],
-        "sessions.transcriptCapacityRunningOf": [.arg("who"), .text(" 正在运行 "), .arg("active"), .text("/"), .plural("limit", ["one": [.arg("limit"), .text(" 个会话")], "other": [.arg("limit"), .text(" 个会话")]])],
-        "sessions.transcriptCapacitySplit": [.plural("turns", ["one": [.arg("turns"), .text(" 个会话")], "other": [.arg("turns"), .text(" 个会话")]]), .text("正在运行轮次，"), .plural("held", ["one": [.arg("held"), .text(" 个")], "other": [.arg("held"), .text(" 个")]]), .text("因后台任务占用槽位")],
-        "sessions.transcriptCapacityWhenSessionFinishes": [.text("其中任一会话结束后")],
-        "sessions.transcriptCapacityWhenFrees": [.text("有槽位空出后")],
-        "sessions.transcriptCapacityWhenFinishes": [.text("有会话结束后")],
-        "sessions.transcriptCapacitySent": [.arg("when"), .text("会立即发送。")],
-        "sessions.transcriptCapacityMessageSent": [.arg("when"), .text("会立即发送此消息。")],
-        "sessions.transcriptCapacityRunStarts": [.arg("when"), .text("会立即开始运行。")],
-        "sessions.transcriptCapacitySentence": [.arg("headline"), .text("。"), .arg("then")],
-        "sessions.transcriptCapacitySentenceSplit": [.arg("headline"), .text("："), .arg("split"), .text("。"), .arg("then")],
-        "sessions.transcriptCapacityRunningTurn": [.arg("count"), .text(" 个正在运行轮次")],
-        "sessions.transcriptCapacityAgentsAhead": [.plural("count", ["one": [.arg("count"), .text(" 个智能体")], "other": [.arg("count"), .text(" 个智能体")]]), .text("排在前面")],
-        "sessions.approvalMergeBranch": [.text("分支")],
-        "sessions.approvalMergeChecks": [.text("检查")],
-        "sessions.approvalMergeCriteria": [.text("验收标准")],
-        "sessions.approvalMergeLands": [.text("合入")],
-        "sessions.approvalMergeLanded": [.text("已合入")],
-        "sessions.approvalMergeChanges": [.text("变更")],
-        "sessions.approvalMergeStatus": [.text("状态")],
-        "sessions.approvalMergeCommit": [.text("提交")],
-        "sessions.approvalMergeOpensReview": [.text("打开合并审阅")],
-        "sessions.approvalMergeOpensReceipt": [.text("打开合并记录")],
-        "sessions.approvalPlanFit": [.text("显示整个计划")],
-        "sessions.approvalShowDetails": [.text("显示详情")],
-        "sessions.approvalOpenTaskSession": [.text("打开任务会话")],
-        "sessions.approvalAccept": [.text("接受")],
-        "sessions.approvalTool": [.text("工具")],
-        "sessions.approvalRecordOnRev": [.text("已记录在修订版 "), .arg("revision"), .text(" 上")],
-        "sessions.approvalRecordOnCriteria": [.plural("count", ["one": [.text("基于 "), .arg("count"), .text(" 条验收标准，版本 "), .arg("seal")], "other": [.text("基于 "), .arg("count"), .text(" 条验收标准，版本 "), .arg("seal")]])],
-        "sessions.approvalRecordCriteria": [.plural("count", ["one": [.arg("count"), .text(" 条验收标准，版本 "), .arg("seal")], "other": [.arg("count"), .text(" 条验收标准，版本 "), .arg("seal")]])],
-        "sessions.composerRefMatchingQuery": [.text("匹配“"), .arg("query"), .text("”")],
-        "sessions.composerRefChoose": [.text("选择")],
-        "sessions.composerRefInsert": [.text("插入")],
-        "sessions.composerRefClose": [.text("关闭")],
-        "sessions.composerRefNow": [.text("刚刚")],
-        "sessions.pickerMachineNone": [.text("没有可用的机器")],
-        "sessions.pickerMachinePinned": [.text("在 "), .arg("machine"), .text(" 上运行，已固定")],
-        "sessions.pickerMachineAuto": [.text("在 "), .arg("machine"), .text(" 上运行，自动选择")],
-        "sessions.pickerMachineAutoFull": [.text("在 "), .arg("machine"), .text(" 上运行，自动选择，槽位已满")],
-        "sessions.pickerMachineChoose": [.text("没有可用的机器。请选择一台机器")],
-        "sessions.pickerMachinePinnedTip": [.text("在 "), .arg("machine"), .text(" 上运行，已固定到这台机器。")],
-        "sessions.pickerMachineFullTip": [.text("在 "), .arg("machine"), .text(" 上运行。全部 "), .arg("total"), .text(" 个槽位都在使用中，此会话需要等待空位。没有其他机器可以接手，打开菜单可查看原因。")],
-        "sessions.pickerMachineAutoTip": [.text("在 "), .arg("machine"), .text(" 上运行。Orbit 会为此模型选择第一台就绪的机器；手动选择一台即可固定。")],
-        "sessions.pickerMachineNoneTip": [.text("没有可用的机器。请选择一台机器来运行此会话。")],
-        "sessions.pickerMachineNowFull": [.text("当前："), .arg("machine"), .text(" · 全部 "), .arg("total"), .text(" 个槽位都在使用中，需要等待空位。没有其他机器可以接手。")],
-        "sessions.pickerMachineNowFirst": [.text("当前："), .arg("machine"), .text(" · 按优先级排列的第一台就绪机器")],
-        "sessions.pickerMachineForMe": [.text("自动选择")],
-        "sessions.pickerMachineCloneFailed": [.text("克隆失败")],
-        "sessions.pickerMachineCloning": [.text("正在克隆")],
-        "sessions.pickerMachineAllBusy": [.text("全部 "), .arg("total"), .text(" 个槽位都在使用中")],
-        "sessions.pickerMachineWaiting": [.arg("count"), .text(" 个等待中")],
-        "sessions.pickerMachineManual": [.text("仅限手动选择")],
-        "sessions.pickerMachineFull": [.text("已满")],
-        "sessions.pickerNoteUnsupported": [.arg("engine"), .text(" 不支持；会话配置会被拒绝")],
-        "sessions.pickerNotePartly": [.text("部分生效，工作区内的编辑仍会执行")],
-        "sessions.pickerNoteRoot": [.text("root 运行器上不可用")],
-        "sessions.pickerNoteNoAuto": [.text("此模型不支持，以默认模式运行")],
-        "sessions.pickerNoteAllAllowed": [.text("在此不生效，所有操作都会放行")],
-        "sessions.pickerNoteUnapprovedDenied": [.text("在此不生效，未批准的操作会被拒绝")],
-        "sessions.pickerCursorNotSupported": [.text("此处不支持")],
-        "sessions.pickerCursorUnsupportedVersion": [.text("版本不受支持")],
-        "sessions.pickerCursorPredates": [.text("此运行器的版本过旧，不支持 "), .arg("cli"), .text("。没有会话在上面运行时，它会自动更新。")],
-        "sessions.pickerCursorReinstall": [.text("Orbit 使用 "), .arg("cli"), .text(" "), .arg("version"), .text("。重新安装可在此运行器上恢复该版本；在此之前，这里无法启动会话。")],
-        "sessions.pickerCursorPlatform": [.text("Orbit 暂不支持在此运行器的平台上运行 "), .arg("cli"), .text("。")],
-        "sessions.pickerCursorMoveBlocked": [.arg("cli"), .text(" 暂时无法把对话转到其他账号或密钥。请新建会话来使用它们。")],
-        "sessions.pickerCursorAutoNote": [.text("Auto 会为每个请求选择模型。Cursor 不会报告用了哪个模型，Auto 也没有可设置的推理强度或上下文。")],
-        "sessions.trayCursorNote": [.arg("cli"), .text(" 无法在轮次进行中接收消息，发送会中止当前轮次。这些消息会在轮次结束后依次发送。")],
-        "sessions.composerCursorPlaceholder": [.text("回复 — 本轮结束后发送给 "), .arg("cli"), .text("…")],
-        "sessions.composerCursorContext": [.arg("cli"), .text(" 不会报告会话已用了多少上下文窗口，因此没有可显示的读数。")],
-        "sessions.pickerManagedByProvider": [.text("由提供商管理")],
-        "sessions.pickerCodexPoolNotice": [.text("在官方 Codex CLI 之外，用你的 ChatGPT 账号运行 Claude Code。OpenAI 可能会限制该账号。")],
-        "sessions.pickerQuotaLeft": [.arg("window"), .text(" 剩余 "), .arg("percent"), .text("%")],
-        "sessions.pickerGoogleAccount": [.text("Google 账号")],
-        "sessions.pickerOpenCodeSignIn": [.text("OpenCode 自带的登录")],
-        "sessions.pickerPiConfig": [.text("Pi 自带的配置")],
-        "sessions.pickerOwnSignIn": [.text("自带的登录")],
-        "sessions.pickerOwnConfig": [.text("自带的配置")],
-        "sessions.pickerNoApiKey": [.text("没有 API 密钥")],
-        "sessions.pickerKeyNamed": [.text("密钥“"), .arg("label"), .text("”")],
-        "sessions.pickerVendorKeyNamed": [.arg("vendor"), .text(" 密钥“"), .arg("label"), .text("”")],
-        "sessions.pickerEngineVia": [.arg("engine"), .text("（通过 "), .arg("provider"), .text("）")],
-        "sessions.pickerWorkspaceKey": [.text("工作区密钥")],
-        "sessions.pickerConnectDeepSeek": [.text("连接 DeepSeek 密钥")],
-        "sessions.pickerUnavailableFix": [.arg("name"), .text(" — "), .arg("reason"), .text("，去修复 →")],
-        "sessions.pickerSessionKey": [.text("此会话的密钥")],
-        "sessions.pickerSignedInOn": [.text("已在 "), .arg("runner"), .text(" 上登录")],
-        "sessions.pickerOnRunner": [.text("在 "), .arg("runner"), .text(" 上")],
-        "sessions.pickerSubscriptionOnly": [.plural("count", ["one": [.text("此处不显示 "), .arg("labels"), .text("：订阅令牌只能用于 Claude Code。")], "other": [.text("此处不显示 "), .arg("labels"), .text("：订阅令牌只能用于 Claude Code。")]])],
-        "sessions.pickerKeyDeleted": [.text("密钥已删除")],
-        "sessions.transcriptYourQuestion": [.text("你的问题")],
-        "sessions.transcriptStopped": [.text("已停止")],
-        "sessions.subagentFilesChanged": [.plural("count", ["one": [.text("更改了 "), .arg("count"), .text(" 个文件")], "other": [.text("更改了 "), .arg("count"), .text(" 个文件")]])],
-        "sessions.subagentSteps": [.plural("count", ["one": [.arg("count"), .text(" 步")], "other": [.arg("count"), .text(" 步")]])],
-        "sessions.subagentDoneOf": [.text("已完成 "), .arg("done"), .text("/"), .arg("total")],
-        "sessions.subagentAllDone": [.text("全部完成")],
-        "sessions.subagentGroup": [.arg("count"), .text(" 个智能体")],
-        "sessions.consoleCoordinatesProject": [.text("此会话负责协调一个项目")],
-        "sessions.consoleGuestsTip": [.text("你邀请的人可以回复")],
-        "sessions.consoleSharedTip": [.text("已共享 · 知道链接的任何人")],
-        "sessions.consoleMergeConflictTip": [.text("合并冲突，需要解决")],
-        "sessions.consoleMergeFailedTip": [.text("合并失败")],
-        "sessions.consoleProjectActions": [.text("项目操作")],
-        "sessions.consoleCompleteUnavailable": [.text("现在无法完成")],
-        "sessions.consoleCompleteEndsRun": [.text("结束运行并移到已完成")],
-        "sessions.consoleOpenUnavailable": [.text("现在无法移到开启")],
-        "sessions.consoleSessionTitle": [.text("会话标题")],
-        "sessions.consoleDraftPreview": [.text("草稿："), .arg("text")],
-        "sessions.consoleRetryingTip": [.text("正在重试，运行会自动继续")],
-        "sessions.consoleDisconnectedTip": [.text("已断开连接，运行器已离线")],
-        "sessions.consoleFolderLoadFailed": [.text("无法加载会话。")],
-        "sessions.consoleFolderRefreshFailed": [.text("无法刷新。")],
-        "sessions.consoleShowAll": [.text("显示全部 "), .arg("count"), .text(" 个")],
-        "sessions.consoleSessionStatus": [.text("会话状态")],
-        "sessions.consoleLoadingConversation": [.text("正在加载对话")],
-        "sessions.consolePickedComplete": [.text("完成 "), .arg("count"), .text(" 个")],
-        "sessions.consolePickedTrash": [.text("将 "), .arg("count"), .text(" 个移到废纸篓")],
-        "sessions.consolePickedOpen": [.text("将 "), .arg("count"), .text(" 个移到开启")],
-        "sessions.consolePickedDelete": [.text("永久删除 "), .arg("count"), .text(" 个…")],
-        "sessions.consolePickedFiled": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到“"), .arg("folder"), .text("”")],
-        "sessions.consolePickedUnfiled": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移出各自的文件夹")],
-        "sessions.consoleSelectAll": [.text("全选")],
-        "sessions.consolePickedPurgeBody": [.plural("count", ["one": [.text("此会话及其")], "other": [.text("这 "), .arg("count"), .text(" 个会话及其")]]), .text("完整记录将被永久删除，且无法撤销。")],
-        "sessions.consoleTrashRetention": [.arg("days"), .text(" 天后自动删除")],
-        "sessions.consoleTrashOf": [.arg("workspace"), .text(" 的废纸篓")],
-        "sessions.consoleThisTrash": [.text("此废纸篓")],
-        "sessions.consoleEmptyTrashAll": [.arg("trash"), .text("中的所有会话及其完整记录将被永久删除，且无法恢复。")],
-        "sessions.consoleEmptyTrashCount": [.plural("count", ["one": [.arg("trash"), .text("中的 1 个会话及其完整记录将被永久删除，且无法恢复。")], "other": [.arg("trash"), .text("中的全部 "), .arg("count"), .text(" 个会话及其完整记录将被永久删除，且无法恢复。")]])],
-        "sessions.consoleSelectedSessions": [.text("已选择的会话")],
-        "sessions.consolePickedCount": [.arg("count"), .tag(0, [.text(" 项已选")])],
-        "sessions.consoleTrashSomeFailed": [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法移到废纸篓")],
-        "sessions.consoleTrashedCount": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到废纸篓")],
-        "sessions.consoleUndoTrashCount": [.text("撤销将"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("移到废纸篓")],
-        "sessions.consoleTrashCountTitle": [.text("将"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("移到废纸篓？")],
-        "sessions.consoleTrashCountShared": [.plural("count", ["one": [.text("其中 1 个有公开链接")], "other": [.text("其中 "), .arg("count"), .text(" 个有公开链接")]]), .text("，在废纸篓期间链接会暂停。恢复会话后，其链接会重新生效。")],
-        "sessions.consoleCompleteSomeFailed": [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法完成")],
-        "sessions.consoleCompletedCount": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已完成")],
-        "sessions.consoleUndoCompleteCount": [.text("撤销完成"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])],
-        "sessions.consoleOpenSomeFailed": [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法移到开启")],
-        "sessions.consoleOpenedCount": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到开启")],
-        "sessions.consolePurgeSomeFailed": [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法永久删除")],
-        "sessions.consolePurgedCount": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已永久删除")],
-        "sessions.consoleTrashEmptied": [.text("废纸篓已清空")],
-        "sessions.consoleEmptyTrashFailed": [.text("无法清空废纸篓")],
-        "sessions.consoleTrashTitle": [.text("移到废纸篓？")],
-        "sessions.consoleTrashShared": [.text("会话在废纸篓期间，其公开链接会暂停。恢复会话后，链接会重新生效。")],
-        "sessions.consolePurged": [.text("会话已永久删除")],
-        "sessions.consolePurgeFailed": [.text("无法永久删除该会话")],
-        "sessions.consolePurgeDetail": [.text("此会话及其完整记录将被永久删除，且无法撤销。")],
-        "sessions.consoleDeletePermanently": [.text("永久删除")],
-        "sessions.consoleJumpToBeginning": [.text("跳到开头")],
-        "sessions.consoleLoadingEarlier": [.text("正在加载更早的消息…")],
-        "sessions.consoleSessionSettings": [.text("会话设置")],
-        "sessions.consoleSessionSettingsEllipsis": [.text("会话设置…")],
-        "sessions.consoleScrollToBottom": [.text("滚动到底部")],
-        "sessions.consoleWaitingForWorkspace": [.text("正在等待工作区…")],
-        "sessions.consoleMergedLocalPending": [.text("已合并到 origin/"), .arg("target"), .text("，等待本地同步")],
-        "sessions.consoleMergedInto": [.text("已合并到 "), .arg("target")],
-        "sessions.consoleMergeSyncLocal": [.text("请在恢复面板中同步本地检出目录。")],
-        "sessions.consoleOpenedPrNumber": [.text("已打开合并到 "), .arg("target"), .text(" 的拉取请求 #"), .arg("number")],
-        "sessions.consoleOpenedPr": [.text("已打开合并到 "), .arg("target"), .text(" 的拉取请求")],
-        "sessions.consolePrRequired": [.arg("target"), .text(" 需要通过拉取请求合并。满足该分支的规则后，Orbit 会合并它。")],
-        "sessions.consoleMergeFailed": [.text("无法合并到 "), .arg("target")],
-        "sessions.consoleMergeAborted": [.text("合并已中止，你的分支未更改。")],
-        "sessions.consoleSeeStatusBar": [.text("详情请查看状态栏。")],
-        "sessions.consoleChangesCommitted": [.text("更改已提交")],
-        "sessions.consoleNothingToCommit": [.text("没有可提交的更改")],
-        "sessions.consoleCommitFailed": [.text("无法提交")],
-        "sessions.consoleModelSwitched": [.text("模型 → "), .arg("model")],
-        "sessions.consoleSendBackFailed": [.text("无法退回任务")],
-        "sessions.consoleRestoreBeforeSending": [.text("请先将此会话恢复到开启，再发送消息")],
-        "sessions.consoleSessionNotFound": [.text("找不到会话")],
-        "sessions.consoleSessionNotFoundSentence": [.text("找不到会话。")],
-        "sessions.consoleNotFoundWord": [.text("找不到")],
-        "sessions.consoleNextModelFailed": [.text("无法尝试下一个模型")],
-        "sessions.consoleCompactFailed": [.text("无法压缩")],
-        "sessions.consoleSendFailed": [.text("无法发送消息")],
-        "sessions.consoleClearPinFailed": [.text("无法清除任务固定的模型")],
-        "sessions.consoleStopFailed": [.text("无法停止会话")],
-        "sessions.consoleWithdrawWakeTitle": [.text("撤回这次唤醒？")],
-        "sessions.consoleWithdrawWake": [.text("撤回唤醒")],
-        "sessions.consoleKeepQueued": [.text("保留在队列中")],
-        "sessions.consoleWithdrawWakeDetail": [.text("撤回后，此会话这次不会被唤醒，监控也不会再次发送。")],
-        "sessions.consoleWakeProcessing": [.text("这次唤醒已在处理中，无法撤回")],
-        "sessions.consoleCannotOpenNow": [.text("此会话现在无法移到开启。")],
-        "sessions.consoleCannotCompleteNow": [.text("此会话现在无法完成。")],
-        "sessions.consoleProjectPage": [.text("项目页面")],
-        "sessions.consoleProjectPageLimit": [.text("打开项目页面以更改每日上限")],
-        "sessions.consoleDownloadFailed": [.text("无法下载 HTML")],
-        "sessions.consolePinFailed": [.text("无法置顶该会话")],
-        "sessions.consoleUnpinFailed": [.text("无法取消置顶该会话")],
-        "sessions.consoleTagsFailed": [.text("无法更新标签")],
-        "sessions.consoleCleanupFailed": [.text("无法清理检出目录")],
-        "sessions.consoleMergeStartFailed": [.text("无法开始合并")],
-        "sessions.consoleMergeStartFailedInto": [.text("无法开始合并到 "), .arg("target")],
-        "sessions.consoleNoRepairContext": [.text("没有可用的修复信息")],
-        "sessions.consoleMergeRepair": [.text("合并修复")],
-        "sessions.consoleRepairHanded": [.text("已交给现有的修复会话")],
-        "sessions.consoleRepairStarted": [.text("修复会话已启动")],
-        "sessions.consoleRepairOpening": [.text("正在打开修复会话。")],
-        "sessions.consoleRepairFailed": [.text("无法启动修复会话")],
-        "sessions.consoleConflictStarted": [.text("已开始解决冲突")],
-        "sessions.consoleConflictFailed": [.text("无法开始解决冲突")],
-        "sessions.consoleCommitHanded": [.text("已将提交交给会话")],
-        "sessions.consoleCommitHandFailed": [.text("无法将提交交给会话")],
-        "sessions.consoleCommitStartFailed": [.text("无法开始提交")],
-        "sessions.consoleNowTracking": [.text("现在跟踪 "), .arg("branch")],
-        "sessions.consoleTrackFailed": [.text("无法更新跟踪的分支")],
-        "sessions.consoleDismissMergeFailed": [.text("无法关闭合并失败提示")],
-        "sessions.consoleProviderFailed": [.text("无法切换提供商")],
-        "sessions.consoleModelFailed": [.text("无法更改模型")],
-        "sessions.consoleModeFailed": [.text("无法更改权限模式")],
-        "sessions.consoleEffortFailed": [.text("无法更改推理强度")],
-        "sessions.consoleSpeedFailed": [.text("无法更改速度")],
-        "sessions.consoleAccountFailed": [.text("无法切换账号")],
-        "sessions.consolePickSlashCommand": [.text("请先选择一个斜杠命令再发送")],
-        "sessions.consoleUnknownCommand": [.text("此运行器的命令目录中没有 /"), .arg("command"), .text("，仍会发送")],
-        "sessions.consoleNewCoordinatorFailed": [.text("无法启动新的协调者")],
-        "sessions.consoleReplyingToClaude": [.text("正在回复 Claude 的问题")],
-        "sessions.consoleReplyingToClaudeAbout": [.text("正在回复 Claude 的问题："), .arg("question")],
-        "sessions.consoleReplyToClaude": [.text("回复 Claude 的问题…")],
-        "sessions.consoleResendFailed": [.text("无法重新发送消息")],
-        "sessions.consoleAssigneeTriggered": [.text("已触发负责此任务的工作区")],
-        "sessions.consoleInstallFailed": [.text("无法安装 "), .arg("engine")],
-        "sessions.consoleAutoRetryOffFailed": [.text("无法关闭自动重试")],
-        "sessions.consoleAutoRetryOnFailed": [.text("无法开启自动重试")],
-        "sessions.consoleSharedFolderGitQueued": [.text("下一个会话启动时会设置 Git")],
-        "sessions.consoleSharedFolderGitFailed": [.text("无法开启 Git 设置")],
-        "sessions.consoleSharedFolderConfirmTitle": [.text("在此文件夹中初始化 Git？")],
-        "sessions.consoleSharedFolderConfirm": [.text("初始化 Git")],
-        "sessions.consoleSharedFolderIsolationOff": [.text("“"), .arg("workspace"), .text("”已关闭工作树隔离")],
-        "sessions.consoleSharedFolderIsolationOffHere": [.text("此工作区已关闭工作树隔离")],
-        "sessions.consoleSharedFolderIsolationOffDetail": [.text("其会话会继续直接编辑该文件夹，不再显示此提示。可在工作区设置中重新开启。")],
-        "sessions.consoleSharedFolderUndoLabel": [.text("重新开启工作树隔离")],
-        "sessions.consoleSharedFolderOnFailed": [.text("无法重新开启工作树隔离")],
-        "sessions.consoleSharedFolderOffFailed": [.text("无法关闭工作树隔离")],
-        "sessions.consoleFolderNeedsReply": [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("需要你回复 · 共 "), .arg("sessions")],
-        "sessions.consoleCollapseFolder": [.text("收起 "), .arg("folder")],
-        "sessions.consoleExpandFolder": [.text("展开 "), .arg("folder")],
-        "sessions.consoleRestoreToContinue": [.text("恢复此会话以继续")],
-        "sessions.consoleSendTask": [.text("给此工作区发送任务…")],
-        "sessions.consoleNoneWithTag": [.text("没有带此标签的会话。")],
-        "sessions.consoleNoneCompleted": [.text("没有已完成的会话。")],
-        "sessions.consoleTrashEmpty": [.text("废纸篓为空。")],
-        "sessions.consoleResizeList": [.text("调整列表栏宽度")],
-        "sessions.consoleDropFiles": [.text("松开即可上传文件")],
-        "sessions.consoleBackToSessions": [.text("返回会话列表")],
-        "sessions.consoleOpenProject": [.text("打开项目")],
-        "sessions.consoleOpenProjectTitled": [.text("打开项目 · "), .arg("title")],
-        "sessions.consoleCoordinatorOpen": [.text("协调者 · 打开项目")],
-        "sessions.consoleCoordinatorOpenTitled": [.text("协调者 · 打开项目 "), .arg("title")],
-        "sessions.consoleOpenTask": [.text("打开任务")],
-        "sessions.consoleOpenTaskTitled": [.text("打开任务 · "), .arg("title")],
-        "sessions.consoleTaskOpen": [.text("任务 · 打开任务")],
-        "sessions.consoleTaskOpenTitled": [.text("任务 · 打开任务 "), .arg("title")],
-        "sessions.consoleSharedSettings": [.text("知道链接的任何人都可以查看此会话，点按打开共享设置")],
-        "sessions.consoleSharedLive": [.text("已共享 · 生效中")],
-        "sessions.consoleSharedLiveAnyone": [.text("已共享 · 生效中，知道链接的任何人都可以查看")],
-        "sessions.consoleAgentToolsDown": [.text("此处的智能体无法使用 Orbit 的工具，点按打开 Agent 工具")],
-        "sessions.consoleAgentToolsNotConnected": [.text("Agent 工具未连接")],
-        "sessions.consoleAgentTools": [.text("Agent 工具")],
-        "sessions.consoleRestoreToOpen": [.text("恢复到开启")],
-        "sessions.consoleFollow": [.text("关注…")],
-        "sessions.consolePreparingHtml": [.text("正在准备 HTML…")],
-        "sessions.consoleDownloadHtml": [.text("下载 HTML")],
-        "sessions.consoleFindInSession": [.text("在会话中查找")],
-        "sessions.consoleInTrash": [.text("在废纸篓中"), .arg("when"), .text("。")],
-        "sessions.consoleRestoreUnavailableNow": [.text("现在无法恢复")],
-        "sessions.consoleRestoreUnavailable": [.text("无法恢复")],
-        "sessions.consoleCancelReply": [.text("取消回复")],
-        "sessions.consoleThisProject": [.text("此项目")],
-        "sessions.consoleNewCoordinatorFor": [.text("将为 "), .arg("project"), .text(" 启动新的协调者")],
-        "sessions.consoleNewCoordinatorDetail": [.text("发送后，当前的协调者会移到已完成。请在上方选择新协调者的运行方式，并说明它应先处理什么")],
-        "sessions.consoleKeepCoordinator": [.text("保留当前协调者")],
-        "sessions.consoleKeyFixReady": [.text("修复“"), .arg("label"), .text("”的消息已准备好。")],
-        "sessions.subagentChangedFiles": [.text("更改的文件")],
-        "sessions.subagentNotCommitted": [.text("未提交")],
-        "sessions.subagentShowsAgents": [.text("展开智能体列表")],
-        "sessions.subagentHidesAgents": [.text("收起智能体列表")],
-        "sessions.transcriptOpening": [.text("正在打开…")],
-        "sessions.transcriptOpenFailed": [.text("无法打开该文件")],
-        "sessions.transcriptDownloadFailed": [.text("无法下载该文件")],
-        "sessions.transcriptAgentShowActivity": [.text("显示智能体活动")],
-        "sessions.transcriptAgentLatestTool": [.text("最近使用的工具")],
-        "sessions.transcriptAgentNoDetail": [.text("此智能体没有可查看的详细活动。")],
-        "sessions.transcriptAgentNoActivity": [.text("尚未收到任何活动。")],
-        "sessions.transcriptAgentWorking": [.text("正在工作")],
-        "sessions.transcriptShareHint": [.text("共享此会话的只读链接")],
-        "sessions.transcriptOpenTaskSidebar": [.text("打开任务侧栏")],
-        "sessions.transcriptCloseTaskSidebar": [.text("关闭任务侧栏")],
-        "sessions.transcriptSidebarOpen": [.text("已打开")],
-        "sessions.transcriptSidebarClosed": [.text("已关闭")],
-        "sessions.transcriptSessionActions": [.text("会话操作")],
-        "sessions.transcriptFilterShown": [.text("已显示")],
-        "sessions.transcriptOpenTask": [.text("打开任务")],
-        "sessions.transcriptStopsRun": [.text("会停止当前运行")],
-        "sessions.transcriptJumpToQuestion": [.text("跳到你的上一个问题")],
-        "sessions.transcriptScrollToLatest": [.text("滚动到最新")],
-        "sessions.transcriptPendingCount": [.arg("count"), .text(" 个待处理")],
-        "sessions.transcriptBandShow": [.text("显示输入框")],
-        "sessions.transcriptBandEmpty": [.text("空")],
-        "sessions.transcriptBandAttention": [.text("需要处理")],
-        "sessions.transcriptBandWatching": [.text("监控："), .arg("count")],
-        "sessions.transcriptBandProcesses": [.text("后台进程："), .arg("count")],
-        "sessions.transcriptBandTasks": [.text("任务："), .arg("count")],
-        "sessions.transcriptBandLines": [.text("新增 "), .arg("added"), .text(" 行，删除 "), .arg("deleted"), .text(" 行")],
-        "sessions.transcriptBandMerging": [.text("正在合并…")],
-        "sessions.transcriptPhotoSave": [.text("存储到照片")],
-        "sessions.transcriptPhotoSaved": [.text("已存储到照片")],
-        "sessions.transcriptPhotoSaveFailed": [.text("无法存储图片")],
-        "sessions.transcriptPhotoDenied": [.text("无法存储到照片")],
-        "sessions.transcriptPhotoAllow": [.text("请在“设置”中允许 Orbit 添加照片。")],
-        "sessions.transcriptPhotoSettings": [.text("打开设置")],
-        "sessions.transcriptImageFit": [.text("适应窗口")],
-        "sessions.transcriptImageActualSize": [.text("实际大小")],
-        "sessions.transcriptImageCopy": [.text("复制图片")],
-        "sessions.transcriptImageOf": [.text("第 "), .arg("index"), .text(" 张图片，共 "), .arg("count"), .text(" 张")],
-        "sessions.transcriptFileOpen": [.text("打开文件")],
-        "sessions.transcriptFileDisplay": [.text("文件显示方式")],
-        "sessions.transcriptFileSource": [.text("源代码")],
-        "sessions.transcriptFileFind": [.text("在文件中查找")],
-        "sessions.transcriptCopyAll": [.text("全部复制")],
-        "sessions.transcriptWrap": [.text("换行")],
-        "sessions.transcriptWrapLines": [.text("自动换行")],
-        "sessions.transcriptJumpToTop": [.text("跳到顶部")],
-        "sessions.transcriptJumpToEnd": [.text("跳到末尾")],
-        "sessions.transcriptSandboxFailed": [.text("沙盒操作失败")],
-        "sessions.transcriptWorkflowScript": [.text("工作流脚本")],
-        "sessions.transcriptWorkflowNoCalls": [.text("尚无调用")],
-        "sessions.transcriptToolOutput": [.text("工具输出")],
-        "sessions.transcriptErrorOutput": [.text("错误输出")],
-        "sessions.transcriptOutputViewFull": [.text("查看完整输出")],
-        "sessions.transcriptOutputViewAll": [.text("查看全部 "), .arg("count"), .text(" 行")],
-        "sessions.transcriptOutputShowMore": [.plural("count", ["one": [.text("再显示 "), .arg("count"), .text(" 行")], "other": [.text("再显示 "), .arg("count"), .text(" 行")]])],
-        "sessions.transcriptDiffUnchanged": [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")]])],
-        "sessions.transcriptToolCallFailed": [.text("工具调用失败")],
-        "sessions.transcriptCapacityWaitedSentence": [.arg("waited"), .text("。")],
-        "sessions.messageNotAnswered": [.text("服务器在 20 秒内没有响应。重试会再次发送同一条消息，不会重复送达。")],
-        "sessions.pickerPlaceIn": [.text("位于 "), .arg("where")],
-        "sessions.pickerPlaceFolders": [.text("文件夹")],
-        "sessions.pickerPlaceRunsIn": [.text("运行位置："), .arg("place")],
-        "sessions.pickerPlaceFind": [.text("查找工作区或文件夹")],
-        "sessions.pickerEngineNamed": [.text("引擎："), .arg("engine")],
-        "sessions.pickerReasonHere": [.arg("reason"), .text("（此运行器）")],
-        "sessions.pickerReasonNamed": [.arg("name"), .text("："), .arg("reason")],
-        "sessions.pickerReasonNamedHere": [.arg("name"), .text("："), .arg("reason"), .text("（此运行器）")],
-        "sessions.pickerReasonNamedOn": [.arg("name"), .text("："), .arg("reason"), .text("（"), .tag(0, [.arg("machine")]), .text("）")],
-        "sessions.pickerReasonNamedFix": [.arg("name"), .text("："), .arg("reason"), .text(" — 请在“机器与模型”页面处理")],
-        "sessions.pickerReasonNamedHereFix": [.arg("name"), .text("："), .arg("reason"), .text("（此运行器）— 请在“机器与模型”页面处理")],
-        "sessions.pickerAnthropicUnavailableOn": [.tag(0, [.arg("machine")]), .text(" 上无法使用 Anthropic")],
-        "sessions.pickerUsing": [.text("正在使用 "), .tag(0, [.arg("provider")])],
-        "sessions.pickerCantRun": [.arg("engine"), .text(" 无法运行："), .arg("reason")],
-        "sessions.pickerCantRunHere": [.arg("engine"), .text(" 无法在此运行器上运行："), .arg("reason")],
-        "sessions.pickerCantRunOn": [.arg("engine"), .text(" 无法在 "), .tag(0, [.arg("machine")]), .text(" 上运行："), .arg("reason")],
-        "sessions.pickerNothingRunsHere": [.text("此运行器上还没有可以运行会话的引擎。")],
-        "sessions.pickerNothingRunsOn": [.tag(0, [.arg("machine")]), .text(" 上还没有可以运行会话的引擎。")],
-        "sessions.consoleLandingRetired": [.text("此合入视图已停用。")],
-        "sessions.consoleSessionGone": [.text("此会话不存在或已被删除。")],
-        "sessions.welcomeTitle": [.text("欢迎使用 Orbit")],
-        "sessions.welcomeTitleNamed": [.arg("name"), .text("，欢迎使用 Orbit")],
-        "sessions.welcomeLead": [.text("Orbit 为编程智能体提供一台电脑和一项任务，并把对话和结果保存在这里 — 在网页和手机上都能查看。")],
-        "sessions.welcomeComputer": [.text("一台用来工作的电脑")],
-        "sessions.welcomeComputerOwn": [.text("连接你希望智能体使用的电脑。如果上面已有 Claude Code、Codex 或 Kimi，把下面的内容粘贴过去，它会完成设置：")],
-        "sessions.welcomeCopyPrompt": [.text("复制提示词")],
-        "sessions.welcomeRunYourself": [.text("或者自己在那台电脑上运行：")],
-        "sessions.welcomeWaitingConnect": [.text("正在等待它连接… 请在打开的浏览器标签页中批准，此页面会自动继续。")],
-        "sessions.welcomeNoBrowser": [.text("那台机器上没有浏览器？输入它的代码")],
-        "sessions.welcomeHavingTrouble": [.text("遇到问题？")],
-        "sessions.welcomeModel": [.text("一个用来思考的模型")],
-        "sessions.welcomeModelHelp": [.text("使用你的 Claude 或 ChatGPT 订阅登录，或使用 API 密钥。登录信息只保留在那台电脑上。")],
-        "sessions.welcomeAfterStepOne": [.text("完成第 1 步后开放")],
-        "sessions.welcomeFirst": [.text("你的第一条消息")],
-        "sessions.welcomeFirstHelp": [.text("选一个试试，或在下方自己写。")],
-        "sessions.welcomeExampleWeather": [.text("做一个单页网站，显示某个城市今天的天气")],
-        "sessions.welcomeExampleRepo": [.text("阅读 github.com/owner/repo 并讲解它的结构")],
-        "sessions.welcomeExamplePhotos": [.text("写一个脚本，按拍摄日期重命名我的照片")],
-        "sessions.welcomePlaceholder": [.text("描述一项交给智能体的任务…")],
-        "sessions.consoleHandoffConfirmTitle": [.text("交接给新的协调者？")],
-        "sessions.consoleHandoffConfirmBody": [.text("此协调者会先写一份交接说明，然后 "), .tag(0, [.arg("project")]), .text(" 会在以该说明开头的新对话中继续。此对话会移到已完成 — 不会删除任何内容。")],
-        "sessions.consoleHandoffConfirmBodyRunning": [.text("当前轮次结束后，此协调者会先写一份交接说明，然后 "), .tag(0, [.arg("project")]), .text(" 会在以该说明开头的新对话中继续。此对话会移到已完成 — 不会删除任何内容。")],
-        "sessions.consoleHandoffPhoneBody": [.text("此协调者会先写一份交接说明，然后项目会在新的对话中继续。"), .plural("count", ["=0": [], "one": [.arg("count"), .text(" 个等待项会一并移交。")], "other": [.arg("count"), .text(" 个等待项会一并移交。")]]), .text("不会删除任何内容。")],
-        "sessions.consoleHandoffPhoneBodyRunning": [.text("当前轮次结束后，此协调者会先写一份交接说明，然后项目会在新的对话中继续。"), .plural("count", ["=0": [], "one": [.arg("count"), .text(" 个等待项会一并移交。")], "other": [.arg("count"), .text(" 个等待项会一并移交。")]]), .text("不会删除任何内容。")],
-        "sessions.consoleHandoffNoteRow": [.text("交接说明")],
-        "sessions.consoleHandoffNoteRowDetail": [.text("由此协调者在交接前撰写，通常不到一分钟。")],
-        "sessions.consoleHandoffWaitsMoveOver": [.plural("count", ["one": [.arg("count"), .text(" 个等待项会一并移交")], "other": [.arg("count"), .text(" 个等待项会一并移交")]])],
-        "sessions.consoleHandoffHandOver": [.text("交接")],
-        "sessions.consoleHandoffBadge": [.text("正在交接")],
-        "sessions.consoleHandoffWriting": [.text("正在撰写交接说明")],
-        "sessions.consoleHandoffCompacting": [.text("正在压缩…")],
-        "sessions.consoleHandoffSkipNote": [.text("跳过说明")],
-        "sessions.consoleHandoffCancel": [.text("取消交接")],
-        "sessions.consoleHandoffHandingOver": [.text("正在交接给新的协调者…")],
-        "sessions.consoleHandoffNoteCard": [.text("来自"), .tag(1, [.text("上一位协调者")]), .text("的"), .tag(0, [.text("交接")])],
-        "sessions.consoleHandoffWaitsMovedHere": [.plural("count", ["one": [.arg("count"), .text(" 个等待项已移到这里")], "other": [.arg("count"), .text(" 个等待项已移到这里")]])],
-        "sessions.consoleHandoffPausedSuffix": [.text("（已暂停）")],
-        "sessions.consoleHandoffWaitSubAgent": [.text("SubAgent")],
-        "sessions.consoleHandoffWaitJob": [.text("后台任务")],
-        "sessions.consoleHandoffWaitWakeup": [.text("定时唤醒")],
-        "sessions.consoleHandoffWaitLoop": [.text("唤醒循环")],
-        "sessions.consoleHandoffHistoryBefore": [.text("此对话之前有 "), .plural("decisions", ["one": [.arg("decisions"), .text(" 个决定")], "other": [.arg("decisions"), .text(" 个决定")]]), .text("和 "), .plural("merges", ["one": [.arg("merges"), .text(" 次合并")], "other": [.arg("merges"), .text(" 次合并")]])],
-        "sessions.consoleHandoffOpenPrevious": [.text("打开上一位协调者")],
-        "sessions.consoleHandoffHandedOver": [.text("已交接给新的协调者。")],
-        "sessions.consoleHandoffOpenIt": [.text("打开")],
-        "sessions.consoleHandoffWithoutNote": [.text("不写说明，直接交接")],
-        "sessions.consoleHandoffKeep": [.text("保留此协调者")],
-        "sessions.consoleHandoffRunsOn": [.text("新协调者使用")],
-        "sessions.consoleHandoffSame": [.text("与此协调者相同")],
-        "sessions.consoleHandoffRunsOnDetail": [.text("如果此协调者的模型或提供商已无法使用，请选择其他的。")],
-        "sessions.consoleHandoffPickModel": [.text("选择模型…")],
-        "sessions.consoleHandoffFailedChoice": [.arg("label"), .text("（此协调者）· "), .arg("reason")],
-        "sessions.consoleHandoffQuotaUsedUp": [.text("配额已用完")],
-        "sessions.consoleHandoffRefused": [.text("无法交接")],
-        "sessions.consoleHandoffRefusedReason": [.text("无法交接："), .arg("reason")],
-        "sessions.consoleHandoffRefusedSentence": [.text("无法交接："), .arg("reason"), .text("。")],
-        "sessions.consoleHandoffNotWritten": [.text("交接说明没有写成："), .arg("reason")],
-        "sessions.consoleHandoffWhyTurnFailed": [.text("该轮次失败了。")],
-        "sessions.consoleHandoffWhyTurnStopped": [.text("该轮次被停止了。")],
-        "sessions.consoleHandoffWhyTimedOut": [.text("该轮次超时了。")],
-        "sessions.consoleHandoffWhyEmptyNote": [.text("回复为空。")],
-        "sessions.consoleHandoffWhyReplaceFailed": [.text("无法打开新的协调者。")],
-        "sessions.consoleHandoffWhyCantRun": [.text("此协调者的模型无法启动。请选择其他模型，不写说明，直接交接。")],
-        "sessions.composerCompact": [.text("压缩")],
-        "sessions.composerCompactDetail": [.text("总结较早的轮次，并在此继续。")],
-        "sessions.composerCompactWhileRunning": [.text("本轮结束后可用。")],
-        "sessions.composerNewCoordinator": [.text("启动新的协调者")],
-        "sessions.composerNewCoordinatorDetail": [.text("此协调者会先写一份交接说明，然后项目会在新的对话中继续。")],
-        "sessions.composerNewCoordinatorWhileRunning": [.text("本轮结束后开始：先写交接说明，再开始新的对话。")],
-        "sessions.consoleSettingsLabels": [.text("标签")],
-        "sessions.consoleSettingsLinkLive": [.text("生效中 · 知道链接的任何人都可以查看")],
-        "sessions.consoleSettingsLinkOff": [.text("已关闭 · 只有你能打开此会话")],
-        "sessions.consoleSettingsLinkOffFailed": [.text("无法关闭链接")],
-        "sessions.consoleSettingsCopyFailed": [.text("无法复制")],
-        "sessions.consoleSettingsEnvironment": [.text("环境")],
-        "sessions.consoleSettingsEnvironmentNote": [.text("在引擎下次启动时生效")],
-        "sessions.consoleSettingsWorktree": [.text("此会话的工作树")],
-        "sessions.consoleSettingsWorktreeOn": [.arg("runner"), .text(" 上此会话的工作树")],
-        "sessions.consoleSettingsFolder": [.text("工作区的文件夹")],
-        "sessions.consoleSettingsFolderOn": [.arg("runner"), .text(" 上工作区的文件夹")],
-        "sessions.consoleSettingsCompactAt": [.text("压缩阈值")],
-        "sessions.consoleSettingsCompactAtHint": [.text("对话接近此大小时，Claude Code 会进行总结")],
-        "sessions.consoleSettingsTokenCount": [.arg("count"), .text(" 个 token")],
-        "sessions.consoleSettingsVariables": [.text("变量")],
-        "sessions.consoleSettingsAddVariable": [.text("添加变量")],
-        "sessions.consoleSettingsVariableName": [.text("变量名称")],
-        "sessions.consoleSettingsVariableValue": [.text("变量的值")],
-        "sessions.consoleSettingsValuePlaceholder": [.text("值")],
-        "sessions.consoleSettingsValueOf": [.arg("name"), .text(" 的值")],
-        "sessions.consoleSettingsBadName": [.text("名称只能包含字母、数字和 _，且不能以数字或 ORBIT_ 开头")],
-        "sessions.consoleSettingsWaiting": [.arg("name"), .text(" 将在引擎重启后生效。")],
-        "sessions.consoleSettingsWaitingNew": [.text("新的变量将在引擎重启后生效。")],
-        "sessions.consoleSettingsRestartRunning": [.text("有轮次正在运行。该轮次结束后，Orbit 会使用新的变量重启引擎。对话会保留。")],
-        "sessions.consoleSettingsRestartNow": [.text("重启会使用新的变量重新启动引擎。对话会保留。")],
-        "sessions.consoleSettingsRestartAfter": [.text("本轮结束后重启")],
-        "sessions.consoleSettingsRestartQueued": [.text("引擎会在本轮结束后重启")],
-        "sessions.consoleSettingsRestarting": [.text("正在重启引擎")],
-        "sessions.consoleSettingsRestartFailed": [.text("无法重启引擎")],
-        "sessions.consoleSettingsNotificationsNote": [.text("iOS 和 Android")],
-        "sessions.consoleSettingsWhenFinishes": [.text("会话完成时")],
-        "sessions.consoleSettingsWhenNeedsYou": [.text("需要你处理时")],
-        "sessions.consoleSettingsNeedsYouHint": [.text("审批和提问")],
-        "sessions.consoleSettingsInherit": [.text("跟随设置（"), .arg("value"), .text("）")],
-        "sessions.consoleSettingsNotify": [.text("通知")],
-        "sessions.consoleSettingsDontNotify": [.text("不通知")],
-        "sessions.consoleSettingsMute": [.text("将此会话静音")],
-        "sessions.consoleSettingsMuteHint": [.text("在你关闭此选项之前，不会收到任何通知")],
-        "sessions.consoleSettingsInfo": [.text("信息")],
-        "sessions.consoleSettingsTokens": [.text("Token")],
-        "sessions.consoleSettingsTokensDetail": [.text("输入 "), .arg("input"), .text(" · 输出 "), .arg("output"), .text(" · 缓存 "), .arg("cache")],
-        "sessions.consoleSettingsTurns": [.plural("count", ["one": [.arg("count"), .text(" 个轮次")], "other": [.arg("count"), .text(" 个轮次")]])],
-        "sessions.consoleSettingsSessionId": [.text("会话 ID")],
-        "sessions.consoleSettingsCopySessionId": [.text("复制会话 ID")],
-        "sessions.consoleSettingsSessionIdCopied": [.text("已复制会话 ID")],
-        "sessions.consoleSettingsEngineSession": [.text("引擎会话")],
-        "sessions.consoleSettingsCopyEngineSessionId": [.text("复制引擎会话 ID")],
-        "sessions.consoleSettingsEngineSessionIdCopied": [.text("已复制引擎会话 ID")],
-        "sessions.consoleSettingsClose": [.text("关闭会话设置")],
-        "sessions.consoleCopyBranch": [.text("复制分支名称")],
-        "sessions.consoleBranchCopied": [.text("已复制分支名称")],
-        "sessions.consoleBranchCopyFailed": [.text("无法复制分支名称")],
-        "sessions.consoleWorktreeFiles": [.text("· "), .plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
-        "sessions.consoleWorktreeFilesCommitted": [.text("· "), .plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]]), .text(" · 已提交")],
-        "sessions.consoleMergeInto": [.text("合并到 "), .arg("target")],
-        "sessions.consoleRetryMergeTo": [.text("重试合并到 "), .arg("target")],
-        "sessions.consoleMergeBranchInto": [.text("将此分支合并到 "), .arg("target")],
-        "sessions.consoleMergeElsewhere": [.text("合并到其他分支")],
-        "sessions.consoleMergeChooseBranch": [.text("选择要合并到的分支")],
-        "sessions.consoleMergeSelected": [.text("已选")],
-        "sessions.consoleMergeNoBranches": [.text("没有匹配的分支")],
-        "sessions.consoleMergeSearchBranches": [.text("搜索分支…")],
-        "sessions.consoleMerged": [.text("✓ 已合并")],
-        "sessions.consoleMergedArrow": [.text("✓ 已合并 → "), .arg("target")],
-        "sessions.consoleMergeAlreadyIn": [.text("此分支已在 "), .arg("target"), .text(" 中")],
-        "sessions.consoleMergeIn": [.text("✓ 已在 "), .arg("target"), .text(" 中")],
-        "sessions.consoleMergePrOpen": [.text("拉取请求已打开")],
-        "sessions.consoleMergeConflictWith": [.text("与 "), .arg("target"), .text(" 发生合并冲突")],
-        "sessions.consoleMergeConflictAborted": [.text("合并已中止，未做任何更改。")],
-        "sessions.consoleMergeConflictUse": [.text("点按"), .tag(0, [.arg("action")]), .text("，或手动解决：")],
-        "sessions.consoleMergeConflictByHand": [.text("手动解决：")],
-        "sessions.consoleMergeConflictInWorktree": [.text("在此会话的工作树中")],
-        "sessions.consoleMergeConflictInRepo": [.text("然后在仓库中")],
-        "sessions.consoleMergeConflictHint": [.text("合并冲突，已中止，工作树保持干净。请在下方面板中解决。")],
-        "sessions.consoleMergeConflictResume": [.text("恢复会话后，其工作区会变基到 "), .arg("target"), .text(" 并解决冲突。")],
-        "sessions.consoleMergeFailedHint": [.text("合并失败，请查看下方面板。")],
-        "sessions.consoleMergeFailedNothing": [.text("合并失败，未做任何更改。")],
-        "sessions.consoleMergeResuming": [.text("正在恢复…")],
-        "sessions.consoleRepoUnmerged": [.text("未解决的合并")],
-        "sessions.consoleRepoMerge": [.text("未完成的合并")],
-        "sessions.consoleRepoRebase": [.text("未完成的变基")],
-        "sessions.consoleRepoCherryPick": [.text("未完成的 cherry-pick")],
-        "sessions.consoleRepoRevert": [.text("未完成的 revert")],
-        "sessions.consoleRepoOther": [.text("未完成的 git 操作")],
-        "sessions.consoleRepoStuck": [.text("⚠ 这台机器的检出目录中有"), .arg("state"), .text(" — 这里所有会话的合并都会受阻，不只是此会话。")],
-        "sessions.consoleRepoCleaning": [.text("正在清理…")],
-        "sessions.consoleRepoCleanUp": [.text("清理检出目录")],
-        "sessions.consoleRepoMoreFiles": [.text("（另有 "), .arg("count"), .text(" 个）")],
-        "sessions.consoleDivergedTip": [.text("此工作树位于“"), .arg("worktree"), .text("”，而 Orbit 没有跟踪该分支 — 会话跟踪的是“"), .arg("tracked"), .text("”。采用该分支，即可合并其中的工作并查看差异。")],
-        "sessions.consoleDivergedOn": [.text("⚠ 位于 "), .arg("branch")],
-        "sessions.consoleAdopt": [.text("采用")],
-        "sessions.consoleAdopting": [.text("正在采用…")],
-        "sessions.consoleCommitting": [.text("正在提交…")],
-        "sessions.consoleRetryCommit": [.text("重试提交")],
-        "sessions.consoleCommitTip": [.text("将工作树中的更改提交到此分支")],
-        "sessions.consoleCommitTipWait": [.text("请等当前轮次结束后再提交")],
-        "sessions.consoleCommitTipFailed": [.text("提交失败，请重试")],
-        "sessions.consoleGitOutputShow": [.text("显示 git 输出 ▸")],
-        "sessions.consoleGitOutputHide": [.text("隐藏 git 输出 ▾")],
-        "sessions.consoleSharedFolderNotGit": [.text("⚠ "), .tag(0, [.arg("folder")]), .text(" 不是 Git 仓库")],
-        "sessions.consoleSharedFolderNotGitHere": [.text("⚠ 此文件夹不是 Git 仓库")],
-        "sessions.consoleSharedFolderNoBranch": [.text("⚠ 此会话没有分支：它会直接编辑 "), .tag(0, [.arg("folder")])],
-        "sessions.consoleSharedFolderNoBranchHere": [.text("⚠ 此会话没有分支：它会直接编辑该文件夹")],
-        "sessions.consoleSharedFolderNotGitDetail": [.text("这里的会话会直接编辑该文件夹：没有可供查看的分支或差异，同时运行的会话可能会覆盖彼此的更改。")],
-        "sessions.consoleSharedFolderNoBranchDetail": [.text("该文件夹是 Git 仓库，但 Git 无法为此会话添加工作树。没有任何提交的仓库无法创建分支。")],
-        "sessions.consoleSharedFolderInitialize": [.text("初始化 Git…")],
-        "sessions.consoleSharedFolderKeep": [.text("保留为普通文件夹")],
-        "sessions.consoleSharedFolderKeepHelp": [.text("保留为普通文件夹：会关闭此工作区的工作树隔离")],
-        "sessions.consoleSharedFolderHide": [.text("在此会话中隐藏")],
-        "sessions.consoleSharedFolderWillIn": [.text("下一个会话在“"), .arg("workspace"), .text("”中启动时，Orbit 会：")],
-        "sessions.consoleSharedFolderWillHere": [.text("下一个会话在此工作区中启动时，Orbit 会：")],
-        "sessions.consoleSharedFolderStepInit": [.text("运行 "), .tag(0, [.text("git init")])],
-        "sessions.consoleSharedFolderStepIgnore": [.text("添加 "), .tag(0, [.text(".gitignore")]), .text("，忽略依赖、构建产物和 "), .tag(1, [.text(".env")]), .text(" 文件（文件夹中已有时不添加）")],
-        "sessions.consoleSharedFolderStepCommit": [.text("将现有文件提交为“orbit: baseline”。不会推送到任何地方。")],
-        "sessions.consoleSharedFolderAfter": [.text("之后，每个新会话都会在自己的分支上工作，并提供差异供你查看和合并。此会话仍会直接编辑该文件夹。")],
-        "sessions.consoleDiffCommitted": [.text("已提交")],
-        "sessions.consoleDiffWorking": [.text("未提交的更改")],
-        "sessions.consoleDiffBinary": [.text("二进制")],
-        "sessions.consoleDiffOpen": [.text("查看差异 · "), .arg("path")],
-        "sessions.consoleDiffCommitFile": [.text("提交 "), .arg("path")],
-        "sessions.consoleDiffMaximize": [.text("最大化")],
-        "sessions.consoleDiffMaximizeTip": [.text("最大化到全屏")],
-        "sessions.consoleDiffRestore": [.text("还原")],
-        "sessions.consoleDiffRestoreTip": [.text("还原为侧边面板")],
-        "sessions.consoleDiffResizeTip": [.text("拖动调整宽度 · 双击还原")],
-        "sessions.consoleDiffResizeList": [.text("调整文件列表宽度")],
-        "sessions.consoleDiffSelect": [.text("选择一个文件以查看其差异")],
-        "sessions.consoleDiffPrevious": [.text("上一个文件")],
-        "sessions.consoleDiffNext": [.text("下一个文件")],
-        "sessions.consoleDiffView": [.text("差异视图")],
-        "sessions.consoleDiffUnified": [.text("统一视图")],
-        "sessions.consoleDiffSplit": [.text("并排视图")],
-        "sessions.consoleDiffBinaryNone": [.text("二进制文件，没有可预览的差异")],
-        "sessions.consoleDiffTooLarge": [.text("差异过大，无法在此预览")],
-        "sessions.consoleDiffLoading": [.text("正在加载差异…")],
-        "sessions.consoleDiffRefreshing": [.text("正在刷新差异…")],
-        "sessions.consoleDiffNone": [.text("没有可预览的差异")],
-        "sessions.consoleDiffMoreRows": [.text("再显示 "), .arg("count"), .text(" 行")],
-        "sessions.pickerCursorReinstallCli": [.text("重新安装 "), .arg("cli")],
-        "sessions.pickerCursorMachineFooter": [.text("Orbit 每 30 分钟自动更新这些 CLI — "), .arg("cli"), .text(" 则保持在 Orbit 固定的版本。登录状态保存在此机器上 — 会话直接消耗该订阅，无需粘贴密钥。")],
-        "sessions.pickerCursorEngineFooter": [.text("Orbit 将 "), .arg("cli"), .text(" 保持在其固定的版本 "), .arg("version"), .text("。登录状态保存在此机器上 — 会话消耗该账号的 Cursor 套餐。")],
-        "sessions.pickerCursorUsageUnknown": [.text("用量不可用 — Cursor 不会报告此账号还剩多少用量。")],
-        "sessions.pickerCursorUsageFree": [.text("用量不可用 — Cursor 不会报告 Free 套餐还剩多少次请求。")],
-        "sessions.pickerCursorUsagePlan": [.text("用量不可用 — Cursor 不会报告 "), .arg("plan"), .text(" 套餐还剩多少用量。")],
-        "sessions.pickerCursorCentsLeft": [.text("剩余 "), .arg("amount")],
-        "sessions.pickerCursorKeyRejected": [.text("被拒绝")],
-        "sessions.pickerCursorKeyValid": [.text("有效")],
-        "sessions.pickerCursorKeyNotChecked": [.text("尚未检查")],
-        "sessions.pickerCursorCheckRejected": [.text("Cursor 答复“The provided API key is invalid.”。请在网页端粘贴新密钥，然后重新检查。")],
-        "sessions.pickerCursorCheckUnreachable": [.text("负责检查密钥的运行器无法连接 Cursor。密钥本身可能没有问题。")],
-        "sessions.pickerCursorCheckHow": [.text("装有 "), .arg("cli"), .text(" 的运行器会向 Cursor 检查此密钥（不消耗请求次数）。")],
-        "sessions.pickerCursorKeyBilled": [.text("计入此密钥的 Cursor 套餐")],
-        "sessions.pickerCursorKeyRuns": [.text("在输入框的模型菜单 → 提供商中为 "), .arg("cli"), .text(" 会话选择它。它不能用于其他引擎。")],
-        "sessions.pickerCursorKeyPage": [.text("添加或修改密钥请在网页端操作。在网页端停用后，"), .arg("cli"), .text(" 也不再使用它。")],
-        "sessions.transcriptAgentTools": [.text("Agent 工具")],
-        "sessions.transcriptJumpToLatest": [.text("跳到最新")],
-        "sessions.transcriptLoadingNewer": [.text("正在加载较新的消息…")],
-        "sessions.transcriptInterruptedByRestart": [.text("已中断 — 运行器已重启")],
-        "sessions.transcriptLineCount": [.plural("count", ["one": [.arg("total"), .text(" 行")], "other": [.arg("total"), .text(" 行")]])],
-        "sessions.transcriptLineOf": [.text("第 "), .arg("line"), .text(" 行，共 "), .arg("total"), .text(" 行")],
-        "sessions.transcriptLineHud": [.text("第 "), .arg("line"), .text(" / "), .arg("total"), .text(" 行")],
-        "sessions.transcriptFindPlaceholder": [.text("在会话中查找…")],
-        "sessions.transcriptFindSearching": [.text("正在搜索…")],
-        "sessions.transcriptFindNewestFirst": [.text("最新的在前")],
-        "sessions.transcriptFindOlder": [.text("更早的历史")],
-        "sessions.transcriptFindPrevious": [.text("上一个匹配项")],
-        "sessions.transcriptFindNext": [.text("下一个匹配项")],
-        "sessions.transcriptFindClose": [.text("关闭查找")],
-        "sessions.transcriptFindClear": [.text("清除搜索内容")],
-        "sessions.transcriptFindEdit": [.text("修改搜索内容")],
-        "sessions.transcriptFindHint": [.text("在整个会话中搜索消息、工具调用和思考过程。")],
-        "sessions.transcriptFindFailed": [.text("无法搜索此会话。")],
-        "sessions.transcriptFindMatches": [.plural("count", ["one": [.arg("total"), .text(" 个匹配项")], "other": [.arg("total"), .text(" 个匹配项")]])],
-        "sessions.transcriptFindShownOf": [.text("显示 "), .arg("shown"), .text(" 个，共 "), .arg("total"), .text(" 个匹配项")],
-        "sessions.transcriptFindCountOf": [.arg("shown"), .text("（共 "), .arg("total"), .text("）")],
-        "sessions.transcriptFindThinking": [.text("思考")],
-        "sessions.transcriptFindError": [.text("错误")],
-        "sessions.composerResetsAt": [.arg("time"), .text(" 重置")],
-        "sessions.composerPercentLeft": [.text("剩余 "), .arg("percent"), .text("%")],
-        "sessions.composerPercentRemaining": [.text("剩余 "), .arg("percent"), .text("%")],
-        "sessions.composerWindowFiveHourLimit": [.text("5 小时限额")],
-        "sessions.composerWindowDailyLimit": [.text("每日限额")],
-        "sessions.composerWindowWeeklyLimit": [.text("每周限额")],
-        "sessions.composerWindowMonthlyLimit": [.text("每月限额")],
-        "sessions.composerWindowAnnualLimit": [.text("每年限额")],
-        "sessions.composerWindowWeeklyAll": [.text("每周 · 所有模型")],
-        "sessions.composerWindowUsageLimit": [.text("用量限额")],
-        "sessions.composerWindowSecondaryLimit": [.text("次要用量限额")],
-        "sessions.composerWindowFiveHour": [.text("5 小时")],
-        "sessions.composerWindowFiveHourShort": [.text("5 小时")],
-        "sessions.composerWindowWeekly": [.text("每周")],
-        "sessions.composerWindowNamed": [.arg("name"), .text(" 限额")],
-        "sessions.pickerManagedBy": [.text("由 "), .arg("engine"), .text(" 管理")],
-        "sessions.composerBlockedResume": [.text("此会话当前无法恢复。")],
-        "sessions.composerBlockedResumeTrashed": [.text("请先将此会话移回开启，再恢复运行。")],
-        "sessions.composerBlockedResumeEnding": [.text("此会话正在结束，请在结束后重试。")],
-        "sessions.composerBlockedResumeActive": [.text("此会话仍在运行，无需恢复。")],
-        "sessions.composerBlockedResumeNotStarted": [.text("此会话从未启动，没有可恢复的上下文。")],
-        "sessions.composerBlockedResumeNoContext": [.text("之前的会话上下文已不可用。")],
-        "sessions.composerBlockedResumeNoRunner": [.text("此会话未分配运行器。")],
-        "sessions.composerBlockedResumeOffline": [.text("分配的运行器已离线。")],
-        "sessions.composerBlockedSend": [.text("此会话当前无法接收消息。")],
-        "sessions.composerBlockedSendTrashed": [.text("请先将此会话移回开启，再发送消息。")],
-        "sessions.composerBlockedSendEnding": [.text("此会话正在结束，当前无法接收消息。")],
-        "sessions.composerBlockedSendNoRunner": [.text("此会话未分配运行器，无法接收消息。")],
-        "sessions.composerBlockedSendOffline": [.text("分配的运行器已离线，此会话无法接收消息。")],
-        "sessions.transcriptBackgroundSpoken": [.text("后台进程，"), .arg("summary")],
-        "sessions.transcriptBackgroundTitle": [.text("后台进程")],
-        "sessions.transcriptBackgroundHide": [.text("收起后台进程")],
-        "sessions.transcriptBackgroundProcess": [.text("后台进程")],
-        "sessions.transcriptBackgroundTotal": [.text("共 "), .arg("count"), .text(" 个")],
-        "sessions.transcriptBackgroundNoOutput": [.text("尚未捕获到输出 — 可能是进程还没有写入内容，也可能是智能体还没有读取它的 .output 文件。")],
-        "sessions.transcriptNoProgress": [.text("尚无进度报告。")],
-        "sessions.transcriptGoToCard": [.text("前往卡片")],
-        "sessions.transcriptShowOutput": [.text("显示输出")],
-        "sessions.transcriptHideOutput": [.text("收起输出")],
-        "sessions.transcriptShowsOutput": [.text("显示其输出")],
-        "sessions.transcriptHidesOutput": [.text("收起其输出")],
-        "sessions.transcriptFullMessageFailed": [.text("无法加载完整消息 · 重试")],
-        "sessions.transcriptReadFullMessage": [.text("阅读完整消息")],
-        "sessions.transcriptFullOutputFailed": [.text("无法加载完整输出 · 重试")],
-        "sessions.transcriptAnotherSession": [.text("另一个 Orbit 会话")],
-        "sessions.transcriptAssistant": [.text("助手")],
-        "sessions.transcriptNotice": [.text("提示")],
-        "sessions.transcriptLive": [.arg("label"), .text(" · 实时")],
-        "sessions.transcriptSubagentLabel": [.text("SubAgent · "), .arg("label")],
-        "sessions.transcriptShowOptions": [.text("显示选项")],
-        "sessions.transcriptHideOptions": [.text("收起选项")],
-        "sessions.transcriptResultComplete": [.text("已完成")],
-        "sessions.transcriptAwaitingResult": [.text("等待结果")],
-        "sessions.transcriptOutput": [.text("输出")],
-        "sessions.transcriptOpenSubagent": [.text("打开 SubAgent 对话记录")],
-        "sessions.transcriptCloseSubagent": [.text("关闭 SubAgent 对话记录")],
-        "sessions.transcriptSubagentRecords": [.arg("count"), .text(" 条 SubAgent 记录")],
-        "sessions.transcriptShowMessage": [.text("显示消息")],
-        "sessions.transcriptHideMessage": [.text("收起消息")],
-        "sessions.transcriptSignInFailed": [.text("登录失败")],
-        "sessions.transcriptShowThinking": [.text("显示思考过程")],
-        "sessions.transcriptHideThinking": [.text("收起思考过程")],
-        "sessions.transcriptShowSteps": [.text("显示步骤")],
-        "sessions.transcriptHideSteps": [.text("收起步骤")],
-        "sessions.transcriptResultImage": [.text("工具结果图片")],
-        "sessions.transcriptOrbitAttached": [.text("Orbit 已附上："), .arg("label")],
-        "sessions.transcriptRecordedByOrbit": [.text("由 Orbit 记录")],
-        "sessions.transcriptOpenSenderSession": [.text("打开发送方会话")],
-        "sessions.transcriptOpenReviewerSession": [.text("打开审核会话")],
-        "sessions.transcriptNotConnected": [.text("任务和项目的详情尚未接入。")],
-        "sessions.transcriptSessionUnavailable": [.text("会话不可用")],
-        "sessions.transcriptMessagesFailed": [.text("无法加载消息")],
-        "sessions.transcriptLoadingEarlier": [.text("正在加载更早的消息")],
-        "sessions.transcriptTheEngine": [.text("引擎")],
-        "sessions.transcriptInstallingNamed": [.text("正在安装 "), .arg("name"), .text("…")],
-        "sessions.transcriptInstallFailed": [.text("无法安装 "), .arg("name"), .text(" — "), .arg("error")],
-        "sessions.transcriptAutoRetryChangeFailed": [.text("无法更改自动重试 — "), .arg("error")],
-        "sessions.transcriptSignInOnRunner": [.text("请在此会话所属的运行器上登录 "), .arg("engine"), .text("。")],
-        "sessions.transcriptReadyOn": [.text("可以在 "), .arg("provider"), .text(" 上运行了")],
-        "sessions.transcriptPositionFailed": [.text("无法保存阅读位置。请保持此会话打开并重试。")],
-        "sessions.transcriptMessageNotHere": [.text("该消息不在此会话中")],
-        "sessions.transcriptCancelFailed": [.text("无法取消该消息")],
-        "sessions.transcriptSandboxActionFailed": [.text("沙盒操作失败。")],
-        "sessions.composerWindowDaily": [.text("每日")],
-        "sessions.composerWindowMonthly": [.text("每月")],
-        "sessions.composerWindowAnnual": [.text("每年")],
-        "sessions.composerWindowUsage": [.text("用量")],
-        "sessions.composerWindowSecondary": [.text("次要用量")],
-        "sessions.pickerModeUnconfirmed": [.text("模式待确认")],
-        "sessions.pickerModeScheduled": [.text("定时运行始终使用自动模式。")],
-        "sessions.pickerModeRootAsked": [.text("你选择的是跳过检查，但 root 运行器无法使用它。")],
-        "sessions.pickerModePickAuto": [.text("Claude 启动时的模式低于你选择的自动。选择自动即可切换。")],
-        "sessions.pickerModeSwitchingTo": [.arg("from"), .text("，正在切换到"), .arg("to")],
-        "sessions.consoleModeChangedTo": [.text("模式已更改为"), .tag(0, [.arg("mode")])],
-        "sessions.pickerEngineFooter": [.text("在输入框的模型菜单中选择提供商和账号。")],
-        "sessions.pickerPlaceFoldersIn": [.arg("workspace"), .text(" 中的文件夹")],
-        "sessions.pickerNewWorkspaceOn": [.text("在以下机器上新建工作区")],
-        "sessions.pickerWorkspacesHeld": [.plural("count", ["=0": [.text("还没有工作区")], "one": [.arg("count"), .text(" 个工作区")], "other": [.arg("count"), .text(" 个工作区")]])],
-        "sessions.composerSwitchInFlight": [.text("进行中的轮次会用 "), .arg("from"), .text(" 完成。下一轮使用 "), .arg("to"), .text("。")],
-        "sessions.composerSwitchNext": [.text("下一条消息将使用 "), .arg("to"), .text("。")],
-        "sessions.composerCannotReceive": [.text("此会话无法接收消息。")],
-        "sessions.composerRestoreFirst": [.text("请先恢复此会话，再发送消息。")],
-        "sessions.composerStateUnavailable": [.text("会话状态不可用。")],
-        "sessions.composerRetryWorkspace": [.text("重新加载工作区")],
-        "sessions.composerWorkspaceNoId": [.text("服务器未返回工作区的 ID。")],
-        "sessions.composerRunnerGone": [.text("此运行器已不在你的账号中。")],
-        "sessions.composerRunnerUnavailable": [.text("运行器不可用。")],
-        "sessions.composerRunnerNotAssigned": [.text("未分配运行器。")],
-        "sessions.composerNoMachineCanStart": [.text("没有机器可以启动此会话。")],
-        "sessions.composerUploadNoId": [.text("上传响应中没有附件 ID。")],
-        "sessions.composerAddImage": [.text("添加图片")],
-        "sessions.composerAttachments": [.plural("count", ["one": [.arg("count"), .text(" 个附件")], "other": [.arg("count"), .text(" 个附件")]])],
-        "sessions.composerSizeZero": [.text("0 KB")],
-        "sessions.composerSizeBytes": [.arg("count"), .text(" 字节")],
-        "sessions.welcomeUseApiKey": [.text("改用 API 密钥")],
-        "sessions.welcomeKeyHint": [.text("登录即可修复此运行器。密钥对整个账号有效 — 切换到它的模型即可使用。")],
-        "sessions.welcomeInstallCommand": [.text("安装命令")],
-        "sessions.consoleManagedRetryFailed": [.text("无法重试托管运行器")],
-        "sessions.consoleManagedSetUpFailed": [.text("无法设置托管运行器")],
-        "sessions.consoleManagedWakeFailed": [.text("无法唤醒托管运行器")],
-        "sessions.pickerPickedBy": [.text("由 "), .arg("engine"), .text(" 选择")],
-        "sessions.transcriptDshRunnerPredates": [.text("此运行器的版本尚不支持 DeepSeek Harness。没有会话运行时，它会自动更新。")],
-        "sessions.consoleMachinesNone": [.text("此工作区没有机器。添加一台机器后，才能在此工作区中新建会话。")],
-        "sessions.consolePreviousAvailable": [.text("以前的对话仍可查看。")],
-        "sessions.consoleAllConversations": [.text("全部对话")],
-        "sessions.composerAttachMachine": [.text("添加机器后才能开始会话")],
-        "sessions.consoleGithubNoPage": [.text("服务器没有返回要打开的 GitHub 页面")],
-        "sessions.consoleManagedOpenMachines": [.text("打开“机器与模型”")],
-        "sessions.consoleManagedSetUp": [.text("设置")],
-        "sessions.consoleManagedSetupTitle": [.text("设置托管运行器")],
-        "sessions.consoleManagedSetupDetail": [.text("此 Orbit 服务器可以为你运行一个运行器，无需自行设置机器即可开始会话。")],
-        "sessions.consoleManagedNoneTitle": [.text("没有托管运行器")],
-        "sessions.consoleManagedNoneDetail": [.text("此 Orbit 服务器没有为你的账号提供托管运行器。你自己的运行器不受影响。")],
-        "sessions.consoleManagedPreparing": [.text("正在准备")],
-        "sessions.consoleManagedPreparingTitle": [.text("正在准备你的托管运行器")],
-        "sessions.consoleManagedPreparingDetail": [.text("Orbit 正在为你设置运行器。就绪后即可在这里开始会话。")],
-        "sessions.consoleManagedWaking": [.text("正在唤醒…")],
-        "sessions.consoleManagedWakingTitle": [.text("正在唤醒你的托管运行器")],
-        "sessions.consoleManagedWakingDetail": [.text("它正在重新启动。期间发送的消息会等待，并在它启动后运行。")],
-        "sessions.consoleManagedNeedsModel": [.text("需要模型")],
-        "sessions.consoleManagedNeedsModelTitle": [.text("你的托管运行器需要模型")],
-        "sessions.consoleManagedNeedsModelDetail": [.text("它的运行时都还没有登录，你的模型密钥也都无法在它上面使用，因此无法启动会话。请在“机器与模型”页面登录其中一个，或添加模型密钥。")],
-        "sessions.consoleManagedWaitingCapacity": [.text("正在等待容量")],
-        "sessions.consoleManagedWaitingCapacityDetail": [.text("托管环境目前没有空位。有空位时它会自动启动。")],
-        "sessions.consoleManagedReady": [.text("就绪")],
-        "sessions.consoleManagedReadyTitle": [.text("托管运行器已就绪")],
-        "sessions.consoleManagedReadyDetail": [.text("这里的会话在 Orbit 为你管理的运行器上运行。")],
-        "sessions.consoleManagedUnresponsive": [.text("无响应")],
-        "sessions.consoleManagedUnresponsiveTitle": [.text("托管运行器无响应")],
-        "sessions.consoleManagedUnresponsiveDetail": [.text("Orbit 最近没有收到它的消息。期间发送的消息会等待它恢复。")],
-        "sessions.consoleManagedStopping": [.text("即将休眠")],
-        "sessions.consoleManagedStoppingTitle": [.text("托管运行器即将休眠")],
-        "sessions.consoleManagedStoppingDetail": [.text("它因空闲正在停止。现在发送的工作会等待，并在它停止后重新启动它。")],
-        "sessions.consoleManagedAsleep": [.text("已休眠")],
-        "sessions.consoleManagedAsleepTitle": [.text("托管运行器已休眠")],
-        "sessions.consoleManagedAsleepDetail": [.text("它因空闲已休眠。发送消息即可唤醒它，它的工作区和文件都会保留。")],
-        "sessions.consoleManagedAsleepRow": [.text("开始会话时会自动唤醒")],
-        "sessions.consoleManagedAsleepComposer": [.text("你的托管运行器已休眠。发送消息会唤醒它（约 10 秒）。")],
-        "sessions.consoleManagedWaitingOperator": [.text("正在等待管理员处理")],
-        "sessions.consoleManagedWaitingOperatorDetail": [.text("无法确认它之前的实例已停止，因此不会启动新实例，数据会一直保留到管理员处理为止。")],
-        "sessions.consoleManagedFailedTitle": [.text("托管运行器启动失败")],
-        "sessions.consoleManagedFailedDetail": [.text("无法启动它。")],
-        "sessions.consoleManagedRemoving": [.text("正在移除")],
-        "sessions.consoleManagedRemovingTitle": [.text("正在移除托管运行器")],
-        "sessions.consoleManagedRemovingDetail": [.text("它正在被移除，不会重新创建。")],
-        "sessions.consoleManagedRemoved": [.text("已移除")],
-        "sessions.consoleManagedRemovedTitle": [.text("托管运行器已移除")],
-        "sessions.consoleManagedRemovedDetail": [.text("它已被移除。重新登录不会重新创建它。")],
-        "sessions.consoleManagedEntry": [.text("托管运行器")],
-        "sessions.consoleManagedEntryDetail": [.text("Orbit 在此服务器上为你运行一个运行器。")],
-        "sessions.consoleManagedConfirm": [.text("要设置托管运行器吗？")],
-        "sessions.consoleManagedConfirmBody": [.text("Orbit 会在此服务器上为你启动一个运行器。你自己的机器和工作区保持不变。")],
-        "sessions.consoleManagedNoticePreparing": [.text("Orbit 正在设置你的托管运行器。你现在就可以创建工作区；它就绪后，你的第一个会话就会开始。")],
-        "sessions.consoleManagedNoticeAsleep": [.text("你的托管运行器已休眠。你的第一条消息会唤醒它（约 10 秒）。")],
-        "sessions.consoleManagedFolderPreparing": [.text("托管运行器启动前不会检查：文件夹存在就使用，不存在就创建。")],
-        "sessions.consoleManagedFolderAsleep": [.text("休眠期间不会检查：文件夹存在就使用，不存在就创建。")],
-        "sessions.consoleManagedJob": [.text("后台任务")],
-        "sessions.consoleManagedJobs": [.text("后台任务")],
-        "sessions.composerResetCredit": [.text("重置额度")],
-        "sessions.composerResetUseCredit": [.text("使用重置额度")],
-        "sessions.composerResetAvailable": [.arg("count"), .text(" 个可用")],
-        "sessions.composerResetCountUnknown": [.text("数量未知")],
-        "sessions.composerResetExpiryUnknown": [.text("未上报到期时间")],
-        "sessions.composerResetExpiresEarliest": [.text("已列出的额度最早于 "), .arg("date"), .text(" 到期 · 列表不完整")],
-        "sessions.composerResetExpiresNext": [.text("下一个于 "), .arg("date"), .text(" 到期")],
-        "sessions.composerResetExpires": [.arg("date"), .text(" 到期")],
-        "sessions.composerResetNeverExpiresListed": [.text("已列出的额度不会过期 · 列表不完整")],
-        "sessions.composerResetNeverExpires": [.text("不会过期")],
-        "sessions.composerResetDatePattern": [.text("M月d日 HH:mm")],
-        "sessions.composerResetUpdatedAhead": [.text("更新时间晚于此设备的时钟")],
-        "sessions.composerResetOutOfDate": [.arg("updated"), .text(" · 已过期")],
-        "sessions.composerResetNotOwnSignIn": [.text("此工作区没有使用运行器自己的 Codex 登录。")],
-        "sessions.composerResetInProgress": [.text("此 Codex 账号正在进行一次重置。")],
-        "sessions.composerResetRunnerOffline": [.text("运行器已离线。")],
-        "sessions.composerResetUpdateRunner": [.text("请更新此运行器，才能使用重置额度。")],
-        "sessions.composerResetNotCheckedIn": [.text("运行器尚未连接。")],
-        "sessions.composerResetRestarting": [.text("运行器正在重启。")],
-        "sessions.composerResetUnsupported": [.text("此 Codex 账号不支持重置额度。")],
-        "sessions.composerResetUnidentified": [.text("Codex 未能识别此账号。")],
-        "sessions.composerResetStale": [.text("用量数据已过期，正在等待运行器刷新。")],
-        "sessions.composerResetNotRefreshed": [.text("自上次尝试重置以来，用量尚未刷新。")],
-        "sessions.composerResetNotReporting": [.text("Codex 目前没有上报重置额度。")],
-        "sessions.composerResetNone": [.text("没有可用的重置额度。")],
-        "sessions.composerResetUnmatched": [.text("该请求与此运行器不匹配，请重试。")],
-        "sessions.composerResetNotReported": [.text("此运行器尚未上报重置额度。")],
-        "sessions.composerResetNeedsSignIn": [.text("使用重置额度需要在此运行器上登录 ChatGPT。")],
-        "sessions.composerResetCliUnsupported": [.text("此运行器的 Codex CLI 不支持重置额度。")],
-        "sessions.composerResetWhichAccount": [.text("Codex 没有说明这是哪个账号。")],
-        "sessions.composerResetAccountChanged": [.text("运行器的 Codex 账号已更改，请查看更新后的用量。")],
-        "sessions.composerResetWaiting": [.text("正在等待运行器…")],
-        "sessions.composerResetUsing": [.text("正在使用重置额度…")],
-        "sessions.composerResetRefreshingAfter": [.text("限额已重置 — 正在刷新用量…")],
-        "sessions.composerResetRefreshing": [.text("正在刷新套餐用量…")],
-        "sessions.composerResetRunning": [.text("正在重置…")],
-        "sessions.composerResetDone": [.text("用量限额已重置 · 已使用 1 个额度")],
-        "sessions.composerResetDoneBefore": [.text("用量限额已重置 · 额度此前已使用")],
-        "sessions.composerResetNothing": [.text("没有需要重置的限额")],
-        "sessions.composerResetNoCredit": [.text("没有可用的重置额度")],
-        "sessions.composerResetDoneStale": [.text("限额已重置 · 已使用 1 个额度，用量未刷新")],
-        "sessions.composerResetDoneBeforeStale": [.text("限额已重置 · 额度此前已使用，用量未刷新")],
-        "sessions.composerResetNotAttempted": [.text("未尝试重置")],
-        "sessions.composerResetUnknown": [.text("结果未知 · 可能已使用 1 个额度")],
-        "sessions.composerResetFailed": [.text("未能完成重置")],
-        "sessions.composerResetRefused": [.text("无法使用重置额度 — "), .arg("reason")],
-        "sessions.transcriptLandingGone": [.text("此合入记录已不可用。")],
-        "sessions.composerConnectionDropped": [.text("连接已断开")],
-        "sessions.composerReplyUnreadable": [.text("无法读取服务器的回复")],
-        "sessions.transcriptSettingsSaveFailed": [.text("无法保存更改")],
-        "sessions.transcriptSettingsClose": [.text("关闭设置")],
-        "sessions.transcriptSettingsBack": [.text("返回设置")],
-        "sessions.transcriptSettingsWork": [.text("工作树和后台任务")],
-        "sessions.transcriptSettingsNotReported": [.text("未上报")],
-        "sessions.transcriptSettingsRunnerAccount": [.text("运行器 · 账号")],
-        "sessions.transcriptSettingsNotAssigned": [.text("未分配")],
-        "sessions.transcriptSettingsOpenParent": [.text("打开父会话")],
-        "sessions.transcriptSettingsNoBranch": [.text("没有独立分支")],
-        "sessions.transcriptSettingsAddChip": [.text("+ 添加")],
-        "sessions.transcriptSettingsAddLabel": [.text("添加标签")],
-        "sessions.transcriptSettingsNoLabels": [.text("此会话已添加所有标签。可从会话列表的“标签…”中新建标签。")],
-        "sessions.transcriptSettingsLinkFailed": [.text("无法更改链接")],
-        "sessions.transcriptSettingsLinkOff": [.text("已关闭 · 只有你能查看此会话")],
-        "sessions.transcriptSettingsThisSession": [.text("此会话")],
-        "sessions.transcriptSettingsNoVariables": [.text("此会话没有自己的变量。")],
-        "sessions.transcriptSettingsDeleteNamed": [.text("删除 "), .arg("name")],
-        "sessions.transcriptSettingsFromWorkspace": [.text("来自工作区")],
-        "sessions.transcriptSettingsReplaced": [.text("已被覆盖")],
-        "sessions.transcriptSettingsReplaceNote": [.text("同名的会话变量会覆盖工作区的变量，并在引擎下次启动时生效。")],
-        "sessions.transcriptSettingsAddVariable": [.text("添加变量")],
-        "sessions.transcriptSettingsEditVariable": [.text("编辑变量")],
-        "sessions.transcriptSettingsValue": [.text("值")],
-        "sessions.transcriptSettingsInherit": [.text("跟随设置")],
-        "sessions.transcriptSettingsNameRequired": [.text("请输入名称。")],
-        "sessions.transcriptSettingsNameChars": [.text("只能使用字母、数字和 _，且不能以数字开头。")],
-        "sessions.transcriptSettingsNameReserved": [.text("以 ORBIT_ 开头的变量由 Orbit 保留。")],
-        "sessions.transcriptSettingsAsWorkspace": [.text("跟随工作区（"), .arg("size"), .text("）")],
-        "sessions.transcriptSettingsNoneForSession": [.text("此会话未设置")],
-        "sessions.transcriptSettingsFromWorkspaceCount": [.arg("names"), .text(" · "), .arg("count"), .text(" 个来自工作区")],
-        "sessions.transcriptSettingsRestartWaiting": [.text("新的变量将在引擎重启后生效。")],
-        "sessions.transcriptSettingsRestartNow": [.text("重启引擎即可开始使用这些变量。对话会保留。")],
-        "sessions.transcriptSettingsRestartsAfter": [.text("引擎会在本轮结束后重启")],
-        "sessions.transcriptSettingsEngineEnded": [.text("引擎已结束。下次启动时会使用新的变量。")],
-        "sessions.transcriptInterruptedByUpdate": [.text("已中断 — 运行器已更新")],
-        "sessions.transcriptInterruptedByUpdateTo": [.text("已中断 — 运行器已更新至 "), .arg("version")],
-        "sessions.messageAppClosed": [.text("应用在服务器响应之前就已关闭。重试会再次发送同一条消息，不会重复送达。")],
-        "sessions.composerReplyToClaude": [.text("输入给 Claude 的回复…")],
-        "sessions.composerReplyCoordinator": [.text("告诉协调者应该做什么…")],
-        "sessions.composerReplyMainCheckout": [.text("可补充说明，或直接发送提问…")],
-        "sessions.composerReplyMissing": [.text("还缺什么？")],
-        "sessions.composerReplyNextVersion": [.text("下一个版本需要证明什么？")],
-        "sessions.composerReplyDone": [.text("完成标准应该改成什么？")],
-        "sessions.composerReplyBeforeStart": [.text("开始之前需要改什么？")],
-        "sessions.composerReplyCriteria": [.text("这些标准需要怎么改？")],
-        "sessions.composerReplyAboutRequest": [.text("关于你的请求："), .arg("title")],
-        "sessions.composerReplyReplyingTo": [.text("回复："), .arg("title")],
-        "sessions.composerReplySendingBack": [.text("退回："), .arg("title")],
-        "sessions.composerReplyAboutPlan": [.text("讨论此计划："), .arg("title")],
-        "sessions.composerReplyAboutException": [.text("关于此异常："), .arg("title")],
-        "sessions.composerReplyAboutPause": [.text("关于此次暂停："), .arg("title")],
-        "sessions.composerReplyAboutMerge": [.text("关于此次合并："), .arg("title")],
-        "sessions.composerReplyGraphKept": [.text("保持任务图不变："), .arg("title")],
-        "sessions.composerReplyLeftOpen": [.text("暂不解决："), .arg("title")],
-        "sessions.composerReplyChecked": [.text("仍然进行检查："), .arg("title")],
-        "sessions.composerReplyCheckKept": [.text("保持检查设置不变："), .arg("title")],
-        "sessions.composerReplyKept": [.text("保留："), .arg("title")],
-        "sessions.composerReplyLoginsKept": [.text("保留已保存的登录状态："), .arg("title")],
-        "sessions.composerReplyAsItIs": [.text("保持原样："), .arg("title")],
-        "sessions.composerReplyNotCreated": [.text("不创建："), .arg("title")],
-        "sessions.consoleMoreSettingsTitle": [.text("会话设置")],
-        "sessions.consoleMoreLinkOffTitle": [.text("关闭公开链接？")],
-        "sessions.consoleMoreLinkOffBody": [.text("链接会立即失效。重新开启时会生成新的链接。")],
-        "sessions.consoleMoreLinkOffAction": [.text("关闭")],
-        "sessions.consoleMoreCopyIdClick": [.text("右键点按 ID 可复制。")],
-        "sessions.consoleMoreCopyIdTouch": [.text("长按 ID 可复制。")],
-        "sessions.consoleMoreNoVariables": [.text("此会话没有自己的变量。")],
-        "sessions.consoleMoreVariableReplaced": [.text("已被此会话的变量覆盖")],
-        "sessions.consoleMoreVariablesNote": [.text("同名的会话变量会覆盖工作区的变量。")],
-        "sessions.consoleMoreVariablesNoteSwipe": [.text("同名的会话变量会覆盖工作区的变量。向左轻扫可删除。")],
-        "sessions.consoleMoreNewVariable": [.text("新建变量")],
-        "sessions.consoleMoreEditVariable": [.text("编辑变量")],
-        "sessions.consoleMoreNameRequired": [.text("请为变量命名。")],
-        "sessions.consoleMoreNameReserved": [.text("以 ORBIT_ 开头的变量由 Orbit 设置。")],
-        "sessions.consoleMoreRestartQueued": [.text("引擎会使用新的变量重启。")],
-        "sessions.consoleMoreRestartAfterTurn": [.text("本轮结束后，Orbit 会重启引擎。对话会保留。")],
-        "sessions.consoleMoreRestartingNow": [.text("Orbit 正在重启引擎。对话会保留。")],
-        "sessions.consoleMoreRestartIdle": [.text("Orbit 会使用新的变量重启引擎。对话会保留。")],
-        "sessions.consoleMoreSettingsUnsupported": [.text("此服务器尚不支持会话设置。")],
-        "sessions.consoleMoreSaveFailed": [.text("无法保存")],
-        "sessions.consoleMoreAwaitingRestart": [.text("等待重启")],
-        "sessions.cardsBusinessNotConnected": [.text("对话讨论尚未连接。")],
-        "sessions.cardsBusinessOther": [.text("其他")],
-        "sessions.cardsBusinessOpenRun": [.text("打开该运行")],
-        "sessions.cardsBusinessConfirmDone": [.text("确认完成")],
-        "sessions.cardsBusinessSendBack": [.text("退回")],
-        "sessions.cardsBusinessApproveCriteria": [.text("批准变更")],
-        "sessions.cardsBusinessKeepCriteria": [.text("保留当前验收标准")],
-        "sessions.cardsBusinessConfirmCriteria": [.text("确认验收标准")],
-        "sessions.cardsBusinessRestartTask": [.text("重新启动任务")],
-        "sessions.cardsBusinessConfirmTaskTitle": [.text("确认此任务已完成？")],
-        "sessions.cardsBusinessAskedForMore": [.text("已要求补充")],
-        "sessions.cardsBusinessEvidenceTitle": [.text("完成证据")],
-        "sessions.cardsBusinessCriteriaTitle": [.text("更改验收标准？")],
-        "sessions.cardsBusinessProjectCriteria": [.text("项目验收标准")],
-        "sessions.cardsBusinessMergeCheckTitle": [.text("更改项目集成设置？")],
-        "sessions.cardsBusinessThisLanding": [.text("本次合入")],
-        "sessions.cardsBusinessNewWorkspaceBadge": [.text("新工作区")],
-        "sessions.cardsBusinessNewProviderBadge": [.text("新提供商")],
-        "sessions.cardsBusinessRecorded": [.text("已记录")],
-        "sessions.attachmentOpenFailed": [.text("无法打开该文件。请重试或在其他应用中打开。")],
-        "sessions.attachmentActionFailed": [.text("无法打开或保存此文件。请检查访问权限后重试。")],
-        "sessions.attachmentLoading": [.text("正在加载文件…")],
-        "sessions.attachmentSaveToFiles": [.text("保存到文件")],
-        "sessions.attachmentOpenElsewhere": [.text("在其他应用中打开")],
-        "sessions.attachmentCopyFile": [.text("复制文件")],
-        "sessions.attachmentShareFile": [.text("分享文件")],
-        "sessions.attachmentNoPreview": [.text("无法预览")],
-        "sessions.attachmentCannotPreview": [.text("此文件无法在这里预览。")],
-        "sessions.attachmentCannotPreviewHint": [.text("请保存到文件，或在其他应用中打开。")],
-        "sessions.attachmentPreviewOrOpen": [.text("预览或打开此文件")],
-        "sessions.attachmentPreviewFile": [.text("预览文件")],
-        "sessions.attachmentImportEmpty": [.text("文件为空")],
-        "sessions.attachmentImportPermission": [.text("文件访问权限已过期，请重新选择该文件。")],
-        "sessions.attachmentImportConvert": [.text("无法转换此图片。")],
-        "sessions.attachmentImportUnreadable": [.text("无法读取此图片。")],
-        "sessions.transcriptViewerDismiss": [.text("关闭图片")],
-        "sessions.transcriptViewerActions": [.text("图片操作")],
-        "sessions.transcriptViewerUnavailable": [.text("图片不可用")],
-        "sessions.readerLinkOpen": [.text("打开链接")],
-        "sessions.readerLinkNoApp": [.text("没有可以打开此链接的应用。")],
-        "sessions.readerLinkUnavailable": [.text("此文件或链接在本设备上不可用。")],
-        "sessions.readerLinkImageRetry": [.text("图片不可用 · 重试")],
-        "sessions.markdownOutputClose": [.text("关闭输出")],
-        "sessions.markdownOutputSave": [.text("保存文本")],
-        "sessions.markdownOutputSelect": [.text("请选择要复制的部分，或保存完整文本。")],
-        "sessions.markdownOutputSaveFailed": [.text("无法保存文本，请换一个位置重试。")],
-        "sessions.orbitLinkNotAvailable": [.text("不可用")],
-        "sessions.orbitLinkUnavailableReason": [.text("已删除，或不在此账号中。")],
-        "sessions.orbitLinkUnassigned": [.text("未分配")],
-        "sessions.orbitLinkNeverRun": [.text("从未运行")],
-        "sessions.orbitLinkNoAnchor": [.text("无锚点")],
-        "sessions.orbitLinkOpen": [.text("未完成")],
-        "sessions.orbitLinkNoTasks": [.text("还没有任务")],
-        "sessions.orbitLinkTaskList": [.text("任务列表")],
-        "sessions.orbitLinkStalled": [.plural("count", ["one": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")], "other": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")]])],
-        "sessions.orbitLinkRuns": [.plural("count", ["one": [.arg("shown"), .text(" 次运行")], "other": [.arg("shown"), .text(" 次运行")]])],
-        "sessions.orbitLinkTurns": [.plural("count", ["one": [.arg("shown"), .text(" 个轮次")], "other": [.arg("shown"), .text(" 个轮次")]])],
-        "sessions.orbitLinkTasks": [.plural("count", ["one": [.arg("shown"), .text(" 个任务")], "other": [.arg("shown"), .text(" 个任务")]])],
-        "sessions.orbitLinkLastRun": [.text("上次"), .arg("word")],
-        "sessions.orbitLinkLastRunTurns": [.text("上次"), .arg("word"), .text("，"), .arg("turns")],
-        "sessions.orbitLinkActiveRun": [.text("第 "), .arg("number"), .text(" 次运行")],
-        "sessions.orbitLinkCountDone": [.arg("count"), .text(" 个已完成")],
-        "sessions.orbitLinkRun": [.text("运行")],
-        "sessions.orbitLinkRunStarted": [.text("已开始运行")],
-        "sessions.deliveryLineEvidenceSubmitted": [.text("已提交证据第 "), .arg("revision"), .text(" 版："), .arg("task")],
-        "sessions.deliveryLineEvidenceMovedIn": [.text("证据第 "), .arg("revision"), .text(" 版已移入："), .arg("task")],
-        "sessions.deliveryLineDependentReady": [.text("现在可以开始："), .arg("task")],
-        "sessions.deliveryLineDispatchRefused": [.text("无法开始："), .arg("task")],
-        "sessions.deliveryLineBlockerRaised": [.text("已报告阻塞："), .arg("task")],
-        "sessions.deliveryLineRunStopped": [.text("运行已停止："), .arg("task")],
-        "sessions.deliveryLineCriterionUnlanded": [.plural("count", ["one": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")], "other": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")]])],
-        "sessions.deliveryLineLanded": [.plural("count", ["one": [.text("唯一的验收标准已落地")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地")]])],
-        "sessions.deliveryLineLandedHeld": [.plural("count", ["one": [.text("唯一的验收标准已落地，暂未记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，暂未记为已完成")]])],
-        "sessions.deliveryLineLandedDone": [.plural("count", ["one": [.text("唯一的验收标准已落地，已记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，已记为已完成")]])],
-        "sessions.deliveryLineLooksFinished": [.text("看起来已完成，尚未记为已完成")],
-        "sessions.deliveryLineSettledUnmerged": [.plural("count", ["one": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")], "other": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")]])],
-        "sessions.deliveryLineMerged": [.plural("count", ["one": [.text("已合并到 main："), .arg("count"), .text(" 个任务")], "other": [.text("已合并到 main："), .arg("count"), .text(" 个任务")]])],
-        "sessions.deliveryLineCriteriaApproved": [.text("验收标准提案已批准")],
-        "sessions.deliveryLineCriteriaRejected": [.text("验收标准提案已拒绝")],
-        "sessions.deliveryLineNobodyHasThis": [.text("无人处理："), .arg("task")],
-        "sessions.deliveryLineEvidenceUndecided": [.text("证据仍未裁定："), .arg("task")],
-        "sessions.deliveryLineSentToSession": [.text("已发送给此会话 · "), .arg("time")],
-        "sessions.deliveryLineSessionTold": [.text("此会话收到的内容")],
-        "sessions.decisionRailOpenQuestions": [.text("待处理的问题")],
-        "sessions.decisionRailUnread": [.text("待处理的问题：无法读取此队列。")],
-        "sessions.decisionRailWaitingOnYou": [.text("等待你处理")],
-        "sessions.decisionRailWaitingCount": [.arg("count"), .text(" 项等待你处理")],
-        "sessions.decisionRailNeedsDecision": [.arg("count"), .text(" 项需要你决定")],
-        "sessions.decisionRailResubmit": [.arg("count"), .text(" 项待重新提交")],
-        "sessions.decisionRailReadyToStart": [.text("可以开始")],
-        "sessions.decisionRailConfirmDone": [.text("确认完成："), .arg("title")],
-        "sessions.decisionRailWeakening": [.text("一项放宽此项目验收标准的更改需要你决定")],
-        "sessions.decisionRailGoToCard": [.text("前往对应卡片")],
-        "sessions.decisionRailGoToNext": [.text("前往下一张卡片")],
-        "sessions.decisionRailNoCriterion": [.text("未指明验收标准")],
-        "sessions.decisionRailRevision": [.text("第 "), .arg("revision"), .text(" 版")],
-        "sessions.decisionRailNoDecision": [.text("无法对此证据记录决定")],
-        "sessions.decisionRailWaitingAction": [.text("这是你自己提交的内容，也只有你能解决：请再提交一版证据，并引用此工作所对应的项目验收标准。在此之前，无论是此会话还是其他会话，都无法在这里记录决定。")],
-        "sessions.reviewCardOpen": [.text("打开查看")],
-        "sessions.planUsageRemaining": [.text("剩余 "), .arg("percent"), .text("%")],
-        "sessions.planUsageExtra": [.text("额外用量")],
-        "sessions.planUsageExtraUsed": [.text("已用 "), .arg("amount")],
-        "sessions.planUsageOpenClaude": [.text("打开 claude.ai 用量页面")],
-        "sessions.planUsageResetsLeft": [.plural("count", ["one": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")], "other": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")]])],
-        "sessions.planUsageResetsMaybe": [.text("每周限额即将用完。如果你的套餐包含每周重置，可在 claude.ai 上使用。")],
-        "sessions.managedNoticeAttemptAt": [.text("第 "), .arg("attempt"), .text(" 次尝试 · 下次自动尝试时间："), .arg("time")],
-        "sessions.managedNoticeAttemptDue": [.text("第 "), .arg("attempt"), .text(" 次尝试 · 一有工作等待就会自动再试")],
-        "sessions.managedNoticeNeedsModel": [.arg("runner"), .text(" 需要一个模型")],
-        "sessions.managedNoticeNeedsModelDetail": [.text("这里没有已登录的账号，你的 API 密钥也都无法在此运行。连接一个即可立即开始。")],
-        "sessions.managedNoticeConnectModel": [.text("连接模型")],
-        "sessions.managedNoticeOpen": [.text("打开 "), .arg("runner")],
-        "sessions.managedNoticeRegisterOwn": [.text("注册你自己的机器")],
-        "sessions.listSheetTitle": [.text("搜索会话")],
-        "sessions.listSheetCloseHint": [.text("关闭 (Esc)")],
-        "sessions.listSheetResults": [.plural("count", ["one": [.arg("count"), .text(" 个结果")], "other": [.arg("count"), .text(" 个结果")]])],
-        "sessions.listSheetScope": [.text("ID、标题、消息、智能体和任务")],
-        "sessions.listSheetInAgent": [.text("匹配智能体")],
-        "sessions.consoleMoreCallsOf": [.arg("done"), .text("/"), .arg("total")],
-        "sessions.consoleMoreSpentOf": [.arg("spent"), .text(" / "), .arg("limit")],
-        "sessions.consoleMoreHiddenCalls": [.text("其余 "), .arg("count"), .text(" 个")],
-        "sessions.consoleMoreCantComplete": [.text("该会话目前无法完成。")],
-        "sessions.consoleMoreCompleteFailed": [.text("无法完成该会话。")],
-        "sessions.consoleMoreCantOpen": [.text("该会话目前无法移到开启。")],
-        "sessions.consoleMorePurgeFailed": [.text("无法永久删除该会话。")],
-        "sessions.consoleMoreTagCreateFailed": [.text("无法创建标签。")],
-        "sessions.consoleMoreTagUpdateFailed": [.text("无法更新标签。")],
-        "sessions.consoleMoreTagDeleteFailed": [.text("无法删除标签。")],
-        "sessions.consoleMoreStartingRun": [.text("正在开始新的运行…")],
-        "sessions.consoleMoreStartAgainFailed": [.text("无法重新开始")],
-        "sessions.consoleMoreMoveFailed": [.text("无法移动该会话")],
-        "sessions.consoleMoreAccountResumeFailed": [.text("无法恢复该账号")],
-        "sessions.consoleMoreChangeFailed": [.text("无法应用更改")],
-        "sessions.consoleMoreResumeUnverified": [.text("无法确认该会话能否恢复。请检查网络连接后重试。")],
-        "sessions.consoleMoreRetrying": [.text("连接出现问题，正在重试…")],
-        "sessions.consoleMoreStartFailed": [.text("无法启动会话")],
-        "sessions.consoleMoreInterruptFailed": [.text("中断失败")],
-        "sessions.consoleMoreRetryFailed": [.text("重试失败")],
-        "sessions.consoleMoreSendAsWrittenFailed": [.text("按原文发送失败")],
-        "sessions.consoleMoreAttachmentsUnread": [.text("无法读取其附件。")],
-        "sessions.consoleMoreFileUnreadable": [.text("无法读取 "), .arg("name")],
-        "sessions.consoleMorePasteUnreadable": [.text("无法读取粘贴的图片")],
-        "sessions.consoleMoreDriveUploadFailed": [.text("无法将 "), .arg("name"), .text(" 上传到网盘")],
-        "sessions.consoleMoreReplyFailed": [.text("回复失败")],
-        "sessions.consoleMoreApprovalFailed": [.text("批准失败")],
-        "sessions.readerLinkRunFailed": [.text("无法启动任务 — "), .arg("reason"), .text("。")],
-        "sessions.readerLinkRunRefused": [.text("服务器拒绝了该请求")],
-    ]
+    private static func fillSessionsEn0(_ m: inout [String: [Node]]) {
+        m["sessions.title"] = [.text("Sessions")]
+        m["sessions.newSession"] = [.text("New session")]
+        m["sessions.translationTranslated"] = [.text("Translated")]
+        m["sessions.translationShowOriginal"] = [.text("Show original")]
+        m["sessions.translationHideOriginal"] = [.text("Hide original")]
+        m["sessions.translationShowBoth"] = [.text("Show both")]
+        m["sessions.translationHideTranslation"] = [.text("Hide translation")]
+        m["sessions.translationShowTranslation"] = [.text("Show translation")]
+        m["sessions.translationOriginal"] = [.text("Original")]
+        m["sessions.translationTranslating"] = [.text("Translating…")]
+        m["sessions.translationRetry"] = [.text("Retry")]
+        m["sessions.translationSendAsWritten"] = [.text("Send as written")]
+        m["sessions.translationCancel"] = [.text("Cancel")]
+        m["sessions.translationReplyPending"] = [.text("Translates when the reply is done")]
+        m["sessions.translationReplyFailed"] = [.text("Couldn't translate this reply")]
+        m["sessions.translationSentToAgent"] = [.text("Sent to the agent in "), .arg("language")]
+        m["sessions.translationShowAgentOriginal"] = [.text("Show "), .arg("language"), .text(" · "), .arg("count"), .text(" lines")]
+        m["sessions.translationTag"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["sessions.translationTagUnavailable"] = [.arg("tag"), .text(" · unavailable, messages will wait")]
+        m["sessions.translationUnavailableTag"] = [.text("unavailable, messages will wait")]
+        m["sessions.translationTagUnavailableHint"] = [.arg("tag"), .text(". The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation")]
+        m["sessions.translationFailTimeoutMessage"] = [.text("The translator didn't answer in time, so it wasn't sent")]
+        m["sessions.translationFailTimeoutAnswer"] = [.text("The translator didn't answer in time, so your answer wasn't sent")]
+        m["sessions.translationFailUnreachableMessage"] = [.text("The translator was unreachable, so it wasn't sent")]
+        m["sessions.translationFailUnreachableAnswer"] = [.text("The translator was unreachable, so your answer wasn't sent")]
+        m["sessions.translationFailRefusedMessage"] = [.text("The translator refused the message, so it wasn't sent")]
+        m["sessions.translationFailRefusedAnswer"] = [.text("The translator refused the message, so your answer wasn't sent")]
+        m["sessions.translationFailTruncatedMessage"] = [.text("Too long to translate, so it wasn't sent")]
+        m["sessions.translationFailTruncatedAnswer"] = [.text("Too long to translate, so your answer wasn't sent")]
+        m["sessions.translationFailDamagedMessage"] = [.text("The translation came back damaged, so it wasn't sent")]
+        m["sessions.translationFailDamagedAnswer"] = [.text("The translation came back damaged, so your answer wasn't sent")]
+        m["sessions.translationFailUnavailableMessage"] = [.text("Translation is unavailable right now, so it wasn't sent")]
+        m["sessions.translationFailUnavailableAnswer"] = [.text("Translation is unavailable right now, so your answer wasn't sent")]
+        m["sessions.translationFailGenericMessage"] = [.text("Couldn't translate, so it wasn't sent")]
+        m["sessions.translationFailGenericAnswer"] = [.text("Couldn't translate, so it wasn't sent")]
+        m["sessions.translationTagHelp"] = [.text("Translation — hold to open settings")]
+        m["sessions.translationTagHint"] = [.text("Hold to open Translation settings")]
+        m["sessions.translationTagOpenSettings"] = [.text("Open Translation settings")]
+        m["sessions.translationTagTitle"] = [.text("Messages are translated before the agent gets them. Hold to open Settings › Translation")]
+        m["sessions.ownerRequestWaitingOnYou"] = [.text("Waiting on you")]
+        m["sessions.ownerRequestTagDecision"] = [.text("DECISION")]
+        m["sessions.ownerRequestTagSecret"] = [.text("SECRET")]
+        m["sessions.ownerRequestTagSteps"] = [.text("STEPS")]
+        m["sessions.ownerRequestTagConfirm"] = [.text("CONFIRM")]
+        m["sessions.ownerRequestTagWiki"] = [.text("WIKI")]
+        m["sessions.ownerRequestTagLandingPolicy"] = [.text("LANDING POLICY")]
+        m["sessions.ownerRequestTagSettings"] = [.text("SETTINGS")]
+        m["sessions.ownerRequestTagReopen"] = [.text("REOPEN")]
+        m["sessions.ownerRequestTagSignIn"] = [.text("SIGN IN")]
+        m["sessions.ownerRequestTagSetting"] = [.text("SETTING")]
+        m["sessions.ownerRequestTagGit"] = [.text("GIT")]
+        m["sessions.ownerRequestSendAnswer"] = [.text("Send answer")]
+        m["sessions.ownerRequestProvideKey"] = [.text("Provide key")]
+        m["sessions.ownerRequestProvideKeys"] = [.text("Provide "), .arg("count"), .text(" keys")]
+        m["sessions.ownerRequestMarkDone"] = [.text("Mark done")]
+        m["sessions.ownerRequestConfirm"] = [.text("Confirm")]
+        m["sessions.ownerRequestCreateWiki"] = [.text("Create wiki")]
+        m["sessions.ownerRequestConfirmPolicy"] = [.text("Confirm policy update")]
+        m["sessions.ownerRequestSaveChanges"] = [.text("Save changes")]
+        m["sessions.ownerRequestReopen"] = [.text("Reopen")]
+        m["sessions.ownerRequestOpenBrowser"] = [.text("Open browser")]
+        m["sessions.ownerRequestApply"] = [.text("Apply")]
+        m["sessions.ownerRequestSaveAndContinue"] = [.text("Save and continue")]
+        m["sessions.ownerRequestDeclineEllipsis"] = [.text("Decline…")]
+        m["sessions.ownerRequestCantDoThis"] = [.text("Can’t do this…")]
+        m["sessions.ownerRequestDecline"] = [.text("Decline")]
+        m["sessions.ownerRequestDeclinePrompt"] = [.text("Why? The session that asked reads this.")]
+        m["sessions.ownerRequestDeclineReasonLabel"] = [.text("Reason for declining")]
+        m["sessions.ownerRequestKeepIt"] = [.text("Keep it")]
+        m["sessions.ownerRequestCancel"] = [.text("Cancel")]
+        m["sessions.ownerRequestRevoke"] = [.text("Revoke")]
+        m["sessions.ownerRequestChat"] = [.text("Chat about this")]
+        m["sessions.ownerRequestChatPlaceholder"] = [.text("Ask about this request…")]
+        m["sessions.ownerRequestRemindLater"] = [.text("Remind me later")]
+        m["sessions.ownerRequestInOneHour"] = [.text("In 1 hour")]
+        m["sessions.ownerRequestInFourHours"] = [.text("In 4 hours")]
+        m["sessions.ownerRequestTomorrow"] = [.text("Tomorrow")]
+        m["sessions.ownerRequestReminder"] = [.text("Reminder "), .arg("time")]
+        m["sessions.ownerRequestShowNow"] = [.text("Show now")]
+        m["sessions.ownerRequestNotRecorded"] = [.text("That was not recorded")]
+        m["sessions.ownerRequestNotRecordedDetail"] = [.text("That was not recorded: "), .arg("error")]
+        m["sessions.ownerRequestIfNobodyAnswers"] = [.text("If nobody answers:")]
+        m["sessions.ownerRequestHowToCheck"] = [.text("How to check: "), .arg("hint")]
+        m["sessions.ownerRequestHoldingUp"] = [.text("Holding up")]
+        m["sessions.ownerRequestTask"] = [.text("Task")]
+        m["sessions.ownerRequestThisRunner"] = [.text("this runner")]
+        m["sessions.ownerRequestStepOpen"] = [.text("Open")]
+        m["sessions.ownerRequestStepCopy"] = [.text("Copy")]
+        m["sessions.ownerRequestStepCopied"] = [.text("Copied")]
+        m["sessions.ownerRequestAsked"] = [.text("Asked "), .arg("ago")]
+        m["sessions.ownerRequestJustNow"] = [.text("just now")]
+        m["sessions.ownerRequestAgo"] = [.arg("span"), .text(" ago")]
+        m["sessions.ownerRequestExpiresIn"] = [.text("expires in "), .arg("span")]
+        m["sessions.ownerRequestExpired"] = [.text("expired")]
+        m["sessions.ownerRequestSpanSeconds"] = [.arg("count"), .text("s")]
+        m["sessions.ownerRequestSpanMinutes"] = [.arg("count"), .text("m")]
+        m["sessions.ownerRequestSpanHours"] = [.arg("count"), .text("h")]
+        m["sessions.ownerRequestSpanHoursMinutes"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m")]
+        m["sessions.ownerRequestSpanDays"] = [.arg("count"), .text("d")]
+        m["sessions.ownerRequestSpanDaysHours"] = [.arg("days"), .text("d "), .arg("hours"), .text("h")]
+    }
+
+    private static func fillSessionsEn1(_ m: inout [String: [Node]]) {
+        m["sessions.ownerRequestYourAnswer"] = [.text("Your answer")]
+        m["sessions.ownerRequestAddNote"] = [.text("Add a note (optional)")]
+        m["sessions.ownerRequestOwnAnswer"] = [.text("Or type your own answer…")]
+        m["sessions.ownerRequestRecommended"] = [.text("Recommended")]
+        m["sessions.ownerRequestDeliveredTo"] = [.text("Delivered to")]
+        m["sessions.ownerRequestRemoved"] = [.text("Removed")]
+        m["sessions.ownerRequestRemovedWithSession"] = [.text("When the session ends, or after 7 days")]
+        m["sessions.ownerRequestRemovedWithTask"] = [.text("When the task ends, or after 7 days")]
+        m["sessions.ownerRequestDestination"] = [.text("Runner "), .tag(0, [.arg("runner")]), .text(" "), .tag(1, [.arg("targets")])]
+        m["sessions.ownerRequestTargetEnv"] = [.text("as "), .tag(0, [.arg("name")])]
+        m["sessions.ownerRequestTargetFile"] = [.text("at "), .tag(0, [.arg("path")])]
+        m["sessions.ownerRequestListSeparator"] = [.text(", ")]
+        m["sessions.ownerRequestListLast"] = [.text(" and ")]
+        m["sessions.ownerRequestKeyPlaceholder"] = [.text("Paste the key")]
+        m["sessions.ownerRequestKeyFilled"] = [.text("Filled")]
+        m["sessions.ownerRequestSaveToAccount"] = [.text("Save to my account secrets for later runs")]
+        m["sessions.ownerRequestSaveAs"] = [.text("Name to save it under")]
+        m["sessions.ownerRequestEnterKeyInstead"] = [.text("Enter a key instead")]
+        m["sessions.ownerRequestUsingSaved"] = [.text("Using saved “"), .arg("label"), .text("”")]
+        m["sessions.ownerRequestUseSaved"] = [.text("Use saved “"), .arg("label"), .text("”")]
+        m["sessions.ownerRequestUseSavedPrefix"] = [.text("Use saved:")]
+        m["sessions.ownerRequestSavedFallback"] = [.text("secret")]
+        m["sessions.ownerRequestSecretNotice"] = [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps it out of this conversation and away from the agent; only commands the agent runs with it can use it. Use a key you can revoke.")]
+        m["sessions.ownerRequestSecretNoticeFile"] = [.text("Goes straight to "), .arg("runner"), .text(" as a file. Orbit keeps it out of this conversation, but any program running as the runner’s user on "), .arg("runner"), .text(" can read the file until it is removed. Use a key you can revoke.")]
+        m["sessions.ownerRequestKeysNotice"] = [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them. Use keys you can revoke.")]
+        m["sessions.ownerRequestKeysNoticeFile"] = [.text("Goes straight to "), .arg("runner"), .text(". Orbit keeps these keys out of this conversation, but any program running as the runner’s user on "), .arg("runner"), .text(" can read a key written to a file until it is removed. Use keys you can revoke.")]
+        m["sessions.ownerRequestKeyOnItsWay"] = [.text("Key is on its way to "), .arg("runner"), .text(".")]
+        m["sessions.ownerRequestKeysOnTheirWay"] = [.arg("count"), .text(" keys are on their way to "), .arg("runner"), .text(".")]
+        m["sessions.ownerRequestOfflineKey"] = [.arg("runner"), .text(" is offline. Orbit will deliver this when it comes back.")]
+        m["sessions.ownerRequestOfflineKeyUntil"] = [.arg("runner"), .text(" is offline. Orbit will deliver this when it comes back, until "), .arg("time"), .text(".")]
+        m["sessions.ownerRequestOfflineKeys"] = [.arg("runner"), .text(" is offline. Orbit will deliver these when it comes back.")]
+        m["sessions.ownerRequestOfflineKeysUntil"] = [.arg("runner"), .text(" is offline. Orbit will deliver these when it comes back, until "), .arg("time"), .text(".")]
+        m["sessions.ownerRequestReenterKey"] = [.text("You can enter a key again once "), .arg("runner"), .text(" confirms the earlier one is gone.")]
+        m["sessions.ownerRequestReenterKeys"] = [.text("You can enter the keys again once "), .arg("runner"), .text(" confirms the earlier ones are gone.")]
+        m["sessions.ownerRequestKeyDidNotReach"] = [.text("The key did not reach "), .arg("runner")]
+        m["sessions.ownerRequestEnterItAgain"] = [.text("Enter it again.")]
+        m["sessions.ownerRequestAKey"] = [.text("A key")]
+        m["sessions.ownerRequestTwoKeysDidNotReach"] = [.arg("key"), .text(" did not reach "), .arg("runner"), .text(", so neither key was delivered")]
+        m["sessions.ownerRequestManyKeysDidNotReach"] = [.arg("key"), .text(" did not reach "), .arg("runner"), .text(", so none of the keys were delivered")]
+        m["sessions.ownerRequestEnterBothAgain"] = [.text("Enter both again.")]
+        m["sessions.ownerRequestEnterAllAgain"] = [.text("Enter them all again.")]
+        m["sessions.ownerRequestEnterBothAgainOnce"] = [.text("You can enter both again once "), .arg("runner"), .text(" confirms the one it received is gone.")]
+        m["sessions.ownerRequestEnterAllAgainOnce"] = [.text("You can enter them all again once "), .arg("runner"), .text(" confirms the one it received is gone.")]
+        m["sessions.ownerRequestGrantKeyIn"] = [.text("Key is in · expires "), .arg("time")]
+        m["sessions.ownerRequestGrantKeysIn"] = [.text("Keys are in · expires "), .arg("time")]
+        m["sessions.ownerRequestRemovalPendingOffline"] = [.text("Removal pending: "), .arg("runner"), .text(" has not been online since "), .arg("time")]
+        m["sessions.ownerRequestRemovalPending"] = [.text("Removal pending: waiting for "), .arg("runner"), .text(" to confirm")]
+        m["sessions.ownerRequestGrantTaskEnded"] = [.text("Removed when the task ended")]
+        m["sessions.ownerRequestGrantSessionEnded"] = [.text("Removed when the session ended")]
+        m["sessions.ownerRequestGrantExpired"] = [.text("Removed when it expired")]
+        m["sessions.ownerRequestGrantWithdrawn"] = [.text("Removed: the agent released it")]
+        m["sessions.ownerRequestGrantRevoked"] = [.text("Removed: you revoked it")]
+        m["sessions.ownerRequestGrantMoved"] = [.text("Removed when the session moved to another runner")]
+        m["sessions.ownerRequestGrantRunnerDeleted"] = [.text("The runner was deleted; removal unconfirmed")]
+        m["sessions.ownerRequestGrantKeyUnreadable"] = [.text("Removed: the stored key could not be read")]
+        m["sessions.ownerRequestGrantDeliveryFailed"] = [.text("Delivery failed")]
+        m["sessions.ownerRequestGrantRemoved"] = [.text("Removed")]
+        m["sessions.ownerRequestGrantRemovedNote"] = [.arg("reason"), .text(". "), .arg("note")]
+        m["sessions.ownerRequestDeclined"] = [.text("Declined")]
+        m["sessions.ownerRequestDeclinedNote"] = [.text("Declined: “"), .arg("note"), .text("”")]
+        m["sessions.ownerRequestExpiredUnanswered"] = [.text("Expired before anyone answered")]
+        m["sessions.ownerRequestWithdrawn"] = [.text("Withdrawn")]
+        m["sessions.ownerRequestWithdrawnNote"] = [.text("Withdrawn: “"), .arg("note"), .text("”")]
+        m["sessions.ownerRequestDelivered"] = [.text("Delivered to "), .arg("runner"), .text(" "), .arg("targets")]
+        m["sessions.ownerRequestAnsweredWith"] = [.arg("option"), .text(": “"), .arg("text"), .text("”")]
+        m["sessions.ownerRequestQuoted"] = [.text("“"), .arg("text"), .text("”")]
+        m["sessions.ownerRequestAnswered"] = [.text("Answered")]
+        m["sessions.ownerRequestWikiCreated"] = [.text("Wiki created")]
+        m["sessions.ownerRequestWikiCreatedNamed"] = [.text("Created the wiki "), .arg("name")]
+        m["sessions.ownerRequestSaved"] = [.text("Saved")]
+        m["sessions.ownerRequestConfirmed"] = [.text("Confirmed")]
+        m["sessions.ownerRequestMarkedDone"] = [.text("Marked done")]
+        m["sessions.ownerRequestPolicyUpdated"] = [.text("Landing policy updated")]
+        m["sessions.ownerRequestByYou"] = [.text("by you")]
+        m["sessions.ownerRequestBySession"] = [.text("by the session that asked")]
+        m["sessions.ownerRequestVia"] = [.text("via "), .arg("device")]
+        m["sessions.ownerRequestDeviceWeb"] = [.text("Web")]
+        m["sessions.ownerRequestProgressQueued"] = [.text("Agent reads it next turn")]
+        m["sessions.ownerRequestProgressSendNow"] = [.text("Send now")]
+        m["sessions.ownerRequestProgressSendNowTip"] = [.text("Send into the current turn now")]
+        m["sessions.ownerRequestProgressSending"] = [.text("Sending…")]
+        m["sessions.ownerRequestProgressSteered"] = [.text("Sent into this turn")]
+        m["sessions.ownerRequestProgressRead"] = [.text("Agent has it")]
+        m["sessions.ownerRequestTurnDone"] = [.text("Owner action resolved · turn started automatically")]
+        m["sessions.ownerRequestTurnDeclined"] = [.text("Owner declined the request · turn started automatically")]
+        m["sessions.ownerRequestTurnExpired"] = [.text("Owner request expired · turn started automatically")]
+        m["sessions.ownerRequestTurnWithdrawn"] = [.text("Owner request withdrawn · turn started automatically")]
+        m["sessions.ownerRequestSignInEyebrow"] = [.text("Sign in needed · Orbit Cloud browser")]
+        m["sessions.ownerRequestSignInFrom"] = [.text("From session "), .arg("title")]
+        m["sessions.ownerRequestSignInNote"] = [.text("You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.")]
+        m["sessions.ownerRequestImSignedIn"] = [.text("I’m signed in")]
+        m["sessions.ownerRequestNotNow"] = [.text("Not now")]
+        m["sessions.ownerRequestSignedInTo"] = [.text("Signed in to "), .arg("site")]
+        m["sessions.ownerRequestSignedIn"] = [.text("Signed in")]
+        m["sessions.ownerRequestSignIn"] = [.text("Sign in")]
+        m["sessions.ownerRequestMaxConcurrent"] = [.text("Max Concurrent")]
+        m["sessions.ownerRequestChangeSetting"] = [.arg("runner"), .text(" · Max Concurrent")]
+        m["sessions.ownerRequestChangeRunning"] = [.arg("count"), .text(" running now")]
+        m["sessions.ownerRequestChangeWas"] = [.text("Was "), .arg("before"), .text(" when asked.")]
+        m["sessions.ownerRequestChangeLowering"] = [.text("Nothing running stops. New sessions wait until fewer than "), .arg("count"), .text(" run.")]
+    }
+
+    private static func fillSessionsEn2(_ m: inout [String: [Node]]) {
+        m["sessions.ownerRequestChangeRaising"] = [.text("Up to "), .arg("count"), .text(" sessions can run at once on this machine.")]
+        m["sessions.ownerRequestChangeApplied"] = [.text("Applied: "), .arg("runner"), .text(" Max Concurrent "), .arg("from"), .text(" → "), .arg("to")]
+        m["sessions.ownerRequestChangeAppliedOther"] = [.text("Applied: "), .arg("runner"), .text(" Max Concurrent "), .arg("from"), .text(" → "), .arg("to"), .text(" (asked for "), .arg("requested"), .text(")")]
+        m["sessions.ownerRequestChangeDecrease"] = [.text("Decrease")]
+        m["sessions.ownerRequestChangeIncrease"] = [.text("Increase")]
+        m["sessions.ownerRequestChangeFewer"] = [.text("Max Concurrent: fewer")]
+        m["sessions.ownerRequestChangeMore"] = [.text("Max Concurrent: more")]
+        m["sessions.ownerRequestGitName"] = [.text("Name")]
+        m["sessions.ownerRequestGitEmail"] = [.text("Email")]
+        m["sessions.ownerRequestGitWhere"] = [.text("Saved to "), .arg("root"), .text("/.git/config on "), .arg("runner"), .text(". Your global git config is not changed.")]
+        m["sessions.ownerRequestGitPaused"] = [.plural("count", ["one": [.arg("count"), .text(" paused write will run again.")], "other": [.arg("count"), .text(" paused writes will run again.")]])]
+        m["sessions.ownerRequestGitSaved"] = [.text("Saved "), .arg("identity"), .text("; the paused work is running again.")]
+        m["sessions.ownerRequestWikiRepository"] = [.text("Repository")]
+        m["sessions.ownerRequestWikiReadsFrom"] = [.text("Reads from")]
+        m["sessions.ownerRequestWikiOffline"] = [.text("offline")]
+        m["sessions.ownerRequestWikiMaintenance"] = [.text("Maintenance")]
+        m["sessions.ownerRequestWikiMaintenanceOn"] = [.plural("runs", ["one": [.text("On · "), .arg("runs"), .text(" run a day · last "), .arg("days"), .text(" days")], "other": [.text("On · "), .arg("runs"), .text(" runs a day · last "), .arg("days"), .text(" days")]])]
+        m["sessions.ownerRequestWikiChangeSettings"] = [.text("Change settings…")]
+        m["sessions.ownerRequestWikiNotHere"] = [.text("Not for this repository")]
+        m["sessions.ownerRequestCompleteTitle"] = [.plural("count", ["one": [.text("This session has a question waiting on you")], "other": [.text("This session has "), .arg("count"), .text(" questions waiting on you")]])]
+        m["sessions.ownerRequestCompleteDescription"] = [.plural("count", ["one": [.text("Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.")], "other": [.text("Completing it withdraws them unanswered, and the session goes ahead as if nobody answered.")]])]
+        m["sessions.ownerRequestCompleteConfirm"] = [.text("Complete and withdraw")]
+        m["sessions.ownerRequestCompleteCancel"] = [.text("Keep it open")]
+        m["sessions.ownerRequestLinkUnreadable"] = [.text("Couldn't open that request. Check your connection and try again.")]
+        m["sessions.ownerRequestErrorOffline"] = [.text("Can't reach Orbit. Check your connection and try again.")]
+        m["sessions.ownerRequestErrorStatus"] = [.text("Orbit couldn't do this (error "), .arg("status"), .text("). Try again.")]
+        m["sessions.ownerRequestErrorUnknown"] = [.text("Couldn't reach Orbit. Please try again.")]
+        m["sessions.ownerAnswerTold"] = [.text("What the coordinator was told")]
+        m["sessions.ownerAnswerUndelivered"] = [.text("The session has not confirmed it received this.")]
+        m["sessions.ownerAnswerSent"] = [.text("Sent to the coordinator · "), .arg("time")]
+        m["sessions.ownerAnswerSentNoTime"] = [.text("Sent to the coordinator")]
+        m["sessions.ownerAnswerOpens"] = [.text("Opens what the coordinator was told")]
+        m["sessions.listSectionPinned"] = [.text("Pinned")]
+        m["sessions.listSectionWorking"] = [.text("Working")]
+        m["sessions.listToday"] = [.text("Today")]
+        m["sessions.listYesterday"] = [.text("Yesterday")]
+        m["sessions.listDays2To7"] = [.text("2–7 days ago")]
+        m["sessions.listDays8To30"] = [.text("8–30 days ago")]
+        m["sessions.listOlder"] = [.text("Older")]
+        m["sessions.listUntagged"] = [.text("Untagged")]
+        m["sessions.listAll"] = [.text("All")]
+        m["sessions.listFilterByTag"] = [.text("Filter by Tag")]
+        m["sessions.listGroupByTag"] = [.text("Group by Tag")]
+        m["sessions.listSettings"] = [.text("Settings")]
+        m["sessions.listUpdating"] = [.text("Updating…")]
+        m["sessions.listLoadingSessions"] = [.text("Loading sessions…")]
+        m["sessions.listConnecting"] = [.text("Connecting…")]
+        m["sessions.listOfflineRetry"] = [.text("Offline · Tap to retry")]
+        m["sessions.listOfflineLabel"] = [.text("Offline. Showing the saved list")]
+        m["sessions.listOfflineHint"] = [.text("Reads the session list again")]
+        m["sessions.listPinnedShows"] = [.text("Shows the pinned sessions")]
+        m["sessions.listPinnedHides"] = [.text("Hides the pinned sessions")]
+        m["sessions.listNeedsYouShows"] = [.text("Shows the sessions waiting for you")]
+        m["sessions.listNeedsYouHides"] = [.text("Hides the sessions waiting for you")]
+        m["sessions.listWorkspacesFailed"] = [.text("Workspaces couldn't be loaded")]
+        m["sessions.listRequestFailed"] = [.text("Request failed — check your connection.")]
+        m["sessions.listSessionExpired"] = [.text("Session expired — sign in again.")]
+        m["sessions.listUnreachable"] = [.text("Can't reach Orbit")]
+        m["sessions.listScope"] = [.text("Session scope")]
+        m["sessions.listScopeOf"] = [.text("Session scope, "), .arg("view")]
+        m["sessions.listViewOf"] = [.text("Session view, "), .arg("view")]
+        m["sessions.listViewHelp"] = [.text("Switch view, filter and group")]
+        m["sessions.listFiltersAndSettings"] = [.text("Session filters and workspace settings")]
+        m["sessions.listStartSessionWith"] = [.text("Start a new session with "), .arg("workspace")]
+        m["sessions.listStartSessionIn"] = [.text("Start a new session in "), .arg("folder")]
+        m["sessions.listNoneYet"] = [.text("No sessions yet")]
+        m["sessions.listNoneOpen"] = [.text("No open sessions")]
+        m["sessions.listNoneCompleted"] = [.text("No completed sessions")]
+        m["sessions.listNoneTrash"] = [.text("No trash sessions")]
+        m["sessions.listNoSessions"] = [.text("No sessions")]
+        m["sessions.listNoneTagged"] = [.text("No sessions tagged “"), .arg("tag"), .text("”")]
+        m["sessions.listNoneWithThisTag"] = [.text("No sessions with this tag")]
+        m["sessions.listClearFilter"] = [.text("Clear filter")]
+        m["sessions.listNoMatches"] = [.text("No matches")]
+        m["sessions.listNothingMatches"] = [.text("Nothing matches “"), .arg("query"), .text("”.")]
+        m["sessions.listAllSessions"] = [.text("All sessions")]
+        m["sessions.listNamesOnly"] = [.text("Matching names only — type more to search message text.")]
+        m["sessions.listSearchEvery"] = [.text("Search every session (⌘K)")]
+        m["sessions.listSearchingSessions"] = [.text("Searching sessions…")]
+        m["sessions.listSearchFailed"] = [.text("Search couldn't be loaded")]
+        m["sessions.listRecentSessions"] = [.text("Recent sessions")]
+        m["sessions.listRecentAppearHere"] = [.text("Recent sessions will appear here.")]
+        m["sessions.listTryAnother"] = [.text("Try another name or message.")]
+        m["sessions.listMatchingCount"] = [.arg("shown"), .text(" of "), .arg("total"), .text(" matching sessions")]
+        m["sessions.listCouldNotLoad"] = [.text("Couldn't load sessions")]
+        m["sessions.listSessionCount"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
+        m["sessions.listUntitled"] = [.text("Untitled session")]
+        m["sessions.listSession"] = [.text("Session")]
+        m["sessions.listASession"] = [.text("A session")]
+        m["sessions.listDraft"] = [.text("Draft")]
+        m["sessions.listOptionsFor"] = [.text("Options for "), .arg("name")]
+        m["sessions.listCoordinator"] = [.text("Coordinator")]
+        m["sessions.listProjectCoordinator"] = [.text("Project coordinator")]
+        m["sessions.listCoordinates"] = [.text("Coordinates "), .arg("project")]
+        m["sessions.listCoordinatesAProject"] = [.text("Coordinates a project")]
+        m["sessions.listMoreActions"] = [.text("More actions")]
+        m["sessions.listSelectWorkspace"] = [.text("Select a workspace")]
+        m["sessions.listSelectWorkspaceDetail"] = [.text("Pick a workspace in the sidebar to see its sessions and settings.")]
+        m["sessions.listSelectedCount"] = [.arg("count"), .text(" selected")]
+        m["sessions.listClearSelection"] = [.text("Clear selection")]
+    }
+
+    private static func fillSessionsEn3(_ m: inout [String: [Node]]) {
+        m["sessions.listComplete"] = [.text("Complete")]
+        m["sessions.listMoveToOpen"] = [.text("Move to Open")]
+        m["sessions.listMoveToTrash"] = [.text("Move to Trash")]
+        m["sessions.listDelete"] = [.text("Delete")]
+        m["sessions.listDeleteEllipsis"] = [.text("Delete…")]
+        m["sessions.listDeletePermanently"] = [.text("Delete Permanently")]
+        m["sessions.listDeletePermanentlyEllipsis"] = [.text("Delete Permanently…")]
+        m["sessions.listDeletePermanentlyTitle"] = [.text("Delete permanently?")]
+        m["sessions.listDeletePermanentlyDetail"] = [.text("This session and its full transcript will be permanently deleted. This can't be undone.")]
+        m["sessions.listDeleteCountTitle"] = [.text("Delete "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" permanently?")]
+        m["sessions.listDeleteCountDetail"] = [.text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")]
+        m["sessions.listWithdrawTitle"] = [.plural("count", ["one": [.text("One of them has questions waiting on you")], "other": [.arg("count"), .text(" of them have questions waiting on you")]])]
+        m["sessions.listWithdrawAction"] = [.text("Complete and withdraw")]
+        m["sessions.listWithdrawDetail"] = [.text("Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.")]
+        m["sessions.listCannotComplete"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" can't be completed right now")]
+        m["sessions.listAutoDeletes"] = [.text("Auto-deletes after 30 days")]
+        m["sessions.listEmptyTrash"] = [.text("Empty Trash")]
+        m["sessions.listEmptyTrashEllipsis"] = [.text("Empty Trash…")]
+        m["sessions.listEmptyTrashTitle"] = [.text("Empty Trash?")]
+        m["sessions.listEmptyTrashDetail"] = [.plural("count", ["one": [.text("The 1 session in "), .arg("workspace"), .text("'s Trash and its full transcript will be permanently deleted. It can't be recovered.")], "other": [.text("All "), .arg("count"), .text(" sessions in "), .arg("workspace"), .text("'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")]])]
+        m["sessions.listActionUnavailable"] = [.text("This action isn't available in the current session state.")]
+        m["sessions.listRefreshFirst"] = [.text("Refresh the directory before making changes.")]
+        m["sessions.listSaving"] = [.text("Saving…")]
+        m["sessions.listRename"] = [.text("Rename…")]
+        m["sessions.listRenameSession"] = [.text("Rename session")]
+        m["sessions.listShare"] = [.text("Share")]
+        m["sessions.listShareEllipsis"] = [.text("Share…")]
+        m["sessions.listShareSession"] = [.text("Share session")]
+        m["sessions.listPin"] = [.text("Pin")]
+        m["sessions.listUnpin"] = [.text("Unpin")]
+        m["sessions.listSessionName"] = [.text("Session name")]
+        m["sessions.listShared"] = [.text("Shared")]
+        m["sessions.listCompletedToast"] = [.text("Session completed")]
+        m["sessions.listCompleteFailed"] = [.text("Couldn't complete the session")]
+        m["sessions.listCompleteProjectFailed"] = [.text("Couldn't complete the project's sessions")]
+        m["sessions.listMovedToOpen"] = [.text("Moved to Open")]
+        m["sessions.listMoveToOpenFailed"] = [.text("Couldn't move to Open")]
+        m["sessions.listMovedToTrash"] = [.text("Moved to Trash")]
+        m["sessions.listMoveToTrashFailed"] = [.text("Couldn't move to Trash")]
+        m["sessions.listRenameFailed"] = [.text("Couldn't rename the session")]
+        m["sessions.listNoPermission"] = [.text("You don't have permission to access this item.")]
+        m["sessions.listItemGone"] = [.text("This item is no longer available.")]
+        m["sessions.listItemChanged"] = [.text("This item changed. Refresh and try again.")]
+        m["sessions.listAccessChanged"] = [.text("Your access changed. Please try again.")]
+        m["sessions.listCannotReach"] = [.text("Can't reach Orbit. Check your connection and try again.")]
+        m["sessions.listLoadFailed"] = [.text("Couldn't load this from Orbit. Please try again.")]
+        m["sessions.listUnreadable"] = [.text("Orbit returned an unreadable directory. Please retry.")]
+        m["sessions.listFolderGone"] = [.text("It may have been deleted or moved.")]
+        m["sessions.listWorkspaceLabel"] = [.text("Workspace: "), .arg("name")]
+        m["sessions.listShowing"] = [.text("Showing "), .arg("view")]
+        m["sessions.listSwitchLabel"] = [.arg("subject"), .text(": "), .arg("name"), .text(". Switch")]
+        m["sessions.listEngine"] = [.text("Engine")]
+        m["sessions.listEngineSwitch"] = [.text("Engine: "), .arg("engine"), .text(". Switch")]
+        m["sessions.listConnectProvider"] = [.text("Connect a provider…")]
+        m["sessions.listFixIt"] = [.text("Fix it")]
+        m["sessions.listOnThisRunner"] = [.arg("reason"), .text(" on this runner · "), .arg("action")]
+        m["sessions.listNewProjectTitle"] = [.text("Start a new project")]
+        m["sessions.listNewProjectDetail"] = [.text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")]
+        m["sessions.listNewProjectStrip"] = [.text("This will create a new project")]
+        m["sessions.listNewProjectStripDetail"] = [.text("Describe the outcome you want; Orbit will read the repository before working out the plan with you")]
+        m["sessions.listNewProjectDismiss"] = [.text("Dismiss project intent")]
+        m["sessions.listWorkspaceSettings"] = [.arg("name"), .text(" settings")]
+        m["sessions.listFormGeneral"] = [.text("General")]
+        m["sessions.listFormName"] = [.text("Name")]
+        m["sessions.listFormNameExample"] = [.text("e.g. tea-cli builder")]
+        m["sessions.listFormWorkDir"] = [.text("Working directory")]
+        m["sessions.listFormWorkDirExample"] = [.text("/path/to/project on the runner (optional)")]
+        m["sessions.listFormMachines"] = [.text("Machines")]
+        m["sessions.listFormSessions"] = [.text("Sessions")]
+        m["sessions.listFormEffort"] = [.text("Effort")]
+        m["sessions.listFormEnvironment"] = [.text("Agent environment")]
+        m["sessions.listFormInstructions"] = [.text("Instructions")]
+        m["sessions.listFormInstructionsHint"] = [.text("Added to every run's runtime instructions (optional).")]
+        m["sessions.listFormEnvHint"] = [.text("Env editing is coming in a follow-up.")]
+        m["sessions.listFormDisable"] = [.text("Disable workspace")]
+        m["sessions.listFormDisableHint"] = [.text("Park it: no new sessions start here until you turn it back on.")]
+        m["sessions.listFormDelete"] = [.text("Delete workspace")]
+        m["sessions.listFormDeleteTitle"] = [.text("Delete "), .arg("name"), .text("?")]
+        m["sessions.listLeaveFailed"] = [.text("Couldn’t leave")]
+        m["sessions.listSwipeNew"] = [.text("New")]
+        m["sessions.listSwipeRename"] = [.text("Rename")]
+        m["sessions.listRecap"] = [.text("Recap")]
+        m["sessions.listHideRecap"] = [.text("Hide recap")]
+        m["sessions.folderFolder"] = [.text("Folder")]
+        m["sessions.folderActions"] = [.text("Folder actions")]
+        m["sessions.folderActionsHelp"] = [.text("Rename or delete this folder")]
+        m["sessions.folderBack"] = [.text("Back to "), .arg("workspace")]
+        m["sessions.folderBackToList"] = [.text("Back to the workspace's sessions")]
+        m["sessions.folderNewSession"] = [.text("New Session")]
+        m["sessions.folderNewFolder"] = [.text("New Folder…")]
+        m["sessions.folderNewFolderTitle"] = [.text("New Folder")]
+        m["sessions.folderNewFolderAppears"] = [.text("It appears at the top of this list.")]
+        m["sessions.folderNewFolderMovesInto"] = [.text("The session moves into it.")]
+        m["sessions.folderNewFolderName"] = [.text("New folder name")]
+        m["sessions.folderDialogNew"] = [.text("New folder")]
+        m["sessions.folderDialogOptions"] = [.text("Folder options")]
+        m["sessions.folderDialogName"] = [.text("Folder name")]
+        m["sessions.folderDialogDelete"] = [.text("Delete folder…")]
+        m["sessions.folderDelete"] = [.text("Delete Folder…")]
+        m["sessions.folderDeleteTitle"] = [.text("Delete “"), .arg("name"), .text("”?")]
+    }
+
+    private static func fillSessionsEn4(_ m: inout [String: [Node]]) {
+        m["sessions.folderDeleteMessage"] = [.text("Its sessions move back to the list. No session is deleted.")]
+        m["sessions.folderTrashLeaves"] = [.text("Opens the workspace’s Trash")]
+        m["sessions.folderRenameTitle"] = [.text("Rename Folder")]
+        m["sessions.folderEditHint"] = [.text("Enter to save · Esc to cancel")]
+        m["sessions.folderNamePlaceholder"] = [.text("Name")]
+        m["sessions.folderCreate"] = [.text("Create")]
+        m["sessions.folderCouldNotRename"] = [.text("Couldn’t Rename Folder")]
+        m["sessions.folderCouldNotDelete"] = [.text("Couldn’t Delete Folder")]
+        m["sessions.folderCouldNotCreate"] = [.text("Couldn’t Create Folder")]
+        m["sessions.folderNameTaken"] = [.text("There’s already a folder named “"), .arg("name"), .text("” in "), .arg("workspace"), .text(". Choose another name.")]
+        m["sessions.folderRenameFailure"] = [.text("The folder couldn’t be renamed: "), .arg("reason"), .text(".")]
+        m["sessions.folderCreateFailure"] = [.text("The folder couldn’t be created: "), .arg("reason"), .text(".")]
+        m["sessions.folderDeleteFailure"] = [.text("The folder couldn’t be deleted: "), .arg("reason"), .text(".")]
+        m["sessions.folderSomethingWrong"] = [.text("something went wrong")]
+        m["sessions.folderSearchIn"] = [.text("Search in "), .arg("folder")]
+        m["sessions.folderSearchInEllipsis"] = [.text("Search in "), .arg("folder"), .text("…")]
+        m["sessions.folderClearTag"] = [.text("Clear the “"), .arg("tag"), .text("” filter")]
+        m["sessions.folderThisFolder"] = [.text("this folder")]
+        m["sessions.folderEmptyIn"] = [.text("No sessions in "), .arg("place"), .text(".")]
+        m["sessions.folderEmptyCompletedIn"] = [.text("No completed sessions in "), .arg("place"), .text(".")]
+        m["sessions.folderEmptyTaggedIn"] = [.text("No sessions with “"), .arg("tag"), .text("” in "), .arg("place"), .text(".")]
+        m["sessions.folderEmptyCompletedTaggedIn"] = [.text("No completed sessions with “"), .arg("tag"), .text("” in "), .arg("place"), .text(".")]
+        m["sessions.folderNothing"] = [.text("Nothing in this folder")]
+        m["sessions.folderNoneCompleted"] = [.text("No completed sessions in this folder")]
+        m["sessions.folderNoneTrash"] = [.text("No trash sessions in this folder")]
+        m["sessions.folderNoneTagged"] = [.text("No sessions tagged “"), .arg("tag"), .text("” in this folder")]
+        m["sessions.folderNoneCompletedTagged"] = [.text("No completed sessions tagged “"), .arg("tag"), .text("” in this folder")]
+        m["sessions.folderNoneTrashTagged"] = [.text("No trash sessions tagged “"), .arg("tag"), .text("” in this folder")]
+        m["sessions.folderMenuLabel"] = [.text("Folder view, filters and actions, "), .arg("view")]
+        m["sessions.folderSessions"] = [.arg("count"), .text(" sessions")]
+        m["sessions.folderHeldByFullRunner"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" waiting for a free slot")]
+        m["sessions.folderMove"] = [.text("Move")]
+        m["sessions.folderMoveEllipsis"] = [.text("Move…")]
+        m["sessions.folderMoveSession"] = [.text("Move session")]
+        m["sessions.folderNoFolder"] = [.text("No Folder")]
+        m["sessions.folderNoFolderSentence"] = [.text("No folder")]
+        m["sessions.folderFolderIn"] = [.text("Folder in "), .arg("workspace")]
+        m["sessions.folderAnotherWorkspace"] = [.text("Move to Another Workspace")]
+        m["sessions.folderAnotherWorkspaceSentence"] = [.text("Move to another workspace")]
+        m["sessions.folderInThisWorkspace"] = [.text("In this workspace")]
+        m["sessions.folderThisWorkspace"] = [.text("this workspace")]
+        m["sessions.folderLoadingWorkspaces"] = [.text("Loading workspaces…")]
+        m["sessions.folderLoadingDestinations"] = [.text("Loading destinations…")]
+        m["sessions.folderMoveUnavailable"] = [.text("Move unavailable")]
+        m["sessions.folderMoving"] = [.text("Moving…")]
+        m["sessions.folderCoordinatorOf"] = [.text("Coordinator of "), .arg("project")]
+        m["sessions.folderCoordinatorMoves"] = [.text("The project’s coordinator moves with it.")]
+        m["sessions.folderMovedTo"] = [.text("Moved to “"), .arg("folder"), .text("”")]
+        m["sessions.folderMovedOut"] = [.text("Moved out of “"), .arg("folder"), .text("”")]
+        m["sessions.folderMovedOutOfFolder"] = [.text("Moved out of its folder")]
+        m["sessions.folderMovedToWorkspace"] = [.text("Moved to "), .arg("workspace")]
+        m["sessions.folderMoveFailed"] = [.text("Couldn't move the session")]
+        m["sessions.folderMoveFailedShort"] = [.text("Could not move session")]
+        m["sessions.folderCannotMoveTo"] = [.text("It can't move to "), .arg("workspace"), .text(".")]
+        m["sessions.folderSameRunner"] = [.text("Same runner. The conversation carries over as it is.")]
+        m["sessions.folderSameRunnerNamed"] = [.text("Same runner ("), .arg("runner"), .text("). The conversation carries over as it is.")]
+        m["sessions.folderOtherRunner"] = [.text("Another runner. The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent.")]
+        m["sessions.folderOtherRunnerNamed"] = [.text("Another runner ("), .arg("runner"), .text("). The conversation is rebuilt from Orbit’s record, its earlier parts summarized for the agent.")]
+        m["sessions.folderRunsOn"] = [.text("It runs on "), .arg("runner"), .text(".")]
+        m["sessions.folderWorksIn"] = [.text("The agent works in "), .arg("folder"), .text(" from your next message.")]
+        m["sessions.folderRunnerOffline"] = [.arg("runner"), .text(" is offline: your next message waits for it.")]
+        m["sessions.folderTheRunnerOffline"] = [.text("The runner is offline: your next message waits for it.")]
+        m["sessions.folderConfirmTitle"] = [.text("Move to "), .arg("workspace"), .text("?")]
+        m["sessions.folderConfirmCoordinatorTitle"] = [.text("Move the coordinator to "), .arg("workspace"), .text("?")]
+        m["sessions.folderConfirmConversation"] = [.text("The conversation moves with it. Your next message continues it in "), .arg("workspace"), .text(".")]
+        m["sessions.folderConfirmSummarized"] = [.text("Earlier parts of the conversation are summarized for the agent.")]
+        m["sessions.folderConfirmCoordinates"] = [.arg("project"), .text(" is coordinated from "), .arg("workspace"), .text(" from now on, and its row moves to "), .arg("workspace"), .text("’s list. Its tasks keep running where they are.")]
+        m["sessions.folderConfirmUpdatesWait"] = [.text("Until you message it again, Orbit’s updates for the project wait on the project page.")]
+        m["sessions.folderFilesStay"] = [.text("Changes made so far stay on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")]
+        m["sessions.folderFilesUnmerged"] = [.plural("count", ["one": [.text("1 changed file isn’t merged into "), .arg("target"), .text(" yet. It stays on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")], "other": [.arg("count"), .text(" changed files aren’t merged into "), .arg("target"), .text(" yet. They stay on branch "), .arg("branch"), .text(" in "), .arg("workspace"), .text(".")]])]
+        m["sessions.tagTags"] = [.text("Tags")]
+        m["sessions.tagTagsEllipsis"] = [.text("Tags…")]
+        m["sessions.tagTagsOf"] = [.text("Tags: "), .arg("names")]
+        m["sessions.tagSave"] = [.text("Save tags")]
+        m["sessions.tagNew"] = [.text("New tag")]
+        m["sessions.tagCreate"] = [.text("Create tag")]
+        m["sessions.tagCreateNamed"] = [.text("Create "), .arg("name")]
+        m["sessions.tagCreateQuoted"] = [.text("Create \""), .arg("name"), .text("\"")]
+        m["sessions.tagCreating"] = [.text("Creating…")]
+        m["sessions.tagCreateFailed"] = [.text("Could not create the tag")]
+        m["sessions.tagOnSession"] = [.text("On this session")]
+        m["sessions.tagRecent"] = [.text("Recent")]
+        m["sessions.tagNewest"] = [.text("Newest")]
+        m["sessions.tagAllCount"] = [.text("All "), .arg("count"), .text(" tags…")]
+        m["sessions.tagAllTags"] = [.text("All tags")]
+        m["sessions.tagSearchOrCreate"] = [.text("Search or create a tag")]
+        m["sessions.tagColors"] = [.text("Colors")]
+        m["sessions.displayQueued"] = [.text("Queued")]
+        m["sessions.displayRunning"] = [.text("Running")]
+        m["sessions.displayIdle"] = [.text("Idle")]
+        m["sessions.displaySandboxQueued"] = [.text("Sandbox waiting for room")]
+        m["sessions.displayRunnerStopped"] = [.text("Runner stopped")]
+        m["sessions.displayRunnerStoppedLine"] = [.text("Runner stopped — resumes when it restarts")]
+        m["sessions.displayFailed"] = [.text("Failed")]
+        m["sessions.displayRetrying"] = [.text("Retrying")]
+        m["sessions.displayOnHold"] = [.text("On hold")]
+        m["sessions.displayAccountPaused"] = [.text("Account paused")]
+        m["sessions.displayRunnerUnreachable"] = [.text("Runner unreachable")]
+        m["sessions.displayBackground"] = [.text("Background work running")]
+        m["sessions.displayWillResume"] = [.text("Will resume")]
+    }
+
+    private static func fillSessionsEn5(_ m: inout [String: [Node]]) {
+        m["sessions.displayRunningInBackground"] = [.text("Running in background")]
+        m["sessions.displayWaitingToResume"] = [.text("Waiting to resume")]
+        m["sessions.displayAwaitingReply"] = [.text("Awaiting reply")]
+        m["sessions.displayFinished"] = [.text("Finished")]
+        m["sessions.displayInterrupted"] = [.text("Interrupted")]
+        m["sessions.displayEnded"] = [.text("Ended")]
+        m["sessions.displayWaitingForOwner"] = [.text("Waiting for owner")]
+        m["sessions.displayTasksRunning"] = [.plural("count", ["one": [.arg("count"), .text(" task running")], "other": [.arg("count"), .text(" tasks running")]])]
+        m["sessions.displayTasksQueued"] = [.plural("count", ["one": [.arg("count"), .text(" task queued")], "other": [.arg("count"), .text(" tasks queued")]])]
+        m["sessions.displayTasksDone"] = [.plural("count", ["one": [.arg("done"), .text(" of "), .arg("count"), .text(" task done")], "other": [.arg("done"), .text(" of "), .arg("count"), .text(" tasks done")]])]
+        m["sessions.displayCountRunning"] = [.arg("count"), .text(" running")]
+        m["sessions.displayCountQueued"] = [.arg("count"), .text(" queued")]
+        m["sessions.displayCountOpen"] = [.arg("count"), .text(" open")]
+        m["sessions.displayCountFailed"] = [.arg("count"), .text(" failed")]
+        m["sessions.displaySuffixResumeOpen"] = [.text(" Sending a message will resume this session in Open.")]
+        m["sessions.displaySuffixResume"] = [.text(" Send a message to resume this session.")]
+        m["sessions.displaySuffixNew"] = [.text(" Sending a message starts a new session.")]
+        m["sessions.displaySuffixManaged"] = [.text(" "), .arg("runner"), .text(" can't take messages right now.")]
+        m["sessions.displaySuffixOffline"] = [.text(" Runner offline — bring it online to resume.")]
+        m["sessions.displayEndedTaskFinished"] = [.text("The linked task is done, so the session finished.")]
+        m["sessions.displayEndedFinished"] = [.text("Session finished.")]
+        m["sessions.displayEndedRetrying"] = [.text("Retrying automatically.")]
+        m["sessions.displayEndedInterrupted"] = [.text("Session interrupted.")]
+        m["sessions.displayEndedFailed"] = [.text("Session failed.")]
+        m["sessions.displayEndedCompleted"] = [.text("Session completed.")]
+        m["sessions.displayEndedCancelled"] = [.text("Session cancelled.")]
+        m["sessions.displayEndedTaskDone"] = [.text("The linked task is done, so the session ended.")]
+        m["sessions.displayEndedIdle"] = [.text("Session ended automatically after a long idle period.")]
+        m["sessions.displayEndedPlain"] = [.text("Session ended.")]
+        m["sessions.lineRunning"] = [.text("Running…")]
+        m["sessions.lineRunningTool"] = [.text("Running "), .arg("tool"), .text("…")]
+        m["sessions.lineRunningAgents"] = [.plural("count", ["one": [.text("Running Agent")], "other": [.text("Running "), .arg("count"), .text(" agents")]])]
+        m["sessions.lineRunningAgentsEllipsis"] = [.plural("count", ["one": [.text("Running Agent…")], "other": [.text("Running "), .arg("count"), .text(" agents…")]])]
+        m["sessions.lineAgentDoing"] = [.plural("count", ["one": [.text("Agent: "), .arg("title"), .text("…")], "other": [.text("Running "), .arg("count"), .text(" agents · "), .arg("title"), .text("…")]])]
+        m["sessions.lineBackground"] = [.plural("count", ["one": [.text("Background process running")], "other": [.arg("count"), .text(" background processes running")]])]
+        m["sessions.lineBackgroundEllipsis"] = [.plural("count", ["one": [.text("Background process running…")], "other": [.arg("count"), .text(" background processes running…")]])]
+        m["sessions.lineSaid"] = [.arg("sender"), .text(": "), .arg("text")]
+        m["sessions.lineYou"] = [.text("You")]
+        m["sessions.lineWaitingForReply"] = [.text("Waiting for your reply")]
+        m["sessions.lineSucceeded"] = [.text("Succeeded")]
+        m["sessions.lineDisconnected"] = [.text("Disconnected")]
+        m["sessions.lineWaitingForApproval"] = [.text("Waiting for approval")]
+        m["sessions.lineApproveMerge"] = [.text("Approve merge to "), .arg("branch")]
+        m["sessions.lineCoordinatorQuestion"] = [.text("Question from coordinator")]
+        m["sessions.lineEscalated"] = [.text("Escalated to you")]
+        m["sessions.linePaused"] = [.text("Paused")]
+        m["sessions.lineLandedUnconfirmed"] = [.text("Landed without your confirmation")]
+        m["sessions.lineNeedsReply"] = [.text("Needs your reply")]
+        m["sessions.lineWaitingCount"] = [.arg("count"), .text(" waiting")]
+        m["sessions.lineWaitingAbove"] = [.arg("count"), .text(" waiting above")]
+        m["sessions.lineWaitingBelow"] = [.arg("count"), .text(" waiting below")]
+        m["sessions.lineOpenQuestions"] = [.plural("count", ["one": [.arg("count"), .text(" open question")], "other": [.arg("count"), .text(" open questions")]])]
+        m["sessions.lineOpenQuestionsAbove"] = [.plural("count", ["one": [.arg("count"), .text(" open question above")], "other": [.arg("count"), .text(" open questions above")]])]
+        m["sessions.lineOpenQuestionsBelow"] = [.plural("count", ["one": [.arg("count"), .text(" open question below")], "other": [.arg("count"), .text(" open questions below")]])]
+        m["sessions.lineSessionsNeedYou"] = [.arg("count"), .text(" sessions need you")]
+        m["sessions.lineSessionNeedsYou"] = [.arg("name"), .text(" needs you")]
+        m["sessions.lineDecisionForYou"] = [.text("Decision for you")]
+        m["sessions.lineKeyNeeded"] = [.text("Key needed")]
+        m["sessions.lineStepsForYou"] = [.text("Steps for you")]
+        m["sessions.lineConfirmForYou"] = [.text("Confirm for you")]
+        m["sessions.lineCreateWiki"] = [.text("Create wiki")]
+        m["sessions.lineApproveMoves"] = [.plural("count", ["one": [.text("Approve task move")], "other": [.text("Approve "), .arg("count"), .text(" task moves")]])]
+        m["sessions.projectProgressHint"] = [.arg("sessions"), .text(" sessions · "), .arg("running"), .text(" running")]
+        m["sessions.projectMarkHint"] = [.arg("title"), .text(" · open its sessions")]
+        m["sessions.projectMarkProgressHint"] = [.arg("title"), .text(" · "), .arg("done"), .text("/"), .arg("total"), .text(" done · open its sessions")]
+        m["sessions.projectNoCoordinator"] = [.text("No coordinator")]
+        m["sessions.projectCoordinatorFailed"] = [.text("Coordinator failed")]
+        m["sessions.projectCoordinatorRetrying"] = [.text("Coordinator retrying")]
+        m["sessions.projectCoordinatorEnded"] = [.text("Coordinator ended")]
+        m["sessions.projectProject"] = [.text("Project")]
+        m["sessions.projectOpenSession"] = [.text("Open Session")]
+        m["sessions.projectComplete"] = [.text("Complete")]
+        m["sessions.projectOpenCoordinator"] = [.text("Open Coordinator")]
+        m["sessions.projectSessions"] = [.text("Sessions")]
+        m["sessions.projectOpenProject"] = [.text("Open Project")]
+        m["sessions.projectPause"] = [.text("Pause")]
+        m["sessions.projectResume"] = [.text("Resume")]
+        m["sessions.projectPausedAtLimit"] = [.text("Paused at the daily limit")]
+        m["sessions.projectPausedAtLimitCount"] = [.text("Paused at the daily limit · "), .arg("observed"), .text("/"), .arg("limit"), .text(" today")]
+        m["sessions.projectPausedRuns"] = [.text("Paused · "), .plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]]), .text(" finishing")]
+        m["sessions.projectPaused"] = [.text("Paused")]
+        m["sessions.projectPausedAgo"] = [.text("Paused · "), .arg("ago")]
+        m["sessions.projectPausedTitle"] = [.text("Project paused")]
+        m["sessions.projectPausedStill"] = [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]]), .text(" still going · nothing new starts or merges")]
+        m["sessions.projectPausedNothingNew"] = [.text("Nothing new starts or merges")]
+        m["sessions.projectResumedTitle"] = [.text("Resumed")]
+        m["sessions.projectResumedLimitNote"] = [.text("The daily limit was not raised · Change on the project page")]
+        m["sessions.projectPauseRefused"] = [.text("Couldn't pause the project")]
+        m["sessions.projectResumeRefused"] = [.text("Couldn't resume the project")]
+        m["sessions.projectOnlyOwnerPause"] = [.text("Only the project's owner can pause it")]
+        m["sessions.projectOnlyOwnerResume"] = [.text("Only the project's owner can resume it")]
+        m["sessions.projectNotStartedYet"] = [.text("The project hasn't started yet")]
+        m["sessions.projectUndoDescription"] = [.text("Resume the project")]
+        m["sessions.projectPageSubtitle"] = [.text("Project · "), .arg("count"), .text(" sessions")]
+        m["sessions.projectStatusOpen"] = [.text("Open")]
+        m["sessions.projectStatusDone"] = [.text("Done")]
+        m["sessions.projectStatusCancelled"] = [.text("Cancelled")]
+        m["sessions.projectStatusUnknown"] = [.text("Unknown")]
+        m["sessions.projectUnread"] = [.text("Couldn’t load sessions")]
+        m["sessions.projectCoordinatorSection"] = [.text("Coordinator")]
+    }
+
+    private static func fillSessionsEn6(_ m: inout [String: [Node]]) {
+        m["sessions.projectPageProgress"] = [.arg("done"), .text("/"), .arg("total"), .text(" done · "), .arg("running"), .text(" running")]
+        m["sessions.projectPageNotStarted"] = [.text("Not started · "), .plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])]
+        m["sessions.projectStartAsked"] = [.text("asked "), .arg("ago")]
+        m["sessions.projectSuggestMain"] = [.text("Directly into "), .arg("branch"), .text(" · "), .arg("count"), .text(" at a time")]
+        m["sessions.projectSuggestBranch"] = [.text("Project branch · "), .arg("count"), .text(" at a time")]
+        m["sessions.projectSuggestWhenCommits"] = [.text("Lands on the project’s branch when a task commits · "), .arg("count"), .text(" at a time")]
+        m["sessions.projectStartReview"] = [.text("Review and start")]
+        m["sessions.projectStartNotAsked"] = [.text("The coordinator hasn’t asked yet")]
+        m["sessions.projectStartHint"] = [.text("Opens the start card: the criteria, the plan and how it runs.")]
+        m["sessions.projectLeadConflict"] = [.text("Resolving a merge conflict")]
+        m["sessions.projectLeadChecksFailed"] = [.text("Checks failed")]
+        m["sessions.projectLeadIntegrationError"] = [.text("Handling an integration error")]
+        m["sessions.projectLeadTaskFailed"] = [.text("Handling a failed task")]
+        m["sessions.projectLeadDeliveryReview"] = [.text("Reviewing a delivery")]
+        m["sessions.projectLeadUnobserved"] = [.text("Handling work not on the line yet")]
+        m["sessions.projectNoReportYet"] = [.text("no report yet")]
+        m["sessions.projectNoReportFor"] = [.text("no report for "), .arg("minutes"), .text("m")]
+        m["sessions.projectTimedOut"] = [.text("timed out")]
+        m["sessions.projectNoWord"] = [.text("no word from runner")]
+        m["sessions.projectNoWordFor"] = [.text("no word from runner · "), .arg("minutes"), .text("m")]
+        m["sessions.projectNoProgressFor"] = [.text("no progress for "), .arg("minutes"), .text("m")]
+        m["sessions.projectMergeCheck"] = [.text("Merge check")]
+        m["sessions.projectMergeTo"] = [.text("Merge to "), .arg("branch")]
+        m["sessions.projectCandidatePreparing"] = [.text("preparing")]
+        m["sessions.projectCandidatePlanning"] = [.text("planning")]
+        m["sessions.projectCandidateVerifying"] = [.text("verifying")]
+        m["sessions.projectCandidateVerifyingCount"] = [.text("verifying ("), .arg("done"), .text("/"), .arg("total"), .text(")")]
+        m["sessions.projectCandidateReviewing"] = [.text("reviewing results")]
+        m["sessions.projectCandidateLanding"] = [.text("landing")]
+        m["sessions.projectAwaitingPr"] = [.text("awaiting PR")]
+        m["sessions.projectAwaitingPrNumber"] = [.text("awaiting PR #"), .arg("number")]
+        m["sessions.projectLandingJobs"] = [.text("Landing · "), .plural("count", ["one": [.arg("count"), .text(" job")], "other": [.arg("count"), .text(" jobs")]])]
+        m["sessions.projectJobsCount"] = [.arg("job"), .text(" "), .arg("count"), .text(" jobs")]
+        m["sessions.projectJobIntegration"] = [.text("Integration")]
+        m["sessions.projectJobLanding"] = [.text("Landing")]
+        m["sessions.projectJobStaging"] = [.text("Staging")]
+        m["sessions.projectJobObservation"] = [.text("Observation")]
+        m["sessions.projectJobPreparing"] = [.text("Preparing candidate")]
+        m["sessions.projectJobVerifying"] = [.text("Verifying")]
+        m["sessions.projectJobLandingTo"] = [.text("Landing to "), .arg("branch")]
+        m["sessions.projectStateQueued"] = [.text("queued")]
+        m["sessions.projectStateRunning"] = [.text("running")]
+        m["sessions.projectPhaseFetching"] = [.text("fetching")]
+        m["sessions.projectPhaseSyncing"] = [.text("syncing "), .arg("branch")]
+        m["sessions.projectPhaseRebasing"] = [.text("rebasing")]
+        m["sessions.projectPhaseMerging"] = [.text("merging")]
+        m["sessions.projectPhaseChecking"] = [.text("checking")]
+        m["sessions.projectPhasePushing"] = [.text("pushing")]
+        m["sessions.projectPhaseObserving"] = [.text("observing")]
+        m["sessions.projectWaitingForYou"] = [.text("Waiting for you")]
+        m["sessions.projectHideSessions"] = [.text("Hide project sessions")]
+        m["sessions.projectSessionsButton"] = [.text("Project sessions")]
+        m["sessions.projectActive"] = [.text("Active")]
+        m["sessions.listSearchPlaceholder"] = [.text("Search sessions…")]
+        m["sessions.listRecentIn"] = [.text("Recent sessions in "), .arg("folder")]
+        m["sessions.listSearchEverywhere"] = [.text("Search everywhere")]
+        m["sessions.listSearchRemoveHint"] = [.text("⌫ removes the folder")]
+        m["sessions.listSearchEmptyIn"] = [.text("No sessions in "), .arg("folder"), .text(".")]
+        m["sessions.listSearchEmptyMatchIn"] = [.text("No sessions in "), .arg("folder"), .text(" match “"), .arg("query"), .text("”.")]
+        m["sessions.listSearchEmptyMatch"] = [.text("No sessions match “"), .arg("query"), .text("”.")]
+        m["sessions.listSearchEmpty"] = [.text("No sessions yet.")]
+        m["sessions.listSearchFoot"] = [.text("Searching IDs, titles, messages, workspaces and tasks")]
+        m["sessions.listSearchTop"] = [.text("Top "), .arg("shown"), .text(" of "), .arg("total"), .text(" matching sessions")]
+        m["sessions.listSearchWikiIdle"] = [.text("Type to search wiki entries")]
+        m["sessions.listSearchWikiFoot"] = [.text("Searching wiki entries")]
+        m["sessions.listSearchWikiEmpty"] = [.text("No wiki entries match “"), .arg("query"), .text("”.")]
+        m["sessions.listSearchNoTopic"] = [.text("No topic")]
+        m["sessions.listSearchTypeMore"] = [.text("Matching names only — type "), .plural("count", ["one": [.arg("count"), .text(" more character")], "other": [.arg("count"), .text(" more characters")]]), .text(" to search message text.")]
+        m["sessions.listSearchByWord"] = [.text("No exact match — matching names by word. Message text needs the exact phrase.")]
+        m["sessions.listSearchKeys"] = [.tag(0, [.text("↑↓")]), .text(" navigate "), .tag(1, [.text("↵")]), .text(" open "), .tag(2, [.text("esc")]), .text(" close")]
+        m["sessions.listSearchInId"] = [.text("in ID")]
+        m["sessions.listSearchInPrompt"] = [.text("in first message")]
+        m["sessions.listSearchInReply"] = [.text("in last reply")]
+        m["sessions.listSearchInMessage"] = [.text("in message")]
+        m["sessions.listSearchInBranch"] = [.text("in branch")]
+        m["sessions.listSearchInWorkspace"] = [.text("in workspace")]
+        m["sessions.listSearchInTask"] = [.text("in task")]
+        m["sessions.folderStateNeedsYou"] = [.arg("waiting"), .text(" waiting for you, "), .arg("count"), .text(" sessions")]
+        m["sessions.folderStateRunning"] = [.text("Session running, "), .arg("count"), .text(" sessions")]
+        m["sessions.approvalUnanswerable"] = [.text("This turn has ended, so an answer here would reach nobody. If it still matters, say so in a new message.")]
+        m["sessions.approvalNoLongerWaiting"] = [.text("No longer waiting for an answer")]
+        m["sessions.approvalDeclinePlaceholder"] = [.text("Say what to do instead…")]
+        m["sessions.approvalChatEmoji"] = [.text("💬 Chat about this")]
+        m["sessions.approvalAgent"] = [.text("Agent")]
+        m["sessions.approvalAgentNamed"] = [.text("Agent · "), .arg("name")]
+        m["sessions.approvalApprove"] = [.text("Approve")]
+        m["sessions.approvalReject"] = [.text("Reject")]
+        m["sessions.approvalAllow"] = [.text("Allow")]
+        m["sessions.approvalAllowRemember"] = [.text("Allow & remember ")]
+        m["sessions.approvalDeny"] = [.text("Deny")]
+        m["sessions.approvalAlwaysAllow"] = [.text("Always allow")]
+        m["sessions.approvalAlwaysAllowHint"] = [.text("Stop asking about calls like this — here and in this workspace's other sessions: "), .arg("rules"), .text(". Revocable in the workspace's settings.")]
+        m["sessions.approvalAlwaysAllowRemembers"] = [.text("Always allow remembers:")]
+        m["sessions.approvalMore"] = [.text("+"), .arg("count"), .text(" more")]
+        m["sessions.approvalPlanConfirm"] = [.text("📋 Confirm: exit plan mode and proceed with this plan?")]
+        m["sessions.approvalPlanReady"] = [.text("Plan ready for review.")]
+        m["sessions.approvalPlanReview"] = [.text("Review this plan")]
+        m["sessions.approvalPlanApprove"] = [.text("Approve & run")]
+        m["sessions.approvalPlanKeep"] = [.text("Keep planning")]
+        m["sessions.approvalDagConfirm"] = [.text("🔗 Confirm: restructure dependencies in "), .arg("list"), .text("?")]
+    }
+
+    private static func fillSessionsEn7(_ m: inout [String: [Node]]) {
+        m["sessions.approvalDagTitle"] = [.text("Restructure dependencies in "), .arg("list"), .text("?")]
+        m["sessions.approvalDagBadge"] = [.text("dependencies")]
+        m["sessions.approvalDagSummary"] = [.arg("changes"), .text(" changes · "), .arg("before"), .text(" → "), .arg("after"), .text(" edges")]
+        m["sessions.approvalDagRunnable"] = [.plural("count", ["one": [.arg("count"), .text(" task becomes runnable — these start on the next sweep")], "other": [.arg("count"), .text(" tasks become runnable — these start on the next sweep")]])]
+        m["sessions.approvalDagStops"] = [.plural("count", ["one": [.arg("count"), .text(" task stops being runnable")], "other": [.arg("count"), .text(" tasks stop being runnable")]])]
+        m["sessions.approvalDagManual"] = [.plural("count", ["one": [.arg("count"), .text(" stops waiting, but now needs a manual start")], "other": [.arg("count"), .text(" stop waiting, but now need a manual start")]])]
+        m["sessions.approvalDagNoChange"] = [.text("No task changes state — this only rewrites edges")]
+        m["sessions.approvalDagCycle"] = [.text("Rejected: these changes would create a cycle — "), .arg("path")]
+        m["sessions.approvalDagEdgesWritten"] = [.text("Edges written")]
+        m["sessions.approvalDagWaitsOn"] = [.arg("task"), .text(" waits on "), .arg("dependency")]
+        m["sessions.approvalDagNoLongerWaitsOn"] = [.arg("task"), .text(" no longer waits on "), .arg("dependency")]
+        m["sessions.approvalDagAlreadySo"] = [.text("already so")]
+        m["sessions.approvalDagAlreadySoLine"] = [.arg("line"), .text(" (already so)")]
+        m["sessions.approvalDagChanges"] = [.text("Tasks that change state as a result")]
+        m["sessions.approvalDagEdges"] = [.arg("before"), .text(" → "), .arg("after"), .text(" edges")]
+        m["sessions.approvalDagApply"] = [.text("Apply changes")]
+        m["sessions.approvalThisList"] = [.text("this list")]
+        m["sessions.approvalBatchConfirm"] = [.plural("count", ["one": [.text("🧩 Confirm: create "), .arg("count"), .text(" task?")], "other": [.text("🧩 Confirm: create "), .arg("count"), .text(" tasks?")]])]
+        m["sessions.approvalBatchTitle"] = [.text("Create "), .arg("count"), .text(" tasks?")]
+        m["sessions.approvalBatchCreate"] = [.plural("count", ["one": [.text("Create "), .arg("count"), .text(" task")], "other": [.text("Create "), .arg("count"), .text(" tasks")]])]
+        m["sessions.approvalBatchInto"] = [.text("into "), .arg("lists")]
+        m["sessions.approvalBatchEdges"] = [.plural("count", ["one": [.arg("count"), .text(" dependency edge")], "other": [.arg("count"), .text(" dependency edges")]])]
+        m["sessions.approvalBatchTasks"] = [.text("Tasks")]
+        m["sessions.approvalBatchTasksShape"] = [.text("Tasks — "), .arg("shape")]
+        m["sessions.approvalBatchShapeSingle"] = [.text("a single task")]
+        m["sessions.approvalBatchShapeIndependent"] = [.arg("count"), .text(" independent tasks")]
+        m["sessions.approvalBatchShapeChain"] = [.text("a chain of "), .arg("count")]
+        m["sessions.approvalBatchShapeAfterOne"] = [.arg("width"), .text(" in parallel after 1")]
+        m["sessions.approvalBatchShapeLevels"] = [.arg("depth"), .text(" levels, up to "), .arg("width"), .text(" in parallel")]
+        m["sessions.approvalBatchWaitsOn"] = [.text("waits on "), .arg("count")]
+        m["sessions.approvalImpactStarting"] = [.plural("count", ["one": [.arg("count"), .text(" starts running within the minute")], "other": [.arg("count"), .text(" start running within the minute")]])]
+        m["sessions.approvalImpactWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" waits on a prerequisite")], "other": [.arg("count"), .text(" wait on a prerequisite")]])]
+        m["sessions.approvalImpactManual"] = [.plural("count", ["one": [.arg("count"), .text(" needs a manual start — nothing will trigger it")], "other": [.arg("count"), .text(" need a manual start — nothing will trigger them")]])]
+        m["sessions.approvalImpactCannotRun"] = [.arg("count"), .text(" cannot run — unassigned, no runner, auto-run off, or the list is paused")]
+        m["sessions.approvalCreateProjectConfirm"] = [.text("📁 Confirm: create project “"), .arg("title"), .text("”?")]
+        m["sessions.approvalCreateProjectTitle"] = [.text("Create project “"), .arg("title"), .text("”?")]
+        m["sessions.approvalCreateProjectBadge"] = [.text("new project")]
+        m["sessions.approvalCreateTaskConfirm"] = [.text("📝 Confirm: create 1 task?")]
+        m["sessions.approvalCreateTaskTitle"] = [.text("Create 1 task?")]
+        m["sessions.approvalCreateTaskBadge"] = [.text("new task")]
+        m["sessions.approvalCreateIt"] = [.text("Create it")]
+        m["sessions.approvalCreateAndStart"] = [.text("Create and start")]
+        m["sessions.approvalCreateAndStartHint"] = [.text("Create the task and start its run now, so you are not asked again to start it.")]
+        m["sessions.approvalCreateDoneWhen"] = [.text("Done when")]
+        m["sessions.approvalCreateCriteriaConfirmedAtStart"] = [.text("You’ll confirm these when the project starts.")]
+        m["sessions.approvalCreateFoldGoal"] = [.text("the goal ("), .arg("chars"), .text(" characters)")]
+        m["sessions.approvalCreateFoldDescription"] = [.text("the description ("), .arg("chars"), .text(" characters)")]
+        m["sessions.approvalCreateFoldBrief"] = [.text("the brief ("), .arg("chars"), .text(" characters)")]
+        m["sessions.approvalCreateHideGoal"] = [.text("hide the goal")]
+        m["sessions.approvalCreateHideDescription"] = [.text("hide the description")]
+        m["sessions.approvalCreateHideBrief"] = [.text("hide the brief")]
+        m["sessions.approvalCreateCoordinatorBind"] = [.text("This session becomes this project's coordinator.")]
+        m["sessions.approvalCreateCoordinatorStays"] = [.text("This session coordinates "), .arg("project"), .text(" and stays with it.")]
+        m["sessions.approvalCreateCoordinatorNew"] = [.text("Approving creates this project and opens a new coordinator session.")]
+        m["sessions.approvalCreateCoordinatorNewIn"] = [.text("Approving creates this project and opens a new coordinator session in "), .arg("workspace"), .text(".")]
+        m["sessions.approvalCreatedOpenCoordinator"] = [.text("Created · Open coordinator")]
+        m["sessions.approvalCreatedOpenProject"] = [.text("Created · Open project")]
+        m["sessions.approvalShowAll"] = [.text("Show all")]
+        m["sessions.approvalBlockerConfirm"] = [.text("🚧 Confirm: this no longer blocks "), .arg("project"), .text("?")]
+        m["sessions.approvalBlockerTheProject"] = [.text("the project")]
+        m["sessions.approvalBlockerAbout"] = [.text("About "), .arg("subject")]
+        m["sessions.approvalBlockerReason"] = [.text("The agent says it no longer blocks")]
+        m["sessions.approvalBlockerResolve"] = [.text("Resolve it")]
+        m["sessions.approvalBlockerResolveTitle"] = [.text("Resolve blocker")]
+        m["sessions.approvalBlockerUnblock"] = [.text("Unblock “"), .arg("project"), .text("”?")]
+        m["sessions.approvalBlockerUnblockThis"] = [.text("Unblock this blocker?")]
+        m["sessions.approvalBlockerBadge"] = [.text("blocker")]
+        m["sessions.approvalSkipConfirm"] = [.text("⏭ Confirm: land "), .arg("task"), .text(" without the merge check?")]
+        m["sessions.approvalSkipThisTask"] = [.text("this task")]
+        m["sessions.approvalSkipTitle"] = [.text("Land without the check?")]
+        m["sessions.approvalSkipTaskFallback"] = [.text("This task")]
+        m["sessions.approvalSkipIn"] = [.text("In "), .arg("project")]
+        m["sessions.approvalSkipCommand"] = [.text("This landing runs without the merge check")]
+        m["sessions.approvalSkipReason"] = [.text("The agent says this red is the check’s, not the work’s")]
+        m["sessions.approvalSkipNote"] = [.text("Once, and only this landing: the project’s check command is unchanged, and the next landing and every merge into "), .arg("branch"), .text(" are checked as before.")]
+        m["sessions.approvalSkipAction"] = [.text("Land it without the check")]
+        m["sessions.approvalMergeCheck"] = [.text("Merge check")]
+        m["sessions.approvalMergeCheckBadge"] = [.text("merge check")]
+        m["sessions.approvalMergeCheckNow"] = [.text("now")]
+        m["sessions.approvalMergeCheckAfter"] = [.text("after")]
+        m["sessions.approvalMergeCheckNone"] = [.text("no check configured")]
+        m["sessions.approvalMergeCheckSeconds"] = [.arg("count"), .text(" seconds")]
+        m["sessions.approvalMergeCheckThisProject"] = [.text("This project")]
+        m["sessions.approvalDeleteRunnerConfirm"] = [.text("🗑 Confirm: delete runner “"), .arg("name"), .text("”?")]
+        m["sessions.approvalDeleteWorkspaceConfirm"] = [.text("🗑 Confirm: delete workspace “"), .arg("name"), .text("”?")]
+        m["sessions.approvalDeleteRunnerTitle"] = [.text("Delete this runner?")]
+        m["sessions.approvalDeleteWorkspaceTitle"] = [.text("Delete this workspace?")]
+        m["sessions.approvalRunnerBadge"] = [.text("runner")]
+        m["sessions.approvalWorkspaceBadge"] = [.text("workspace")]
+        m["sessions.approvalThisRunner"] = [.text("this runner")]
+        m["sessions.approvalThisWorkspace"] = [.text("this workspace")]
+        m["sessions.approvalOnRunner"] = [.text("On "), .arg("runner")]
+        m["sessions.approvalOnNoRunner"] = [.text("On no runner")]
+        m["sessions.approvalDeleteGoesWith"] = [.text("Deleted with it")]
+        m["sessions.approvalDeleteNoWorkspaces"] = [.text("No workspaces are bound to it.")]
+        m["sessions.approvalDeleteRunnerNote"] = [.text("This removes the runner and its workspaces from your account. Re-register the machine to add it back.")]
+        m["sessions.approvalDeleteWorkspaceNote"] = [.text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.")]
+        m["sessions.approvalDeleteIt"] = [.text("Delete it")]
+        m["sessions.approvalWorkspaceCreateConfirm"] = [.text("⚙️ Confirm: create workspace “"), .arg("name"), .text("”?")]
+        m["sessions.approvalWorkspaceChangeConfirm"] = [.text("⚙️ Confirm: change workspace “"), .arg("name"), .text("”?")]
+    }
+
+    private static func fillSessionsEn8(_ m: inout [String: [Node]]) {
+        m["sessions.approvalWorkspaceCreateTitle"] = [.text("Create this workspace?")]
+        m["sessions.approvalWorkspaceChangeTitle"] = [.text("Change this workspace?")]
+        m["sessions.approvalWorkspaceNote"] = [.text("Every later session in this workspace starts with this, in any permission mode. A variable can run code as soon as the engine starts.")]
+        m["sessions.approvalWorkspaceDirectory"] = [.text("Working directory")]
+        m["sessions.approvalWorkspaceBaseInstructions"] = [.text("Base instructions")]
+        m["sessions.approvalWorkspaceRuntimeInstructions"] = [.text("Runtime instructions")]
+        m["sessions.approvalWorkspaceRunner"] = [.text("Runner")]
+        m["sessions.approvalWorkspaceWorktree"] = [.text("Worktree")]
+        m["sessions.approvalWorkspaceWorktreeOn"] = [.text("Each session gets its own git worktree")]
+        m["sessions.approvalWorkspaceWorktreeOff"] = [.text("Sessions run in the shared folder")]
+        m["sessions.approvalWorkspaceName"] = [.text("Name")]
+        m["sessions.approvalWorkspaceDescription"] = [.text("Description")]
+        m["sessions.approvalWorkspaceMergeTarget"] = [.text("Merge target")]
+        m["sessions.approvalWorkspaceCleared"] = [.text("Cleared")]
+        m["sessions.approvalWorkspaceVariables"] = [.text("Environment variables")]
+        m["sessions.approvalWorkspaceNoVariables"] = [.text("No variables")]
+        m["sessions.approvalWorkspaceVariablesRemoved"] = [.text("Variables removed")]
+        m["sessions.approvalSaveChanges"] = [.text("Save changes")]
+        m["sessions.approvalProviderAddConfirm"] = [.text("🔌 Confirm: add provider?")]
+        m["sessions.approvalProviderAddNamedConfirm"] = [.text("🔌 Confirm: add provider “"), .arg("name"), .text("”?")]
+        m["sessions.approvalProviderChangeConfirm"] = [.text("🔌 Confirm: change provider?")]
+        m["sessions.approvalProviderChangeNamedConfirm"] = [.text("🔌 Confirm: change provider “"), .arg("name"), .text("”?")]
+        m["sessions.approvalProviderDeleteConfirm"] = [.text("🔌 Confirm: delete provider?")]
+        m["sessions.approvalProviderDeleteNamedConfirm"] = [.text("🔌 Confirm: delete provider “"), .arg("name"), .text("”?")]
+        m["sessions.approvalProviderAddTitle"] = [.text("Add this provider?")]
+        m["sessions.approvalProviderChangeTitle"] = [.text("Change this provider?")]
+        m["sessions.approvalProviderDeleteTitle"] = [.text("Delete this provider?")]
+        m["sessions.approvalProviderBadge"] = [.text("provider")]
+        m["sessions.approvalProviderAdd"] = [.text("Add it")]
+        m["sessions.approvalProviderLabel"] = [.text("Label")]
+        m["sessions.approvalProviderProtocol"] = [.text("Protocol")]
+        m["sessions.approvalProviderBaseUrl"] = [.text("Base URL")]
+        m["sessions.approvalProviderApiKey"] = [.text("API key")]
+        m["sessions.approvalProviderKeySet"] = [.text("Set — not shown")]
+        m["sessions.approvalProviderDefaultModel"] = [.text("Default model")]
+        m["sessions.approvalProviderContext"] = [.arg("size"), .text(" context")]
+        m["sessions.approvalProviderModels"] = [.text("Models")]
+        m["sessions.approvalProviderModelsReplace"] = [.text("Models · replaces the current list")]
+        m["sessions.approvalProviderDefault"] = [.text("default")]
+        m["sessions.approvalProviderChangeNote"] = [.text("Only the fields shown change. Everything else stays as it is.")]
+        m["sessions.approvalProviderDeleteNote"] = [.text("The provider and its key are removed from your account.")]
+        m["sessions.approvalToolRunCommand"] = [.text("Run a command?")]
+        m["sessions.approvalToolEditFile"] = [.text("Edit a file?")]
+        m["sessions.approvalToolWriteFile"] = [.text("Write a file?")]
+        m["sessions.approvalToolReadFile"] = [.text("Read a file?")]
+        m["sessions.approvalToolEditNotebook"] = [.text("Edit a notebook?")]
+        m["sessions.approvalToolFetchPage"] = [.text("Fetch a web page?")]
+        m["sessions.approvalToolSearchWeb"] = [.text("Search the web?")]
+        m["sessions.approvalToolSearchFiles"] = [.text("Search files?")]
+        m["sessions.approvalToolCall"] = [.text("Approve tool call?")]
+        m["sessions.approvalQuestionTitle"] = [.text("Claude has a question for you")]
+        m["sessions.approvalQuestionHead"] = [.text("❓ Claude has a question for you")]
+        m["sessions.approvalQuestionForYou"] = [.text("A question for you")]
+        m["sessions.approvalQuestionCount"] = [.plural("count", ["one": [.arg("count"), .text(" question")], "other": [.arg("count"), .text(" questions")]])]
+        m["sessions.approvalQuestionMultiple"] = [.text("Multiple choice")]
+        m["sessions.approvalQuestionSubmit"] = [.text("Submit")]
+        m["sessions.approvalCoordinatorHeading"] = [.text("The coordinator has a question")]
+        m["sessions.approvalCoordinatorFrom"] = [.text("FROM COORDINATOR")]
+        m["sessions.approvalCoordinatorFromTitle"] = [.text("Orbit filed this question on behalf of the conversation coordinating this project. It is not something an agent turn wrote into this page.")]
+        m["sessions.approvalCoordinatorOther"] = [.text("Other — say it in my own words")]
+        m["sessions.approvalCoordinatorAnswered"] = [.text("Answered")]
+        m["sessions.approvalCoordinatorWaiting"] = [.text("Waiting for this project’s next coordinator")]
+        m["sessions.approvalCoordinatorQueued"] = [.text("Queued — the coordinator reads it when its current turn ends")]
+        m["sessions.approvalCoordinatorDelivered"] = [.text("Delivered to the current coordinator")]
+        m["sessions.approvalCoordinatorWithdrawn"] = [.text("Withdrawn")]
+        m["sessions.approvalCoordinatorAnsweredByYou"] = [.text("Answered by you")]
+        m["sessions.approvalCoordinatorWithdrawnByCoordinator"] = [.text("Withdrawn by the coordinator")]
+        m["sessions.approvalCoordinatorWithdrawnByYou"] = [.text("Withdrawn by you")]
+        m["sessions.approvalCoordinatorItWithdrew"] = [.text("The coordinator withdrew it")]
+        m["sessions.approvalCoordinatorYouWithdrew"] = [.text("You withdrew it")]
+        m["sessions.approvalCoordinatorYourNote"] = [.text("Your note")]
+        m["sessions.approvalCoordinatorViewDetails"] = [.text("View details")]
+        m["sessions.approvalCoordinatorHideDetails"] = [.text("Hide details")]
+        m["sessions.approvalCoordinatorAttachedFile"] = [.text("Attached file")]
+        m["sessions.approvalCoordinatorGone"] = [.text("This question is no longer open.")]
+        m["sessions.approvalCoordinatorUnreadable"] = [.text("Couldn’t read this question — pull to retry.")]
+        m["sessions.approvalCoordinatorImage"] = [.text("Image")]
+        m["sessions.approvalCoordinatorOneImage"] = [.text("1 image · tap to open it full size")]
+        m["sessions.approvalCoordinatorImages"] = [.arg("count"), .text(" images · tap any to open it full size")]
+        m["sessions.approvalCoordinatorMeta"] = [.arg("count"), .text(" options · asked "), .arg("ago")]
+        m["sessions.approvalCoordinatorAsked"] = [.text("asked "), .arg("ago")]
+        m["sessions.approvalCoordinatorAskedAt"] = [.text("asked "), .arg("time")]
+        m["sessions.approvalCoordinatorNotRecorded"] = [.text("That answer was not recorded")]
+        m["sessions.approvalSettingsHeading"] = [.plural("count", ["one": [.text("⚙️ Confirm: change "), .arg("count"), .text(" setting?")], "other": [.text("⚙️ Confirm: change "), .arg("count"), .text(" settings?")]])]
+        m["sessions.approvalSettingsNewSessionsOnly"] = [.text("Applies to new sessions only.")]
+        m["sessions.approvalSettingsAgentSays"] = [.text("The agent says: "), .arg("why")]
+        m["sessions.approvalSettingsFoot"] = [.text("Only these change. You can change them back in Settings.")]
+        m["sessions.approvalSettingsDeclinePlaceholder"] = [.text("What should the agent know? It reads this.")]
+        m["sessions.approvalSettingsChanged"] = [.plural("count", ["one": [.text("✓ Changed "), .arg("count"), .text(" setting")], "other": [.text("✓ Changed "), .arg("count"), .text(" settings")]])]
+        m["sessions.approvalSettingsUndone"] = [.text("Undone")]
+        m["sessions.approvalSettingsStale"] = [.text("This setting changed since it was proposed.")]
+        m["sessions.approvalSettingsOpen"] = [.text("Open in Settings")]
+        m["sessions.approvalSettingsTurnedOn"] = [.text("Turned on from")]
+        m["sessions.approvalSettingsTurnedOff"] = [.text("Turned off from")]
+        m["sessions.approvalSettingsSetFrom"] = [.text("Set from")]
+        m["sessions.approvalSettingsAConversation"] = [.text("a conversation")]
+        m["sessions.approvalSettingsUntitled"] = [.text("Untitled conversation")]
+        m["sessions.approvalSettingsSaved"] = [.text("Setting saved")]
+        m["sessions.approvalSettingsSaveFailed"] = [.text("Couldn't save the setting")]
+        m["sessions.approvalSettingsEngineDefault"] = [.text("Engine default")]
+    }
+
+    private static func fillSessionsEn9(_ m: inout [String: [Node]]) {
+        m["sessions.approvalSettingsDefault"] = [.text("Default")]
+        m["sessions.approvalSettingsDefaultModels"] = [.text("Default model per provider")]
+        m["sessions.approvalSettingsDefaultEffort"] = [.text("Default effort")]
+        m["sessions.approvalSettingsSubagentProviders"] = [.text("SubAgent providers")]
+        m["sessions.approvalSettingsLivenessWindow"] = [.text("Coordinator liveness window")]
+        m["sessions.approvalSettingsPinnedElsewhere"] = [.text("Run pinned tasks elsewhere when their account can't run")]
+        m["sessions.folderOtherWorkspacesFailed"] = [.text("Couldn’t load the other workspaces: "), .arg("reason"), .text(".")]
+        m["sessions.optimizerCardTitle"] = [.text("Optimized prompt")]
+        m["sessions.optimizerBasedOnEarlier"] = [.text("Based on an earlier draft")]
+        m["sessions.optimizerUsed"] = [.text("Used:")]
+        m["sessions.optimizerUsedLine"] = [.text("Used "), .arg("sources")]
+        m["sessions.optimizerUse"] = [.text("Use")]
+        m["sessions.optimizerEditThenUse"] = [.text("Edit, then use")]
+        m["sessions.optimizerEdit"] = [.text("Edit")]
+        m["sessions.optimizerTryAgain"] = [.text("Try again")]
+        m["sessions.optimizerKeysHint"] = [.tag(0, [.text("Tab uses it · ")]), .text("Esc dismisses · your draft is kept")]
+        m["sessions.optimizerShowIn"] = [.text("Show in "), .arg("language")]
+        m["sessions.optimizerAgentReceives"] = [.text("The agent receives the "), .arg("language"), .text(" version.")]
+        m["sessions.optimizerAgentReceivesTranslated"] = [.text("The agent receives the translated version.")]
+        m["sessions.optimizerAgentReceivesOriginal"] = [.text("The agent receives the original prompt.")]
+        m["sessions.optimizerShow"] = [.text("Show")]
+        m["sessions.optimizerHide"] = [.text("Hide")]
+        m["sessions.optimizerReplaced"] = [.text("Draft replaced with the optimized prompt")]
+        m["sessions.optimizerUndo"] = [.text("Undo")]
+        m["sessions.optimizerUndoLabel"] = [.text("Undo: put your draft back")]
+        m["sessions.optimizerFailed"] = [.text("Couldn't optimize this draft.")]
+        m["sessions.optimizerDailyLimit"] = [.text("You've reached today's limit for ✦ Optimize.")]
+        m["sessions.optimizerOptimize"] = [.text("Optimize")]
+        m["sessions.optimizerOptimizing"] = [.text("Optimizing…")]
+        m["sessions.optimizerOptimizingCancel"] = [.text("Optimizing… press to cancel")]
+        m["sessions.optimizerOptimizeDraft"] = [.text("Optimize this draft")]
+        m["sessions.optimizerOptimizeDraftKeys"] = [.text("Optimize this draft · Tab · "), .arg("shortcut")]
+        m["sessions.optimizerTabHint"] = [.text("Press Tab to optimize this draft.")]
+        m["sessions.optimizerHelp"] = [.text("Have DeepSeek improve this draft before you send it")]
+        m["sessions.optimizerCancelHelp"] = [.text("Stop optimizing")]
+        m["sessions.optimizerSourceTurns"] = [.plural("count", ["one": [.text("this session's last "), .arg("count"), .text(" turn")], "other": [.text("this session's last "), .arg("count"), .text(" turns")]])]
+        m["sessions.optimizerSourceLastTurn"] = [.text("this session's last turn")]
+        m["sessions.optimizerSourceRecap"] = [.text("session recap")]
+        m["sessions.optimizerSourceProject"] = [.text("project \""), .arg("title"), .text("\" goal")]
+        m["sessions.optimizerSourceWiki"] = [.plural("count", ["one": [.arg("count"), .text(" wiki entry")], "other": [.arg("count"), .text(" wiki entries")]])]
+        m["sessions.optimizerSourceWorkspace"] = [.text("workspace "), .arg("name")]
+        m["sessions.optimizerSourceWorkspaceQuoted"] = [.text("workspace \""), .arg("name"), .text("\"")]
+        m["sessions.lineLandingPolicy"] = [.text("Landing policy")]
+        m["sessions.transcriptThisRunner"] = [.text("this runner")]
+        m["sessions.transcriptThisRunnerCap"] = [.text("This runner")]
+        m["sessions.transcriptTheRunner"] = [.text("the runner")]
+        m["sessions.transcriptUnknownVersion"] = [.text("an unknown version")]
+        m["sessions.transcriptDshNeedsKeyTitle"] = [.text("DeepSeek Harness needs a DeepSeek key")]
+        m["sessions.transcriptDshInvalidKeyTitle"] = [.text("DeepSeek rejected this API key")]
+        m["sessions.transcriptWaitingNewerRunner"] = [.text("Waiting for a newer runner")]
+        m["sessions.transcriptDshNotInstalledTitle"] = [.text("DeepSeek Harness isn't installed on "), .arg("machine")]
+        m["sessions.transcriptDshCantRunTitle"] = [.text("DeepSeek Harness can't run on "), .arg("machine")]
+        m["sessions.transcriptDshNeedsKeyDesc"] = [.text("This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again.")]
+        m["sessions.transcriptDshInvalidKeyDesc"] = [.text("Update "), .arg("key"), .text(" on the Machines & models page, then send your message again.")]
+        m["sessions.transcriptDshTheKey"] = [.text("the DeepSeek key")]
+        m["sessions.transcriptDshOldRunnerDesc"] = [.arg("machine"), .text(" runs Orbit runner "), .arg("version"), .text(", which predates DeepSeek Harness. The runner updates itself when no session is running on it.")]
+        m["sessions.transcriptInstallFromMachines"] = [.text("Install it from the Machines & models page, then send your message again.")]
+        m["sessions.transcriptDshUnsupportedDesc"] = [.text("DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.")]
+        m["sessions.transcriptUpdateApiKey"] = [.text("Update the API key")]
+        m["sessions.transcriptInstall"] = [.text("Install")]
+        m["sessions.transcriptRetryResend"] = [.text("Retry — re-send my last message")]
+        m["sessions.transcriptAgyNeedsAuthTitle"] = [.text("Antigravity needs authentication")]
+        m["sessions.transcriptAgyNotInstalledTitle"] = [.text("Antigravity CLI isn't installed on "), .arg("machine")]
+        m["sessions.transcriptAgyNeedsKeyDesc"] = [.text("Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page.")]
+        m["sessions.transcriptAgyOldRunnerDesc"] = [.arg("machine"), .text(" runs Orbit runner "), .arg("version"), .text("; Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then.")]
+        m["sessions.transcriptAgyUpdateToSignIn"] = [.text("Update this runner to sign in with Google.")]
+        m["sessions.transcriptConnectGemini"] = [.text("Connect Gemini")]
+        m["sessions.transcriptSwitchToGemini"] = [.text("Switch to Gemini")]
+        m["sessions.transcriptOpenInMachines"] = [.text("Open in Machines & models")]
+        m["sessions.transcriptInvalidPatch"] = [.text("Invalid patch")]
+        m["sessions.transcriptInvalidPatchDetail"] = [.text("Invalid patch: "), .arg("detail")]
+        m["sessions.transcriptExpectedLinesNotFound"] = [.text("Expected lines not found")]
+        m["sessions.transcriptPatchVerificationFailed"] = [.text("Patch verification failed")]
+        m["sessions.transcriptToolCall"] = [.text("Tool call")]
+        m["sessions.transcriptFailed"] = [.text("Failed")]
+        m["sessions.transcriptShowFullLog"] = [.text("Show full log")]
+        m["sessions.transcriptHideFullLog"] = [.text("Hide full log")]
+        m["sessions.transcriptTurnEndedWithoutReply"] = [.text("This turn ended without a reply — send the message again to retry.")]
+        m["sessions.transcriptDiffsWithheld"] = [.plural("count", ["one": [.text("Orbit held back the diff of "), .arg("count"), .text(" file while it checked this runner for a removed secret. No secret was found in it.")], "other": [.text("Orbit held back the diffs of "), .arg("count"), .text(" files while it checked this runner for a removed secret. No secret was found in them.")]])]
+        m["sessions.transcriptInterrupted"] = [.text("interrupted")]
+        m["sessions.transcriptInterruptedRestart"] = [.text("interrupted — the runner restarted")]
+        m["sessions.transcriptDiagnosticStartup"] = [.text("Startup")]
+        m["sessions.transcriptFreeModelUnavailable"] = [.text("The free model is unavailable right now.")]
+        m["sessions.transcriptTryModel"] = [.text("Try "), .arg("model")]
+        m["sessions.transcriptAuthFailed"] = [.text("Authentication failed")]
+        m["sessions.transcriptPiNoKey"] = [.text("Pi has no API key")]
+        m["sessions.transcriptPiNoKeyOn"] = [.text("Pi has no API key on “"), .arg("machine"), .text("”")]
+        m["sessions.transcriptSignInExpired"] = [.text("Sign-in expired")]
+        m["sessions.transcriptSignInExpiredFor"] = [.text("Sign-in expired for "), .arg("account")]
+        m["sessions.transcriptSignInExpiredOn"] = [.text("Sign-in expired on “"), .arg("machine"), .text("”")]
+        m["sessions.transcriptSignInExpiredForOn"] = [.text("Sign-in expired for "), .arg("account"), .text(" on “"), .arg("machine"), .text("”")]
+        m["sessions.transcriptProviderAuthFailed"] = [.text("Provider authentication failed")]
+        m["sessions.transcriptAuthResolved"] = [.arg("title"), .text(" — resolved")]
+        m["sessions.transcriptSignedInTo"] = [.text("Signed in to "), .arg("engine")]
+        m["sessions.transcriptSignedInToAccount"] = [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(")")]
+        m["sessions.transcriptSignedInToOn"] = [.text("Signed in to "), .arg("engine"), .text(" on “"), .arg("machine"), .text("”")]
+        m["sessions.transcriptSignedInToAccountOn"] = [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(") on “"), .arg("machine"), .text("”")]
+        m["sessions.transcriptRunnerReady"] = [.text("This runner is ready.")]
+        m["sessions.transcriptRunnerReadyContinue"] = [.text("This runner is ready — nothing to re-send, so continue where it left off.")]
+        m["sessions.transcriptPiNoKeyDesc"] = [.text("Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to "), .tag(0, [.text("~/.pi/agent")]), .text(" on that machine, then send your message again.")]
+    }
+
+    private static func fillSessionsEn10(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptUseApiKey"] = [.text("Use an API key")]
+        m["sessions.transcriptOpenCodeSignInDesc"] = [.text("Run "), .tag(0, [.text("opencode auth login")]), .text(" on that machine and choose the provider there — OpenCode's sign-in is provider-specific, so it can't be driven from here.")]
+        m["sessions.transcriptKeyRejected"] = [.arg("key"), .text(" was rejected. Update it on the Machines & models page, then send your message again.")]
+        m["sessions.transcriptTheApiKey"] = [.text("The API key")]
+        m["sessions.transcriptContinue"] = [.text("Continue")]
+        m["sessions.transcriptSendsMessage"] = [.text("Sends “"), .arg("message"), .text("”")]
+        m["sessions.transcriptQuotaModelTitle"] = [.arg("model"), .text(" limit reached")]
+        m["sessions.transcriptQuotaFiveHourTitle"] = [.text("5-hour limit reached")]
+        m["sessions.transcriptQuotaWeeklyTitle"] = [.text("Weekly limit reached")]
+        m["sessions.transcriptQuotaTitle"] = [.text("Usage limit reached")]
+        m["sessions.transcriptQuotaModelWhat"] = [.text("The "), .arg("model"), .text(" quota")]
+        m["sessions.transcriptQuotaFiveHourWhat"] = [.text("The 5-hour quota")]
+        m["sessions.transcriptQuotaWeeklyWhat"] = [.text("The weekly quota")]
+        m["sessions.transcriptQuotaWhat"] = [.text("The quota")]
+        m["sessions.transcriptQuotaUsedUp"] = [.arg("what"), .text(" for "), .arg("who"), .text(" is used up.")]
+        m["sessions.transcriptQuotaUsedUpOn"] = [.arg("what"), .text(" for "), .arg("who"), .text(" on “"), .arg("machine"), .text("” is used up.")]
+        m["sessions.transcriptThisProvider"] = [.text("this provider")]
+        m["sessions.transcriptOtherModelsHaveQuota"] = [.text(" Other models still have quota.")]
+        m["sessions.transcriptNothingToResendQuota"] = [.text(" Nothing to re-send — the limit landed on a turn that wasn’t yours.")]
+        m["sessions.transcriptNothingToResendFailure"] = [.text(" Nothing to re-send — the failure landed on a turn that wasn’t yours.")]
+        m["sessions.transcriptAutoRetryOff"] = [.text(" Auto-retry is off.")]
+        m["sessions.transcriptGaveUpTitle"] = [.text("Auto-retry gave up")]
+        m["sessions.transcriptDroppedTitle"] = [.text("Connection dropped")]
+        m["sessions.transcriptUnreachableTitle"] = [.text("Can’t reach Google")]
+        m["sessions.transcriptExitedTitle"] = [.text("Antigravity exited unexpectedly")]
+        m["sessions.transcriptCheckoutTitle"] = [.text("Couldn’t read the checkout")]
+        m["sessions.transcriptProviderUnavailableTitle"] = [.text("Provider unavailable")]
+        m["sessions.transcriptGaveUpQuota"] = [.text("Tried "), .arg("attempts"), .text(" times — the quota still reports as spent. Over to you.")]
+        m["sessions.transcriptGaveUpDropped"] = [.text("Tried "), .arg("attempts"), .text(" times — the connection to Google still drops. Check "), .arg("runner"), .text("’s network, then retry.")]
+        m["sessions.transcriptGaveUpUnreachable"] = [.text("Tried "), .arg("attempts"), .text(" times — "), .arg("runner"), .text(" still can’t reach Google. Check its network, then retry.")]
+        m["sessions.transcriptGaveUpExited"] = [.text("Tried "), .arg("attempts"), .text(" times — Antigravity keeps exiting on "), .arg("runner"), .text(". Check its memory and disk space, then retry.")]
+        m["sessions.transcriptGaveUpCheckout"] = [.text("Tried "), .arg("attempts"), .text(" times — "), .arg("runner"), .text(" still can’t read the checkout. Check its disk, then retry.")]
+        m["sessions.transcriptGaveUpApi"] = [.text("Tried "), .arg("attempts"), .text(" times — the API is still failing. Over to you.")]
+        m["sessions.transcriptDroppedDesc"] = [.text("The connection from "), .arg("runner"), .text(" to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.")]
+        m["sessions.transcriptUnreachableDesc"] = [.arg("runner"), .text(" couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.")]
+        m["sessions.transcriptExitedDesc"] = [.text("Antigravity stopped on "), .arg("runner"), .text(" before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.")]
+        m["sessions.transcriptCheckoutDesc"] = [.arg("runner"), .text(" hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.")]
+        m["sessions.transcriptApiNoAnswer"] = [.text("The "), .arg("provider"), .text(" API could not answer — nothing about your message caused it.")]
+        m["sessions.transcriptProviderWord"] = [.text("provider")]
+        m["sessions.transcriptCursorAnswered"] = [.text("Cursor answered “"), .arg("answer"), .text("”.")]
+        m["sessions.transcriptCursorPlanNamed"] = [.arg("plan"), .text(" plan")]
+        m["sessions.transcriptCursorPlan"] = [.text("plan")]
+        m["sessions.transcriptCursorNoRequests"] = [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no requests left.")]
+        m["sessions.transcriptCursorNoRequestsUntil"] = [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no requests left until "), .arg("date"), .text(".")]
+        m["sessions.transcriptCursorNoUsage"] = [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no included usage left.")]
+        m["sessions.transcriptCursorNoUsageUntil"] = [.text("Cursor answered “"), .arg("answer"), .text("”: "), .arg("account"), .text("’s "), .arg("plan"), .text(" has no included usage left until "), .arg("date"), .text(".")]
+        m["sessions.transcriptCursorElsewhere"] = [.text("This conversation can’t move to "), .arg("account"), .text(" yet — "), .tag(0, [.text("start a new session on "), .arg("account")]), .text(".")]
+        m["sessions.transcriptWillResend"] = [.text("Will re-send:")]
+        m["sessions.transcriptResetsAt"] = [.text("Resets "), .tag(0, [.arg("time")]), .text(" "), .tag(1, [.text("· "), .arg("countdown")])]
+        m["sessions.transcriptContinuesAt"] = [.text("Continues "), .tag(0, [.arg("time")]), .text(" "), .tag(1, [.text("· "), .arg("countdown")])]
+        m["sessions.transcriptRetryingIn"] = [.text("Retrying "), .tag(0, [.arg("countdown")])]
+        m["sessions.transcriptContinuingIn"] = [.text("Continuing "), .tag(0, [.arg("countdown")])]
+        m["sessions.transcriptInSeconds"] = [.text("in "), .arg("count"), .text(" sec")]
+        m["sessions.transcriptInMinutes"] = [.text("in "), .arg("count"), .text(" min")]
+        m["sessions.transcriptInHours"] = [.text("in "), .arg("count"), .text(" hr")]
+        m["sessions.transcriptInDays"] = [.text("in "), .arg("count"), .text(" days")]
+        m["sessions.transcriptRetryOn"] = [.text("Retry on "), .arg("model")]
+        m["sessions.transcriptContinueOn"] = [.text("Continue on "), .arg("model")]
+        m["sessions.transcriptOtherModel"] = [.text("Other model…")]
+        m["sessions.transcriptOrWaitRetry"] = [.text("Or wait: retry on "), .arg("model"), .text(" when it resets")]
+        m["sessions.transcriptOrWaitContinue"] = [.text("Or wait: continue on "), .arg("model"), .text(" when it resets")]
+        m["sessions.transcriptContinueWhenQuotaResets"] = [.text("Continue when the quota resets")]
+        m["sessions.transcriptContinueUsuallyClears"] = [.text("Continue — this usually clears")]
+        m["sessions.transcriptAutoRetryWhenQuotaResets"] = [.text("Auto-retry when the quota resets")]
+        m["sessions.transcriptAutoRetryUsuallyClears"] = [.text("Auto-retry — this usually clears")]
+        m["sessions.transcriptRunsOnServerTab"] = [.text("Runs on the server — you can close this tab.")]
+        m["sessions.transcriptRunsOnServer"] = [.text("Runs on the server — you don't have to stay here.")]
+        m["sessions.transcriptOffContinue"] = [.text("Off — nothing will continue until you do.")]
+        m["sessions.transcriptOffResend"] = [.text("Off — nothing will re-send until you do.")]
+        m["sessions.transcriptAutoRetry"] = [.text("Auto-retry")]
+        m["sessions.transcriptContinuingNow"] = [.text("Continuing — picking up where it left off…")]
+        m["sessions.transcriptRetryingNow"] = [.text("Retrying — re-sending your message…")]
+        m["sessions.transcriptContinueAnyway"] = [.text("Continue now anyway")]
+        m["sessions.transcriptRetryAnyway"] = [.text("Retry now anyway")]
+        m["sessions.transcriptRetryNow"] = [.text("Retry now")]
+        m["sessions.transcriptRetryNoteQuota"] = [.text("The quota hasn’t reset yet — this will likely fail again.")]
+        m["sessions.transcriptRetryNoteConnection"] = [.text("The connection may still drop — this could fail again.")]
+        m["sessions.transcriptRetryNoteExited"] = [.text("The runner may still be under load — this could fail again.")]
+        m["sessions.transcriptRetryNoteCheckout"] = [.text("The disk error may not have cleared — this could fail again.")]
+        m["sessions.transcriptRetryNoteApi"] = [.text("The API may still be failing — this could fail again.")]
+        m["sessions.transcriptOrAnotherModel"] = [.text("Or another model:")]
+        m["sessions.trayLabel"] = [.text("Messages not read yet")]
+        m["sessions.trayStateSending"] = [.text("Sending…")]
+        m["sessions.trayStateWaiting"] = [.text("Waiting to be read")]
+        m["sessions.trayStateRead"] = [.text("Read in this turn")]
+        m["sessions.trayStateRequeued"] = [.text("Queued for next turn instead")]
+        m["sessions.trayStateNotDelivered"] = [.text("Not delivered")]
+        m["sessions.trayStateUnconfirmed"] = [.text("Couldn't confirm it was read")]
+        m["sessions.trayQueued"] = [.text("Queued for next turn")]
+        m["sessions.trayWithdrawing"] = [.text("Withdrawing…")]
+        m["sessions.traySteer"] = [.text("Steer")]
+        m["sessions.traySteerHint"] = [.text("Send into the current turn now")]
+        m["sessions.trayWithdraw"] = [.text("Withdraw")]
+        m["sessions.trayWithdrawHint"] = [.text("Withdraw — back to the composer")]
+        m["sessions.trayIntoTurn"] = [.text("Into the current turn")]
+        m["sessions.trayNextTurn"] = [.text("Queued for the next turn")]
+        m["sessions.trayQueueForNextTurn"] = [.text("Queue for next turn")]
+        m["sessions.trayImageSent"] = [.text("Image you sent")]
+        m["sessions.trayImages"] = [.plural("count", ["one": [.arg("count"), .text(" image")], "other": [.arg("count"), .text(" images")]])]
+        m["sessions.trayFiles"] = [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])]
+    }
+
+    private static func fillSessionsEn11(_ m: inout [String: [Node]]) {
+        m["sessions.trayImagesAndFiles"] = [.arg("images"), .text(", "), .arg("files")]
+        m["sessions.traySteerRefused"] = [.text("Couldn't send it into this turn")]
+        m["sessions.traySteerUnsupported"] = [.text("This agent can't take a message mid-turn. It stays queued for the next turn.")]
+        m["sessions.trayTurnOver"] = [.text("The turn is over or being stopped. It stays queued for the next turn.")]
+        m["sessions.trayTooLate"] = [.text("Too late to withdraw")]
+        m["sessions.trayAlreadyRead"] = [.arg("engine"), .text(" has already read it.")]
+        m["sessions.trayAlreadyReadAgent"] = [.text("The agent has already read it.")]
+        m["sessions.trayCouldNotWithdraw"] = [.text("Couldn't withdraw the message")]
+        m["sessions.trayAlreadyProcessing"] = [.text("This message is already being processed and can't be withdrawn")]
+        m["sessions.trayAlreadyProcessingWeb"] = [.text("This message is already being processed and cannot be withdrawn")]
+        m["sessions.trayWhyTurnFinished"] = [.text("The turn finished before it was read.")]
+        m["sessions.trayWhyInterrupted"] = [.text("The turn was interrupted before it was read.")]
+        m["sessions.trayWhySessionEnded"] = [.text("The session ended before it was read.")]
+        m["sessions.trayWhyRunnerGone"] = [.text("The runner disappeared while it was being delivered.")]
+        m["sessions.trayWhyRejected"] = [.text("The engine rejected it.")]
+        m["sessions.trayPutBack"] = [.text("Put back in the composer")]
+        m["sessions.trayCouldNotDiscard"] = [.text("Couldn't discard the message")]
+        m["sessions.trayExpanded"] = [.text("Expanded")]
+        m["sessions.trayCollapsed"] = [.text("Collapsed")]
+        m["sessions.approvalViewAndAct"] = [.text("View details & act")]
+        m["sessions.approvalSending"] = [.text("Sending your answer…")]
+        m["sessions.approvalSendingTitle"] = [.text("Sending")]
+        m["sessions.approvalDecisionRecorded"] = [.text("Decision recorded")]
+        m["sessions.approvalSentToAgent"] = [.text("Sent to the agent")]
+        m["sessions.approvalRunningPlan"] = [.text("The agent is running the plan")]
+        m["sessions.approvalGoesOnPlanning"] = [.text("The agent goes on planning")]
+        m["sessions.approvalYourAnswerCaps"] = [.text("YOUR ANSWER")]
+        m["sessions.approvalRequestClosed"] = [.text("Request closed")]
+        m["sessions.approvalRequestNotWaiting"] = [.text("This request is no longer waiting for an answer.")]
+        m["sessions.approvalReview"] = [.text("Review ›")]
+        m["sessions.approvalChosen"] = [.text("Chosen")]
+        m["sessions.approvalInputNeeded"] = [.text("Your input is needed")]
+        m["sessions.approvalCreateTask"] = [.text("Create task")]
+        m["sessions.approvalCreateProject"] = [.text("Create project")]
+        m["sessions.approvalCreateTasks"] = [.text("Create tasks")]
+        m["sessions.approvalCriteriaWeaken"] = [.text("Weaken this ruler?")]
+        m["sessions.approvalCriteriaBadge"] = [.text("criteria")]
+        m["sessions.approvalCriteriaConfirmNew"] = [.text("Confirm the new criteria?")]
+        m["sessions.approvalCriteriaWhatChanged"] = [.text("What changed · "), .arg("count")]
+        m["sessions.approvalCriteriaDoneWhen"] = [.text("When is this project done?")]
+        m["sessions.approvalCriteriaSummary"] = [.arg("title"), .text(" · "), .arg("count"), .text(" criteria")]
+        m["sessions.approvalStartTitle"] = [.text("Start this project?")]
+        m["sessions.approvalStartSummary"] = [.arg("title"), .text(" · "), .arg("criteria"), .text(" criteria · "), .arg("tasks"), .text(" tasks")]
+        m["sessions.approvalMergeTo"] = [.text("Merge to "), .arg("branch")]
+        m["sessions.approvalMergeBlocked"] = [.text("Merge to "), .arg("branch"), .text(" blocked")]
+        m["sessions.approvalMergeDone"] = [.text("✓ Merged into "), .arg("branch")]
+        m["sessions.approvalMergeNotOnOffer"] = [.text("This merge is no longer on offer")]
+        m["sessions.approvalMergeTasks"] = [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])]
+        m["sessions.approvalMergeCommits"] = [.plural("count", ["one": [.arg("count"), .text(" commit")], "other": [.arg("count"), .text(" commits")]])]
+        m["sessions.approvalMergeChecksNone"] = [.text("No checks recorded")]
+        m["sessions.approvalMergeChecksTimedOut"] = [.text("Checks timed out")]
+        m["sessions.approvalMergeChecksPassed"] = [.text("✓ Checks passed")]
+        m["sessions.approvalMergeChecksFailed"] = [.text("✕ Checks failed")]
+        m["sessions.approvalDiffUnreadable"] = [.text("nothing this reader could read")]
+        m["sessions.approvalDiffReworded"] = [.arg("count"), .text(" reworded")]
+        m["sessions.approvalDiffDropped"] = [.arg("count"), .text(" dropped")]
+        m["sessions.approvalDiffAdded"] = [.arg("count"), .text(" added")]
+        m["sessions.approvalDiffUnchanged"] = [.arg("count"), .text(" unchanged")]
+        m["sessions.approvalDiffNothingMoves"] = [.text("nothing moves")]
+        m["sessions.approvalRecordAnswered"] = [.text("Answered by you · "), .arg("time")]
+        m["sessions.approvalRecordApproved"] = [.text("Approved by you · "), .arg("time")]
+        m["sessions.approvalRecordKept"] = [.text("Kept planning · by you · "), .arg("time")]
+        m["sessions.approvalRecordDone"] = [.text("Confirmed done by you · "), .arg("time")]
+        m["sessions.approvalRecordConfirmed"] = [.text("Confirmed by you · "), .arg("time")]
+        m["sessions.approvalRecordStarted"] = [.text("Started by you · "), .arg("time")]
+        m["sessions.approvalRecordRefused"] = [.text("Refused by you · "), .arg("time")]
+        m["sessions.approvalRecordOnReport"] = [.text("Recorded on the "), .arg("time"), .text(" report")]
+        m["sessions.approvalRecordSealStays"] = [.text("The criteria stay at seal "), .arg("seal")]
+        m["sessions.approvalRecordResealed"] = [.text("Re-sealed: "), .arg("from"), .text(" → "), .arg("to")]
+        m["sessions.approvalReceiptStarted"] = [.text("You started the project on "), .arg("count"), .text(" criteria")]
+        m["sessions.approvalReceiptConfirmed"] = [.text("You confirmed "), .arg("count"), .text(" criteria")]
+        m["sessions.approvalReceiptMovedNew"] = [.arg("count"), .text(" new")]
+        m["sessions.approvalReceiptMovedStricter"] = [.arg("count"), .text(" stricter")]
+        m["sessions.approvalReceiptMovedChanged"] = [.arg("count"), .text(" changed")]
+        m["sessions.approvalReceiptMovedRemoved"] = [.arg("count"), .text(" removed")]
+        m["sessions.approvalReceiptOpen"] = [.plural("count", ["one": [.text("What this confirmed · "), .arg("count"), .text(" criterion")], "other": [.text("What this confirmed · "), .arg("count"), .text(" criteria")]])]
+        m["sessions.approvalReceiptHide"] = [.text("Hide what this confirmed")]
+        m["sessions.approvalReceiptWordsGone"] = [.text("Its words are not on record")]
+        m["sessions.approvalReceiptTagNew"] = [.text("new")]
+        m["sessions.approvalReceiptTagEdited"] = [.text("edited since")]
+        m["sessions.approvalReceiptTagRemoved"] = [.text("removed since")]
+        m["sessions.approvalReceiptNotKept"] = [.text("This confirmation was recorded before Orbit kept the wording. Criteria that still match it show their words today, which are the same words.")]
+        m["sessions.approvalReceiptNotKeptGone"] = [.plural("count", ["one": [.text(" One criterion has changed since and its old words are gone.")], "other": [.text(" "), .arg("count"), .text(" criteria have changed since and their old words are gone.")]])]
+        m["sessions.approvalReceiptMovedOne"] = [.text("These are the words you confirmed. Criterion "), .arg("ordinal"), .text(" has changed since; Orbit asks about the criteria standing now on its own card.")]
+        m["sessions.approvalReceiptMovedMany"] = [.text("These are the words you confirmed. Criteria "), .arg("ordinals"), .text(" and "), .arg("last"), .text(" have changed since; Orbit asks about the criteria standing now on its own card.")]
+        m["sessions.approvalReceiptSeal"] = [.text("Seal "), .arg("seal")]
+        m["sessions.approvalReceiptSealUnreadable"] = [.text("(unreadable)")]
+        m["sessions.approvalReceiptRowNew"] = [.arg("ordinal"), .text(" · New")]
+        m["sessions.approvalReceiptRowStricter"] = [.arg("ordinal"), .text(" · Stricter check")]
+        m["sessions.approvalReceiptRowChanged"] = [.arg("ordinal"), .text(" · Changed")]
+        m["sessions.approvalReceiptRowWas"] = [.text("was: "), .arg("check")]
+        m["sessions.approvalPressAccepted"] = [.text("Request accepted. Checking the server's current state…")]
+        m["sessions.approvalPressUncertain"] = [.text("The request may have reached the server. Check status before taking another action; it has not been resent.")]
+        m["sessions.approvalPressOther"] = [.text("Another decision is being sent. Check status before answering this card.")]
+        m["sessions.approvalPressReconnect"] = [.text("Reconnect to check this card before answering.")]
+        m["sessions.approvalPressAlready"] = [.text("Request already accepted. Refresh its server record.")]
+        m["sessions.approvalPressChecking"] = [.text("Checking current state…")]
+        m["sessions.approvalPressSessionChanged"] = [.text("The session changed. Refresh this card.")]
+        m["sessions.approvalPressCardChanged"] = [.text("This card changed or was handled elsewhere. Refresh to read the current state.")]
+        m["sessions.approvalPressNotAccepted"] = [.text("The server did not accept this request.")]
+    }
+
+    private static func fillSessionsEn12(_ m: inout [String: [Node]]) {
+        m["sessions.approvalPressAllowed"] = [.text("Allowed · recorded by the server")]
+        m["sessions.approvalPressDenied"] = [.text("Denied · recorded by the server")]
+        m["sessions.approvalPressExpired"] = [.text("This approval expired.")]
+        m["sessions.approvalPressAnswered"] = [.text("Request answered. Refresh to read the server record.")]
+        m["sessions.approvalPressAnswerDelivered"] = [.text("Answer recorded and delivered.")]
+        m["sessions.approvalPressAnswerWaiting"] = [.text("Answer recorded. Waiting for a coordinator.")]
+        m["sessions.approvalPressRefreshing"] = [.text("Request accepted. Refreshing the server's current state…")]
+        m["sessions.approvalPressServerReturned"] = [.text("the server returned "), .arg("status")]
+        m["sessions.approvalPressForbidden"] = [.text("Permission denied. Refresh to check your access.")]
+        m["sessions.approvalPressRefused"] = [.arg("headline"), .text(" — "), .arg("reason"), .text(".")]
+        m["sessions.approvalPressStatusUnchanged"] = [.text("Task status was not changed")]
+        m["sessions.approvalPressGone"] = [.text("This card changed, expired, or was handled elsewhere.")]
+        m["sessions.approvalPressRequestRefused"] = [.text("The request was refused.")]
+        m["sessions.approvalPressRefresh"] = [.text("Refresh this card.")]
+        m["sessions.approvalPressCheckFailed"] = [.text("Couldn't check this card. Reconnect and refresh.")]
+        m["sessions.approvalRequireAction"] = [.text("This action is no longer available.")]
+        m["sessions.approvalRequireComplete"] = [.text("The card is incomplete. Refresh it.")]
+        m["sessions.approvalRequireReason"] = [.text("Enter a reason (up to "), .arg("count"), .text(" characters).")]
+        m["sessions.approvalRequireQuestions"] = [.text("The questions could not be read.")]
+        m["sessions.approvalRequireAnswers"] = [.text("Answer every question.")]
+        m["sessions.approvalRequireAnswer"] = [.text("Choose an option or enter an answer.")]
+        m["sessions.approvalRequireReviewAnswers"] = [.text("Answer every review question.")]
+        m["sessions.approvalRequirePushing"] = [.text("This merge is already being pushed and cannot be called back.")]
+        m["sessions.approvalRequireEdit"] = [.text("Enter an edit before saving.")]
+        m["sessions.approvalToolShowRaw"] = [.text("Show raw input")]
+        m["sessions.approvalToolHideRaw"] = [.text("Hide raw input")]
+        m["sessions.approvalToolTimeout"] = [.text("timeout "), .arg("duration")]
+        m["sessions.approvalToolMinutes"] = [.arg("count"), .text(" min")]
+        m["sessions.approvalToolSeconds"] = [.arg("count"), .text(" s")]
+        m["sessions.approvalToolBackground"] = [.text("runs in background")]
+        m["sessions.approvalToolSandboxOff"] = [.text("sandbox off")]
+        m["sessions.approvalToolEveryOccurrence"] = [.text("Every occurrence")]
+        m["sessions.approvalToolEdits"] = [.plural("count", ["one": [.arg("count"), .text(" edit")], "other": [.arg("count"), .text(" edits")]])]
+        m["sessions.approvalToolLines"] = [.plural("count", ["one": [.arg("count"), .text(" line")], "other": [.arg("count"), .text(" lines")]])]
+        m["sessions.approvalToolLineRange"] = [.text("lines "), .arg("from"), .text("–"), .arg("to")]
+        m["sessions.approvalToolLineFrom"] = [.text("from line "), .arg("from")]
+        m["sessions.approvalToolIn"] = [.text("in "), .arg("path")]
+        m["sessions.approvalToolShowMore"] = [.text("Show "), .arg("count"), .text(" more lines")]
+        m["sessions.approvalToolUnchanged"] = [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" unchanged line ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" unchanged lines ⋯")]])]
+        m["sessions.approvalToolParameters"] = [.text("Tool parameters")]
+        m["sessions.approvalQuestionReplied"] = [.text("Replied in chat")]
+        m["sessions.approvalBatchWaitsOnHeading"] = [.text("Waits on")]
+        m["sessions.approvalBatchOutsideTask"] = [.text("a task outside")]
+        m["sessions.approvalBatchAndOutsideTask"] = [.text("and a task outside")]
+        m["sessions.approvalBatchOutsideSection"] = [.text("A task outside")]
+        m["sessions.approvalBatchNeededBy"] = [.text("Needed by")]
+        m["sessions.approvalBatchJudgedCommand"] = [.text("Judged by · its acceptance command")]
+        m["sessions.approvalBatchJudgedCheck"] = [.text("Judged by · an independent check")]
+        m["sessions.approvalBatchJudgedEvidence"] = [.text("Judged by · submitted evidence")]
+        m["sessions.approvalBatchJudgedOwner"] = [.text("Judged by · the account owner")]
+        m["sessions.approvalBatchLevel"] = [.text("Level "), .arg("number")]
+        m["sessions.approvalBatchParallel"] = [.arg("count"), .text(" in parallel")]
+        m["sessions.approvalBatchTaskOf"] = [.text("Task "), .arg("number"), .text(" of "), .arg("total")]
+        m["sessions.approvalBatchTaskNumber"] = [.text("Task "), .arg("number")]
+        m["sessions.approvalBatchUnreadable"] = [.text("The task preview could not be read.")]
+        m["sessions.approvalShow"] = [.text("Show "), .arg("label")]
+        m["sessions.approvalHide"] = [.text("Hide "), .arg("label")]
+        m["sessions.approvalCreateInto"] = [.text("Into "), .arg("list")]
+        m["sessions.approvalCreateGoal"] = [.text("Goal")]
+        m["sessions.approvalCreateCriteriaNote"] = [.text("The criteria are confirmed when you start the project.")]
+        m["sessions.approvalDagDependencies"] = [.text("Dependencies")]
+        m["sessions.approvalNote"] = [.text("Note")]
+        m["sessions.approvalQuestion"] = [.text("Question")]
+        m["sessions.approvalProviderIsDefault"] = [.text("· default")]
+        m["sessions.approvalEvidenceCriterion"] = [.text("Criterion")]
+        m["sessions.approvalEvidenceClaim"] = [.text("What the submitter says was established")]
+        m["sessions.approvalEvidenceGaps"] = [.text("Not established")]
+        m["sessions.approvalEvidenceCitations"] = [.text("Cited checks")]
+        m["sessions.approvalEvidenceFound"] = [.text("Reference found")]
+        m["sessions.approvalEvidenceNotFound"] = [.text("Reference not found: "), .arg("reason")]
+        m["sessions.approvalEvidenceUnresolved"] = [.text("unresolved")]
+        m["sessions.approvalCriteriaOnRecord"] = [.text("On record")]
+        m["sessions.approvalCriteriaProposed"] = [.text("Proposed")]
+        m["sessions.approvalCriteriaVerification"] = [.text("Verification")]
+        m["sessions.approvalCriteriaConfirmedAt"] = [.text("Confirmed at")]
+        m["sessions.approvalCriteriaConfirmedFold"] = [.text("confirmed criteria")]
+        m["sessions.approvalFieldTitle"] = [.text("Title")]
+        m["sessions.approvalFieldDecision"] = [.text("Decision")]
+        m["sessions.approvalFieldDecidedAt"] = [.text("Decided At")]
+        m["sessions.approvalFieldDecidedByType"] = [.text("Decided By Type")]
+        m["sessions.approvalFieldReport"] = [.text("Report")]
+        m["sessions.approvalFieldReview"] = [.text("Review")]
+        m["sessions.approvalFieldAnswers"] = [.text("Answers")]
+        m["sessions.approvalFieldReason"] = [.text("Reason")]
+        m["sessions.approvalFieldProblems"] = [.text("Problems")]
+        m["sessions.approvalFieldResultingSeal"] = [.text("Resulting Seal")]
+        m["sessions.approvalFieldProjectTitle"] = [.text("Project Title")]
+        m["sessions.approvalFieldListTitle"] = [.text("List Title")]
+        m["sessions.approvalFieldCompletionCriterion"] = [.text("Completion Criterion")]
+        m["sessions.approvalFieldBecomingRunnable"] = [.text("Becoming Runnable")]
+        m["sessions.approvalFieldBecomingManual"] = [.text("Becoming Manual")]
+        m["sessions.approvalFieldBecomingBlocked"] = [.text("Becoming Blocked")]
+        m["sessions.approvalFieldCycle"] = [.text("Cycle")]
+        m["sessions.approvalFieldKind"] = [.text("Kind")]
+        m["sessions.approvalFieldSubjectTitle"] = [.text("Subject Title")]
+        m["sessions.approvalFieldRequiredAction"] = [.text("Required Action")]
+        m["sessions.approvalFieldRefusal"] = [.text("Refusal")]
+        m["sessions.approvalFieldDisqualification"] = [.text("Disqualification")]
+        m["sessions.approvalFieldFiledAt"] = [.text("Filed At")]
+        m["sessions.approvalFieldBaselineSeal"] = [.text("Baseline Seal")]
+    }
+
+    private static func fillSessionsEn13(_ m: inout [String: [Node]]) {
+        m["sessions.approvalFieldCurrentSeal"] = [.text("Current Seal")]
+        m["sessions.approvalFieldChangesSinceConfirmed"] = [.text("Changes Since Confirmed")]
+        m["sessions.approvalFieldCriteriaMaterial"] = [.text("Criteria Material")]
+        m["sessions.approvalFieldStartedWith"] = [.text("Started With")]
+        m["sessions.approvalFieldDetailLine"] = [.text("Detail Line")]
+        m["sessions.approvalFieldWaitingSince"] = [.text("Waiting Since")]
+        m["sessions.approvalFieldBlocksTaskIds"] = [.text("Blocks Task Ids")]
+        m["sessions.approvalFieldIfUnanswered"] = [.text("If Unanswered")]
+        m["sessions.approvalPlanReadyTitle"] = [.text("Plan ready for review")]
+        m["sessions.approvalCreateThisTask"] = [.text("Create this task?")]
+        m["sessions.approvalCreateThisProject"] = [.text("Create this project?")]
+        m["sessions.approvalCreateTheseTasks"] = [.text("Create these tasks?")]
+        m["sessions.approvalDagChange"] = [.text("Change dependencies?")]
+        m["sessions.approvalBlockerResolveThis"] = [.text("Resolve this blocker?")]
+        m["sessions.listDisabledBadge"] = [.text("disabled")]
+        m["sessions.listSettingsEllipsis"] = [.text("Settings…")]
+        m["sessions.ownerRequestShowsWaitingHere"] = [.text("Shows what is waiting in this conversation")]
+        m["sessions.ownerRequestOpensWaitingSession"] = [.text("Opens the session waiting on you")]
+        m["sessions.ownerRequestOpensWaitingCard"] = [.text("Opens the card waiting on you")]
+        m["sessions.ownerRequestAndMore"] = [.text("and "), .arg("count"), .text(" more")]
+        m["sessions.transcriptRunnerUpdateResume"] = [.text("The runner update interrupted this turn; continue.")]
+        m["sessions.approvalConfirmedDone"] = [.text("Confirmed done")]
+        m["sessions.approvalStaleStatus"] = [.text("No longer pending · check the server record")]
+        m["sessions.folderUnavailable"] = [.text("Folder unavailable")]
+        m["sessions.composerSend"] = [.text("Send")]
+        m["sessions.composerStop"] = [.text("Stop")]
+        m["sessions.composerStopTurn"] = [.text("Stop the current turn")]
+        m["sessions.composerStopAndSend"] = [.text("Stop and send")]
+        m["sessions.composerStopAndSendHelp"] = [.text("Stop the current turn and send this instead")]
+        m["sessions.composerAddToCurrentWork"] = [.text("Add to current work")]
+        m["sessions.composerSendTip"] = [.text("Send into the current turn · "), .arg("shortcut"), .text(", or hold, to queue it for the next turn")]
+        m["sessions.composerSendTipMac"] = [.text("Send into the current turn — right-click to queue it for the next turn")]
+        m["sessions.composerUploading"] = [.text("Uploading…")]
+        m["sessions.composerMessagePlaceholder"] = [.text("Message…")]
+        m["sessions.composerReplyPlaceholder"] = [.text("Reply…")]
+        m["sessions.composerResizeTip"] = [.text("Drag to resize · double-click to reset")]
+        m["sessions.composerSlashSkill"] = [.text("skill")]
+        m["sessions.composerSlashLocal"] = [.text("local")]
+        m["sessions.composerSlashCommand"] = [.text("cmd")]
+        m["sessions.composerSlashProject"] = [.text("project")]
+        m["sessions.composerRefProjectsAndTasks"] = [.text("Projects and tasks")]
+        m["sessions.composerRefPasteHint"] = [.text("Paste a project or task link to reference it")]
+        m["sessions.composerMentionMatching"] = [.text("Matching “"), .arg("query"), .text("”")]
+        m["sessions.composerMentionPasteHint"] = [.text("Paste a session link to reference it")]
+        m["sessions.composerMentionTypeHint"] = [.text("Type a workspace or machine name too")]
+        m["sessions.composerMentionMachines"] = [.text("Machines")]
+        m["sessions.composerRefOnRunner"] = [.text("on "), .arg("runner")]
+        m["sessions.composerRefOnRunnerOffline"] = [.text("on "), .arg("runner"), .text(" (offline)")]
+        m["sessions.composerRefNoMachine"] = [.text("No machine")]
+        m["sessions.composerRefRuns"] = [.text("Runs "), .arg("name")]
+        m["sessions.composerRefRunsMore"] = [.text("Runs "), .arg("name"), .text(" and "), .arg("count"), .text(" more")]
+        m["sessions.composerRefSlots"] = [.arg("active"), .text(" of "), .arg("total"), .text(" slots")]
+        m["sessions.composerRefBranch"] = [.text("branch "), .arg("branch")]
+        m["sessions.composerRefTask"] = [.text("Task")]
+        m["sessions.composerRefOwnProject"] = [.text("This conversation's project")]
+        m["sessions.composerRefTasksDone"] = [.arg("done"), .text(" of "), .arg("total"), .text(" tasks done")]
+        m["sessions.composerRefNothing"] = [.text("Nothing matches. Keep typing, or press Esc to write it as text.")]
+        m["sessions.composerRemoveImage"] = [.text("Remove image")]
+        m["sessions.composerRemoveFile"] = [.text("Remove file")]
+        m["sessions.composerRemoveVideo"] = [.text("Remove video")]
+        m["sessions.composerRemoveNamed"] = [.text("Remove "), .arg("name")]
+        m["sessions.composerPreviewImage"] = [.text("Preview image")]
+        m["sessions.composerPreviewNamed"] = [.text("Preview "), .arg("name")]
+        m["sessions.composerPlayVideo"] = [.text("Play video")]
+        m["sessions.composerPlayNamed"] = [.text("Play "), .arg("name")]
+        m["sessions.composerAttachImage"] = [.text("Attach image")]
+        m["sessions.composerAddAttachment"] = [.text("Add attachment")]
+        m["sessions.composerAdd"] = [.text("Add")]
+        m["sessions.composerAddHelp"] = [.text("Add a command, skill, shell command, or attachment")]
+        m["sessions.composerLeaveShell"] = [.text("Leave shell mode")]
+        m["sessions.composerMenuFile"] = [.text("File")]
+        m["sessions.composerMenuImage"] = [.text("Image")]
+        m["sessions.composerMenuPasteImage"] = [.text("Paste image")]
+        m["sessions.composerMenuDrive"] = [.text("Drive")]
+        m["sessions.composerMenuShell"] = [.text("Shell")]
+        m["sessions.composerMenuShellUnavailable"] = [.text("Shell (session unavailable)")]
+        m["sessions.composerMenuSkill"] = [.text("Skill")]
+        m["sessions.composerMenuCommand"] = [.text("Command")]
+        m["sessions.composerNoCommands"] = [.text("No commands reported for this runtime.")]
+        m["sessions.composerNoSkills"] = [.text("No skills reported for this runtime.")]
+        m["sessions.composerRetryCatalog"] = [.text("Retry catalog")]
+        m["sessions.composerAttachNeedsRunner"] = [.text("Attachments need a live session and an online runner")]
+        m["sessions.composerAttachEmpty"] = [.arg("name"), .text(" is empty")]
+        m["sessions.composerAttachImageTooLarge"] = [.text("Image exceeds the 5MB limit")]
+        m["sessions.composerAttachFileTooLarge"] = [.text("File exceeds the 25MB limit")]
+        m["sessions.composerUploadImageFailed"] = [.text("Couldn't upload the image")]
+        m["sessions.composerUploadFileFailed"] = [.text("Couldn't upload the file")]
+        m["sessions.composerUploadFailed"] = [.text("Upload failed — "), .arg("name"), .text(": "), .arg("reason")]
+        m["sessions.composerUploadsUnfinished"] = [.text("Retry or remove failed uploads before sending.")]
+        m["sessions.composerSavedCopyGone"] = [.text("Select the file again; its saved copy is unavailable.")]
+        m["sessions.composerImageDetached"] = [.text("This image is no longer attached.")]
+        m["sessions.composerAttachmentName"] = [.text("Attachment")]
+        m["sessions.composerImagesOnly"] = [.text("Only PNG, JPEG, WebP or GIF images can be attached")]
+        m["sessions.composerFirstFivePhotos"] = [.text("Only the first five selected photos were added.")]
+        m["sessions.composerPhotoUnreadable"] = [.text("Couldn’t read that photo")]
+        m["sessions.composerVideoNeedsDrive"] = [.text("Videos are sent through Drive, which this server doesn’t have")]
+        m["sessions.composerVideoUnreadable"] = [.text("Couldn’t read that video")]
+        m["sessions.composerSuggestionDoubleTap"] = [.text("Double-tap")]
+        m["sessions.composerSuggestionUse"] = [.text("Use")]
+        m["sessions.composerSuggestionUseThis"] = [.text("Use this suggestion")]
+    }
+
+    private static func fillSessionsEn14(_ m: inout [String: [Node]]) {
+        m["sessions.composerSuggestionUseNamed"] = [.text("Use suggestion: "), .arg("text")]
+        m["sessions.composerSuggestionUseAction"] = [.text("Use suggestion")]
+        m["sessions.composerSuggestionReply"] = [.text("Suggested reply: "), .arg("text"), .text(".")]
+        m["sessions.composerSuggestionTab"] = [.text("Press Tab to use it.")]
+        m["sessions.composerCheckAgain"] = [.text("Check Again")]
+        m["sessions.composerCompletedNotice"] = [.text("Completed · Send a message to reopen this session.")]
+        m["sessions.composerDismissError"] = [.text("Dismiss error")]
+        m["sessions.composerRetryDraft"] = [.text("Retry draft restore")]
+        m["sessions.composerDraftNotRestored"] = [.text("Couldn't restore the draft. Retry to read the saved copy.")]
+        m["sessions.composerConfirmationUnsaved"] = [.text("Session created. Save its confirmation to continue.")]
+        m["sessions.composerRetryConfirmation"] = [.text("Retry saving confirmation")]
+        m["sessions.composerDeliveryUnconfirmed"] = [.text("Delivery unconfirmed: "), .arg("text")]
+        m["sessions.composerCreationUnconfirmed"] = [.text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")]
+        m["sessions.composerCreatedWithoutId"] = [.text("Creation response has no session id.")]
+        m["sessions.composerOpenTranslationSettings"] = [.text("Open Translation settings")]
+        m["sessions.composerStatusLine"] = [.text("Engine: "), .arg("engine"), .text(" · Provider: "), .arg("provider"), .text(" · Model: "), .arg("model"), .text(" · Session: "), .arg("session"), .text(" · Permission: "), .arg("permission")]
+        m["sessions.composerWorkspaceDisabled"] = [.text("Workspace is disabled.")]
+        m["sessions.composerSentToSession"] = [.text("Sent to session "), .arg("session"), .text(".")]
+        m["sessions.composerStopRequested"] = [.text("Stop requested.")]
+        m["sessions.composerStopFailedRetry"] = [.text("Couldn't stop the session. Try again.")]
+        m["sessions.composerRequestAccepted"] = [.text("Request accepted.")]
+        m["sessions.composerAppliesOnResume"] = [.text("Applies when this session resumes.")]
+        m["sessions.composerAppliesOnStart"] = [.text("Applies when this session starts.")]
+        m["sessions.composerSelectionSaved"] = [.text("Selection saved.")]
+        m["sessions.composerContext"] = [.text("Context")]
+        m["sessions.composerContextWindow"] = [.text("Context window")]
+        m["sessions.composerContextUnavailable"] = [.text("Context window unavailable")]
+        m["sessions.composerContextNotReported"] = [.text("Context window not reported yet")]
+        m["sessions.composerContextNotReportedWindow"] = [.text("Context window not reported yet · "), .arg("window"), .text(" window")]
+        m["sessions.composerContextUsed"] = [.text("Context window "), .arg("percent"), .text("%")]
+        m["sessions.composerContextUsedOf"] = [.text("Context window "), .arg("percent"), .text("% · "), .arg("tokens"), .text(" / "), .arg("window")]
+        m["sessions.composerContextTokens"] = [.text("Context "), .arg("tokens"), .text(" tokens, window not reported")]
+        m["sessions.composerContextTokensDot"] = [.text("Context "), .arg("tokens"), .text(" tokens · window not reported")]
+        m["sessions.composerNotReported"] = [.text("Not reported yet")]
+        m["sessions.composerNotReportedWindow"] = [.text("Not reported yet · "), .arg("window"), .text(" window")]
+        m["sessions.composerTokensOf"] = [.arg("tokens"), .text(" / "), .arg("window"), .text(" tokens")]
+        m["sessions.composerTokensNoWindow"] = [.arg("tokens"), .text(" tokens · window not reported")]
+        m["sessions.composerContextSpokenUnavailable"] = [.text("Context: Unavailable")]
+        m["sessions.composerContextSpokenNone"] = [.text("Context: no reading yet")]
+        m["sessions.composerContextSpokenTokens"] = [.text("Context: "), .arg("tokens"), .text(" tokens")]
+        m["sessions.composerContextSpokenUsed"] = [.text("Context "), .arg("percent"), .text("% used")]
+        m["sessions.composerContextAndPlan"] = [.text("Context and plan usage")]
+        m["sessions.composerPlanUsage"] = [.text("Plan usage")]
+        m["sessions.composerPlanUsageReading"] = [.text("Plan usage "), .arg("reading")]
+        m["sessions.composerPlanUsageResetting"] = [.text("Plan usage "), .arg("reading"), .text(", reset in progress")]
+        m["sessions.composerPlanUsageAnd"] = [.text("Plan usage "), .arg("reading"), .text(", "), .arg("context")]
+        m["sessions.composerRetryUsage"] = [.text("Retry usage")]
+        m["sessions.composerNoQuota"] = [.text("No quota reported for this account.")]
+        m["sessions.composerCredits"] = [.text("Credits")]
+        m["sessions.composerCreditsUnlimited"] = [.text("Unlimited")]
+        m["sessions.composerCreditsUnreported"] = [.text("Unreported")]
+        m["sessions.composerThirdPartyModels"] = [.text("Third-party (3P)")]
+        m["sessions.composerAccountAutomaticStart"] = [.text("Automatic — the account whose quota resets soonest")]
+        m["sessions.composerAccountAutomaticMove"] = [.text("Automatic — moves to another account when this one hits its limit")]
+        m["sessions.composerOtherAccounts"] = [.text("Other accounts")]
+        m["sessions.composerSwitchAccount"] = [.text("Switch account")]
+        m["sessions.composerSwitchingTo"] = [.text("Switching to "), .arg("account")]
+        m["sessions.composerSwitchTo"] = [.text("Switch to "), .arg("account")]
+        m["sessions.composerSignIn"] = [.text("Sign in")]
+        m["sessions.composerSignInTo"] = [.text("Sign in to "), .arg("account")]
+        m["sessions.composerSignedOut"] = [.text("Signed out")]
+        m["sessions.composerResets"] = [.text(" · resets "), .arg("time")]
+        m["sessions.composerResetQuestion"] = [.text("Use reset credit?")]
+        m["sessions.composerResetUse"] = [.text("Use reset")]
+        m["sessions.composerResetBody"] = [.text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.")]
+        m["sessions.pickerModel"] = [.text("Model")]
+        m["sessions.pickerModelNamed"] = [.text("Model "), .arg("model")]
+        m["sessions.pickerModelEffort"] = [.text("Model "), .arg("model"), .text(", effort "), .arg("effort")]
+        m["sessions.pickerPickedBySmart"] = [.text(", picked by smart selection")]
+        m["sessions.pickerSmartTier"] = [.text("Picked by smart selection · tier "), .arg("level")]
+        m["sessions.pickerSmartNote"] = [.text("Changing the model here applies to this run only. To fix the model for every run, set it on the task.")]
+        m["sessions.pickerOpenTask"] = [.text("Open task ›")]
+        m["sessions.pickerProvider"] = [.text("Provider")]
+        m["sessions.pickerEffort"] = [.text("Effort")]
+        m["sessions.pickerSpeed"] = [.text("Speed")]
+        m["sessions.pickerFast"] = [.text("Fast")]
+        m["sessions.pickerStandard"] = [.text("Standard")]
+        m["sessions.pickerEffortDefault"] = [.text("Default")]
+        m["sessions.pickerEffortOff"] = [.text("Off")]
+        m["sessions.pickerEffortMinimal"] = [.text("Minimal")]
+        m["sessions.pickerEffortLow"] = [.text("Low")]
+        m["sessions.pickerEffortMedium"] = [.text("Medium")]
+        m["sessions.pickerEffortHigh"] = [.text("High")]
+        m["sessions.pickerEffortXhigh"] = [.text("xHigh")]
+        m["sessions.pickerEffortMax"] = [.text("Max")]
+        m["sessions.pickerEffortUltra"] = [.text("Ultra")]
+        m["sessions.pickerFreeModels"] = [.text("Free models")]
+        m["sessions.pickerFreeModelsNote"] = [.text("Free models · no key needed")]
+        m["sessions.pickerConnectOwnModel"] = [.text("Connect a model for better results →")]
+        m["sessions.pickerGroupOwn"] = [.text("Your models")]
+        m["sessions.pickerGroupSafe"] = [.text("Keeps nothing")]
+        m["sessions.pickerGroupUnsafe"] = [.text("May keep or train on your code")]
+        m["sessions.pickerRecommended"] = [.text("Recommended")]
+        m["sessions.pickerRuntimeDefault"] = [.text("Runtime default")]
+        m["sessions.pickerNoReportedModels"] = [.text("This provider has not reported available models.")]
+        m["sessions.pickerRetryCatalog"] = [.text("Retry model catalog")]
+        m["sessions.pickerCurrent"] = [.text("Current")]
+        m["sessions.pickerCurrentDetail"] = [.text("Current · "), .arg("detail")]
+        m["sessions.pickerAutomatic"] = [.text("Automatic")]
+        m["sessions.pickerSoonestReset"] = [.text("Switches to soonest reset")]
+    }
+
+    private static func fillSessionsEn15(_ m: inout [String: [Node]]) {
+        m["sessions.pickerAutomaticSoonest"] = [.text("Automatic · Switches to soonest reset")]
+        m["sessions.pickerAutomaticStarts"] = [.text("Automatic: starts on the "), .arg("engine"), .text(" account whose quota resets soonest")]
+        m["sessions.pickerAutomaticMoves"] = [.text("Automatic: starts on the "), .arg("engine"), .text(" account whose quota resets soonest, and switches when it hits its limit")]
+        m["sessions.pickerSignInSuffix"] = [.arg("reason"), .text(", sign in →")]
+        m["sessions.pickerUnavailable"] = [.arg("name"), .text(" — "), .arg("reason")]
+        m["sessions.pickerUnavailableSignIn"] = [.arg("name"), .text(" — "), .arg("reason"), .text(", sign in →")]
+        m["sessions.pickerDeleted"] = [.text("Deleted")]
+        m["sessions.pickerMode"] = [.text("Permission mode")]
+        m["sessions.pickerModeSpoken"] = [.text("Permission mode "), .arg("mode")]
+        m["sessions.pickerModeAria"] = [.text("Mode: "), .arg("mode")]
+        m["sessions.pickerModeDefault"] = [.text("Default")]
+        m["sessions.pickerModePlan"] = [.text("Plan")]
+        m["sessions.pickerModeAcceptEdits"] = [.text("Accept Edits")]
+        m["sessions.pickerModeAuto"] = [.text("Auto")]
+        m["sessions.pickerModeDontAsk"] = [.text("Don't Ask")]
+        m["sessions.pickerModeBypass"] = [.text("Bypass")]
+        m["sessions.pickerRootRunner"] = [.text("Unavailable on a root runner")]
+        m["sessions.pickerDshMode"] = [.text("Unavailable on DeepSeek Harness")]
+        m["sessions.pickerModeNoAutoRuns"] = [.text("not on "), .arg("model"), .text(", runs as Default")]
+        m["sessions.pickerModeNoAutoStarts"] = [.text("not on "), .arg("model"), .text(", starts in Default")]
+        m["sessions.pickerModeRunningIn"] = [.text("Running in "), .arg("mode"), .text(".")]
+        m["sessions.pickerModeStartsIn"] = [.text("Starts in "), .arg("mode"), .text(".")]
+        m["sessions.pickerModeAsked"] = [.text("You asked for "), .arg("mode"), .text(".")]
+        m["sessions.pickerModeRefused"] = [.text("You asked for "), .arg("mode"), .text(", but the runner couldn’t switch Claude to it.")]
+        m["sessions.pickerModeRefusedReason"] = [.text("You asked for "), .arg("mode"), .text(", but the runner couldn’t switch Claude to it: "), .arg("reason")]
+        m["sessions.pickerModeRootStarted"] = [.text("You asked for Bypass, but Bypass can’t run on a root runner.")]
+        m["sessions.pickerModeRootStartedNoAuto"] = [.text("You asked for Bypass, but Bypass can’t run on a root runner, and "), .arg("model"), .text(" has no Auto.")]
+        m["sessions.pickerModeRoot"] = [.text("Bypass can’t run on a root runner.")]
+        m["sessions.pickerModeRootNoAuto"] = [.text("Bypass can’t run on a root runner, and "), .arg("model"), .text(" has no Auto.")]
+        m["sessions.pickerModeNoAutoAsked"] = [.text("You asked for Auto, but "), .arg("model"), .text(" has no Auto. Pick a model with Auto to get it back.")]
+        m["sessions.pickerModeNoAutoKept"] = [.arg("model"), .text(" has no Auto; your pick stays Auto and applies on a model that has it.")]
+        m["sessions.pickerModeCondition"] = [.text("Runs started by a condition always use "), .arg("mode"), .text(".")]
+        m["sessions.pickerModeSettledBelow"] = [.text("Claude started below the Auto you asked for; the runner is switching it to Auto now.")]
+        m["sessions.pickerModeStillBelow"] = [.text("Claude started below the Auto you asked for, and the runner hasn’t switched it back.")]
+        m["sessions.pickerModeSwitching"] = [.text("Switching to "), .arg("mode"), .text(" now.")]
+        m["sessions.pickerModeNotSwitched"] = [.text("You asked for "), .arg("mode"), .text("; the engine hasn’t switched yet.")]
+        m["sessions.consoleModeStartedIn"] = [.text("Started in "), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeResumedIn"] = [.text("Resumed in "), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeSetBy"] = [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" "), .arg("who"), .arg("why")]
+        m["sessions.consoleModeSetByRunner"] = [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" by the runner")]
+        m["sessions.consoleModeSetByOrbit"] = [.text("Mode set to "), .tag(0, [.arg("mode")]), .text(" by Orbit"), .arg("why")]
+        m["sessions.consoleModeNow"] = [.text("Mode now "), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeNowPicked"] = [.text("Mode now "), .tag(0, [.arg("mode")]), .text(" — you picked "), .arg("model"), .text(", which has no Auto")]
+        m["sessions.consoleModeClaudeStartedIn"] = [.text("Claude started in "), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeSetBackStarted"] = [.text("Mode set back to "), .tag(0, [.arg("mode")]), .text(" by the runner — Claude had started in "), .arg("from")]
+        m["sessions.consoleModeSetBackRestarted"] = [.text("Mode set back to "), .tag(0, [.arg("mode")]), .text(" by the runner — Claude had restarted in "), .arg("from")]
+        m["sessions.consoleModeReapplied"] = [.text("Claude restarted; mode "), .tag(0, [.arg("mode")]), .text(" re-applied")]
+        m["sessions.consoleModeRestartedIn"] = [.text("Claude restarted in "), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeStaysIn"] = [.text("Claude stays in "), .tag(0, [.arg("mode")]), .text(" — the runner couldn’t switch it to "), .arg("asked")]
+        m["sessions.consoleModeStaysInReason"] = [.text("Claude stays in "), .tag(0, [.arg("mode")]), .text(" — the runner couldn’t switch it to "), .arg("asked"), .text(": "), .arg("reason")]
+        m["sessions.consoleModeWhyRoot"] = [.text(", not "), .arg("asked"), .text(" — "), .arg("asked"), .text(" can’t run on a root runner")]
+        m["sessions.consoleModeWhyNoAuto"] = [.text(" — "), .arg("model"), .text(" has no Auto")]
+        m["sessions.consoleModeWhyNot"] = [.text(", not "), .arg("asked")]
+        m["sessions.consoleModeWhyScheduled"] = [.text(" — scheduled runs always use Auto")]
+        m["sessions.consoleModeWhyCondition"] = [.text(" — runs started by a condition always use Default")]
+        m["sessions.consoleModeByWeb"] = [.text("by you, on the web")]
+        m["sessions.consoleModeByIphone"] = [.text("by you, on iPhone")]
+        m["sessions.consoleModeByMac"] = [.text("by you, on Mac")]
+        m["sessions.consoleModeByAndroid"] = [.text("by you, on Android")]
+        m["sessions.consoleModeByTerminal"] = [.text("by you, in the terminal")]
+        m["sessions.consoleModeByFeishu"] = [.text("by you, in Feishu")]
+        m["sessions.consoleModeBySession"] = [.text("by another session")]
+        m["sessions.consoleModeByToken"] = [.text("with an access token")]
+        m["sessions.consoleModeByYou"] = [.text("by you")]
+        m["sessions.transcriptThinking"] = [.text("Thinking…")]
+        m["sessions.transcriptThinkingSize"] = [.arg("size"), .text(" chars")]
+        m["sessions.transcriptThinkingBlocks"] = [.arg("count"), .text(" blocks")]
+        m["sessions.transcriptThoughtFor"] = [.text("Thought for "), .arg("duration")]
+        m["sessions.transcriptThought"] = [.text("Thought")]
+        m["sessions.transcriptSpanMinutesSeconds"] = [.arg("minutes"), .text("m "), .arg("seconds"), .text("s")]
+        m["sessions.transcriptSpanWeeks"] = [.arg("count"), .text("w")]
+        m["sessions.transcriptWorkedFor"] = [.text("Worked for "), .arg("duration")]
+        m["sessions.transcriptWorkingFor"] = [.text("Working for "), .arg("duration")]
+        m["sessions.transcriptWorking"] = [.text("Working…")]
+        m["sessions.transcriptCopyReply"] = [.text("Copy reply")]
+        m["sessions.transcriptCopied"] = [.text("Copied")]
+        m["sessions.transcriptImage"] = [.text("Image")]
+        m["sessions.transcriptImageSentByUser"] = [.text("Image sent by user")]
+        m["sessions.transcriptVideoSentByUser"] = [.text("Video sent by user")]
+        m["sessions.transcriptExpired"] = [.text("Expired")]
+        m["sessions.transcriptExpiredOn"] = [.text("Expired "), .arg("date")]
+        m["sessions.transcriptUntitledFile"] = [.text("Untitled file")]
+        m["sessions.transcriptFileWord"] = [.text("file")]
+        m["sessions.transcriptOpenNamed"] = [.text("Open "), .arg("name")]
+        m["sessions.transcriptRetryOpening"] = [.text("Retry opening "), .arg("name")]
+        m["sessions.transcriptDownload"] = [.text("Download")]
+        m["sessions.transcriptDownloadNamed"] = [.text("Download "), .arg("name")]
+        m["sessions.transcriptRetryDownload"] = [.text("Retry download "), .arg("name")]
+        m["sessions.transcriptDownloading"] = [.text("Downloading…")]
+        m["sessions.transcriptDownloadFailedRetry"] = [.text("Couldn't download · Click to retry")]
+        m["sessions.transcriptShowAllPictures"] = [.text("Show all "), .arg("count"), .text(" pictures")]
+        m["sessions.transcriptPreviewNamed"] = [.text("Preview "), .arg("name")]
+        m["sessions.transcriptCloseNamed"] = [.text("Close "), .arg("name")]
+        m["sessions.transcriptCouldNotLoad"] = [.text("Couldn't load "), .arg("name"), .text(".")]
+        m["sessions.transcriptTryAgain"] = [.text("Try again")]
+        m["sessions.transcriptLoadingPreview"] = [.text("Loading preview…")]
+        m["sessions.transcriptDiagram"] = [.text("Diagram")]
+        m["sessions.transcriptExpandDiagram"] = [.text("Expand diagram")]
+        m["sessions.transcriptViewDiagram"] = [.text("View diagram")]
+        m["sessions.transcriptViewCode"] = [.text("View code")]
+    }
+
+    private static func fillSessionsEn16(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptCopyCode"] = [.text("Copy code")]
+        m["sessions.transcriptResetZoom"] = [.text("Reset zoom")]
+        m["sessions.transcriptWorkflowSource"] = [.text("Workflow source")]
+        m["sessions.transcriptStepListed"] = [.plural("count", ["one": [.text("listed "), .arg("count"), .text(" directory")], "other": [.text("listed "), .arg("count"), .text(" directories")]])]
+        m["sessions.transcriptStepRan"] = [.plural("count", ["one": [.text("ran "), .arg("count"), .text(" shell command")], "other": [.text("ran "), .arg("count"), .text(" shell commands")]])]
+        m["sessions.transcriptStepRead"] = [.plural("count", ["one": [.text("read "), .arg("count"), .text(" file")], "other": [.text("read "), .arg("count"), .text(" files")]])]
+        m["sessions.transcriptStepSearched"] = [.plural("count", ["one": [.text("searched "), .arg("count"), .text(" time")], "other": [.text("searched "), .arg("count"), .text(" times")]])]
+        m["sessions.transcriptStepEdited"] = [.plural("count", ["one": [.text("edited "), .arg("count"), .text(" file")], "other": [.text("edited "), .arg("count"), .text(" files")]])]
+        m["sessions.transcriptStepWrote"] = [.plural("count", ["one": [.text("wrote "), .arg("count"), .text(" file")], "other": [.text("wrote "), .arg("count"), .text(" files")]])]
+        m["sessions.transcriptStepFetched"] = [.plural("count", ["one": [.text("fetched "), .arg("count"), .text(" page")], "other": [.text("fetched "), .arg("count"), .text(" pages")]])]
+        m["sessions.transcriptStepWebSearched"] = [.plural("count", ["one": [.text("searched the web "), .arg("count"), .text(" time")], "other": [.text("searched the web "), .arg("count"), .text(" times")]])]
+        m["sessions.transcriptStepPlan"] = [.text("updated the plan")]
+        m["sessions.transcriptStepTools"] = [.plural("count", ["one": [.text("used "), .arg("count"), .text(" tool")], "other": [.text("used "), .arg("count"), .text(" tools")]])]
+        m["sessions.transcriptListSeparator"] = [.text(", ")]
+        m["sessions.transcriptToolTodos"] = [.text("Todos")]
+        m["sessions.transcriptToolBackground"] = [.text("Background")]
+        m["sessions.transcriptToolWorkflow"] = [.text("Workflow")]
+        m["sessions.transcriptToolPlan"] = [.text("Plan")]
+        m["sessions.transcriptToolRestructure"] = [.text("Restructure dependencies")]
+        m["sessions.transcriptToolEdits"] = [.arg("count"), .text(" edits")]
+        m["sessions.transcriptToolEdges"] = [.text("+"), .arg("added"), .text(" / −"), .arg("removed"), .text(" edges")]
+        m["sessions.transcriptLoadingImage"] = [.text("loading image")]
+        m["sessions.transcriptResultError"] = [.text("error")]
+        m["sessions.transcriptResultOutput"] = [.text("output")]
+        m["sessions.transcriptShowRawReceipt"] = [.text("Show raw receipt")]
+        m["sessions.transcriptHideRawReceipt"] = [.text("Hide raw receipt")]
+        m["sessions.transcriptNewSession"] = [.text("New session")]
+        m["sessions.transcriptOpen"] = [.text("Open")]
+        m["sessions.transcriptHide"] = [.text("Hide")]
+        m["sessions.transcriptDetails"] = [.text("Details")]
+        m["sessions.transcriptStop"] = [.text("Stop")]
+        m["sessions.transcriptOnPlace"] = [.text("on "), .arg("place")]
+        m["sessions.transcriptWhatAgentRead"] = [.text("What the agent read")]
+        m["sessions.transcriptFromOrbit"] = [.text("From Orbit")]
+        m["sessions.transcriptEventContext"] = [.text("context")]
+        m["sessions.transcriptCopySandboxId"] = [.text("Copy sandbox ID")]
+        m["sessions.transcriptOpenInSandboxes"] = [.text("Open in Sandboxes ›")]
+        m["sessions.messageNotSent"] = [.text("Not sent")]
+        m["sessions.messageNotSentYet"] = [.text("Not sent yet")]
+        m["sessions.messageShowMoreCharacters"] = [.text("Show "), .arg("count"), .text(" more characters")]
+        m["sessions.messageCopy"] = [.text("Copy message")]
+        m["sessions.messageReply"] = [.text("Reply")]
+        m["sessions.messageReplyTo"] = [.text("Reply to message")]
+        m["sessions.messageFrom"] = [.text("From")]
+        m["sessions.messageFromSession"] = [.text("Sent by another Orbit session, not by you")]
+        m["sessions.messageItsTask"] = [.text("Its task ↗")]
+        m["sessions.messageUndelivered"] = [.text("The session has not confirmed it received this.")]
+        m["sessions.messageNarrower"] = [.text("Sender runs in "), .arg("from"), .text(", narrower than this session's "), .arg("to"), .text(": not taken as your approval")]
+        m["sessions.messageShowMore"] = [.text("Show more")]
+        m["sessions.messageAskedForReply"] = [.text("Asked for a reply")]
+        m["sessions.messageReplyDue"] = [.text("due "), .arg("time")]
+        m["sessions.messageRequestOpen"] = [.text("Waiting for a reply")]
+        m["sessions.messageRequestReplied"] = [.text("Replied")]
+        m["sessions.messageRequestNoReply"] = [.text("Closed: went idle without replying")]
+        m["sessions.messageRequestEnded"] = [.text("Closed: this session ended")]
+        m["sessions.messageRequestExpired"] = [.text("Closed: the deadline passed")]
+        m["sessions.messageRequestUndelivered"] = [.text("Closed: never delivered")]
+        m["sessions.messageReplyFrom"] = [.text("Reply from")]
+        m["sessions.messageOutcomeNoReply"] = [.text("No reply")]
+        m["sessions.messageOutcomeEnded"] = [.text("Session ended")]
+        m["sessions.messageOutcomeExpired"] = [.text("Expired")]
+        m["sessions.messageOutcomeUndelivered"] = [.text("Not delivered")]
+        m["sessions.messageYouAsked"] = [.text("You asked")]
+        m["sessions.messageLastWords"] = [.text("Its last words, not a reply")]
+        m["sessions.messageChose"] = [.text("Chose")]
+        m["sessions.messageOpenRequest"] = [.text("Open the request ↗")]
+        m["sessions.messageHandedBack"] = [.text("Handed back by Orbit, not typed by you")]
+        m["sessions.messageNeverSeen"] = [.text("The session never saw the request.")]
+        m["sessions.messageFromFeishu"] = [.text("From Feishu")]
+        m["sessions.messageFromFeishuNamed"] = [.text("From Feishu · "), .arg("name")]
+        m["sessions.messageFromNamed"] = [.text("From "), .arg("name")]
+        m["sessions.exchangeMessageFrom"] = [.text("Message from "), .arg("title")]
+        m["sessions.exchangeMessage"] = [.text("Message")]
+        m["sessions.exchangeRunNoticeNamed"] = [.text("Run notice: "), .arg("title")]
+        m["sessions.exchangeRunNotice"] = [.text("Run notice")]
+        m["sessions.exchangeReplyFrom"] = [.text("Reply from "), .arg("title")]
+        m["sessions.exchangeKindEvidence"] = [.plural("count", ["one": [.arg("count"), .text(" evidence")], "other": [.arg("count"), .text(" evidence")]])]
+        m["sessions.exchangeKindReady"] = [.plural("count", ["one": [.arg("count"), .text(" can start")], "other": [.arg("count"), .text(" can start")]])]
+        m["sessions.exchangeKindProject"] = [.plural("count", ["one": [.arg("count"), .text(" project update")], "other": [.arg("count"), .text(" project updates")]])]
+        m["sessions.exchangeKindWatch"] = [.plural("count", ["one": [.arg("count"), .text(" watch")], "other": [.arg("count"), .text(" watches")]])]
+        m["sessions.exchangeKindJob"] = [.plural("count", ["one": [.arg("count"), .text(" background job")], "other": [.arg("count"), .text(" background jobs")]])]
+        m["sessions.exchangeKindNotice"] = [.plural("count", ["one": [.arg("count"), .text(" run notice")], "other": [.arg("count"), .text(" run notices")]])]
+        m["sessions.exchangeKindMessage"] = [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])]
+        m["sessions.exchangeKindReply"] = [.plural("count", ["one": [.arg("count"), .text(" reply")], "other": [.arg("count"), .text(" replies")]])]
+        m["sessions.exchangeUpdatesHandled"] = [.arg("count"), .text(" Orbit updates handled")]
+        m["sessions.exchangeUpdates"] = [.plural("count", ["one": [.arg("count"), .text(" update")], "other": [.arg("count"), .text(" updates")]])]
+        m["sessions.exchangeDownstream"] = [.arg("count"), .text(" downstream")]
+        m["sessions.exchangeLast"] = [.text("last: "), .arg("reply")]
+        m["sessions.exchangeNotAboutTask"] = [.text("Not about a task")]
+        m["sessions.exchangeTaskShort"] = [.text("Task "), .arg("id")]
+        m["sessions.subagentWaitingForApproval"] = [.text("Waiting for approval · "), .arg("action")]
+        m["sessions.subagentRemovedMachine"] = [.text("Removed machine")]
+        m["sessions.subagentSynced"] = [.arg("machine"), .text(" · synced "), .tag(0, [.arg("sha")])]
+        m["sessions.subagentReturned"] = [.text("returned "), .tag(0, [.arg("sha")])]
+        m["sessions.subagentWhy"] = [.text("Why")]
+        m["sessions.subagentRemovedHeading"] = [.text("Removed:")]
+        m["sessions.subagentRemovedLine"] = [.text("Removed · "), .arg("line")]
+        m["sessions.subagentBecauseInterrupted"] = [.text("The runner hosting it stopped (a restart, an update or a crash) before it finished.")]
+        m["sessions.subagentBecauseFailed"] = [.text("It did not finish its work.")]
+        m["sessions.subagentBecauseStopped"] = [.text("Stopped by the agent.")]
+    }
+
+    private static func fillSessionsEn17(_ m: inout [String: [Node]]) {
+        m["sessions.subagentDone"] = [.text("done")]
+        m["sessions.subagentFailed"] = [.text("failed")]
+        m["sessions.subagentInterrupted"] = [.text("interrupted")]
+        m["sessions.subagentStopped"] = [.text("stopped")]
+        m["sessions.subagentQueued"] = [.text("queued")]
+        m["sessions.subagentFilesLeft"] = [.plural("count", ["one": [.arg("count"), .text(" file left uncommitted")], "other": [.arg("count"), .text(" files left uncommitted")]])]
+        m["sessions.subagentFilesLeftInTree"] = [.plural("count", ["one": [.arg("count"), .text(" file left uncommitted in the working tree:")], "other": [.arg("count"), .text(" files left uncommitted in the working tree:")]])]
+        m["sessions.subagentShowFiles"] = [.text("Show files")]
+        m["sessions.subagentMoreFiles"] = [.text("… "), .arg("count"), .text(" more")]
+        m["sessions.subagentWaitingForSlot"] = [.text("Waiting for a free slot")]
+        m["sessions.subagentWaitingForSlotOn"] = [.text("Waiting for a free slot on "), .arg("runner")]
+        m["sessions.subagentQueuePosition"] = [.text("#"), .arg("position"), .text(" in queue")]
+        m["sessions.subagentFifoPosition"] = [.text("#"), .arg("position"), .text(" in FIFO queue")]
+        m["sessions.subagentSlotsInUse"] = [.arg("active"), .text(" of "), .arg("limit"), .text(" slots are in use")]
+        m["sessions.subagentAllSlotsInUse"] = [.text("All runner slots are in use")]
+        m["sessions.subagentStartsWhenFree"] = [.arg("slots"), .text(". Starts automatically as soon as a slot frees.")]
+        m["sessions.subagentWaited"] = [.text("waiting "), .arg("duration")]
+        m["sessions.subagentStopping"] = [.text("Stopping…")]
+        m["sessions.subagentWaitingToRead"] = [.text("Waiting for the agent to read it ·")]
+        m["sessions.subagentDontSend"] = [.text("Don't send")]
+        m["sessions.subagentStoppedWhen"] = [.text("Stopped "), .arg("when"), .text(" by the agent.")]
+        m["sessions.subagentFailedHead"] = [.text("Failed: "), .arg("reason")]
+        m["sessions.subagentFailedWhen"] = [.text("Failed "), .arg("when"), .text(": "), .arg("reason")]
+        m["sessions.subagentInterruptedHead"] = [.text("Interrupted: "), .arg("reason")]
+        m["sessions.subagentInterruptedWhen"] = [.text("Interrupted "), .arg("when"), .text(": "), .arg("reason")]
+        m["sessions.subagentRun"] = [.text("Run "), .arg("id")]
+        m["sessions.subagentReadAt"] = [.text("read by the agent at "), .arg("time")]
+        m["sessions.subagentAgents"] = [.text("Agents")]
+        m["sessions.subagentShowAgents"] = [.text("Show agents")]
+        m["sessions.subagentHideAgents"] = [.text("Hide agents")]
+        m["sessions.subagentMachines"] = [.arg("count"), .text(" machines")]
+        m["sessions.subagentMachinesWord"] = [.text(" machines")]
+        m["sessions.subagentRanOn"] = [.text("Ran on")]
+        m["sessions.subagentThisMachine"] = [.text("This machine")]
+        m["sessions.subagentPlaceIn"] = [.arg("machine"), .text(" · in "), .arg("workspace")]
+        m["sessions.subagentReadOnly"] = [.text("Read-only")]
+        m["sessions.subagentSpoken"] = [.text("Agents: "), .arg("band")]
+        m["sessions.subagentRuns"] = [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])]
+        m["sessions.transcriptJobKilled"] = [.text("killed")]
+        m["sessions.transcriptJobStopTitle"] = [.text("Stop this job?")]
+        m["sessions.transcriptJobQuiet"] = [.text("quiet "), .arg("span")]
+        m["sessions.transcriptJobNewOutput"] = [.text("new output")]
+        m["sessions.transcriptJobExit"] = [.text("exit "), .arg("code")]
+        m["sessions.transcriptJobShowFull"] = [.text("Show full output")]
+        m["sessions.transcriptJobStarted"] = [.text("started "), .arg("time")]
+        m["sessions.transcriptJobRan"] = [.text("ran "), .arg("duration")]
+        m["sessions.transcriptJobShowAll"] = [.text("Show all "), .arg("count"), .text(" lines")]
+        m["sessions.transcriptJobWoke"] = [.plural("count", ["one": [.text("Woke the agent "), .arg("count"), .text(" time")], "other": [.text("Woke the agent "), .arg("count"), .text(" times")]])]
+        m["sessions.transcriptJobKilledByAgent"] = [.text("Killed by the agent.")]
+        m["sessions.transcriptJobKilledByOwner"] = [.text("The person who owns this session stopped it from the app.")]
+        m["sessions.transcriptJobKilledWithRunner"] = [.text("The runner process hosting it stopped — a restart or a self-update — and the job was killed with it.")]
+        m["sessions.transcriptJobKilledWithSession"] = [.text("The session was cancelled, or handed to another runner process, and the job was killed with it.")]
+        m["sessions.transcriptJobNotAllowed"] = [.text("It never ran: this session's permission mode asked the owner first, and they did not allow it.")]
+        m["sessions.transcriptSandboxes"] = [.text("Sandboxes")]
+        m["sessions.transcriptSandboxesNamed"] = [.text("Sandboxes, "), .arg("summary")]
+        m["sessions.transcriptHideSandboxes"] = [.text("Hide sandboxes")]
+        m["sessions.transcriptSandboxStopDesc"] = [.text("Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was.")]
+        m["sessions.transcriptTasks"] = [.text("Tasks")]
+        m["sessions.transcriptShowTasks"] = [.text("Show tasks")]
+        m["sessions.transcriptHideTasks"] = [.text("Hide tasks")]
+        m["sessions.transcriptTasksWatched"] = [.text("Watched by this session")]
+        m["sessions.transcriptTasksWatching"] = [.text("Watching")]
+        m["sessions.transcriptTasksReplaces"] = [.text("Replaces "), .arg("title")]
+        m["sessions.transcriptTasksOpenProject"] = [.text("Open project ›")]
+        m["sessions.transcriptTasksElsewhere"] = [.text("elsewhere")]
+        m["sessions.transcriptTasksDone"] = [.arg("done"), .text("/"), .arg("total"), .text(" done")]
+        m["sessions.transcriptCapacityRunNow"] = [.text("Run now")]
+        m["sessions.transcriptCapacityRunNowFailed"] = [.text("Couldn't run now")]
+        m["sessions.transcriptCapacityStartsNow"] = [.text("Starts this turn now. The limit stays the same.")]
+        m["sessions.transcriptCapacityStartsAs"] = [.text("Starts it as the "), .arg("ordinal"), .text(" session on this runner. This turn only; the limit stays "), .arg("limit"), .text(".")]
+        m["sessions.transcriptCapacityStartsAsOn"] = [.text("Starts it as the "), .arg("ordinal"), .text(" session on "), .arg("machine"), .text(". This turn only; the limit stays "), .arg("limit"), .text(".")]
+        m["sessions.transcriptOrdinalSt"] = [.arg("count"), .text("st")]
+        m["sessions.transcriptOrdinalNd"] = [.arg("count"), .text("nd")]
+        m["sessions.transcriptOrdinalRd"] = [.arg("count"), .text("rd")]
+        m["sessions.transcriptOrdinalTh"] = [.arg("count"), .text("th")]
+        m["sessions.transcriptCapacityOverLimit"] = [.text("over limit · "), .arg("active"), .text("/"), .arg("limit")]
+        m["sessions.transcriptCapacityStartedOver"] = [.text("Started over the runner's limit by you")]
+        m["sessions.transcriptCapacityStartedOverOn"] = [.text("Started over "), .arg("runner"), .text("'s limit by you")]
+        m["sessions.transcriptCapacityRunnerFull"] = [.text("Runner full")]
+        m["sessions.transcriptCapacityRunnerFullTag"] = [.text("runner full")]
+        m["sessions.transcriptCapacityRunFull"] = [.text("Run full")]
+        m["sessions.transcriptCapacityRunFullTag"] = [.text("run full")]
+        m["sessions.transcriptCapacityBatchFull"] = [.text("Batch full")]
+        m["sessions.transcriptCapacityBatchFullTag"] = [.text("batch full")]
+        m["sessions.transcriptCapacityMachineFull"] = [.arg("machine"), .text(" is full")]
+        m["sessions.transcriptCapacityWaiting"] = [.arg("count"), .text(" waiting")]
+        m["sessions.transcriptCapacityWaitingTitle"] = [.text("Waiting")]
+        m["sessions.transcriptCapacitySlotNote"] = [.text("Each starts as soon as a slot frees up.")]
+        m["sessions.transcriptCapacityWaitingSlots"] = [.arg("count"), .text(" waiting for a free slot")]
+        m["sessions.transcriptCapacityWaitingSandboxes"] = [.arg("count"), .text(" sandbox waiting for room")]
+        m["sessions.transcriptCapacitySessionsWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" waiting: "), .arg("lines")]
+        m["sessions.transcriptCapacityTheRunner"] = [.text("The runner")]
+        m["sessions.transcriptCapacityRunSlots"] = [.text("This run is already using all its slots"), .arg("counts")]
+        m["sessions.transcriptCapacityBatchMax"] = [.text("This batch is running its maximum"), .arg("counts")]
+        m["sessions.transcriptCapacityAllSlots"] = [.arg("who"), .text(" is using all its slots")]
+        m["sessions.transcriptCapacityAllSlotsOf"] = [.arg("who"), .text(" is using all "), .arg("limit"), .text(" slots")]
+        m["sessions.transcriptCapacityRunningOf"] = [.arg("who"), .text(" is running "), .arg("active"), .text(" of "), .plural("limit", ["one": [.arg("limit"), .text(" session")], "other": [.arg("limit"), .text(" sessions")]])]
+        m["sessions.transcriptCapacitySplit"] = [.plural("turns", ["one": [.arg("turns"), .text(" session is")], "other": [.arg("turns"), .text(" sessions are")]]), .text(" running a turn and "), .plural("held", ["one": [.arg("held"), .text(" holds")], "other": [.arg("held"), .text(" hold")]]), .text(" a slot with a background job")]
+        m["sessions.transcriptCapacityWhenSessionFinishes"] = [.text("as soon as one of its sessions finishes")]
+        m["sessions.transcriptCapacityWhenFrees"] = [.text("as soon as one frees up")]
+    }
+
+    private static func fillSessionsEn18(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptCapacityWhenFinishes"] = [.text("as soon as one finishes")]
+        m["sessions.transcriptCapacitySent"] = [.text("Sent "), .arg("when"), .text(".")]
+        m["sessions.transcriptCapacityMessageSent"] = [.text("This message is sent "), .arg("when"), .text(".")]
+        m["sessions.transcriptCapacityRunStarts"] = [.text("The run starts "), .arg("when"), .text(".")]
+        m["sessions.transcriptCapacitySentence"] = [.arg("headline"), .text(". "), .arg("then")]
+        m["sessions.transcriptCapacitySentenceSplit"] = [.arg("headline"), .text(": "), .arg("split"), .text(". "), .arg("then")]
+        m["sessions.transcriptCapacityRunningTurn"] = [.arg("count"), .text(" running a turn")]
+        m["sessions.transcriptCapacityAgentsAhead"] = [.plural("count", ["one": [.arg("count"), .text(" agent")], "other": [.arg("count"), .text(" agents")]]), .text(" waiting ahead in FIFO")]
+        m["sessions.approvalMergeBranch"] = [.text("Branch")]
+        m["sessions.approvalMergeChecks"] = [.text("Checks")]
+        m["sessions.approvalMergeCriteria"] = [.text("Criteria")]
+        m["sessions.approvalMergeLands"] = [.text("Lands")]
+        m["sessions.approvalMergeLanded"] = [.text("Landed")]
+        m["sessions.approvalMergeChanges"] = [.text("Changes")]
+        m["sessions.approvalMergeStatus"] = [.text("Status")]
+        m["sessions.approvalMergeCommit"] = [.text("Commit")]
+        m["sessions.approvalMergeOpensReview"] = [.text("Opens the merge review")]
+        m["sessions.approvalMergeOpensReceipt"] = [.text("Opens the merge's receipt")]
+        m["sessions.approvalPlanFit"] = [.text("Fit the whole plan")]
+        m["sessions.approvalShowDetails"] = [.text("Show details")]
+        m["sessions.approvalOpenTaskSession"] = [.text("Open task session")]
+        m["sessions.approvalAccept"] = [.text("Accept")]
+        m["sessions.approvalTool"] = [.text("Tool")]
+        m["sessions.approvalRecordOnRev"] = [.text("Recorded on rev "), .arg("revision")]
+        m["sessions.approvalRecordOnCriteria"] = [.plural("count", ["one": [.text("On "), .arg("count"), .text(" criterion at seal "), .arg("seal")], "other": [.text("On "), .arg("count"), .text(" criteria at seal "), .arg("seal")]])]
+        m["sessions.approvalRecordCriteria"] = [.plural("count", ["one": [.arg("count"), .text(" criterion at seal "), .arg("seal")], "other": [.arg("count"), .text(" criteria at seal "), .arg("seal")]])]
+        m["sessions.composerRefMatchingQuery"] = [.text("matching “"), .arg("query"), .text("”")]
+        m["sessions.composerRefChoose"] = [.text("choose")]
+        m["sessions.composerRefInsert"] = [.text("insert")]
+        m["sessions.composerRefClose"] = [.text("close")]
+        m["sessions.composerRefNow"] = [.text("now")]
+        m["sessions.pickerMachineNone"] = [.text("No machine ready")]
+        m["sessions.pickerMachinePinned"] = [.text("Runs on "), .arg("machine"), .text(", pinned")]
+        m["sessions.pickerMachineAuto"] = [.text("Runs on "), .arg("machine"), .text(", picked automatically")]
+        m["sessions.pickerMachineAutoFull"] = [.text("Runs on "), .arg("machine"), .text(", picked automatically, all slots busy")]
+        m["sessions.pickerMachineChoose"] = [.text("No machine ready. Choose a machine")]
+        m["sessions.pickerMachinePinnedTip"] = [.text("Runs on "), .arg("machine"), .text(", pinned to this machine.")]
+        m["sessions.pickerMachineFullTip"] = [.text("Runs on "), .arg("machine"), .text(". All "), .arg("total"), .text(" slots are busy, so this session waits for one. No other machine can take it; open the menu to see why.")]
+        m["sessions.pickerMachineAutoTip"] = [.text("Runs on "), .arg("machine"), .text(". Orbit picks the first ready machine for this model; choose one to pin it.")]
+        m["sessions.pickerMachineNoneTip"] = [.text("No machine ready. Choose a machine to run this session on.")]
+        m["sessions.pickerMachineNowFull"] = [.text("Now: "), .arg("machine"), .text(" · all "), .arg("total"), .text(" slots busy, so it waits for one. No other machine can take it.")]
+        m["sessions.pickerMachineNowFirst"] = [.text("Now: "), .arg("machine"), .text(" · first ready machine in priority order")]
+        m["sessions.pickerMachineForMe"] = [.text("Pick for me")]
+        m["sessions.pickerMachineCloneFailed"] = [.text("Clone failed")]
+        m["sessions.pickerMachineCloning"] = [.text("Cloning")]
+        m["sessions.pickerMachineAllBusy"] = [.text("All "), .arg("total"), .text(" slots busy")]
+        m["sessions.pickerMachineWaiting"] = [.arg("count"), .text(" waiting")]
+        m["sessions.pickerMachineManual"] = [.text("Manual only")]
+        m["sessions.pickerMachineFull"] = [.text("Full")]
+        m["sessions.pickerNoteUnsupported"] = [.text("unsupported on "), .arg("engine"), .text("; session configuration is rejected")]
+        m["sessions.pickerNotePartly"] = [.text("partly enforced, edits inside the workspace still run")]
+        m["sessions.pickerNoteRoot"] = [.text("unavailable on a root runner")]
+        m["sessions.pickerNoteNoAuto"] = [.text("not available on this model, runs as Default")]
+        m["sessions.pickerNoteAllAllowed"] = [.text("not enforced here, everything is allowed")]
+        m["sessions.pickerNoteUnapprovedDenied"] = [.text("not enforced here, unapproved actions are denied")]
+        m["sessions.pickerCursorNotSupported"] = [.text("Not supported here")]
+        m["sessions.pickerCursorUnsupportedVersion"] = [.text("Unsupported version")]
+        m["sessions.pickerCursorPredates"] = [.text("This runner predates "), .arg("cli"), .text(". It updates itself when no session is running on it.")]
+        m["sessions.pickerCursorReinstall"] = [.text("Orbit runs "), .arg("cli"), .text(" "), .arg("version"), .text(". Reinstall puts that version back on this runner; sessions here can’t start until then.")]
+        m["sessions.pickerCursorPlatform"] = [.text("Orbit doesn’t run "), .arg("cli"), .text(" on this runner’s platform yet.")]
+        m["sessions.pickerCursorMoveBlocked"] = [.arg("cli"), .text(" can’t carry a conversation to another account or key yet. Start a new session to use one of these.")]
+        m["sessions.pickerCursorAutoNote"] = [.text("Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set.")]
+        m["sessions.trayCursorNote"] = [.arg("cli"), .text(" can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.")]
+        m["sessions.composerCursorPlaceholder"] = [.text("Reply — it goes to "), .arg("cli"), .text(" when this turn ends…")]
+        m["sessions.composerCursorContext"] = [.arg("cli"), .text(" doesn’t report how much of the window a session has used, so there is no reading to show.")]
+        m["sessions.pickerManagedByProvider"] = [.text("Managed by the provider")]
+        m["sessions.pickerCodexPoolNotice"] = [.text("Runs Claude Code on your ChatGPT account outside the official Codex CLI. OpenAI may restrict the account.")]
+        m["sessions.pickerQuotaLeft"] = [.arg("window"), .text(" "), .arg("percent"), .text("% left")]
+        m["sessions.pickerGoogleAccount"] = [.text("Google account")]
+        m["sessions.pickerOpenCodeSignIn"] = [.text("OpenCode's own sign-in")]
+        m["sessions.pickerPiConfig"] = [.text("Pi's own config")]
+        m["sessions.pickerOwnSignIn"] = [.text("Own sign-in")]
+        m["sessions.pickerOwnConfig"] = [.text("Own config")]
+        m["sessions.pickerNoApiKey"] = [.text("No API key")]
+        m["sessions.pickerKeyNamed"] = [.text("the key “"), .arg("label"), .text("”")]
+        m["sessions.pickerVendorKeyNamed"] = [.text("the "), .arg("vendor"), .text(" key “"), .arg("label"), .text("”")]
+        m["sessions.pickerEngineVia"] = [.arg("engine"), .text(" via "), .arg("provider")]
+        m["sessions.pickerWorkspaceKey"] = [.text("Workspace key")]
+        m["sessions.pickerConnectDeepSeek"] = [.text("Connect a DeepSeek key")]
+        m["sessions.pickerUnavailableFix"] = [.arg("name"), .text(" — "), .arg("reason"), .text(", fix it →")]
+        m["sessions.pickerSessionKey"] = [.text("This session's key")]
+        m["sessions.pickerSignedInOn"] = [.text("Signed in on "), .arg("runner")]
+        m["sessions.pickerOnRunner"] = [.text("On "), .arg("runner")]
+        m["sessions.pickerSubscriptionOnly"] = [.plural("count", ["one": [.arg("labels"), .text(" isn’t here: a subscription token runs on Claude Code only.")], "other": [.arg("labels"), .text(" aren’t here: a subscription token runs on Claude Code only.")]])]
+        m["sessions.pickerKeyDeleted"] = [.text("Key deleted")]
+        m["sessions.transcriptYourQuestion"] = [.text("Your question")]
+        m["sessions.transcriptStopped"] = [.text("Stopped")]
+        m["sessions.subagentFilesChanged"] = [.plural("count", ["one": [.arg("count"), .text(" file changed")], "other": [.arg("count"), .text(" files changed")]])]
+        m["sessions.subagentSteps"] = [.plural("count", ["one": [.arg("count"), .text(" step")], "other": [.arg("count"), .text(" steps")]])]
+        m["sessions.subagentDoneOf"] = [.arg("done"), .text(" of "), .arg("total"), .text(" done")]
+        m["sessions.subagentAllDone"] = [.text("All done")]
+        m["sessions.subagentGroup"] = [.arg("count"), .text(" Agents")]
+        m["sessions.consoleCoordinatesProject"] = [.text("This session coordinates a project")]
+        m["sessions.consoleGuestsTip"] = [.text("People you invited can reply")]
+        m["sessions.consoleSharedTip"] = [.text("Shared · anyone with the link")]
+        m["sessions.consoleMergeConflictTip"] = [.text("Merge conflict — needs resolving")]
+        m["sessions.consoleMergeFailedTip"] = [.text("Merge failed")]
+        m["sessions.consoleProjectActions"] = [.text("Project actions")]
+        m["sessions.consoleCompleteUnavailable"] = [.text("Complete unavailable right now")]
+        m["sessions.consoleCompleteEndsRun"] = [.text("Ends the run and moves to Completed")]
+    }
+
+    private static func fillSessionsEn19(_ m: inout [String: [Node]]) {
+        m["sessions.consoleOpenUnavailable"] = [.text("Move to Open unavailable right now")]
+        m["sessions.consoleSessionTitle"] = [.text("Session title")]
+        m["sessions.consoleDraftPreview"] = [.text("Draft: "), .arg("text")]
+        m["sessions.consoleRetryingTip"] = [.text("Retrying — the run resumes on its own")]
+        m["sessions.consoleDisconnectedTip"] = [.text("Disconnected — runner went offline")]
+        m["sessions.consoleFolderLoadFailed"] = [.text("Couldn’t load sessions.")]
+        m["sessions.consoleFolderRefreshFailed"] = [.text("Couldn’t refresh.")]
+        m["sessions.consoleShowAll"] = [.text("Show all "), .arg("count")]
+        m["sessions.consoleSessionStatus"] = [.text("Session status")]
+        m["sessions.consoleLoadingConversation"] = [.text("Loading conversation")]
+        m["sessions.consolePickedComplete"] = [.text("Complete "), .arg("count")]
+        m["sessions.consolePickedTrash"] = [.text("Move "), .arg("count"), .text(" to Trash")]
+        m["sessions.consolePickedOpen"] = [.text("Move "), .arg("count"), .text(" to Open")]
+        m["sessions.consolePickedDelete"] = [.text("Delete "), .arg("count"), .text(" Permanently…")]
+        m["sessions.consolePickedFiled"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to “"), .arg("folder"), .text("”")]
+        m["sessions.consolePickedUnfiled"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved out of their folders")]
+        m["sessions.consoleSelectAll"] = [.text("Select all")]
+        m["sessions.consolePickedPurgeBody"] = [.plural("count", ["one": [.text("This session and its")], "other": [.text("These "), .arg("count"), .text(" sessions and their")]]), .text(" full transcripts will be permanently deleted. This cannot be undone.")]
+        m["sessions.consoleTrashRetention"] = [.text("Auto-deletes after "), .arg("days"), .text(" days")]
+        m["sessions.consoleTrashOf"] = [.arg("workspace"), .text("'s Trash")]
+        m["sessions.consoleThisTrash"] = [.text("this Trash")]
+        m["sessions.consoleEmptyTrashAll"] = [.text("Every session in "), .arg("trash"), .text(" and its full transcript will be permanently deleted. They cannot be recovered.")]
+        m["sessions.consoleEmptyTrashCount"] = [.plural("count", ["one": [.text("The 1 session in "), .arg("trash"), .text(" and its full transcript will be permanently deleted. It cannot be recovered.")], "other": [.text("All "), .arg("count"), .text(" sessions in "), .arg("trash"), .text(" and their full transcripts will be permanently deleted. They cannot be recovered.")]])]
+        m["sessions.consoleSelectedSessions"] = [.text("Selected sessions")]
+        m["sessions.consolePickedCount"] = [.arg("count"), .tag(0, [.text(" selected")])]
+        m["sessions.consoleTrashSomeFailed"] = [.text("Couldn't move "), .arg("failed"), .text(" of "), .arg("total"), .text(" to Trash")]
+        m["sessions.consoleTrashedCount"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to Trash")]
+        m["sessions.consoleUndoTrashCount"] = [.text("Undo moving "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" to Trash")]
+        m["sessions.consoleTrashCountTitle"] = [.text("Move "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" to Trash?")]
+        m["sessions.consoleTrashCountShared"] = [.plural("count", ["one": [.text("One of them has a public link")], "other": [.arg("count"), .text(" of them have public links")]]), .text(", paused while in Trash. Restoring a session turns its link back on.")]
+        m["sessions.consoleCompleteSomeFailed"] = [.text("Couldn't complete "), .arg("failed"), .text(" of "), .arg("total")]
+        m["sessions.consoleCompletedCount"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" completed")]
+        m["sessions.consoleUndoCompleteCount"] = [.text("Undo completing "), .plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
+        m["sessions.consoleOpenSomeFailed"] = [.text("Couldn't move "), .arg("failed"), .text(" of "), .arg("total"), .text(" to Open")]
+        m["sessions.consoleOpenedCount"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" moved to Open")]
+        m["sessions.consolePurgeSomeFailed"] = [.text("Couldn't delete "), .arg("failed"), .text(" of "), .arg("total"), .text(" permanently")]
+        m["sessions.consolePurgedCount"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" permanently deleted")]
+        m["sessions.consoleTrashEmptied"] = [.text("Trash emptied")]
+        m["sessions.consoleEmptyTrashFailed"] = [.text("Couldn't empty Trash")]
+        m["sessions.consoleTrashTitle"] = [.text("Move to Trash?")]
+        m["sessions.consoleTrashShared"] = [.text("Its public link is paused while the session is in Trash. Restoring the session turns the link back on.")]
+        m["sessions.consolePurged"] = [.text("Session permanently deleted")]
+        m["sessions.consolePurgeFailed"] = [.text("Couldn't delete the session permanently")]
+        m["sessions.consolePurgeDetail"] = [.text("This session and its full transcript will be permanently deleted. This cannot be undone.")]
+        m["sessions.consoleDeletePermanently"] = [.text("Delete permanently")]
+        m["sessions.consoleJumpToBeginning"] = [.text("Jump to the beginning")]
+        m["sessions.consoleLoadingEarlier"] = [.text("Loading earlier messages…")]
+        m["sessions.consoleSessionSettings"] = [.text("Session settings")]
+        m["sessions.consoleSessionSettingsEllipsis"] = [.text("Session settings…")]
+        m["sessions.consoleScrollToBottom"] = [.text("Scroll to bottom")]
+        m["sessions.consoleWaitingForWorkspace"] = [.text("Waiting for the workspace…")]
+        m["sessions.consoleMergedLocalPending"] = [.text("Merged into origin/"), .arg("target"), .text("; local sync pending")]
+        m["sessions.consoleMergedInto"] = [.text("Merged into "), .arg("target")]
+        m["sessions.consoleMergeSyncLocal"] = [.text("Sync the local checkout from the recovery panel.")]
+        m["sessions.consoleOpenedPrNumber"] = [.text("Opened pull request #"), .arg("number"), .text(" into "), .arg("target")]
+        m["sessions.consoleOpenedPr"] = [.text("Opened a pull request into "), .arg("target")]
+        m["sessions.consolePrRequired"] = [.arg("target"), .text(" requires a pull request. Orbit merges it once the branch's rules pass.")]
+        m["sessions.consoleMergeFailed"] = [.text("Couldn't merge into "), .arg("target")]
+        m["sessions.consoleMergeAborted"] = [.text("Merge aborted; your branch is unchanged.")]
+        m["sessions.consoleSeeStatusBar"] = [.text("See the status bar for details.")]
+        m["sessions.consoleChangesCommitted"] = [.text("Changes committed")]
+        m["sessions.consoleNothingToCommit"] = [.text("No changes to commit")]
+        m["sessions.consoleCommitFailed"] = [.text("Couldn't commit")]
+        m["sessions.consoleModelSwitched"] = [.text("Model → "), .arg("model")]
+        m["sessions.consoleSendBackFailed"] = [.text("Couldn't send the task back")]
+        m["sessions.consoleRestoreBeforeSending"] = [.text("Restore this session to Open before sending a message")]
+        m["sessions.consoleSessionNotFound"] = [.text("Session not found")]
+        m["sessions.consoleSessionNotFoundSentence"] = [.text("Session not found.")]
+        m["sessions.consoleNotFoundWord"] = [.text("not found")]
+        m["sessions.consoleNextModelFailed"] = [.text("Couldn't try the next model")]
+        m["sessions.consoleCompactFailed"] = [.text("Couldn't compact")]
+        m["sessions.consoleSendFailed"] = [.text("Couldn't send the message")]
+        m["sessions.consoleClearPinFailed"] = [.text("Couldn't clear the task's pin")]
+        m["sessions.consoleStopFailed"] = [.text("Couldn't stop the session")]
+        m["sessions.consoleWithdrawWakeTitle"] = [.text("Withdraw this wake?")]
+        m["sessions.consoleWithdrawWake"] = [.text("Withdraw wake")]
+        m["sessions.consoleKeepQueued"] = [.text("Keep it queued")]
+        m["sessions.consoleWithdrawWakeDetail"] = [.text("If withdrawn, this session is not woken this time, and the watch won't send it again.")]
+        m["sessions.consoleWakeProcessing"] = [.text("This wake is already being processed and cannot be withdrawn")]
+        m["sessions.consoleCannotOpenNow"] = [.text("This session cannot be moved to Open right now.")]
+        m["sessions.consoleCannotCompleteNow"] = [.text("This session cannot be completed right now.")]
+        m["sessions.consoleProjectPage"] = [.text("Project page")]
+        m["sessions.consoleProjectPageLimit"] = [.text("Open the project page to change the daily limit")]
+        m["sessions.consoleDownloadFailed"] = [.text("Couldn't download the HTML")]
+        m["sessions.consolePinFailed"] = [.text("Couldn't pin the session")]
+        m["sessions.consoleUnpinFailed"] = [.text("Couldn't unpin the session")]
+        m["sessions.consoleTagsFailed"] = [.text("Couldn't update the tags")]
+        m["sessions.consoleCleanupFailed"] = [.text("Couldn't clean up the checkout")]
+        m["sessions.consoleMergeStartFailed"] = [.text("Couldn't start the merge")]
+        m["sessions.consoleMergeStartFailedInto"] = [.text("Couldn't start the merge into "), .arg("target")]
+        m["sessions.consoleNoRepairContext"] = [.text("No repair context")]
+        m["sessions.consoleMergeRepair"] = [.text("Merge repair")]
+        m["sessions.consoleRepairHanded"] = [.text("Handed to the existing repair session")]
+        m["sessions.consoleRepairStarted"] = [.text("Repair session started")]
+        m["sessions.consoleRepairOpening"] = [.text("Opening the repair session.")]
+        m["sessions.consoleRepairFailed"] = [.text("Couldn't start the repair session")]
+        m["sessions.consoleConflictStarted"] = [.text("Conflict resolution started")]
+        m["sessions.consoleConflictFailed"] = [.text("Couldn't start resolving the conflict")]
+        m["sessions.consoleCommitHanded"] = [.text("Handed the commit to the session")]
+        m["sessions.consoleCommitHandFailed"] = [.text("Couldn't hand the commit to the session")]
+    }
+
+    private static func fillSessionsEn20(_ m: inout [String: [Node]]) {
+        m["sessions.consoleCommitStartFailed"] = [.text("Couldn't start the commit")]
+        m["sessions.consoleNowTracking"] = [.text("Now tracking "), .arg("branch")]
+        m["sessions.consoleTrackFailed"] = [.text("Couldn't update the tracked branch")]
+        m["sessions.consoleDismissMergeFailed"] = [.text("Couldn't dismiss the merge failure")]
+        m["sessions.consoleProviderFailed"] = [.text("Couldn't switch the provider")]
+        m["sessions.consoleModelFailed"] = [.text("Couldn't change the model")]
+        m["sessions.consoleModeFailed"] = [.text("Couldn't change the mode")]
+        m["sessions.consoleEffortFailed"] = [.text("Couldn't change the effort")]
+        m["sessions.consoleSpeedFailed"] = [.text("Couldn't change the speed")]
+        m["sessions.consoleAccountFailed"] = [.text("Couldn't switch the account")]
+        m["sessions.consolePickSlashCommand"] = [.text("Pick a slash command before sending")]
+        m["sessions.consoleUnknownCommand"] = [.text("/"), .arg("command"), .text(" isn't in this runner's catalog — sending anyway")]
+        m["sessions.consoleNewCoordinatorFailed"] = [.text("Could not start a new coordinator")]
+        m["sessions.consoleReplyingToClaude"] = [.text("Replying to Claude’s question")]
+        m["sessions.consoleReplyingToClaudeAbout"] = [.text("Replying to Claude’s question: "), .arg("question")]
+        m["sessions.consoleReplyToClaude"] = [.text("Reply to Claude’s question…")]
+        m["sessions.consoleResendFailed"] = [.text("Couldn't re-send the message")]
+        m["sessions.consoleAssigneeTriggered"] = [.text("Assignee workspace triggered")]
+        m["sessions.consoleInstallFailed"] = [.text("Couldn't install "), .arg("engine")]
+        m["sessions.consoleAutoRetryOffFailed"] = [.text("Couldn't turn off auto-retry")]
+        m["sessions.consoleAutoRetryOnFailed"] = [.text("Couldn't turn on auto-retry")]
+        m["sessions.consoleSharedFolderGitQueued"] = [.text("Git will be set up when the next session starts")]
+        m["sessions.consoleSharedFolderGitFailed"] = [.text("Couldn't turn on git setup")]
+        m["sessions.consoleSharedFolderConfirmTitle"] = [.text("Initialize git in this folder?")]
+        m["sessions.consoleSharedFolderConfirm"] = [.text("Initialize git")]
+        m["sessions.consoleSharedFolderIsolationOff"] = [.text("Worktree isolation is off for “"), .arg("workspace"), .text("”")]
+        m["sessions.consoleSharedFolderIsolationOffHere"] = [.text("Worktree isolation is off for this workspace")]
+        m["sessions.consoleSharedFolderIsolationOffDetail"] = [.text("Its sessions keep editing the folder directly, without this notice. Turn it back on in the workspace’s settings.")]
+        m["sessions.consoleSharedFolderUndoLabel"] = [.text("Turn worktree isolation back on")]
+        m["sessions.consoleSharedFolderOnFailed"] = [.text("Couldn't turn worktree isolation back on")]
+        m["sessions.consoleSharedFolderOffFailed"] = [.text("Couldn't turn off worktree isolation")]
+        m["sessions.consoleFolderNeedsReply"] = [.plural("count", ["one": [.arg("count"), .text(" session needs")], "other": [.arg("count"), .text(" sessions need")]]), .text(" your reply · "), .arg("sessions")]
+        m["sessions.consoleCollapseFolder"] = [.text("Collapse "), .arg("folder")]
+        m["sessions.consoleExpandFolder"] = [.text("Expand "), .arg("folder")]
+        m["sessions.consoleRestoreToContinue"] = [.text("Restore this session to continue")]
+        m["sessions.consoleSendTask"] = [.text("Send this workspace a task…")]
+        m["sessions.consoleNoneWithTag"] = [.text("No sessions with this tag.")]
+        m["sessions.consoleNoneCompleted"] = [.text("No completed sessions.")]
+        m["sessions.consoleTrashEmpty"] = [.text("Trash is empty.")]
+        m["sessions.consoleResizeList"] = [.text("Resize list column")]
+        m["sessions.consoleDropFiles"] = [.text("Drop files to upload")]
+        m["sessions.consoleBackToSessions"] = [.text("Back to sessions")]
+        m["sessions.consoleOpenProject"] = [.text("Open project")]
+        m["sessions.consoleOpenProjectTitled"] = [.text("Open project · "), .arg("title")]
+        m["sessions.consoleCoordinatorOpen"] = [.text("Coordinator · Open project")]
+        m["sessions.consoleCoordinatorOpenTitled"] = [.text("Coordinator · Open project "), .arg("title")]
+        m["sessions.consoleOpenTask"] = [.text("Open task")]
+        m["sessions.consoleOpenTaskTitled"] = [.text("Open task · "), .arg("title")]
+        m["sessions.consoleTaskOpen"] = [.text("Task · Open task")]
+        m["sessions.consoleTaskOpenTitled"] = [.text("Task · Open task "), .arg("title")]
+        m["sessions.consoleSharedSettings"] = [.text("Anyone with the link can view this session — open its sharing settings")]
+        m["sessions.consoleSharedLive"] = [.text("Shared · Live")]
+        m["sessions.consoleSharedLiveAnyone"] = [.text("Shared · Live — anyone with the link can view")]
+        m["sessions.consoleAgentToolsDown"] = [.text("The agent here cannot reach Orbit's tools — open Agent tools")]
+        m["sessions.consoleAgentToolsNotConnected"] = [.text("Agent tools not connected")]
+        m["sessions.consoleAgentTools"] = [.text("Agent tools")]
+        m["sessions.consoleRestoreToOpen"] = [.text("Restore to Open")]
+        m["sessions.consoleFollow"] = [.text("Follow…")]
+        m["sessions.consolePreparingHtml"] = [.text("Preparing HTML…")]
+        m["sessions.consoleDownloadHtml"] = [.text("Download HTML")]
+        m["sessions.consoleFindInSession"] = [.text("Find in session")]
+        m["sessions.consoleInTrash"] = [.text("In Trash"), .arg("when"), .text(".")]
+        m["sessions.consoleRestoreUnavailableNow"] = [.text("Restore unavailable right now")]
+        m["sessions.consoleRestoreUnavailable"] = [.text("Restore unavailable")]
+        m["sessions.consoleCancelReply"] = [.text("Cancel reply")]
+        m["sessions.consoleThisProject"] = [.text("this project")]
+        m["sessions.consoleNewCoordinatorFor"] = [.text("This starts a new coordinator for "), .arg("project")]
+        m["sessions.consoleNewCoordinatorDetail"] = [.text("the current one is completed when you send. Pick what it runs on above, and say what it should pick up first")]
+        m["sessions.consoleKeepCoordinator"] = [.text("Keep the current coordinator")]
+        m["sessions.consoleKeyFixReady"] = [.text("A message to fix “"), .arg("label"), .text("” is ready.")]
+        m["sessions.subagentChangedFiles"] = [.text("Changed files")]
+        m["sessions.subagentNotCommitted"] = [.text("not committed")]
+        m["sessions.subagentShowsAgents"] = [.text("Shows the agents")]
+        m["sessions.subagentHidesAgents"] = [.text("Hides the agents")]
+        m["sessions.transcriptOpening"] = [.text("Opening…")]
+        m["sessions.transcriptOpenFailed"] = [.text("Couldn't open that file")]
+        m["sessions.transcriptDownloadFailed"] = [.text("Couldn't download that file")]
+        m["sessions.transcriptAgentShowActivity"] = [.text("Show agent activity")]
+        m["sessions.transcriptAgentLatestTool"] = [.text("Latest tool")]
+        m["sessions.transcriptAgentNoDetail"] = [.text("Detailed activity is not available for this agent.")]
+        m["sessions.transcriptAgentNoActivity"] = [.text("No activity received yet.")]
+        m["sessions.transcriptAgentWorking"] = [.text("Working")]
+        m["sessions.transcriptShareHint"] = [.text("Share a read-only link to this session")]
+        m["sessions.transcriptOpenTaskSidebar"] = [.text("Open task sidebar")]
+        m["sessions.transcriptCloseTaskSidebar"] = [.text("Close task sidebar")]
+        m["sessions.transcriptSidebarOpen"] = [.text("Open")]
+        m["sessions.transcriptSidebarClosed"] = [.text("Closed")]
+        m["sessions.transcriptSessionActions"] = [.text("Session actions")]
+        m["sessions.transcriptFilterShown"] = [.text("Shown")]
+        m["sessions.transcriptOpenTask"] = [.text("Open Task")]
+        m["sessions.transcriptStopsRun"] = [.text("Stops the current run")]
+        m["sessions.transcriptJumpToQuestion"] = [.text("Jump to your last question")]
+        m["sessions.transcriptScrollToLatest"] = [.text("Scroll to latest")]
+        m["sessions.transcriptPendingCount"] = [.arg("count"), .text(" pending")]
+        m["sessions.transcriptBandShow"] = [.text("Show the composer")]
+        m["sessions.transcriptBandEmpty"] = [.text("Empty")]
+        m["sessions.transcriptBandAttention"] = [.text("Needs attention")]
+        m["sessions.transcriptBandWatching"] = [.text("Watching: "), .arg("count")]
+        m["sessions.transcriptBandProcesses"] = [.text("Background processes: "), .arg("count")]
+        m["sessions.transcriptBandTasks"] = [.text("Tasks: "), .arg("count")]
+    }
+
+    private static func fillSessionsEn21(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptBandLines"] = [.arg("added"), .text(" lines added, "), .arg("deleted"), .text(" removed")]
+        m["sessions.transcriptBandMerging"] = [.text("Merging…")]
+        m["sessions.transcriptPhotoSave"] = [.text("Save to Photos")]
+        m["sessions.transcriptPhotoSaved"] = [.text("Saved to Photos")]
+        m["sessions.transcriptPhotoSaveFailed"] = [.text("Couldn't Save Image")]
+        m["sessions.transcriptPhotoDenied"] = [.text("Can't Save to Photos")]
+        m["sessions.transcriptPhotoAllow"] = [.text("Allow Orbit to add photos in Settings.")]
+        m["sessions.transcriptPhotoSettings"] = [.text("Open Settings")]
+        m["sessions.transcriptImageFit"] = [.text("Fit to window")]
+        m["sessions.transcriptImageActualSize"] = [.text("Actual size")]
+        m["sessions.transcriptImageCopy"] = [.text("Copy Image")]
+        m["sessions.transcriptImageOf"] = [.text("Image "), .arg("index"), .text(" of "), .arg("count")]
+        m["sessions.transcriptFileOpen"] = [.text("Open file")]
+        m["sessions.transcriptFileDisplay"] = [.text("File display")]
+        m["sessions.transcriptFileSource"] = [.text("Source")]
+        m["sessions.transcriptFileFind"] = [.text("Find in file")]
+        m["sessions.transcriptCopyAll"] = [.text("Copy all")]
+        m["sessions.transcriptWrap"] = [.text("Wrap")]
+        m["sessions.transcriptWrapLines"] = [.text("Wrap lines")]
+        m["sessions.transcriptJumpToTop"] = [.text("Jump to top")]
+        m["sessions.transcriptJumpToEnd"] = [.text("Jump to end")]
+        m["sessions.transcriptSandboxFailed"] = [.text("Sandbox action failed")]
+        m["sessions.transcriptWorkflowScript"] = [.text("Workflow script")]
+        m["sessions.transcriptWorkflowNoCalls"] = [.text("No calls yet")]
+        m["sessions.transcriptToolOutput"] = [.text("Tool output")]
+        m["sessions.transcriptErrorOutput"] = [.text("Error output")]
+        m["sessions.transcriptOutputViewFull"] = [.text("View full output")]
+        m["sessions.transcriptOutputViewAll"] = [.text("View all "), .arg("count"), .text(" lines")]
+        m["sessions.transcriptOutputShowMore"] = [.plural("count", ["one": [.text("Show "), .arg("count"), .text(" more line")], "other": [.text("Show "), .arg("count"), .text(" more lines")]])]
+        m["sessions.transcriptDiffUnchanged"] = [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" unchanged line ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" unchanged lines ⋯")]])]
+        m["sessions.transcriptToolCallFailed"] = [.text("Tool call failed")]
+        m["sessions.transcriptCapacityWaitedSentence"] = [.arg("waited"), .text(".")]
+        m["sessions.messageNotAnswered"] = [.text("The server didn't answer in 20 seconds. Retry sends the same message again; it can't arrive twice.")]
+        m["sessions.pickerPlaceIn"] = [.text("in "), .arg("where")]
+        m["sessions.pickerPlaceFolders"] = [.text("Folders")]
+        m["sessions.pickerPlaceRunsIn"] = [.text("Runs in: "), .arg("place")]
+        m["sessions.pickerPlaceFind"] = [.text("Find a workspace or folder")]
+        m["sessions.pickerEngineNamed"] = [.text("Engine: "), .arg("engine")]
+        m["sessions.pickerReasonHere"] = [.arg("reason"), .text(" on this runner")]
+        m["sessions.pickerReasonNamed"] = [.arg("name"), .text(": "), .arg("reason")]
+        m["sessions.pickerReasonNamedHere"] = [.arg("name"), .text(": "), .arg("reason"), .text(" on this runner")]
+        m["sessions.pickerReasonNamedOn"] = [.arg("name"), .text(": "), .arg("reason"), .text(" on "), .tag(0, [.arg("machine")])]
+        m["sessions.pickerReasonNamedFix"] = [.arg("name"), .text(": "), .arg("reason"), .text(" — fix it on the Machines & models page")]
+        m["sessions.pickerReasonNamedHereFix"] = [.arg("name"), .text(": "), .arg("reason"), .text(" on this runner — fix it on the Machines & models page")]
+        m["sessions.pickerAnthropicUnavailableOn"] = [.text("Anthropic unavailable on "), .tag(0, [.arg("machine")])]
+        m["sessions.pickerUsing"] = [.text("Using "), .tag(0, [.arg("provider")])]
+        m["sessions.pickerCantRun"] = [.arg("engine"), .text(" can’t run: "), .arg("reason")]
+        m["sessions.pickerCantRunHere"] = [.arg("engine"), .text(" can’t run on this runner: "), .arg("reason")]
+        m["sessions.pickerCantRunOn"] = [.arg("engine"), .text(" can’t run on "), .tag(0, [.arg("machine")]), .text(": "), .arg("reason")]
+        m["sessions.pickerNothingRunsHere"] = [.text("Nothing on this runner can run a session yet.")]
+        m["sessions.pickerNothingRunsOn"] = [.text("Nothing on "), .tag(0, [.arg("machine")]), .text(" can run a session yet.")]
+        m["sessions.consoleLandingRetired"] = [.text("This landing view has been retired.")]
+        m["sessions.consoleSessionGone"] = [.text("This session doesn't exist or has been deleted.")]
+        m["sessions.welcomeTitle"] = [.text("Welcome to Orbit")]
+        m["sessions.welcomeTitleNamed"] = [.text("Welcome to Orbit, "), .arg("name")]
+        m["sessions.welcomeLead"] = [.text("Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.")]
+        m["sessions.welcomeComputer"] = [.text("A computer to work on")]
+        m["sessions.welcomeComputerOwn"] = [.text("Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:")]
+        m["sessions.welcomeCopyPrompt"] = [.text("Copy prompt")]
+        m["sessions.welcomeRunYourself"] = [.text("Or run this there yourself:")]
+        m["sessions.welcomeWaitingConnect"] = [.text("Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.")]
+        m["sessions.welcomeNoBrowser"] = [.text("No browser on that machine? Enter its code")]
+        m["sessions.welcomeHavingTrouble"] = [.text("Having trouble?")]
+        m["sessions.welcomeModel"] = [.text("A model to think with")]
+        m["sessions.welcomeModelHelp"] = [.text("Sign in with your Claude or ChatGPT subscription, or use an API key. The sign-in stays on that computer.")]
+        m["sessions.welcomeAfterStepOne"] = [.text("Opens after step 1")]
+        m["sessions.welcomeFirst"] = [.text("Your first message")]
+        m["sessions.welcomeFirstHelp"] = [.text("Pick one to try, or write your own below.")]
+        m["sessions.welcomeExampleWeather"] = [.text("Build a one-page site that shows today’s weather for a city")]
+        m["sessions.welcomeExampleRepo"] = [.text("Read github.com/owner/repo and explain how it is put together")]
+        m["sessions.welcomeExamplePhotos"] = [.text("Write a script that renames my photos by the date they were taken")]
+        m["sessions.welcomePlaceholder"] = [.text("Describe a task for the agent…")]
+        m["sessions.consoleHandoffConfirmTitle"] = [.text("Hand over to a new coordinator?")]
+        m["sessions.consoleHandoffConfirmBody"] = [.text("This coordinator writes a handoff note, then "), .tag(0, [.arg("project")]), .text(" continues in a new conversation that starts from that note. This one is completed — nothing is deleted.")]
+        m["sessions.consoleHandoffConfirmBodyRunning"] = [.text("After the current turn ends, this coordinator writes a handoff note, then "), .tag(0, [.arg("project")]), .text(" continues in a new conversation that starts from that note. This one is completed — nothing is deleted.")]
+        m["sessions.consoleHandoffPhoneBody"] = [.text("This coordinator writes a handoff note, then the project continues in a new conversation."), .plural("count", ["=0": [], "one": [.text(" "), .arg("count"), .text(" pending wait moves over.")], "other": [.text(" "), .arg("count"), .text(" pending waits move over.")]]), .text(" Nothing is deleted.")]
+        m["sessions.consoleHandoffPhoneBodyRunning"] = [.text("After the current turn ends, this coordinator writes a handoff note, then the project continues in a new conversation."), .plural("count", ["=0": [], "one": [.text(" "), .arg("count"), .text(" pending wait moves over.")], "other": [.text(" "), .arg("count"), .text(" pending waits move over.")]]), .text(" Nothing is deleted.")]
+        m["sessions.consoleHandoffNoteRow"] = [.text("Handoff note")]
+        m["sessions.consoleHandoffNoteRowDetail"] = [.text("Written by this coordinator before it hands over. Usually under a minute.")]
+        m["sessions.consoleHandoffWaitsMoveOver"] = [.plural("count", ["one": [.arg("count"), .text(" pending wait moves over")], "other": [.arg("count"), .text(" pending waits move over")]])]
+        m["sessions.consoleHandoffHandOver"] = [.text("Hand over")]
+        m["sessions.consoleHandoffBadge"] = [.text("Handing over")]
+        m["sessions.consoleHandoffWriting"] = [.text("Writing the handoff note")]
+        m["sessions.consoleHandoffCompacting"] = [.text("Compacting…")]
+        m["sessions.consoleHandoffSkipNote"] = [.text("Skip the note")]
+        m["sessions.consoleHandoffCancel"] = [.text("Cancel handover")]
+        m["sessions.consoleHandoffHandingOver"] = [.text("Handing over to a new coordinator…")]
+        m["sessions.consoleHandoffNoteCard"] = [.tag(0, [.text("Handoff")]), .text(" from "), .tag(1, [.text("the previous coordinator")])]
+        m["sessions.consoleHandoffWaitsMovedHere"] = [.plural("count", ["one": [.arg("count"), .text(" wait moved here")], "other": [.arg("count"), .text(" waits moved here")]])]
+        m["sessions.consoleHandoffPausedSuffix"] = [.text(" (paused)")]
+        m["sessions.consoleHandoffWaitSubAgent"] = [.text("SubAgent")]
+        m["sessions.consoleHandoffWaitJob"] = [.text("Background job")]
+        m["sessions.consoleHandoffWaitWakeup"] = [.text("Scheduled wakeup")]
+        m["sessions.consoleHandoffWaitLoop"] = [.text("Wakeup loop")]
+        m["sessions.consoleHandoffHistoryBefore"] = [.plural("decisions", ["one": [.arg("decisions"), .text(" decision")], "other": [.arg("decisions"), .text(" decisions")]]), .text(" and "), .plural("merges", ["one": [.arg("merges"), .text(" merge")], "other": [.arg("merges"), .text(" merges")]]), .text(" before this conversation")]
+        m["sessions.consoleHandoffOpenPrevious"] = [.text("Open previous coordinator")]
+        m["sessions.consoleHandoffHandedOver"] = [.text("Handed over to a new coordinator.")]
+        m["sessions.consoleHandoffOpenIt"] = [.text("Open it")]
+        m["sessions.consoleHandoffWithoutNote"] = [.text("Hand over without a note")]
+        m["sessions.consoleHandoffKeep"] = [.text("Keep this coordinator")]
+    }
+
+    private static func fillSessionsEn22(_ m: inout [String: [Node]]) {
+        m["sessions.consoleHandoffRunsOn"] = [.text("New coordinator runs on")]
+        m["sessions.consoleHandoffSame"] = [.text("Same as this one")]
+        m["sessions.consoleHandoffRunsOnDetail"] = [.text("Pick another if this one's model or provider has stopped working.")]
+        m["sessions.consoleHandoffPickModel"] = [.text("Pick a model…")]
+        m["sessions.consoleHandoffFailedChoice"] = [.arg("label"), .text(" (this one) · "), .arg("reason")]
+        m["sessions.consoleHandoffQuotaUsedUp"] = [.text("Quota used up")]
+        m["sessions.consoleHandoffRefused"] = [.text("Couldn't hand over")]
+        m["sessions.consoleHandoffRefusedReason"] = [.text("Couldn't hand over: "), .arg("reason")]
+        m["sessions.consoleHandoffRefusedSentence"] = [.text("Couldn't hand over: "), .arg("reason"), .text(".")]
+        m["sessions.consoleHandoffNotWritten"] = [.text("The handoff note wasn't written: "), .arg("reason")]
+        m["sessions.consoleHandoffWhyTurnFailed"] = [.text("the turn failed.")]
+        m["sessions.consoleHandoffWhyTurnStopped"] = [.text("the turn was stopped.")]
+        m["sessions.consoleHandoffWhyTimedOut"] = [.text("the turn timed out.")]
+        m["sessions.consoleHandoffWhyEmptyNote"] = [.text("the reply was empty.")]
+        m["sessions.consoleHandoffWhyReplaceFailed"] = [.text("the new coordinator could not be opened.")]
+        m["sessions.consoleHandoffWhyCantRun"] = [.text("the model of this coordinator could not start. Pick another model and hand over without a note.")]
+        m["sessions.composerCompact"] = [.text("Compact")]
+        m["sessions.composerCompactDetail"] = [.text("Summarize earlier turns and keep going here.")]
+        m["sessions.composerCompactWhileRunning"] = [.text("Available when this turn ends.")]
+        m["sessions.composerNewCoordinator"] = [.text("Start a new coordinator")]
+        m["sessions.composerNewCoordinatorDetail"] = [.text("This one writes a handoff note, then the project continues in a fresh conversation.")]
+        m["sessions.composerNewCoordinatorWhileRunning"] = [.text("Begins after this turn ends: a handoff note, then a fresh conversation.")]
+        m["sessions.consoleSettingsLabels"] = [.text("Labels")]
+        m["sessions.consoleSettingsLinkLive"] = [.text("Live · anyone with the link can read it")]
+        m["sessions.consoleSettingsLinkOff"] = [.text("Off · only you can open this session")]
+        m["sessions.consoleSettingsLinkOffFailed"] = [.text("Couldn't turn off the link")]
+        m["sessions.consoleSettingsCopyFailed"] = [.text("Couldn't copy")]
+        m["sessions.consoleSettingsEnvironment"] = [.text("Environment")]
+        m["sessions.consoleSettingsEnvironmentNote"] = [.text("Applies when the engine next starts")]
+        m["sessions.consoleSettingsWorktree"] = [.text("This session's worktree")]
+        m["sessions.consoleSettingsWorktreeOn"] = [.text("This session's worktree on "), .arg("runner")]
+        m["sessions.consoleSettingsFolder"] = [.text("The workspace's folder")]
+        m["sessions.consoleSettingsFolderOn"] = [.text("The workspace's folder on "), .arg("runner")]
+        m["sessions.consoleSettingsCompactAt"] = [.text("Compact at")]
+        m["sessions.consoleSettingsCompactAtHint"] = [.text("Claude Code summarizes the conversation near this size")]
+        m["sessions.consoleSettingsTokenCount"] = [.arg("count"), .text(" tokens")]
+        m["sessions.consoleSettingsVariables"] = [.text("Variables")]
+        m["sessions.consoleSettingsAddVariable"] = [.text("Add variable")]
+        m["sessions.consoleSettingsVariableName"] = [.text("Variable name")]
+        m["sessions.consoleSettingsVariableValue"] = [.text("Variable value")]
+        m["sessions.consoleSettingsValuePlaceholder"] = [.text("value")]
+        m["sessions.consoleSettingsValueOf"] = [.text("Value of "), .arg("name")]
+        m["sessions.consoleSettingsBadName"] = [.text("Use letters, digits and _ for the name, not starting with a digit or ORBIT_")]
+        m["sessions.consoleSettingsWaiting"] = [.arg("name"), .text(" is waiting for the engine to restart.")]
+        m["sessions.consoleSettingsWaitingNew"] = [.text("New variables are waiting for the engine to restart.")]
+        m["sessions.consoleSettingsRestartRunning"] = [.text("A turn is running. Orbit restarts the engine with the new variables when it ends. The conversation is kept.")]
+        m["sessions.consoleSettingsRestartNow"] = [.text("Restart starts the engine again with the new variables. The conversation is kept.")]
+        m["sessions.consoleSettingsRestartAfter"] = [.text("Restart after this turn")]
+        m["sessions.consoleSettingsRestartQueued"] = [.text("The engine restarts when this turn ends")]
+        m["sessions.consoleSettingsRestarting"] = [.text("Restarting the engine")]
+        m["sessions.consoleSettingsRestartFailed"] = [.text("Couldn't restart the engine")]
+        m["sessions.consoleSettingsNotificationsNote"] = [.text("iOS and Android")]
+        m["sessions.consoleSettingsWhenFinishes"] = [.text("When the session finishes")]
+        m["sessions.consoleSettingsWhenNeedsYou"] = [.text("When it needs you")]
+        m["sessions.consoleSettingsNeedsYouHint"] = [.text("Approvals and questions")]
+        m["sessions.consoleSettingsInherit"] = [.text("As in Settings ("), .arg("value"), .text(")")]
+        m["sessions.consoleSettingsNotify"] = [.text("Notify")]
+        m["sessions.consoleSettingsDontNotify"] = [.text("Don't notify")]
+        m["sessions.consoleSettingsMute"] = [.text("Mute this session")]
+        m["sessions.consoleSettingsMuteHint"] = [.text("No notifications at all, until you turn this off")]
+        m["sessions.consoleSettingsInfo"] = [.text("Info")]
+        m["sessions.consoleSettingsTokens"] = [.text("Tokens")]
+        m["sessions.consoleSettingsTokensDetail"] = [.text("in "), .arg("input"), .text(" · out "), .arg("output"), .text(" · cache "), .arg("cache")]
+        m["sessions.consoleSettingsTurns"] = [.plural("count", ["one": [.arg("count"), .text(" turn")], "other": [.arg("count"), .text(" turns")]])]
+        m["sessions.consoleSettingsSessionId"] = [.text("Session ID")]
+        m["sessions.consoleSettingsCopySessionId"] = [.text("Copy session ID")]
+        m["sessions.consoleSettingsSessionIdCopied"] = [.text("Session ID copied")]
+        m["sessions.consoleSettingsEngineSession"] = [.text("Engine session")]
+        m["sessions.consoleSettingsCopyEngineSessionId"] = [.text("Copy engine session ID")]
+        m["sessions.consoleSettingsEngineSessionIdCopied"] = [.text("Engine session ID copied")]
+        m["sessions.consoleSettingsClose"] = [.text("Close session settings")]
+        m["sessions.consoleCopyBranch"] = [.text("Copy branch name")]
+        m["sessions.consoleBranchCopied"] = [.text("Branch name copied")]
+        m["sessions.consoleBranchCopyFailed"] = [.text("Couldn't copy the branch name")]
+        m["sessions.consoleWorktreeFiles"] = [.text("· "), .plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])]
+        m["sessions.consoleWorktreeFilesCommitted"] = [.text("· "), .plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]]), .text(" · committed")]
+        m["sessions.consoleMergeInto"] = [.text("Merge into "), .arg("target")]
+        m["sessions.consoleRetryMergeTo"] = [.text("Retry merge to "), .arg("target")]
+        m["sessions.consoleMergeBranchInto"] = [.text("Merge this branch into "), .arg("target")]
+        m["sessions.consoleMergeElsewhere"] = [.text("Merge into another branch")]
+        m["sessions.consoleMergeChooseBranch"] = [.text("Choose a branch to merge into")]
+        m["sessions.consoleMergeSelected"] = [.text("selected")]
+        m["sessions.consoleMergeNoBranches"] = [.text("No matching branches")]
+        m["sessions.consoleMergeSearchBranches"] = [.text("Search branches…")]
+        m["sessions.consoleMerged"] = [.text("✓ Merged")]
+        m["sessions.consoleMergedArrow"] = [.text("✓ Merged → "), .arg("target")]
+        m["sessions.consoleMergeAlreadyIn"] = [.text("This branch is already in "), .arg("target")]
+        m["sessions.consoleMergeIn"] = [.text("✓ In "), .arg("target")]
+        m["sessions.consoleMergePrOpen"] = [.text("Pull request open")]
+        m["sessions.consoleMergeConflictWith"] = [.text("Merge conflict with "), .arg("target")]
+        m["sessions.consoleMergeConflictAborted"] = [.text("The merge was aborted and nothing changed.")]
+        m["sessions.consoleMergeConflictUse"] = [.text("Use "), .tag(0, [.arg("action")]), .text(", or resolve it by hand:")]
+        m["sessions.consoleMergeConflictByHand"] = [.text("Resolve it by hand:")]
+        m["sessions.consoleMergeConflictInWorktree"] = [.text("In the session’s worktree")]
+        m["sessions.consoleMergeConflictInRepo"] = [.text("Then in the repo")]
+        m["sessions.consoleMergeConflictHint"] = [.text("Merge conflict — aborted, working tree left clean. Resolve it from the panel below.")]
+        m["sessions.consoleMergeConflictResume"] = [.text("Resume the session to have its workspace rebase onto "), .arg("target"), .text(" and resolve it.")]
+        m["sessions.consoleMergeFailedHint"] = [.text("Merge failed — see the panel below.")]
+        m["sessions.consoleMergeFailedNothing"] = [.text("Merge failed — nothing was changed.")]
+        m["sessions.consoleMergeResuming"] = [.text("Resuming…")]
+    }
+
+    private static func fillSessionsEn23(_ m: inout [String: [Node]]) {
+        m["sessions.consoleRepoUnmerged"] = [.text("an unresolved merge")]
+        m["sessions.consoleRepoMerge"] = [.text("an unfinished merge")]
+        m["sessions.consoleRepoRebase"] = [.text("an unfinished rebase")]
+        m["sessions.consoleRepoCherryPick"] = [.text("an unfinished cherry-pick")]
+        m["sessions.consoleRepoRevert"] = [.text("an unfinished revert")]
+        m["sessions.consoleRepoOther"] = [.text("a half-finished git operation")]
+        m["sessions.consoleRepoStuck"] = [.text("⚠ This machine’s checkout is stuck in "), .arg("state"), .text(" — merges are blocked for every session here, not just this one.")]
+        m["sessions.consoleRepoCleaning"] = [.text("Cleaning up…")]
+        m["sessions.consoleRepoCleanUp"] = [.text("Clean up checkout")]
+        m["sessions.consoleRepoMoreFiles"] = [.text(" (+"), .arg("count"), .text(" more)")]
+        m["sessions.consoleDivergedTip"] = [.text("This worktree is on \""), .arg("worktree"), .text("\", which Orbit isn't tracking — the session tracks \""), .arg("tracked"), .text("\". Adopt it to merge and diff the work on this branch.")]
+        m["sessions.consoleDivergedOn"] = [.text("⚠ On "), .arg("branch")]
+        m["sessions.consoleAdopt"] = [.text("Adopt")]
+        m["sessions.consoleAdopting"] = [.text("Adopting…")]
+        m["sessions.consoleCommitting"] = [.text("Committing…")]
+        m["sessions.consoleRetryCommit"] = [.text("Retry commit")]
+        m["sessions.consoleCommitTip"] = [.text("Commit the worktree changes onto this branch")]
+        m["sessions.consoleCommitTipWait"] = [.text("Wait for the current turn to finish before committing")]
+        m["sessions.consoleCommitTipFailed"] = [.text("Commit failed — try again")]
+        m["sessions.consoleGitOutputShow"] = [.text("Show git output ▸")]
+        m["sessions.consoleGitOutputHide"] = [.text("Hide git output ▾")]
+        m["sessions.consoleSharedFolderNotGit"] = [.text("⚠ "), .tag(0, [.arg("folder")]), .text(" isn’t a git repository")]
+        m["sessions.consoleSharedFolderNotGitHere"] = [.text("⚠ This folder isn’t a git repository")]
+        m["sessions.consoleSharedFolderNoBranch"] = [.text("⚠ No branch for this session: it edits "), .tag(0, [.arg("folder")]), .text(" directly")]
+        m["sessions.consoleSharedFolderNoBranchHere"] = [.text("⚠ No branch for this session: it edits the folder directly")]
+        m["sessions.consoleSharedFolderNotGitDetail"] = [.text("Sessions here edit the folder directly: no branch or diff to review, and sessions running at the same time can overwrite each other’s changes.")]
+        m["sessions.consoleSharedFolderNoBranchDetail"] = [.text("The folder is a git repository, but git couldn’t add a worktree for this session. A repository with no commits has nothing to branch from.")]
+        m["sessions.consoleSharedFolderInitialize"] = [.text("Initialize git…")]
+        m["sessions.consoleSharedFolderKeep"] = [.text("Keep it as a plain folder")]
+        m["sessions.consoleSharedFolderKeepHelp"] = [.text("Keep it as a plain folder: turns off worktree isolation for this workspace")]
+        m["sessions.consoleSharedFolderHide"] = [.text("Hide for this session")]
+        m["sessions.consoleSharedFolderWillIn"] = [.text("When the next session starts in “"), .arg("workspace"), .text("”, Orbit will:")]
+        m["sessions.consoleSharedFolderWillHere"] = [.text("When the next session starts in this workspace, Orbit will:")]
+        m["sessions.consoleSharedFolderStepInit"] = [.text("run "), .tag(0, [.text("git init")])]
+        m["sessions.consoleSharedFolderStepIgnore"] = [.text("add a "), .tag(0, [.text(".gitignore")]), .text(" for dependencies, build output and "), .tag(1, [.text(".env")]), .text(" files, unless the folder has one")]
+        m["sessions.consoleSharedFolderStepCommit"] = [.text("commit the existing files as “orbit: baseline”. Nothing is pushed anywhere.")]
+        m["sessions.consoleSharedFolderAfter"] = [.text("Each new session then works on its own branch, with a diff you review and merge. This session keeps editing the folder directly.")]
+        m["sessions.consoleDiffCommitted"] = [.text("committed")]
+        m["sessions.consoleDiffWorking"] = [.text("working changes")]
+        m["sessions.consoleDiffBinary"] = [.text("binary")]
+        m["sessions.consoleDiffOpen"] = [.text("View diff · "), .arg("path")]
+        m["sessions.consoleDiffCommitFile"] = [.text("Commit "), .arg("path")]
+        m["sessions.consoleDiffMaximize"] = [.text("Maximize")]
+        m["sessions.consoleDiffMaximizeTip"] = [.text("Maximize to full screen")]
+        m["sessions.consoleDiffRestore"] = [.text("Restore")]
+        m["sessions.consoleDiffRestoreTip"] = [.text("Restore to side panel")]
+        m["sessions.consoleDiffResizeTip"] = [.text("Drag to resize · double-click to reset")]
+        m["sessions.consoleDiffResizeList"] = [.text("Resize file list")]
+        m["sessions.consoleDiffSelect"] = [.text("Select a file to view its diff")]
+        m["sessions.consoleDiffPrevious"] = [.text("Previous file")]
+        m["sessions.consoleDiffNext"] = [.text("Next file")]
+        m["sessions.consoleDiffView"] = [.text("Diff view")]
+        m["sessions.consoleDiffUnified"] = [.text("Unified")]
+        m["sessions.consoleDiffSplit"] = [.text("Split")]
+        m["sessions.consoleDiffBinaryNone"] = [.text("Binary file — no diff to preview")]
+        m["sessions.consoleDiffTooLarge"] = [.text("Diff too large to preview inline")]
+        m["sessions.consoleDiffLoading"] = [.text("Loading diff…")]
+        m["sessions.consoleDiffRefreshing"] = [.text("Refreshing diff…")]
+        m["sessions.consoleDiffNone"] = [.text("No diff to preview")]
+        m["sessions.consoleDiffMoreRows"] = [.text("Show "), .arg("count"), .text(" more rows")]
+        m["sessions.pickerCursorReinstallCli"] = [.text("Reinstall "), .arg("cli")]
+        m["sessions.pickerCursorMachineFooter"] = [.text("Orbit keeps these CLIs updated every 30 min — "), .arg("cli"), .text(" stays on the version Orbit pins. Sign-ins live on this machine — a session spends that subscription, nothing to paste.")]
+        m["sessions.pickerCursorEngineFooter"] = [.text("Orbit keeps "), .arg("cli"), .text(" on the version it pins, "), .arg("version"), .text(". Sign-ins live on this machine — a session spends that account’s Cursor plan.")]
+        m["sessions.pickerCursorUsageUnknown"] = [.text("Usage unavailable — Cursor doesn’t report how much of this account’s usage is left.")]
+        m["sessions.pickerCursorUsageFree"] = [.text("Usage unavailable — Cursor doesn’t report how many of the Free plan’s requests are left.")]
+        m["sessions.pickerCursorUsagePlan"] = [.text("Usage unavailable — Cursor doesn’t report how much of the "), .arg("plan"), .text(" plan’s usage is left.")]
+        m["sessions.pickerCursorCentsLeft"] = [.arg("amount"), .text(" left")]
+        m["sessions.pickerCursorKeyRejected"] = [.text("Rejected")]
+        m["sessions.pickerCursorKeyValid"] = [.text("Valid")]
+        m["sessions.pickerCursorKeyNotChecked"] = [.text("Not checked yet")]
+        m["sessions.pickerCursorCheckRejected"] = [.text("Cursor said “The provided API key is invalid.” Paste a new key on the web, then check again.")]
+        m["sessions.pickerCursorCheckUnreachable"] = [.text("Couldn’t reach Cursor from the runner that checks keys. The key itself may be fine.")]
+        m["sessions.pickerCursorCheckHow"] = [.text("A runner with "), .arg("cli"), .text(" checks the key with Cursor (no request is spent).")]
+        m["sessions.pickerCursorKeyBilled"] = [.text("Billed to this key’s Cursor plan")]
+        m["sessions.pickerCursorKeyRuns"] = [.text("Pick it for a "), .arg("cli"), .text(" session in the composer’s model menu → Provider. It runs no other engine.")]
+        m["sessions.pickerCursorKeyPage"] = [.text("Adding or changing a key happens on the web. Turning it off there stops it on "), .arg("cli"), .text(".")]
+        m["sessions.transcriptAgentTools"] = [.text("Agent Tools")]
+        m["sessions.transcriptJumpToLatest"] = [.text("Jump to latest")]
+        m["sessions.transcriptLoadingNewer"] = [.text("Loading newer messages…")]
+        m["sessions.transcriptInterruptedByRestart"] = [.text("Interrupted — the runner restarted")]
+        m["sessions.transcriptLineCount"] = [.plural("count", ["one": [.arg("total"), .text(" line")], "other": [.arg("total"), .text(" lines")]])]
+        m["sessions.transcriptLineOf"] = [.text("Line "), .arg("line"), .text(" of "), .arg("total")]
+        m["sessions.transcriptLineHud"] = [.text("Line "), .arg("line"), .text(" / "), .arg("total")]
+        m["sessions.transcriptFindPlaceholder"] = [.text("Find in session…")]
+        m["sessions.transcriptFindSearching"] = [.text("Searching…")]
+        m["sessions.transcriptFindNewestFirst"] = [.text("Newest first")]
+        m["sessions.transcriptFindOlder"] = [.text("older history")]
+        m["sessions.transcriptFindPrevious"] = [.text("Previous match")]
+        m["sessions.transcriptFindNext"] = [.text("Next match")]
+        m["sessions.transcriptFindClose"] = [.text("Close find")]
+        m["sessions.transcriptFindClear"] = [.text("Clear search")]
+        m["sessions.transcriptFindEdit"] = [.text("Edit search")]
+        m["sessions.transcriptFindHint"] = [.text("Search messages, tool calls, and thinking across the entire session.")]
+        m["sessions.transcriptFindFailed"] = [.text("Couldn't search this session.")]
+        m["sessions.transcriptFindMatches"] = [.plural("count", ["one": [.arg("total"), .text(" match")], "other": [.arg("total"), .text(" matches")]])]
+        m["sessions.transcriptFindShownOf"] = [.arg("shown"), .text(" of "), .arg("total"), .text(" matches")]
+        m["sessions.transcriptFindCountOf"] = [.arg("shown"), .text(" of "), .arg("total")]
+        m["sessions.transcriptFindThinking"] = [.text("Thinking")]
+        m["sessions.transcriptFindError"] = [.text("Error")]
+        m["sessions.composerResetsAt"] = [.text("Resets "), .arg("time")]
+    }
+
+    private static func fillSessionsEn24(_ m: inout [String: [Node]]) {
+        m["sessions.composerPercentLeft"] = [.arg("percent"), .text("% left")]
+        m["sessions.composerPercentRemaining"] = [.arg("percent"), .text("% remaining")]
+        m["sessions.composerWindowFiveHourLimit"] = [.text("5h limit")]
+        m["sessions.composerWindowDailyLimit"] = [.text("Daily limit")]
+        m["sessions.composerWindowWeeklyLimit"] = [.text("Weekly limit")]
+        m["sessions.composerWindowMonthlyLimit"] = [.text("Monthly limit")]
+        m["sessions.composerWindowAnnualLimit"] = [.text("Annual limit")]
+        m["sessions.composerWindowWeeklyAll"] = [.text("Weekly · all models")]
+        m["sessions.composerWindowUsageLimit"] = [.text("Usage limit")]
+        m["sessions.composerWindowSecondaryLimit"] = [.text("Secondary usage limit")]
+        m["sessions.composerWindowFiveHour"] = [.text("5-hour")]
+        m["sessions.composerWindowFiveHourShort"] = [.text("5h")]
+        m["sessions.composerWindowWeekly"] = [.text("Weekly")]
+        m["sessions.composerWindowNamed"] = [.arg("name"), .text(" limit")]
+        m["sessions.pickerManagedBy"] = [.text("Managed by "), .arg("engine")]
+        m["sessions.composerBlockedResume"] = [.text("This session cannot be resumed right now.")]
+        m["sessions.composerBlockedResumeTrashed"] = [.text("Move this session to Open before resuming.")]
+        m["sessions.composerBlockedResumeEnding"] = [.text("This session is ending. Try again when it finishes.")]
+        m["sessions.composerBlockedResumeActive"] = [.text("This session is still active and does not need to be resumed.")]
+        m["sessions.composerBlockedResumeNotStarted"] = [.text("This session never started, so there is no context to resume.")]
+        m["sessions.composerBlockedResumeNoContext"] = [.text("The previous session context is no longer available.")]
+        m["sessions.composerBlockedResumeNoRunner"] = [.text("No runner is assigned to this session.")]
+        m["sessions.composerBlockedResumeOffline"] = [.text("The assigned runner is offline.")]
+        m["sessions.composerBlockedSend"] = [.text("This session cannot accept messages right now.")]
+        m["sessions.composerBlockedSendTrashed"] = [.text("Move this session to Open before sending a message.")]
+        m["sessions.composerBlockedSendEnding"] = [.text("This session is ending and cannot accept messages right now.")]
+        m["sessions.composerBlockedSendNoRunner"] = [.text("This session has no assigned runner and cannot accept messages.")]
+        m["sessions.composerBlockedSendOffline"] = [.text("The assigned runner is offline, so this session cannot accept messages.")]
+        m["sessions.transcriptBackgroundSpoken"] = [.text("Background processes, "), .arg("summary")]
+        m["sessions.transcriptBackgroundTitle"] = [.text("Background processes")]
+        m["sessions.transcriptBackgroundHide"] = [.text("Hide background processes")]
+        m["sessions.transcriptBackgroundProcess"] = [.text("Background process")]
+        m["sessions.transcriptBackgroundTotal"] = [.arg("count"), .text(" total")]
+        m["sessions.transcriptBackgroundNoOutput"] = [.text("No output captured yet — either the process hasn't written any, or the agent hasn't read its .output file.")]
+        m["sessions.transcriptNoProgress"] = [.text("No progress reported yet.")]
+        m["sessions.transcriptGoToCard"] = [.text("Go to card")]
+        m["sessions.transcriptShowOutput"] = [.text("Show output")]
+        m["sessions.transcriptHideOutput"] = [.text("Hide output")]
+        m["sessions.transcriptShowsOutput"] = [.text("Shows the output")]
+        m["sessions.transcriptHidesOutput"] = [.text("Hides the output")]
+        m["sessions.transcriptFullMessageFailed"] = [.text("Couldn't load full message · Retry")]
+        m["sessions.transcriptReadFullMessage"] = [.text("Read full message")]
+        m["sessions.transcriptFullOutputFailed"] = [.text("Couldn't load full output · Retry")]
+        m["sessions.transcriptAnotherSession"] = [.text("another Orbit session")]
+        m["sessions.transcriptAssistant"] = [.text("Assistant")]
+        m["sessions.transcriptNotice"] = [.text("Notice")]
+        m["sessions.transcriptLive"] = [.arg("label"), .text(" · Live")]
+        m["sessions.transcriptSubagentLabel"] = [.text("Subagent · "), .arg("label")]
+        m["sessions.transcriptShowOptions"] = [.text("Show options")]
+        m["sessions.transcriptHideOptions"] = [.text("Hide options")]
+        m["sessions.transcriptResultComplete"] = [.text("Complete")]
+        m["sessions.transcriptAwaitingResult"] = [.text("Awaiting result")]
+        m["sessions.transcriptOutput"] = [.text("Output")]
+        m["sessions.transcriptOpenSubagent"] = [.text("Open subagent transcript")]
+        m["sessions.transcriptCloseSubagent"] = [.text("Close subagent transcript")]
+        m["sessions.transcriptSubagentRecords"] = [.arg("count"), .text(" subagent records")]
+        m["sessions.transcriptShowMessage"] = [.text("Show message")]
+        m["sessions.transcriptHideMessage"] = [.text("Hide message")]
+        m["sessions.transcriptSignInFailed"] = [.text("Sign-in failed")]
+        m["sessions.transcriptShowThinking"] = [.text("Show thinking")]
+        m["sessions.transcriptHideThinking"] = [.text("Hide thinking")]
+        m["sessions.transcriptShowSteps"] = [.text("Show steps")]
+        m["sessions.transcriptHideSteps"] = [.text("Hide steps")]
+        m["sessions.transcriptResultImage"] = [.text("Tool result image")]
+        m["sessions.transcriptOrbitAttached"] = [.text("Orbit attached: "), .arg("label")]
+        m["sessions.transcriptRecordedByOrbit"] = [.text("Recorded by Orbit")]
+        m["sessions.transcriptOpenSenderSession"] = [.text("Open sender session")]
+        m["sessions.transcriptOpenReviewerSession"] = [.text("Open reviewer session")]
+        m["sessions.transcriptNotConnected"] = [.text("Task and project details are not connected yet.")]
+        m["sessions.transcriptSessionUnavailable"] = [.text("Session unavailable")]
+        m["sessions.transcriptMessagesFailed"] = [.text("Couldn't load messages")]
+        m["sessions.transcriptLoadingEarlier"] = [.text("Loading earlier messages")]
+        m["sessions.transcriptTheEngine"] = [.text("The engine")]
+        m["sessions.transcriptInstallingNamed"] = [.text("Installing "), .arg("name"), .text("…")]
+        m["sessions.transcriptInstallFailed"] = [.text("Couldn't install "), .arg("name"), .text(" — "), .arg("error"), .text(".")]
+        m["sessions.transcriptAutoRetryChangeFailed"] = [.text("Couldn't change auto-retry — "), .arg("error"), .text(".")]
+        m["sessions.transcriptSignInOnRunner"] = [.text("Sign in to "), .arg("engine"), .text(" on the runner this session belongs to.")]
+        m["sessions.transcriptReadyOn"] = [.text("Ready to run on "), .arg("provider")]
+        m["sessions.transcriptPositionFailed"] = [.text("Couldn't save reading position. Keep this session open and retry.")]
+        m["sessions.transcriptMessageNotHere"] = [.text("That message is not in this session")]
+        m["sessions.transcriptCancelFailed"] = [.text("Couldn't cancel the message")]
+        m["sessions.transcriptSandboxActionFailed"] = [.text("The sandbox action failed.")]
+        m["sessions.composerWindowDaily"] = [.text("Daily")]
+        m["sessions.composerWindowMonthly"] = [.text("Monthly")]
+        m["sessions.composerWindowAnnual"] = [.text("Annual")]
+        m["sessions.composerWindowUsage"] = [.text("Usage")]
+        m["sessions.composerWindowSecondary"] = [.text("Secondary usage")]
+        m["sessions.pickerModeUnconfirmed"] = [.text("Mode unconfirmed")]
+        m["sessions.pickerModeScheduled"] = [.text("Scheduled runs always use Auto.")]
+        m["sessions.pickerModeRootAsked"] = [.text("You asked for Bypass, which can’t run on a root runner.")]
+        m["sessions.pickerModePickAuto"] = [.text("Claude started below the Auto you asked for. Pick Auto to switch it.")]
+        m["sessions.pickerModeSwitchingTo"] = [.arg("from"), .text(", switching to "), .arg("to")]
+        m["sessions.consoleModeChangedTo"] = [.text("Mode changed to "), .tag(0, [.arg("mode")])]
+        m["sessions.pickerEngineFooter"] = [.text("Pick the provider and account in the composer's model menu.")]
+        m["sessions.pickerPlaceFoldersIn"] = [.text("Folders in "), .arg("workspace")]
+        m["sessions.pickerNewWorkspaceOn"] = [.text("New workspace on")]
+        m["sessions.pickerWorkspacesHeld"] = [.plural("count", ["=0": [.text("No workspaces yet")], "one": [.arg("count"), .text(" workspace")], "other": [.arg("count"), .text(" workspaces")]])]
+        m["sessions.composerSwitchInFlight"] = [.text("The turn in flight finishes on "), .arg("from"), .text(". Your next one uses "), .arg("to"), .text(".")]
+        m["sessions.composerSwitchNext"] = [.text("Your next message uses "), .arg("to"), .text(".")]
+        m["sessions.composerCannotReceive"] = [.text("This session cannot receive messages.")]
+    }
+
+    private static func fillSessionsEn25(_ m: inout [String: [Node]]) {
+        m["sessions.composerRestoreFirst"] = [.text("Restore this session before sending.")]
+        m["sessions.composerStateUnavailable"] = [.text("Session state is unavailable.")]
+        m["sessions.composerRetryWorkspace"] = [.text("Retry workspace")]
+        m["sessions.composerWorkspaceNoId"] = [.text("The server didn't answer the workspace's id.")]
+        m["sessions.composerRunnerGone"] = [.text("This runner is no longer on your account.")]
+        m["sessions.composerRunnerUnavailable"] = [.text("Runner is unavailable.")]
+        m["sessions.composerRunnerNotAssigned"] = [.text("Runner is not assigned.")]
+        m["sessions.composerNoMachineCanStart"] = [.text("No machine can start this session.")]
+        m["sessions.composerUploadNoId"] = [.text("Upload response has no attachment id.")]
+        m["sessions.composerAddImage"] = [.text("Add an image")]
+        m["sessions.composerAttachments"] = [.plural("count", ["one": [.arg("count"), .text(" attachment")], "other": [.arg("count"), .text(" attachments")]])]
+        m["sessions.composerSizeZero"] = [.text("Zero KB")]
+        m["sessions.composerSizeBytes"] = [.arg("count"), .text(" bytes")]
+        m["sessions.welcomeUseApiKey"] = [.text("Use an API key instead")]
+        m["sessions.welcomeKeyHint"] = [.text("Signing in fixes this runner. A key is account-wide — switch to its model to use it.")]
+        m["sessions.welcomeInstallCommand"] = [.text("Install command")]
+        m["sessions.consoleManagedRetryFailed"] = [.text("Couldn't retry the managed runner")]
+        m["sessions.consoleManagedSetUpFailed"] = [.text("Couldn't set up the managed runner")]
+        m["sessions.consoleManagedWakeFailed"] = [.text("Couldn't wake the managed runner")]
+        m["sessions.pickerPickedBy"] = [.text("Picked by "), .arg("engine")]
+        m["sessions.transcriptDshRunnerPredates"] = [.text("This runner predates DeepSeek Harness. It updates itself when no session is running on it.")]
+        m["sessions.consoleMachinesNone"] = [.text("No machines attached. Add a machine to start new sessions in this workspace.")]
+        m["sessions.consolePreviousAvailable"] = [.text("Previous conversations are still available.")]
+        m["sessions.consoleAllConversations"] = [.text("All conversations")]
+        m["sessions.composerAttachMachine"] = [.text("Attach a machine to start a session")]
+        m["sessions.consoleGithubNoPage"] = [.text("The server named no GitHub page to open")]
+        m["sessions.consoleManagedOpenMachines"] = [.text("Open Machines & models")]
+        m["sessions.consoleManagedSetUp"] = [.text("Set up")]
+        m["sessions.consoleManagedSetupTitle"] = [.text("Set up a managed runner")]
+        m["sessions.consoleManagedSetupDetail"] = [.text("This Orbit server can run a runner for you, so you can start sessions without setting up a machine of your own.")]
+        m["sessions.consoleManagedNoneTitle"] = [.text("No managed runner")]
+        m["sessions.consoleManagedNoneDetail"] = [.text("This Orbit server does not give your account a managed runner. Your own runners are unaffected.")]
+        m["sessions.consoleManagedPreparing"] = [.text("Preparing")]
+        m["sessions.consoleManagedPreparingTitle"] = [.text("Preparing your managed runner")]
+        m["sessions.consoleManagedPreparingDetail"] = [.text("Orbit is setting up a runner for you. Sessions can start here once it is ready.")]
+        m["sessions.consoleManagedWaking"] = [.text("Waking up…")]
+        m["sessions.consoleManagedWakingTitle"] = [.text("Waking your managed runner")]
+        m["sessions.consoleManagedWakingDetail"] = [.text("It is starting again. Messages sent meanwhile wait for it and run once it is up.")]
+        m["sessions.consoleManagedNeedsModel"] = [.text("Needs a model")]
+        m["sessions.consoleManagedNeedsModelTitle"] = [.text("Your managed runner needs a model")]
+        m["sessions.consoleManagedNeedsModelDetail"] = [.text("None of its runtimes is signed in yet and none of your model keys runs on it, so it cannot start a session. Sign one in, or add a model key, from the Machines & models page.")]
+        m["sessions.consoleManagedWaitingCapacity"] = [.text("Waiting for capacity")]
+        m["sessions.consoleManagedWaitingCapacityDetail"] = [.text("The managed environment has no room for it right now. It starts by itself when room frees up.")]
+        m["sessions.consoleManagedReady"] = [.text("Ready")]
+        m["sessions.consoleManagedReadyTitle"] = [.text("Managed runner ready")]
+        m["sessions.consoleManagedReadyDetail"] = [.text("Sessions here run on the runner Orbit manages for you.")]
+        m["sessions.consoleManagedUnresponsive"] = [.text("Not responding")]
+        m["sessions.consoleManagedUnresponsiveTitle"] = [.text("Managed runner not responding")]
+        m["sessions.consoleManagedUnresponsiveDetail"] = [.text("Orbit has not heard from it recently. Messages sent meanwhile wait for it.")]
+        m["sessions.consoleManagedStopping"] = [.text("Going to sleep")]
+        m["sessions.consoleManagedStoppingTitle"] = [.text("Managed runner going to sleep")]
+        m["sessions.consoleManagedStoppingDetail"] = [.text("It was idle and is stopping. Work sent now waits, and starts it again once it has stopped.")]
+        m["sessions.consoleManagedAsleep"] = [.text("Asleep")]
+        m["sessions.consoleManagedAsleepTitle"] = [.text("Managed runner asleep")]
+        m["sessions.consoleManagedAsleepDetail"] = [.text("It went to sleep while idle. Send a message to wake it; its workspace and files are kept.")]
+        m["sessions.consoleManagedAsleepRow"] = [.text("Wakes automatically when you start a session")]
+        m["sessions.consoleManagedAsleepComposer"] = [.text("Your managed runner is asleep. Sending wakes it (about 10 s).")]
+        m["sessions.consoleManagedWaitingOperator"] = [.text("Waiting for an operator")]
+        m["sessions.consoleManagedWaitingOperatorDetail"] = [.text("Nothing proves its previous instance stopped, so no new one starts and its data is kept until an operator acts.")]
+        m["sessions.consoleManagedFailedTitle"] = [.text("Managed runner failed")]
+        m["sessions.consoleManagedFailedDetail"] = [.text("It could not be started.")]
+        m["sessions.consoleManagedRemoving"] = [.text("Removing")]
+        m["sessions.consoleManagedRemovingTitle"] = [.text("Removing managed runner")]
+        m["sessions.consoleManagedRemovingDetail"] = [.text("It is being removed and is not recreated.")]
+        m["sessions.consoleManagedRemoved"] = [.text("Removed")]
+        m["sessions.consoleManagedRemovedTitle"] = [.text("Managed runner removed")]
+        m["sessions.consoleManagedRemovedDetail"] = [.text("It was removed. Signing in again does not recreate it.")]
+        m["sessions.consoleManagedEntry"] = [.text("Managed runner")]
+        m["sessions.consoleManagedEntryDetail"] = [.text("Orbit runs a runner for you on this server.")]
+        m["sessions.consoleManagedConfirm"] = [.text("Set up a managed runner?")]
+        m["sessions.consoleManagedConfirmBody"] = [.text("Orbit will start a runner for you on this server. Your own machines and workspaces stay as they are.")]
+        m["sessions.consoleManagedNoticePreparing"] = [.text("Orbit is setting up your managed runner. You can create the workspace now; your first session starts when it’s ready.")]
+        m["sessions.consoleManagedNoticeAsleep"] = [.text("Your managed runner is asleep. Your first message wakes it (about 10 s).")]
+        m["sessions.consoleManagedFolderPreparing"] = [.text("Not checked until your managed runner is up: used if it’s there, created if not.")]
+        m["sessions.consoleManagedFolderAsleep"] = [.text("Not checked while it’s asleep: used if it’s there, created if not.")]
+        m["sessions.consoleManagedJob"] = [.text("background job")]
+        m["sessions.consoleManagedJobs"] = [.text("background jobs")]
+        m["sessions.composerResetCredit"] = [.text("Reset credit")]
+        m["sessions.composerResetUseCredit"] = [.text("Use reset credit")]
+        m["sessions.composerResetAvailable"] = [.arg("count"), .text(" available")]
+        m["sessions.composerResetCountUnknown"] = [.text("Count unavailable")]
+        m["sessions.composerResetExpiryUnknown"] = [.text("Expiry not reported")]
+        m["sessions.composerResetExpiresEarliest"] = [.text("Earliest listed expires "), .arg("date"), .text(" · partial list")]
+        m["sessions.composerResetExpiresNext"] = [.text("Next expires "), .arg("date")]
+        m["sessions.composerResetExpires"] = [.text("Expires "), .arg("date")]
+        m["sessions.composerResetNeverExpiresListed"] = [.text("Listed credits don't expire · partial list")]
+        m["sessions.composerResetNeverExpires"] = [.text("Doesn't expire")]
+        m["sessions.composerResetDatePattern"] = [.text("MMM d, h:mm a")]
+        m["sessions.composerResetUpdatedAhead"] = [.text("Updated at a time ahead of this device's clock")]
+        m["sessions.composerResetOutOfDate"] = [.arg("updated"), .text(" · out of date")]
+        m["sessions.composerResetNotOwnSignIn"] = [.text("This workspace doesn't run on the runner's own Codex sign-in.")]
+        m["sessions.composerResetInProgress"] = [.text("A reset is already in progress for this Codex account.")]
+        m["sessions.composerResetRunnerOffline"] = [.text("The runner is offline.")]
+        m["sessions.composerResetUpdateRunner"] = [.text("Update this runner to use reset credits.")]
+        m["sessions.composerResetNotCheckedIn"] = [.text("The runner hasn't checked in yet.")]
+        m["sessions.composerResetRestarting"] = [.text("The runner is restarting.")]
+        m["sessions.composerResetUnsupported"] = [.text("Reset credits are not supported by this Codex account.")]
+        m["sessions.composerResetUnidentified"] = [.text("Codex didn't identify this account.")]
+        m["sessions.composerResetStale"] = [.text("Usage is out of date. Waiting for the runner to refresh it.")]
+        m["sessions.composerResetNotRefreshed"] = [.text("Usage hasn't refreshed since the last reset attempt.")]
+    }
+
+    private static func fillSessionsEn26(_ m: inout [String: [Node]]) {
+        m["sessions.composerResetNotReporting"] = [.text("Codex isn't reporting reset credits right now.")]
+        m["sessions.composerResetNone"] = [.text("No reset credits available.")]
+        m["sessions.composerResetUnmatched"] = [.text("That request couldn't be matched to this runner. Try again.")]
+        m["sessions.composerResetNotReported"] = [.text("This runner hasn't reported reset credits.")]
+        m["sessions.composerResetNeedsSignIn"] = [.text("Reset credits need a ChatGPT sign-in on this runner.")]
+        m["sessions.composerResetCliUnsupported"] = [.text("This runner's Codex CLI doesn't support reset credits.")]
+        m["sessions.composerResetWhichAccount"] = [.text("Codex didn't say which account this is.")]
+        m["sessions.composerResetAccountChanged"] = [.text("The runner's Codex account changed. Check the updated usage.")]
+        m["sessions.composerResetWaiting"] = [.text("Waiting for the runner…")]
+        m["sessions.composerResetUsing"] = [.text("Using reset credit…")]
+        m["sessions.composerResetRefreshingAfter"] = [.text("Limits reset — refreshing usage…")]
+        m["sessions.composerResetRefreshing"] = [.text("Refreshing plan usage…")]
+        m["sessions.composerResetRunning"] = [.text("Reset in progress…")]
+        m["sessions.composerResetDone"] = [.text("Usage limits reset · 1 credit used")]
+        m["sessions.composerResetDoneBefore"] = [.text("Usage limits reset · credit was already used")]
+        m["sessions.composerResetNothing"] = [.text("Nothing to reset")]
+        m["sessions.composerResetNoCredit"] = [.text("No reset credit was available")]
+        m["sessions.composerResetDoneStale"] = [.text("Limits reset · 1 credit used, usage not refreshed")]
+        m["sessions.composerResetDoneBeforeStale"] = [.text("Limits reset · credit was already used, usage not refreshed")]
+        m["sessions.composerResetNotAttempted"] = [.text("The reset was not attempted")]
+        m["sessions.composerResetUnknown"] = [.text("Result unknown · a credit may have been used")]
+        m["sessions.composerResetFailed"] = [.text("Reset could not be completed")]
+        m["sessions.composerResetRefused"] = [.text("Couldn't use reset credit — "), .arg("reason"), .text(".")]
+        m["sessions.transcriptLandingGone"] = [.text("This landing record is no longer available.")]
+        m["sessions.composerConnectionDropped"] = [.text("the connection dropped")]
+        m["sessions.composerReplyUnreadable"] = [.text("the server's reply couldn't be read")]
+        m["sessions.transcriptSettingsSaveFailed"] = [.text("Couldn't save the change")]
+        m["sessions.transcriptSettingsClose"] = [.text("Close settings")]
+        m["sessions.transcriptSettingsBack"] = [.text("Back to settings")]
+        m["sessions.transcriptSettingsWork"] = [.text("Worktree and background jobs")]
+        m["sessions.transcriptSettingsNotReported"] = [.text("Not reported")]
+        m["sessions.transcriptSettingsRunnerAccount"] = [.text("Runner · Account")]
+        m["sessions.transcriptSettingsNotAssigned"] = [.text("Not assigned")]
+        m["sessions.transcriptSettingsOpenParent"] = [.text("Open parent session")]
+        m["sessions.transcriptSettingsNoBranch"] = [.text("No isolated branch")]
+        m["sessions.transcriptSettingsAddChip"] = [.text("+ Add")]
+        m["sessions.transcriptSettingsAddLabel"] = [.text("Add a label")]
+        m["sessions.transcriptSettingsNoLabels"] = [.text("Every label is on this session. Make new ones from the session list's Tags….")]
+        m["sessions.transcriptSettingsLinkFailed"] = [.text("Couldn't change the link")]
+        m["sessions.transcriptSettingsLinkOff"] = [.text("Off · only you can read this session")]
+        m["sessions.transcriptSettingsThisSession"] = [.text("This session")]
+        m["sessions.transcriptSettingsNoVariables"] = [.text("No variables of its own.")]
+        m["sessions.transcriptSettingsDeleteNamed"] = [.text("Delete "), .arg("name")]
+        m["sessions.transcriptSettingsFromWorkspace"] = [.text("From the workspace")]
+        m["sessions.transcriptSettingsReplaced"] = [.text("replaced")]
+        m["sessions.transcriptSettingsReplaceNote"] = [.text("A session variable with the same name replaces the workspace's. They apply when the engine next starts.")]
+        m["sessions.transcriptSettingsAddVariable"] = [.text("Add a variable")]
+        m["sessions.transcriptSettingsEditVariable"] = [.text("Edit variable")]
+        m["sessions.transcriptSettingsValue"] = [.text("Value")]
+        m["sessions.transcriptSettingsInherit"] = [.text("As in Settings")]
+        m["sessions.transcriptSettingsNameRequired"] = [.text("Enter a name.")]
+        m["sessions.transcriptSettingsNameChars"] = [.text("Use letters, digits and _, not starting with a digit.")]
+        m["sessions.transcriptSettingsNameReserved"] = [.text("ORBIT_ variables are Orbit's own.")]
+        m["sessions.transcriptSettingsAsWorkspace"] = [.text("As the workspace ("), .arg("size"), .text(")")]
+        m["sessions.transcriptSettingsNoneForSession"] = [.text("None for this session")]
+        m["sessions.transcriptSettingsFromWorkspaceCount"] = [.arg("names"), .text(" · "), .arg("count"), .text(" from the workspace")]
+        m["sessions.transcriptSettingsRestartWaiting"] = [.text("The new variables are waiting for the engine to restart.")]
+        m["sessions.transcriptSettingsRestartNow"] = [.text("Restart the engine to start using them. The conversation is kept.")]
+        m["sessions.transcriptSettingsRestartsAfter"] = [.text("The engine restarts after this turn")]
+        m["sessions.transcriptSettingsEngineEnded"] = [.text("The engine has ended. It uses the new variables when it next starts.")]
+        m["sessions.transcriptInterruptedByUpdate"] = [.text("Interrupted — the runner updated")]
+        m["sessions.transcriptInterruptedByUpdateTo"] = [.text("Interrupted — the runner updated to "), .arg("version")]
+        m["sessions.messageAppClosed"] = [.text("The app closed before the server answered. Retry sends the same message again; it can't arrive twice.")]
+        m["sessions.composerReplyToClaude"] = [.text("Type your reply to Claude…")]
+        m["sessions.composerReplyCoordinator"] = [.text("Say what the coordinator should do…")]
+        m["sessions.composerReplyMainCheckout"] = [.text("Add anything, or send to ask as it is…")]
+        m["sessions.composerReplyMissing"] = [.text("What's missing?")]
+        m["sessions.composerReplyNextVersion"] = [.text("What does the next version have to show?")]
+        m["sessions.composerReplyDone"] = [.text("What should done mean instead?")]
+        m["sessions.composerReplyBeforeStart"] = [.text("What should change before it starts?")]
+        m["sessions.composerReplyCriteria"] = [.text("What should change about these?")]
+        m["sessions.composerReplyAboutRequest"] = [.text("About your request: "), .arg("title")]
+        m["sessions.composerReplyReplyingTo"] = [.text("Replying to: "), .arg("title")]
+        m["sessions.composerReplySendingBack"] = [.text("Sending back: "), .arg("title")]
+        m["sessions.composerReplyAboutPlan"] = [.text("Talking about this plan: "), .arg("title")]
+        m["sessions.composerReplyAboutException"] = [.text("About this exception: "), .arg("title")]
+        m["sessions.composerReplyAboutPause"] = [.text("About this pause: "), .arg("title")]
+        m["sessions.composerReplyAboutMerge"] = [.text("About this merge: "), .arg("title")]
+        m["sessions.composerReplyGraphKept"] = [.text("Leaving the graph alone: "), .arg("title")]
+        m["sessions.composerReplyLeftOpen"] = [.text("Leaving this open: "), .arg("title")]
+        m["sessions.composerReplyChecked"] = [.text("Checking it after all: "), .arg("title")]
+        m["sessions.composerReplyCheckKept"] = [.text("Leaving the check as it is: "), .arg("title")]
+        m["sessions.composerReplyKept"] = [.text("Keeping it: "), .arg("title")]
+        m["sessions.composerReplyLoginsKept"] = [.text("Keeping the saved logins: "), .arg("title")]
+        m["sessions.composerReplyAsItIs"] = [.text("Leaving it as it is: "), .arg("title")]
+        m["sessions.composerReplyNotCreated"] = [.text("Not creating: "), .arg("title")]
+        m["sessions.consoleMoreSettingsTitle"] = [.text("Session Settings")]
+        m["sessions.consoleMoreLinkOffTitle"] = [.text("Turn off the public link?")]
+        m["sessions.consoleMoreLinkOffBody"] = [.text("The link stops working at once. Turning it on again makes a new link.")]
+        m["sessions.consoleMoreLinkOffAction"] = [.text("Turn Off")]
+        m["sessions.consoleMoreCopyIdClick"] = [.text("Right-click an ID to copy it.")]
+        m["sessions.consoleMoreCopyIdTouch"] = [.text("Touch and hold an ID to copy it.")]
+        m["sessions.consoleMoreNoVariables"] = [.text("No variables of this session's own.")]
+        m["sessions.consoleMoreVariableReplaced"] = [.text("Replaced by this session's")]
+        m["sessions.consoleMoreVariablesNote"] = [.text("A session variable with the same name replaces the workspace's.")]
+        m["sessions.consoleMoreVariablesNoteSwipe"] = [.text("A session variable with the same name replaces the workspace's. Swipe left to delete.")]
+        m["sessions.consoleMoreNewVariable"] = [.text("New Variable")]
+        m["sessions.consoleMoreEditVariable"] = [.text("Edit Variable")]
+        m["sessions.consoleMoreNameRequired"] = [.text("Give the variable a name.")]
+        m["sessions.consoleMoreNameReserved"] = [.text("ORBIT_ variables are set by Orbit.")]
+    }
+
+    private static func fillSessionsEn27(_ m: inout [String: [Node]]) {
+        m["sessions.consoleMoreRestartQueued"] = [.text("The engine restarts with the new variables.")]
+        m["sessions.consoleMoreRestartAfterTurn"] = [.text("Orbit restarts it when this turn ends. The conversation is kept.")]
+        m["sessions.consoleMoreRestartingNow"] = [.text("Orbit is restarting it now. The conversation is kept.")]
+        m["sessions.consoleMoreRestartIdle"] = [.text("Orbit restarts the engine with the new variables. The conversation is kept.")]
+        m["sessions.consoleMoreSettingsUnsupported"] = [.text("This server doesn't offer session settings yet.")]
+        m["sessions.consoleMoreSaveFailed"] = [.text("Couldn't save")]
+        m["sessions.consoleMoreAwaitingRestart"] = [.text("Waiting for a restart")]
+        m["sessions.cardsBusinessNotConnected"] = [.text("Conversation discussion is not connected yet.")]
+        m["sessions.cardsBusinessOther"] = [.text("Other")]
+        m["sessions.cardsBusinessOpenRun"] = [.text("Open the run")]
+        m["sessions.cardsBusinessConfirmDone"] = [.text("Confirm done")]
+        m["sessions.cardsBusinessSendBack"] = [.text("Send back")]
+        m["sessions.cardsBusinessApproveCriteria"] = [.text("Approve changes")]
+        m["sessions.cardsBusinessKeepCriteria"] = [.text("Keep current criteria")]
+        m["sessions.cardsBusinessConfirmCriteria"] = [.text("Confirm criteria")]
+        m["sessions.cardsBusinessRestartTask"] = [.text("Restart the task")]
+        m["sessions.cardsBusinessConfirmTaskTitle"] = [.text("Confirm this task is done?")]
+        m["sessions.cardsBusinessAskedForMore"] = [.text("Asked for more")]
+        m["sessions.cardsBusinessEvidenceTitle"] = [.text("Completion evidence")]
+        m["sessions.cardsBusinessCriteriaTitle"] = [.text("Change the criteria?")]
+        m["sessions.cardsBusinessProjectCriteria"] = [.text("Project criteria")]
+        m["sessions.cardsBusinessMergeCheckTitle"] = [.text("Change project integration settings?")]
+        m["sessions.cardsBusinessThisLanding"] = [.text("this landing")]
+        m["sessions.cardsBusinessNewWorkspaceBadge"] = [.text("new workspace")]
+        m["sessions.cardsBusinessNewProviderBadge"] = [.text("new provider")]
+        m["sessions.cardsBusinessRecorded"] = [.text("Recorded")]
+        m["sessions.attachmentOpenFailed"] = [.text("Couldn't open that file. Retry or open it in another app.")]
+        m["sessions.attachmentActionFailed"] = [.text("Couldn't open or save this file. Check access and try again.")]
+        m["sessions.attachmentLoading"] = [.text("Loading file…")]
+        m["sessions.attachmentSaveToFiles"] = [.text("Save to Files")]
+        m["sessions.attachmentOpenElsewhere"] = [.text("Open in another app")]
+        m["sessions.attachmentCopyFile"] = [.text("Copy file")]
+        m["sessions.attachmentShareFile"] = [.text("Share file")]
+        m["sessions.attachmentNoPreview"] = [.text("No preview available")]
+        m["sessions.attachmentCannotPreview"] = [.text("This file can’t be previewed here.")]
+        m["sessions.attachmentCannotPreviewHint"] = [.text("Save it to Files or open it in another app.")]
+        m["sessions.attachmentPreviewOrOpen"] = [.text("Preview or open this file")]
+        m["sessions.attachmentPreviewFile"] = [.text("Preview file")]
+        m["sessions.attachmentImportEmpty"] = [.text("File is empty")]
+        m["sessions.attachmentImportPermission"] = [.text("File permission expired. Select the file again.")]
+        m["sessions.attachmentImportConvert"] = [.text("Couldn't convert this image.")]
+        m["sessions.attachmentImportUnreadable"] = [.text("Couldn't read this image.")]
+        m["sessions.transcriptViewerDismiss"] = [.text("Dismiss image")]
+        m["sessions.transcriptViewerActions"] = [.text("Image actions")]
+        m["sessions.transcriptViewerUnavailable"] = [.text("Image unavailable")]
+        m["sessions.readerLinkOpen"] = [.text("Open link")]
+        m["sessions.readerLinkNoApp"] = [.text("No application can open this link.")]
+        m["sessions.readerLinkUnavailable"] = [.text("This file or link is unavailable on this device.")]
+        m["sessions.readerLinkImageRetry"] = [.text("Image unavailable · Retry")]
+        m["sessions.markdownOutputClose"] = [.text("Close output")]
+        m["sessions.markdownOutputSave"] = [.text("Save text")]
+        m["sessions.markdownOutputSelect"] = [.text("Select a portion to copy, or save the complete text.")]
+        m["sessions.markdownOutputSaveFailed"] = [.text("Couldn't save text. Try another destination.")]
+        m["sessions.orbitLinkNotAvailable"] = [.text("Not available")]
+        m["sessions.orbitLinkUnavailableReason"] = [.text("Deleted, or not in this account.")]
+        m["sessions.orbitLinkUnassigned"] = [.text("Unassigned")]
+        m["sessions.orbitLinkNeverRun"] = [.text("never run")]
+        m["sessions.orbitLinkNoAnchor"] = [.text("No anchor")]
+        m["sessions.orbitLinkOpen"] = [.text("Open")]
+        m["sessions.orbitLinkNoTasks"] = [.text("No tasks yet")]
+        m["sessions.orbitLinkTaskList"] = [.text("Task list")]
+        m["sessions.orbitLinkStalled"] = [.plural("count", ["one": [.arg("shown"), .text(" task is ready, but nothing is running.")], "other": [.arg("shown"), .text(" tasks are ready, but nothing is running.")]])]
+        m["sessions.orbitLinkRuns"] = [.plural("count", ["one": [.arg("shown"), .text(" run")], "other": [.arg("shown"), .text(" runs")]])]
+        m["sessions.orbitLinkTurns"] = [.plural("count", ["one": [.arg("shown"), .text(" turn")], "other": [.arg("shown"), .text(" turns")]])]
+        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" task")], "other": [.arg("shown"), .text(" tasks")]])]
+        m["sessions.orbitLinkLastRun"] = [.text("last "), .arg("word")]
+        m["sessions.orbitLinkLastRunTurns"] = [.text("last "), .arg("word"), .text(", "), .arg("turns")]
+        m["sessions.orbitLinkActiveRun"] = [.text("run "), .arg("number")]
+        m["sessions.orbitLinkCountDone"] = [.arg("count"), .text(" done")]
+        m["sessions.orbitLinkRun"] = [.text("Run")]
+        m["sessions.orbitLinkRunStarted"] = [.text("Run started")]
+        m["sessions.deliveryLineEvidenceSubmitted"] = [.text("Evidence revision "), .arg("revision"), .text(" submitted: "), .arg("task")]
+        m["sessions.deliveryLineEvidenceMovedIn"] = [.text("Evidence revision "), .arg("revision"), .text(" moved in: "), .arg("task")]
+        m["sessions.deliveryLineDependentReady"] = [.text("Can start now: "), .arg("task")]
+        m["sessions.deliveryLineDispatchRefused"] = [.text("Could not start: "), .arg("task")]
+        m["sessions.deliveryLineBlockerRaised"] = [.text("Blocker raised: "), .arg("task")]
+        m["sessions.deliveryLineRunStopped"] = [.text("Run stopped: "), .arg("task")]
+        m["sessions.deliveryLineCriterionUnlanded"] = [.plural("count", ["one": [.text("Work not on main yet: "), .arg("count"), .text(" task")], "other": [.text("Work not on main yet: "), .arg("count"), .text(" tasks")]])]
+        m["sessions.deliveryLineLanded"] = [.plural("count", ["one": [.text("The only criterion landed")], "other": [.text("All "), .arg("count"), .text(" criteria landed")]])]
+        m["sessions.deliveryLineLandedHeld"] = [.plural("count", ["one": [.text("The only criterion landed, Done held back")], "other": [.text("All "), .arg("count"), .text(" criteria landed, Done held back")]])]
+        m["sessions.deliveryLineLandedDone"] = [.plural("count", ["one": [.text("The only criterion landed, recorded Done")], "other": [.text("All "), .arg("count"), .text(" criteria landed, recorded Done")]])]
+        m["sessions.deliveryLineLooksFinished"] = [.text("Looks finished, not recorded Done")]
+        m["sessions.deliveryLineSettledUnmerged"] = [.plural("count", ["one": [.text("Settled with work not on main: "), .arg("count"), .text(" commit")], "other": [.text("Settled with work not on main: "), .arg("count"), .text(" commits")]])]
+        m["sessions.deliveryLineMerged"] = [.plural("count", ["one": [.text("Merged into main: "), .arg("count"), .text(" task")], "other": [.text("Merged into main: "), .arg("count"), .text(" tasks")]])]
+        m["sessions.deliveryLineCriteriaApproved"] = [.text("Criteria proposal approved")]
+        m["sessions.deliveryLineCriteriaRejected"] = [.text("Criteria proposal rejected")]
+        m["sessions.deliveryLineNobodyHasThis"] = [.text("Nobody has this: "), .arg("task")]
+        m["sessions.deliveryLineEvidenceUndecided"] = [.text("Evidence still undecided: "), .arg("task")]
+        m["sessions.deliveryLineSentToSession"] = [.text("Sent to this session · "), .arg("time")]
+        m["sessions.deliveryLineSessionTold"] = [.text("What this session was told")]
+        m["sessions.decisionRailOpenQuestions"] = [.text("Open questions")]
+        m["sessions.decisionRailUnread"] = [.text("Open questions: this queue could not be read.")]
+        m["sessions.decisionRailWaitingOnYou"] = [.text("WAITING ON YOU")]
+        m["sessions.decisionRailWaitingCount"] = [.arg("count"), .text(" waiting on you")]
+        m["sessions.decisionRailNeedsDecision"] = [.arg("count"), .text(" needs your decision")]
+        m["sessions.decisionRailResubmit"] = [.arg("count"), .text(" to resubmit")]
+        m["sessions.decisionRailReadyToStart"] = [.text("Ready to start")]
+        m["sessions.decisionRailConfirmDone"] = [.text("Confirm done: "), .arg("title")]
+        m["sessions.decisionRailWeakening"] = [.text("A weakening change to this project’s ruler needs your decision")]
+        m["sessions.decisionRailGoToCard"] = [.text("Go to its card")]
+    }
+
+    private static func fillSessionsEn28(_ m: inout [String: [Node]]) {
+        m["sessions.decisionRailGoToNext"] = [.text("Go to the next card")]
+        m["sessions.decisionRailNoCriterion"] = [.text("no stated criterion")]
+        m["sessions.decisionRailRevision"] = [.text("rev "), .arg("revision")]
+        m["sessions.decisionRailNoDecision"] = [.text("no decision can be recorded about this evidence")]
+        m["sessions.decisionRailWaitingAction"] = [.text("This is your own submission, and you are the one who can clear it: submit another evidence revision quoting the project criterion this work serves. Until you do, no decision can be recorded here — not by this session and not by any other.")]
+        m["sessions.reviewCardOpen"] = [.text("Open to review")]
+        m["sessions.planUsageRemaining"] = [.arg("percent"), .text("% remaining")]
+        m["sessions.planUsageExtra"] = [.text("Extra usage")]
+        m["sessions.planUsageExtraUsed"] = [.arg("amount"), .text(" used")]
+        m["sessions.planUsageOpenClaude"] = [.text("Open claude.ai usage")]
+        m["sessions.planUsageResetsLeft"] = [.plural("count", ["one": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly reset to use on claude.ai.")], "other": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly resets to use on claude.ai.")]])]
+        m["sessions.planUsageResetsMaybe"] = [.text("Weekly limit nearly used. If your plan includes a weekly reset, you can use it on claude.ai.")]
+        m["sessions.managedNoticeAttemptAt"] = [.text("Attempt "), .arg("attempt"), .text(" · next automatic try at "), .arg("time")]
+        m["sessions.managedNoticeAttemptDue"] = [.text("Attempt "), .arg("attempt"), .text(" · next automatic try as soon as work is waiting")]
+        m["sessions.managedNoticeNeedsModel"] = [.arg("runner"), .text(" needs a model")]
+        m["sessions.managedNoticeNeedsModelDetail"] = [.text("Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.")]
+        m["sessions.managedNoticeConnectModel"] = [.text("Connect a model")]
+        m["sessions.managedNoticeOpen"] = [.text("Open "), .arg("runner")]
+        m["sessions.managedNoticeRegisterOwn"] = [.text("Register your own machine")]
+        m["sessions.listSheetTitle"] = [.text("Search Sessions")]
+        m["sessions.listSheetCloseHint"] = [.text("Close (Esc)")]
+        m["sessions.listSheetResults"] = [.plural("count", ["one": [.arg("count"), .text(" result")], "other": [.arg("count"), .text(" results")]])]
+        m["sessions.listSheetScope"] = [.text("IDs, titles, messages, agents and tasks")]
+        m["sessions.listSheetInAgent"] = [.text("in agent")]
+        m["sessions.consoleMoreCallsOf"] = [.arg("done"), .text(" of "), .arg("total")]
+        m["sessions.consoleMoreSpentOf"] = [.arg("spent"), .text(" of "), .arg("limit")]
+        m["sessions.consoleMoreHiddenCalls"] = [.arg("count"), .text(" more")]
+        m["sessions.consoleMoreCantComplete"] = [.text("This session can't be completed right now.")]
+        m["sessions.consoleMoreCompleteFailed"] = [.text("Couldn't complete the session.")]
+        m["sessions.consoleMoreCantOpen"] = [.text("This session can't be moved to Open right now.")]
+        m["sessions.consoleMorePurgeFailed"] = [.text("Couldn't delete the session permanently.")]
+        m["sessions.consoleMoreTagCreateFailed"] = [.text("Couldn't create the tag.")]
+        m["sessions.consoleMoreTagUpdateFailed"] = [.text("Couldn't update the tag.")]
+        m["sessions.consoleMoreTagDeleteFailed"] = [.text("Couldn't delete the tag.")]
+        m["sessions.consoleMoreStartingRun"] = [.text("Starting a new run…")]
+        m["sessions.consoleMoreStartAgainFailed"] = [.text("Couldn't start it again")]
+        m["sessions.consoleMoreMoveFailed"] = [.text("Couldn't move this session")]
+        m["sessions.consoleMoreAccountResumeFailed"] = [.text("Couldn't resume the account")]
+        m["sessions.consoleMoreChangeFailed"] = [.text("Couldn't apply change")]
+        m["sessions.consoleMoreResumeUnverified"] = [.text("Couldn't verify whether this session can resume. Check your connection and try again.")]
+        m["sessions.consoleMoreRetrying"] = [.text("Connection problem — retrying…")]
+        m["sessions.consoleMoreStartFailed"] = [.text("Couldn't start the session")]
+        m["sessions.consoleMoreInterruptFailed"] = [.text("Interrupt failed")]
+        m["sessions.consoleMoreRetryFailed"] = [.text("Retry failed")]
+        m["sessions.consoleMoreSendAsWrittenFailed"] = [.text("Send as written failed")]
+        m["sessions.consoleMoreAttachmentsUnread"] = [.text("Its attachments couldn't be read.")]
+        m["sessions.consoleMoreFileUnreadable"] = [.text("Couldn't read "), .arg("name")]
+        m["sessions.consoleMorePasteUnreadable"] = [.text("Couldn’t read the pasted image")]
+        m["sessions.consoleMoreDriveUploadFailed"] = [.text("Couldn’t upload "), .arg("name"), .text(" to Drive")]
+        m["sessions.consoleMoreReplyFailed"] = [.text("Reply failed")]
+        m["sessions.consoleMoreApprovalFailed"] = [.text("Approval failed")]
+        m["sessions.readerLinkRunFailed"] = [.text("Couldn't start the task — "), .arg("reason"), .text(".")]
+        m["sessions.readerLinkRunRefused"] = [.text("the server refused it")]
+    }
+
+    static let sessionsZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 2853)
+        fillSessionsZhHans0(&m)
+        fillSessionsZhHans1(&m)
+        fillSessionsZhHans2(&m)
+        fillSessionsZhHans3(&m)
+        fillSessionsZhHans4(&m)
+        fillSessionsZhHans5(&m)
+        fillSessionsZhHans6(&m)
+        fillSessionsZhHans7(&m)
+        fillSessionsZhHans8(&m)
+        fillSessionsZhHans9(&m)
+        fillSessionsZhHans10(&m)
+        fillSessionsZhHans11(&m)
+        fillSessionsZhHans12(&m)
+        fillSessionsZhHans13(&m)
+        fillSessionsZhHans14(&m)
+        fillSessionsZhHans15(&m)
+        fillSessionsZhHans16(&m)
+        fillSessionsZhHans17(&m)
+        fillSessionsZhHans18(&m)
+        fillSessionsZhHans19(&m)
+        fillSessionsZhHans20(&m)
+        fillSessionsZhHans21(&m)
+        fillSessionsZhHans22(&m)
+        fillSessionsZhHans23(&m)
+        fillSessionsZhHans24(&m)
+        fillSessionsZhHans25(&m)
+        fillSessionsZhHans26(&m)
+        fillSessionsZhHans27(&m)
+        fillSessionsZhHans28(&m)
+        return m
+    }()
+
+    private static func fillSessionsZhHans0(_ m: inout [String: [Node]]) {
+        m["sessions.title"] = [.text("会话")]
+        m["sessions.newSession"] = [.text("新建会话")]
+        m["sessions.translationTranslated"] = [.text("已翻译")]
+        m["sessions.translationShowOriginal"] = [.text("显示原文")]
+        m["sessions.translationHideOriginal"] = [.text("隐藏原文")]
+        m["sessions.translationShowBoth"] = [.text("同时显示")]
+        m["sessions.translationHideTranslation"] = [.text("隐藏译文")]
+        m["sessions.translationShowTranslation"] = [.text("显示译文")]
+        m["sessions.translationOriginal"] = [.text("原文")]
+        m["sessions.translationTranslating"] = [.text("正在翻译…")]
+        m["sessions.translationRetry"] = [.text("重试")]
+        m["sessions.translationSendAsWritten"] = [.text("按原文发送")]
+        m["sessions.translationCancel"] = [.text("取消")]
+        m["sessions.translationReplyPending"] = [.text("回复完成后翻译")]
+        m["sessions.translationReplyFailed"] = [.text("无法翻译这条回复")]
+        m["sessions.translationSentToAgent"] = [.text("已用"), .arg("language"), .text("发送给智能体")]
+        m["sessions.translationShowAgentOriginal"] = [.text("显示"), .arg("language"), .text(" · "), .arg("count"), .text(" 行")]
+        m["sessions.translationTag"] = [.arg("from"), .text(" → "), .arg("to")]
+        m["sessions.translationTagUnavailable"] = [.arg("tag"), .text(" · 暂不可用，消息将等待发送")]
+        m["sessions.translationUnavailableTag"] = [.text("暂不可用，消息将等待发送")]
+        m["sessions.translationTagUnavailableHint"] = [.arg("tag"), .text("。翻译服务出现故障，现在发送的消息会被暂存，直到你选择重试或按原文发送。长按可打开 设置 › 翻译")]
+        m["sessions.translationFailTimeoutMessage"] = [.text("翻译服务未及时响应，因此未发送")]
+        m["sessions.translationFailTimeoutAnswer"] = [.text("翻译服务未及时响应，因此你的回答未发送")]
+        m["sessions.translationFailUnreachableMessage"] = [.text("无法连接翻译服务，因此未发送")]
+        m["sessions.translationFailUnreachableAnswer"] = [.text("无法连接翻译服务，因此你的回答未发送")]
+        m["sessions.translationFailRefusedMessage"] = [.text("翻译服务拒绝了这条消息，因此未发送")]
+        m["sessions.translationFailRefusedAnswer"] = [.text("翻译服务拒绝了这条消息，因此你的回答未发送")]
+        m["sessions.translationFailTruncatedMessage"] = [.text("内容过长无法翻译，因此未发送")]
+        m["sessions.translationFailTruncatedAnswer"] = [.text("内容过长无法翻译，因此你的回答未发送")]
+        m["sessions.translationFailDamagedMessage"] = [.text("返回的译文已损坏，因此未发送")]
+        m["sessions.translationFailDamagedAnswer"] = [.text("返回的译文已损坏，因此你的回答未发送")]
+        m["sessions.translationFailUnavailableMessage"] = [.text("翻译暂不可用，因此未发送")]
+        m["sessions.translationFailUnavailableAnswer"] = [.text("翻译暂不可用，因此你的回答未发送")]
+        m["sessions.translationFailGenericMessage"] = [.text("无法翻译，因此未发送")]
+        m["sessions.translationFailGenericAnswer"] = [.text("无法翻译，因此未发送")]
+        m["sessions.translationTagHelp"] = [.text("翻译 — 长按打开设置")]
+        m["sessions.translationTagHint"] = [.text("长按打开翻译设置")]
+        m["sessions.translationTagOpenSettings"] = [.text("打开翻译设置")]
+        m["sessions.translationTagTitle"] = [.text("消息会在智能体收到之前翻译。长按可打开 设置 › 翻译")]
+        m["sessions.ownerRequestWaitingOnYou"] = [.text("等待你处理")]
+        m["sessions.ownerRequestTagDecision"] = [.text("决策")]
+        m["sessions.ownerRequestTagSecret"] = [.text("密钥")]
+        m["sessions.ownerRequestTagSteps"] = [.text("步骤")]
+        m["sessions.ownerRequestTagConfirm"] = [.text("确认")]
+        m["sessions.ownerRequestTagWiki"] = [.text("WIKI")]
+        m["sessions.ownerRequestTagLandingPolicy"] = [.text("合入策略")]
+        m["sessions.ownerRequestTagSettings"] = [.text("设置")]
+        m["sessions.ownerRequestTagReopen"] = [.text("重新打开")]
+        m["sessions.ownerRequestTagSignIn"] = [.text("登录")]
+        m["sessions.ownerRequestTagSetting"] = [.text("设置项")]
+        m["sessions.ownerRequestTagGit"] = [.text("GIT")]
+        m["sessions.ownerRequestSendAnswer"] = [.text("发送回答")]
+        m["sessions.ownerRequestProvideKey"] = [.text("提供密钥")]
+        m["sessions.ownerRequestProvideKeys"] = [.text("提供 "), .arg("count"), .text(" 个密钥")]
+        m["sessions.ownerRequestMarkDone"] = [.text("标记完成")]
+        m["sessions.ownerRequestConfirm"] = [.text("确认")]
+        m["sessions.ownerRequestCreateWiki"] = [.text("创建 Wiki")]
+        m["sessions.ownerRequestConfirmPolicy"] = [.text("确认更新策略")]
+        m["sessions.ownerRequestSaveChanges"] = [.text("保存更改")]
+        m["sessions.ownerRequestReopen"] = [.text("重新打开")]
+        m["sessions.ownerRequestOpenBrowser"] = [.text("打开浏览器")]
+        m["sessions.ownerRequestApply"] = [.text("应用")]
+        m["sessions.ownerRequestSaveAndContinue"] = [.text("保存并继续")]
+        m["sessions.ownerRequestDeclineEllipsis"] = [.text("拒绝…")]
+        m["sessions.ownerRequestCantDoThis"] = [.text("我做不了…")]
+        m["sessions.ownerRequestDecline"] = [.text("拒绝")]
+        m["sessions.ownerRequestDeclinePrompt"] = [.text("为什么？发起请求的会话会看到这段话。")]
+        m["sessions.ownerRequestDeclineReasonLabel"] = [.text("拒绝原因")]
+        m["sessions.ownerRequestKeepIt"] = [.text("保留")]
+        m["sessions.ownerRequestCancel"] = [.text("取消")]
+        m["sessions.ownerRequestRevoke"] = [.text("撤销")]
+        m["sessions.ownerRequestChat"] = [.text("聊聊这个")]
+        m["sessions.ownerRequestChatPlaceholder"] = [.text("就这个请求提问…")]
+        m["sessions.ownerRequestRemindLater"] = [.text("稍后提醒我")]
+        m["sessions.ownerRequestInOneHour"] = [.text("1 小时后")]
+        m["sessions.ownerRequestInFourHours"] = [.text("4 小时后")]
+        m["sessions.ownerRequestTomorrow"] = [.text("明天")]
+        m["sessions.ownerRequestReminder"] = [.arg("time"), .text(" 提醒")]
+        m["sessions.ownerRequestShowNow"] = [.text("立即显示")]
+        m["sessions.ownerRequestNotRecorded"] = [.text("未能记录")]
+        m["sessions.ownerRequestNotRecordedDetail"] = [.text("未能记录："), .arg("error")]
+        m["sessions.ownerRequestIfNobodyAnswers"] = [.text("如果无人回应：")]
+        m["sessions.ownerRequestHowToCheck"] = [.text("检查方法："), .arg("hint")]
+        m["sessions.ownerRequestHoldingUp"] = [.text("阻塞任务")]
+        m["sessions.ownerRequestTask"] = [.text("任务")]
+        m["sessions.ownerRequestThisRunner"] = [.text("此运行器")]
+        m["sessions.ownerRequestStepOpen"] = [.text("打开")]
+        m["sessions.ownerRequestStepCopy"] = [.text("复制")]
+        m["sessions.ownerRequestStepCopied"] = [.text("已复制")]
+        m["sessions.ownerRequestAsked"] = [.arg("ago"), .text("提出")]
+        m["sessions.ownerRequestJustNow"] = [.text("刚刚")]
+        m["sessions.ownerRequestAgo"] = [.arg("span"), .text("前")]
+        m["sessions.ownerRequestExpiresIn"] = [.arg("span"), .text("后过期")]
+        m["sessions.ownerRequestExpired"] = [.text("已过期")]
+        m["sessions.ownerRequestSpanSeconds"] = [.arg("count"), .text(" 秒")]
+        m["sessions.ownerRequestSpanMinutes"] = [.arg("count"), .text(" 分钟")]
+        m["sessions.ownerRequestSpanHours"] = [.arg("count"), .text(" 小时")]
+        m["sessions.ownerRequestSpanHoursMinutes"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["sessions.ownerRequestSpanDays"] = [.arg("count"), .text(" 天")]
+        m["sessions.ownerRequestSpanDaysHours"] = [.arg("days"), .text(" 天 "), .arg("hours"), .text(" 小时")]
+    }
+
+    private static func fillSessionsZhHans1(_ m: inout [String: [Node]]) {
+        m["sessions.ownerRequestYourAnswer"] = [.text("你的回答")]
+        m["sessions.ownerRequestAddNote"] = [.text("添加备注（可选）")]
+        m["sessions.ownerRequestOwnAnswer"] = [.text("或输入你自己的回答…")]
+        m["sessions.ownerRequestRecommended"] = [.text("推荐")]
+        m["sessions.ownerRequestDeliveredTo"] = [.text("送达位置")]
+        m["sessions.ownerRequestRemoved"] = [.text("移除时间")]
+        m["sessions.ownerRequestRemovedWithSession"] = [.text("会话结束时，或 7 天后")]
+        m["sessions.ownerRequestRemovedWithTask"] = [.text("任务结束时，或 7 天后")]
+        m["sessions.ownerRequestDestination"] = [.text("运行器 "), .tag(0, [.arg("runner")]), .text("，"), .tag(1, [.arg("targets")])]
+        m["sessions.ownerRequestTargetEnv"] = [.text("环境变量 "), .tag(0, [.arg("name")])]
+        m["sessions.ownerRequestTargetFile"] = [.text("文件 "), .tag(0, [.arg("path")])]
+        m["sessions.ownerRequestListSeparator"] = [.text("、")]
+        m["sessions.ownerRequestListLast"] = [.text(" 和 ")]
+        m["sessions.ownerRequestKeyPlaceholder"] = [.text("粘贴密钥")]
+        m["sessions.ownerRequestKeyFilled"] = [.text("已填写")]
+        m["sessions.ownerRequestSaveToAccount"] = [.text("保存到我的账户密钥，供以后的运行使用")]
+        m["sessions.ownerRequestSaveAs"] = [.text("保存时使用的名称")]
+        m["sessions.ownerRequestEnterKeyInstead"] = [.text("改为输入密钥")]
+        m["sessions.ownerRequestUsingSaved"] = [.text("正在使用已保存的“"), .arg("label"), .text("”")]
+        m["sessions.ownerRequestUseSaved"] = [.text("使用已保存的“"), .arg("label"), .text("”")]
+        m["sessions.ownerRequestUseSavedPrefix"] = [.text("使用已保存：")]
+        m["sessions.ownerRequestSavedFallback"] = [.text("密钥")]
+        m["sessions.ownerRequestSecretNotice"] = [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让它出现在此对话中，也不会让智能体接触到；只有智能体带着它运行的命令才能使用。请使用可以撤销的密钥。")]
+        m["sessions.ownerRequestSecretNoticeFile"] = [.text("以文件形式直接发送到 "), .arg("runner"), .text("。Orbit 不会让它出现在此对话中，但在文件移除之前，"), .arg("runner"), .text(" 上以运行器用户身份运行的任何程序都能读取它。请使用可以撤销的密钥。")]
+        m["sessions.ownerRequestKeysNotice"] = [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让这些密钥出现在此对话中，也不会让智能体接触到；只有智能体带着它们运行的命令才能使用。请使用可以撤销的密钥。")]
+        m["sessions.ownerRequestKeysNoticeFile"] = [.text("直接发送到 "), .arg("runner"), .text("。Orbit 不会让这些密钥出现在此对话中，但写入文件的密钥在移除之前，"), .arg("runner"), .text(" 上以运行器用户身份运行的任何程序都能读取。请使用可以撤销的密钥。")]
+        m["sessions.ownerRequestKeyOnItsWay"] = [.text("密钥正在发往 "), .arg("runner"), .text("。")]
+        m["sessions.ownerRequestKeysOnTheirWay"] = [.arg("count"), .text(" 个密钥正在发往 "), .arg("runner"), .text("。")]
+        m["sessions.ownerRequestOfflineKey"] = [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达此密钥。")]
+        m["sessions.ownerRequestOfflineKeyUntil"] = [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达此密钥，截止 "), .arg("time"), .text("。")]
+        m["sessions.ownerRequestOfflineKeys"] = [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达这些密钥。")]
+        m["sessions.ownerRequestOfflineKeysUntil"] = [.arg("runner"), .text(" 已离线。Orbit 会在它恢复在线后送达这些密钥，截止 "), .arg("time"), .text("。")]
+        m["sessions.ownerRequestReenterKey"] = [.arg("runner"), .text(" 确认之前的密钥已移除后，你可以重新输入密钥。")]
+        m["sessions.ownerRequestReenterKeys"] = [.arg("runner"), .text(" 确认之前的密钥已移除后，你可以重新输入这些密钥。")]
+        m["sessions.ownerRequestKeyDidNotReach"] = [.text("密钥未能送达 "), .arg("runner")]
+        m["sessions.ownerRequestEnterItAgain"] = [.text("请重新输入。")]
+        m["sessions.ownerRequestAKey"] = [.text("有一个密钥")]
+        m["sessions.ownerRequestTwoKeysDidNotReach"] = [.arg("key"), .text(" 未能送达 "), .arg("runner"), .text("，因此两个密钥都没有送达")]
+        m["sessions.ownerRequestManyKeysDidNotReach"] = [.arg("key"), .text(" 未能送达 "), .arg("runner"), .text("，因此所有密钥都没有送达")]
+        m["sessions.ownerRequestEnterBothAgain"] = [.text("请重新输入这两个密钥。")]
+        m["sessions.ownerRequestEnterAllAgain"] = [.text("请重新输入全部密钥。")]
+        m["sessions.ownerRequestEnterBothAgainOnce"] = [.arg("runner"), .text(" 确认收到的那个密钥已移除后，你可以重新输入这两个密钥。")]
+        m["sessions.ownerRequestEnterAllAgainOnce"] = [.arg("runner"), .text(" 确认收到的那个密钥已移除后，你可以重新输入全部密钥。")]
+        m["sessions.ownerRequestGrantKeyIn"] = [.text("密钥已送达 · "), .arg("time"), .text(" 过期")]
+        m["sessions.ownerRequestGrantKeysIn"] = [.text("密钥均已送达 · "), .arg("time"), .text(" 过期")]
+        m["sessions.ownerRequestRemovalPendingOffline"] = [.text("等待移除："), .arg("runner"), .text(" 自 "), .arg("time"), .text(" 起一直不在线")]
+        m["sessions.ownerRequestRemovalPending"] = [.text("等待移除：正在等待 "), .arg("runner"), .text(" 确认")]
+        m["sessions.ownerRequestGrantTaskEnded"] = [.text("已在任务结束时移除")]
+        m["sessions.ownerRequestGrantSessionEnded"] = [.text("已在会话结束时移除")]
+        m["sessions.ownerRequestGrantExpired"] = [.text("已在过期时移除")]
+        m["sessions.ownerRequestGrantWithdrawn"] = [.text("已移除：智能体不再需要它")]
+        m["sessions.ownerRequestGrantRevoked"] = [.text("已移除：你撤销了它")]
+        m["sessions.ownerRequestGrantMoved"] = [.text("已在会话转移到其他运行器时移除")]
+        m["sessions.ownerRequestGrantRunnerDeleted"] = [.text("运行器已删除；无法确认是否已移除")]
+        m["sessions.ownerRequestGrantKeyUnreadable"] = [.text("已移除：无法读取存储的密钥")]
+        m["sessions.ownerRequestGrantDeliveryFailed"] = [.text("送达失败")]
+        m["sessions.ownerRequestGrantRemoved"] = [.text("已移除")]
+        m["sessions.ownerRequestGrantRemovedNote"] = [.arg("reason"), .text("。"), .arg("note")]
+        m["sessions.ownerRequestDeclined"] = [.text("已拒绝")]
+        m["sessions.ownerRequestDeclinedNote"] = [.text("已拒绝：“"), .arg("note"), .text("”")]
+        m["sessions.ownerRequestExpiredUnanswered"] = [.text("在有人回应前已过期")]
+        m["sessions.ownerRequestWithdrawn"] = [.text("已撤回")]
+        m["sessions.ownerRequestWithdrawnNote"] = [.text("已撤回：“"), .arg("note"), .text("”")]
+        m["sessions.ownerRequestDelivered"] = [.text("已送达 "), .arg("runner"), .text("，"), .arg("targets")]
+        m["sessions.ownerRequestAnsweredWith"] = [.arg("option"), .text("：“"), .arg("text"), .text("”")]
+        m["sessions.ownerRequestQuoted"] = [.text("“"), .arg("text"), .text("”")]
+        m["sessions.ownerRequestAnswered"] = [.text("已回答")]
+        m["sessions.ownerRequestWikiCreated"] = [.text("Wiki 已创建")]
+        m["sessions.ownerRequestWikiCreatedNamed"] = [.text("已创建 Wiki“"), .arg("name"), .text("”")]
+        m["sessions.ownerRequestSaved"] = [.text("已保存")]
+        m["sessions.ownerRequestConfirmed"] = [.text("已确认")]
+        m["sessions.ownerRequestMarkedDone"] = [.text("已标记完成")]
+        m["sessions.ownerRequestPolicyUpdated"] = [.text("合入策略已更新")]
+        m["sessions.ownerRequestByYou"] = [.text("由你处理")]
+        m["sessions.ownerRequestBySession"] = [.text("由发起请求的会话处理")]
+        m["sessions.ownerRequestVia"] = [.text("来自 "), .arg("device")]
+        m["sessions.ownerRequestDeviceWeb"] = [.text("网页端")]
+        m["sessions.ownerRequestProgressQueued"] = [.text("智能体将在下一轮读取")]
+        m["sessions.ownerRequestProgressSendNow"] = [.text("立即发送")]
+        m["sessions.ownerRequestProgressSendNowTip"] = [.text("立即发送到当前轮次")]
+        m["sessions.ownerRequestProgressSending"] = [.text("正在发送…")]
+        m["sessions.ownerRequestProgressSteered"] = [.text("已发送到当前轮次")]
+        m["sessions.ownerRequestProgressRead"] = [.text("智能体已收到")]
+        m["sessions.ownerRequestTurnDone"] = [.text("你的处理已完成 · 自动开始新一轮")]
+        m["sessions.ownerRequestTurnDeclined"] = [.text("你拒绝了请求 · 自动开始新一轮")]
+        m["sessions.ownerRequestTurnExpired"] = [.text("请求已过期 · 自动开始新一轮")]
+        m["sessions.ownerRequestTurnWithdrawn"] = [.text("请求已撤回 · 自动开始新一轮")]
+        m["sessions.ownerRequestSignInEyebrow"] = [.text("需要登录 · Orbit Cloud 浏览器")]
+        m["sessions.ownerRequestSignInFrom"] = [.text("来自会话 "), .arg("title")]
+        m["sessions.ownerRequestSignInNote"] = [.text("由你亲自登录；Orbit 不会看到你的密码。登录状态保留在此运行器上，其上的所有智能体都可以使用。")]
+        m["sessions.ownerRequestImSignedIn"] = [.text("我已登录")]
+        m["sessions.ownerRequestNotNow"] = [.text("暂不")]
+        m["sessions.ownerRequestSignedInTo"] = [.text("已登录 "), .arg("site")]
+        m["sessions.ownerRequestSignedIn"] = [.text("已登录")]
+        m["sessions.ownerRequestSignIn"] = [.text("登录")]
+        m["sessions.ownerRequestMaxConcurrent"] = [.text("最大并发数")]
+        m["sessions.ownerRequestChangeSetting"] = [.arg("runner"), .text(" · 最大并发数")]
+        m["sessions.ownerRequestChangeRunning"] = [.text("当前运行 "), .arg("count"), .text(" 个")]
+        m["sessions.ownerRequestChangeWas"] = [.text("提出请求时为 "), .arg("before"), .text("。")]
+        m["sessions.ownerRequestChangeLowering"] = [.text("正在运行的会话不会停止。新会话会等到运行数少于 "), .arg("count"), .text(" 时再开始。")]
+    }
+
+    private static func fillSessionsZhHans2(_ m: inout [String: [Node]]) {
+        m["sessions.ownerRequestChangeRaising"] = [.text("此机器最多可同时运行 "), .arg("count"), .text(" 个会话。")]
+        m["sessions.ownerRequestChangeApplied"] = [.text("已应用："), .arg("runner"), .text(" 最大并发数 "), .arg("from"), .text(" → "), .arg("to")]
+        m["sessions.ownerRequestChangeAppliedOther"] = [.text("已应用："), .arg("runner"), .text(" 最大并发数 "), .arg("from"), .text(" → "), .arg("to"), .text("（请求值为 "), .arg("requested"), .text("）")]
+        m["sessions.ownerRequestChangeDecrease"] = [.text("减少")]
+        m["sessions.ownerRequestChangeIncrease"] = [.text("增加")]
+        m["sessions.ownerRequestChangeFewer"] = [.text("最大并发数：减少")]
+        m["sessions.ownerRequestChangeMore"] = [.text("最大并发数：增加")]
+        m["sessions.ownerRequestGitName"] = [.text("姓名")]
+        m["sessions.ownerRequestGitEmail"] = [.text("邮箱")]
+        m["sessions.ownerRequestGitWhere"] = [.text("保存到 "), .arg("runner"), .text(" 上的 "), .arg("root"), .text("/.git/config。你的全局 git 配置不会改变。")]
+        m["sessions.ownerRequestGitPaused"] = [.plural("count", ["one": [.arg("count"), .text(" 个已暂停的写入将重新运行。")], "other": [.arg("count"), .text(" 个已暂停的写入将重新运行。")]])]
+        m["sessions.ownerRequestGitSaved"] = [.text("已保存 "), .arg("identity"), .text("；已暂停的工作正在重新运行。")]
+        m["sessions.ownerRequestWikiRepository"] = [.text("代码仓库")]
+        m["sessions.ownerRequestWikiReadsFrom"] = [.text("读取自")]
+        m["sessions.ownerRequestWikiOffline"] = [.text("离线")]
+        m["sessions.ownerRequestWikiMaintenance"] = [.text("维护")]
+        m["sessions.ownerRequestWikiMaintenanceOn"] = [.plural("runs", ["one": [.text("已开启 · 每天 "), .arg("runs"), .text(" 次 · 最近 "), .arg("days"), .text(" 天")], "other": [.text("已开启 · 每天 "), .arg("runs"), .text(" 次 · 最近 "), .arg("days"), .text(" 天")]])]
+        m["sessions.ownerRequestWikiChangeSettings"] = [.text("更改设置…")]
+        m["sessions.ownerRequestWikiNotHere"] = [.text("不为此仓库创建")]
+        m["sessions.ownerRequestCompleteTitle"] = [.plural("count", ["one": [.text("此会话有一个问题等待你处理")], "other": [.text("此会话有 "), .arg("count"), .text(" 个问题等待你处理")]])]
+        m["sessions.ownerRequestCompleteDescription"] = [.plural("count", ["one": [.text("完成会话会撤回该未回答的问题，会话将按无人回答继续。")], "other": [.text("完成会话会撤回这些未回答的问题，会话将按无人回答继续。")]])]
+        m["sessions.ownerRequestCompleteConfirm"] = [.text("完成并撤回")]
+        m["sessions.ownerRequestCompleteCancel"] = [.text("保持打开")]
+        m["sessions.ownerRequestLinkUnreadable"] = [.text("无法打开该请求。请检查网络连接后重试。")]
+        m["sessions.ownerRequestErrorOffline"] = [.text("无法连接 Orbit。请检查网络连接后重试。")]
+        m["sessions.ownerRequestErrorStatus"] = [.text("Orbit 无法完成此操作（错误 "), .arg("status"), .text("）。请重试。")]
+        m["sessions.ownerRequestErrorUnknown"] = [.text("无法连接 Orbit。请重试。")]
+        m["sessions.ownerAnswerTold"] = [.text("协调者收到的内容")]
+        m["sessions.ownerAnswerUndelivered"] = [.text("会话尚未确认收到此内容。")]
+        m["sessions.ownerAnswerSent"] = [.text("已发送给协调者 · "), .arg("time")]
+        m["sessions.ownerAnswerSentNoTime"] = [.text("已发送给协调者")]
+        m["sessions.ownerAnswerOpens"] = [.text("打开协调者收到的内容")]
+        m["sessions.listSectionPinned"] = [.text("已置顶")]
+        m["sessions.listSectionWorking"] = [.text("进行中")]
+        m["sessions.listToday"] = [.text("今天")]
+        m["sessions.listYesterday"] = [.text("昨天")]
+        m["sessions.listDays2To7"] = [.text("2–7 天前")]
+        m["sessions.listDays8To30"] = [.text("8–30 天前")]
+        m["sessions.listOlder"] = [.text("更早")]
+        m["sessions.listUntagged"] = [.text("未加标签")]
+        m["sessions.listAll"] = [.text("全部")]
+        m["sessions.listFilterByTag"] = [.text("按标签筛选")]
+        m["sessions.listGroupByTag"] = [.text("按标签分组")]
+        m["sessions.listSettings"] = [.text("设置")]
+        m["sessions.listUpdating"] = [.text("正在更新…")]
+        m["sessions.listLoadingSessions"] = [.text("正在加载会话…")]
+        m["sessions.listConnecting"] = [.text("正在连接…")]
+        m["sessions.listOfflineRetry"] = [.text("离线 · 点按重试")]
+        m["sessions.listOfflineLabel"] = [.text("离线。显示的是已保存的列表")]
+        m["sessions.listOfflineHint"] = [.text("重新读取会话列表")]
+        m["sessions.listPinnedShows"] = [.text("显示已置顶的会话")]
+        m["sessions.listPinnedHides"] = [.text("隐藏已置顶的会话")]
+        m["sessions.listNeedsYouShows"] = [.text("显示待你处理的会话")]
+        m["sessions.listNeedsYouHides"] = [.text("隐藏待你处理的会话")]
+        m["sessions.listWorkspacesFailed"] = [.text("无法加载工作区")]
+        m["sessions.listRequestFailed"] = [.text("请求失败，请检查网络连接。")]
+        m["sessions.listSessionExpired"] = [.text("登录已过期，请重新登录。")]
+        m["sessions.listUnreachable"] = [.text("无法连接到 Orbit")]
+        m["sessions.listScope"] = [.text("会话范围")]
+        m["sessions.listScopeOf"] = [.text("会话范围，"), .arg("view")]
+        m["sessions.listViewOf"] = [.text("会话视图，"), .arg("view")]
+        m["sessions.listViewHelp"] = [.text("切换视图、筛选和分组")]
+        m["sessions.listFiltersAndSettings"] = [.text("会话筛选和工作区设置")]
+        m["sessions.listStartSessionWith"] = [.text("在 "), .arg("workspace"), .text(" 中新建会话")]
+        m["sessions.listStartSessionIn"] = [.text("在“"), .arg("folder"), .text("”中新建会话")]
+        m["sessions.listNoneYet"] = [.text("还没有会话")]
+        m["sessions.listNoneOpen"] = [.text("没有开启的会话")]
+        m["sessions.listNoneCompleted"] = [.text("没有已完成的会话")]
+        m["sessions.listNoneTrash"] = [.text("废纸篓中没有会话")]
+        m["sessions.listNoSessions"] = [.text("没有会话")]
+        m["sessions.listNoneTagged"] = [.text("没有标签为“"), .arg("tag"), .text("”的会话")]
+        m["sessions.listNoneWithThisTag"] = [.text("没有带此标签的会话")]
+        m["sessions.listClearFilter"] = [.text("清除筛选")]
+        m["sessions.listNoMatches"] = [.text("没有匹配项")]
+        m["sessions.listNothingMatches"] = [.text("没有与“"), .arg("query"), .text("”匹配的内容。")]
+        m["sessions.listAllSessions"] = [.text("全部会话")]
+        m["sessions.listNamesOnly"] = [.text("仅匹配名称，继续输入可搜索消息内容。")]
+        m["sessions.listSearchEvery"] = [.text("搜索全部会话 (⌘K)")]
+        m["sessions.listSearchingSessions"] = [.text("正在搜索会话…")]
+        m["sessions.listSearchFailed"] = [.text("无法加载搜索结果")]
+        m["sessions.listRecentSessions"] = [.text("最近的会话")]
+        m["sessions.listRecentAppearHere"] = [.text("最近的会话会显示在这里。")]
+        m["sessions.listTryAnother"] = [.text("换个名称或消息内容试试。")]
+        m["sessions.listMatchingCount"] = [.arg("total"), .text(" 个匹配会话中的 "), .arg("shown"), .text(" 个")]
+        m["sessions.listCouldNotLoad"] = [.text("无法加载会话")]
+        m["sessions.listSessionCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
+        m["sessions.listUntitled"] = [.text("未命名会话")]
+        m["sessions.listSession"] = [.text("会话")]
+        m["sessions.listASession"] = [.text("一个会话")]
+        m["sessions.listDraft"] = [.text("草稿")]
+        m["sessions.listOptionsFor"] = [.arg("name"), .text("的选项")]
+        m["sessions.listCoordinator"] = [.text("协调者")]
+        m["sessions.listProjectCoordinator"] = [.text("项目协调者")]
+        m["sessions.listCoordinates"] = [.text("协调 "), .arg("project")]
+        m["sessions.listCoordinatesAProject"] = [.text("协调一个项目")]
+        m["sessions.listMoreActions"] = [.text("更多操作")]
+        m["sessions.listSelectWorkspace"] = [.text("选择一个工作区")]
+        m["sessions.listSelectWorkspaceDetail"] = [.text("在边栏中选择工作区，查看其会话和设置。")]
+        m["sessions.listSelectedCount"] = [.text("已选择 "), .arg("count"), .text(" 项")]
+        m["sessions.listClearSelection"] = [.text("清除选择")]
+    }
+
+    private static func fillSessionsZhHans3(_ m: inout [String: [Node]]) {
+        m["sessions.listComplete"] = [.text("完成")]
+        m["sessions.listMoveToOpen"] = [.text("移到开启")]
+        m["sessions.listMoveToTrash"] = [.text("移到废纸篓")]
+        m["sessions.listDelete"] = [.text("删除")]
+        m["sessions.listDeleteEllipsis"] = [.text("删除…")]
+        m["sessions.listDeletePermanently"] = [.text("永久删除")]
+        m["sessions.listDeletePermanentlyEllipsis"] = [.text("永久删除…")]
+        m["sessions.listDeletePermanentlyTitle"] = [.text("永久删除？")]
+        m["sessions.listDeletePermanentlyDetail"] = [.text("此会话及其完整记录将被永久删除，且无法撤销。")]
+        m["sessions.listDeleteCountTitle"] = [.text("永久删除 "), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("？")]
+        m["sessions.listDeleteCountDetail"] = [.text("这些会话及其完整记录将被永久删除，且无法撤销。")]
+        m["sessions.listWithdrawTitle"] = [.plural("count", ["one": [.text("其中 1 个会话有问题待你回答")], "other": [.text("其中 "), .arg("count"), .text(" 个会话有问题待你回答")]])]
+        m["sessions.listWithdrawAction"] = [.text("完成并撤回")]
+        m["sessions.listWithdrawDetail"] = [.text("完成后，这些未回答的问题会被撤回，各会话将按无人回答继续。")]
+        m["sessions.listCannotComplete"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("现在无法完成")]
+        m["sessions.listAutoDeletes"] = [.text("30 天后自动删除")]
+        m["sessions.listEmptyTrash"] = [.text("清空废纸篓")]
+        m["sessions.listEmptyTrashEllipsis"] = [.text("清空废纸篓…")]
+        m["sessions.listEmptyTrashTitle"] = [.text("清空废纸篓？")]
+        m["sessions.listEmptyTrashDetail"] = [.plural("count", ["one": [.arg("workspace"), .text(" 废纸篓中的 1 个会话及其完整记录将被永久删除，且无法恢复。")], "other": [.arg("workspace"), .text(" 废纸篓中的全部 "), .arg("count"), .text(" 个会话及其完整记录将被永久删除，且无法恢复。")]])]
+        m["sessions.listActionUnavailable"] = [.text("会话当前状态下无法执行此操作。")]
+        m["sessions.listRefreshFirst"] = [.text("请先刷新列表再进行更改。")]
+        m["sessions.listSaving"] = [.text("正在保存…")]
+        m["sessions.listRename"] = [.text("重命名…")]
+        m["sessions.listRenameSession"] = [.text("重命名会话")]
+        m["sessions.listShare"] = [.text("共享")]
+        m["sessions.listShareEllipsis"] = [.text("共享…")]
+        m["sessions.listShareSession"] = [.text("共享会话")]
+        m["sessions.listPin"] = [.text("置顶")]
+        m["sessions.listUnpin"] = [.text("取消置顶")]
+        m["sessions.listSessionName"] = [.text("会话名称")]
+        m["sessions.listShared"] = [.text("共享")]
+        m["sessions.listCompletedToast"] = [.text("会话已完成")]
+        m["sessions.listCompleteFailed"] = [.text("无法完成该会话")]
+        m["sessions.listCompleteProjectFailed"] = [.text("无法完成该项目的会话")]
+        m["sessions.listMovedToOpen"] = [.text("已移到开启")]
+        m["sessions.listMoveToOpenFailed"] = [.text("无法移到开启")]
+        m["sessions.listMovedToTrash"] = [.text("已移到废纸篓")]
+        m["sessions.listMoveToTrashFailed"] = [.text("无法移到废纸篓")]
+        m["sessions.listRenameFailed"] = [.text("无法重命名该会话")]
+        m["sessions.listNoPermission"] = [.text("你无权访问此内容。")]
+        m["sessions.listItemGone"] = [.text("此内容已不可用。")]
+        m["sessions.listItemChanged"] = [.text("此内容已更改，请刷新后重试。")]
+        m["sessions.listAccessChanged"] = [.text("你的访问权限已更改，请重试。")]
+        m["sessions.listCannotReach"] = [.text("无法连接到 Orbit，请检查网络连接后重试。")]
+        m["sessions.listLoadFailed"] = [.text("无法从 Orbit 加载此内容，请重试。")]
+        m["sessions.listUnreadable"] = [.text("Orbit 返回了无法读取的列表，请重试。")]
+        m["sessions.listFolderGone"] = [.text("它可能已被删除或移动。")]
+        m["sessions.listWorkspaceLabel"] = [.text("工作区："), .arg("name")]
+        m["sessions.listShowing"] = [.text("正在显示"), .arg("view")]
+        m["sessions.listSwitchLabel"] = [.arg("subject"), .text("："), .arg("name"), .text("。切换")]
+        m["sessions.listEngine"] = [.text("引擎")]
+        m["sessions.listEngineSwitch"] = [.text("引擎："), .arg("engine"), .text("。切换")]
+        m["sessions.listConnectProvider"] = [.text("连接提供商…")]
+        m["sessions.listFixIt"] = [.text("修复")]
+        m["sessions.listOnThisRunner"] = [.text("此运行器上"), .arg("reason"), .text(" · "), .arg("action")]
+        m["sessions.listNewProjectTitle"] = [.text("新建项目")]
+        m["sessions.listNewProjectDetail"] = [.text("描述你想完成的事情，一起确定目标、验收标准和任务拆分。")]
+        m["sessions.listNewProjectStrip"] = [.text("这将创建一个新项目")]
+        m["sessions.listNewProjectStripDetail"] = [.text("描述你想要的结果；Orbit 会先阅读代码仓库，再与你一起制定计划")]
+        m["sessions.listNewProjectDismiss"] = [.text("取消新建项目")]
+        m["sessions.listWorkspaceSettings"] = [.arg("name"), .text("设置")]
+        m["sessions.listFormGeneral"] = [.text("通用")]
+        m["sessions.listFormName"] = [.text("名称")]
+        m["sessions.listFormNameExample"] = [.text("例如 tea-cli builder")]
+        m["sessions.listFormWorkDir"] = [.text("工作目录")]
+        m["sessions.listFormWorkDirExample"] = [.text("运行器上的 /path/to/project（可选）")]
+        m["sessions.listFormMachines"] = [.text("机器")]
+        m["sessions.listFormSessions"] = [.text("会话")]
+        m["sessions.listFormEffort"] = [.text("推理强度")]
+        m["sessions.listFormEnvironment"] = [.text("Agent 环境")]
+        m["sessions.listFormInstructions"] = [.text("指令")]
+        m["sessions.listFormInstructionsHint"] = [.text("会添加到每次运行的指令中（可选）。")]
+        m["sessions.listFormEnvHint"] = [.text("环境变量编辑功能即将推出。")]
+        m["sessions.listFormDisable"] = [.text("停用工作区")]
+        m["sessions.listFormDisableHint"] = [.text("停用后，在重新启用之前不会在此启动新会话。")]
+        m["sessions.listFormDelete"] = [.text("删除工作区")]
+        m["sessions.listFormDeleteTitle"] = [.text("删除 "), .arg("name"), .text("？")]
+        m["sessions.listLeaveFailed"] = [.text("无法退出")]
+        m["sessions.listSwipeNew"] = [.text("新建")]
+        m["sessions.listSwipeRename"] = [.text("重命名")]
+        m["sessions.listRecap"] = [.text("回顾")]
+        m["sessions.listHideRecap"] = [.text("隐藏回顾")]
+        m["sessions.folderFolder"] = [.text("文件夹")]
+        m["sessions.folderActions"] = [.text("文件夹操作")]
+        m["sessions.folderActionsHelp"] = [.text("重命名或删除此文件夹")]
+        m["sessions.folderBack"] = [.text("返回 "), .arg("workspace")]
+        m["sessions.folderBackToList"] = [.text("返回工作区的会话")]
+        m["sessions.folderNewSession"] = [.text("新建会话")]
+        m["sessions.folderNewFolder"] = [.text("新建文件夹…")]
+        m["sessions.folderNewFolderTitle"] = [.text("新建文件夹")]
+        m["sessions.folderNewFolderAppears"] = [.text("它会显示在此列表顶部。")]
+        m["sessions.folderNewFolderMovesInto"] = [.text("会话会移入其中。")]
+        m["sessions.folderNewFolderName"] = [.text("新文件夹名称")]
+        m["sessions.folderDialogNew"] = [.text("新建文件夹")]
+        m["sessions.folderDialogOptions"] = [.text("文件夹选项")]
+        m["sessions.folderDialogName"] = [.text("文件夹名称")]
+        m["sessions.folderDialogDelete"] = [.text("删除文件夹…")]
+        m["sessions.folderDelete"] = [.text("删除文件夹…")]
+        m["sessions.folderDeleteTitle"] = [.text("删除“"), .arg("name"), .text("”？")]
+    }
+
+    private static func fillSessionsZhHans4(_ m: inout [String: [Node]]) {
+        m["sessions.folderDeleteMessage"] = [.text("其中的会话会移回列表，不会删除任何会话。")]
+        m["sessions.folderTrashLeaves"] = [.text("打开工作区的废纸篓")]
+        m["sessions.folderRenameTitle"] = [.text("重命名文件夹")]
+        m["sessions.folderEditHint"] = [.text("按 Enter 保存 · 按 Esc 取消")]
+        m["sessions.folderNamePlaceholder"] = [.text("名称")]
+        m["sessions.folderCreate"] = [.text("创建")]
+        m["sessions.folderCouldNotRename"] = [.text("无法重命名文件夹")]
+        m["sessions.folderCouldNotDelete"] = [.text("无法删除文件夹")]
+        m["sessions.folderCouldNotCreate"] = [.text("无法创建文件夹")]
+        m["sessions.folderNameTaken"] = [.arg("workspace"), .text(" 中已有名为“"), .arg("name"), .text("”的文件夹，请换一个名称。")]
+        m["sessions.folderRenameFailure"] = [.text("无法重命名文件夹："), .arg("reason"), .text("。")]
+        m["sessions.folderCreateFailure"] = [.text("无法创建文件夹："), .arg("reason"), .text("。")]
+        m["sessions.folderDeleteFailure"] = [.text("无法删除文件夹："), .arg("reason"), .text("。")]
+        m["sessions.folderSomethingWrong"] = [.text("出了点问题")]
+        m["sessions.folderSearchIn"] = [.text("在“"), .arg("folder"), .text("”中搜索")]
+        m["sessions.folderSearchInEllipsis"] = [.text("在“"), .arg("folder"), .text("”中搜索…")]
+        m["sessions.folderClearTag"] = [.text("清除“"), .arg("tag"), .text("”筛选")]
+        m["sessions.folderThisFolder"] = [.text("此文件夹")]
+        m["sessions.folderEmptyIn"] = [.arg("place"), .text("中没有会话。")]
+        m["sessions.folderEmptyCompletedIn"] = [.arg("place"), .text("中没有已完成的会话。")]
+        m["sessions.folderEmptyTaggedIn"] = [.arg("place"), .text("中没有带“"), .arg("tag"), .text("”标签的会话。")]
+        m["sessions.folderEmptyCompletedTaggedIn"] = [.arg("place"), .text("中没有带“"), .arg("tag"), .text("”标签的已完成会话。")]
+        m["sessions.folderNothing"] = [.text("此文件夹为空")]
+        m["sessions.folderNoneCompleted"] = [.text("此文件夹中没有已完成的会话")]
+        m["sessions.folderNoneTrash"] = [.text("此文件夹中没有废纸篓会话")]
+        m["sessions.folderNoneTagged"] = [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的会话")]
+        m["sessions.folderNoneCompletedTagged"] = [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的已完成会话")]
+        m["sessions.folderNoneTrashTagged"] = [.text("此文件夹中没有标签为“"), .arg("tag"), .text("”的废纸篓会话")]
+        m["sessions.folderMenuLabel"] = [.text("文件夹视图、筛选和操作，"), .arg("view")]
+        m["sessions.folderSessions"] = [.arg("count"), .text(" 个会话")]
+        m["sessions.folderHeldByFullRunner"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("正在等待空闲槽位")]
+        m["sessions.folderMove"] = [.text("移动")]
+        m["sessions.folderMoveEllipsis"] = [.text("移动…")]
+        m["sessions.folderMoveSession"] = [.text("移动会话")]
+        m["sessions.folderNoFolder"] = [.text("不放入文件夹")]
+        m["sessions.folderNoFolderSentence"] = [.text("不放入文件夹")]
+        m["sessions.folderFolderIn"] = [.arg("workspace"), .text(" 中的文件夹")]
+        m["sessions.folderAnotherWorkspace"] = [.text("移到其他工作区")]
+        m["sessions.folderAnotherWorkspaceSentence"] = [.text("移到其他工作区")]
+        m["sessions.folderInThisWorkspace"] = [.text("在此工作区中")]
+        m["sessions.folderThisWorkspace"] = [.text("此工作区")]
+        m["sessions.folderLoadingWorkspaces"] = [.text("正在加载工作区…")]
+        m["sessions.folderLoadingDestinations"] = [.text("正在加载目标位置…")]
+        m["sessions.folderMoveUnavailable"] = [.text("无法移动")]
+        m["sessions.folderMoving"] = [.text("正在移动…")]
+        m["sessions.folderCoordinatorOf"] = [.arg("project"), .text(" 的协调者")]
+        m["sessions.folderCoordinatorMoves"] = [.text("项目的协调者会随之移动。")]
+        m["sessions.folderMovedTo"] = [.text("已移到“"), .arg("folder"), .text("”")]
+        m["sessions.folderMovedOut"] = [.text("已移出“"), .arg("folder"), .text("”")]
+        m["sessions.folderMovedOutOfFolder"] = [.text("已移出文件夹")]
+        m["sessions.folderMovedToWorkspace"] = [.text("已移到 "), .arg("workspace")]
+        m["sessions.folderMoveFailed"] = [.text("无法移动该会话")]
+        m["sessions.folderMoveFailedShort"] = [.text("无法移动会话")]
+        m["sessions.folderCannotMoveTo"] = [.text("它无法移到 "), .arg("workspace"), .text("。")]
+        m["sessions.folderSameRunner"] = [.text("同一运行器，对话会原样保留。")]
+        m["sessions.folderSameRunnerNamed"] = [.text("同一运行器（"), .arg("runner"), .text("），对话会原样保留。")]
+        m["sessions.folderOtherRunner"] = [.text("其他运行器。对话会根据 Orbit 的记录重建，较早的部分会为 Agent 生成摘要。")]
+        m["sessions.folderOtherRunnerNamed"] = [.text("其他运行器（"), .arg("runner"), .text("）。对话会根据 Orbit 的记录重建，较早的部分会为 Agent 生成摘要。")]
+        m["sessions.folderRunsOn"] = [.text("它在 "), .arg("runner"), .text(" 上运行。")]
+        m["sessions.folderWorksIn"] = [.text("从你的下一条消息起，Agent 将在 "), .arg("folder"), .text(" 中工作。")]
+        m["sessions.folderRunnerOffline"] = [.arg("runner"), .text(" 已离线：你的下一条消息会等它上线。")]
+        m["sessions.folderTheRunnerOffline"] = [.text("运行器已离线：你的下一条消息会等它上线。")]
+        m["sessions.folderConfirmTitle"] = [.text("移到 "), .arg("workspace"), .text("？")]
+        m["sessions.folderConfirmCoordinatorTitle"] = [.text("将协调者移到 "), .arg("workspace"), .text("？")]
+        m["sessions.folderConfirmConversation"] = [.text("对话会随之移动。你的下一条消息会在 "), .arg("workspace"), .text(" 中继续。")]
+        m["sessions.folderConfirmSummarized"] = [.text("对话较早的部分会为 Agent 生成摘要。")]
+        m["sessions.folderConfirmCoordinates"] = [.arg("project"), .text(" 此后将在 "), .arg("workspace"), .text(" 中协调，它的行会移到 "), .arg("workspace"), .text(" 的列表。其任务会在原处继续运行。")]
+        m["sessions.folderConfirmUpdatesWait"] = [.text("在你再次发送消息之前，Orbit 关于该项目的更新会保留在项目页面上。")]
+        m["sessions.folderFilesStay"] = [.text("目前的更改会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")]
+        m["sessions.folderFilesUnmerged"] = [.plural("count", ["one": [.text("1 个已更改的文件尚未合并到 "), .arg("target"), .text("，会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")], "other": [.arg("count"), .text(" 个已更改的文件尚未合并到 "), .arg("target"), .text("，会保留在 "), .arg("workspace"), .text(" 的 "), .arg("branch"), .text(" 分支上。")]])]
+        m["sessions.tagTags"] = [.text("标签")]
+        m["sessions.tagTagsEllipsis"] = [.text("标签…")]
+        m["sessions.tagTagsOf"] = [.text("标签："), .arg("names")]
+        m["sessions.tagSave"] = [.text("保存标签")]
+        m["sessions.tagNew"] = [.text("新标签")]
+        m["sessions.tagCreate"] = [.text("创建标签")]
+        m["sessions.tagCreateNamed"] = [.text("创建 "), .arg("name")]
+        m["sessions.tagCreateQuoted"] = [.text("创建“"), .arg("name"), .text("”")]
+        m["sessions.tagCreating"] = [.text("正在创建…")]
+        m["sessions.tagCreateFailed"] = [.text("无法创建标签")]
+        m["sessions.tagOnSession"] = [.text("此会话的标签")]
+        m["sessions.tagRecent"] = [.text("最近使用")]
+        m["sessions.tagNewest"] = [.text("最新")]
+        m["sessions.tagAllCount"] = [.text("全部 "), .arg("count"), .text(" 个标签…")]
+        m["sessions.tagAllTags"] = [.text("全部标签")]
+        m["sessions.tagSearchOrCreate"] = [.text("搜索或创建标签")]
+        m["sessions.tagColors"] = [.text("颜色")]
+        m["sessions.displayQueued"] = [.text("排队中")]
+        m["sessions.displayRunning"] = [.text("运行中")]
+        m["sessions.displayIdle"] = [.text("空闲")]
+        m["sessions.displaySandboxQueued"] = [.text("沙盒正在等待空位")]
+        m["sessions.displayRunnerStopped"] = [.text("运行器已停止")]
+        m["sessions.displayRunnerStoppedLine"] = [.text("运行器已停止，重启后继续")]
+        m["sessions.displayFailed"] = [.text("失败")]
+        m["sessions.displayRetrying"] = [.text("正在重试")]
+        m["sessions.displayOnHold"] = [.text("已搁置")]
+        m["sessions.displayAccountPaused"] = [.text("账号已暂停")]
+        m["sessions.displayRunnerUnreachable"] = [.text("无法连接运行器")]
+        m["sessions.displayBackground"] = [.text("后台工作运行中")]
+        m["sessions.displayWillResume"] = [.text("将自动继续")]
+    }
+
+    private static func fillSessionsZhHans5(_ m: inout [String: [Node]]) {
+        m["sessions.displayRunningInBackground"] = [.text("后台运行中")]
+        m["sessions.displayWaitingToResume"] = [.text("等待继续")]
+        m["sessions.displayAwaitingReply"] = [.text("等待回复")]
+        m["sessions.displayFinished"] = [.text("已结束")]
+        m["sessions.displayInterrupted"] = [.text("已中断")]
+        m["sessions.displayEnded"] = [.text("已停止")]
+        m["sessions.displayWaitingForOwner"] = [.text("等待所有者")]
+        m["sessions.displayTasksRunning"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务运行中")], "other": [.arg("count"), .text(" 个任务运行中")]])]
+        m["sessions.displayTasksQueued"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务排队中")], "other": [.arg("count"), .text(" 个任务排队中")]])]
+        m["sessions.displayTasksDone"] = [.plural("count", ["one": [.text("已完成 "), .arg("done"), .text("/"), .arg("count"), .text(" 个任务")], "other": [.text("已完成 "), .arg("done"), .text("/"), .arg("count"), .text(" 个任务")]])]
+        m["sessions.displayCountRunning"] = [.arg("count"), .text(" 个运行中")]
+        m["sessions.displayCountQueued"] = [.arg("count"), .text(" 个排队中")]
+        m["sessions.displayCountOpen"] = [.arg("count"), .text(" 个未开始")]
+        m["sessions.displayCountFailed"] = [.arg("count"), .text(" 个失败")]
+        m["sessions.displaySuffixResumeOpen"] = [.text("发送消息会将此会话恢复到开启。")]
+        m["sessions.displaySuffixResume"] = [.text("发送消息即可继续此会话。")]
+        m["sessions.displaySuffixNew"] = [.text("发送消息会新建会话。")]
+        m["sessions.displaySuffixManaged"] = [.arg("runner"), .text(" 目前无法接收消息。")]
+        m["sessions.displaySuffixOffline"] = [.text("运行器离线，请将其上线后继续。")]
+        m["sessions.displayEndedTaskFinished"] = [.text("关联任务已完成，会话已结束。")]
+        m["sessions.displayEndedFinished"] = [.text("会话已结束。")]
+        m["sessions.displayEndedRetrying"] = [.text("正在自动重试。")]
+        m["sessions.displayEndedInterrupted"] = [.text("会话已中断。")]
+        m["sessions.displayEndedFailed"] = [.text("会话失败。")]
+        m["sessions.displayEndedCompleted"] = [.text("会话已完成。")]
+        m["sessions.displayEndedCancelled"] = [.text("会话已取消。")]
+        m["sessions.displayEndedTaskDone"] = [.text("关联任务已完成，会话已停止。")]
+        m["sessions.displayEndedIdle"] = [.text("会话因长时间空闲已自动停止。")]
+        m["sessions.displayEndedPlain"] = [.text("会话已停止。")]
+        m["sessions.lineRunning"] = [.text("运行中…")]
+        m["sessions.lineRunningTool"] = [.text("正在运行 "), .arg("tool"), .text("…")]
+        m["sessions.lineRunningAgents"] = [.plural("count", ["one": [.text("Agent 运行中")], "other": [.arg("count"), .text(" 个 Agent 运行中")]])]
+        m["sessions.lineRunningAgentsEllipsis"] = [.plural("count", ["one": [.text("Agent 运行中…")], "other": [.arg("count"), .text(" 个 Agent 运行中…")]])]
+        m["sessions.lineAgentDoing"] = [.plural("count", ["one": [.text("Agent："), .arg("title"), .text("…")], "other": [.arg("count"), .text(" 个 Agent 运行中 · "), .arg("title"), .text("…")]])]
+        m["sessions.lineBackground"] = [.plural("count", ["one": [.text("后台进程运行中")], "other": [.arg("count"), .text(" 个后台进程运行中")]])]
+        m["sessions.lineBackgroundEllipsis"] = [.plural("count", ["one": [.text("后台进程运行中…")], "other": [.arg("count"), .text(" 个后台进程运行中…")]])]
+        m["sessions.lineSaid"] = [.arg("sender"), .text("："), .arg("text")]
+        m["sessions.lineYou"] = [.text("你")]
+        m["sessions.lineWaitingForReply"] = [.text("等待你回复")]
+        m["sessions.lineSucceeded"] = [.text("已成功")]
+        m["sessions.lineDisconnected"] = [.text("已断开连接")]
+        m["sessions.lineWaitingForApproval"] = [.text("等待批准")]
+        m["sessions.lineApproveMerge"] = [.text("批准合并到 "), .arg("branch")]
+        m["sessions.lineCoordinatorQuestion"] = [.text("协调者有问题")]
+        m["sessions.lineEscalated"] = [.text("已转交给你")]
+        m["sessions.linePaused"] = [.text("已暂停")]
+        m["sessions.lineLandedUnconfirmed"] = [.text("未经你确认已合入")]
+        m["sessions.lineNeedsReply"] = [.text("需要你回复")]
+        m["sessions.lineWaitingCount"] = [.arg("count"), .text(" 项待处理")]
+        m["sessions.lineWaitingAbove"] = [.text("上方有 "), .arg("count"), .text(" 项待处理")]
+        m["sessions.lineWaitingBelow"] = [.text("下方有 "), .arg("count"), .text(" 项待处理")]
+        m["sessions.lineOpenQuestions"] = [.plural("count", ["one": [.arg("count"), .text(" 个待回答的问题")], "other": [.arg("count"), .text(" 个待回答的问题")]])]
+        m["sessions.lineOpenQuestionsAbove"] = [.plural("count", ["one": [.text("上方有 "), .arg("count"), .text(" 个待回答的问题")], "other": [.text("上方有 "), .arg("count"), .text(" 个待回答的问题")]])]
+        m["sessions.lineOpenQuestionsBelow"] = [.plural("count", ["one": [.text("下方有 "), .arg("count"), .text(" 个待回答的问题")], "other": [.text("下方有 "), .arg("count"), .text(" 个待回答的问题")]])]
+        m["sessions.lineSessionsNeedYou"] = [.arg("count"), .text(" 个会话待你处理")]
+        m["sessions.lineSessionNeedsYou"] = [.arg("name"), .text(" 待你处理")]
+        m["sessions.lineDecisionForYou"] = [.text("待你决定")]
+        m["sessions.lineKeyNeeded"] = [.text("需要密钥")]
+        m["sessions.lineStepsForYou"] = [.text("需要你操作")]
+        m["sessions.lineConfirmForYou"] = [.text("待你确认")]
+        m["sessions.lineCreateWiki"] = [.text("创建 Wiki")]
+        m["sessions.lineApproveMoves"] = [.plural("count", ["one": [.text("批准移动任务")], "other": [.text("批准移动 "), .arg("count"), .text(" 个任务")]])]
+        m["sessions.projectProgressHint"] = [.arg("sessions"), .text(" 个会话 · "), .arg("running"), .text(" 个运行中")]
+        m["sessions.projectMarkHint"] = [.arg("title"), .text(" · 打开其会话")]
+        m["sessions.projectMarkProgressHint"] = [.arg("title"), .text(" · 已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" · 打开其会话")]
+        m["sessions.projectNoCoordinator"] = [.text("没有协调者")]
+        m["sessions.projectCoordinatorFailed"] = [.text("协调者失败")]
+        m["sessions.projectCoordinatorRetrying"] = [.text("协调者正在重试")]
+        m["sessions.projectCoordinatorEnded"] = [.text("协调者已停止")]
+        m["sessions.projectProject"] = [.text("项目")]
+        m["sessions.projectOpenSession"] = [.text("打开会话")]
+        m["sessions.projectComplete"] = [.text("完成")]
+        m["sessions.projectOpenCoordinator"] = [.text("打开协调者")]
+        m["sessions.projectSessions"] = [.text("会话")]
+        m["sessions.projectOpenProject"] = [.text("打开项目")]
+        m["sessions.projectPause"] = [.text("暂停")]
+        m["sessions.projectResume"] = [.text("继续")]
+        m["sessions.projectPausedAtLimit"] = [.text("已达每日上限，已暂停")]
+        m["sessions.projectPausedAtLimitCount"] = [.text("已达每日上限，已暂停 · 今天 "), .arg("observed"), .text("/"), .arg("limit")]
+        m["sessions.projectPausedRuns"] = [.text("已暂停 · "), .plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]]), .text("正在收尾")]
+        m["sessions.projectPaused"] = [.text("已暂停")]
+        m["sessions.projectPausedAgo"] = [.text("已暂停 · "), .arg("ago")]
+        m["sessions.projectPausedTitle"] = [.text("项目已暂停")]
+        m["sessions.projectPausedStill"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]]), .text("仍在进行 · 不会启动或合并新内容")]
+        m["sessions.projectPausedNothingNew"] = [.text("不会启动或合并新内容")]
+        m["sessions.projectResumedTitle"] = [.text("已继续")]
+        m["sessions.projectResumedLimitNote"] = [.text("每日上限未提高 · 可在项目页面更改")]
+        m["sessions.projectPauseRefused"] = [.text("无法暂停该项目")]
+        m["sessions.projectResumeRefused"] = [.text("无法继续该项目")]
+        m["sessions.projectOnlyOwnerPause"] = [.text("只有项目所有者可以暂停")]
+        m["sessions.projectOnlyOwnerResume"] = [.text("只有项目所有者可以继续")]
+        m["sessions.projectNotStartedYet"] = [.text("项目尚未开始")]
+        m["sessions.projectUndoDescription"] = [.text("继续项目")]
+        m["sessions.projectPageSubtitle"] = [.text("项目 · "), .arg("count"), .text(" 个会话")]
+        m["sessions.projectStatusOpen"] = [.text("进行中")]
+        m["sessions.projectStatusDone"] = [.text("已完成")]
+        m["sessions.projectStatusCancelled"] = [.text("已取消")]
+        m["sessions.projectStatusUnknown"] = [.text("未知")]
+        m["sessions.projectUnread"] = [.text("无法加载会话")]
+        m["sessions.projectCoordinatorSection"] = [.text("协调者")]
+    }
+
+    private static func fillSessionsZhHans6(_ m: inout [String: [Node]]) {
+        m["sessions.projectPageProgress"] = [.text("已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" · "), .arg("running"), .text(" 个运行中")]
+        m["sessions.projectPageNotStarted"] = [.text("未开始 · "), .plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])]
+        m["sessions.projectStartAsked"] = [.arg("ago"), .text("请求")]
+        m["sessions.projectSuggestMain"] = [.text("直接合入 "), .arg("branch"), .text(" · 同时 "), .arg("count"), .text(" 个")]
+        m["sessions.projectSuggestBranch"] = [.text("项目分支 · 同时 "), .arg("count"), .text(" 个")]
+        m["sessions.projectSuggestWhenCommits"] = [.text("任务提交后合入项目分支 · 同时 "), .arg("count"), .text(" 个")]
+        m["sessions.projectStartReview"] = [.text("查看并开始")]
+        m["sessions.projectStartNotAsked"] = [.text("协调者尚未请求")]
+        m["sessions.projectStartHint"] = [.text("打开开始卡片：验收标准、计划和运行方式。")]
+        m["sessions.projectLeadConflict"] = [.text("正在解决合并冲突")]
+        m["sessions.projectLeadChecksFailed"] = [.text("检查失败")]
+        m["sessions.projectLeadIntegrationError"] = [.text("正在处理集成错误")]
+        m["sessions.projectLeadTaskFailed"] = [.text("正在处理失败的任务")]
+        m["sessions.projectLeadDeliveryReview"] = [.text("正在审核交付")]
+        m["sessions.projectLeadUnobserved"] = [.text("正在处理尚未合入的工作")]
+        m["sessions.projectNoReportYet"] = [.text("尚无汇报")]
+        m["sessions.projectNoReportFor"] = [.arg("minutes"), .text(" 分钟无汇报")]
+        m["sessions.projectTimedOut"] = [.text("已超时")]
+        m["sessions.projectNoWord"] = [.text("运行器无响应")]
+        m["sessions.projectNoWordFor"] = [.text("运行器无响应 · "), .arg("minutes"), .text(" 分钟")]
+        m["sessions.projectNoProgressFor"] = [.arg("minutes"), .text(" 分钟无进展")]
+        m["sessions.projectMergeCheck"] = [.text("合并检查")]
+        m["sessions.projectMergeTo"] = [.text("合并到 "), .arg("branch")]
+        m["sessions.projectCandidatePreparing"] = [.text("准备中")]
+        m["sessions.projectCandidatePlanning"] = [.text("规划中")]
+        m["sessions.projectCandidateVerifying"] = [.text("验证中")]
+        m["sessions.projectCandidateVerifyingCount"] = [.text("验证中（"), .arg("done"), .text("/"), .arg("total"), .text("）")]
+        m["sessions.projectCandidateReviewing"] = [.text("正在审核结果")]
+        m["sessions.projectCandidateLanding"] = [.text("合入中")]
+        m["sessions.projectAwaitingPr"] = [.text("等待 PR")]
+        m["sessions.projectAwaitingPrNumber"] = [.text("等待 PR #"), .arg("number")]
+        m["sessions.projectLandingJobs"] = [.text("合入 · "), .plural("count", ["one": [.arg("count"), .text(" 个作业")], "other": [.arg("count"), .text(" 个作业")]])]
+        m["sessions.projectJobsCount"] = [.arg("job"), .text(" "), .arg("count"), .text(" 个作业")]
+        m["sessions.projectJobIntegration"] = [.text("集成")]
+        m["sessions.projectJobLanding"] = [.text("合入")]
+        m["sessions.projectJobStaging"] = [.text("暂存")]
+        m["sessions.projectJobObservation"] = [.text("观察")]
+        m["sessions.projectJobPreparing"] = [.text("准备候选版本")]
+        m["sessions.projectJobVerifying"] = [.text("验证")]
+        m["sessions.projectJobLandingTo"] = [.text("合入 "), .arg("branch")]
+        m["sessions.projectStateQueued"] = [.text("排队中")]
+        m["sessions.projectStateRunning"] = [.text("运行中")]
+        m["sessions.projectPhaseFetching"] = [.text("正在拉取")]
+        m["sessions.projectPhaseSyncing"] = [.text("正在同步 "), .arg("branch")]
+        m["sessions.projectPhaseRebasing"] = [.text("正在变基")]
+        m["sessions.projectPhaseMerging"] = [.text("正在合并")]
+        m["sessions.projectPhaseChecking"] = [.text("检查中")]
+        m["sessions.projectPhasePushing"] = [.text("正在推送")]
+        m["sessions.projectPhaseObserving"] = [.text("正在观察")]
+        m["sessions.projectWaitingForYou"] = [.text("待你处理")]
+        m["sessions.projectHideSessions"] = [.text("隐藏项目会话")]
+        m["sessions.projectSessionsButton"] = [.text("项目会话")]
+        m["sessions.projectActive"] = [.text("活跃")]
+        m["sessions.listSearchPlaceholder"] = [.text("搜索会话…")]
+        m["sessions.listRecentIn"] = [.text("“"), .arg("folder"), .text("”中最近的会话")]
+        m["sessions.listSearchEverywhere"] = [.text("搜索全部")]
+        m["sessions.listSearchRemoveHint"] = [.text("⌫ 移除文件夹")]
+        m["sessions.listSearchEmptyIn"] = [.text("“"), .arg("folder"), .text("”中没有会话。")]
+        m["sessions.listSearchEmptyMatchIn"] = [.text("“"), .arg("folder"), .text("”中没有与“"), .arg("query"), .text("”匹配的会话。")]
+        m["sessions.listSearchEmptyMatch"] = [.text("没有与“"), .arg("query"), .text("”匹配的会话。")]
+        m["sessions.listSearchEmpty"] = [.text("还没有会话。")]
+        m["sessions.listSearchFoot"] = [.text("正在搜索 ID、标题、消息、工作区和任务")]
+        m["sessions.listSearchTop"] = [.arg("total"), .text(" 个匹配会话中的前 "), .arg("shown"), .text(" 个")]
+        m["sessions.listSearchWikiIdle"] = [.text("输入以搜索 Wiki 条目")]
+        m["sessions.listSearchWikiFoot"] = [.text("正在搜索 Wiki 条目")]
+        m["sessions.listSearchWikiEmpty"] = [.text("没有与“"), .arg("query"), .text("”匹配的 Wiki 条目。")]
+        m["sessions.listSearchNoTopic"] = [.text("无主题")]
+        m["sessions.listSearchTypeMore"] = [.text("仅匹配名称，再输入"), .plural("count", ["one": [.text(" "), .arg("count"), .text(" 个字符")], "other": [.text(" "), .arg("count"), .text(" 个字符")]]), .text("可搜索消息内容。")]
+        m["sessions.listSearchByWord"] = [.text("没有完全匹配，正在按词匹配名称。搜索消息内容需要输入完整词句。")]
+        m["sessions.listSearchKeys"] = [.tag(0, [.text("↑↓")]), .text(" 移动 "), .tag(1, [.text("↵")]), .text(" 打开 "), .tag(2, [.text("esc")]), .text(" 关闭")]
+        m["sessions.listSearchInId"] = [.text("匹配 ID")]
+        m["sessions.listSearchInPrompt"] = [.text("匹配首条消息")]
+        m["sessions.listSearchInReply"] = [.text("匹配最近回复")]
+        m["sessions.listSearchInMessage"] = [.text("匹配消息")]
+        m["sessions.listSearchInBranch"] = [.text("匹配分支")]
+        m["sessions.listSearchInWorkspace"] = [.text("匹配工作区")]
+        m["sessions.listSearchInTask"] = [.text("匹配任务")]
+        m["sessions.folderStateNeedsYou"] = [.arg("waiting"), .text(" 项待你处理，"), .arg("count"), .text(" 个会话")]
+        m["sessions.folderStateRunning"] = [.text("会话运行中，"), .arg("count"), .text(" 个会话")]
+        m["sessions.approvalUnanswerable"] = [.text("本轮已结束，在此回答不会有人收到。如果仍有必要，请发送一条新消息说明。")]
+        m["sessions.approvalNoLongerWaiting"] = [.text("不再等待回答")]
+        m["sessions.approvalDeclinePlaceholder"] = [.text("说说应该改为怎么做…")]
+        m["sessions.approvalChatEmoji"] = [.text("💬 聊聊这个")]
+        m["sessions.approvalAgent"] = [.text("智能体")]
+        m["sessions.approvalAgentNamed"] = [.text("智能体 · "), .arg("name")]
+        m["sessions.approvalApprove"] = [.text("批准")]
+        m["sessions.approvalReject"] = [.text("拒绝")]
+        m["sessions.approvalAllow"] = [.text("允许")]
+        m["sessions.approvalAllowRemember"] = [.text("允许并记住 ")]
+        m["sessions.approvalDeny"] = [.text("拒绝")]
+        m["sessions.approvalAlwaysAllow"] = [.text("始终允许")]
+        m["sessions.approvalAlwaysAllowHint"] = [.text("不再询问此类调用，在此会话及该工作区的其他会话中均生效："), .arg("rules"), .text("。可在工作区设置中撤销。")]
+        m["sessions.approvalAlwaysAllowRemembers"] = [.text("“始终允许”将记住：")]
+        m["sessions.approvalMore"] = [.text("还有 "), .arg("count"), .text(" 项")]
+        m["sessions.approvalPlanConfirm"] = [.text("📋 确认：退出计划模式并按此计划执行？")]
+        m["sessions.approvalPlanReady"] = [.text("计划已就绪，等待审阅。")]
+        m["sessions.approvalPlanReview"] = [.text("审阅此计划")]
+        m["sessions.approvalPlanApprove"] = [.text("批准并执行")]
+        m["sessions.approvalPlanKeep"] = [.text("继续规划")]
+        m["sessions.approvalDagConfirm"] = [.text("🔗 确认：调整 "), .arg("list"), .text(" 中的依赖关系？")]
+    }
+
+    private static func fillSessionsZhHans7(_ m: inout [String: [Node]]) {
+        m["sessions.approvalDagTitle"] = [.text("调整 "), .arg("list"), .text(" 中的依赖关系？")]
+        m["sessions.approvalDagBadge"] = [.text("依赖关系")]
+        m["sessions.approvalDagSummary"] = [.arg("changes"), .text(" 处变更 · 依赖边 "), .arg("before"), .text(" → "), .arg("after")]
+        m["sessions.approvalDagRunnable"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务变为可运行，将在下一次调度时开始")], "other": [.arg("count"), .text(" 个任务变为可运行，将在下一次调度时开始")]])]
+        m["sessions.approvalDagStops"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务不再可运行")], "other": [.arg("count"), .text(" 个任务不再可运行")]])]
+        m["sessions.approvalDagManual"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务不再等待，但需要手动开始")], "other": [.arg("count"), .text(" 个任务不再等待，但需要手动开始")]])]
+        m["sessions.approvalDagNoChange"] = [.text("没有任务改变状态，仅改写依赖边")]
+        m["sessions.approvalDagCycle"] = [.text("已拒绝：这些变更会形成循环依赖 — "), .arg("path")]
+        m["sessions.approvalDagEdgesWritten"] = [.text("写入的依赖边")]
+        m["sessions.approvalDagWaitsOn"] = [.arg("task"), .text(" 等待 "), .arg("dependency")]
+        m["sessions.approvalDagNoLongerWaitsOn"] = [.arg("task"), .text(" 不再等待 "), .arg("dependency")]
+        m["sessions.approvalDagAlreadySo"] = [.text("已是如此")]
+        m["sessions.approvalDagAlreadySoLine"] = [.arg("line"), .text("（已是如此）")]
+        m["sessions.approvalDagChanges"] = [.text("因此改变状态的任务")]
+        m["sessions.approvalDagEdges"] = [.text("依赖边 "), .arg("before"), .text(" → "), .arg("after")]
+        m["sessions.approvalDagApply"] = [.text("应用变更")]
+        m["sessions.approvalThisList"] = [.text("此列表")]
+        m["sessions.approvalBatchConfirm"] = [.plural("count", ["one": [.text("🧩 确认：创建 "), .arg("count"), .text(" 个任务？")], "other": [.text("🧩 确认：创建 "), .arg("count"), .text(" 个任务？")]])]
+        m["sessions.approvalBatchTitle"] = [.text("创建 "), .arg("count"), .text(" 个任务？")]
+        m["sessions.approvalBatchCreate"] = [.plural("count", ["one": [.text("创建 "), .arg("count"), .text(" 个任务")], "other": [.text("创建 "), .arg("count"), .text(" 个任务")]])]
+        m["sessions.approvalBatchInto"] = [.text("加入 "), .arg("lists")]
+        m["sessions.approvalBatchEdges"] = [.plural("count", ["one": [.arg("count"), .text(" 条依赖边")], "other": [.arg("count"), .text(" 条依赖边")]])]
+        m["sessions.approvalBatchTasks"] = [.text("任务")]
+        m["sessions.approvalBatchTasksShape"] = [.text("任务 — "), .arg("shape")]
+        m["sessions.approvalBatchShapeSingle"] = [.text("单个任务")]
+        m["sessions.approvalBatchShapeIndependent"] = [.arg("count"), .text(" 个独立任务")]
+        m["sessions.approvalBatchShapeChain"] = [.arg("count"), .text(" 个任务依次执行")]
+        m["sessions.approvalBatchShapeAfterOne"] = [.text("1 个完成后 "), .arg("width"), .text(" 个并行")]
+        m["sessions.approvalBatchShapeLevels"] = [.arg("depth"), .text(" 层，最多 "), .arg("width"), .text(" 个并行")]
+        m["sessions.approvalBatchWaitsOn"] = [.text("等待 "), .arg("count"), .text(" 个任务")]
+        m["sessions.approvalImpactStarting"] = [.plural("count", ["one": [.arg("count"), .text(" 个将在一分钟内开始运行")], "other": [.arg("count"), .text(" 个将在一分钟内开始运行")]])]
+        m["sessions.approvalImpactWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" 个等待前置任务")], "other": [.arg("count"), .text(" 个等待前置任务")]])]
+        m["sessions.approvalImpactManual"] = [.plural("count", ["one": [.arg("count"), .text(" 个需要手动开始，不会自动触发")], "other": [.arg("count"), .text(" 个需要手动开始，不会自动触发")]])]
+        m["sessions.approvalImpactCannotRun"] = [.arg("count"), .text(" 个无法运行：未分配、没有运行器、自动运行已关闭或列表已暂停")]
+        m["sessions.approvalCreateProjectConfirm"] = [.text("📁 确认：创建项目“"), .arg("title"), .text("”？")]
+        m["sessions.approvalCreateProjectTitle"] = [.text("创建项目“"), .arg("title"), .text("”？")]
+        m["sessions.approvalCreateProjectBadge"] = [.text("新项目")]
+        m["sessions.approvalCreateTaskConfirm"] = [.text("📝 确认：创建 1 个任务？")]
+        m["sessions.approvalCreateTaskTitle"] = [.text("创建 1 个任务？")]
+        m["sessions.approvalCreateTaskBadge"] = [.text("新任务")]
+        m["sessions.approvalCreateIt"] = [.text("创建")]
+        m["sessions.approvalCreateAndStart"] = [.text("创建并开始")]
+        m["sessions.approvalCreateAndStartHint"] = [.text("创建任务并立即开始运行，之后不会再询问你是否开始。")]
+        m["sessions.approvalCreateDoneWhen"] = [.text("完成条件")]
+        m["sessions.approvalCreateCriteriaConfirmedAtStart"] = [.text("项目启动时会请你确认这些条件。")]
+        m["sessions.approvalCreateFoldGoal"] = [.text("目标（"), .arg("chars"), .text(" 个字符）")]
+        m["sessions.approvalCreateFoldDescription"] = [.text("描述（"), .arg("chars"), .text(" 个字符）")]
+        m["sessions.approvalCreateFoldBrief"] = [.text("简报（"), .arg("chars"), .text(" 个字符）")]
+        m["sessions.approvalCreateHideGoal"] = [.text("收起目标")]
+        m["sessions.approvalCreateHideDescription"] = [.text("收起描述")]
+        m["sessions.approvalCreateHideBrief"] = [.text("收起简报")]
+        m["sessions.approvalCreateCoordinatorBind"] = [.text("此会话将成为该项目的协调者。")]
+        m["sessions.approvalCreateCoordinatorStays"] = [.text("此会话正在协调 "), .arg("project"), .text("，并会继续协调它。")]
+        m["sessions.approvalCreateCoordinatorNew"] = [.text("批准后将创建该项目，并打开一个新的协调者会话。")]
+        m["sessions.approvalCreateCoordinatorNewIn"] = [.text("批准后将创建该项目，并在 "), .arg("workspace"), .text(" 中打开一个新的协调者会话。")]
+        m["sessions.approvalCreatedOpenCoordinator"] = [.text("已创建 · 打开协调者会话")]
+        m["sessions.approvalCreatedOpenProject"] = [.text("已创建 · 打开项目")]
+        m["sessions.approvalShowAll"] = [.text("显示全部")]
+        m["sessions.approvalBlockerConfirm"] = [.text("🚧 确认：此项不再阻塞 "), .arg("project"), .text("？")]
+        m["sessions.approvalBlockerTheProject"] = [.text("该项目")]
+        m["sessions.approvalBlockerAbout"] = [.text("关于 "), .arg("subject")]
+        m["sessions.approvalBlockerReason"] = [.text("智能体表示它不再构成阻塞")]
+        m["sessions.approvalBlockerResolve"] = [.text("解除阻塞")]
+        m["sessions.approvalBlockerResolveTitle"] = [.text("解除阻塞")]
+        m["sessions.approvalBlockerUnblock"] = [.text("解除“"), .arg("project"), .text("”的阻塞？")]
+        m["sessions.approvalBlockerUnblockThis"] = [.text("解除此阻塞？")]
+        m["sessions.approvalBlockerBadge"] = [.text("阻塞")]
+        m["sessions.approvalSkipConfirm"] = [.text("⏭ 确认：跳过合并检查，直接合入 "), .arg("task"), .text("？")]
+        m["sessions.approvalSkipThisTask"] = [.text("此任务")]
+        m["sessions.approvalSkipTitle"] = [.text("跳过检查直接合入？")]
+        m["sessions.approvalSkipTaskFallback"] = [.text("此任务")]
+        m["sessions.approvalSkipIn"] = [.text("位于 "), .arg("project")]
+        m["sessions.approvalSkipCommand"] = [.text("本次合入将跳过合并检查")]
+        m["sessions.approvalSkipReason"] = [.text("智能体表示失败源于检查本身，而非所做的工作")]
+        m["sessions.approvalSkipNote"] = [.text("仅此一次，且只针对本次合入：项目的检查命令保持不变，下一次合入以及每次合并到 "), .arg("branch"), .text(" 仍会照常检查。")]
+        m["sessions.approvalSkipAction"] = [.text("跳过检查并合入")]
+        m["sessions.approvalMergeCheck"] = [.text("合并检查")]
+        m["sessions.approvalMergeCheckBadge"] = [.text("合并检查")]
+        m["sessions.approvalMergeCheckNow"] = [.text("当前")]
+        m["sessions.approvalMergeCheckAfter"] = [.text("变更后")]
+        m["sessions.approvalMergeCheckNone"] = [.text("未配置检查")]
+        m["sessions.approvalMergeCheckSeconds"] = [.arg("count"), .text(" 秒")]
+        m["sessions.approvalMergeCheckThisProject"] = [.text("此项目")]
+        m["sessions.approvalDeleteRunnerConfirm"] = [.text("🗑 确认：删除运行器“"), .arg("name"), .text("”？")]
+        m["sessions.approvalDeleteWorkspaceConfirm"] = [.text("🗑 确认：删除工作区“"), .arg("name"), .text("”？")]
+        m["sessions.approvalDeleteRunnerTitle"] = [.text("删除此运行器？")]
+        m["sessions.approvalDeleteWorkspaceTitle"] = [.text("删除此工作区？")]
+        m["sessions.approvalRunnerBadge"] = [.text("运行器")]
+        m["sessions.approvalWorkspaceBadge"] = [.text("工作区")]
+        m["sessions.approvalThisRunner"] = [.text("此运行器")]
+        m["sessions.approvalThisWorkspace"] = [.text("此工作区")]
+        m["sessions.approvalOnRunner"] = [.text("位于 "), .arg("runner")]
+        m["sessions.approvalOnNoRunner"] = [.text("未关联运行器")]
+        m["sessions.approvalDeleteGoesWith"] = [.text("将一并删除")]
+        m["sessions.approvalDeleteNoWorkspaces"] = [.text("没有工作区与其关联。")]
+        m["sessions.approvalDeleteRunnerNote"] = [.text("这会从你的账号中移除该运行器及其工作区。如需恢复，请重新注册该机器。")]
+        m["sessions.approvalDeleteWorkspaceNote"] = [.text("该工作区会从你的列表中移除，但不会被清除：其会话和任务都会保留，并仍与其关联。")]
+        m["sessions.approvalDeleteIt"] = [.text("删除")]
+        m["sessions.approvalWorkspaceCreateConfirm"] = [.text("⚙️ 确认：创建工作区“"), .arg("name"), .text("”？")]
+        m["sessions.approvalWorkspaceChangeConfirm"] = [.text("⚙️ 确认：更改工作区“"), .arg("name"), .text("”？")]
+    }
+
+    private static func fillSessionsZhHans8(_ m: inout [String: [Node]]) {
+        m["sessions.approvalWorkspaceCreateTitle"] = [.text("创建此工作区？")]
+        m["sessions.approvalWorkspaceChangeTitle"] = [.text("更改此工作区？")]
+        m["sessions.approvalWorkspaceNote"] = [.text("此工作区之后的每个会话都会以此启动，不论权限模式。变量可能在引擎启动时就运行代码。")]
+        m["sessions.approvalWorkspaceDirectory"] = [.text("工作目录")]
+        m["sessions.approvalWorkspaceBaseInstructions"] = [.text("基础指令")]
+        m["sessions.approvalWorkspaceRuntimeInstructions"] = [.text("运行时指令")]
+        m["sessions.approvalWorkspaceRunner"] = [.text("运行器")]
+        m["sessions.approvalWorkspaceWorktree"] = [.text("工作树")]
+        m["sessions.approvalWorkspaceWorktreeOn"] = [.text("每个会话使用独立的 git 工作树")]
+        m["sessions.approvalWorkspaceWorktreeOff"] = [.text("会话在共享文件夹中运行")]
+        m["sessions.approvalWorkspaceName"] = [.text("名称")]
+        m["sessions.approvalWorkspaceDescription"] = [.text("描述")]
+        m["sessions.approvalWorkspaceMergeTarget"] = [.text("合并目标")]
+        m["sessions.approvalWorkspaceCleared"] = [.text("已清空")]
+        m["sessions.approvalWorkspaceVariables"] = [.text("环境变量")]
+        m["sessions.approvalWorkspaceNoVariables"] = [.text("无变量")]
+        m["sessions.approvalWorkspaceVariablesRemoved"] = [.text("移除的变量")]
+        m["sessions.approvalSaveChanges"] = [.text("保存更改")]
+        m["sessions.approvalProviderAddConfirm"] = [.text("🔌 确认：添加提供商？")]
+        m["sessions.approvalProviderAddNamedConfirm"] = [.text("🔌 确认：添加提供商“"), .arg("name"), .text("”？")]
+        m["sessions.approvalProviderChangeConfirm"] = [.text("🔌 确认：更改提供商？")]
+        m["sessions.approvalProviderChangeNamedConfirm"] = [.text("🔌 确认：更改提供商“"), .arg("name"), .text("”？")]
+        m["sessions.approvalProviderDeleteConfirm"] = [.text("🔌 确认：删除提供商？")]
+        m["sessions.approvalProviderDeleteNamedConfirm"] = [.text("🔌 确认：删除提供商“"), .arg("name"), .text("”？")]
+        m["sessions.approvalProviderAddTitle"] = [.text("添加此提供商？")]
+        m["sessions.approvalProviderChangeTitle"] = [.text("更改此提供商？")]
+        m["sessions.approvalProviderDeleteTitle"] = [.text("删除此提供商？")]
+        m["sessions.approvalProviderBadge"] = [.text("提供商")]
+        m["sessions.approvalProviderAdd"] = [.text("添加")]
+        m["sessions.approvalProviderLabel"] = [.text("名称")]
+        m["sessions.approvalProviderProtocol"] = [.text("协议")]
+        m["sessions.approvalProviderBaseUrl"] = [.text("Base URL")]
+        m["sessions.approvalProviderApiKey"] = [.text("API 密钥")]
+        m["sessions.approvalProviderKeySet"] = [.text("已设置，不显示")]
+        m["sessions.approvalProviderDefaultModel"] = [.text("默认模型")]
+        m["sessions.approvalProviderContext"] = [.arg("size"), .text(" 上下文")]
+        m["sessions.approvalProviderModels"] = [.text("模型")]
+        m["sessions.approvalProviderModelsReplace"] = [.text("模型 · 将替换当前列表")]
+        m["sessions.approvalProviderDefault"] = [.text("默认")]
+        m["sessions.approvalProviderChangeNote"] = [.text("仅更改所示字段，其他内容保持不变。")]
+        m["sessions.approvalProviderDeleteNote"] = [.text("该提供商及其密钥将从你的账号中移除。")]
+        m["sessions.approvalToolRunCommand"] = [.text("运行命令？")]
+        m["sessions.approvalToolEditFile"] = [.text("编辑文件？")]
+        m["sessions.approvalToolWriteFile"] = [.text("写入文件？")]
+        m["sessions.approvalToolReadFile"] = [.text("读取文件？")]
+        m["sessions.approvalToolEditNotebook"] = [.text("编辑笔记本？")]
+        m["sessions.approvalToolFetchPage"] = [.text("获取网页？")]
+        m["sessions.approvalToolSearchWeb"] = [.text("搜索网络？")]
+        m["sessions.approvalToolSearchFiles"] = [.text("搜索文件？")]
+        m["sessions.approvalToolCall"] = [.text("批准工具调用？")]
+        m["sessions.approvalQuestionTitle"] = [.text("Claude 有问题想问你")]
+        m["sessions.approvalQuestionHead"] = [.text("❓ Claude 有问题想问你")]
+        m["sessions.approvalQuestionForYou"] = [.text("有个问题想问你")]
+        m["sessions.approvalQuestionCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个问题")], "other": [.arg("count"), .text(" 个问题")]])]
+        m["sessions.approvalQuestionMultiple"] = [.text("可多选")]
+        m["sessions.approvalQuestionSubmit"] = [.text("提交")]
+        m["sessions.approvalCoordinatorHeading"] = [.text("协调者有一个问题")]
+        m["sessions.approvalCoordinatorFrom"] = [.text("来自协调者")]
+        m["sessions.approvalCoordinatorFromTitle"] = [.text("此问题由 Orbit 代表协调该项目的对话提出，并非智能体在某一轮中写入此页面的内容。")]
+        m["sessions.approvalCoordinatorOther"] = [.text("其他 — 用我自己的话说明")]
+        m["sessions.approvalCoordinatorAnswered"] = [.text("已回答")]
+        m["sessions.approvalCoordinatorWaiting"] = [.text("正在等待此项目的下一位协调者")]
+        m["sessions.approvalCoordinatorQueued"] = [.text("已排队，协调者将在当前轮次结束后读取")]
+        m["sessions.approvalCoordinatorDelivered"] = [.text("已送达当前协调者")]
+        m["sessions.approvalCoordinatorWithdrawn"] = [.text("已撤回")]
+        m["sessions.approvalCoordinatorAnsweredByYou"] = [.text("由你回答")]
+        m["sessions.approvalCoordinatorWithdrawnByCoordinator"] = [.text("由协调者撤回")]
+        m["sessions.approvalCoordinatorWithdrawnByYou"] = [.text("由你撤回")]
+        m["sessions.approvalCoordinatorItWithdrew"] = [.text("协调者已撤回此问题")]
+        m["sessions.approvalCoordinatorYouWithdrew"] = [.text("你已撤回此问题")]
+        m["sessions.approvalCoordinatorYourNote"] = [.text("你的备注")]
+        m["sessions.approvalCoordinatorViewDetails"] = [.text("查看详情")]
+        m["sessions.approvalCoordinatorHideDetails"] = [.text("收起详情")]
+        m["sessions.approvalCoordinatorAttachedFile"] = [.text("附件")]
+        m["sessions.approvalCoordinatorGone"] = [.text("此问题已不再开放。")]
+        m["sessions.approvalCoordinatorUnreadable"] = [.text("无法读取此问题，下拉重试。")]
+        m["sessions.approvalCoordinatorImage"] = [.text("图片")]
+        m["sessions.approvalCoordinatorOneImage"] = [.text("1 张图片 · 点按查看大图")]
+        m["sessions.approvalCoordinatorImages"] = [.arg("count"), .text(" 张图片 · 点按任意一张查看大图")]
+        m["sessions.approvalCoordinatorMeta"] = [.arg("count"), .text(" 个选项 · "), .arg("ago"), .text("提出")]
+        m["sessions.approvalCoordinatorAsked"] = [.arg("ago"), .text("提出")]
+        m["sessions.approvalCoordinatorAskedAt"] = [.arg("time"), .text(" 提出")]
+        m["sessions.approvalCoordinatorNotRecorded"] = [.text("未能记录该回答")]
+        m["sessions.approvalSettingsHeading"] = [.plural("count", ["one": [.text("⚙️ 确认：更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("⚙️ 确认：更改 "), .arg("count"), .text(" 项设置？")]])]
+        m["sessions.approvalSettingsNewSessionsOnly"] = [.text("仅对新会话生效。")]
+        m["sessions.approvalSettingsAgentSays"] = [.text("智能体表示："), .arg("why")]
+        m["sessions.approvalSettingsFoot"] = [.text("仅更改以上设置。你可以在“设置”中改回。")]
+        m["sessions.approvalSettingsDeclinePlaceholder"] = [.text("想让智能体知道什么？它会读到这段话。")]
+        m["sessions.approvalSettingsChanged"] = [.plural("count", ["one": [.text("✓ 已更改 "), .arg("count"), .text(" 项设置")], "other": [.text("✓ 已更改 "), .arg("count"), .text(" 项设置")]])]
+        m["sessions.approvalSettingsUndone"] = [.text("已撤销")]
+        m["sessions.approvalSettingsStale"] = [.text("此设置在提出更改后已发生变化。")]
+        m["sessions.approvalSettingsOpen"] = [.text("在“设置”中打开")]
+        m["sessions.approvalSettingsTurnedOn"] = [.text("已开启，来自")]
+        m["sessions.approvalSettingsTurnedOff"] = [.text("已关闭，来自")]
+        m["sessions.approvalSettingsSetFrom"] = [.text("已设置，来自")]
+        m["sessions.approvalSettingsAConversation"] = [.text("某个对话")]
+        m["sessions.approvalSettingsUntitled"] = [.text("未命名对话")]
+        m["sessions.approvalSettingsSaved"] = [.text("设置已保存")]
+        m["sessions.approvalSettingsSaveFailed"] = [.text("无法保存设置")]
+        m["sessions.approvalSettingsEngineDefault"] = [.text("引擎默认")]
+    }
+
+    private static func fillSessionsZhHans9(_ m: inout [String: [Node]]) {
+        m["sessions.approvalSettingsDefault"] = [.text("默认")]
+        m["sessions.approvalSettingsDefaultModels"] = [.text("各提供商的默认模型")]
+        m["sessions.approvalSettingsDefaultEffort"] = [.text("默认推理强度")]
+        m["sessions.approvalSettingsSubagentProviders"] = [.text("SubAgent 提供商")]
+        m["sessions.approvalSettingsLivenessWindow"] = [.text("协调者存活检测时长")]
+        m["sessions.approvalSettingsPinnedElsewhere"] = [.text("固定任务的账号无法运行时，改在其他账号运行")]
+        m["sessions.folderOtherWorkspacesFailed"] = [.text("无法加载其他工作区："), .arg("reason"), .text("。")]
+        m["sessions.optimizerCardTitle"] = [.text("优化后的提示词")]
+        m["sessions.optimizerBasedOnEarlier"] = [.text("基于较早的草稿")]
+        m["sessions.optimizerUsed"] = [.text("已参考：")]
+        m["sessions.optimizerUsedLine"] = [.text("已参考 "), .arg("sources")]
+        m["sessions.optimizerUse"] = [.text("使用")]
+        m["sessions.optimizerEditThenUse"] = [.text("编辑后使用")]
+        m["sessions.optimizerEdit"] = [.text("编辑")]
+        m["sessions.optimizerTryAgain"] = [.text("重试")]
+        m["sessions.optimizerKeysHint"] = [.tag(0, [.text("Tab 使用 · ")]), .text("Esc 关闭 · 草稿会保留")]
+        m["sessions.optimizerShowIn"] = [.text("显示"), .arg("language"), .text("版本")]
+        m["sessions.optimizerAgentReceives"] = [.text("智能体收到的是"), .arg("language"), .text("版本。")]
+        m["sessions.optimizerAgentReceivesTranslated"] = [.text("智能体收到的是翻译后的版本。")]
+        m["sessions.optimizerAgentReceivesOriginal"] = [.text("智能体收到的是原始提示词。")]
+        m["sessions.optimizerShow"] = [.text("显示")]
+        m["sessions.optimizerHide"] = [.text("隐藏")]
+        m["sessions.optimizerReplaced"] = [.text("草稿已替换为优化后的提示词")]
+        m["sessions.optimizerUndo"] = [.text("撤销")]
+        m["sessions.optimizerUndoLabel"] = [.text("撤销：恢复你的草稿")]
+        m["sessions.optimizerFailed"] = [.text("无法优化此草稿。")]
+        m["sessions.optimizerDailyLimit"] = [.text("今天的 ✦ 优化次数已用完。")]
+        m["sessions.optimizerOptimize"] = [.text("优化")]
+        m["sessions.optimizerOptimizing"] = [.text("正在优化…")]
+        m["sessions.optimizerOptimizingCancel"] = [.text("正在优化…按一下可取消")]
+        m["sessions.optimizerOptimizeDraft"] = [.text("优化此草稿")]
+        m["sessions.optimizerOptimizeDraftKeys"] = [.text("优化此草稿 · Tab · "), .arg("shortcut")]
+        m["sessions.optimizerTabHint"] = [.text("按 Tab 优化此草稿。")]
+        m["sessions.optimizerHelp"] = [.text("发送前让 DeepSeek 改进此草稿")]
+        m["sessions.optimizerCancelHelp"] = [.text("停止优化")]
+        m["sessions.optimizerSourceTurns"] = [.plural("count", ["one": [.text("此会话最近 "), .arg("count"), .text(" 个轮次")], "other": [.text("此会话最近 "), .arg("count"), .text(" 个轮次")]])]
+        m["sessions.optimizerSourceLastTurn"] = [.text("此会话最近一个轮次")]
+        m["sessions.optimizerSourceRecap"] = [.text("会话回顾")]
+        m["sessions.optimizerSourceProject"] = [.text("项目“"), .arg("title"), .text("”的目标")]
+        m["sessions.optimizerSourceWiki"] = [.plural("count", ["one": [.arg("count"), .text(" 个知识库条目")], "other": [.arg("count"), .text(" 个知识库条目")]])]
+        m["sessions.optimizerSourceWorkspace"] = [.text("工作区 "), .arg("name")]
+        m["sessions.optimizerSourceWorkspaceQuoted"] = [.text("工作区“"), .arg("name"), .text("”")]
+        m["sessions.lineLandingPolicy"] = [.text("合入策略")]
+        m["sessions.transcriptThisRunner"] = [.text("此运行器")]
+        m["sessions.transcriptThisRunnerCap"] = [.text("此运行器")]
+        m["sessions.transcriptTheRunner"] = [.text("该运行器")]
+        m["sessions.transcriptUnknownVersion"] = [.text("未知版本")]
+        m["sessions.transcriptDshNeedsKeyTitle"] = [.text("DeepSeek Harness 需要 DeepSeek 密钥")]
+        m["sessions.transcriptDshInvalidKeyTitle"] = [.text("DeepSeek 拒绝了此 API 密钥")]
+        m["sessions.transcriptWaitingNewerRunner"] = [.text("正在等待运行器更新")]
+        m["sessions.transcriptDshNotInstalledTitle"] = [.arg("machine"), .text(" 上未安装 DeepSeek Harness")]
+        m["sessions.transcriptDshCantRunTitle"] = [.text("DeepSeek Harness 无法在 "), .arg("machine"), .text(" 上运行")]
+        m["sessions.transcriptDshNeedsKeyDesc"] = [.text("此会话没有可用的 DeepSeek 密钥。请在“机器与模型”页面添加或重新启用 DeepSeek 密钥，然后重新发送消息。")]
+        m["sessions.transcriptDshInvalidKeyDesc"] = [.text("请在“机器与模型”页面更新 "), .arg("key"), .text("，然后重新发送消息。")]
+        m["sessions.transcriptDshTheKey"] = [.text("DeepSeek 密钥")]
+        m["sessions.transcriptDshOldRunnerDesc"] = [.arg("machine"), .text(" 运行的 Orbit 运行器版本为 "), .arg("version"), .text("，该版本尚不支持 DeepSeek Harness。没有会话运行时，运行器会自动更新。")]
+        m["sessions.transcriptInstallFromMachines"] = [.text("请在“机器与模型”页面安装，然后重新发送消息。")]
+        m["sessions.transcriptDshUnsupportedDesc"] = [.text("DeepSeek Harness 0.2.0-rc.2 仅支持装有 Node 26 的 Linux、macOS 和 Windows 运行器。请将此工作移至符合条件的运行器。")]
+        m["sessions.transcriptUpdateApiKey"] = [.text("更新 API 密钥")]
+        m["sessions.transcriptInstall"] = [.text("安装")]
+        m["sessions.transcriptRetryResend"] = [.text("重试 — 重新发送我的上一条消息")]
+        m["sessions.transcriptAgyNeedsAuthTitle"] = [.text("Antigravity 需要身份验证")]
+        m["sessions.transcriptAgyNotInstalledTitle"] = [.arg("machine"), .text(" 上未安装 Antigravity CLI")]
+        m["sessions.transcriptAgyNeedsKeyDesc"] = [.text("请在此运行器上使用 Google 登录，或在“机器与模型”页面连接 Gemini API 密钥。")]
+        m["sessions.transcriptAgyOldRunnerDesc"] = [.arg("machine"), .text(" 运行的 Orbit 运行器版本为 "), .arg("version"), .text("；Antigravity 需要 0.1.209 或更高版本。没有会话运行时，运行器会自动更新，届时此会话将启动。")]
+        m["sessions.transcriptAgyUpdateToSignIn"] = [.text("请更新此运行器，以便使用 Google 登录。")]
+        m["sessions.transcriptConnectGemini"] = [.text("连接 Gemini")]
+        m["sessions.transcriptSwitchToGemini"] = [.text("切换到 Gemini")]
+        m["sessions.transcriptOpenInMachines"] = [.text("在“机器与模型”中打开")]
+        m["sessions.transcriptInvalidPatch"] = [.text("补丁无效")]
+        m["sessions.transcriptInvalidPatchDetail"] = [.text("补丁无效："), .arg("detail")]
+        m["sessions.transcriptExpectedLinesNotFound"] = [.text("未找到预期的行")]
+        m["sessions.transcriptPatchVerificationFailed"] = [.text("补丁校验失败")]
+        m["sessions.transcriptToolCall"] = [.text("工具调用")]
+        m["sessions.transcriptFailed"] = [.text("失败")]
+        m["sessions.transcriptShowFullLog"] = [.text("显示完整日志")]
+        m["sessions.transcriptHideFullLog"] = [.text("隐藏完整日志")]
+        m["sessions.transcriptTurnEndedWithoutReply"] = [.text("这一轮没有回复就结束了 — 重新发送消息即可重试。")]
+        m["sessions.transcriptDiffsWithheld"] = [.plural("count", ["one": [.text("Orbit 在检查此运行器上是否有已移除的密钥时，暂未显示 "), .arg("count"), .text(" 个文件的差异。其中未发现密钥。")], "other": [.text("Orbit 在检查此运行器上是否有已移除的密钥时，暂未显示 "), .arg("count"), .text(" 个文件的差异。其中未发现密钥。")]])]
+        m["sessions.transcriptInterrupted"] = [.text("已中断")]
+        m["sessions.transcriptInterruptedRestart"] = [.text("已中断 — 运行器已重启")]
+        m["sessions.transcriptDiagnosticStartup"] = [.text("启动")]
+        m["sessions.transcriptFreeModelUnavailable"] = [.text("免费模型暂时不可用。")]
+        m["sessions.transcriptTryModel"] = [.text("改用 "), .arg("model")]
+        m["sessions.transcriptAuthFailed"] = [.text("身份验证失败")]
+        m["sessions.transcriptPiNoKey"] = [.text("Pi 没有 API 密钥")]
+        m["sessions.transcriptPiNoKeyOn"] = [.text("“"), .arg("machine"), .text("”上的 Pi 没有 API 密钥")]
+        m["sessions.transcriptSignInExpired"] = [.text("登录已过期")]
+        m["sessions.transcriptSignInExpiredFor"] = [.arg("account"), .text(" 的登录已过期")]
+        m["sessions.transcriptSignInExpiredOn"] = [.text("“"), .arg("machine"), .text("”上的登录已过期")]
+        m["sessions.transcriptSignInExpiredForOn"] = [.text("“"), .arg("machine"), .text("”上 "), .arg("account"), .text(" 的登录已过期")]
+        m["sessions.transcriptProviderAuthFailed"] = [.text("提供商身份验证失败")]
+        m["sessions.transcriptAuthResolved"] = [.arg("title"), .text(" — 已解决")]
+        m["sessions.transcriptSignedInTo"] = [.text("已登录 "), .arg("engine")]
+        m["sessions.transcriptSignedInToAccount"] = [.text("已登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")]
+        m["sessions.transcriptSignedInToOn"] = [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine")]
+        m["sessions.transcriptSignedInToAccountOn"] = [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")]
+        m["sessions.transcriptRunnerReady"] = [.text("此运行器已就绪。")]
+        m["sessions.transcriptRunnerReadyContinue"] = [.text("此运行器已就绪 — 没有需要重新发送的消息，可从中断处继续。")]
+        m["sessions.transcriptPiNoKeyDesc"] = [.text("该机器上 Pi 自身的配置中没有密钥。请在此会话的“提供商”菜单中选择你的一个 API 密钥，或在该机器的 "), .tag(0, [.text("~/.pi/agent")]), .text(" 中添加一个，然后重新发送消息。")]
+    }
+
+    private static func fillSessionsZhHans10(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptUseApiKey"] = [.text("使用 API 密钥")]
+        m["sessions.transcriptOpenCodeSignInDesc"] = [.text("请在该机器上运行 "), .tag(0, [.text("opencode auth login")]), .text(" 并选择提供商 — OpenCode 的登录因提供商而异，无法从这里完成。")]
+        m["sessions.transcriptKeyRejected"] = [.arg("key"), .text(" 被拒绝。请在“机器与模型”页面更新，然后重新发送消息。")]
+        m["sessions.transcriptTheApiKey"] = [.text("API 密钥")]
+        m["sessions.transcriptContinue"] = [.text("继续")]
+        m["sessions.transcriptSendsMessage"] = [.text("将发送“"), .arg("message"), .text("”")]
+        m["sessions.transcriptQuotaModelTitle"] = [.text("已达到 "), .arg("model"), .text(" 用量上限")]
+        m["sessions.transcriptQuotaFiveHourTitle"] = [.text("已达到 5 小时用量上限")]
+        m["sessions.transcriptQuotaWeeklyTitle"] = [.text("已达到每周用量上限")]
+        m["sessions.transcriptQuotaTitle"] = [.text("已达到用量上限")]
+        m["sessions.transcriptQuotaModelWhat"] = [.text(" "), .arg("model"), .text(" 配额")]
+        m["sessions.transcriptQuotaFiveHourWhat"] = [.text(" 5 小时配额")]
+        m["sessions.transcriptQuotaWeeklyWhat"] = [.text("每周配额")]
+        m["sessions.transcriptQuotaWhat"] = [.text("配额")]
+        m["sessions.transcriptQuotaUsedUp"] = [.arg("who"), .text(" 的"), .arg("what"), .text("已用完。")]
+        m["sessions.transcriptQuotaUsedUpOn"] = [.text("“"), .arg("machine"), .text("”上 "), .arg("who"), .text(" 的"), .arg("what"), .text("已用完。")]
+        m["sessions.transcriptThisProvider"] = [.text("此提供商")]
+        m["sessions.transcriptOtherModelsHaveQuota"] = [.text("其他模型仍有配额。")]
+        m["sessions.transcriptNothingToResendQuota"] = [.text("没有需要重新发送的消息 — 触及上限的那一轮不是由你发起的。")]
+        m["sessions.transcriptNothingToResendFailure"] = [.text("没有需要重新发送的消息 — 失败的那一轮不是由你发起的。")]
+        m["sessions.transcriptAutoRetryOff"] = [.text("自动重试已关闭。")]
+        m["sessions.transcriptGaveUpTitle"] = [.text("自动重试已放弃")]
+        m["sessions.transcriptDroppedTitle"] = [.text("连接已断开")]
+        m["sessions.transcriptUnreachableTitle"] = [.text("无法连接 Google")]
+        m["sessions.transcriptExitedTitle"] = [.text("Antigravity 意外退出")]
+        m["sessions.transcriptCheckoutTitle"] = [.text("无法读取检出目录")]
+        m["sessions.transcriptProviderUnavailableTitle"] = [.text("提供商不可用")]
+        m["sessions.transcriptGaveUpQuota"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — 配额仍显示已用完。接下来由你处理。")]
+        m["sessions.transcriptGaveUpDropped"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — 与 Google 的连接仍会断开。请检查"), .arg("runner"), .text("的网络，然后重试。")]
+        m["sessions.transcriptGaveUpUnreachable"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — "), .arg("runner"), .text("仍无法连接 Google。请检查其网络，然后重试。")]
+        m["sessions.transcriptGaveUpExited"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — Antigravity 在"), .arg("runner"), .text("上仍不断退出。请检查其内存和磁盘空间，然后重试。")]
+        m["sessions.transcriptGaveUpCheckout"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — "), .arg("runner"), .text("仍无法读取检出目录。请检查其磁盘，然后重试。")]
+        m["sessions.transcriptGaveUpApi"] = [.text("已尝试 "), .arg("attempts"), .text(" 次 — API 仍然出错。接下来由你处理。")]
+        m["sessions.transcriptDroppedDesc"] = [.arg("runner"), .text("与 Google 的连接在模型回复前中断 — 与你的消息无关，也没有执行任何操作。如果反复出现，请检查该机器的代理或 VPN。")]
+        m["sessions.transcriptUnreachableDesc"] = [.arg("runner"), .text("无法连接 Google 的服务器 — 与你的消息无关。如果反复出现，请检查该机器的代理或 VPN。")]
+        m["sessions.transcriptExitedDesc"] = [.text("Antigravity 在"), .arg("runner"), .text("上还没完成这一轮就停止了 — 与你的消息无关。如果反复出现，请检查该机器的内存和磁盘空间。")]
+        m["sessions.transcriptCheckoutDesc"] = [.arg("runner"), .text("在启动前检查检出目录时遇到文件系统错误 — 与你的消息无关，也没有执行任何操作。如果反复出现，请检查该机器的磁盘。")]
+        m["sessions.transcriptApiNoAnswer"] = [.arg("provider"), .text(" API 未能响应 — 与你的消息无关。")]
+        m["sessions.transcriptProviderWord"] = [.text("提供商")]
+        m["sessions.transcriptCursorAnswered"] = [.text("Cursor 答复“"), .arg("answer"), .text("”。")]
+        m["sessions.transcriptCursorPlanNamed"] = [.text(" "), .arg("plan"), .text(" 套餐")]
+        m["sessions.transcriptCursorPlan"] = [.text("套餐")]
+        m["sessions.transcriptCursorNoRequests"] = [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("已没有剩余请求次数。")]
+        m["sessions.transcriptCursorNoRequestsUntil"] = [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("在 "), .arg("date"), .text("之前没有剩余请求次数。")]
+        m["sessions.transcriptCursorNoUsage"] = [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("已没有剩余的包含用量。")]
+        m["sessions.transcriptCursorNoUsageUntil"] = [.text("Cursor 答复“"), .arg("answer"), .text("”："), .arg("account"), .text(" 的"), .arg("plan"), .text("在 "), .arg("date"), .text("之前没有剩余的包含用量。")]
+        m["sessions.transcriptCursorElsewhere"] = [.text("此对话暂时无法迁移到 "), .arg("account"), .text(" — "), .tag(0, [.text("使用 "), .arg("account"), .text(" 新建会话")]), .text("。")]
+        m["sessions.transcriptWillResend"] = [.text("将重新发送：")]
+        m["sessions.transcriptResetsAt"] = [.tag(0, [.arg("time")]), .text(" 重置 "), .tag(1, [.text("· "), .arg("countdown")])]
+        m["sessions.transcriptContinuesAt"] = [.tag(0, [.arg("time")]), .text(" 继续 "), .tag(1, [.text("· "), .arg("countdown")])]
+        m["sessions.transcriptRetryingIn"] = [.tag(0, [.arg("countdown")]), .text("重试")]
+        m["sessions.transcriptContinuingIn"] = [.tag(0, [.arg("countdown")]), .text("继续")]
+        m["sessions.transcriptInSeconds"] = [.arg("count"), .text(" 秒后")]
+        m["sessions.transcriptInMinutes"] = [.arg("count"), .text(" 分钟后")]
+        m["sessions.transcriptInHours"] = [.arg("count"), .text(" 小时后")]
+        m["sessions.transcriptInDays"] = [.arg("count"), .text(" 天后")]
+        m["sessions.transcriptRetryOn"] = [.text("改用 "), .arg("model"), .text(" 重试")]
+        m["sessions.transcriptContinueOn"] = [.text("改用 "), .arg("model"), .text(" 继续")]
+        m["sessions.transcriptOtherModel"] = [.text("其他模型…")]
+        m["sessions.transcriptOrWaitRetry"] = [.text("或等待："), .arg("model"), .text(" 重置后重试")]
+        m["sessions.transcriptOrWaitContinue"] = [.text("或等待："), .arg("model"), .text(" 重置后继续")]
+        m["sessions.transcriptContinueWhenQuotaResets"] = [.text("配额重置后继续")]
+        m["sessions.transcriptContinueUsuallyClears"] = [.text("继续 — 通常会自行恢复")]
+        m["sessions.transcriptAutoRetryWhenQuotaResets"] = [.text("配额重置后自动重试")]
+        m["sessions.transcriptAutoRetryUsuallyClears"] = [.text("自动重试 — 通常会自行恢复")]
+        m["sessions.transcriptRunsOnServerTab"] = [.text("在服务器上运行 — 你可以关闭此标签页。")]
+        m["sessions.transcriptRunsOnServer"] = [.text("在服务器上运行 — 你无需停留在此。")]
+        m["sessions.transcriptOffContinue"] = [.text("已关闭 — 在你操作之前不会继续。")]
+        m["sessions.transcriptOffResend"] = [.text("已关闭 — 在你操作之前不会重新发送。")]
+        m["sessions.transcriptAutoRetry"] = [.text("自动重试")]
+        m["sessions.transcriptContinuingNow"] = [.text("正在继续 — 从中断处接着进行…")]
+        m["sessions.transcriptRetryingNow"] = [.text("正在重试 — 重新发送你的消息…")]
+        m["sessions.transcriptContinueAnyway"] = [.text("仍立即继续")]
+        m["sessions.transcriptRetryAnyway"] = [.text("仍立即重试")]
+        m["sessions.transcriptRetryNow"] = [.text("立即重试")]
+        m["sessions.transcriptRetryNoteQuota"] = [.text("配额尚未重置 — 很可能再次失败。")]
+        m["sessions.transcriptRetryNoteConnection"] = [.text("连接仍可能断开 — 可能再次失败。")]
+        m["sessions.transcriptRetryNoteExited"] = [.text("运行器可能仍处于高负载 — 可能再次失败。")]
+        m["sessions.transcriptRetryNoteCheckout"] = [.text("磁盘错误可能尚未消除 — 可能再次失败。")]
+        m["sessions.transcriptRetryNoteApi"] = [.text("API 可能仍在出错 — 可能再次失败。")]
+        m["sessions.transcriptOrAnotherModel"] = [.text("或使用其他模型：")]
+        m["sessions.trayLabel"] = [.text("尚未读取的消息")]
+        m["sessions.trayStateSending"] = [.text("正在发送…")]
+        m["sessions.trayStateWaiting"] = [.text("等待读取")]
+        m["sessions.trayStateRead"] = [.text("已在本轮读取")]
+        m["sessions.trayStateRequeued"] = [.text("已改为排到下一轮")]
+        m["sessions.trayStateNotDelivered"] = [.text("未送达")]
+        m["sessions.trayStateUnconfirmed"] = [.text("无法确认是否已读取")]
+        m["sessions.trayQueued"] = [.text("已排到下一轮")]
+        m["sessions.trayWithdrawing"] = [.text("正在撤回…")]
+        m["sessions.traySteer"] = [.text("插入本轮")]
+        m["sessions.traySteerHint"] = [.text("立即发送到当前轮次")]
+        m["sessions.trayWithdraw"] = [.text("撤回")]
+        m["sessions.trayWithdrawHint"] = [.text("撤回，放回输入框")]
+        m["sessions.trayIntoTurn"] = [.text("发送到当前轮次")]
+        m["sessions.trayNextTurn"] = [.text("已排到下一轮次")]
+        m["sessions.trayQueueForNextTurn"] = [.text("排到下一轮")]
+        m["sessions.trayImageSent"] = [.text("你发送的图片")]
+        m["sessions.trayImages"] = [.plural("count", ["one": [.arg("count"), .text(" 张图片")], "other": [.arg("count"), .text(" 张图片")]])]
+        m["sessions.trayFiles"] = [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])]
+    }
+
+    private static func fillSessionsZhHans11(_ m: inout [String: [Node]]) {
+        m["sessions.trayImagesAndFiles"] = [.arg("images"), .text("，"), .arg("files")]
+        m["sessions.traySteerRefused"] = [.text("无法发送到本轮")]
+        m["sessions.traySteerUnsupported"] = [.text("此智能体无法在轮次进行中接收消息，消息会继续排到下一轮。")]
+        m["sessions.trayTurnOver"] = [.text("该轮次已结束或正在停止，消息会继续排到下一轮。")]
+        m["sessions.trayTooLate"] = [.text("来不及撤回了")]
+        m["sessions.trayAlreadyRead"] = [.arg("engine"), .text(" 已读取这条消息。")]
+        m["sessions.trayAlreadyReadAgent"] = [.text("智能体已读取这条消息。")]
+        m["sessions.trayCouldNotWithdraw"] = [.text("无法撤回消息")]
+        m["sessions.trayAlreadyProcessing"] = [.text("这条消息已在处理中，无法撤回")]
+        m["sessions.trayAlreadyProcessingWeb"] = [.text("这条消息已在处理中，无法撤回")]
+        m["sessions.trayWhyTurnFinished"] = [.text("该轮次在读取前已结束。")]
+        m["sessions.trayWhyInterrupted"] = [.text("该轮次在读取前已被中断。")]
+        m["sessions.trayWhySessionEnded"] = [.text("会话在读取前已结束。")]
+        m["sessions.trayWhyRunnerGone"] = [.text("送达过程中运行器断开了连接。")]
+        m["sessions.trayWhyRejected"] = [.text("引擎拒绝了这条消息。")]
+        m["sessions.trayPutBack"] = [.text("放回输入框")]
+        m["sessions.trayCouldNotDiscard"] = [.text("无法丢弃消息")]
+        m["sessions.trayExpanded"] = [.text("已展开")]
+        m["sessions.trayCollapsed"] = [.text("已收起")]
+        m["sessions.approvalViewAndAct"] = [.text("查看详情并处理")]
+        m["sessions.approvalSending"] = [.text("正在发送你的回答…")]
+        m["sessions.approvalSendingTitle"] = [.text("正在发送")]
+        m["sessions.approvalDecisionRecorded"] = [.text("决定已记录")]
+        m["sessions.approvalSentToAgent"] = [.text("已发送给智能体")]
+        m["sessions.approvalRunningPlan"] = [.text("智能体正在执行该计划")]
+        m["sessions.approvalGoesOnPlanning"] = [.text("智能体将继续规划")]
+        m["sessions.approvalYourAnswerCaps"] = [.text("你的回答")]
+        m["sessions.approvalRequestClosed"] = [.text("请求已关闭")]
+        m["sessions.approvalRequestNotWaiting"] = [.text("此请求已不再等待回答。")]
+        m["sessions.approvalReview"] = [.text("审阅 ›")]
+        m["sessions.approvalChosen"] = [.text("已选择")]
+        m["sessions.approvalInputNeeded"] = [.text("需要你的输入")]
+        m["sessions.approvalCreateTask"] = [.text("创建任务")]
+        m["sessions.approvalCreateProject"] = [.text("创建项目")]
+        m["sessions.approvalCreateTasks"] = [.text("创建任务")]
+        m["sessions.approvalCriteriaWeaken"] = [.text("放宽此验收标准？")]
+        m["sessions.approvalCriteriaBadge"] = [.text("验收标准")]
+        m["sessions.approvalCriteriaConfirmNew"] = [.text("确认新的验收标准？")]
+        m["sessions.approvalCriteriaWhatChanged"] = [.text("变更内容 · "), .arg("count")]
+        m["sessions.approvalCriteriaDoneWhen"] = [.text("此项目何时算完成？")]
+        m["sessions.approvalCriteriaSummary"] = [.arg("title"), .text(" · "), .arg("count"), .text(" 条验收标准")]
+        m["sessions.approvalStartTitle"] = [.text("启动此项目？")]
+        m["sessions.approvalStartSummary"] = [.arg("title"), .text(" · "), .arg("criteria"), .text(" 条验收标准 · "), .arg("tasks"), .text(" 个任务")]
+        m["sessions.approvalMergeTo"] = [.text("合并到 "), .arg("branch")]
+        m["sessions.approvalMergeBlocked"] = [.text("合并到 "), .arg("branch"), .text(" 受阻")]
+        m["sessions.approvalMergeDone"] = [.text("✓ 已合并到 "), .arg("branch")]
+        m["sessions.approvalMergeNotOnOffer"] = [.text("此合并已失效")]
+        m["sessions.approvalMergeTasks"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])]
+        m["sessions.approvalMergeCommits"] = [.plural("count", ["one": [.arg("count"), .text(" 个提交")], "other": [.arg("count"), .text(" 个提交")]])]
+        m["sessions.approvalMergeChecksNone"] = [.text("没有检查记录")]
+        m["sessions.approvalMergeChecksTimedOut"] = [.text("检查超时")]
+        m["sessions.approvalMergeChecksPassed"] = [.text("✓ 检查通过")]
+        m["sessions.approvalMergeChecksFailed"] = [.text("✕ 检查失败")]
+        m["sessions.approvalDiffUnreadable"] = [.text("没有可读取的内容")]
+        m["sessions.approvalDiffReworded"] = [.arg("count"), .text(" 条改写")]
+        m["sessions.approvalDiffDropped"] = [.arg("count"), .text(" 条删除")]
+        m["sessions.approvalDiffAdded"] = [.arg("count"), .text(" 条新增")]
+        m["sessions.approvalDiffUnchanged"] = [.arg("count"), .text(" 条不变")]
+        m["sessions.approvalDiffNothingMoves"] = [.text("没有变动")]
+        m["sessions.approvalRecordAnswered"] = [.text("由你回答 · "), .arg("time")]
+        m["sessions.approvalRecordApproved"] = [.text("由你批准 · "), .arg("time")]
+        m["sessions.approvalRecordKept"] = [.text("由你选择继续规划 · "), .arg("time")]
+        m["sessions.approvalRecordDone"] = [.text("由你确认完成 · "), .arg("time")]
+        m["sessions.approvalRecordConfirmed"] = [.text("由你确认 · "), .arg("time")]
+        m["sessions.approvalRecordStarted"] = [.text("由你启动 · "), .arg("time")]
+        m["sessions.approvalRecordRefused"] = [.text("由你拒绝 · "), .arg("time")]
+        m["sessions.approvalRecordOnReport"] = [.text("已记录在 "), .arg("time"), .text(" 的报告上")]
+        m["sessions.approvalRecordSealStays"] = [.text("验收标准仍为版本 "), .arg("seal")]
+        m["sessions.approvalRecordResealed"] = [.text("版本已更新："), .arg("from"), .text(" → "), .arg("to")]
+        m["sessions.approvalReceiptStarted"] = [.text("你以 "), .arg("count"), .text(" 条验收标准启动了项目")]
+        m["sessions.approvalReceiptConfirmed"] = [.text("你确认了 "), .arg("count"), .text(" 条验收标准")]
+        m["sessions.approvalReceiptMovedNew"] = [.arg("count"), .text(" 条新增")]
+        m["sessions.approvalReceiptMovedStricter"] = [.arg("count"), .text(" 条更严格")]
+        m["sessions.approvalReceiptMovedChanged"] = [.arg("count"), .text(" 条已更改")]
+        m["sessions.approvalReceiptMovedRemoved"] = [.arg("count"), .text(" 条已移除")]
+        m["sessions.approvalReceiptOpen"] = [.plural("count", ["one": [.text("确认的内容 · "), .arg("count"), .text(" 条验收标准")], "other": [.text("确认的内容 · "), .arg("count"), .text(" 条验收标准")]])]
+        m["sessions.approvalReceiptHide"] = [.text("收起确认的内容")]
+        m["sessions.approvalReceiptWordsGone"] = [.text("未记录其原文")]
+        m["sessions.approvalReceiptTagNew"] = [.text("新增")]
+        m["sessions.approvalReceiptTagEdited"] = [.text("之后已修改")]
+        m["sessions.approvalReceiptTagRemoved"] = [.text("之后已移除")]
+        m["sessions.approvalReceiptNotKept"] = [.text("此次确认记录时，Orbit 尚未保留原文。仍与其一致的标准显示的是当前文字，内容相同。")]
+        m["sessions.approvalReceiptNotKeptGone"] = [.plural("count", ["one": [.text("有 1 条标准之后已更改，原文已无法找回。")], "other": [.text("有 "), .arg("count"), .text(" 条标准之后已更改，原文已无法找回。")]])]
+        m["sessions.approvalReceiptMovedOne"] = [.text("以上是你确认时的原文。第 "), .arg("ordinal"), .text(" 条标准之后已更改；Orbit 会用单独的卡片询问当前的标准。")]
+        m["sessions.approvalReceiptMovedMany"] = [.text("以上是你确认时的原文。第 "), .arg("ordinals"), .text(" 和 "), .arg("last"), .text(" 条标准之后已更改；Orbit 会用单独的卡片询问当前的标准。")]
+        m["sessions.approvalReceiptSeal"] = [.text("版本 "), .arg("seal")]
+        m["sessions.approvalReceiptSealUnreadable"] = [.text("（无法读取）")]
+        m["sessions.approvalReceiptRowNew"] = [.arg("ordinal"), .text(" · 新增")]
+        m["sessions.approvalReceiptRowStricter"] = [.arg("ordinal"), .text(" · 更严格的检查")]
+        m["sessions.approvalReceiptRowChanged"] = [.arg("ordinal"), .text(" · 已更改")]
+        m["sessions.approvalReceiptRowWas"] = [.text("原为："), .arg("check")]
+        m["sessions.approvalPressAccepted"] = [.text("请求已接受，正在查询服务器的当前状态…")]
+        m["sessions.approvalPressUncertain"] = [.text("请求可能已到达服务器。请先查看状态再进行其他操作；请求未重新发送。")]
+        m["sessions.approvalPressOther"] = [.text("正在发送另一个决定。回答此卡片前请先查看状态。")]
+        m["sessions.approvalPressReconnect"] = [.text("请重新连接，确认此卡片状态后再回答。")]
+        m["sessions.approvalPressAlready"] = [.text("请求已被接受。请刷新以查看服务器记录。")]
+        m["sessions.approvalPressChecking"] = [.text("正在查询当前状态…")]
+        m["sessions.approvalPressSessionChanged"] = [.text("会话已发生变化，请刷新此卡片。")]
+        m["sessions.approvalPressCardChanged"] = [.text("此卡片已变化或已在别处处理。请刷新以查看当前状态。")]
+        m["sessions.approvalPressNotAccepted"] = [.text("服务器未接受此请求。")]
+    }
+
+    private static func fillSessionsZhHans12(_ m: inout [String: [Node]]) {
+        m["sessions.approvalPressAllowed"] = [.text("已允许 · 服务器已记录")]
+        m["sessions.approvalPressDenied"] = [.text("已拒绝 · 服务器已记录")]
+        m["sessions.approvalPressExpired"] = [.text("此审批已过期。")]
+        m["sessions.approvalPressAnswered"] = [.text("请求已回答。请刷新以查看服务器记录。")]
+        m["sessions.approvalPressAnswerDelivered"] = [.text("回答已记录并送达。")]
+        m["sessions.approvalPressAnswerWaiting"] = [.text("回答已记录，正在等待协调者。")]
+        m["sessions.approvalPressRefreshing"] = [.text("请求已接受，正在刷新服务器的当前状态…")]
+        m["sessions.approvalPressServerReturned"] = [.text("服务器返回 "), .arg("status")]
+        m["sessions.approvalPressForbidden"] = [.text("没有权限。请刷新以确认你的访问权限。")]
+        m["sessions.approvalPressRefused"] = [.arg("headline"), .text(" — "), .arg("reason")]
+        m["sessions.approvalPressStatusUnchanged"] = [.text("任务状态未更改")]
+        m["sessions.approvalPressGone"] = [.text("此卡片已变化、过期或已在别处处理。")]
+        m["sessions.approvalPressRequestRefused"] = [.text("请求被拒绝。")]
+        m["sessions.approvalPressRefresh"] = [.text("请刷新此卡片。")]
+        m["sessions.approvalPressCheckFailed"] = [.text("无法确认此卡片的状态。请重新连接并刷新。")]
+        m["sessions.approvalRequireAction"] = [.text("此操作已不可用。")]
+        m["sessions.approvalRequireComplete"] = [.text("此卡片内容不完整，请刷新。")]
+        m["sessions.approvalRequireReason"] = [.text("请填写原因（最多 "), .arg("count"), .text(" 个字符）。")]
+        m["sessions.approvalRequireQuestions"] = [.text("无法读取这些问题。")]
+        m["sessions.approvalRequireAnswers"] = [.text("请回答所有问题。")]
+        m["sessions.approvalRequireAnswer"] = [.text("请选择一个选项或填写回答。")]
+        m["sessions.approvalRequireReviewAnswers"] = [.text("请回答所有审阅问题。")]
+        m["sessions.approvalRequirePushing"] = [.text("此合并正在推送，无法撤回。")]
+        m["sessions.approvalRequireEdit"] = [.text("请先填写修改内容再保存。")]
+        m["sessions.approvalToolShowRaw"] = [.text("显示原始输入")]
+        m["sessions.approvalToolHideRaw"] = [.text("收起原始输入")]
+        m["sessions.approvalToolTimeout"] = [.text("超时 "), .arg("duration")]
+        m["sessions.approvalToolMinutes"] = [.arg("count"), .text(" 分钟")]
+        m["sessions.approvalToolSeconds"] = [.arg("count"), .text(" 秒")]
+        m["sessions.approvalToolBackground"] = [.text("后台运行")]
+        m["sessions.approvalToolSandboxOff"] = [.text("沙盒已关闭")]
+        m["sessions.approvalToolEveryOccurrence"] = [.text("所有匹配项")]
+        m["sessions.approvalToolEdits"] = [.plural("count", ["one": [.arg("count"), .text(" 处编辑")], "other": [.arg("count"), .text(" 处编辑")]])]
+        m["sessions.approvalToolLines"] = [.plural("count", ["one": [.arg("count"), .text(" 行")], "other": [.arg("count"), .text(" 行")]])]
+        m["sessions.approvalToolLineRange"] = [.text("第 "), .arg("from"), .text("–"), .arg("to"), .text(" 行")]
+        m["sessions.approvalToolLineFrom"] = [.text("从第 "), .arg("from"), .text(" 行起")]
+        m["sessions.approvalToolIn"] = [.text("位于 "), .arg("path")]
+        m["sessions.approvalToolShowMore"] = [.text("再显示 "), .arg("count"), .text(" 行")]
+        m["sessions.approvalToolUnchanged"] = [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")]])]
+        m["sessions.approvalToolParameters"] = [.text("工具参数")]
+        m["sessions.approvalQuestionReplied"] = [.text("已在对话中回复")]
+        m["sessions.approvalBatchWaitsOnHeading"] = [.text("等待")]
+        m["sessions.approvalBatchOutsideTask"] = [.text("一个批次外的任务")]
+        m["sessions.approvalBatchAndOutsideTask"] = [.text("以及一个批次外的任务")]
+        m["sessions.approvalBatchOutsideSection"] = [.text("一个批次外的任务")]
+        m["sessions.approvalBatchNeededBy"] = [.text("被以下任务依赖")]
+        m["sessions.approvalBatchJudgedCommand"] = [.text("判定方式 · 验收命令")]
+        m["sessions.approvalBatchJudgedCheck"] = [.text("判定方式 · 独立检查")]
+        m["sessions.approvalBatchJudgedEvidence"] = [.text("判定方式 · 提交的证据")]
+        m["sessions.approvalBatchJudgedOwner"] = [.text("判定方式 · 账号所有者")]
+        m["sessions.approvalBatchLevel"] = [.text("第 "), .arg("number"), .text(" 层")]
+        m["sessions.approvalBatchParallel"] = [.arg("count"), .text(" 个并行")]
+        m["sessions.approvalBatchTaskOf"] = [.text("任务 "), .arg("number"), .text("/"), .arg("total")]
+        m["sessions.approvalBatchTaskNumber"] = [.text("任务 "), .arg("number")]
+        m["sessions.approvalBatchUnreadable"] = [.text("无法读取任务预览。")]
+        m["sessions.approvalShow"] = [.text("显示"), .arg("label")]
+        m["sessions.approvalHide"] = [.text("收起"), .arg("label")]
+        m["sessions.approvalCreateInto"] = [.text("加入 "), .arg("list")]
+        m["sessions.approvalCreateGoal"] = [.text("目标")]
+        m["sessions.approvalCreateCriteriaNote"] = [.text("验收标准将在你启动项目时确认。")]
+        m["sessions.approvalDagDependencies"] = [.text("依赖关系")]
+        m["sessions.approvalNote"] = [.text("备注")]
+        m["sessions.approvalQuestion"] = [.text("问题")]
+        m["sessions.approvalProviderIsDefault"] = [.text("· 默认")]
+        m["sessions.approvalEvidenceCriterion"] = [.text("验收标准")]
+        m["sessions.approvalEvidenceClaim"] = [.text("提交者说明已证实的内容")]
+        m["sessions.approvalEvidenceGaps"] = [.text("尚未证实")]
+        m["sessions.approvalEvidenceCitations"] = [.text("引用的检查")]
+        m["sessions.approvalEvidenceFound"] = [.text("已找到引用")]
+        m["sessions.approvalEvidenceNotFound"] = [.text("未找到引用："), .arg("reason")]
+        m["sessions.approvalEvidenceUnresolved"] = [.text("无法解析")]
+        m["sessions.approvalCriteriaOnRecord"] = [.text("现有内容")]
+        m["sessions.approvalCriteriaProposed"] = [.text("提议内容")]
+        m["sessions.approvalCriteriaVerification"] = [.text("验证方式")]
+        m["sessions.approvalCriteriaConfirmedAt"] = [.text("确认时间")]
+        m["sessions.approvalCriteriaConfirmedFold"] = [.text("已确认的验收标准")]
+        m["sessions.approvalFieldTitle"] = [.text("标题")]
+        m["sessions.approvalFieldDecision"] = [.text("决定")]
+        m["sessions.approvalFieldDecidedAt"] = [.text("决定时间")]
+        m["sessions.approvalFieldDecidedByType"] = [.text("决定者类型")]
+        m["sessions.approvalFieldReport"] = [.text("报告")]
+        m["sessions.approvalFieldReview"] = [.text("审阅")]
+        m["sessions.approvalFieldAnswers"] = [.text("回答")]
+        m["sessions.approvalFieldReason"] = [.text("原因")]
+        m["sessions.approvalFieldProblems"] = [.text("问题")]
+        m["sessions.approvalFieldResultingSeal"] = [.text("更新后的版本")]
+        m["sessions.approvalFieldProjectTitle"] = [.text("项目名称")]
+        m["sessions.approvalFieldListTitle"] = [.text("列表名称")]
+        m["sessions.approvalFieldCompletionCriterion"] = [.text("完成判定")]
+        m["sessions.approvalFieldBecomingRunnable"] = [.text("变为可运行")]
+        m["sessions.approvalFieldBecomingManual"] = [.text("变为手动开始")]
+        m["sessions.approvalFieldBecomingBlocked"] = [.text("变为被阻塞")]
+        m["sessions.approvalFieldCycle"] = [.text("循环依赖")]
+        m["sessions.approvalFieldKind"] = [.text("类型")]
+        m["sessions.approvalFieldSubjectTitle"] = [.text("对象")]
+        m["sessions.approvalFieldRequiredAction"] = [.text("需要的操作")]
+        m["sessions.approvalFieldRefusal"] = [.text("拒绝原因")]
+        m["sessions.approvalFieldDisqualification"] = [.text("不符合原因")]
+        m["sessions.approvalFieldFiledAt"] = [.text("提交时间")]
+        m["sessions.approvalFieldBaselineSeal"] = [.text("基准版本")]
+    }
+
+    private static func fillSessionsZhHans13(_ m: inout [String: [Node]]) {
+        m["sessions.approvalFieldCurrentSeal"] = [.text("当前版本")]
+        m["sessions.approvalFieldChangesSinceConfirmed"] = [.text("确认后的变更")]
+        m["sessions.approvalFieldCriteriaMaterial"] = [.text("验收标准内容")]
+        m["sessions.approvalFieldStartedWith"] = [.text("启动时的设置")]
+        m["sessions.approvalFieldDetailLine"] = [.text("详情")]
+        m["sessions.approvalFieldWaitingSince"] = [.text("等待起始时间")]
+        m["sessions.approvalFieldBlocksTaskIds"] = [.text("阻塞的任务")]
+        m["sessions.approvalFieldIfUnanswered"] = [.text("若未回答")]
+        m["sessions.approvalPlanReadyTitle"] = [.text("计划已就绪")]
+        m["sessions.approvalCreateThisTask"] = [.text("创建此任务？")]
+        m["sessions.approvalCreateThisProject"] = [.text("创建此项目？")]
+        m["sessions.approvalCreateTheseTasks"] = [.text("创建这些任务？")]
+        m["sessions.approvalDagChange"] = [.text("更改依赖关系？")]
+        m["sessions.approvalBlockerResolveThis"] = [.text("解除此阻塞？")]
+        m["sessions.listDisabledBadge"] = [.text("已停用")]
+        m["sessions.listSettingsEllipsis"] = [.text("设置…")]
+        m["sessions.ownerRequestShowsWaitingHere"] = [.text("显示此会话中等待处理的内容")]
+        m["sessions.ownerRequestOpensWaitingSession"] = [.text("打开等待你处理的会话")]
+        m["sessions.ownerRequestOpensWaitingCard"] = [.text("打开等待你处理的卡片")]
+        m["sessions.ownerRequestAndMore"] = [.text("还有 "), .arg("count"), .text(" 个")]
+        m["sessions.transcriptRunnerUpdateResume"] = [.text("运行器更新中断了这一轮；请继续。")]
+        m["sessions.approvalConfirmedDone"] = [.text("已确认完成")]
+        m["sessions.approvalStaleStatus"] = [.text("已不再待处理 · 请查看服务器记录")]
+        m["sessions.folderUnavailable"] = [.text("文件夹不可用")]
+        m["sessions.composerSend"] = [.text("发送")]
+        m["sessions.composerStop"] = [.text("停止")]
+        m["sessions.composerStopTurn"] = [.text("停止当前轮次")]
+        m["sessions.composerStopAndSend"] = [.text("停止并发送")]
+        m["sessions.composerStopAndSendHelp"] = [.text("停止当前轮次，改为发送这条消息")]
+        m["sessions.composerAddToCurrentWork"] = [.text("加入当前工作")]
+        m["sessions.composerSendTip"] = [.text("发送到当前轮次 · 按 "), .arg("shortcut"), .text(" 或长按可排到下一轮")]
+        m["sessions.composerSendTipMac"] = [.text("发送到当前轮次，右键点按可排到下一轮")]
+        m["sessions.composerUploading"] = [.text("正在上传…")]
+        m["sessions.composerMessagePlaceholder"] = [.text("输入消息…")]
+        m["sessions.composerReplyPlaceholder"] = [.text("回复…")]
+        m["sessions.composerResizeTip"] = [.text("拖动调整高度 · 双击还原")]
+        m["sessions.composerSlashSkill"] = [.text("技能")]
+        m["sessions.composerSlashLocal"] = [.text("本地")]
+        m["sessions.composerSlashCommand"] = [.text("命令")]
+        m["sessions.composerSlashProject"] = [.text("项目")]
+        m["sessions.composerRefProjectsAndTasks"] = [.text("项目和任务")]
+        m["sessions.composerRefPasteHint"] = [.text("粘贴项目或任务链接即可引用")]
+        m["sessions.composerMentionMatching"] = [.text("匹配“"), .arg("query"), .text("”")]
+        m["sessions.composerMentionPasteHint"] = [.text("粘贴会话链接即可引用")]
+        m["sessions.composerMentionTypeHint"] = [.text("也可以输入工作区或机器的名称")]
+        m["sessions.composerMentionMachines"] = [.text("机器")]
+        m["sessions.composerRefOnRunner"] = [.text("在 "), .arg("runner"), .text(" 上")]
+        m["sessions.composerRefOnRunnerOffline"] = [.text("在 "), .arg("runner"), .text(" 上（离线）")]
+        m["sessions.composerRefNoMachine"] = [.text("没有机器")]
+        m["sessions.composerRefRuns"] = [.text("运行 "), .arg("name")]
+        m["sessions.composerRefRunsMore"] = [.text("运行 "), .arg("name"), .text(" 和另外 "), .arg("count"), .text(" 个工作区")]
+        m["sessions.composerRefSlots"] = [.text("已用 "), .arg("active"), .text("/"), .arg("total"), .text(" 个槽位")]
+        m["sessions.composerRefBranch"] = [.text("分支 "), .arg("branch")]
+        m["sessions.composerRefTask"] = [.text("任务")]
+        m["sessions.composerRefOwnProject"] = [.text("此会话所属的项目")]
+        m["sessions.composerRefTasksDone"] = [.text("已完成 "), .arg("done"), .text("/"), .arg("total"), .text(" 个任务")]
+        m["sessions.composerRefNothing"] = [.text("没有匹配项。继续输入，或按 Esc 作为普通文本保留。")]
+        m["sessions.composerRemoveImage"] = [.text("移除图片")]
+        m["sessions.composerRemoveFile"] = [.text("移除文件")]
+        m["sessions.composerRemoveVideo"] = [.text("移除视频")]
+        m["sessions.composerRemoveNamed"] = [.text("移除 "), .arg("name")]
+        m["sessions.composerPreviewImage"] = [.text("预览图片")]
+        m["sessions.composerPreviewNamed"] = [.text("预览 "), .arg("name")]
+        m["sessions.composerPlayVideo"] = [.text("播放视频")]
+        m["sessions.composerPlayNamed"] = [.text("播放 "), .arg("name")]
+        m["sessions.composerAttachImage"] = [.text("添加图片")]
+        m["sessions.composerAddAttachment"] = [.text("添加附件")]
+        m["sessions.composerAdd"] = [.text("添加")]
+        m["sessions.composerAddHelp"] = [.text("添加命令、技能、Shell 命令或附件")]
+        m["sessions.composerLeaveShell"] = [.text("退出 Shell 模式")]
+        m["sessions.composerMenuFile"] = [.text("文件")]
+        m["sessions.composerMenuImage"] = [.text("图片")]
+        m["sessions.composerMenuPasteImage"] = [.text("粘贴图片")]
+        m["sessions.composerMenuDrive"] = [.text("网盘")]
+        m["sessions.composerMenuShell"] = [.text("Shell")]
+        m["sessions.composerMenuShellUnavailable"] = [.text("Shell（会话不可用）")]
+        m["sessions.composerMenuSkill"] = [.text("技能")]
+        m["sessions.composerMenuCommand"] = [.text("命令")]
+        m["sessions.composerNoCommands"] = [.text("此运行时没有可用的命令。")]
+        m["sessions.composerNoSkills"] = [.text("此运行时没有可用的技能。")]
+        m["sessions.composerRetryCatalog"] = [.text("重新读取列表")]
+        m["sessions.composerAttachNeedsRunner"] = [.text("会话进行中且运行器在线时才能添加附件")]
+        m["sessions.composerAttachEmpty"] = [.arg("name"), .text(" 是空文件")]
+        m["sessions.composerAttachImageTooLarge"] = [.text("图片超过 5MB 上限")]
+        m["sessions.composerAttachFileTooLarge"] = [.text("文件超过 25MB 上限")]
+        m["sessions.composerUploadImageFailed"] = [.text("无法上传图片")]
+        m["sessions.composerUploadFileFailed"] = [.text("无法上传文件")]
+        m["sessions.composerUploadFailed"] = [.text("上传失败 — "), .arg("name"), .text("："), .arg("reason")]
+        m["sessions.composerUploadsUnfinished"] = [.text("请先重试或移除上传失败的附件，再发送。")]
+        m["sessions.composerSavedCopyGone"] = [.text("请重新选择该文件；已保存的副本不可用。")]
+        m["sessions.composerImageDetached"] = [.text("此图片已不在附件中。")]
+        m["sessions.composerAttachmentName"] = [.text("附件")]
+        m["sessions.composerImagesOnly"] = [.text("只能添加 PNG、JPEG、WebP 或 GIF 图片")]
+        m["sessions.composerFirstFivePhotos"] = [.text("只添加了所选的前五张照片。")]
+        m["sessions.composerPhotoUnreadable"] = [.text("无法读取这张照片")]
+        m["sessions.composerVideoNeedsDrive"] = [.text("视频需通过网盘发送，而此服务器没有网盘")]
+        m["sessions.composerVideoUnreadable"] = [.text("无法读取这个视频")]
+        m["sessions.composerSuggestionDoubleTap"] = [.text("双击")]
+        m["sessions.composerSuggestionUse"] = [.text("使用")]
+        m["sessions.composerSuggestionUseThis"] = [.text("使用此建议")]
+    }
+
+    private static func fillSessionsZhHans14(_ m: inout [String: [Node]]) {
+        m["sessions.composerSuggestionUseNamed"] = [.text("使用建议："), .arg("text")]
+        m["sessions.composerSuggestionUseAction"] = [.text("使用建议")]
+        m["sessions.composerSuggestionReply"] = [.text("建议回复："), .arg("text"), .text("。")]
+        m["sessions.composerSuggestionTab"] = [.text("按 Tab 使用。")]
+        m["sessions.composerCheckAgain"] = [.text("重新检查")]
+        m["sessions.composerCompletedNotice"] = [.text("已完成 · 发送消息即可重新打开此会话。")]
+        m["sessions.composerDismissError"] = [.text("关闭错误提示")]
+        m["sessions.composerRetryDraft"] = [.text("重新恢复草稿")]
+        m["sessions.composerDraftNotRestored"] = [.text("无法恢复草稿。请重试以读取已保存的副本。")]
+        m["sessions.composerConfirmationUnsaved"] = [.text("会话已创建。请保存确认信息以继续。")]
+        m["sessions.composerRetryConfirmation"] = [.text("重新保存确认信息")]
+        m["sessions.composerDeliveryUnconfirmed"] = [.text("未确认是否送达："), .arg("text")]
+        m["sessions.composerCreationUnconfirmed"] = [.text("未确认会话是否已创建。再次新建之前，请先查看此工作区的会话。")]
+        m["sessions.composerCreatedWithoutId"] = [.text("创建响应中没有会话 ID。")]
+        m["sessions.composerOpenTranslationSettings"] = [.text("打开翻译设置")]
+        m["sessions.composerStatusLine"] = [.text("引擎："), .arg("engine"), .text(" · 提供商："), .arg("provider"), .text(" · 模型："), .arg("model"), .text(" · 会话："), .arg("session"), .text(" · 权限："), .arg("permission")]
+        m["sessions.composerWorkspaceDisabled"] = [.text("工作区已停用。")]
+        m["sessions.composerSentToSession"] = [.text("已发送到会话 "), .arg("session"), .text("。")]
+        m["sessions.composerStopRequested"] = [.text("已请求停止。")]
+        m["sessions.composerStopFailedRetry"] = [.text("无法停止会话，请重试。")]
+        m["sessions.composerRequestAccepted"] = [.text("请求已受理。")]
+        m["sessions.composerAppliesOnResume"] = [.text("在此会话恢复时生效。")]
+        m["sessions.composerAppliesOnStart"] = [.text("在此会话启动时生效。")]
+        m["sessions.composerSelectionSaved"] = [.text("已保存选择。")]
+        m["sessions.composerContext"] = [.text("上下文")]
+        m["sessions.composerContextWindow"] = [.text("上下文窗口")]
+        m["sessions.composerContextUnavailable"] = [.text("上下文窗口用量不可用")]
+        m["sessions.composerContextNotReported"] = [.text("上下文窗口用量尚未上报")]
+        m["sessions.composerContextNotReportedWindow"] = [.text("上下文窗口用量尚未上报 · 窗口 "), .arg("window")]
+        m["sessions.composerContextUsed"] = [.text("上下文窗口 "), .arg("percent"), .text("%")]
+        m["sessions.composerContextUsedOf"] = [.text("上下文窗口 "), .arg("percent"), .text("% · "), .arg("tokens"), .text(" / "), .arg("window")]
+        m["sessions.composerContextTokens"] = [.text("上下文 "), .arg("tokens"), .text(" 个 token，窗口大小未上报")]
+        m["sessions.composerContextTokensDot"] = [.text("上下文 "), .arg("tokens"), .text(" 个 token · 窗口大小未上报")]
+        m["sessions.composerNotReported"] = [.text("尚未上报")]
+        m["sessions.composerNotReportedWindow"] = [.text("尚未上报 · 窗口 "), .arg("window")]
+        m["sessions.composerTokensOf"] = [.arg("tokens"), .text(" / "), .arg("window"), .text(" 个 token")]
+        m["sessions.composerTokensNoWindow"] = [.arg("tokens"), .text(" 个 token · 窗口大小未上报")]
+        m["sessions.composerContextSpokenUnavailable"] = [.text("上下文：不可用")]
+        m["sessions.composerContextSpokenNone"] = [.text("上下文：暂无读数")]
+        m["sessions.composerContextSpokenTokens"] = [.text("上下文："), .arg("tokens"), .text(" 个 token")]
+        m["sessions.composerContextSpokenUsed"] = [.text("上下文已用 "), .arg("percent"), .text("%")]
+        m["sessions.composerContextAndPlan"] = [.text("上下文与套餐用量")]
+        m["sessions.composerPlanUsage"] = [.text("套餐用量")]
+        m["sessions.composerPlanUsageReading"] = [.text("套餐用量 "), .arg("reading")]
+        m["sessions.composerPlanUsageResetting"] = [.text("套餐用量 "), .arg("reading"), .text("，正在重置")]
+        m["sessions.composerPlanUsageAnd"] = [.text("套餐用量 "), .arg("reading"), .text("，"), .arg("context")]
+        m["sessions.composerRetryUsage"] = [.text("重新读取用量")]
+        m["sessions.composerNoQuota"] = [.text("此账号未上报配额。")]
+        m["sessions.composerCredits"] = [.text("额度")]
+        m["sessions.composerCreditsUnlimited"] = [.text("无限")]
+        m["sessions.composerCreditsUnreported"] = [.text("未上报")]
+        m["sessions.composerThirdPartyModels"] = [.text("第三方（3P）")]
+        m["sessions.composerAccountAutomaticStart"] = [.text("自动 — 使用配额最快重置的账号")]
+        m["sessions.composerAccountAutomaticMove"] = [.text("自动 — 此账号达到上限时切换到其他账号")]
+        m["sessions.composerOtherAccounts"] = [.text("其他账号")]
+        m["sessions.composerSwitchAccount"] = [.text("切换账号")]
+        m["sessions.composerSwitchingTo"] = [.text("正在切换到 "), .arg("account")]
+        m["sessions.composerSwitchTo"] = [.text("切换到 "), .arg("account")]
+        m["sessions.composerSignIn"] = [.text("登录")]
+        m["sessions.composerSignInTo"] = [.text("登录 "), .arg("account")]
+        m["sessions.composerSignedOut"] = [.text("未登录")]
+        m["sessions.composerResets"] = [.text(" · "), .arg("time"), .text(" 重置")]
+        m["sessions.composerResetQuestion"] = [.text("使用重置额度？")]
+        m["sessions.composerResetUse"] = [.text("使用重置")]
+        m["sessions.composerResetBody"] = [.text("这会消耗 1 个已获得的额度，并重置符合条件的 Codex 用量窗口。此操作无法撤销。你的对话和上下文不受影响。")]
+        m["sessions.pickerModel"] = [.text("模型")]
+        m["sessions.pickerModelNamed"] = [.text("模型 "), .arg("model")]
+        m["sessions.pickerModelEffort"] = [.text("模型 "), .arg("model"), .text("，推理强度 "), .arg("effort")]
+        m["sessions.pickerPickedBySmart"] = [.text("，由智能选择挑选")]
+        m["sessions.pickerSmartTier"] = [.text("由智能选择挑选 · "), .arg("level"), .text(" 档")]
+        m["sessions.pickerSmartNote"] = [.text("在此更改模型只对本次运行生效。要固定每次运行的模型，请在任务上设置。")]
+        m["sessions.pickerOpenTask"] = [.text("打开任务 ›")]
+        m["sessions.pickerProvider"] = [.text("提供商")]
+        m["sessions.pickerEffort"] = [.text("推理强度")]
+        m["sessions.pickerSpeed"] = [.text("速度")]
+        m["sessions.pickerFast"] = [.text("快速")]
+        m["sessions.pickerStandard"] = [.text("标准")]
+        m["sessions.pickerEffortDefault"] = [.text("默认")]
+        m["sessions.pickerEffortOff"] = [.text("关闭")]
+        m["sessions.pickerEffortMinimal"] = [.text("最低")]
+        m["sessions.pickerEffortLow"] = [.text("低")]
+        m["sessions.pickerEffortMedium"] = [.text("中")]
+        m["sessions.pickerEffortHigh"] = [.text("高")]
+        m["sessions.pickerEffortXhigh"] = [.text("极高")]
+        m["sessions.pickerEffortMax"] = [.text("最高")]
+        m["sessions.pickerEffortUltra"] = [.text("Ultra")]
+        m["sessions.pickerFreeModels"] = [.text("免费模型")]
+        m["sessions.pickerFreeModelsNote"] = [.text("免费模型 · 无需密钥")]
+        m["sessions.pickerConnectOwnModel"] = [.text("连接自己的模型，效果更好 →")]
+        m["sessions.pickerGroupOwn"] = [.text("你的模型")]
+        m["sessions.pickerGroupSafe"] = [.text("不保留任何内容")]
+        m["sessions.pickerGroupUnsafe"] = [.text("可能保留你的代码或用于训练")]
+        m["sessions.pickerRecommended"] = [.text("推荐")]
+        m["sessions.pickerRuntimeDefault"] = [.text("运行时默认")]
+        m["sessions.pickerNoReportedModels"] = [.text("此提供商尚未上报可用模型。")]
+        m["sessions.pickerRetryCatalog"] = [.text("重新读取模型列表")]
+        m["sessions.pickerCurrent"] = [.text("当前")]
+        m["sessions.pickerCurrentDetail"] = [.text("当前 · "), .arg("detail")]
+        m["sessions.pickerAutomatic"] = [.text("自动")]
+        m["sessions.pickerSoonestReset"] = [.text("切换到最快重置的账号")]
+    }
+
+    private static func fillSessionsZhHans15(_ m: inout [String: [Node]]) {
+        m["sessions.pickerAutomaticSoonest"] = [.text("自动 · 切换到最快重置的账号")]
+        m["sessions.pickerAutomaticStarts"] = [.text("自动：从配额最快重置的 "), .arg("engine"), .text(" 账号启动")]
+        m["sessions.pickerAutomaticMoves"] = [.text("自动：从配额最快重置的 "), .arg("engine"), .text(" 账号启动，达到上限时切换")]
+        m["sessions.pickerSignInSuffix"] = [.arg("reason"), .text("，登录 →")]
+        m["sessions.pickerUnavailable"] = [.arg("name"), .text(" — "), .arg("reason")]
+        m["sessions.pickerUnavailableSignIn"] = [.arg("name"), .text(" — "), .arg("reason"), .text("，登录 →")]
+        m["sessions.pickerDeleted"] = [.text("已删除")]
+        m["sessions.pickerMode"] = [.text("权限模式")]
+        m["sessions.pickerModeSpoken"] = [.text("权限模式 "), .arg("mode")]
+        m["sessions.pickerModeAria"] = [.text("模式："), .arg("mode")]
+        m["sessions.pickerModeDefault"] = [.text("默认")]
+        m["sessions.pickerModePlan"] = [.text("计划")]
+        m["sessions.pickerModeAcceptEdits"] = [.text("自动接受编辑")]
+        m["sessions.pickerModeAuto"] = [.text("自动")]
+        m["sessions.pickerModeDontAsk"] = [.text("不再询问")]
+        m["sessions.pickerModeBypass"] = [.text("跳过检查")]
+        m["sessions.pickerRootRunner"] = [.text("root 运行器上不可用")]
+        m["sessions.pickerDshMode"] = [.text("DeepSeek Harness 不支持")]
+        m["sessions.pickerModeNoAutoRuns"] = [.arg("model"), .text(" 不支持，以默认模式运行")]
+        m["sessions.pickerModeNoAutoStarts"] = [.arg("model"), .text(" 不支持，以默认模式启动")]
+        m["sessions.pickerModeRunningIn"] = [.text("当前以"), .arg("mode"), .text("模式运行。")]
+        m["sessions.pickerModeStartsIn"] = [.text("将以"), .arg("mode"), .text("模式启动。")]
+        m["sessions.pickerModeAsked"] = [.text("你选择的是"), .arg("mode"), .text("。")]
+        m["sessions.pickerModeRefused"] = [.text("你选择的是"), .arg("mode"), .text("，但运行器无法将 Claude 切换到该模式。")]
+        m["sessions.pickerModeRefusedReason"] = [.text("你选择的是"), .arg("mode"), .text("，但运行器无法将 Claude 切换到该模式："), .arg("reason")]
+        m["sessions.pickerModeRootStarted"] = [.text("你选择的是跳过检查，但 root 运行器无法使用跳过检查。")]
+        m["sessions.pickerModeRootStartedNoAuto"] = [.text("你选择的是跳过检查，但 root 运行器无法使用跳过检查，且 "), .arg("model"), .text(" 没有自动模式。")]
+        m["sessions.pickerModeRoot"] = [.text("root 运行器无法使用跳过检查。")]
+        m["sessions.pickerModeRootNoAuto"] = [.text("root 运行器无法使用跳过检查，且 "), .arg("model"), .text(" 没有自动模式。")]
+        m["sessions.pickerModeNoAutoAsked"] = [.text("你选择的是自动，但 "), .arg("model"), .text(" 没有自动模式。选择支持自动模式的模型即可恢复。")]
+        m["sessions.pickerModeNoAutoKept"] = [.arg("model"), .text(" 没有自动模式；你的选择仍为自动，会在支持它的模型上生效。")]
+        m["sessions.pickerModeCondition"] = [.text("由条件触发的运行始终使用"), .arg("mode"), .text("模式。")]
+        m["sessions.pickerModeSettledBelow"] = [.text("Claude 启动时的模式低于你选择的自动；运行器正在将其切换为自动。")]
+        m["sessions.pickerModeStillBelow"] = [.text("Claude 启动时的模式低于你选择的自动，运行器尚未将其切换回来。")]
+        m["sessions.pickerModeSwitching"] = [.text("正在切换到"), .arg("mode"), .text("。")]
+        m["sessions.pickerModeNotSwitched"] = [.text("你选择的是"), .arg("mode"), .text("；引擎尚未切换。")]
+        m["sessions.consoleModeStartedIn"] = [.text("以"), .tag(0, [.arg("mode")]), .text("模式启动"), .arg("why")]
+        m["sessions.consoleModeResumedIn"] = [.text("以"), .tag(0, [.arg("mode")]), .text("模式恢复"), .arg("why")]
+        m["sessions.consoleModeSetBy"] = [.arg("who"), .text("将模式设为"), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeSetByRunner"] = [.text("运行器将模式设为"), .tag(0, [.arg("mode")])]
+        m["sessions.consoleModeSetByOrbit"] = [.text("Orbit 将模式设为"), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeNow"] = [.text("模式现为"), .tag(0, [.arg("mode")]), .arg("why")]
+        m["sessions.consoleModeNowPicked"] = [.text("模式现为"), .tag(0, [.arg("mode")]), .text(" — 你选择的 "), .arg("model"), .text(" 没有自动模式")]
+        m["sessions.consoleModeClaudeStartedIn"] = [.text("Claude 以"), .tag(0, [.arg("mode")]), .text("模式启动"), .arg("why")]
+        m["sessions.consoleModeSetBackStarted"] = [.text("运行器已将模式改回"), .tag(0, [.arg("mode")]), .text(" — Claude 曾以"), .arg("from"), .text("模式启动")]
+        m["sessions.consoleModeSetBackRestarted"] = [.text("运行器已将模式改回"), .tag(0, [.arg("mode")]), .text(" — Claude 曾以"), .arg("from"), .text("模式重启")]
+        m["sessions.consoleModeReapplied"] = [.text("Claude 已重启；已重新应用"), .tag(0, [.arg("mode")]), .text("模式")]
+        m["sessions.consoleModeRestartedIn"] = [.text("Claude 以"), .tag(0, [.arg("mode")]), .text("模式重启"), .arg("why")]
+        m["sessions.consoleModeStaysIn"] = [.text("Claude 仍为"), .tag(0, [.arg("mode")]), .text("模式 — 运行器无法将其切换到"), .arg("asked")]
+        m["sessions.consoleModeStaysInReason"] = [.text("Claude 仍为"), .tag(0, [.arg("mode")]), .text("模式 — 运行器无法将其切换到"), .arg("asked"), .text("："), .arg("reason")]
+        m["sessions.consoleModeWhyRoot"] = [.text("，而非"), .arg("asked"), .text(" — root 运行器无法使用"), .arg("asked")]
+        m["sessions.consoleModeWhyNoAuto"] = [.text(" — "), .arg("model"), .text(" 没有自动模式")]
+        m["sessions.consoleModeWhyNot"] = [.text("，而非"), .arg("asked")]
+        m["sessions.consoleModeWhyScheduled"] = [.text(" — 定时运行始终使用自动模式")]
+        m["sessions.consoleModeWhyCondition"] = [.text(" — 由条件触发的运行始终使用默认模式")]
+        m["sessions.consoleModeByWeb"] = [.text("你在网页上")]
+        m["sessions.consoleModeByIphone"] = [.text("你在 iPhone 上")]
+        m["sessions.consoleModeByMac"] = [.text("你在 Mac 上")]
+        m["sessions.consoleModeByAndroid"] = [.text("你在 Android 上")]
+        m["sessions.consoleModeByTerminal"] = [.text("你在终端中")]
+        m["sessions.consoleModeByFeishu"] = [.text("你在飞书中")]
+        m["sessions.consoleModeBySession"] = [.text("另一个会话")]
+        m["sessions.consoleModeByToken"] = [.text("通过访问令牌")]
+        m["sessions.consoleModeByYou"] = [.text("你")]
+        m["sessions.transcriptThinking"] = [.text("正在思考…")]
+        m["sessions.transcriptThinkingSize"] = [.arg("size"), .text(" 字")]
+        m["sessions.transcriptThinkingBlocks"] = [.arg("count"), .text(" 段")]
+        m["sessions.transcriptThoughtFor"] = [.text("思考了 "), .arg("duration")]
+        m["sessions.transcriptThought"] = [.text("已思考")]
+        m["sessions.transcriptSpanMinutesSeconds"] = [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")]
+        m["sessions.transcriptSpanWeeks"] = [.arg("count"), .text(" 周")]
+        m["sessions.transcriptWorkedFor"] = [.text("用时 "), .arg("duration")]
+        m["sessions.transcriptWorkingFor"] = [.text("已进行 "), .arg("duration")]
+        m["sessions.transcriptWorking"] = [.text("处理中…")]
+        m["sessions.transcriptCopyReply"] = [.text("复制回复")]
+        m["sessions.transcriptCopied"] = [.text("已复制")]
+        m["sessions.transcriptImage"] = [.text("图片")]
+        m["sessions.transcriptImageSentByUser"] = [.text("用户发送的图片")]
+        m["sessions.transcriptVideoSentByUser"] = [.text("用户发送的视频")]
+        m["sessions.transcriptExpired"] = [.text("已过期")]
+        m["sessions.transcriptExpiredOn"] = [.text("已于 "), .arg("date"), .text(" 过期")]
+        m["sessions.transcriptUntitledFile"] = [.text("未命名文件")]
+        m["sessions.transcriptFileWord"] = [.text("文件")]
+        m["sessions.transcriptOpenNamed"] = [.text("打开 "), .arg("name")]
+        m["sessions.transcriptRetryOpening"] = [.text("重试打开 "), .arg("name")]
+        m["sessions.transcriptDownload"] = [.text("下载")]
+        m["sessions.transcriptDownloadNamed"] = [.text("下载 "), .arg("name")]
+        m["sessions.transcriptRetryDownload"] = [.text("重试下载 "), .arg("name")]
+        m["sessions.transcriptDownloading"] = [.text("正在下载…")]
+        m["sessions.transcriptDownloadFailedRetry"] = [.text("下载失败 · 点击重试")]
+        m["sessions.transcriptShowAllPictures"] = [.text("显示全部 "), .arg("count"), .text(" 张图片")]
+        m["sessions.transcriptPreviewNamed"] = [.text("预览 "), .arg("name")]
+        m["sessions.transcriptCloseNamed"] = [.text("关闭 "), .arg("name")]
+        m["sessions.transcriptCouldNotLoad"] = [.text("无法加载 "), .arg("name"), .text("。")]
+        m["sessions.transcriptTryAgain"] = [.text("重试")]
+        m["sessions.transcriptLoadingPreview"] = [.text("正在加载预览…")]
+        m["sessions.transcriptDiagram"] = [.text("图表")]
+        m["sessions.transcriptExpandDiagram"] = [.text("放大图表")]
+        m["sessions.transcriptViewDiagram"] = [.text("查看图表")]
+        m["sessions.transcriptViewCode"] = [.text("查看代码")]
+    }
+
+    private static func fillSessionsZhHans16(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptCopyCode"] = [.text("复制代码")]
+        m["sessions.transcriptResetZoom"] = [.text("重置缩放")]
+        m["sessions.transcriptWorkflowSource"] = [.text("工作流源码")]
+        m["sessions.transcriptStepListed"] = [.plural("count", ["one": [.text("列出了 "), .arg("count"), .text(" 个目录")], "other": [.text("列出了 "), .arg("count"), .text(" 个目录")]])]
+        m["sessions.transcriptStepRan"] = [.plural("count", ["one": [.text("运行了 "), .arg("count"), .text(" 条 shell 命令")], "other": [.text("运行了 "), .arg("count"), .text(" 条 shell 命令")]])]
+        m["sessions.transcriptStepRead"] = [.plural("count", ["one": [.text("读取了 "), .arg("count"), .text(" 个文件")], "other": [.text("读取了 "), .arg("count"), .text(" 个文件")]])]
+        m["sessions.transcriptStepSearched"] = [.plural("count", ["one": [.text("搜索了 "), .arg("count"), .text(" 次")], "other": [.text("搜索了 "), .arg("count"), .text(" 次")]])]
+        m["sessions.transcriptStepEdited"] = [.plural("count", ["one": [.text("编辑了 "), .arg("count"), .text(" 个文件")], "other": [.text("编辑了 "), .arg("count"), .text(" 个文件")]])]
+        m["sessions.transcriptStepWrote"] = [.plural("count", ["one": [.text("写入了 "), .arg("count"), .text(" 个文件")], "other": [.text("写入了 "), .arg("count"), .text(" 个文件")]])]
+        m["sessions.transcriptStepFetched"] = [.plural("count", ["one": [.text("抓取了 "), .arg("count"), .text(" 个网页")], "other": [.text("抓取了 "), .arg("count"), .text(" 个网页")]])]
+        m["sessions.transcriptStepWebSearched"] = [.plural("count", ["one": [.text("联网搜索了 "), .arg("count"), .text(" 次")], "other": [.text("联网搜索了 "), .arg("count"), .text(" 次")]])]
+        m["sessions.transcriptStepPlan"] = [.text("更新了计划")]
+        m["sessions.transcriptStepTools"] = [.plural("count", ["one": [.text("使用了 "), .arg("count"), .text(" 个工具")], "other": [.text("使用了 "), .arg("count"), .text(" 个工具")]])]
+        m["sessions.transcriptListSeparator"] = [.text("，")]
+        m["sessions.transcriptToolTodos"] = [.text("待办")]
+        m["sessions.transcriptToolBackground"] = [.text("后台")]
+        m["sessions.transcriptToolWorkflow"] = [.text("工作流")]
+        m["sessions.transcriptToolPlan"] = [.text("计划")]
+        m["sessions.transcriptToolRestructure"] = [.text("调整依赖关系")]
+        m["sessions.transcriptToolEdits"] = [.arg("count"), .text(" 处编辑")]
+        m["sessions.transcriptToolEdges"] = [.text("+"), .arg("added"), .text(" / −"), .arg("removed"), .text(" 条依赖")]
+        m["sessions.transcriptLoadingImage"] = [.text("正在加载图片")]
+        m["sessions.transcriptResultError"] = [.text("错误")]
+        m["sessions.transcriptResultOutput"] = [.text("输出")]
+        m["sessions.transcriptShowRawReceipt"] = [.text("显示原始回执")]
+        m["sessions.transcriptHideRawReceipt"] = [.text("收起原始回执")]
+        m["sessions.transcriptNewSession"] = [.text("新会话")]
+        m["sessions.transcriptOpen"] = [.text("打开")]
+        m["sessions.transcriptHide"] = [.text("收起")]
+        m["sessions.transcriptDetails"] = [.text("详情")]
+        m["sessions.transcriptStop"] = [.text("停止")]
+        m["sessions.transcriptOnPlace"] = [.text("在 "), .arg("place")]
+        m["sessions.transcriptWhatAgentRead"] = [.text("智能体读到的内容")]
+        m["sessions.transcriptFromOrbit"] = [.text("来自 Orbit")]
+        m["sessions.transcriptEventContext"] = [.text("上下文")]
+        m["sessions.transcriptCopySandboxId"] = [.text("复制沙盒 ID")]
+        m["sessions.transcriptOpenInSandboxes"] = [.text("在“沙盒”中打开 ›")]
+        m["sessions.messageNotSent"] = [.text("未发送")]
+        m["sessions.messageNotSentYet"] = [.text("尚未发送")]
+        m["sessions.messageShowMoreCharacters"] = [.text("再显示 "), .arg("count"), .text(" 个字符")]
+        m["sessions.messageCopy"] = [.text("复制消息")]
+        m["sessions.messageReply"] = [.text("回复")]
+        m["sessions.messageReplyTo"] = [.text("回复此消息")]
+        m["sessions.messageFrom"] = [.text("来自")]
+        m["sessions.messageFromSession"] = [.text("由另一个 Orbit 会话发送，不是你发的")]
+        m["sessions.messageItsTask"] = [.text("它的任务 ↗")]
+        m["sessions.messageUndelivered"] = [.text("会话尚未确认已收到此消息。")]
+        m["sessions.messageNarrower"] = [.text("发送方以 "), .arg("from"), .text(" 模式运行，权限小于此会话的 "), .arg("to"), .text(" 模式：不视为你的批准")]
+        m["sessions.messageShowMore"] = [.text("展开")]
+        m["sessions.messageAskedForReply"] = [.text("请求回复")]
+        m["sessions.messageReplyDue"] = [.text("截止 "), .arg("time")]
+        m["sessions.messageRequestOpen"] = [.text("等待回复")]
+        m["sessions.messageRequestReplied"] = [.text("已回复")]
+        m["sessions.messageRequestNoReply"] = [.text("已关闭：未回复便进入空闲")]
+        m["sessions.messageRequestEnded"] = [.text("已关闭：此会话已结束")]
+        m["sessions.messageRequestExpired"] = [.text("已关闭：已过截止时间")]
+        m["sessions.messageRequestUndelivered"] = [.text("已关闭：始终未送达")]
+        m["sessions.messageReplyFrom"] = [.text("回复来自")]
+        m["sessions.messageOutcomeNoReply"] = [.text("没有回复")]
+        m["sessions.messageOutcomeEnded"] = [.text("会话已结束")]
+        m["sessions.messageOutcomeExpired"] = [.text("已过期")]
+        m["sessions.messageOutcomeUndelivered"] = [.text("未送达")]
+        m["sessions.messageYouAsked"] = [.text("你的请求")]
+        m["sessions.messageLastWords"] = [.text("它最后说的话，并非回复")]
+        m["sessions.messageChose"] = [.text("选择了")]
+        m["sessions.messageOpenRequest"] = [.text("打开该请求 ↗")]
+        m["sessions.messageHandedBack"] = [.text("由 Orbit 转交，不是你输入的")]
+        m["sessions.messageNeverSeen"] = [.text("该会话从未看到这个请求。")]
+        m["sessions.messageFromFeishu"] = [.text("来自飞书")]
+        m["sessions.messageFromFeishuNamed"] = [.text("来自飞书 · "), .arg("name")]
+        m["sessions.messageFromNamed"] = [.text("来自 "), .arg("name")]
+        m["sessions.exchangeMessageFrom"] = [.text("来自 "), .arg("title"), .text(" 的消息")]
+        m["sessions.exchangeMessage"] = [.text("消息")]
+        m["sessions.exchangeRunNoticeNamed"] = [.text("运行通知："), .arg("title")]
+        m["sessions.exchangeRunNotice"] = [.text("运行通知")]
+        m["sessions.exchangeReplyFrom"] = [.text("来自 "), .arg("title"), .text(" 的回复")]
+        m["sessions.exchangeKindEvidence"] = [.plural("count", ["one": [.arg("count"), .text(" 份证据")], "other": [.arg("count"), .text(" 份证据")]])]
+        m["sessions.exchangeKindReady"] = [.plural("count", ["one": [.arg("count"), .text(" 个可以开始")], "other": [.arg("count"), .text(" 个可以开始")]])]
+        m["sessions.exchangeKindProject"] = [.plural("count", ["one": [.arg("count"), .text(" 条项目更新")], "other": [.arg("count"), .text(" 条项目更新")]])]
+        m["sessions.exchangeKindWatch"] = [.plural("count", ["one": [.arg("count"), .text(" 条监控")], "other": [.arg("count"), .text(" 条监控")]])]
+        m["sessions.exchangeKindJob"] = [.plural("count", ["one": [.arg("count"), .text(" 个后台任务")], "other": [.arg("count"), .text(" 个后台任务")]])]
+        m["sessions.exchangeKindNotice"] = [.plural("count", ["one": [.arg("count"), .text(" 条运行通知")], "other": [.arg("count"), .text(" 条运行通知")]])]
+        m["sessions.exchangeKindMessage"] = [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])]
+        m["sessions.exchangeKindReply"] = [.plural("count", ["one": [.arg("count"), .text(" 条回复")], "other": [.arg("count"), .text(" 条回复")]])]
+        m["sessions.exchangeUpdatesHandled"] = [.text("已处理 "), .arg("count"), .text(" 条 Orbit 更新")]
+        m["sessions.exchangeUpdates"] = [.plural("count", ["one": [.arg("count"), .text(" 条更新")], "other": [.arg("count"), .text(" 条更新")]])]
+        m["sessions.exchangeDownstream"] = [.arg("count"), .text(" 个下游任务")]
+        m["sessions.exchangeLast"] = [.text("最近："), .arg("reply")]
+        m["sessions.exchangeNotAboutTask"] = [.text("与任务无关")]
+        m["sessions.exchangeTaskShort"] = [.text("任务 "), .arg("id")]
+        m["sessions.subagentWaitingForApproval"] = [.text("等待批准 · "), .arg("action")]
+        m["sessions.subagentRemovedMachine"] = [.text("已移除的机器")]
+        m["sessions.subagentSynced"] = [.arg("machine"), .text(" · 已同步 "), .tag(0, [.arg("sha")])]
+        m["sessions.subagentReturned"] = [.text("已带回 "), .tag(0, [.arg("sha")])]
+        m["sessions.subagentWhy"] = [.text("原因")]
+        m["sessions.subagentRemovedHeading"] = [.text("已排除：")]
+        m["sessions.subagentRemovedLine"] = [.text("已排除 · "), .arg("line")]
+        m["sessions.subagentBecauseInterrupted"] = [.text("承载它的运行器在它完成前停止了（重启、更新或崩溃）。")]
+        m["sessions.subagentBecauseFailed"] = [.text("它没有完成工作。")]
+        m["sessions.subagentBecauseStopped"] = [.text("已由智能体停止。")]
+    }
+
+    private static func fillSessionsZhHans17(_ m: inout [String: [Node]]) {
+        m["sessions.subagentDone"] = [.text("已完成")]
+        m["sessions.subagentFailed"] = [.text("失败")]
+        m["sessions.subagentInterrupted"] = [.text("已中断")]
+        m["sessions.subagentStopped"] = [.text("已停止")]
+        m["sessions.subagentQueued"] = [.text("排队中")]
+        m["sessions.subagentFilesLeft"] = [.plural("count", ["one": [.text("留下 "), .arg("count"), .text(" 个未提交的文件")], "other": [.text("留下 "), .arg("count"), .text(" 个未提交的文件")]])]
+        m["sessions.subagentFilesLeftInTree"] = [.plural("count", ["one": [.text("工作树中留下 "), .arg("count"), .text(" 个未提交的文件：")], "other": [.text("工作树中留下 "), .arg("count"), .text(" 个未提交的文件：")]])]
+        m["sessions.subagentShowFiles"] = [.text("显示文件")]
+        m["sessions.subagentMoreFiles"] = [.text("… 还有 "), .arg("count"), .text(" 个")]
+        m["sessions.subagentWaitingForSlot"] = [.text("正在等待空闲槽位")]
+        m["sessions.subagentWaitingForSlotOn"] = [.text("正在等待 "), .arg("runner"), .text(" 的空闲槽位")]
+        m["sessions.subagentQueuePosition"] = [.text("队列第 "), .arg("position"), .text(" 位")]
+        m["sessions.subagentFifoPosition"] = [.text("先进先出队列第 "), .arg("position"), .text(" 位")]
+        m["sessions.subagentSlotsInUse"] = [.arg("limit"), .text(" 个槽位中已占用 "), .arg("active"), .text(" 个")]
+        m["sessions.subagentAllSlotsInUse"] = [.text("运行器的槽位已全部占用")]
+        m["sessions.subagentStartsWhenFree"] = [.arg("slots"), .text("。有空闲槽位后会自动开始。")]
+        m["sessions.subagentWaited"] = [.text("已等待 "), .arg("duration")]
+        m["sessions.subagentStopping"] = [.text("正在停止…")]
+        m["sessions.subagentWaitingToRead"] = [.text("等待智能体读取 ·")]
+        m["sessions.subagentDontSend"] = [.text("不发送")]
+        m["sessions.subagentStoppedWhen"] = [.arg("when"), .text("由智能体停止。")]
+        m["sessions.subagentFailedHead"] = [.text("失败："), .arg("reason")]
+        m["sessions.subagentFailedWhen"] = [.arg("when"), .text("失败："), .arg("reason")]
+        m["sessions.subagentInterruptedHead"] = [.text("已中断："), .arg("reason")]
+        m["sessions.subagentInterruptedWhen"] = [.arg("when"), .text("中断："), .arg("reason")]
+        m["sessions.subagentRun"] = [.text("运行 "), .arg("id")]
+        m["sessions.subagentReadAt"] = [.text("智能体于 "), .arg("time"), .text(" 读取")]
+        m["sessions.subagentAgents"] = [.text("智能体")]
+        m["sessions.subagentShowAgents"] = [.text("展开智能体")]
+        m["sessions.subagentHideAgents"] = [.text("收起智能体")]
+        m["sessions.subagentMachines"] = [.arg("count"), .text(" 台机器")]
+        m["sessions.subagentMachinesWord"] = [.text(" 台机器")]
+        m["sessions.subagentRanOn"] = [.text("运行于")]
+        m["sessions.subagentThisMachine"] = [.text("本机")]
+        m["sessions.subagentPlaceIn"] = [.arg("machine"), .text(" · 位于 "), .arg("workspace")]
+        m["sessions.subagentReadOnly"] = [.text("只读")]
+        m["sessions.subagentSpoken"] = [.text("智能体："), .arg("band")]
+        m["sessions.subagentRuns"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])]
+        m["sessions.transcriptJobKilled"] = [.text("已终止")]
+        m["sessions.transcriptJobStopTitle"] = [.text("停止此后台任务？")]
+        m["sessions.transcriptJobQuiet"] = [.text("已静默 "), .arg("span")]
+        m["sessions.transcriptJobNewOutput"] = [.text("有新输出")]
+        m["sessions.transcriptJobExit"] = [.text("退出码 "), .arg("code")]
+        m["sessions.transcriptJobShowFull"] = [.text("显示完整输出")]
+        m["sessions.transcriptJobStarted"] = [.arg("time"), .text(" 开始")]
+        m["sessions.transcriptJobRan"] = [.text("运行了 "), .arg("duration")]
+        m["sessions.transcriptJobShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 行")]
+        m["sessions.transcriptJobWoke"] = [.plural("count", ["one": [.text("唤醒了智能体 "), .arg("count"), .text(" 次")], "other": [.text("唤醒了智能体 "), .arg("count"), .text(" 次")]])]
+        m["sessions.transcriptJobKilledByAgent"] = [.text("已被智能体终止。")]
+        m["sessions.transcriptJobKilledByOwner"] = [.text("此会话的所有者在应用中停止了它。")]
+        m["sessions.transcriptJobKilledWithRunner"] = [.text("承载它的运行器进程已停止（重启或自动更新），该任务随之被终止。")]
+        m["sessions.transcriptJobKilledWithSession"] = [.text("会话被取消或移交给另一个运行器进程，该任务随之被终止。")]
+        m["sessions.transcriptJobNotAllowed"] = [.text("它从未运行：此会话的权限模式需要先询问所有者，而所有者没有允许。")]
+        m["sessions.transcriptSandboxes"] = [.text("沙盒")]
+        m["sessions.transcriptSandboxesNamed"] = [.text("沙盒，"), .arg("summary")]
+        m["sessions.transcriptHideSandboxes"] = [.text("收起沙盒")]
+        m["sessions.transcriptSandboxStopDesc"] = [.text("其中的进程会结束。磁盘会保留 30 天，之后可按原样唤醒。")]
+        m["sessions.transcriptTasks"] = [.text("任务")]
+        m["sessions.transcriptShowTasks"] = [.text("展开任务")]
+        m["sessions.transcriptHideTasks"] = [.text("收起任务")]
+        m["sessions.transcriptTasksWatched"] = [.text("由此会话监控")]
+        m["sessions.transcriptTasksWatching"] = [.text("监控中")]
+        m["sessions.transcriptTasksReplaces"] = [.text("取代 "), .arg("title")]
+        m["sessions.transcriptTasksOpenProject"] = [.text("打开项目 ›")]
+        m["sessions.transcriptTasksElsewhere"] = [.text("其他位置")]
+        m["sessions.transcriptTasksDone"] = [.text("已完成 "), .arg("done"), .text("/"), .arg("total")]
+        m["sessions.transcriptCapacityRunNow"] = [.text("立即运行")]
+        m["sessions.transcriptCapacityRunNowFailed"] = [.text("无法立即运行")]
+        m["sessions.transcriptCapacityStartsNow"] = [.text("立即开始这一轮，上限保持不变。")]
+        m["sessions.transcriptCapacityStartsAs"] = [.text("作为此运行器上的第 "), .arg("ordinal"), .text(" 个会话开始。仅限这一轮，上限仍为 "), .arg("limit"), .text("。")]
+        m["sessions.transcriptCapacityStartsAsOn"] = [.text("作为 "), .arg("machine"), .text(" 上的第 "), .arg("ordinal"), .text(" 个会话开始。仅限这一轮，上限仍为 "), .arg("limit"), .text("。")]
+        m["sessions.transcriptOrdinalSt"] = [.arg("count")]
+        m["sessions.transcriptOrdinalNd"] = [.arg("count")]
+        m["sessions.transcriptOrdinalRd"] = [.arg("count")]
+        m["sessions.transcriptOrdinalTh"] = [.arg("count")]
+        m["sessions.transcriptCapacityOverLimit"] = [.text("超出上限 · "), .arg("active"), .text("/"), .arg("limit")]
+        m["sessions.transcriptCapacityStartedOver"] = [.text("由你在超出运行器上限时启动")]
+        m["sessions.transcriptCapacityStartedOverOn"] = [.text("由你在超出 "), .arg("runner"), .text(" 上限时启动")]
+        m["sessions.transcriptCapacityRunnerFull"] = [.text("运行器已满")]
+        m["sessions.transcriptCapacityRunnerFullTag"] = [.text("运行器已满")]
+        m["sessions.transcriptCapacityRunFull"] = [.text("运行已满")]
+        m["sessions.transcriptCapacityRunFullTag"] = [.text("运行已满")]
+        m["sessions.transcriptCapacityBatchFull"] = [.text("批次已满")]
+        m["sessions.transcriptCapacityBatchFullTag"] = [.text("批次已满")]
+        m["sessions.transcriptCapacityMachineFull"] = [.arg("machine"), .text(" 已满")]
+        m["sessions.transcriptCapacityWaiting"] = [.arg("count"), .text(" 个等待中")]
+        m["sessions.transcriptCapacityWaitingTitle"] = [.text("等待中")]
+        m["sessions.transcriptCapacitySlotNote"] = [.text("有空闲槽位后会依次开始。")]
+        m["sessions.transcriptCapacityWaitingSlots"] = [.arg("count"), .text(" 个等待空闲槽位")]
+        m["sessions.transcriptCapacityWaitingSandboxes"] = [.arg("count"), .text(" 个沙盒等待空位")]
+        m["sessions.transcriptCapacitySessionsWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("正在等待："), .arg("lines")]
+        m["sessions.transcriptCapacityTheRunner"] = [.text("运行器")]
+        m["sessions.transcriptCapacityRunSlots"] = [.text("此次运行已占满所有槽位"), .arg("counts")]
+        m["sessions.transcriptCapacityBatchMax"] = [.text("此批次已达到最大运行数"), .arg("counts")]
+        m["sessions.transcriptCapacityAllSlots"] = [.arg("who"), .text(" 的槽位已全部占用")]
+        m["sessions.transcriptCapacityAllSlotsOf"] = [.arg("who"), .text(" 的 "), .arg("limit"), .text(" 个槽位已全部占用")]
+        m["sessions.transcriptCapacityRunningOf"] = [.arg("who"), .text(" 正在运行 "), .arg("active"), .text("/"), .plural("limit", ["one": [.arg("limit"), .text(" 个会话")], "other": [.arg("limit"), .text(" 个会话")]])]
+        m["sessions.transcriptCapacitySplit"] = [.plural("turns", ["one": [.arg("turns"), .text(" 个会话")], "other": [.arg("turns"), .text(" 个会话")]]), .text("正在运行轮次，"), .plural("held", ["one": [.arg("held"), .text(" 个")], "other": [.arg("held"), .text(" 个")]]), .text("因后台任务占用槽位")]
+        m["sessions.transcriptCapacityWhenSessionFinishes"] = [.text("其中任一会话结束后")]
+        m["sessions.transcriptCapacityWhenFrees"] = [.text("有槽位空出后")]
+    }
+
+    private static func fillSessionsZhHans18(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptCapacityWhenFinishes"] = [.text("有会话结束后")]
+        m["sessions.transcriptCapacitySent"] = [.arg("when"), .text("会立即发送。")]
+        m["sessions.transcriptCapacityMessageSent"] = [.arg("when"), .text("会立即发送此消息。")]
+        m["sessions.transcriptCapacityRunStarts"] = [.arg("when"), .text("会立即开始运行。")]
+        m["sessions.transcriptCapacitySentence"] = [.arg("headline"), .text("。"), .arg("then")]
+        m["sessions.transcriptCapacitySentenceSplit"] = [.arg("headline"), .text("："), .arg("split"), .text("。"), .arg("then")]
+        m["sessions.transcriptCapacityRunningTurn"] = [.arg("count"), .text(" 个正在运行轮次")]
+        m["sessions.transcriptCapacityAgentsAhead"] = [.plural("count", ["one": [.arg("count"), .text(" 个智能体")], "other": [.arg("count"), .text(" 个智能体")]]), .text("排在前面")]
+        m["sessions.approvalMergeBranch"] = [.text("分支")]
+        m["sessions.approvalMergeChecks"] = [.text("检查")]
+        m["sessions.approvalMergeCriteria"] = [.text("验收标准")]
+        m["sessions.approvalMergeLands"] = [.text("合入")]
+        m["sessions.approvalMergeLanded"] = [.text("已合入")]
+        m["sessions.approvalMergeChanges"] = [.text("变更")]
+        m["sessions.approvalMergeStatus"] = [.text("状态")]
+        m["sessions.approvalMergeCommit"] = [.text("提交")]
+        m["sessions.approvalMergeOpensReview"] = [.text("打开合并审阅")]
+        m["sessions.approvalMergeOpensReceipt"] = [.text("打开合并记录")]
+        m["sessions.approvalPlanFit"] = [.text("显示整个计划")]
+        m["sessions.approvalShowDetails"] = [.text("显示详情")]
+        m["sessions.approvalOpenTaskSession"] = [.text("打开任务会话")]
+        m["sessions.approvalAccept"] = [.text("接受")]
+        m["sessions.approvalTool"] = [.text("工具")]
+        m["sessions.approvalRecordOnRev"] = [.text("已记录在修订版 "), .arg("revision"), .text(" 上")]
+        m["sessions.approvalRecordOnCriteria"] = [.plural("count", ["one": [.text("基于 "), .arg("count"), .text(" 条验收标准，版本 "), .arg("seal")], "other": [.text("基于 "), .arg("count"), .text(" 条验收标准，版本 "), .arg("seal")]])]
+        m["sessions.approvalRecordCriteria"] = [.plural("count", ["one": [.arg("count"), .text(" 条验收标准，版本 "), .arg("seal")], "other": [.arg("count"), .text(" 条验收标准，版本 "), .arg("seal")]])]
+        m["sessions.composerRefMatchingQuery"] = [.text("匹配“"), .arg("query"), .text("”")]
+        m["sessions.composerRefChoose"] = [.text("选择")]
+        m["sessions.composerRefInsert"] = [.text("插入")]
+        m["sessions.composerRefClose"] = [.text("关闭")]
+        m["sessions.composerRefNow"] = [.text("刚刚")]
+        m["sessions.pickerMachineNone"] = [.text("没有可用的机器")]
+        m["sessions.pickerMachinePinned"] = [.text("在 "), .arg("machine"), .text(" 上运行，已固定")]
+        m["sessions.pickerMachineAuto"] = [.text("在 "), .arg("machine"), .text(" 上运行，自动选择")]
+        m["sessions.pickerMachineAutoFull"] = [.text("在 "), .arg("machine"), .text(" 上运行，自动选择，槽位已满")]
+        m["sessions.pickerMachineChoose"] = [.text("没有可用的机器。请选择一台机器")]
+        m["sessions.pickerMachinePinnedTip"] = [.text("在 "), .arg("machine"), .text(" 上运行，已固定到这台机器。")]
+        m["sessions.pickerMachineFullTip"] = [.text("在 "), .arg("machine"), .text(" 上运行。全部 "), .arg("total"), .text(" 个槽位都在使用中，此会话需要等待空位。没有其他机器可以接手，打开菜单可查看原因。")]
+        m["sessions.pickerMachineAutoTip"] = [.text("在 "), .arg("machine"), .text(" 上运行。Orbit 会为此模型选择第一台就绪的机器；手动选择一台即可固定。")]
+        m["sessions.pickerMachineNoneTip"] = [.text("没有可用的机器。请选择一台机器来运行此会话。")]
+        m["sessions.pickerMachineNowFull"] = [.text("当前："), .arg("machine"), .text(" · 全部 "), .arg("total"), .text(" 个槽位都在使用中，需要等待空位。没有其他机器可以接手。")]
+        m["sessions.pickerMachineNowFirst"] = [.text("当前："), .arg("machine"), .text(" · 按优先级排列的第一台就绪机器")]
+        m["sessions.pickerMachineForMe"] = [.text("自动选择")]
+        m["sessions.pickerMachineCloneFailed"] = [.text("克隆失败")]
+        m["sessions.pickerMachineCloning"] = [.text("正在克隆")]
+        m["sessions.pickerMachineAllBusy"] = [.text("全部 "), .arg("total"), .text(" 个槽位都在使用中")]
+        m["sessions.pickerMachineWaiting"] = [.arg("count"), .text(" 个等待中")]
+        m["sessions.pickerMachineManual"] = [.text("仅限手动选择")]
+        m["sessions.pickerMachineFull"] = [.text("已满")]
+        m["sessions.pickerNoteUnsupported"] = [.arg("engine"), .text(" 不支持；会话配置会被拒绝")]
+        m["sessions.pickerNotePartly"] = [.text("部分生效，工作区内的编辑仍会执行")]
+        m["sessions.pickerNoteRoot"] = [.text("root 运行器上不可用")]
+        m["sessions.pickerNoteNoAuto"] = [.text("此模型不支持，以默认模式运行")]
+        m["sessions.pickerNoteAllAllowed"] = [.text("在此不生效，所有操作都会放行")]
+        m["sessions.pickerNoteUnapprovedDenied"] = [.text("在此不生效，未批准的操作会被拒绝")]
+        m["sessions.pickerCursorNotSupported"] = [.text("此处不支持")]
+        m["sessions.pickerCursorUnsupportedVersion"] = [.text("版本不受支持")]
+        m["sessions.pickerCursorPredates"] = [.text("此运行器的版本过旧，不支持 "), .arg("cli"), .text("。没有会话在上面运行时，它会自动更新。")]
+        m["sessions.pickerCursorReinstall"] = [.text("Orbit 使用 "), .arg("cli"), .text(" "), .arg("version"), .text("。重新安装可在此运行器上恢复该版本；在此之前，这里无法启动会话。")]
+        m["sessions.pickerCursorPlatform"] = [.text("Orbit 暂不支持在此运行器的平台上运行 "), .arg("cli"), .text("。")]
+        m["sessions.pickerCursorMoveBlocked"] = [.arg("cli"), .text(" 暂时无法把对话转到其他账号或密钥。请新建会话来使用它们。")]
+        m["sessions.pickerCursorAutoNote"] = [.text("Auto 会为每个请求选择模型。Cursor 不会报告用了哪个模型，Auto 也没有可设置的推理强度或上下文。")]
+        m["sessions.trayCursorNote"] = [.arg("cli"), .text(" 无法在轮次进行中接收消息，发送会中止当前轮次。这些消息会在轮次结束后依次发送。")]
+        m["sessions.composerCursorPlaceholder"] = [.text("回复 — 本轮结束后发送给 "), .arg("cli"), .text("…")]
+        m["sessions.composerCursorContext"] = [.arg("cli"), .text(" 不会报告会话已用了多少上下文窗口，因此没有可显示的读数。")]
+        m["sessions.pickerManagedByProvider"] = [.text("由提供商管理")]
+        m["sessions.pickerCodexPoolNotice"] = [.text("在官方 Codex CLI 之外，用你的 ChatGPT 账号运行 Claude Code。OpenAI 可能会限制该账号。")]
+        m["sessions.pickerQuotaLeft"] = [.arg("window"), .text(" 剩余 "), .arg("percent"), .text("%")]
+        m["sessions.pickerGoogleAccount"] = [.text("Google 账号")]
+        m["sessions.pickerOpenCodeSignIn"] = [.text("OpenCode 自带的登录")]
+        m["sessions.pickerPiConfig"] = [.text("Pi 自带的配置")]
+        m["sessions.pickerOwnSignIn"] = [.text("自带的登录")]
+        m["sessions.pickerOwnConfig"] = [.text("自带的配置")]
+        m["sessions.pickerNoApiKey"] = [.text("没有 API 密钥")]
+        m["sessions.pickerKeyNamed"] = [.text("密钥“"), .arg("label"), .text("”")]
+        m["sessions.pickerVendorKeyNamed"] = [.arg("vendor"), .text(" 密钥“"), .arg("label"), .text("”")]
+        m["sessions.pickerEngineVia"] = [.arg("engine"), .text("（通过 "), .arg("provider"), .text("）")]
+        m["sessions.pickerWorkspaceKey"] = [.text("工作区密钥")]
+        m["sessions.pickerConnectDeepSeek"] = [.text("连接 DeepSeek 密钥")]
+        m["sessions.pickerUnavailableFix"] = [.arg("name"), .text(" — "), .arg("reason"), .text("，去修复 →")]
+        m["sessions.pickerSessionKey"] = [.text("此会话的密钥")]
+        m["sessions.pickerSignedInOn"] = [.text("已在 "), .arg("runner"), .text(" 上登录")]
+        m["sessions.pickerOnRunner"] = [.text("在 "), .arg("runner"), .text(" 上")]
+        m["sessions.pickerSubscriptionOnly"] = [.plural("count", ["one": [.text("此处不显示 "), .arg("labels"), .text("：订阅令牌只能用于 Claude Code。")], "other": [.text("此处不显示 "), .arg("labels"), .text("：订阅令牌只能用于 Claude Code。")]])]
+        m["sessions.pickerKeyDeleted"] = [.text("密钥已删除")]
+        m["sessions.transcriptYourQuestion"] = [.text("你的问题")]
+        m["sessions.transcriptStopped"] = [.text("已停止")]
+        m["sessions.subagentFilesChanged"] = [.plural("count", ["one": [.text("更改了 "), .arg("count"), .text(" 个文件")], "other": [.text("更改了 "), .arg("count"), .text(" 个文件")]])]
+        m["sessions.subagentSteps"] = [.plural("count", ["one": [.arg("count"), .text(" 步")], "other": [.arg("count"), .text(" 步")]])]
+        m["sessions.subagentDoneOf"] = [.text("已完成 "), .arg("done"), .text("/"), .arg("total")]
+        m["sessions.subagentAllDone"] = [.text("全部完成")]
+        m["sessions.subagentGroup"] = [.arg("count"), .text(" 个智能体")]
+        m["sessions.consoleCoordinatesProject"] = [.text("此会话负责协调一个项目")]
+        m["sessions.consoleGuestsTip"] = [.text("你邀请的人可以回复")]
+        m["sessions.consoleSharedTip"] = [.text("已共享 · 知道链接的任何人")]
+        m["sessions.consoleMergeConflictTip"] = [.text("合并冲突，需要解决")]
+        m["sessions.consoleMergeFailedTip"] = [.text("合并失败")]
+        m["sessions.consoleProjectActions"] = [.text("项目操作")]
+        m["sessions.consoleCompleteUnavailable"] = [.text("现在无法完成")]
+        m["sessions.consoleCompleteEndsRun"] = [.text("结束运行并移到已完成")]
+    }
+
+    private static func fillSessionsZhHans19(_ m: inout [String: [Node]]) {
+        m["sessions.consoleOpenUnavailable"] = [.text("现在无法移到开启")]
+        m["sessions.consoleSessionTitle"] = [.text("会话标题")]
+        m["sessions.consoleDraftPreview"] = [.text("草稿："), .arg("text")]
+        m["sessions.consoleRetryingTip"] = [.text("正在重试，运行会自动继续")]
+        m["sessions.consoleDisconnectedTip"] = [.text("已断开连接，运行器已离线")]
+        m["sessions.consoleFolderLoadFailed"] = [.text("无法加载会话。")]
+        m["sessions.consoleFolderRefreshFailed"] = [.text("无法刷新。")]
+        m["sessions.consoleShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 个")]
+        m["sessions.consoleSessionStatus"] = [.text("会话状态")]
+        m["sessions.consoleLoadingConversation"] = [.text("正在加载对话")]
+        m["sessions.consolePickedComplete"] = [.text("完成 "), .arg("count"), .text(" 个")]
+        m["sessions.consolePickedTrash"] = [.text("将 "), .arg("count"), .text(" 个移到废纸篓")]
+        m["sessions.consolePickedOpen"] = [.text("将 "), .arg("count"), .text(" 个移到开启")]
+        m["sessions.consolePickedDelete"] = [.text("永久删除 "), .arg("count"), .text(" 个…")]
+        m["sessions.consolePickedFiled"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到“"), .arg("folder"), .text("”")]
+        m["sessions.consolePickedUnfiled"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移出各自的文件夹")]
+        m["sessions.consoleSelectAll"] = [.text("全选")]
+        m["sessions.consolePickedPurgeBody"] = [.plural("count", ["one": [.text("此会话及其")], "other": [.text("这 "), .arg("count"), .text(" 个会话及其")]]), .text("完整记录将被永久删除，且无法撤销。")]
+        m["sessions.consoleTrashRetention"] = [.arg("days"), .text(" 天后自动删除")]
+        m["sessions.consoleTrashOf"] = [.arg("workspace"), .text(" 的废纸篓")]
+        m["sessions.consoleThisTrash"] = [.text("此废纸篓")]
+        m["sessions.consoleEmptyTrashAll"] = [.arg("trash"), .text("中的所有会话及其完整记录将被永久删除，且无法恢复。")]
+        m["sessions.consoleEmptyTrashCount"] = [.plural("count", ["one": [.arg("trash"), .text("中的 1 个会话及其完整记录将被永久删除，且无法恢复。")], "other": [.arg("trash"), .text("中的全部 "), .arg("count"), .text(" 个会话及其完整记录将被永久删除，且无法恢复。")]])]
+        m["sessions.consoleSelectedSessions"] = [.text("已选择的会话")]
+        m["sessions.consolePickedCount"] = [.arg("count"), .tag(0, [.text(" 项已选")])]
+        m["sessions.consoleTrashSomeFailed"] = [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法移到废纸篓")]
+        m["sessions.consoleTrashedCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到废纸篓")]
+        m["sessions.consoleUndoTrashCount"] = [.text("撤销将"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("移到废纸篓")]
+        m["sessions.consoleTrashCountTitle"] = [.text("将"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("移到废纸篓？")]
+        m["sessions.consoleTrashCountShared"] = [.plural("count", ["one": [.text("其中 1 个有公开链接")], "other": [.text("其中 "), .arg("count"), .text(" 个有公开链接")]]), .text("，在废纸篓期间链接会暂停。恢复会话后，其链接会重新生效。")]
+        m["sessions.consoleCompleteSomeFailed"] = [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法完成")]
+        m["sessions.consoleCompletedCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已完成")]
+        m["sessions.consoleUndoCompleteCount"] = [.text("撤销完成"), .plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
+        m["sessions.consoleOpenSomeFailed"] = [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法移到开启")]
+        m["sessions.consoleOpenedCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已移到开启")]
+        m["sessions.consolePurgeSomeFailed"] = [.arg("total"), .text(" 个中有 "), .arg("failed"), .text(" 个无法永久删除")]
+        m["sessions.consolePurgedCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("已永久删除")]
+        m["sessions.consoleTrashEmptied"] = [.text("废纸篓已清空")]
+        m["sessions.consoleEmptyTrashFailed"] = [.text("无法清空废纸篓")]
+        m["sessions.consoleTrashTitle"] = [.text("移到废纸篓？")]
+        m["sessions.consoleTrashShared"] = [.text("会话在废纸篓期间，其公开链接会暂停。恢复会话后，链接会重新生效。")]
+        m["sessions.consolePurged"] = [.text("会话已永久删除")]
+        m["sessions.consolePurgeFailed"] = [.text("无法永久删除该会话")]
+        m["sessions.consolePurgeDetail"] = [.text("此会话及其完整记录将被永久删除，且无法撤销。")]
+        m["sessions.consoleDeletePermanently"] = [.text("永久删除")]
+        m["sessions.consoleJumpToBeginning"] = [.text("跳到开头")]
+        m["sessions.consoleLoadingEarlier"] = [.text("正在加载更早的消息…")]
+        m["sessions.consoleSessionSettings"] = [.text("会话设置")]
+        m["sessions.consoleSessionSettingsEllipsis"] = [.text("会话设置…")]
+        m["sessions.consoleScrollToBottom"] = [.text("滚动到底部")]
+        m["sessions.consoleWaitingForWorkspace"] = [.text("正在等待工作区…")]
+        m["sessions.consoleMergedLocalPending"] = [.text("已合并到 origin/"), .arg("target"), .text("，等待本地同步")]
+        m["sessions.consoleMergedInto"] = [.text("已合并到 "), .arg("target")]
+        m["sessions.consoleMergeSyncLocal"] = [.text("请在恢复面板中同步本地检出目录。")]
+        m["sessions.consoleOpenedPrNumber"] = [.text("已打开合并到 "), .arg("target"), .text(" 的拉取请求 #"), .arg("number")]
+        m["sessions.consoleOpenedPr"] = [.text("已打开合并到 "), .arg("target"), .text(" 的拉取请求")]
+        m["sessions.consolePrRequired"] = [.arg("target"), .text(" 需要通过拉取请求合并。满足该分支的规则后，Orbit 会合并它。")]
+        m["sessions.consoleMergeFailed"] = [.text("无法合并到 "), .arg("target")]
+        m["sessions.consoleMergeAborted"] = [.text("合并已中止，你的分支未更改。")]
+        m["sessions.consoleSeeStatusBar"] = [.text("详情请查看状态栏。")]
+        m["sessions.consoleChangesCommitted"] = [.text("更改已提交")]
+        m["sessions.consoleNothingToCommit"] = [.text("没有可提交的更改")]
+        m["sessions.consoleCommitFailed"] = [.text("无法提交")]
+        m["sessions.consoleModelSwitched"] = [.text("模型 → "), .arg("model")]
+        m["sessions.consoleSendBackFailed"] = [.text("无法退回任务")]
+        m["sessions.consoleRestoreBeforeSending"] = [.text("请先将此会话恢复到开启，再发送消息")]
+        m["sessions.consoleSessionNotFound"] = [.text("找不到会话")]
+        m["sessions.consoleSessionNotFoundSentence"] = [.text("找不到会话。")]
+        m["sessions.consoleNotFoundWord"] = [.text("找不到")]
+        m["sessions.consoleNextModelFailed"] = [.text("无法尝试下一个模型")]
+        m["sessions.consoleCompactFailed"] = [.text("无法压缩")]
+        m["sessions.consoleSendFailed"] = [.text("无法发送消息")]
+        m["sessions.consoleClearPinFailed"] = [.text("无法清除任务固定的模型")]
+        m["sessions.consoleStopFailed"] = [.text("无法停止会话")]
+        m["sessions.consoleWithdrawWakeTitle"] = [.text("撤回这次唤醒？")]
+        m["sessions.consoleWithdrawWake"] = [.text("撤回唤醒")]
+        m["sessions.consoleKeepQueued"] = [.text("保留在队列中")]
+        m["sessions.consoleWithdrawWakeDetail"] = [.text("撤回后，此会话这次不会被唤醒，监控也不会再次发送。")]
+        m["sessions.consoleWakeProcessing"] = [.text("这次唤醒已在处理中，无法撤回")]
+        m["sessions.consoleCannotOpenNow"] = [.text("此会话现在无法移到开启。")]
+        m["sessions.consoleCannotCompleteNow"] = [.text("此会话现在无法完成。")]
+        m["sessions.consoleProjectPage"] = [.text("项目页面")]
+        m["sessions.consoleProjectPageLimit"] = [.text("打开项目页面以更改每日上限")]
+        m["sessions.consoleDownloadFailed"] = [.text("无法下载 HTML")]
+        m["sessions.consolePinFailed"] = [.text("无法置顶该会话")]
+        m["sessions.consoleUnpinFailed"] = [.text("无法取消置顶该会话")]
+        m["sessions.consoleTagsFailed"] = [.text("无法更新标签")]
+        m["sessions.consoleCleanupFailed"] = [.text("无法清理检出目录")]
+        m["sessions.consoleMergeStartFailed"] = [.text("无法开始合并")]
+        m["sessions.consoleMergeStartFailedInto"] = [.text("无法开始合并到 "), .arg("target")]
+        m["sessions.consoleNoRepairContext"] = [.text("没有可用的修复信息")]
+        m["sessions.consoleMergeRepair"] = [.text("合并修复")]
+        m["sessions.consoleRepairHanded"] = [.text("已交给现有的修复会话")]
+        m["sessions.consoleRepairStarted"] = [.text("修复会话已启动")]
+        m["sessions.consoleRepairOpening"] = [.text("正在打开修复会话。")]
+        m["sessions.consoleRepairFailed"] = [.text("无法启动修复会话")]
+        m["sessions.consoleConflictStarted"] = [.text("已开始解决冲突")]
+        m["sessions.consoleConflictFailed"] = [.text("无法开始解决冲突")]
+        m["sessions.consoleCommitHanded"] = [.text("已将提交交给会话")]
+        m["sessions.consoleCommitHandFailed"] = [.text("无法将提交交给会话")]
+    }
+
+    private static func fillSessionsZhHans20(_ m: inout [String: [Node]]) {
+        m["sessions.consoleCommitStartFailed"] = [.text("无法开始提交")]
+        m["sessions.consoleNowTracking"] = [.text("现在跟踪 "), .arg("branch")]
+        m["sessions.consoleTrackFailed"] = [.text("无法更新跟踪的分支")]
+        m["sessions.consoleDismissMergeFailed"] = [.text("无法关闭合并失败提示")]
+        m["sessions.consoleProviderFailed"] = [.text("无法切换提供商")]
+        m["sessions.consoleModelFailed"] = [.text("无法更改模型")]
+        m["sessions.consoleModeFailed"] = [.text("无法更改权限模式")]
+        m["sessions.consoleEffortFailed"] = [.text("无法更改推理强度")]
+        m["sessions.consoleSpeedFailed"] = [.text("无法更改速度")]
+        m["sessions.consoleAccountFailed"] = [.text("无法切换账号")]
+        m["sessions.consolePickSlashCommand"] = [.text("请先选择一个斜杠命令再发送")]
+        m["sessions.consoleUnknownCommand"] = [.text("此运行器的命令目录中没有 /"), .arg("command"), .text("，仍会发送")]
+        m["sessions.consoleNewCoordinatorFailed"] = [.text("无法启动新的协调者")]
+        m["sessions.consoleReplyingToClaude"] = [.text("正在回复 Claude 的问题")]
+        m["sessions.consoleReplyingToClaudeAbout"] = [.text("正在回复 Claude 的问题："), .arg("question")]
+        m["sessions.consoleReplyToClaude"] = [.text("回复 Claude 的问题…")]
+        m["sessions.consoleResendFailed"] = [.text("无法重新发送消息")]
+        m["sessions.consoleAssigneeTriggered"] = [.text("已触发负责此任务的工作区")]
+        m["sessions.consoleInstallFailed"] = [.text("无法安装 "), .arg("engine")]
+        m["sessions.consoleAutoRetryOffFailed"] = [.text("无法关闭自动重试")]
+        m["sessions.consoleAutoRetryOnFailed"] = [.text("无法开启自动重试")]
+        m["sessions.consoleSharedFolderGitQueued"] = [.text("下一个会话启动时会设置 Git")]
+        m["sessions.consoleSharedFolderGitFailed"] = [.text("无法开启 Git 设置")]
+        m["sessions.consoleSharedFolderConfirmTitle"] = [.text("在此文件夹中初始化 Git？")]
+        m["sessions.consoleSharedFolderConfirm"] = [.text("初始化 Git")]
+        m["sessions.consoleSharedFolderIsolationOff"] = [.text("“"), .arg("workspace"), .text("”已关闭工作树隔离")]
+        m["sessions.consoleSharedFolderIsolationOffHere"] = [.text("此工作区已关闭工作树隔离")]
+        m["sessions.consoleSharedFolderIsolationOffDetail"] = [.text("其会话会继续直接编辑该文件夹，不再显示此提示。可在工作区设置中重新开启。")]
+        m["sessions.consoleSharedFolderUndoLabel"] = [.text("重新开启工作树隔离")]
+        m["sessions.consoleSharedFolderOnFailed"] = [.text("无法重新开启工作树隔离")]
+        m["sessions.consoleSharedFolderOffFailed"] = [.text("无法关闭工作树隔离")]
+        m["sessions.consoleFolderNeedsReply"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]]), .text("需要你回复 · 共 "), .arg("sessions")]
+        m["sessions.consoleCollapseFolder"] = [.text("收起 "), .arg("folder")]
+        m["sessions.consoleExpandFolder"] = [.text("展开 "), .arg("folder")]
+        m["sessions.consoleRestoreToContinue"] = [.text("恢复此会话以继续")]
+        m["sessions.consoleSendTask"] = [.text("给此工作区发送任务…")]
+        m["sessions.consoleNoneWithTag"] = [.text("没有带此标签的会话。")]
+        m["sessions.consoleNoneCompleted"] = [.text("没有已完成的会话。")]
+        m["sessions.consoleTrashEmpty"] = [.text("废纸篓为空。")]
+        m["sessions.consoleResizeList"] = [.text("调整列表栏宽度")]
+        m["sessions.consoleDropFiles"] = [.text("松开即可上传文件")]
+        m["sessions.consoleBackToSessions"] = [.text("返回会话列表")]
+        m["sessions.consoleOpenProject"] = [.text("打开项目")]
+        m["sessions.consoleOpenProjectTitled"] = [.text("打开项目 · "), .arg("title")]
+        m["sessions.consoleCoordinatorOpen"] = [.text("协调者 · 打开项目")]
+        m["sessions.consoleCoordinatorOpenTitled"] = [.text("协调者 · 打开项目 "), .arg("title")]
+        m["sessions.consoleOpenTask"] = [.text("打开任务")]
+        m["sessions.consoleOpenTaskTitled"] = [.text("打开任务 · "), .arg("title")]
+        m["sessions.consoleTaskOpen"] = [.text("任务 · 打开任务")]
+        m["sessions.consoleTaskOpenTitled"] = [.text("任务 · 打开任务 "), .arg("title")]
+        m["sessions.consoleSharedSettings"] = [.text("知道链接的任何人都可以查看此会话，点按打开共享设置")]
+        m["sessions.consoleSharedLive"] = [.text("已共享 · 生效中")]
+        m["sessions.consoleSharedLiveAnyone"] = [.text("已共享 · 生效中，知道链接的任何人都可以查看")]
+        m["sessions.consoleAgentToolsDown"] = [.text("此处的智能体无法使用 Orbit 的工具，点按打开 Agent 工具")]
+        m["sessions.consoleAgentToolsNotConnected"] = [.text("Agent 工具未连接")]
+        m["sessions.consoleAgentTools"] = [.text("Agent 工具")]
+        m["sessions.consoleRestoreToOpen"] = [.text("恢复到开启")]
+        m["sessions.consoleFollow"] = [.text("关注…")]
+        m["sessions.consolePreparingHtml"] = [.text("正在准备 HTML…")]
+        m["sessions.consoleDownloadHtml"] = [.text("下载 HTML")]
+        m["sessions.consoleFindInSession"] = [.text("在会话中查找")]
+        m["sessions.consoleInTrash"] = [.text("在废纸篓中"), .arg("when"), .text("。")]
+        m["sessions.consoleRestoreUnavailableNow"] = [.text("现在无法恢复")]
+        m["sessions.consoleRestoreUnavailable"] = [.text("无法恢复")]
+        m["sessions.consoleCancelReply"] = [.text("取消回复")]
+        m["sessions.consoleThisProject"] = [.text("此项目")]
+        m["sessions.consoleNewCoordinatorFor"] = [.text("将为 "), .arg("project"), .text(" 启动新的协调者")]
+        m["sessions.consoleNewCoordinatorDetail"] = [.text("发送后，当前的协调者会移到已完成。请在上方选择新协调者的运行方式，并说明它应先处理什么")]
+        m["sessions.consoleKeepCoordinator"] = [.text("保留当前协调者")]
+        m["sessions.consoleKeyFixReady"] = [.text("修复“"), .arg("label"), .text("”的消息已准备好。")]
+        m["sessions.subagentChangedFiles"] = [.text("更改的文件")]
+        m["sessions.subagentNotCommitted"] = [.text("未提交")]
+        m["sessions.subagentShowsAgents"] = [.text("展开智能体列表")]
+        m["sessions.subagentHidesAgents"] = [.text("收起智能体列表")]
+        m["sessions.transcriptOpening"] = [.text("正在打开…")]
+        m["sessions.transcriptOpenFailed"] = [.text("无法打开该文件")]
+        m["sessions.transcriptDownloadFailed"] = [.text("无法下载该文件")]
+        m["sessions.transcriptAgentShowActivity"] = [.text("显示智能体活动")]
+        m["sessions.transcriptAgentLatestTool"] = [.text("最近使用的工具")]
+        m["sessions.transcriptAgentNoDetail"] = [.text("此智能体没有可查看的详细活动。")]
+        m["sessions.transcriptAgentNoActivity"] = [.text("尚未收到任何活动。")]
+        m["sessions.transcriptAgentWorking"] = [.text("正在工作")]
+        m["sessions.transcriptShareHint"] = [.text("共享此会话的只读链接")]
+        m["sessions.transcriptOpenTaskSidebar"] = [.text("打开任务侧栏")]
+        m["sessions.transcriptCloseTaskSidebar"] = [.text("关闭任务侧栏")]
+        m["sessions.transcriptSidebarOpen"] = [.text("已打开")]
+        m["sessions.transcriptSidebarClosed"] = [.text("已关闭")]
+        m["sessions.transcriptSessionActions"] = [.text("会话操作")]
+        m["sessions.transcriptFilterShown"] = [.text("已显示")]
+        m["sessions.transcriptOpenTask"] = [.text("打开任务")]
+        m["sessions.transcriptStopsRun"] = [.text("会停止当前运行")]
+        m["sessions.transcriptJumpToQuestion"] = [.text("跳到你的上一个问题")]
+        m["sessions.transcriptScrollToLatest"] = [.text("滚动到最新")]
+        m["sessions.transcriptPendingCount"] = [.arg("count"), .text(" 个待处理")]
+        m["sessions.transcriptBandShow"] = [.text("显示输入框")]
+        m["sessions.transcriptBandEmpty"] = [.text("空")]
+        m["sessions.transcriptBandAttention"] = [.text("需要处理")]
+        m["sessions.transcriptBandWatching"] = [.text("监控："), .arg("count")]
+        m["sessions.transcriptBandProcesses"] = [.text("后台进程："), .arg("count")]
+        m["sessions.transcriptBandTasks"] = [.text("任务："), .arg("count")]
+    }
+
+    private static func fillSessionsZhHans21(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptBandLines"] = [.text("新增 "), .arg("added"), .text(" 行，删除 "), .arg("deleted"), .text(" 行")]
+        m["sessions.transcriptBandMerging"] = [.text("正在合并…")]
+        m["sessions.transcriptPhotoSave"] = [.text("存储到照片")]
+        m["sessions.transcriptPhotoSaved"] = [.text("已存储到照片")]
+        m["sessions.transcriptPhotoSaveFailed"] = [.text("无法存储图片")]
+        m["sessions.transcriptPhotoDenied"] = [.text("无法存储到照片")]
+        m["sessions.transcriptPhotoAllow"] = [.text("请在“设置”中允许 Orbit 添加照片。")]
+        m["sessions.transcriptPhotoSettings"] = [.text("打开设置")]
+        m["sessions.transcriptImageFit"] = [.text("适应窗口")]
+        m["sessions.transcriptImageActualSize"] = [.text("实际大小")]
+        m["sessions.transcriptImageCopy"] = [.text("复制图片")]
+        m["sessions.transcriptImageOf"] = [.text("第 "), .arg("index"), .text(" 张图片，共 "), .arg("count"), .text(" 张")]
+        m["sessions.transcriptFileOpen"] = [.text("打开文件")]
+        m["sessions.transcriptFileDisplay"] = [.text("文件显示方式")]
+        m["sessions.transcriptFileSource"] = [.text("源代码")]
+        m["sessions.transcriptFileFind"] = [.text("在文件中查找")]
+        m["sessions.transcriptCopyAll"] = [.text("全部复制")]
+        m["sessions.transcriptWrap"] = [.text("换行")]
+        m["sessions.transcriptWrapLines"] = [.text("自动换行")]
+        m["sessions.transcriptJumpToTop"] = [.text("跳到顶部")]
+        m["sessions.transcriptJumpToEnd"] = [.text("跳到末尾")]
+        m["sessions.transcriptSandboxFailed"] = [.text("沙盒操作失败")]
+        m["sessions.transcriptWorkflowScript"] = [.text("工作流脚本")]
+        m["sessions.transcriptWorkflowNoCalls"] = [.text("尚无调用")]
+        m["sessions.transcriptToolOutput"] = [.text("工具输出")]
+        m["sessions.transcriptErrorOutput"] = [.text("错误输出")]
+        m["sessions.transcriptOutputViewFull"] = [.text("查看完整输出")]
+        m["sessions.transcriptOutputViewAll"] = [.text("查看全部 "), .arg("count"), .text(" 行")]
+        m["sessions.transcriptOutputShowMore"] = [.plural("count", ["one": [.text("再显示 "), .arg("count"), .text(" 行")], "other": [.text("再显示 "), .arg("count"), .text(" 行")]])]
+        m["sessions.transcriptDiffUnchanged"] = [.plural("count", ["one": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")], "other": [.text("⋯ "), .arg("count"), .text(" 行未更改 ⋯")]])]
+        m["sessions.transcriptToolCallFailed"] = [.text("工具调用失败")]
+        m["sessions.transcriptCapacityWaitedSentence"] = [.arg("waited"), .text("。")]
+        m["sessions.messageNotAnswered"] = [.text("服务器在 20 秒内没有响应。重试会再次发送同一条消息，不会重复送达。")]
+        m["sessions.pickerPlaceIn"] = [.text("位于 "), .arg("where")]
+        m["sessions.pickerPlaceFolders"] = [.text("文件夹")]
+        m["sessions.pickerPlaceRunsIn"] = [.text("运行位置："), .arg("place")]
+        m["sessions.pickerPlaceFind"] = [.text("查找工作区或文件夹")]
+        m["sessions.pickerEngineNamed"] = [.text("引擎："), .arg("engine")]
+        m["sessions.pickerReasonHere"] = [.arg("reason"), .text("（此运行器）")]
+        m["sessions.pickerReasonNamed"] = [.arg("name"), .text("："), .arg("reason")]
+        m["sessions.pickerReasonNamedHere"] = [.arg("name"), .text("："), .arg("reason"), .text("（此运行器）")]
+        m["sessions.pickerReasonNamedOn"] = [.arg("name"), .text("："), .arg("reason"), .text("（"), .tag(0, [.arg("machine")]), .text("）")]
+        m["sessions.pickerReasonNamedFix"] = [.arg("name"), .text("："), .arg("reason"), .text(" — 请在“机器与模型”页面处理")]
+        m["sessions.pickerReasonNamedHereFix"] = [.arg("name"), .text("："), .arg("reason"), .text("（此运行器）— 请在“机器与模型”页面处理")]
+        m["sessions.pickerAnthropicUnavailableOn"] = [.tag(0, [.arg("machine")]), .text(" 上无法使用 Anthropic")]
+        m["sessions.pickerUsing"] = [.text("正在使用 "), .tag(0, [.arg("provider")])]
+        m["sessions.pickerCantRun"] = [.arg("engine"), .text(" 无法运行："), .arg("reason")]
+        m["sessions.pickerCantRunHere"] = [.arg("engine"), .text(" 无法在此运行器上运行："), .arg("reason")]
+        m["sessions.pickerCantRunOn"] = [.arg("engine"), .text(" 无法在 "), .tag(0, [.arg("machine")]), .text(" 上运行："), .arg("reason")]
+        m["sessions.pickerNothingRunsHere"] = [.text("此运行器上还没有可以运行会话的引擎。")]
+        m["sessions.pickerNothingRunsOn"] = [.tag(0, [.arg("machine")]), .text(" 上还没有可以运行会话的引擎。")]
+        m["sessions.consoleLandingRetired"] = [.text("此合入视图已停用。")]
+        m["sessions.consoleSessionGone"] = [.text("此会话不存在或已被删除。")]
+        m["sessions.welcomeTitle"] = [.text("欢迎使用 Orbit")]
+        m["sessions.welcomeTitleNamed"] = [.arg("name"), .text("，欢迎使用 Orbit")]
+        m["sessions.welcomeLead"] = [.text("Orbit 为编程智能体提供一台电脑和一项任务，并把对话和结果保存在这里 — 在网页和手机上都能查看。")]
+        m["sessions.welcomeComputer"] = [.text("一台用来工作的电脑")]
+        m["sessions.welcomeComputerOwn"] = [.text("连接你希望智能体使用的电脑。如果上面已有 Claude Code、Codex 或 Kimi，把下面的内容粘贴过去，它会完成设置：")]
+        m["sessions.welcomeCopyPrompt"] = [.text("复制提示词")]
+        m["sessions.welcomeRunYourself"] = [.text("或者自己在那台电脑上运行：")]
+        m["sessions.welcomeWaitingConnect"] = [.text("正在等待它连接… 请在打开的浏览器标签页中批准，此页面会自动继续。")]
+        m["sessions.welcomeNoBrowser"] = [.text("那台机器上没有浏览器？输入它的代码")]
+        m["sessions.welcomeHavingTrouble"] = [.text("遇到问题？")]
+        m["sessions.welcomeModel"] = [.text("一个用来思考的模型")]
+        m["sessions.welcomeModelHelp"] = [.text("使用你的 Claude 或 ChatGPT 订阅登录，或使用 API 密钥。登录信息只保留在那台电脑上。")]
+        m["sessions.welcomeAfterStepOne"] = [.text("完成第 1 步后开放")]
+        m["sessions.welcomeFirst"] = [.text("你的第一条消息")]
+        m["sessions.welcomeFirstHelp"] = [.text("选一个试试，或在下方自己写。")]
+        m["sessions.welcomeExampleWeather"] = [.text("做一个单页网站，显示某个城市今天的天气")]
+        m["sessions.welcomeExampleRepo"] = [.text("阅读 github.com/owner/repo 并讲解它的结构")]
+        m["sessions.welcomeExamplePhotos"] = [.text("写一个脚本，按拍摄日期重命名我的照片")]
+        m["sessions.welcomePlaceholder"] = [.text("描述一项交给智能体的任务…")]
+        m["sessions.consoleHandoffConfirmTitle"] = [.text("交接给新的协调者？")]
+        m["sessions.consoleHandoffConfirmBody"] = [.text("此协调者会先写一份交接说明，然后 "), .tag(0, [.arg("project")]), .text(" 会在以该说明开头的新对话中继续。此对话会移到已完成 — 不会删除任何内容。")]
+        m["sessions.consoleHandoffConfirmBodyRunning"] = [.text("当前轮次结束后，此协调者会先写一份交接说明，然后 "), .tag(0, [.arg("project")]), .text(" 会在以该说明开头的新对话中继续。此对话会移到已完成 — 不会删除任何内容。")]
+        m["sessions.consoleHandoffPhoneBody"] = [.text("此协调者会先写一份交接说明，然后项目会在新的对话中继续。"), .plural("count", ["=0": [], "one": [.arg("count"), .text(" 个等待项会一并移交。")], "other": [.arg("count"), .text(" 个等待项会一并移交。")]]), .text("不会删除任何内容。")]
+        m["sessions.consoleHandoffPhoneBodyRunning"] = [.text("当前轮次结束后，此协调者会先写一份交接说明，然后项目会在新的对话中继续。"), .plural("count", ["=0": [], "one": [.arg("count"), .text(" 个等待项会一并移交。")], "other": [.arg("count"), .text(" 个等待项会一并移交。")]]), .text("不会删除任何内容。")]
+        m["sessions.consoleHandoffNoteRow"] = [.text("交接说明")]
+        m["sessions.consoleHandoffNoteRowDetail"] = [.text("由此协调者在交接前撰写，通常不到一分钟。")]
+        m["sessions.consoleHandoffWaitsMoveOver"] = [.plural("count", ["one": [.arg("count"), .text(" 个等待项会一并移交")], "other": [.arg("count"), .text(" 个等待项会一并移交")]])]
+        m["sessions.consoleHandoffHandOver"] = [.text("交接")]
+        m["sessions.consoleHandoffBadge"] = [.text("正在交接")]
+        m["sessions.consoleHandoffWriting"] = [.text("正在撰写交接说明")]
+        m["sessions.consoleHandoffCompacting"] = [.text("正在压缩…")]
+        m["sessions.consoleHandoffSkipNote"] = [.text("跳过说明")]
+        m["sessions.consoleHandoffCancel"] = [.text("取消交接")]
+        m["sessions.consoleHandoffHandingOver"] = [.text("正在交接给新的协调者…")]
+        m["sessions.consoleHandoffNoteCard"] = [.text("来自"), .tag(1, [.text("上一位协调者")]), .text("的"), .tag(0, [.text("交接")])]
+        m["sessions.consoleHandoffWaitsMovedHere"] = [.plural("count", ["one": [.arg("count"), .text(" 个等待项已移到这里")], "other": [.arg("count"), .text(" 个等待项已移到这里")]])]
+        m["sessions.consoleHandoffPausedSuffix"] = [.text("（已暂停）")]
+        m["sessions.consoleHandoffWaitSubAgent"] = [.text("SubAgent")]
+        m["sessions.consoleHandoffWaitJob"] = [.text("后台任务")]
+        m["sessions.consoleHandoffWaitWakeup"] = [.text("定时唤醒")]
+        m["sessions.consoleHandoffWaitLoop"] = [.text("唤醒循环")]
+        m["sessions.consoleHandoffHistoryBefore"] = [.text("此对话之前有 "), .plural("decisions", ["one": [.arg("decisions"), .text(" 个决定")], "other": [.arg("decisions"), .text(" 个决定")]]), .text("和 "), .plural("merges", ["one": [.arg("merges"), .text(" 次合并")], "other": [.arg("merges"), .text(" 次合并")]])]
+        m["sessions.consoleHandoffOpenPrevious"] = [.text("打开上一位协调者")]
+        m["sessions.consoleHandoffHandedOver"] = [.text("已交接给新的协调者。")]
+        m["sessions.consoleHandoffOpenIt"] = [.text("打开")]
+        m["sessions.consoleHandoffWithoutNote"] = [.text("不写说明，直接交接")]
+        m["sessions.consoleHandoffKeep"] = [.text("保留此协调者")]
+    }
+
+    private static func fillSessionsZhHans22(_ m: inout [String: [Node]]) {
+        m["sessions.consoleHandoffRunsOn"] = [.text("新协调者使用")]
+        m["sessions.consoleHandoffSame"] = [.text("与此协调者相同")]
+        m["sessions.consoleHandoffRunsOnDetail"] = [.text("如果此协调者的模型或提供商已无法使用，请选择其他的。")]
+        m["sessions.consoleHandoffPickModel"] = [.text("选择模型…")]
+        m["sessions.consoleHandoffFailedChoice"] = [.arg("label"), .text("（此协调者）· "), .arg("reason")]
+        m["sessions.consoleHandoffQuotaUsedUp"] = [.text("配额已用完")]
+        m["sessions.consoleHandoffRefused"] = [.text("无法交接")]
+        m["sessions.consoleHandoffRefusedReason"] = [.text("无法交接："), .arg("reason")]
+        m["sessions.consoleHandoffRefusedSentence"] = [.text("无法交接："), .arg("reason"), .text("。")]
+        m["sessions.consoleHandoffNotWritten"] = [.text("交接说明没有写成："), .arg("reason")]
+        m["sessions.consoleHandoffWhyTurnFailed"] = [.text("该轮次失败了。")]
+        m["sessions.consoleHandoffWhyTurnStopped"] = [.text("该轮次被停止了。")]
+        m["sessions.consoleHandoffWhyTimedOut"] = [.text("该轮次超时了。")]
+        m["sessions.consoleHandoffWhyEmptyNote"] = [.text("回复为空。")]
+        m["sessions.consoleHandoffWhyReplaceFailed"] = [.text("无法打开新的协调者。")]
+        m["sessions.consoleHandoffWhyCantRun"] = [.text("此协调者的模型无法启动。请选择其他模型，不写说明，直接交接。")]
+        m["sessions.composerCompact"] = [.text("压缩")]
+        m["sessions.composerCompactDetail"] = [.text("总结较早的轮次，并在此继续。")]
+        m["sessions.composerCompactWhileRunning"] = [.text("本轮结束后可用。")]
+        m["sessions.composerNewCoordinator"] = [.text("启动新的协调者")]
+        m["sessions.composerNewCoordinatorDetail"] = [.text("此协调者会先写一份交接说明，然后项目会在新的对话中继续。")]
+        m["sessions.composerNewCoordinatorWhileRunning"] = [.text("本轮结束后开始：先写交接说明，再开始新的对话。")]
+        m["sessions.consoleSettingsLabels"] = [.text("标签")]
+        m["sessions.consoleSettingsLinkLive"] = [.text("生效中 · 知道链接的任何人都可以查看")]
+        m["sessions.consoleSettingsLinkOff"] = [.text("已关闭 · 只有你能打开此会话")]
+        m["sessions.consoleSettingsLinkOffFailed"] = [.text("无法关闭链接")]
+        m["sessions.consoleSettingsCopyFailed"] = [.text("无法复制")]
+        m["sessions.consoleSettingsEnvironment"] = [.text("环境")]
+        m["sessions.consoleSettingsEnvironmentNote"] = [.text("在引擎下次启动时生效")]
+        m["sessions.consoleSettingsWorktree"] = [.text("此会话的工作树")]
+        m["sessions.consoleSettingsWorktreeOn"] = [.arg("runner"), .text(" 上此会话的工作树")]
+        m["sessions.consoleSettingsFolder"] = [.text("工作区的文件夹")]
+        m["sessions.consoleSettingsFolderOn"] = [.arg("runner"), .text(" 上工作区的文件夹")]
+        m["sessions.consoleSettingsCompactAt"] = [.text("压缩阈值")]
+        m["sessions.consoleSettingsCompactAtHint"] = [.text("对话接近此大小时，Claude Code 会进行总结")]
+        m["sessions.consoleSettingsTokenCount"] = [.arg("count"), .text(" 个 token")]
+        m["sessions.consoleSettingsVariables"] = [.text("变量")]
+        m["sessions.consoleSettingsAddVariable"] = [.text("添加变量")]
+        m["sessions.consoleSettingsVariableName"] = [.text("变量名称")]
+        m["sessions.consoleSettingsVariableValue"] = [.text("变量的值")]
+        m["sessions.consoleSettingsValuePlaceholder"] = [.text("值")]
+        m["sessions.consoleSettingsValueOf"] = [.arg("name"), .text(" 的值")]
+        m["sessions.consoleSettingsBadName"] = [.text("名称只能包含字母、数字和 _，且不能以数字或 ORBIT_ 开头")]
+        m["sessions.consoleSettingsWaiting"] = [.arg("name"), .text(" 将在引擎重启后生效。")]
+        m["sessions.consoleSettingsWaitingNew"] = [.text("新的变量将在引擎重启后生效。")]
+        m["sessions.consoleSettingsRestartRunning"] = [.text("有轮次正在运行。该轮次结束后，Orbit 会使用新的变量重启引擎。对话会保留。")]
+        m["sessions.consoleSettingsRestartNow"] = [.text("重启会使用新的变量重新启动引擎。对话会保留。")]
+        m["sessions.consoleSettingsRestartAfter"] = [.text("本轮结束后重启")]
+        m["sessions.consoleSettingsRestartQueued"] = [.text("引擎会在本轮结束后重启")]
+        m["sessions.consoleSettingsRestarting"] = [.text("正在重启引擎")]
+        m["sessions.consoleSettingsRestartFailed"] = [.text("无法重启引擎")]
+        m["sessions.consoleSettingsNotificationsNote"] = [.text("iOS 和 Android")]
+        m["sessions.consoleSettingsWhenFinishes"] = [.text("会话完成时")]
+        m["sessions.consoleSettingsWhenNeedsYou"] = [.text("需要你处理时")]
+        m["sessions.consoleSettingsNeedsYouHint"] = [.text("审批和提问")]
+        m["sessions.consoleSettingsInherit"] = [.text("跟随设置（"), .arg("value"), .text("）")]
+        m["sessions.consoleSettingsNotify"] = [.text("通知")]
+        m["sessions.consoleSettingsDontNotify"] = [.text("不通知")]
+        m["sessions.consoleSettingsMute"] = [.text("将此会话静音")]
+        m["sessions.consoleSettingsMuteHint"] = [.text("在你关闭此选项之前，不会收到任何通知")]
+        m["sessions.consoleSettingsInfo"] = [.text("信息")]
+        m["sessions.consoleSettingsTokens"] = [.text("Token")]
+        m["sessions.consoleSettingsTokensDetail"] = [.text("输入 "), .arg("input"), .text(" · 输出 "), .arg("output"), .text(" · 缓存 "), .arg("cache")]
+        m["sessions.consoleSettingsTurns"] = [.plural("count", ["one": [.arg("count"), .text(" 个轮次")], "other": [.arg("count"), .text(" 个轮次")]])]
+        m["sessions.consoleSettingsSessionId"] = [.text("会话 ID")]
+        m["sessions.consoleSettingsCopySessionId"] = [.text("复制会话 ID")]
+        m["sessions.consoleSettingsSessionIdCopied"] = [.text("已复制会话 ID")]
+        m["sessions.consoleSettingsEngineSession"] = [.text("引擎会话")]
+        m["sessions.consoleSettingsCopyEngineSessionId"] = [.text("复制引擎会话 ID")]
+        m["sessions.consoleSettingsEngineSessionIdCopied"] = [.text("已复制引擎会话 ID")]
+        m["sessions.consoleSettingsClose"] = [.text("关闭会话设置")]
+        m["sessions.consoleCopyBranch"] = [.text("复制分支名称")]
+        m["sessions.consoleBranchCopied"] = [.text("已复制分支名称")]
+        m["sessions.consoleBranchCopyFailed"] = [.text("无法复制分支名称")]
+        m["sessions.consoleWorktreeFiles"] = [.text("· "), .plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])]
+        m["sessions.consoleWorktreeFilesCommitted"] = [.text("· "), .plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]]), .text(" · 已提交")]
+        m["sessions.consoleMergeInto"] = [.text("合并到 "), .arg("target")]
+        m["sessions.consoleRetryMergeTo"] = [.text("重试合并到 "), .arg("target")]
+        m["sessions.consoleMergeBranchInto"] = [.text("将此分支合并到 "), .arg("target")]
+        m["sessions.consoleMergeElsewhere"] = [.text("合并到其他分支")]
+        m["sessions.consoleMergeChooseBranch"] = [.text("选择要合并到的分支")]
+        m["sessions.consoleMergeSelected"] = [.text("已选")]
+        m["sessions.consoleMergeNoBranches"] = [.text("没有匹配的分支")]
+        m["sessions.consoleMergeSearchBranches"] = [.text("搜索分支…")]
+        m["sessions.consoleMerged"] = [.text("✓ 已合并")]
+        m["sessions.consoleMergedArrow"] = [.text("✓ 已合并 → "), .arg("target")]
+        m["sessions.consoleMergeAlreadyIn"] = [.text("此分支已在 "), .arg("target"), .text(" 中")]
+        m["sessions.consoleMergeIn"] = [.text("✓ 已在 "), .arg("target"), .text(" 中")]
+        m["sessions.consoleMergePrOpen"] = [.text("拉取请求已打开")]
+        m["sessions.consoleMergeConflictWith"] = [.text("与 "), .arg("target"), .text(" 发生合并冲突")]
+        m["sessions.consoleMergeConflictAborted"] = [.text("合并已中止，未做任何更改。")]
+        m["sessions.consoleMergeConflictUse"] = [.text("点按"), .tag(0, [.arg("action")]), .text("，或手动解决：")]
+        m["sessions.consoleMergeConflictByHand"] = [.text("手动解决：")]
+        m["sessions.consoleMergeConflictInWorktree"] = [.text("在此会话的工作树中")]
+        m["sessions.consoleMergeConflictInRepo"] = [.text("然后在仓库中")]
+        m["sessions.consoleMergeConflictHint"] = [.text("合并冲突，已中止，工作树保持干净。请在下方面板中解决。")]
+        m["sessions.consoleMergeConflictResume"] = [.text("恢复会话后，其工作区会变基到 "), .arg("target"), .text(" 并解决冲突。")]
+        m["sessions.consoleMergeFailedHint"] = [.text("合并失败，请查看下方面板。")]
+        m["sessions.consoleMergeFailedNothing"] = [.text("合并失败，未做任何更改。")]
+        m["sessions.consoleMergeResuming"] = [.text("正在恢复…")]
+    }
+
+    private static func fillSessionsZhHans23(_ m: inout [String: [Node]]) {
+        m["sessions.consoleRepoUnmerged"] = [.text("未解决的合并")]
+        m["sessions.consoleRepoMerge"] = [.text("未完成的合并")]
+        m["sessions.consoleRepoRebase"] = [.text("未完成的变基")]
+        m["sessions.consoleRepoCherryPick"] = [.text("未完成的 cherry-pick")]
+        m["sessions.consoleRepoRevert"] = [.text("未完成的 revert")]
+        m["sessions.consoleRepoOther"] = [.text("未完成的 git 操作")]
+        m["sessions.consoleRepoStuck"] = [.text("⚠ 这台机器的检出目录中有"), .arg("state"), .text(" — 这里所有会话的合并都会受阻，不只是此会话。")]
+        m["sessions.consoleRepoCleaning"] = [.text("正在清理…")]
+        m["sessions.consoleRepoCleanUp"] = [.text("清理检出目录")]
+        m["sessions.consoleRepoMoreFiles"] = [.text("（另有 "), .arg("count"), .text(" 个）")]
+        m["sessions.consoleDivergedTip"] = [.text("此工作树位于“"), .arg("worktree"), .text("”，而 Orbit 没有跟踪该分支 — 会话跟踪的是“"), .arg("tracked"), .text("”。采用该分支，即可合并其中的工作并查看差异。")]
+        m["sessions.consoleDivergedOn"] = [.text("⚠ 位于 "), .arg("branch")]
+        m["sessions.consoleAdopt"] = [.text("采用")]
+        m["sessions.consoleAdopting"] = [.text("正在采用…")]
+        m["sessions.consoleCommitting"] = [.text("正在提交…")]
+        m["sessions.consoleRetryCommit"] = [.text("重试提交")]
+        m["sessions.consoleCommitTip"] = [.text("将工作树中的更改提交到此分支")]
+        m["sessions.consoleCommitTipWait"] = [.text("请等当前轮次结束后再提交")]
+        m["sessions.consoleCommitTipFailed"] = [.text("提交失败，请重试")]
+        m["sessions.consoleGitOutputShow"] = [.text("显示 git 输出 ▸")]
+        m["sessions.consoleGitOutputHide"] = [.text("隐藏 git 输出 ▾")]
+        m["sessions.consoleSharedFolderNotGit"] = [.text("⚠ "), .tag(0, [.arg("folder")]), .text(" 不是 Git 仓库")]
+        m["sessions.consoleSharedFolderNotGitHere"] = [.text("⚠ 此文件夹不是 Git 仓库")]
+        m["sessions.consoleSharedFolderNoBranch"] = [.text("⚠ 此会话没有分支：它会直接编辑 "), .tag(0, [.arg("folder")])]
+        m["sessions.consoleSharedFolderNoBranchHere"] = [.text("⚠ 此会话没有分支：它会直接编辑该文件夹")]
+        m["sessions.consoleSharedFolderNotGitDetail"] = [.text("这里的会话会直接编辑该文件夹：没有可供查看的分支或差异，同时运行的会话可能会覆盖彼此的更改。")]
+        m["sessions.consoleSharedFolderNoBranchDetail"] = [.text("该文件夹是 Git 仓库，但 Git 无法为此会话添加工作树。没有任何提交的仓库无法创建分支。")]
+        m["sessions.consoleSharedFolderInitialize"] = [.text("初始化 Git…")]
+        m["sessions.consoleSharedFolderKeep"] = [.text("保留为普通文件夹")]
+        m["sessions.consoleSharedFolderKeepHelp"] = [.text("保留为普通文件夹：会关闭此工作区的工作树隔离")]
+        m["sessions.consoleSharedFolderHide"] = [.text("在此会话中隐藏")]
+        m["sessions.consoleSharedFolderWillIn"] = [.text("下一个会话在“"), .arg("workspace"), .text("”中启动时，Orbit 会：")]
+        m["sessions.consoleSharedFolderWillHere"] = [.text("下一个会话在此工作区中启动时，Orbit 会：")]
+        m["sessions.consoleSharedFolderStepInit"] = [.text("运行 "), .tag(0, [.text("git init")])]
+        m["sessions.consoleSharedFolderStepIgnore"] = [.text("添加 "), .tag(0, [.text(".gitignore")]), .text("，忽略依赖、构建产物和 "), .tag(1, [.text(".env")]), .text(" 文件（文件夹中已有时不添加）")]
+        m["sessions.consoleSharedFolderStepCommit"] = [.text("将现有文件提交为“orbit: baseline”。不会推送到任何地方。")]
+        m["sessions.consoleSharedFolderAfter"] = [.text("之后，每个新会话都会在自己的分支上工作，并提供差异供你查看和合并。此会话仍会直接编辑该文件夹。")]
+        m["sessions.consoleDiffCommitted"] = [.text("已提交")]
+        m["sessions.consoleDiffWorking"] = [.text("未提交的更改")]
+        m["sessions.consoleDiffBinary"] = [.text("二进制")]
+        m["sessions.consoleDiffOpen"] = [.text("查看差异 · "), .arg("path")]
+        m["sessions.consoleDiffCommitFile"] = [.text("提交 "), .arg("path")]
+        m["sessions.consoleDiffMaximize"] = [.text("最大化")]
+        m["sessions.consoleDiffMaximizeTip"] = [.text("最大化到全屏")]
+        m["sessions.consoleDiffRestore"] = [.text("还原")]
+        m["sessions.consoleDiffRestoreTip"] = [.text("还原为侧边面板")]
+        m["sessions.consoleDiffResizeTip"] = [.text("拖动调整宽度 · 双击还原")]
+        m["sessions.consoleDiffResizeList"] = [.text("调整文件列表宽度")]
+        m["sessions.consoleDiffSelect"] = [.text("选择一个文件以查看其差异")]
+        m["sessions.consoleDiffPrevious"] = [.text("上一个文件")]
+        m["sessions.consoleDiffNext"] = [.text("下一个文件")]
+        m["sessions.consoleDiffView"] = [.text("差异视图")]
+        m["sessions.consoleDiffUnified"] = [.text("统一视图")]
+        m["sessions.consoleDiffSplit"] = [.text("并排视图")]
+        m["sessions.consoleDiffBinaryNone"] = [.text("二进制文件，没有可预览的差异")]
+        m["sessions.consoleDiffTooLarge"] = [.text("差异过大，无法在此预览")]
+        m["sessions.consoleDiffLoading"] = [.text("正在加载差异…")]
+        m["sessions.consoleDiffRefreshing"] = [.text("正在刷新差异…")]
+        m["sessions.consoleDiffNone"] = [.text("没有可预览的差异")]
+        m["sessions.consoleDiffMoreRows"] = [.text("再显示 "), .arg("count"), .text(" 行")]
+        m["sessions.pickerCursorReinstallCli"] = [.text("重新安装 "), .arg("cli")]
+        m["sessions.pickerCursorMachineFooter"] = [.text("Orbit 每 30 分钟自动更新这些 CLI — "), .arg("cli"), .text(" 则保持在 Orbit 固定的版本。登录状态保存在此机器上 — 会话直接消耗该订阅，无需粘贴密钥。")]
+        m["sessions.pickerCursorEngineFooter"] = [.text("Orbit 将 "), .arg("cli"), .text(" 保持在其固定的版本 "), .arg("version"), .text("。登录状态保存在此机器上 — 会话消耗该账号的 Cursor 套餐。")]
+        m["sessions.pickerCursorUsageUnknown"] = [.text("用量不可用 — Cursor 不会报告此账号还剩多少用量。")]
+        m["sessions.pickerCursorUsageFree"] = [.text("用量不可用 — Cursor 不会报告 Free 套餐还剩多少次请求。")]
+        m["sessions.pickerCursorUsagePlan"] = [.text("用量不可用 — Cursor 不会报告 "), .arg("plan"), .text(" 套餐还剩多少用量。")]
+        m["sessions.pickerCursorCentsLeft"] = [.text("剩余 "), .arg("amount")]
+        m["sessions.pickerCursorKeyRejected"] = [.text("被拒绝")]
+        m["sessions.pickerCursorKeyValid"] = [.text("有效")]
+        m["sessions.pickerCursorKeyNotChecked"] = [.text("尚未检查")]
+        m["sessions.pickerCursorCheckRejected"] = [.text("Cursor 答复“The provided API key is invalid.”。请在网页端粘贴新密钥，然后重新检查。")]
+        m["sessions.pickerCursorCheckUnreachable"] = [.text("负责检查密钥的运行器无法连接 Cursor。密钥本身可能没有问题。")]
+        m["sessions.pickerCursorCheckHow"] = [.text("装有 "), .arg("cli"), .text(" 的运行器会向 Cursor 检查此密钥（不消耗请求次数）。")]
+        m["sessions.pickerCursorKeyBilled"] = [.text("计入此密钥的 Cursor 套餐")]
+        m["sessions.pickerCursorKeyRuns"] = [.text("在输入框的模型菜单 → 提供商中为 "), .arg("cli"), .text(" 会话选择它。它不能用于其他引擎。")]
+        m["sessions.pickerCursorKeyPage"] = [.text("添加或修改密钥请在网页端操作。在网页端停用后，"), .arg("cli"), .text(" 也不再使用它。")]
+        m["sessions.transcriptAgentTools"] = [.text("Agent 工具")]
+        m["sessions.transcriptJumpToLatest"] = [.text("跳到最新")]
+        m["sessions.transcriptLoadingNewer"] = [.text("正在加载较新的消息…")]
+        m["sessions.transcriptInterruptedByRestart"] = [.text("已中断 — 运行器已重启")]
+        m["sessions.transcriptLineCount"] = [.plural("count", ["one": [.arg("total"), .text(" 行")], "other": [.arg("total"), .text(" 行")]])]
+        m["sessions.transcriptLineOf"] = [.text("第 "), .arg("line"), .text(" 行，共 "), .arg("total"), .text(" 行")]
+        m["sessions.transcriptLineHud"] = [.text("第 "), .arg("line"), .text(" / "), .arg("total"), .text(" 行")]
+        m["sessions.transcriptFindPlaceholder"] = [.text("在会话中查找…")]
+        m["sessions.transcriptFindSearching"] = [.text("正在搜索…")]
+        m["sessions.transcriptFindNewestFirst"] = [.text("最新的在前")]
+        m["sessions.transcriptFindOlder"] = [.text("更早的历史")]
+        m["sessions.transcriptFindPrevious"] = [.text("上一个匹配项")]
+        m["sessions.transcriptFindNext"] = [.text("下一个匹配项")]
+        m["sessions.transcriptFindClose"] = [.text("关闭查找")]
+        m["sessions.transcriptFindClear"] = [.text("清除搜索内容")]
+        m["sessions.transcriptFindEdit"] = [.text("修改搜索内容")]
+        m["sessions.transcriptFindHint"] = [.text("在整个会话中搜索消息、工具调用和思考过程。")]
+        m["sessions.transcriptFindFailed"] = [.text("无法搜索此会话。")]
+        m["sessions.transcriptFindMatches"] = [.plural("count", ["one": [.arg("total"), .text(" 个匹配项")], "other": [.arg("total"), .text(" 个匹配项")]])]
+        m["sessions.transcriptFindShownOf"] = [.text("显示 "), .arg("shown"), .text(" 个，共 "), .arg("total"), .text(" 个匹配项")]
+        m["sessions.transcriptFindCountOf"] = [.arg("shown"), .text("（共 "), .arg("total"), .text("）")]
+        m["sessions.transcriptFindThinking"] = [.text("思考")]
+        m["sessions.transcriptFindError"] = [.text("错误")]
+        m["sessions.composerResetsAt"] = [.arg("time"), .text(" 重置")]
+    }
+
+    private static func fillSessionsZhHans24(_ m: inout [String: [Node]]) {
+        m["sessions.composerPercentLeft"] = [.text("剩余 "), .arg("percent"), .text("%")]
+        m["sessions.composerPercentRemaining"] = [.text("剩余 "), .arg("percent"), .text("%")]
+        m["sessions.composerWindowFiveHourLimit"] = [.text("5 小时限额")]
+        m["sessions.composerWindowDailyLimit"] = [.text("每日限额")]
+        m["sessions.composerWindowWeeklyLimit"] = [.text("每周限额")]
+        m["sessions.composerWindowMonthlyLimit"] = [.text("每月限额")]
+        m["sessions.composerWindowAnnualLimit"] = [.text("每年限额")]
+        m["sessions.composerWindowWeeklyAll"] = [.text("每周 · 所有模型")]
+        m["sessions.composerWindowUsageLimit"] = [.text("用量限额")]
+        m["sessions.composerWindowSecondaryLimit"] = [.text("次要用量限额")]
+        m["sessions.composerWindowFiveHour"] = [.text("5 小时")]
+        m["sessions.composerWindowFiveHourShort"] = [.text("5 小时")]
+        m["sessions.composerWindowWeekly"] = [.text("每周")]
+        m["sessions.composerWindowNamed"] = [.arg("name"), .text(" 限额")]
+        m["sessions.pickerManagedBy"] = [.text("由 "), .arg("engine"), .text(" 管理")]
+        m["sessions.composerBlockedResume"] = [.text("此会话当前无法恢复。")]
+        m["sessions.composerBlockedResumeTrashed"] = [.text("请先将此会话移回开启，再恢复运行。")]
+        m["sessions.composerBlockedResumeEnding"] = [.text("此会话正在结束，请在结束后重试。")]
+        m["sessions.composerBlockedResumeActive"] = [.text("此会话仍在运行，无需恢复。")]
+        m["sessions.composerBlockedResumeNotStarted"] = [.text("此会话从未启动，没有可恢复的上下文。")]
+        m["sessions.composerBlockedResumeNoContext"] = [.text("之前的会话上下文已不可用。")]
+        m["sessions.composerBlockedResumeNoRunner"] = [.text("此会话未分配运行器。")]
+        m["sessions.composerBlockedResumeOffline"] = [.text("分配的运行器已离线。")]
+        m["sessions.composerBlockedSend"] = [.text("此会话当前无法接收消息。")]
+        m["sessions.composerBlockedSendTrashed"] = [.text("请先将此会话移回开启，再发送消息。")]
+        m["sessions.composerBlockedSendEnding"] = [.text("此会话正在结束，当前无法接收消息。")]
+        m["sessions.composerBlockedSendNoRunner"] = [.text("此会话未分配运行器，无法接收消息。")]
+        m["sessions.composerBlockedSendOffline"] = [.text("分配的运行器已离线，此会话无法接收消息。")]
+        m["sessions.transcriptBackgroundSpoken"] = [.text("后台进程，"), .arg("summary")]
+        m["sessions.transcriptBackgroundTitle"] = [.text("后台进程")]
+        m["sessions.transcriptBackgroundHide"] = [.text("收起后台进程")]
+        m["sessions.transcriptBackgroundProcess"] = [.text("后台进程")]
+        m["sessions.transcriptBackgroundTotal"] = [.text("共 "), .arg("count"), .text(" 个")]
+        m["sessions.transcriptBackgroundNoOutput"] = [.text("尚未捕获到输出 — 可能是进程还没有写入内容，也可能是智能体还没有读取它的 .output 文件。")]
+        m["sessions.transcriptNoProgress"] = [.text("尚无进度报告。")]
+        m["sessions.transcriptGoToCard"] = [.text("前往卡片")]
+        m["sessions.transcriptShowOutput"] = [.text("显示输出")]
+        m["sessions.transcriptHideOutput"] = [.text("收起输出")]
+        m["sessions.transcriptShowsOutput"] = [.text("显示其输出")]
+        m["sessions.transcriptHidesOutput"] = [.text("收起其输出")]
+        m["sessions.transcriptFullMessageFailed"] = [.text("无法加载完整消息 · 重试")]
+        m["sessions.transcriptReadFullMessage"] = [.text("阅读完整消息")]
+        m["sessions.transcriptFullOutputFailed"] = [.text("无法加载完整输出 · 重试")]
+        m["sessions.transcriptAnotherSession"] = [.text("另一个 Orbit 会话")]
+        m["sessions.transcriptAssistant"] = [.text("助手")]
+        m["sessions.transcriptNotice"] = [.text("提示")]
+        m["sessions.transcriptLive"] = [.arg("label"), .text(" · 实时")]
+        m["sessions.transcriptSubagentLabel"] = [.text("SubAgent · "), .arg("label")]
+        m["sessions.transcriptShowOptions"] = [.text("显示选项")]
+        m["sessions.transcriptHideOptions"] = [.text("收起选项")]
+        m["sessions.transcriptResultComplete"] = [.text("已完成")]
+        m["sessions.transcriptAwaitingResult"] = [.text("等待结果")]
+        m["sessions.transcriptOutput"] = [.text("输出")]
+        m["sessions.transcriptOpenSubagent"] = [.text("打开 SubAgent 对话记录")]
+        m["sessions.transcriptCloseSubagent"] = [.text("关闭 SubAgent 对话记录")]
+        m["sessions.transcriptSubagentRecords"] = [.arg("count"), .text(" 条 SubAgent 记录")]
+        m["sessions.transcriptShowMessage"] = [.text("显示消息")]
+        m["sessions.transcriptHideMessage"] = [.text("收起消息")]
+        m["sessions.transcriptSignInFailed"] = [.text("登录失败")]
+        m["sessions.transcriptShowThinking"] = [.text("显示思考过程")]
+        m["sessions.transcriptHideThinking"] = [.text("收起思考过程")]
+        m["sessions.transcriptShowSteps"] = [.text("显示步骤")]
+        m["sessions.transcriptHideSteps"] = [.text("收起步骤")]
+        m["sessions.transcriptResultImage"] = [.text("工具结果图片")]
+        m["sessions.transcriptOrbitAttached"] = [.text("Orbit 已附上："), .arg("label")]
+        m["sessions.transcriptRecordedByOrbit"] = [.text("由 Orbit 记录")]
+        m["sessions.transcriptOpenSenderSession"] = [.text("打开发送方会话")]
+        m["sessions.transcriptOpenReviewerSession"] = [.text("打开审核会话")]
+        m["sessions.transcriptNotConnected"] = [.text("任务和项目的详情尚未接入。")]
+        m["sessions.transcriptSessionUnavailable"] = [.text("会话不可用")]
+        m["sessions.transcriptMessagesFailed"] = [.text("无法加载消息")]
+        m["sessions.transcriptLoadingEarlier"] = [.text("正在加载更早的消息")]
+        m["sessions.transcriptTheEngine"] = [.text("引擎")]
+        m["sessions.transcriptInstallingNamed"] = [.text("正在安装 "), .arg("name"), .text("…")]
+        m["sessions.transcriptInstallFailed"] = [.text("无法安装 "), .arg("name"), .text(" — "), .arg("error")]
+        m["sessions.transcriptAutoRetryChangeFailed"] = [.text("无法更改自动重试 — "), .arg("error")]
+        m["sessions.transcriptSignInOnRunner"] = [.text("请在此会话所属的运行器上登录 "), .arg("engine"), .text("。")]
+        m["sessions.transcriptReadyOn"] = [.text("可以在 "), .arg("provider"), .text(" 上运行了")]
+        m["sessions.transcriptPositionFailed"] = [.text("无法保存阅读位置。请保持此会话打开并重试。")]
+        m["sessions.transcriptMessageNotHere"] = [.text("该消息不在此会话中")]
+        m["sessions.transcriptCancelFailed"] = [.text("无法取消该消息")]
+        m["sessions.transcriptSandboxActionFailed"] = [.text("沙盒操作失败。")]
+        m["sessions.composerWindowDaily"] = [.text("每日")]
+        m["sessions.composerWindowMonthly"] = [.text("每月")]
+        m["sessions.composerWindowAnnual"] = [.text("每年")]
+        m["sessions.composerWindowUsage"] = [.text("用量")]
+        m["sessions.composerWindowSecondary"] = [.text("次要用量")]
+        m["sessions.pickerModeUnconfirmed"] = [.text("模式待确认")]
+        m["sessions.pickerModeScheduled"] = [.text("定时运行始终使用自动模式。")]
+        m["sessions.pickerModeRootAsked"] = [.text("你选择的是跳过检查，但 root 运行器无法使用它。")]
+        m["sessions.pickerModePickAuto"] = [.text("Claude 启动时的模式低于你选择的自动。选择自动即可切换。")]
+        m["sessions.pickerModeSwitchingTo"] = [.arg("from"), .text("，正在切换到"), .arg("to")]
+        m["sessions.consoleModeChangedTo"] = [.text("模式已更改为"), .tag(0, [.arg("mode")])]
+        m["sessions.pickerEngineFooter"] = [.text("在输入框的模型菜单中选择提供商和账号。")]
+        m["sessions.pickerPlaceFoldersIn"] = [.arg("workspace"), .text(" 中的文件夹")]
+        m["sessions.pickerNewWorkspaceOn"] = [.text("在以下机器上新建工作区")]
+        m["sessions.pickerWorkspacesHeld"] = [.plural("count", ["=0": [.text("还没有工作区")], "one": [.arg("count"), .text(" 个工作区")], "other": [.arg("count"), .text(" 个工作区")]])]
+        m["sessions.composerSwitchInFlight"] = [.text("进行中的轮次会用 "), .arg("from"), .text(" 完成。下一轮使用 "), .arg("to"), .text("。")]
+        m["sessions.composerSwitchNext"] = [.text("下一条消息将使用 "), .arg("to"), .text("。")]
+        m["sessions.composerCannotReceive"] = [.text("此会话无法接收消息。")]
+    }
+
+    private static func fillSessionsZhHans25(_ m: inout [String: [Node]]) {
+        m["sessions.composerRestoreFirst"] = [.text("请先恢复此会话，再发送消息。")]
+        m["sessions.composerStateUnavailable"] = [.text("会话状态不可用。")]
+        m["sessions.composerRetryWorkspace"] = [.text("重新加载工作区")]
+        m["sessions.composerWorkspaceNoId"] = [.text("服务器未返回工作区的 ID。")]
+        m["sessions.composerRunnerGone"] = [.text("此运行器已不在你的账号中。")]
+        m["sessions.composerRunnerUnavailable"] = [.text("运行器不可用。")]
+        m["sessions.composerRunnerNotAssigned"] = [.text("未分配运行器。")]
+        m["sessions.composerNoMachineCanStart"] = [.text("没有机器可以启动此会话。")]
+        m["sessions.composerUploadNoId"] = [.text("上传响应中没有附件 ID。")]
+        m["sessions.composerAddImage"] = [.text("添加图片")]
+        m["sessions.composerAttachments"] = [.plural("count", ["one": [.arg("count"), .text(" 个附件")], "other": [.arg("count"), .text(" 个附件")]])]
+        m["sessions.composerSizeZero"] = [.text("0 KB")]
+        m["sessions.composerSizeBytes"] = [.arg("count"), .text(" 字节")]
+        m["sessions.welcomeUseApiKey"] = [.text("改用 API 密钥")]
+        m["sessions.welcomeKeyHint"] = [.text("登录即可修复此运行器。密钥对整个账号有效 — 切换到它的模型即可使用。")]
+        m["sessions.welcomeInstallCommand"] = [.text("安装命令")]
+        m["sessions.consoleManagedRetryFailed"] = [.text("无法重试托管运行器")]
+        m["sessions.consoleManagedSetUpFailed"] = [.text("无法设置托管运行器")]
+        m["sessions.consoleManagedWakeFailed"] = [.text("无法唤醒托管运行器")]
+        m["sessions.pickerPickedBy"] = [.text("由 "), .arg("engine"), .text(" 选择")]
+        m["sessions.transcriptDshRunnerPredates"] = [.text("此运行器的版本尚不支持 DeepSeek Harness。没有会话运行时，它会自动更新。")]
+        m["sessions.consoleMachinesNone"] = [.text("此工作区没有机器。添加一台机器后，才能在此工作区中新建会话。")]
+        m["sessions.consolePreviousAvailable"] = [.text("以前的对话仍可查看。")]
+        m["sessions.consoleAllConversations"] = [.text("全部对话")]
+        m["sessions.composerAttachMachine"] = [.text("添加机器后才能开始会话")]
+        m["sessions.consoleGithubNoPage"] = [.text("服务器没有返回要打开的 GitHub 页面")]
+        m["sessions.consoleManagedOpenMachines"] = [.text("打开“机器与模型”")]
+        m["sessions.consoleManagedSetUp"] = [.text("设置")]
+        m["sessions.consoleManagedSetupTitle"] = [.text("设置托管运行器")]
+        m["sessions.consoleManagedSetupDetail"] = [.text("此 Orbit 服务器可以为你运行一个运行器，无需自行设置机器即可开始会话。")]
+        m["sessions.consoleManagedNoneTitle"] = [.text("没有托管运行器")]
+        m["sessions.consoleManagedNoneDetail"] = [.text("此 Orbit 服务器没有为你的账号提供托管运行器。你自己的运行器不受影响。")]
+        m["sessions.consoleManagedPreparing"] = [.text("正在准备")]
+        m["sessions.consoleManagedPreparingTitle"] = [.text("正在准备你的托管运行器")]
+        m["sessions.consoleManagedPreparingDetail"] = [.text("Orbit 正在为你设置运行器。就绪后即可在这里开始会话。")]
+        m["sessions.consoleManagedWaking"] = [.text("正在唤醒…")]
+        m["sessions.consoleManagedWakingTitle"] = [.text("正在唤醒你的托管运行器")]
+        m["sessions.consoleManagedWakingDetail"] = [.text("它正在重新启动。期间发送的消息会等待，并在它启动后运行。")]
+        m["sessions.consoleManagedNeedsModel"] = [.text("需要模型")]
+        m["sessions.consoleManagedNeedsModelTitle"] = [.text("你的托管运行器需要模型")]
+        m["sessions.consoleManagedNeedsModelDetail"] = [.text("它的运行时都还没有登录，你的模型密钥也都无法在它上面使用，因此无法启动会话。请在“机器与模型”页面登录其中一个，或添加模型密钥。")]
+        m["sessions.consoleManagedWaitingCapacity"] = [.text("正在等待容量")]
+        m["sessions.consoleManagedWaitingCapacityDetail"] = [.text("托管环境目前没有空位。有空位时它会自动启动。")]
+        m["sessions.consoleManagedReady"] = [.text("就绪")]
+        m["sessions.consoleManagedReadyTitle"] = [.text("托管运行器已就绪")]
+        m["sessions.consoleManagedReadyDetail"] = [.text("这里的会话在 Orbit 为你管理的运行器上运行。")]
+        m["sessions.consoleManagedUnresponsive"] = [.text("无响应")]
+        m["sessions.consoleManagedUnresponsiveTitle"] = [.text("托管运行器无响应")]
+        m["sessions.consoleManagedUnresponsiveDetail"] = [.text("Orbit 最近没有收到它的消息。期间发送的消息会等待它恢复。")]
+        m["sessions.consoleManagedStopping"] = [.text("即将休眠")]
+        m["sessions.consoleManagedStoppingTitle"] = [.text("托管运行器即将休眠")]
+        m["sessions.consoleManagedStoppingDetail"] = [.text("它因空闲正在停止。现在发送的工作会等待，并在它停止后重新启动它。")]
+        m["sessions.consoleManagedAsleep"] = [.text("已休眠")]
+        m["sessions.consoleManagedAsleepTitle"] = [.text("托管运行器已休眠")]
+        m["sessions.consoleManagedAsleepDetail"] = [.text("它因空闲已休眠。发送消息即可唤醒它，它的工作区和文件都会保留。")]
+        m["sessions.consoleManagedAsleepRow"] = [.text("开始会话时会自动唤醒")]
+        m["sessions.consoleManagedAsleepComposer"] = [.text("你的托管运行器已休眠。发送消息会唤醒它（约 10 秒）。")]
+        m["sessions.consoleManagedWaitingOperator"] = [.text("正在等待管理员处理")]
+        m["sessions.consoleManagedWaitingOperatorDetail"] = [.text("无法确认它之前的实例已停止，因此不会启动新实例，数据会一直保留到管理员处理为止。")]
+        m["sessions.consoleManagedFailedTitle"] = [.text("托管运行器启动失败")]
+        m["sessions.consoleManagedFailedDetail"] = [.text("无法启动它。")]
+        m["sessions.consoleManagedRemoving"] = [.text("正在移除")]
+        m["sessions.consoleManagedRemovingTitle"] = [.text("正在移除托管运行器")]
+        m["sessions.consoleManagedRemovingDetail"] = [.text("它正在被移除，不会重新创建。")]
+        m["sessions.consoleManagedRemoved"] = [.text("已移除")]
+        m["sessions.consoleManagedRemovedTitle"] = [.text("托管运行器已移除")]
+        m["sessions.consoleManagedRemovedDetail"] = [.text("它已被移除。重新登录不会重新创建它。")]
+        m["sessions.consoleManagedEntry"] = [.text("托管运行器")]
+        m["sessions.consoleManagedEntryDetail"] = [.text("Orbit 在此服务器上为你运行一个运行器。")]
+        m["sessions.consoleManagedConfirm"] = [.text("要设置托管运行器吗？")]
+        m["sessions.consoleManagedConfirmBody"] = [.text("Orbit 会在此服务器上为你启动一个运行器。你自己的机器和工作区保持不变。")]
+        m["sessions.consoleManagedNoticePreparing"] = [.text("Orbit 正在设置你的托管运行器。你现在就可以创建工作区；它就绪后，你的第一个会话就会开始。")]
+        m["sessions.consoleManagedNoticeAsleep"] = [.text("你的托管运行器已休眠。你的第一条消息会唤醒它（约 10 秒）。")]
+        m["sessions.consoleManagedFolderPreparing"] = [.text("托管运行器启动前不会检查：文件夹存在就使用，不存在就创建。")]
+        m["sessions.consoleManagedFolderAsleep"] = [.text("休眠期间不会检查：文件夹存在就使用，不存在就创建。")]
+        m["sessions.consoleManagedJob"] = [.text("后台任务")]
+        m["sessions.consoleManagedJobs"] = [.text("后台任务")]
+        m["sessions.composerResetCredit"] = [.text("重置额度")]
+        m["sessions.composerResetUseCredit"] = [.text("使用重置额度")]
+        m["sessions.composerResetAvailable"] = [.arg("count"), .text(" 个可用")]
+        m["sessions.composerResetCountUnknown"] = [.text("数量未知")]
+        m["sessions.composerResetExpiryUnknown"] = [.text("未上报到期时间")]
+        m["sessions.composerResetExpiresEarliest"] = [.text("已列出的额度最早于 "), .arg("date"), .text(" 到期 · 列表不完整")]
+        m["sessions.composerResetExpiresNext"] = [.text("下一个于 "), .arg("date"), .text(" 到期")]
+        m["sessions.composerResetExpires"] = [.arg("date"), .text(" 到期")]
+        m["sessions.composerResetNeverExpiresListed"] = [.text("已列出的额度不会过期 · 列表不完整")]
+        m["sessions.composerResetNeverExpires"] = [.text("不会过期")]
+        m["sessions.composerResetDatePattern"] = [.text("M月d日 HH:mm")]
+        m["sessions.composerResetUpdatedAhead"] = [.text("更新时间晚于此设备的时钟")]
+        m["sessions.composerResetOutOfDate"] = [.arg("updated"), .text(" · 已过期")]
+        m["sessions.composerResetNotOwnSignIn"] = [.text("此工作区没有使用运行器自己的 Codex 登录。")]
+        m["sessions.composerResetInProgress"] = [.text("此 Codex 账号正在进行一次重置。")]
+        m["sessions.composerResetRunnerOffline"] = [.text("运行器已离线。")]
+        m["sessions.composerResetUpdateRunner"] = [.text("请更新此运行器，才能使用重置额度。")]
+        m["sessions.composerResetNotCheckedIn"] = [.text("运行器尚未连接。")]
+        m["sessions.composerResetRestarting"] = [.text("运行器正在重启。")]
+        m["sessions.composerResetUnsupported"] = [.text("此 Codex 账号不支持重置额度。")]
+        m["sessions.composerResetUnidentified"] = [.text("Codex 未能识别此账号。")]
+        m["sessions.composerResetStale"] = [.text("用量数据已过期，正在等待运行器刷新。")]
+        m["sessions.composerResetNotRefreshed"] = [.text("自上次尝试重置以来，用量尚未刷新。")]
+    }
+
+    private static func fillSessionsZhHans26(_ m: inout [String: [Node]]) {
+        m["sessions.composerResetNotReporting"] = [.text("Codex 目前没有上报重置额度。")]
+        m["sessions.composerResetNone"] = [.text("没有可用的重置额度。")]
+        m["sessions.composerResetUnmatched"] = [.text("该请求与此运行器不匹配，请重试。")]
+        m["sessions.composerResetNotReported"] = [.text("此运行器尚未上报重置额度。")]
+        m["sessions.composerResetNeedsSignIn"] = [.text("使用重置额度需要在此运行器上登录 ChatGPT。")]
+        m["sessions.composerResetCliUnsupported"] = [.text("此运行器的 Codex CLI 不支持重置额度。")]
+        m["sessions.composerResetWhichAccount"] = [.text("Codex 没有说明这是哪个账号。")]
+        m["sessions.composerResetAccountChanged"] = [.text("运行器的 Codex 账号已更改，请查看更新后的用量。")]
+        m["sessions.composerResetWaiting"] = [.text("正在等待运行器…")]
+        m["sessions.composerResetUsing"] = [.text("正在使用重置额度…")]
+        m["sessions.composerResetRefreshingAfter"] = [.text("限额已重置 — 正在刷新用量…")]
+        m["sessions.composerResetRefreshing"] = [.text("正在刷新套餐用量…")]
+        m["sessions.composerResetRunning"] = [.text("正在重置…")]
+        m["sessions.composerResetDone"] = [.text("用量限额已重置 · 已使用 1 个额度")]
+        m["sessions.composerResetDoneBefore"] = [.text("用量限额已重置 · 额度此前已使用")]
+        m["sessions.composerResetNothing"] = [.text("没有需要重置的限额")]
+        m["sessions.composerResetNoCredit"] = [.text("没有可用的重置额度")]
+        m["sessions.composerResetDoneStale"] = [.text("限额已重置 · 已使用 1 个额度，用量未刷新")]
+        m["sessions.composerResetDoneBeforeStale"] = [.text("限额已重置 · 额度此前已使用，用量未刷新")]
+        m["sessions.composerResetNotAttempted"] = [.text("未尝试重置")]
+        m["sessions.composerResetUnknown"] = [.text("结果未知 · 可能已使用 1 个额度")]
+        m["sessions.composerResetFailed"] = [.text("未能完成重置")]
+        m["sessions.composerResetRefused"] = [.text("无法使用重置额度 — "), .arg("reason")]
+        m["sessions.transcriptLandingGone"] = [.text("此合入记录已不可用。")]
+        m["sessions.composerConnectionDropped"] = [.text("连接已断开")]
+        m["sessions.composerReplyUnreadable"] = [.text("无法读取服务器的回复")]
+        m["sessions.transcriptSettingsSaveFailed"] = [.text("无法保存更改")]
+        m["sessions.transcriptSettingsClose"] = [.text("关闭设置")]
+        m["sessions.transcriptSettingsBack"] = [.text("返回设置")]
+        m["sessions.transcriptSettingsWork"] = [.text("工作树和后台任务")]
+        m["sessions.transcriptSettingsNotReported"] = [.text("未上报")]
+        m["sessions.transcriptSettingsRunnerAccount"] = [.text("运行器 · 账号")]
+        m["sessions.transcriptSettingsNotAssigned"] = [.text("未分配")]
+        m["sessions.transcriptSettingsOpenParent"] = [.text("打开父会话")]
+        m["sessions.transcriptSettingsNoBranch"] = [.text("没有独立分支")]
+        m["sessions.transcriptSettingsAddChip"] = [.text("+ 添加")]
+        m["sessions.transcriptSettingsAddLabel"] = [.text("添加标签")]
+        m["sessions.transcriptSettingsNoLabels"] = [.text("此会话已添加所有标签。可从会话列表的“标签…”中新建标签。")]
+        m["sessions.transcriptSettingsLinkFailed"] = [.text("无法更改链接")]
+        m["sessions.transcriptSettingsLinkOff"] = [.text("已关闭 · 只有你能查看此会话")]
+        m["sessions.transcriptSettingsThisSession"] = [.text("此会话")]
+        m["sessions.transcriptSettingsNoVariables"] = [.text("此会话没有自己的变量。")]
+        m["sessions.transcriptSettingsDeleteNamed"] = [.text("删除 "), .arg("name")]
+        m["sessions.transcriptSettingsFromWorkspace"] = [.text("来自工作区")]
+        m["sessions.transcriptSettingsReplaced"] = [.text("已被覆盖")]
+        m["sessions.transcriptSettingsReplaceNote"] = [.text("同名的会话变量会覆盖工作区的变量，并在引擎下次启动时生效。")]
+        m["sessions.transcriptSettingsAddVariable"] = [.text("添加变量")]
+        m["sessions.transcriptSettingsEditVariable"] = [.text("编辑变量")]
+        m["sessions.transcriptSettingsValue"] = [.text("值")]
+        m["sessions.transcriptSettingsInherit"] = [.text("跟随设置")]
+        m["sessions.transcriptSettingsNameRequired"] = [.text("请输入名称。")]
+        m["sessions.transcriptSettingsNameChars"] = [.text("只能使用字母、数字和 _，且不能以数字开头。")]
+        m["sessions.transcriptSettingsNameReserved"] = [.text("以 ORBIT_ 开头的变量由 Orbit 保留。")]
+        m["sessions.transcriptSettingsAsWorkspace"] = [.text("跟随工作区（"), .arg("size"), .text("）")]
+        m["sessions.transcriptSettingsNoneForSession"] = [.text("此会话未设置")]
+        m["sessions.transcriptSettingsFromWorkspaceCount"] = [.arg("names"), .text(" · "), .arg("count"), .text(" 个来自工作区")]
+        m["sessions.transcriptSettingsRestartWaiting"] = [.text("新的变量将在引擎重启后生效。")]
+        m["sessions.transcriptSettingsRestartNow"] = [.text("重启引擎即可开始使用这些变量。对话会保留。")]
+        m["sessions.transcriptSettingsRestartsAfter"] = [.text("引擎会在本轮结束后重启")]
+        m["sessions.transcriptSettingsEngineEnded"] = [.text("引擎已结束。下次启动时会使用新的变量。")]
+        m["sessions.transcriptInterruptedByUpdate"] = [.text("已中断 — 运行器已更新")]
+        m["sessions.transcriptInterruptedByUpdateTo"] = [.text("已中断 — 运行器已更新至 "), .arg("version")]
+        m["sessions.messageAppClosed"] = [.text("应用在服务器响应之前就已关闭。重试会再次发送同一条消息，不会重复送达。")]
+        m["sessions.composerReplyToClaude"] = [.text("输入给 Claude 的回复…")]
+        m["sessions.composerReplyCoordinator"] = [.text("告诉协调者应该做什么…")]
+        m["sessions.composerReplyMainCheckout"] = [.text("可补充说明，或直接发送提问…")]
+        m["sessions.composerReplyMissing"] = [.text("还缺什么？")]
+        m["sessions.composerReplyNextVersion"] = [.text("下一个版本需要证明什么？")]
+        m["sessions.composerReplyDone"] = [.text("完成标准应该改成什么？")]
+        m["sessions.composerReplyBeforeStart"] = [.text("开始之前需要改什么？")]
+        m["sessions.composerReplyCriteria"] = [.text("这些标准需要怎么改？")]
+        m["sessions.composerReplyAboutRequest"] = [.text("关于你的请求："), .arg("title")]
+        m["sessions.composerReplyReplyingTo"] = [.text("回复："), .arg("title")]
+        m["sessions.composerReplySendingBack"] = [.text("退回："), .arg("title")]
+        m["sessions.composerReplyAboutPlan"] = [.text("讨论此计划："), .arg("title")]
+        m["sessions.composerReplyAboutException"] = [.text("关于此异常："), .arg("title")]
+        m["sessions.composerReplyAboutPause"] = [.text("关于此次暂停："), .arg("title")]
+        m["sessions.composerReplyAboutMerge"] = [.text("关于此次合并："), .arg("title")]
+        m["sessions.composerReplyGraphKept"] = [.text("保持任务图不变："), .arg("title")]
+        m["sessions.composerReplyLeftOpen"] = [.text("暂不解决："), .arg("title")]
+        m["sessions.composerReplyChecked"] = [.text("仍然进行检查："), .arg("title")]
+        m["sessions.composerReplyCheckKept"] = [.text("保持检查设置不变："), .arg("title")]
+        m["sessions.composerReplyKept"] = [.text("保留："), .arg("title")]
+        m["sessions.composerReplyLoginsKept"] = [.text("保留已保存的登录状态："), .arg("title")]
+        m["sessions.composerReplyAsItIs"] = [.text("保持原样："), .arg("title")]
+        m["sessions.composerReplyNotCreated"] = [.text("不创建："), .arg("title")]
+        m["sessions.consoleMoreSettingsTitle"] = [.text("会话设置")]
+        m["sessions.consoleMoreLinkOffTitle"] = [.text("关闭公开链接？")]
+        m["sessions.consoleMoreLinkOffBody"] = [.text("链接会立即失效。重新开启时会生成新的链接。")]
+        m["sessions.consoleMoreLinkOffAction"] = [.text("关闭")]
+        m["sessions.consoleMoreCopyIdClick"] = [.text("右键点按 ID 可复制。")]
+        m["sessions.consoleMoreCopyIdTouch"] = [.text("长按 ID 可复制。")]
+        m["sessions.consoleMoreNoVariables"] = [.text("此会话没有自己的变量。")]
+        m["sessions.consoleMoreVariableReplaced"] = [.text("已被此会话的变量覆盖")]
+        m["sessions.consoleMoreVariablesNote"] = [.text("同名的会话变量会覆盖工作区的变量。")]
+        m["sessions.consoleMoreVariablesNoteSwipe"] = [.text("同名的会话变量会覆盖工作区的变量。向左轻扫可删除。")]
+        m["sessions.consoleMoreNewVariable"] = [.text("新建变量")]
+        m["sessions.consoleMoreEditVariable"] = [.text("编辑变量")]
+        m["sessions.consoleMoreNameRequired"] = [.text("请为变量命名。")]
+        m["sessions.consoleMoreNameReserved"] = [.text("以 ORBIT_ 开头的变量由 Orbit 设置。")]
+    }
+
+    private static func fillSessionsZhHans27(_ m: inout [String: [Node]]) {
+        m["sessions.consoleMoreRestartQueued"] = [.text("引擎会使用新的变量重启。")]
+        m["sessions.consoleMoreRestartAfterTurn"] = [.text("本轮结束后，Orbit 会重启引擎。对话会保留。")]
+        m["sessions.consoleMoreRestartingNow"] = [.text("Orbit 正在重启引擎。对话会保留。")]
+        m["sessions.consoleMoreRestartIdle"] = [.text("Orbit 会使用新的变量重启引擎。对话会保留。")]
+        m["sessions.consoleMoreSettingsUnsupported"] = [.text("此服务器尚不支持会话设置。")]
+        m["sessions.consoleMoreSaveFailed"] = [.text("无法保存")]
+        m["sessions.consoleMoreAwaitingRestart"] = [.text("等待重启")]
+        m["sessions.cardsBusinessNotConnected"] = [.text("对话讨论尚未连接。")]
+        m["sessions.cardsBusinessOther"] = [.text("其他")]
+        m["sessions.cardsBusinessOpenRun"] = [.text("打开该运行")]
+        m["sessions.cardsBusinessConfirmDone"] = [.text("确认完成")]
+        m["sessions.cardsBusinessSendBack"] = [.text("退回")]
+        m["sessions.cardsBusinessApproveCriteria"] = [.text("批准变更")]
+        m["sessions.cardsBusinessKeepCriteria"] = [.text("保留当前验收标准")]
+        m["sessions.cardsBusinessConfirmCriteria"] = [.text("确认验收标准")]
+        m["sessions.cardsBusinessRestartTask"] = [.text("重新启动任务")]
+        m["sessions.cardsBusinessConfirmTaskTitle"] = [.text("确认此任务已完成？")]
+        m["sessions.cardsBusinessAskedForMore"] = [.text("已要求补充")]
+        m["sessions.cardsBusinessEvidenceTitle"] = [.text("完成证据")]
+        m["sessions.cardsBusinessCriteriaTitle"] = [.text("更改验收标准？")]
+        m["sessions.cardsBusinessProjectCriteria"] = [.text("项目验收标准")]
+        m["sessions.cardsBusinessMergeCheckTitle"] = [.text("更改项目集成设置？")]
+        m["sessions.cardsBusinessThisLanding"] = [.text("本次合入")]
+        m["sessions.cardsBusinessNewWorkspaceBadge"] = [.text("新工作区")]
+        m["sessions.cardsBusinessNewProviderBadge"] = [.text("新提供商")]
+        m["sessions.cardsBusinessRecorded"] = [.text("已记录")]
+        m["sessions.attachmentOpenFailed"] = [.text("无法打开该文件。请重试或在其他应用中打开。")]
+        m["sessions.attachmentActionFailed"] = [.text("无法打开或保存此文件。请检查访问权限后重试。")]
+        m["sessions.attachmentLoading"] = [.text("正在加载文件…")]
+        m["sessions.attachmentSaveToFiles"] = [.text("保存到文件")]
+        m["sessions.attachmentOpenElsewhere"] = [.text("在其他应用中打开")]
+        m["sessions.attachmentCopyFile"] = [.text("复制文件")]
+        m["sessions.attachmentShareFile"] = [.text("分享文件")]
+        m["sessions.attachmentNoPreview"] = [.text("无法预览")]
+        m["sessions.attachmentCannotPreview"] = [.text("此文件无法在这里预览。")]
+        m["sessions.attachmentCannotPreviewHint"] = [.text("请保存到文件，或在其他应用中打开。")]
+        m["sessions.attachmentPreviewOrOpen"] = [.text("预览或打开此文件")]
+        m["sessions.attachmentPreviewFile"] = [.text("预览文件")]
+        m["sessions.attachmentImportEmpty"] = [.text("文件为空")]
+        m["sessions.attachmentImportPermission"] = [.text("文件访问权限已过期，请重新选择该文件。")]
+        m["sessions.attachmentImportConvert"] = [.text("无法转换此图片。")]
+        m["sessions.attachmentImportUnreadable"] = [.text("无法读取此图片。")]
+        m["sessions.transcriptViewerDismiss"] = [.text("关闭图片")]
+        m["sessions.transcriptViewerActions"] = [.text("图片操作")]
+        m["sessions.transcriptViewerUnavailable"] = [.text("图片不可用")]
+        m["sessions.readerLinkOpen"] = [.text("打开链接")]
+        m["sessions.readerLinkNoApp"] = [.text("没有可以打开此链接的应用。")]
+        m["sessions.readerLinkUnavailable"] = [.text("此文件或链接在本设备上不可用。")]
+        m["sessions.readerLinkImageRetry"] = [.text("图片不可用 · 重试")]
+        m["sessions.markdownOutputClose"] = [.text("关闭输出")]
+        m["sessions.markdownOutputSave"] = [.text("保存文本")]
+        m["sessions.markdownOutputSelect"] = [.text("请选择要复制的部分，或保存完整文本。")]
+        m["sessions.markdownOutputSaveFailed"] = [.text("无法保存文本，请换一个位置重试。")]
+        m["sessions.orbitLinkNotAvailable"] = [.text("不可用")]
+        m["sessions.orbitLinkUnavailableReason"] = [.text("已删除，或不在此账号中。")]
+        m["sessions.orbitLinkUnassigned"] = [.text("未分配")]
+        m["sessions.orbitLinkNeverRun"] = [.text("从未运行")]
+        m["sessions.orbitLinkNoAnchor"] = [.text("无锚点")]
+        m["sessions.orbitLinkOpen"] = [.text("未完成")]
+        m["sessions.orbitLinkNoTasks"] = [.text("还没有任务")]
+        m["sessions.orbitLinkTaskList"] = [.text("任务列表")]
+        m["sessions.orbitLinkStalled"] = [.plural("count", ["one": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")], "other": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")]])]
+        m["sessions.orbitLinkRuns"] = [.plural("count", ["one": [.arg("shown"), .text(" 次运行")], "other": [.arg("shown"), .text(" 次运行")]])]
+        m["sessions.orbitLinkTurns"] = [.plural("count", ["one": [.arg("shown"), .text(" 个轮次")], "other": [.arg("shown"), .text(" 个轮次")]])]
+        m["sessions.orbitLinkTasks"] = [.plural("count", ["one": [.arg("shown"), .text(" 个任务")], "other": [.arg("shown"), .text(" 个任务")]])]
+        m["sessions.orbitLinkLastRun"] = [.text("上次"), .arg("word")]
+        m["sessions.orbitLinkLastRunTurns"] = [.text("上次"), .arg("word"), .text("，"), .arg("turns")]
+        m["sessions.orbitLinkActiveRun"] = [.text("第 "), .arg("number"), .text(" 次运行")]
+        m["sessions.orbitLinkCountDone"] = [.arg("count"), .text(" 个已完成")]
+        m["sessions.orbitLinkRun"] = [.text("运行")]
+        m["sessions.orbitLinkRunStarted"] = [.text("已开始运行")]
+        m["sessions.deliveryLineEvidenceSubmitted"] = [.text("已提交证据第 "), .arg("revision"), .text(" 版："), .arg("task")]
+        m["sessions.deliveryLineEvidenceMovedIn"] = [.text("证据第 "), .arg("revision"), .text(" 版已移入："), .arg("task")]
+        m["sessions.deliveryLineDependentReady"] = [.text("现在可以开始："), .arg("task")]
+        m["sessions.deliveryLineDispatchRefused"] = [.text("无法开始："), .arg("task")]
+        m["sessions.deliveryLineBlockerRaised"] = [.text("已报告阻塞："), .arg("task")]
+        m["sessions.deliveryLineRunStopped"] = [.text("运行已停止："), .arg("task")]
+        m["sessions.deliveryLineCriterionUnlanded"] = [.plural("count", ["one": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")], "other": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")]])]
+        m["sessions.deliveryLineLanded"] = [.plural("count", ["one": [.text("唯一的验收标准已落地")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地")]])]
+        m["sessions.deliveryLineLandedHeld"] = [.plural("count", ["one": [.text("唯一的验收标准已落地，暂未记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，暂未记为已完成")]])]
+        m["sessions.deliveryLineLandedDone"] = [.plural("count", ["one": [.text("唯一的验收标准已落地，已记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，已记为已完成")]])]
+        m["sessions.deliveryLineLooksFinished"] = [.text("看起来已完成，尚未记为已完成")]
+        m["sessions.deliveryLineSettledUnmerged"] = [.plural("count", ["one": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")], "other": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")]])]
+        m["sessions.deliveryLineMerged"] = [.plural("count", ["one": [.text("已合并到 main："), .arg("count"), .text(" 个任务")], "other": [.text("已合并到 main："), .arg("count"), .text(" 个任务")]])]
+        m["sessions.deliveryLineCriteriaApproved"] = [.text("验收标准提案已批准")]
+        m["sessions.deliveryLineCriteriaRejected"] = [.text("验收标准提案已拒绝")]
+        m["sessions.deliveryLineNobodyHasThis"] = [.text("无人处理："), .arg("task")]
+        m["sessions.deliveryLineEvidenceUndecided"] = [.text("证据仍未裁定："), .arg("task")]
+        m["sessions.deliveryLineSentToSession"] = [.text("已发送给此会话 · "), .arg("time")]
+        m["sessions.deliveryLineSessionTold"] = [.text("此会话收到的内容")]
+        m["sessions.decisionRailOpenQuestions"] = [.text("待处理的问题")]
+        m["sessions.decisionRailUnread"] = [.text("待处理的问题：无法读取此队列。")]
+        m["sessions.decisionRailWaitingOnYou"] = [.text("等待你处理")]
+        m["sessions.decisionRailWaitingCount"] = [.arg("count"), .text(" 项等待你处理")]
+        m["sessions.decisionRailNeedsDecision"] = [.arg("count"), .text(" 项需要你决定")]
+        m["sessions.decisionRailResubmit"] = [.arg("count"), .text(" 项待重新提交")]
+        m["sessions.decisionRailReadyToStart"] = [.text("可以开始")]
+        m["sessions.decisionRailConfirmDone"] = [.text("确认完成："), .arg("title")]
+        m["sessions.decisionRailWeakening"] = [.text("一项放宽此项目验收标准的更改需要你决定")]
+        m["sessions.decisionRailGoToCard"] = [.text("前往对应卡片")]
+    }
+
+    private static func fillSessionsZhHans28(_ m: inout [String: [Node]]) {
+        m["sessions.decisionRailGoToNext"] = [.text("前往下一张卡片")]
+        m["sessions.decisionRailNoCriterion"] = [.text("未指明验收标准")]
+        m["sessions.decisionRailRevision"] = [.text("第 "), .arg("revision"), .text(" 版")]
+        m["sessions.decisionRailNoDecision"] = [.text("无法对此证据记录决定")]
+        m["sessions.decisionRailWaitingAction"] = [.text("这是你自己提交的内容，也只有你能解决：请再提交一版证据，并引用此工作所对应的项目验收标准。在此之前，无论是此会话还是其他会话，都无法在这里记录决定。")]
+        m["sessions.reviewCardOpen"] = [.text("打开查看")]
+        m["sessions.planUsageRemaining"] = [.text("剩余 "), .arg("percent"), .text("%")]
+        m["sessions.planUsageExtra"] = [.text("额外用量")]
+        m["sessions.planUsageExtraUsed"] = [.text("已用 "), .arg("amount")]
+        m["sessions.planUsageOpenClaude"] = [.text("打开 claude.ai 用量页面")]
+        m["sessions.planUsageResetsLeft"] = [.plural("count", ["one": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")], "other": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")]])]
+        m["sessions.planUsageResetsMaybe"] = [.text("每周限额即将用完。如果你的套餐包含每周重置，可在 claude.ai 上使用。")]
+        m["sessions.managedNoticeAttemptAt"] = [.text("第 "), .arg("attempt"), .text(" 次尝试 · 下次自动尝试时间："), .arg("time")]
+        m["sessions.managedNoticeAttemptDue"] = [.text("第 "), .arg("attempt"), .text(" 次尝试 · 一有工作等待就会自动再试")]
+        m["sessions.managedNoticeNeedsModel"] = [.arg("runner"), .text(" 需要一个模型")]
+        m["sessions.managedNoticeNeedsModelDetail"] = [.text("这里没有已登录的账号，你的 API 密钥也都无法在此运行。连接一个即可立即开始。")]
+        m["sessions.managedNoticeConnectModel"] = [.text("连接模型")]
+        m["sessions.managedNoticeOpen"] = [.text("打开 "), .arg("runner")]
+        m["sessions.managedNoticeRegisterOwn"] = [.text("注册你自己的机器")]
+        m["sessions.listSheetTitle"] = [.text("搜索会话")]
+        m["sessions.listSheetCloseHint"] = [.text("关闭 (Esc)")]
+        m["sessions.listSheetResults"] = [.plural("count", ["one": [.arg("count"), .text(" 个结果")], "other": [.arg("count"), .text(" 个结果")]])]
+        m["sessions.listSheetScope"] = [.text("ID、标题、消息、智能体和任务")]
+        m["sessions.listSheetInAgent"] = [.text("匹配智能体")]
+        m["sessions.consoleMoreCallsOf"] = [.arg("done"), .text("/"), .arg("total")]
+        m["sessions.consoleMoreSpentOf"] = [.arg("spent"), .text(" / "), .arg("limit")]
+        m["sessions.consoleMoreHiddenCalls"] = [.text("其余 "), .arg("count"), .text(" 个")]
+        m["sessions.consoleMoreCantComplete"] = [.text("该会话目前无法完成。")]
+        m["sessions.consoleMoreCompleteFailed"] = [.text("无法完成该会话。")]
+        m["sessions.consoleMoreCantOpen"] = [.text("该会话目前无法移到开启。")]
+        m["sessions.consoleMorePurgeFailed"] = [.text("无法永久删除该会话。")]
+        m["sessions.consoleMoreTagCreateFailed"] = [.text("无法创建标签。")]
+        m["sessions.consoleMoreTagUpdateFailed"] = [.text("无法更新标签。")]
+        m["sessions.consoleMoreTagDeleteFailed"] = [.text("无法删除标签。")]
+        m["sessions.consoleMoreStartingRun"] = [.text("正在开始新的运行…")]
+        m["sessions.consoleMoreStartAgainFailed"] = [.text("无法重新开始")]
+        m["sessions.consoleMoreMoveFailed"] = [.text("无法移动该会话")]
+        m["sessions.consoleMoreAccountResumeFailed"] = [.text("无法恢复该账号")]
+        m["sessions.consoleMoreChangeFailed"] = [.text("无法应用更改")]
+        m["sessions.consoleMoreResumeUnverified"] = [.text("无法确认该会话能否恢复。请检查网络连接后重试。")]
+        m["sessions.consoleMoreRetrying"] = [.text("连接出现问题，正在重试…")]
+        m["sessions.consoleMoreStartFailed"] = [.text("无法启动会话")]
+        m["sessions.consoleMoreInterruptFailed"] = [.text("中断失败")]
+        m["sessions.consoleMoreRetryFailed"] = [.text("重试失败")]
+        m["sessions.consoleMoreSendAsWrittenFailed"] = [.text("按原文发送失败")]
+        m["sessions.consoleMoreAttachmentsUnread"] = [.text("无法读取其附件。")]
+        m["sessions.consoleMoreFileUnreadable"] = [.text("无法读取 "), .arg("name")]
+        m["sessions.consoleMorePasteUnreadable"] = [.text("无法读取粘贴的图片")]
+        m["sessions.consoleMoreDriveUploadFailed"] = [.text("无法将 "), .arg("name"), .text(" 上传到网盘")]
+        m["sessions.consoleMoreReplyFailed"] = [.text("回复失败")]
+        m["sessions.consoleMoreApprovalFailed"] = [.text("批准失败")]
+        m["sessions.readerLinkRunFailed"] = [.text("无法启动任务 — "), .arg("reason"), .text("。")]
+        m["sessions.readerLinkRunRefused"] = [.text("服务器拒绝了该请求")]
+    }
 }

@@ -194,7 +194,6 @@ extension OrbitL10n {
         public static let pushScheduleDateToday = "server.pushScheduleDateToday"
         public static let pushScheduleDateTomorrow = "server.pushScheduleDateTomorrow"
         public static let pushScheduleDateYesterday = "server.pushScheduleDateYesterday"
-        public static let pushScheduleDateAt = "server.pushScheduleDateAt"
         public static let pushConditionAgeMinutes = "server.pushConditionAgeMinutes"
         public static let pushConditionAgeHours = "server.pushConditionAgeHours"
         public static let pushConditionAgeDays = "server.pushConditionAgeDays"
@@ -440,883 +439,925 @@ extension OrbitL10n {
         public static let feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
     }
 
-    static let serverEn: [String: [Node]] = [
-        "server.notFound": [.text("Not found")],
-        "server.pushRunnerDefaultName": [.text("Your runner")],
-        "server.pushRunnerOffline": [.arg("machine"), .text(" is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back.")],
-        "server.pushRunnerOnline": [.arg("machine"), .text(" is back online.")],
-        "server.pushHeldMessage": [.text("Your message wasn't sent: it couldn't be translated.")],
-        "server.pushApprovalBody": [.text("Needs your reply · "), .arg("toolName")],
-        "server.pushApprovalBodyFallback": [.text("Not reviewed by the coordinator · Needs your reply · "), .arg("toolName")],
-        "server.pushAgentMessageFallback": [.text("Not reviewed by the coordinator · "), .arg("body")],
-        "server.pushEngineSignedOut": [.arg("engine"), .text(" signed out — sessions on this runner won't start until you sign in again.")],
-        "server.pushProjectDoneTitle": [.arg("title"), .text(" is done")],
-        "server.pushProjectDoneBody": [.text("Orbit recorded it: all "), .arg("count"), .text(" criteria met and on main.")],
-        "server.pushLandingGateFlagged": [.text("Policy Gate flagged a landing into "), .arg("branch"), .text(" for your review")],
-        "server.pushLandingReadyToApprove": [.text("Ready to approve landing into "), .arg("branch"), .text(" ("), .plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]]), .text(")")],
-        "server.pushConfirmationRaisedWithCount": [.text("Coordinator raised this for your decision · "), .arg("count"), .text(" to decide")],
-        "server.pushConfirmationRaised": [.text("Coordinator raised this for your confirmation")],
-        "server.pushConfirmationProblems": [.plural("count", ["one": [.arg("count"), .text(" problem found after you confirmed")], "other": [.arg("count"), .text(" problems found after you confirmed")]])],
-        "server.pushWatchMatchedTitle": [.text("Watch matched")],
-        "server.pushWakeupReasonRunnerOffline": [.text("the runner is offline")],
-        "server.pushWakeupReasonSessionFailed": [.text("the session failed")],
-        "server.pushWakeupReasonTurnQueued": [.text("its turn is queued and has not started")],
-        "server.pushLoopMissedBody": [.text("Wakeup loop missed "), .plural("ticks", ["one": [.arg("ticks"), .text(" tick")], "other": [.arg("ticks"), .text(" ticks")]]), .text(": "), .arg("reason"), .text(".")],
-        "server.pushWakeupDroppedBody": [.text("Scheduled wakeup dropped: "), .arg("reason"), .text(".")],
-        "server.pushWikiReviewModeManualTitle": [.text("Wiki switched to Manual")],
-        "server.pushWikiReviewModeManualBody": [.arg("title"), .text(": "), .arg("rejected"), .text(" of the last "), .arg("window"), .text(" spot checks were rejected, so nothing applies without your review until you switch the mode back.")],
-        "server.pushWikiVerificationTrippedTitle": [.text("Wiki extraction paused for cooldown")],
-        "server.pushWikiVerificationTrippedBody": [.arg("title"), .text(": "), .arg("unsupported"), .text(" of the last "), .arg("window"), .text(" verified maintenance proposals had no support in their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.")],
-        "server.pushWikiMemoryWritesQuietTitle": [.text("Wiki maintenance saw no memory writes in "), .arg("runs"), .text(" runs")],
-        "server.pushWikiMemoryWritesQuietBody": [.arg("title"), .text(": Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them.")],
-        "server.pushWikiRepositoryAttentionTitle": [.text("Wiki code checks paused for "), .arg("runs"), .text(" runs")],
-        "server.pushWikiRepositoryAttentionBody": [.arg("title"), .text(": "), .arg("detail"), .text(". Fix it in the wiki's Settings.")],
-        "server.pushWikiMaintenanceFailingTitle": [.text("Wiki maintenance failed "), .arg("failures"), .text(" times")],
-        "server.pushWikiMaintenanceFailingBody": [.arg("title"), .text(": nothing new reaches the wiki until a run succeeds.")],
-        "server.pushWikiMaintenanceFailingBodyWithError": [.arg("title"), .text(": nothing new reaches the wiki until a run succeeds. Last error: "), .arg("error")],
-        "server.pushFeishuEventEngineSignedOut": [.text("Engine signed out")],
-        "server.pushFeishuEventAccountNeedsAction": [.text("Account needs action")],
-        "server.pushFeishuEventClaudeRegionBlocked": [.text("Claude is not available on this runner")],
-        "server.pushFeishuEventRunnerUpdating": [.text("Runner updating")],
-        "server.pushFeishuEventRunnerOffline": [.text("Runner offline")],
-        "server.pushFeishuEventRunnerOnline": [.text("Runner back online")],
-        "server.pushFeishuEventConfirmationRaised": [.text("Coordinator raised this for your decision")],
-        "server.pushFeishuEventConfirmationProblems": [.text("Problems found after you confirmed")],
-        "server.pushFeishuEventOwnerRequest": [.text("Request for you")],
-        "server.pushFeishuEventCrossingRequest": [.text("Cross-project request")],
-        "server.pushFeishuEventDecisionCard": [.text("Decision for you")],
-        "server.pushFeishuEventWatchMatched": [.text("Watch matched")],
-        "server.pushFeishuEventLoopMissed": [.text("Wakeup loop missed")],
-        "server.pushFeishuEventWakeupDropped": [.text("Scheduled wakeup dropped")],
-        "server.pushFeishuEventWikiReviewModeManual": [.text("Wiki switched to Manual")],
-        "server.pushFeishuEventWikiReviewModeTiered": [.text("Wiki extraction paused for cooldown")],
-        "server.pushFeishuEventWikiMaintenanceFailing": [.text("Wiki maintenance needs attention")],
-        "server.pushFeishuEventProjectOrphan": [.text("Nobody has this")],
-        "server.pushFeishuEventHeldMessage": [.text("Message not sent")],
-        "server.pushFeishuEventLandingAwaitingOwner": [.text("Merge approval needed")],
-        "server.pushFeishuEventSchedule": [.text("Scheduled task")],
-        "server.pushFeishuEventCondition": [.text("Condition")],
-        "server.pushFeishuEventDefault": [.text("Orbit alert")],
-        "server.pushSettleFinished": [.text("Finished")],
-        "server.pushSettleFailed": [.text("Failed")],
-        "server.pushSettleFailedWithError": [.text("Failed · "), .arg("excerpt")],
-        "server.pushOwnerItemMergeTitle": [.text("Merge "), .arg("source"), .text(" into "), .arg("upstream"), .text("?")],
-        "server.pushOwnerItemMergeBody": [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]]), .text(" passed checks on the combined tree")],
-        "server.pushOwnerItemCoordinatorQuestionTitle": [.text("The coordinator has a question")],
-        "server.pushOwnerItemFusePausedTitle": [.text("The coordinator paused itself")],
-        "server.pushOwnerItemLandedWithoutConfirmationTitle": [.text("Landed without your confirmation")],
-        "server.pushOwnerItemEscalatedLeaseExpired": [.text("Now yours — no report from the runner for "), .arg("minutes"), .text("m")],
-        "server.pushOwnerItemEscalatedCoordinatorEnded": [.text("Now yours — the coordinator conversation ended")],
-        "server.pushOwnerItemEscalatedChainLimit": [.text("Now yours — the 3rd failure in this chain")],
-        "server.pushOwnerItemEscalatedHandedOver": [.text("Now yours — the coordinator handed it over")],
-        "server.pushOwnerItemEscalatedNoCoordinator": [.text("Now yours — this project has no coordinator")],
-        "server.pushOwnerItemEscalatedUnreachable": [.text("Now yours — the coordinator can’t take messages")],
-        "server.pushOwnerItemEscalatedNoOneActed": [.text("Now yours — no one acted on this for "), .arg("span")],
-        "server.pushOwnerItemWaitedAWhile": [.text("a while")],
-        "server.pushSpanSeconds": [.arg("count"), .text("s")],
-        "server.pushSpanMinutes": [.arg("count"), .text("m")],
-        "server.pushSpanHours": [.arg("count"), .text("h")],
-        "server.pushSpanHoursMinutes": [.arg("hours"), .text("h "), .arg("minutes"), .text("m")],
-        "server.pushSpanDays": [.arg("count"), .text("d")],
-        "server.pushSpanDaysHours": [.arg("days"), .text("d "), .arg("hours"), .text("h")],
-        "server.pushCoordinatorHealthNoCoordinator": [.text("Now yours — this project has no coordinator")],
-        "server.pushCoordinatorHealthSessionDeleted": [.text("Now yours — coordinator session was deleted")],
-        "server.pushCoordinatorHealthSessionFailed": [.text("Now yours — coordinator session failed")],
-        "server.pushCoordinatorHealthSessionEnded": [.text("Now yours — the coordinator conversation ended")],
-        "server.pushCoordinatorHealthRunnerOffline": [.text("Now yours — coordinator runner offline "), .arg("op"), .text("15m")],
-        "server.pushCoordinatorHealthIdleNoActivity": [.text("Now yours — coordinator idle with no activity for "), .arg("window")],
-        "server.pushFuseSelfStartedTurns": [.text("It started "), .arg("observed"), .text(" turns on its own today — the limit is "), .arg("limit")],
-        "server.pushFuseSessionsOpened": [.text("It opened "), .arg("observed"), .text(" sessions today — the limit is "), .arg("limit")],
-        "server.pushFuseSuccessorRetries": [.text("It retried one piece of work "), .arg("observed"), .text(" times — the limit is "), .arg("limit")],
-        "server.pushFuseDefault": [.text("It spent "), .arg("observed"), .text(" of the "), .arg("limit"), .text(" it may spend on its own today")],
-        "server.pushCrossingTakeOut": [.text("Take a task out of “"), .arg("from"), .text("”?")],
-        "server.pushCrossingMoveBetween": [.text("Move a task from “"), .arg("from"), .text("” to “"), .arg("to"), .text("”?")],
-        "server.pushCrossingAskWork": [.text("“"), .arg("from"), .text("” asks for work in “"), .arg("to"), .text("”")],
-        "server.pushOwnerCardEvidence": [.text("Does this evidence settle the task? · Revision "), .arg("revision")],
-        "server.pushOwnerCardOwnerConfirmation": [.text("Waiting for your confirmation")],
-        "server.pushOwnerCardCriteriaDecision": [.text("A criteria change is waiting for your decision")],
-        "server.pushOwnerCardStandardSet": [.text("Confirm the new criteria?")],
-        "server.pushOwnerCardDoneRequest": [.text("Is this project done?")],
-        "server.pushOwnerCardRecordAsDone": [.text("This project looks finished · Record it as done?")],
-        "server.pushOwnerCardScheduleDefaultTitle": [.text("Scheduled task")],
-        "server.pushOwnerCardScheduleCreate": [.text("Create scheduled task?")],
-        "server.pushOwnerCardScheduleUpdate": [.text("A change to this scheduled task is waiting for you")],
-        "server.pushOwnerRequestDecision": [.text("Decision needed")],
-        "server.pushOwnerRequestSecret": [.text("Secret needed")],
-        "server.pushOwnerRequestManualStep": [.text("Action needed")],
-        "server.pushOwnerRequestConfirm": [.text("Please confirm")],
-        "server.pushOwnerRequestWikiCreate": [.text("Create a wiki?")],
-        "server.pushOwnerRequestSettingsChange": [.text("Confirm settings")],
-        "server.pushOwnerRequestBrowserSignIn": [.text("Sign in needed")],
-        "server.pushOwnerRequestChange": [.text("Setting change")],
-        "server.pushOwnerRequestProjectReopen": [.text("Reopen project?")],
-        "server.pushOwnerRequestGitIdentity": [.text("Git name and email needed")],
-        "server.pushOwnerRequestLandingPolicyChange": [.text("Landing policy change")],
-        "server.pushAccountHealthUnclassified": [.arg("product"), .text(" failed to start "), .arg("count"), .text(" runs on this account. Orbit is using your other accounts.")],
-        "server.pushAccountHealthClassified": [.arg("product"), .text(" can't run on this account. Orbit is using your other accounts and tries this one again from time to time.")],
-        "server.pushAccountHealthClassifiedWithSaid": [.arg("product"), .text(" can't run on this account: \""), .arg("said"), .text("\". Orbit is using your other accounts and tries this one again from time to time.")],
-        "server.pushClaudeRegionBlocked": [.text("Claude Code can’t use Anthropic on "), .arg("machine"), .text(" — its connection is now in "), .arg("region"), .text(". Sessions on Anthropic accounts or keys there wait until you switch provider or move them.")],
-        "server.pushOrphanCoordinatorEndedTitle": [.arg("projectTitle"), .text(": paused")],
-        "server.pushOrphanCoordinatorEndedException": [.text("Its coordinator has ended and an exception is waiting for it.")],
-        "server.pushOrphanCoordinatorEndedEvidence": [.text("Its coordinator has ended and evidence is waiting for it.")],
-        "server.pushOrphanNobodyHasThisTitle": [.arg("projectTitle"), .text(": nobody has this")],
-        "server.pushOrphanLineBlockedTitle": [.arg("projectTitle"), .text(": a landing line is still blocked")],
-        "server.pushOrphanLineBlockedBody": [.text("“"), .arg("itemTitle"), .text("” has held the landings of "), .plural("otherTasks", ["one": [.arg("otherTasks"), .text(" other task")], "other": [.arg("otherTasks"), .text(" other tasks")]]), .text(" for "), .arg("heldSpan"), .text(", and the run that must act on it went idle. The coordinator was told "), .arg("toldSpan"), .text(" ago.")],
-        "server.pushScheduleOverBudgetTitle": [.arg("title"), .text(" skipped a run")],
-        "server.pushScheduleOverBudgetBody": [.text("A run was not started: it had already started "), .plural("runs", ["one": [.arg("runs"), .text(" run")], "other": [.arg("runs"), .text(" runs")]]), .text(" in the past 7 days, as many as you allowed. Its slots run again as older runs leave the 7 days; Run now still starts one.")],
-        "server.pushScheduleFailedTitle": [.arg("title"), .text(" failed")],
-        "server.pushScheduleFailedTitleInARow": [.arg("title"), .text(" failed "), .arg("count"), .text(" runs in a row")],
-        "server.pushScheduleFailedBody": [.text("The last run "), .arg("reason"), .text(". It keeps running until you pause it.")],
-        "server.pushScheduleFailureRunnerUnavailable": [.text("found no runner online")],
-        "server.pushScheduleFailureRunnerFull": [.text("waited for a full runner until its window closed")],
-        "server.pushScheduleFailureQuota": [.text("hit the engine's usage limit")],
-        "server.pushScheduleFailureEngineCrashedBeforeStart": [.text("stopped before its engine started")],
-        "server.pushScheduleFailureReportedFailed": [.text("reported a failure")],
-        "server.pushScheduleFailureNoReport": [.text("ended without a report")],
-        "server.pushScheduleFailureEngineCrashed": [.text("ended when its engine stopped")],
-        "server.pushScheduleFailureApprovalTimeout": [.text("waited 2 hours for an approval with no answer")],
-        "server.pushScheduleFailureRunLimit": [.text("ran past its run limit")],
-        "server.pushScheduleFailureCancelledByOwner": [.text("was stopped by you")],
-        "server.pushScheduleFailureOverBudget": [.text("was over what you allowed this week")],
-        "server.pushScheduleFailureLandingFailed": [.text("could not land on main")],
-        "server.pushScheduleFailureRanEarly": [.text("ran early by Run now")],
-        "server.pushScheduleFailureReportedFailedWithSummary": [.text("reported a failure: "), .arg("summary")],
-        "server.pushScheduleFailureLandingFailedWithSummary": [.text("could not land on main: "), .arg("summary")],
-        "server.pushScheduleHeldTitle": [.arg("title"), .text(" is held")],
-        "server.pushScheduleHeldBody": [.text("It could not start on "), .arg("when"), .text(": "), .arg("reason"), .text(". Nothing runs until "), .arg("until"), .text(" and you resume.")],
-        "server.pushScheduleHeldWorkspaceNotOwnedClause": [.text("the workspace "), .arg("workspace"), .text(" is no longer yours")],
-        "server.pushScheduleHeldWorkspaceNotOwnedUntil": [.text("it is yours again")],
-        "server.pushScheduleHeldWorkspaceDeletedClause": [.text("the workspace "), .arg("workspace"), .text(" was deleted")],
-        "server.pushScheduleHeldWorkspaceDeletedUntil": [.text("it runs in another workspace")],
-        "server.pushScheduleHeldWorkspaceDisabledClause": [.text("the workspace "), .arg("workspace"), .text(" is disabled")],
-        "server.pushScheduleHeldWorkspaceDisabledUntil": [.text("it is enabled")],
-        "server.pushScheduleHeldAgentMissingClause": [.text("the agent \""), .arg("agent"), .text("\" no longer exists")],
-        "server.pushScheduleHeldAgentMissingInWorkspaceClause": [.text("the agent \""), .arg("agent"), .text("\" in workspace "), .arg("workspace"), .text(" no longer exists")],
-        "server.pushScheduleHeldAgentMissingUntil": [.text("it has an agent")],
-        "server.pushScheduleHeldAgentDisabledClause": [.text("the agent \""), .arg("agent"), .text("\" is disabled")],
-        "server.pushScheduleHeldAgentDisabledInWorkspaceClause": [.text("the agent \""), .arg("agent"), .text("\" in workspace "), .arg("workspace"), .text(" is disabled")],
-        "server.pushScheduleHeldAgentDisabledUntil": [.text("it is enabled")],
-        "server.pushScheduleHeldOutsideEnvelopeClause": [.text("it no longer fits what you allowed")],
-        "server.pushScheduleHeldOutsideEnvelopeUntil": [.text("you allow it")],
-        "server.pushScheduleHeldAccessNotEnforceableClause": [.text("the engine it would run on cannot enforce its access level")],
-        "server.pushScheduleHeldAccessNotEnforceableUntil": [.text("it runs on an engine that can")],
-        "server.pushScheduleHeldModeWiderClause": [.text("your account's default permission mode is narrower than its runs use (set it to Default in Settings "), .arg("sep"), .text(" General)")],
-        "server.pushScheduleHeldModeWiderUntil": [.text("your default mode allows it")],
-        "server.pushScheduleHeldNoRepositoryClause": [.text("the workspace "), .arg("workspace"), .text(" has no repository")],
-        "server.pushScheduleHeldNoRepositoryUntil": [.text("it has one")],
-        "server.pushScheduleHeldSessionRefusedClause": [.text("its run's session could not be opened")],
-        "server.pushScheduleHeldSessionRefusedUntil": [.text("that is fixed")],
-        "server.pushScheduleHeldWorktreeDisabledClause": [.text("the workspace "), .arg("workspace"), .text(" has worktrees disabled")],
-        "server.pushScheduleHeldWorktreeDisabledUntil": [.text("worktrees are enabled")],
-        "server.pushScheduleHeldDefaultAgent": [.text("its agent")],
-        "server.pushScheduleHeldDefaultWorkspace": [.text("its workspace")],
-        "server.pushScheduleApprovalTitle": [.arg("title"), .text(" wants to run a command")],
-        "server.pushScheduleApprovalBody": [.text("If nobody answers by "), .arg("deadline"), .text(" this run fails; the next one starts "), .arg("next"), .text(".")],
-        "server.pushScheduleWidenTitleLand": [.text("Let "), .arg("title"), .text(" land on main?")],
-        "server.pushScheduleWidenTitleAccessLevel": [.text("Let "), .arg("title"), .text(" open PRs?")],
-        "server.pushScheduleWidenTitleRunsPerWeek": [.text("Let "), .arg("title"), .text(" run more often?")],
-        "server.pushScheduleWidenTitleWorkspace": [.text("Let "), .arg("title"), .text(" run in "), .arg("workspace"), .text("?")],
-        "server.pushScheduleWidenTitleProbeCommand": [.text("Let "), .arg("title"), .text(" check with a new command?")],
-        "server.pushScheduleWidenTitleDiagnosticCommands": [.text("Let "), .arg("title"), .text(" run new diagnostic commands?")],
-        "server.pushScheduleWidenBody": [.arg("reason"), .text(" Now: "), .arg("now"), .text(". Asked: "), .arg("asked")],
-        "server.pushScheduleWidenBodyNoReason": [.text("Now: "), .arg("now"), .text(". Asked: "), .arg("asked")],
-        "server.pushScheduleFiringTitle": [.arg("title"), .text(": "), .arg("condition"), .text(", read "), .arg("reading")],
-        "server.pushScheduleFiringTitleFallback": [.arg("title"), .text(": its condition fired")],
-        "server.pushScheduleFiringBodyChangedFallback": [.text("The condition fired and the run reported a change.")],
-        "server.pushScheduleFiringBodyNoChange": [.text("The condition fired and the run found nothing to report.")],
-        "server.pushScheduleFiringBodyNoChangeWithSummary": [.text("The condition fired and the run found nothing to report. "), .arg("summary")],
-        "server.pushScheduleGoalReachedTitle": [.arg("title"), .text(" ended itself")],
-        "server.pushScheduleGoalReachedBody": [.text("A run found nothing left to watch and ended this scheduled task. Undo resumes it.")],
-        "server.pushScheduleReportedLateTitle": [.arg("title"), .text(" reported after all")],
-        "server.pushSchedulePlannedEndBody": [.text("Stopped as planned after "), .plural("runs", ["one": [.arg("runs"), .text(" run")], "other": [.arg("runs"), .text(" runs")]])],
-        "server.pushScheduleOnceMissedTitle": [.arg("title"), .text(" did not run")],
-        "server.pushScheduleOnceMissedBody": [.text("Its one run was missed, and nothing else will run.")],
-        "server.pushScheduleDateToday": [.text("today")],
-        "server.pushScheduleDateTomorrow": [.text("tomorrow")],
-        "server.pushScheduleDateYesterday": [.text("yesterday")],
-        "server.pushScheduleDateAt": [.arg("day"), .text(" "), .arg("time")],
-        "server.pushConditionAgeMinutes": [.plural("count", ["one": [.arg("count"), .text(" minute")], "other": [.arg("count"), .text(" minutes")]])],
-        "server.pushConditionAgeHours": [.plural("count", ["one": [.arg("count"), .text(" hour")], "other": [.arg("count"), .text(" hours")]])],
-        "server.pushConditionAgeDays": [.plural("count", ["one": [.arg("count"), .text(" day")], "other": [.arg("count"), .text(" days")]])],
-        "server.pushConditionReasonTimeout": [.text("The check timed out "), .arg("count"), .text(" times in a row.")],
-        "server.pushConditionReasonError": [.text("The check failed "), .arg("count"), .text(" times in a row.")],
-        "server.pushConditionReasonRunnerOffline": [.text("No reading has arrived for "), .arg("age"), .text(": its runner may be offline.")],
-        "server.pushConditionReasonRunnerAsleep": [.text("Its runner is asleep, so nothing is checking it.")],
-        "server.pushConditionLastReading": [.text("The last reading was "), .arg("reading"), .text(", "), .arg("age"), .text(" ago.")],
-        "server.pushConditionNeverRead": [.text("It has not been read yet.")],
-        "server.pushConditionUnknownTitle": [.text("Can't read: "), .arg("text")],
-        "server.pushConditionUnknownBody": [.arg("reason"), .text(" "), .arg("last")],
-        "server.pushConditionStillWaitingTitle": [.text("Still waiting for "), .arg("text"), .text(". Keep waiting?")],
-        "server.pushConditionStillWaitingBody": [.text("It has not held in "), .arg("days"), .text(" days.")],
-        "server.emailAdminDefaultName": [.text("An administrator")],
-        "server.emailWelcomeSubject": [.text("Welcome to Orbit, "), .arg("firstName")],
-        "server.emailWelcomeHeading": [.text("Your Orbit account is ready")],
-        "server.emailWelcomeIntro": [.text("Hi "), .arg("firstName"), .text(", an account for "), .tag(0, [.arg("email")]), .text(" is open on "), .tag(1, [.arg("host")]), .text(". "), .arg("signInLine")],
-        "server.emailWelcomeSignInGoogle": [.text("Sign in with Google, using that same address.")],
-        "server.emailWelcomeSignInAdminPassword": [.arg("admin"), .text(" added you to Orbit. Sign in with this email address and the password "), .arg("admin"), .text(" gave you.")],
-        "server.emailWelcomeSignInAdminPasswordless": [.arg("admin"), .text(" added you to Orbit. Sign in with Google, using this address.")],
-        "server.emailWelcomeCta": [.text("Open Orbit")],
-        "server.emailWelcomeCtaText": [.text("Open Orbit: "), .arg("origin")],
-        "server.emailWelcomeStep1ManagedTitle": [.text("Your runner is being prepared")],
-        "server.emailWelcomeStep1ManagedBody": [.text("Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install.")],
-        "server.emailWelcomeStep1SelfTitle": [.text("Connect a computer")],
-        "server.emailWelcomeStep1SelfBody": [.text("Install the runner from Settings → Runners. Your agents run there, with that machine's access.")],
-        "server.emailWelcomeStep2Title": [.text("Start your first session")],
-        "server.emailWelcomeStep2Body": [.text("Pick a workspace, describe what you want done, and an agent starts working on it.")],
-        "server.emailWelcomeStep3Title": [.text("Keep an eye on it from anywhere")],
-        "server.emailWelcomeStep3Body": [.text("Turn tasks into tracked work and get notified when an agent needs you.")],
-        "server.emailWelcomeFooter": [.text("You are receiving this one-time email because an account was created for "), .arg("email"), .text(" on "), .arg("host"), .text(". If that wasn't you, reply to this email to reach the administrator.")],
-        "server.emailSessionInviteUntitledSession": [.text("Untitled session")],
-        "server.emailSessionInviteSubject": [.arg("owner"), .text(" invited you to reply in “"), .arg("title"), .text("”")],
-        "server.emailSessionInviteBody": [.arg("owner"), .text(" invited you to a conversation on Orbit. You can read it and send messages; they go to "), .arg("owner"), .text("’s agent and run on "), .arg("owner"), .text("’s machine.")],
-        "server.emailSessionInviteCta": [.text("Open conversation")],
-        "server.emailSessionInviteCtaText": [.text("Open conversation: "), .arg("link")],
-        "server.emailSessionInviteOrOpen": [.text("Or open "), .tag(0, [.arg("displayLink")])],
-        "server.emailSessionInviteSignIn": [.text("Sign in as "), .arg("email"), .text(" to open it.")],
-        "server.ownerRequestTitleSettingsChange": [.plural("count", ["one": [.text("Change "), .arg("count"), .text(" setting?")], "other": [.text("Change "), .arg("count"), .text(" settings?")]])],
-        "server.ownerRequestTitleBrowserSignIn": [.text("Sign in to "), .arg("site")],
-        "server.ownerRequestTitleWikiCreate": [.text("Create a wiki for "), .arg("repository"), .text("?")],
-        "server.ownerRequestTitleGitIdentity": [.text("Git on "), .arg("runner"), .text(" needs a name and email for "), .arg("repository")],
-        "server.ownerRequestTitleProjectReopen": [.text("Reopen project “"), .arg("project"), .text("”?")],
-        "server.ownerRequestTitleLandingPolicyChange": [.text("Update landing policy for “"), .arg("project"), .text("”?")],
-        "server.helpCategoryGetStarted": [.text("Get started")],
-        "server.helpCategoryWorkspacesAndSessions": [.text("Workspaces & sessions")],
-        "server.helpCategoryProjectsAndTasks": [.text("Projects & tasks")],
-        "server.helpCategoryWiki": [.text("Wiki")],
-        "server.helpCategoryMachinesAndEngines": [.text("Machines & engines")],
-        "server.helpCategoryModelsKeysAndAccounts": [.text("Models, keys & accounts")],
-        "server.helpCategoryPhoneAndDesktopApps": [.text("Phone & desktop apps")],
-        "server.helpCategoryIntegrationsAndApi": [.text("Integrations & API")],
-        "server.helpCategoryAdminAndSelfHosting": [.text("Admin & self-hosting")],
-        "server.helpAskSourcesHeader": [.text("Sources:")],
-        "server.helpAskNoKey": [.text("This Orbit server has no DeepSeek key, so Ask cannot answer.")],
-        "server.helpAskUnreachable": [.text("DeepSeek could not be reached, or took too long. Ask again.")],
-        "server.helpAskBadStatus": [.text("DeepSeek answered "), .arg("status"), .text(". Ask again in a moment.")],
-        "server.helpAskEmptyAnswer": [.text("DeepSeek returned no answer. Ask again.")],
-        "server.helpAskGenericFailed": [.text("Orbit could not answer this one. Ask again.")],
-        "server.helpAskStaleError": [.text("The answer did not arrive. Ask again.")],
-        "server.errHelpUnknownLanguage": [.text("unknown help language: "), .arg("language")],
-        "server.errHelpArticleNotFound": [.text("no such help article")],
-        "server.errHelpAskContentEmpty": [.text("content is the question, and it has to say something")],
-        "server.errHelpAskContentTooLong": [.text("content must be at most "), .arg("max"), .text(" characters")],
-        "server.errHelpAskNoKey": [.text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.")],
-        "server.errHelpAskFull": [.text("This Ask is as long as one can be. Start a new question.")],
-        "server.errHelpAskWorking": [.text("The last question is still being answered.")],
-        "server.errHelpAskNotFound": [.text("no such question")],
-        "server.errHelpAskNoAdmin": [.text("There is no other admin on this Orbit to send the question to.")],
-        "server.errFeishuOpenWorkspaceRequired": [.text("Choose the workspace that sessions other people start open in before opening the bot to them.")],
-        "server.errFeishuAppTaken": [.text("This Feishu app is already connected to another Orbit account.")],
-        "server.errFeishuNotAllowed": [.text("An administrator has turned off Feishu bots on this Orbit server.")],
-        "server.errFeishuNoApp": [.text("No Feishu app is connected to this account.")],
-        "server.errFeishuNoOwner": [.text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")],
-        "server.errFeishuAppOff": [.text("This Feishu app is switched off. Switch it on to send a test message.")],
-        "server.errFeishuSecretUnreadable": [.text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")],
-        "server.errFeishuSendFailed": [.text("Feishu did not deliver the test message ("), .arg("reason"), .text(").")],
-        "server.errFeishuCredentialsEmpty": [.text("Enter both the App ID and the App Secret.")],
-        "server.errFeishuCredentialsRejected": [.text("Feishu did not accept this App ID and App Secret: "), .arg("reason"), .text(" (code "), .arg("code"), .text("). Nothing was saved.")],
-        "server.errFeishuUnreachable": [.text("Orbit could not check these credentials with "), .arg("host"), .text(" ("), .arg("reason"), .text("). Nothing was saved; try again.")],
-        "server.errFeishuChatTicketInvalid": [.text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")],
-        "server.errFeishuChatBotRemoved": [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")],
-        "server.errFeishuChatUsesAppSettings": [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")],
-        "server.errFeishuChatNotFound": [.text("No such connected group.")],
-        "server.errWorkspaceNotFound": [.text("No such workspace.")],
-        "server.errSessionEnded": [.text("the session has ended")],
-        "server.errSessionInTrash": [.text("the session is in Trash")],
-        "server.errSessionNoRunner": [.text("This workspace has no runner attached yet.")],
-        "server.errWorkspaceDisabled": [.text("This workspace is disabled.")],
-        "server.errTranslationFailed": [.text("Your message couldn't be translated.")],
-        "server.feishuOpenInOrbit": [.text("Open in Orbit")],
-        "server.feishuDetailsHidden": [.text("Details hidden by your settings")],
-        "server.feishuCutNote": [.text("(Cut to fit a Feishu card. The rest is in Orbit.)")],
-        "server.feishuTooLongNote": [.text("This alert is too long for a Feishu card. Open it in Orbit to see it.")],
-        "server.feishuReplyHint": [.text("Reply to this message to reply to the session.")],
-        "server.feishuAnswerInOrbit": [.text("Answer this in Orbit.")],
-        "server.feishuUntitledSession": [.text("Untitled session")],
-        "server.feishuStartedBySomeone": [.text("a Feishu user")],
-        "server.feishuStartedBySomeGroup": [.text("a group")],
-        "server.feishuStartedByDirect": [.text("Started by "), .arg("who"), .text(" in a direct message")],
-        "server.feishuStartedByGroup": [.text("Started by "), .arg("who"), .text(" in "), .arg("group")],
-        "server.feishuApprovalsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])],
-        "server.feishuApprovalsCount": [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])],
-        "server.feishuStatusFinished": [.text("Finished")],
-        "server.feishuStatusFailed": [.text("Failed")],
-        "server.feishuAgentSentMessage": [.text("The agent sent you a message")],
-        "server.feishuNeedsYourReplyTool": [.text("Needs your reply · "), .arg("tool")],
-        "server.feishuAgentAskedQuestion": [.text("The agent asked you a question")],
-        "server.feishuConfirmPrefix": [.text("Confirm: "), .arg("kind")],
-        "server.feishuAllowOnce": [.text("Allow once")],
-        "server.feishuDeny": [.text("Deny")],
-        "server.feishuSubmit": [.text("Submit")],
-        "server.feishuChooseOne": [.text("Choose one")],
-        "server.feishuChooseOneOrMore": [.text("Choose one or more")],
-        "server.feishuOrTypeOwnAnswer": [.text("Or type your own answer")],
-        "server.feishuProjectCreateBind": [.text("This session becomes this project's coordinator.")],
-        "server.feishuProjectCreateNew": [.text("A new coordinator session opens.")],
-        "server.feishuProjectCreateNewInWorkspace": [.text("A new coordinator session opens in "), .arg("workspace"), .text(".")],
-        "server.feishuProjectCreateNewWithCurrent": [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens.")],
-        "server.feishuProjectCreateNewWithCurrentInWorkspace": [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens in "), .arg("workspace"), .text(".")],
-        "server.feishuOwnerItemApproveMerge": [.text("Merge to main needs your approval")],
-        "server.feishuOwnerItemCoordinatorQuestion": [.text("The coordinator has a question")],
-        "server.feishuOwnerItemEscalated": [.text("Escalated to you")],
-        "server.feishuOwnerItemFusePaused": [.text("The coordinator paused itself")],
-        "server.feishuOwnerItemLandedWithoutConfirmation": [.text("Landed without your confirmation")],
-        "server.feishuOrbitCardTaskCreate": [.text("Create a task")],
-        "server.feishuOrbitCardTaskBatch": [.text("Create tasks")],
-        "server.feishuOrbitCardProjectCreate": [.text("Create a project")],
-        "server.feishuOrbitCardAgentCreate": [.text("Create a workspace")],
-        "server.feishuOrbitCardAgentUpdate": [.text("Change a workspace")],
-        "server.feishuOrbitCardAgentDelete": [.text("Delete a workspace")],
-        "server.feishuOrbitCardRunnerDelete": [.text("Delete a runner")],
-        "server.feishuOrbitCardBrowserClearLogins": [.text("Clear saved logins")],
-        "server.feishuOrbitCardDagChange": [.text("Restructure dependencies")],
-        "server.feishuOrbitCardBlockerResolve": [.text("Resolve a blocker")],
-        "server.feishuOrbitCardSkipMergeCheck": [.text("Land without the merge check")],
-        "server.feishuOrbitCardUpdateIntegration": [.text("Change the merge check")],
-        "server.feishuOrbitCardProviderCreate": [.text("Add a provider")],
-        "server.feishuOrbitCardProviderUpdate": [.text("Change a provider")],
-        "server.feishuOrbitCardProviderDelete": [.text("Remove a provider")],
-        "server.feishuOrbitCardFallback": [.text("Orbit confirmation")],
-        "server.feishuConnectGroupTitle": [.text("Connect this group")],
-        "server.feishuConnectGroupNamedTitle": [.text("Connect "), .arg("chatName")],
-        "server.feishuConnectGroupButton": [.text("Choose settings")],
-        "server.feishuConnectGroupBody": [.text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")],
-        "server.feishuConnectGroupExpiry": [.plural("minutes", ["one": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minute.")], "other": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minutes.")]])],
-        "server.feishuPickerTitle": [.text("Choose a default workspace")],
-        "server.feishuPickerBody": [.text("New messages here start a session in your default workspace. Choose one, then send your message again.")],
-        "server.feishuPickerChosenTitle": [.text("Default workspace set")],
-        "server.feishuPickerChosenBody": [.text("New messages here start a session in "), .arg("name"), .text(". Send your message again to start one.")],
-        "server.feishuStatusEmptyTitle": [.text("Nothing is waiting on you")],
-        "server.feishuStatusEmptyBody": [.text("Nothing in Orbit is waiting on you right now.")],
-        "server.feishuStatusWaitingTitle": [.text("Waiting on you · "), .arg("count")],
-        "server.feishuStatusMore": [.text("And "), .arg("count"), .text(" more in Orbit.")],
-        "server.feishuReplyCutNote": [.text("(Cut to fit a Feishu message. The rest is in Orbit.)")],
-        "server.feishuReplyCutNoteGroup": [.text("(Cut to fit a Feishu message.)")],
-        "server.feishuOutcomeNoLongerWaiting": [.text("No longer waiting in Orbit · "), .arg("time")],
-        "server.feishuOutcomeAllowedInFeishu": [.text("Allowed in Feishu · "), .arg("time")],
-        "server.feishuOutcomeAllowedInOrbit": [.text("Allowed in Orbit · "), .arg("time")],
-        "server.feishuOutcomeAllowed": [.text("Allowed · "), .arg("time")],
-        "server.feishuOutcomeDeniedInFeishu": [.text("Denied in Feishu · "), .arg("time")],
-        "server.feishuOutcomeDeniedInOrbit": [.text("Denied in Orbit · "), .arg("time")],
-        "server.feishuOutcomeDenied": [.text("Denied · "), .arg("time")],
-        "server.feishuOutcomeAnsweredInFeishu": [.text("Answered in Feishu · "), .arg("time")],
-        "server.feishuOutcomeAnsweredInOrbit": [.text("Answered in Orbit · "), .arg("time")],
-        "server.feishuOutcomeAnswered": [.text("Answered · "), .arg("time")],
-        "server.feishuOutcomeResolvedInOrbit": [.text("Resolved in Orbit · "), .arg("time")],
-        "server.feishuCoordinatorFallbackPrefix": [.text("Not reviewed by the coordinator · ")],
-        "server.feishuCardWorking": [.text("Working…")],
-        "server.feishuCardAllowed": [.text("Allowed.")],
-        "server.feishuCardDenied": [.text("Denied.")],
-        "server.feishuCardAnswered": [.text("Answer sent.")],
-        "server.feishuCardIncomplete": [.text("Answer every question, then submit.")],
-        "server.feishuCardQuestionHidden": [.text("This question is answered in Orbit. Open it in Orbit to answer.")],
-        "server.feishuCardStale": [.text("Already answered in Orbit.")],
-        "server.feishuCardOff": [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")],
-        "server.feishuCardRemember": [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")],
-        "server.feishuCardOpenInOrbit": [.text("Answer this in Orbit.")],
-        "server.feishuOwnerConnected": [.text("You're connected as the owner of this Orbit bot.")],
-        "server.feishuOwnerExpired": [.text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.")],
-        "server.feishuOwnerInvalid": [.text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).")],
-        "server.feishuOwnerGroup": [.text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.")],
-        "server.feishuOwnerDisconnected": [.text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.")],
-        "server.feishuOwnerTest": [.text("This is a test message from Orbit. Your alerts will arrive here.")],
-        "server.feishuOwnerStranger": [.text("This bot only takes direct messages from its owner.")],
-        "server.feishuOwnerNoOwner": [.text("This bot isn't set up yet.")],
-        "server.feishuOwnerStrangerCard": [.text("Only the owner of this bot can answer this card.")],
-        "server.feishuDirectNonText": [.text("Only text messages are supported for now.")],
-        "server.feishuDirectHelp": [.text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")],
-        "server.feishuDirectNotLinked": [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")],
-        "server.feishuDirectNoWorkspace": [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")],
-        "server.feishuDirectStarted": [.text("Started · "), .arg("title"), .text(" · "), .arg("workspace")],
-        "server.feishuDirectNotStarted": [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")],
-        "server.feishuDirectNotSent": [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")],
-        "server.feishuDirectWorkspaceGone": [.text("That workspace is no longer in Orbit. Send a new message to choose another.")],
-        "server.feishuDirectWorkspaceChosen": [.text("Default workspace: "), .arg("name")],
-        "server.feishuOpenDirectStarted": [.text("Started · "), .arg("title")],
-        "server.feishuOpenDirectNotLinked": [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")],
-        "server.feishuOpenDirectNotStarted": [.text("Nothing was started: "), .arg("reason"), .text(".")],
-        "server.feishuOpenDirectNotSent": [.text("This wasn't sent to the session: "), .arg("reason"), .text(".")],
-        "server.feishuOpenNotAvailable": [.text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")],
-        "server.feishuOpenPersonRunning": [.plural("count", ["one": [.text("You already have a session running. Wait for it to finish, then send this again.")], "other": [.text("You already have "), .arg("count"), .text(" sessions running. Wait for one to finish, then send this again.")]])],
-        "server.feishuOpenPersonDaily": [.plural("count", ["one": [.text("You've started "), .arg("count"), .text(" session today, the most this bot allows one person. Try again after midnight UTC.")], "other": [.text("You've started "), .arg("count"), .text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")]])],
-        "server.feishuOpenTotalRunning": [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])],
-        "server.feishuOpenTotalDaily": [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])],
-        "server.feishuOpenSwitchedOff": [.text("The owner has switched this bot off in this group, so nothing was started.")],
-        "server.feishuGroupConnectSent": [.text("I've sent you a link in our direct chat to finish connecting this group.")],
-        "server.feishuGroupStrangerConnect": [.text("Only the owner of this bot can connect this group.")],
-        "server.feishuGroupExternal": [.text("This bot works only in groups inside your organization. This group has members from other organizations.")],
-        "server.feishuGroupUnreadable": [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")],
-        "server.feishuGroupNotConnected": [.text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), .arg("bot"), .text(" connect\" here.")],
-        "server.feishuGroupSwitchedOff": [.text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")],
-        "server.feishuGroupNotAllowed": [.text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")],
-        "server.feishuGroupEmpty": [.text("Say what you want done after @"), .arg("bot"), .text(", for example: @"), .arg("bot"), .text(" fix the failing test.")],
-        "server.feishuGroupNotLinked": [.text("This topic isn't linked to a session. To start one, send \"@"), .arg("bot"), .text(" "), .arg("example"), .text("\" in the group, not in a topic.")],
-        "server.feishuGroupRequestWord": [.text("request")],
-        "server.feishuGroupBusy": [.plural("limit", ["one": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" session running, the most its connection allows at a time. Try again when one finishes.")], "other": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" sessions running, the most its connection allows at a time. Try again when one finishes.")]])],
-        "server.feishuGroupDailyLimit": [.plural("limit", ["one": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" session today, the most its connection allows in a day. Try again after midnight UTC.")], "other": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")]])],
-        "server.feishuGroupGone": [.text("Nothing was started: this group is no longer connected.")],
-        "server.feishuGroupNeutralReason": [.text("the bot's owner needs to look into it")],
-        "server.feishuEventEngineSignedOut": [.text("Engine signed out")],
-        "server.feishuEventAccountNeedsAction": [.text("Account needs action")],
-        "server.feishuEventClaudeRegionBlocked": [.text("Claude is not available on this runner")],
-        "server.feishuEventRunnerUpdating": [.text("Runner updating")],
-        "server.feishuEventRunnerOffline": [.text("Runner offline")],
-        "server.feishuEventRunnerOnline": [.text("Runner back online")],
-        "server.feishuEventConfirmationRaised": [.text("Coordinator raised this for your decision")],
-        "server.feishuEventConfirmationProblems": [.text("Problems found after you confirmed")],
-        "server.feishuEventOwnerRequest": [.text("Request for you")],
-        "server.feishuEventCrossingRequest": [.text("Cross-project request")],
-        "server.feishuEventDecisionCard": [.text("Decision for you")],
-        "server.feishuEventWatchMatched": [.text("Watch matched")],
-        "server.feishuEventLoopMissed": [.text("Wakeup loop missed")],
-        "server.feishuEventWakeupDropped": [.text("Scheduled wakeup dropped")],
-        "server.feishuEventWikiManual": [.text("Wiki switched to Manual")],
-        "server.feishuEventWikiTiered": [.text("Wiki extraction paused for cooldown")],
-        "server.feishuEventWikiMaintenance": [.text("Wiki maintenance needs attention")],
-        "server.feishuEventProjectOrphan": [.text("Nobody has this")],
-        "server.feishuEventHeldMessage": [.text("Message not sent")],
-        "server.feishuEventLandingAwaitingOwner": [.text("Merge approval needed")],
-        "server.feishuEventSchedule": [.text("Scheduled task")],
-        "server.feishuEventCondition": [.text("Condition")],
-        "server.feishuEventOrbitAlert": [.text("Orbit alert")],
-    ]
+    static let serverEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 436)
+        fillServerEn0(&m)
+        fillServerEn1(&m)
+        fillServerEn2(&m)
+        fillServerEn3(&m)
+        fillServerEn4(&m)
+        return m
+    }()
 
-    static let serverZhHans: [String: [Node]] = [
-        "server.notFound": [.text("未找到")],
-        "server.pushRunnerDefaultName": [.text("你的运行器")],
-        "server.pushRunnerOffline": [.arg("machine"), .text(" 已离线：Orbit 已 5 分钟未收到其心跳。在其恢复前，该机器上的会话无法运行。")],
-        "server.pushRunnerOnline": [.arg("machine"), .text(" 已恢复在线。")],
-        "server.pushHeldMessage": [.text("你的消息未发送：无法完成翻译。")],
-        "server.pushApprovalBody": [.text("需要你回复 · "), .arg("toolName")],
-        "server.pushApprovalBodyFallback": [.text("未经协调者审核 · 需要你回复 · "), .arg("toolName")],
-        "server.pushAgentMessageFallback": [.text("未经协调者审核 · "), .arg("body")],
-        "server.pushEngineSignedOut": [.arg("engine"), .text(" 已退出登录——在你重新登录前，此运行器上的会话无法启动。")],
-        "server.pushProjectDoneTitle": [.arg("title"), .text(" 已完成")],
-        "server.pushProjectDoneBody": [.text("Orbit 已记录完成：全部 "), .arg("count"), .text(" 项验收标准已满足并合入主分支。")],
-        "server.pushLandingGateFlagged": [.text("策略门控已标记合入 "), .arg("branch"), .text(" 的变更为待你审核")],
-        "server.pushLandingReadyToApprove": [.text("待审批合入 "), .arg("branch"), .text("（"), .plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("）")],
-        "server.pushConfirmationRaisedWithCount": [.text("协调者已提交此项待你决定 · "), .arg("count"), .text(" 项待决")],
-        "server.pushConfirmationRaised": [.text("协调者已提交此项待你确认")],
-        "server.pushConfirmationProblems": [.text("你确认后发现了 "), .plural("count", ["one": [.arg("count"), .text(" 个问题")], "other": [.arg("count"), .text(" 个问题")]])],
-        "server.pushWatchMatchedTitle": [.text("监听已触发")],
-        "server.pushWakeupReasonRunnerOffline": [.text("运行器已离线")],
-        "server.pushWakeupReasonSessionFailed": [.text("会话已失败")],
-        "server.pushWakeupReasonTurnQueued": [.text("该轮次正在排队，尚未开始")],
-        "server.pushLoopMissedBody": [.text("唤醒循环漏过了 "), .plural("ticks", ["one": [.arg("ticks"), .text(" 次触发")], "other": [.arg("ticks"), .text(" 次触发")]]), .text("："), .arg("reason"), .text("。")],
-        "server.pushWakeupDroppedBody": [.text("定时唤醒已丢弃："), .arg("reason"), .text("。")],
-        "server.pushWikiReviewModeManualTitle": [.text("知识库已切换为手动审核")],
-        "server.pushWikiReviewModeManualBody": [.arg("title"), .text("：最近 "), .arg("window"), .text(" 次抽检中有 "), .arg("rejected"), .text(" 次被驳回，因此在你切换回自动模式前，所有变更均需由你审核后才会生效。")],
-        "server.pushWikiVerificationTrippedTitle": [.text("知识库提取已暂停冷却")],
-        "server.pushWikiVerificationTrippedBody": [.arg("title"), .text("：最近 "), .arg("window"), .text(" 条已验证的维护提案中有 "), .arg("unsupported"), .text(" 条在来源中无依据，因此维护提取已暂停进入冷却期，自动验证与质疑分诊仍保持开启。")],
-        "server.pushWikiMemoryWritesQuietTitle": [.text("知识库维护连续 "), .arg("runs"), .text(" 次运行未检测到记忆写入")],
-        "server.pushWikiMemoryWritesQuietBody": [.arg("title"), .text("：已读取 Claude 会话，但没有任何会话写入记忆文件。Claude 保存记忆文件的方式可能已发生变化。")],
-        "server.pushWikiRepositoryAttentionTitle": [.text("知识库代码检查已暂停 "), .arg("runs"), .text(" 次运行")],
-        "server.pushWikiRepositoryAttentionBody": [.arg("title"), .text("："), .arg("detail"), .text("。请在知识库设置中修复。")],
-        "server.pushWikiMaintenanceFailingTitle": [.text("知识库维护已连续失败 "), .arg("failures"), .text(" 次")],
-        "server.pushWikiMaintenanceFailingBody": [.arg("title"), .text("：在有一次运行成功前，新内容不会写入知识库。")],
-        "server.pushWikiMaintenanceFailingBodyWithError": [.arg("title"), .text("：在有一次运行成功前，新内容不会写入知识库。最近一次错误："), .arg("error")],
-        "server.pushFeishuEventEngineSignedOut": [.text("引擎已退出登录")],
-        "server.pushFeishuEventAccountNeedsAction": [.text("账号需要处理")],
-        "server.pushFeishuEventClaudeRegionBlocked": [.text("此运行器无法使用 Claude")],
-        "server.pushFeishuEventRunnerUpdating": [.text("运行器正在更新")],
-        "server.pushFeishuEventRunnerOffline": [.text("运行器已离线")],
-        "server.pushFeishuEventRunnerOnline": [.text("运行器已恢复在线")],
-        "server.pushFeishuEventConfirmationRaised": [.text("协调者已提交此项待你决定")],
-        "server.pushFeishuEventConfirmationProblems": [.text("你确认后发现了问题")],
-        "server.pushFeishuEventOwnerRequest": [.text("待你处理的请求")],
-        "server.pushFeishuEventCrossingRequest": [.text("跨项目请求")],
-        "server.pushFeishuEventDecisionCard": [.text("待你决定的事项")],
-        "server.pushFeishuEventWatchMatched": [.text("监听已触发")],
-        "server.pushFeishuEventLoopMissed": [.text("唤醒循环漏触发")],
-        "server.pushFeishuEventWakeupDropped": [.text("定时唤醒已丢弃")],
-        "server.pushFeishuEventWikiReviewModeManual": [.text("知识库已切换为手动审核")],
-        "server.pushFeishuEventWikiReviewModeTiered": [.text("知识库提取已暂停冷却")],
-        "server.pushFeishuEventWikiMaintenanceFailing": [.text("知识库维护需要关注")],
-        "server.pushFeishuEventProjectOrphan": [.text("无人接手此项")],
-        "server.pushFeishuEventHeldMessage": [.text("消息未发送")],
-        "server.pushFeishuEventLandingAwaitingOwner": [.text("需要合并审批")],
-        "server.pushFeishuEventSchedule": [.text("定时任务")],
-        "server.pushFeishuEventCondition": [.text("条件触发")],
-        "server.pushFeishuEventDefault": [.text("Orbit 提醒")],
-        "server.pushSettleFinished": [.text("已完成")],
-        "server.pushSettleFailed": [.text("失败")],
-        "server.pushSettleFailedWithError": [.text("失败 · "), .arg("excerpt")],
-        "server.pushOwnerItemMergeTitle": [.text("将 "), .arg("source"), .text(" 合并到 "), .arg("upstream"), .text("？")],
-        "server.pushOwnerItemMergeBody": [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("已通过合并代码树检查")],
-        "server.pushOwnerItemCoordinatorQuestionTitle": [.text("协调者有一个问题")],
-        "server.pushOwnerItemFusePausedTitle": [.text("协调者已自行暂停")],
-        "server.pushOwnerItemLandedWithoutConfirmationTitle": [.text("未经你确认已合入")],
-        "server.pushOwnerItemEscalatedLeaseExpired": [.text("已转交给你——运行器已 "), .arg("minutes"), .text(" 分钟未上报")],
-        "server.pushOwnerItemEscalatedCoordinatorEnded": [.text("已转交给你——协调者会话已结束")],
-        "server.pushOwnerItemEscalatedChainLimit": [.text("已转交给你——此链路第 3 次失败")],
-        "server.pushOwnerItemEscalatedHandedOver": [.text("已转交给你——协调者已移交给你")],
-        "server.pushOwnerItemEscalatedNoCoordinator": [.text("已转交给你——此项目没有协调者")],
-        "server.pushOwnerItemEscalatedUnreachable": [.text("已转交给你——协调者无法接收消息")],
-        "server.pushOwnerItemEscalatedNoOneActed": [.text("已转交给你——已等待 "), .arg("span"), .text(" 无人处理")],
-        "server.pushOwnerItemWaitedAWhile": [.text("一段时间")],
-        "server.pushSpanSeconds": [.arg("count"), .text(" 秒")],
-        "server.pushSpanMinutes": [.arg("count"), .text(" 分钟")],
-        "server.pushSpanHours": [.arg("count"), .text(" 小时")],
-        "server.pushSpanHoursMinutes": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
-        "server.pushSpanDays": [.arg("count"), .text(" 天")],
-        "server.pushSpanDaysHours": [.arg("days"), .text(" 天 "), .arg("hours"), .text(" 小时")],
-        "server.pushCoordinatorHealthNoCoordinator": [.text("已转交给你——此项目没有协调者")],
-        "server.pushCoordinatorHealthSessionDeleted": [.text("已转交给你——协调者会话已被删除")],
-        "server.pushCoordinatorHealthSessionFailed": [.text("已转交给你——协调者会话失败")],
-        "server.pushCoordinatorHealthSessionEnded": [.text("已转交给你——协调者会话已结束")],
-        "server.pushCoordinatorHealthRunnerOffline": [.text("已转交给你——协调者运行器离线 "), .arg("op"), .text("15 分钟")],
-        "server.pushCoordinatorHealthIdleNoActivity": [.text("已转交给你——协调者已空闲 "), .arg("window"), .text(" 无活动")],
-        "server.pushFuseSelfStartedTurns": [.text("今天已自主发起 "), .arg("observed"), .text(" 轮对话——上限为 "), .arg("limit")],
-        "server.pushFuseSessionsOpened": [.text("今天已开启 "), .arg("observed"), .text(" 个会话——上限为 "), .arg("limit")],
-        "server.pushFuseSuccessorRetries": [.text("同一项工作已重试 "), .arg("observed"), .text(" 次——上限为 "), .arg("limit")],
-        "server.pushFuseDefault": [.text("今天已使用自主额度 "), .arg("observed"), .text(" / "), .arg("limit")],
-        "server.pushCrossingTakeOut": [.text("将任务移出“"), .arg("from"), .text("”？")],
-        "server.pushCrossingMoveBetween": [.text("将任务从“"), .arg("from"), .text("”移至“"), .arg("to"), .text("”？")],
-        "server.pushCrossingAskWork": [.text("“"), .arg("from"), .text("”请求在“"), .arg("to"), .text("”中执行工作")],
-        "server.pushOwnerCardEvidence": [.text("这些证据能证明任务已完成吗？· 第 "), .arg("revision"), .text(" 版")],
-        "server.pushOwnerCardOwnerConfirmation": [.text("等待你的确认")],
-        "server.pushOwnerCardCriteriaDecision": [.text("有一项验收标准变更等待你决定")],
-        "server.pushOwnerCardStandardSet": [.text("确认新的验收标准？")],
-        "server.pushOwnerCardDoneRequest": [.text("这个项目完成了吗？")],
-        "server.pushOwnerCardRecordAsDone": [.text("此项目看起来已完成 · 标记为已完成？")],
-        "server.pushOwnerCardScheduleDefaultTitle": [.text("定时任务")],
-        "server.pushOwnerCardScheduleCreate": [.text("创建定时任务？")],
-        "server.pushOwnerCardScheduleUpdate": [.text("此定时任务有一项变更等待你确认")],
-        "server.pushOwnerRequestDecision": [.text("需要决定")],
-        "server.pushOwnerRequestSecret": [.text("需要密钥")],
-        "server.pushOwnerRequestManualStep": [.text("需要操作")],
-        "server.pushOwnerRequestConfirm": [.text("请确认")],
-        "server.pushOwnerRequestWikiCreate": [.text("创建知识库？")],
-        "server.pushOwnerRequestSettingsChange": [.text("确认设置")],
-        "server.pushOwnerRequestBrowserSignIn": [.text("需要登录")],
-        "server.pushOwnerRequestChange": [.text("设置变更")],
-        "server.pushOwnerRequestProjectReopen": [.text("重新打开项目？")],
-        "server.pushOwnerRequestGitIdentity": [.text("需要 Git 名称和邮箱")],
-        "server.pushOwnerRequestLandingPolicyChange": [.text("合入策略变更")],
-        "server.pushAccountHealthUnclassified": [.arg("product"), .text(" 在此账号上连续 "), .arg("count"), .text(" 次启动运行失败。Orbit 正在使用你的其他账号。")],
-        "server.pushAccountHealthClassified": [.arg("product"), .text(" 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。")],
-        "server.pushAccountHealthClassifiedWithSaid": [.arg("product"), .text(" 无法在此账号上运行：“"), .arg("said"), .text("”。Orbit 正在使用你的其他账号，并会不定期重试此账号。")],
-        "server.pushClaudeRegionBlocked": [.text("Claude Code 无法在 "), .arg("machine"), .text(" 上使用 Anthropic——该机器当前连接位于 "), .arg("region"), .text("。使用 Anthropic 账号或密钥的会话将暂停等待，直到你切换提供商或迁移会话。")],
-        "server.pushOrphanCoordinatorEndedTitle": [.arg("projectTitle"), .text("：已暂停")],
-        "server.pushOrphanCoordinatorEndedException": [.text("其协调者已结束，且有一项异常正等待处理。")],
-        "server.pushOrphanCoordinatorEndedEvidence": [.text("其协调者已结束，且有完成证据正等待审核。")],
-        "server.pushOrphanNobodyHasThisTitle": [.arg("projectTitle"), .text("：无人接手此项")],
-        "server.pushOrphanLineBlockedTitle": [.arg("projectTitle"), .text("：合入线仍处于阻塞状态")],
-        "server.pushOrphanLineBlockedBody": [.text("“"), .arg("itemTitle"), .text("”已阻塞其他 "), .plural("otherTasks", ["one": [.arg("otherTasks"), .text(" 个任务")], "other": [.arg("otherTasks"), .text(" 个任务")]]), .text("的合入达 "), .arg("heldSpan"), .text("，且负责处理的运行已空闲。协调者已于 "), .arg("toldSpan"), .text(" 前收到通知。")],
-        "server.pushScheduleOverBudgetTitle": [.arg("title"), .text(" 跳过了一次运行")],
-        "server.pushScheduleOverBudgetBody": [.text("未启动运行：过去 7 天内已启动 "), .plural("runs", ["one": [.arg("runs"), .text(" 次运行")], "other": [.arg("runs"), .text(" 次运行")]]), .text("，已达到你的上限。随着较早的运行滑出 7 天窗口，后续计划将恢复执行；手动“立即运行”仍可启动一次。")],
-        "server.pushScheduleFailedTitle": [.arg("title"), .text(" 失败")],
-        "server.pushScheduleFailedTitleInARow": [.arg("title"), .text(" 已连续失败 "), .arg("count"), .text(" 次")],
-        "server.pushScheduleFailedBody": [.text("上次运行"), .arg("reason"), .text("。在你暂停前，它仍会按计划继续运行。")],
-        "server.pushScheduleFailureRunnerUnavailable": [.text("未找到在线的运行器")],
-        "server.pushScheduleFailureRunnerFull": [.text("在窗口关闭前一直在等待满载的运行器")],
-        "server.pushScheduleFailureQuota": [.text("触及引擎使用配额上限")],
-        "server.pushScheduleFailureEngineCrashedBeforeStart": [.text("在引擎启动前就已停止")],
-        "server.pushScheduleFailureReportedFailed": [.text("报告了失败")],
-        "server.pushScheduleFailureNoReport": [.text("结束时未提交报告")],
-        "server.pushScheduleFailureEngineCrashed": [.text("因引擎停止而结束")],
-        "server.pushScheduleFailureApprovalTimeout": [.text("等待审批超过 2 小时无回复")],
-        "server.pushScheduleFailureRunLimit": [.text("超出了运行上限")],
-        "server.pushScheduleFailureCancelledByOwner": [.text("已被你停止")],
-        "server.pushScheduleFailureOverBudget": [.text("超出了本周允许的运行次数")],
-        "server.pushScheduleFailureLandingFailed": [.text("无法合入主分支")],
-        "server.pushScheduleFailureRanEarly": [.text("已通过“立即运行”提前执行")],
-        "server.pushScheduleFailureReportedFailedWithSummary": [.text("报告了失败："), .arg("summary")],
-        "server.pushScheduleFailureLandingFailedWithSummary": [.text("无法合入主分支："), .arg("summary")],
-        "server.pushScheduleHeldTitle": [.arg("title"), .text(" 已搁置")],
-        "server.pushScheduleHeldBody": [.text("无法在 "), .arg("when"), .text(" 启动："), .arg("reason"), .text("。在"), .arg("until"), .text("并由你恢复前，不会再运行。")],
-        "server.pushScheduleHeldWorkspaceNotOwnedClause": [.text("工作区 "), .arg("workspace"), .text(" 已不再属于你")],
-        "server.pushScheduleHeldWorkspaceNotOwnedUntil": [.text("该工作区重新归属于你")],
-        "server.pushScheduleHeldWorkspaceDeletedClause": [.text("工作区 "), .arg("workspace"), .text(" 已被删除")],
-        "server.pushScheduleHeldWorkspaceDeletedUntil": [.text("改在其他工作区运行")],
-        "server.pushScheduleHeldWorkspaceDisabledClause": [.text("工作区 "), .arg("workspace"), .text(" 已停用")],
-        "server.pushScheduleHeldWorkspaceDisabledUntil": [.text("该工作区重新启用")],
-        "server.pushScheduleHeldAgentMissingClause": [.text("智能体“"), .arg("agent"), .text("”已不存在")],
-        "server.pushScheduleHeldAgentMissingInWorkspaceClause": [.text("工作区 "), .arg("workspace"), .text(" 中的智能体“"), .arg("agent"), .text("”已不存在")],
-        "server.pushScheduleHeldAgentMissingUntil": [.text("重新配置智能体")],
-        "server.pushScheduleHeldAgentDisabledClause": [.text("智能体“"), .arg("agent"), .text("”已停用")],
-        "server.pushScheduleHeldAgentDisabledInWorkspaceClause": [.text("工作区 "), .arg("workspace"), .text(" 中的智能体“"), .arg("agent"), .text("”已停用")],
-        "server.pushScheduleHeldAgentDisabledUntil": [.text("该智能体重新启用")],
-        "server.pushScheduleHeldOutsideEnvelopeClause": [.text("已超出你允许的范围")],
-        "server.pushScheduleHeldOutsideEnvelopeUntil": [.text("你重新授权")],
-        "server.pushScheduleHeldAccessNotEnforceableClause": [.text("目标引擎无法强制执行其访问级别")],
-        "server.pushScheduleHeldAccessNotEnforceableUntil": [.text("改在支持该级别的引擎上运行")],
-        "server.pushScheduleHeldModeWiderClause": [.text("你账号的默认权限模式比该任务所需更严格（请在“设置 "), .arg("sep"), .text(" 常规”中设为默认）")],
-        "server.pushScheduleHeldModeWiderUntil": [.text("你的默认模式允许该权限")],
-        "server.pushScheduleHeldNoRepositoryClause": [.text("工作区 "), .arg("workspace"), .text(" 未绑定代码仓库")],
-        "server.pushScheduleHeldNoRepositoryUntil": [.text("绑定代码仓库")],
-        "server.pushScheduleHeldSessionRefusedClause": [.text("无法为本次运行打开会话")],
-        "server.pushScheduleHeldSessionRefusedUntil": [.text("该问题修复")],
-        "server.pushScheduleHeldWorktreeDisabledClause": [.text("工作区 "), .arg("workspace"), .text(" 已禁用 worktree")],
-        "server.pushScheduleHeldWorktreeDisabledUntil": [.text("启用 worktree")],
-        "server.pushScheduleHeldDefaultAgent": [.text("该智能体")],
-        "server.pushScheduleHeldDefaultWorkspace": [.text("该工作区")],
-        "server.pushScheduleApprovalTitle": [.arg("title"), .text(" 请求运行命令")],
-        "server.pushScheduleApprovalBody": [.text("如果在 "), .arg("deadline"), .text(" 前无人回复，本次运行将失败；下次运行将于 "), .arg("next"), .text(" 开始。")],
-        "server.pushScheduleWidenTitleLand": [.text("允许 "), .arg("title"), .text(" 合入主分支？")],
-        "server.pushScheduleWidenTitleAccessLevel": [.text("允许 "), .arg("title"), .text(" 创建 PR？")],
-        "server.pushScheduleWidenTitleRunsPerWeek": [.text("允许 "), .arg("title"), .text(" 更频繁地运行？")],
-        "server.pushScheduleWidenTitleWorkspace": [.text("允许 "), .arg("title"), .text(" 在 "), .arg("workspace"), .text(" 中运行？")],
-        "server.pushScheduleWidenTitleProbeCommand": [.text("允许 "), .arg("title"), .text(" 使用新命令进行检查？")],
-        "server.pushScheduleWidenTitleDiagnosticCommands": [.text("允许 "), .arg("title"), .text(" 运行新的诊断命令？")],
-        "server.pushScheduleWidenBody": [.arg("reason"), .text(" 当前："), .arg("now"), .text("。请求："), .arg("asked")],
-        "server.pushScheduleWidenBodyNoReason": [.text("当前："), .arg("now"), .text("。请求："), .arg("asked")],
-        "server.pushScheduleFiringTitle": [.arg("title"), .text("："), .arg("condition"), .text("，读数 "), .arg("reading")],
-        "server.pushScheduleFiringTitleFallback": [.arg("title"), .text("：触发条件已满足")],
-        "server.pushScheduleFiringBodyChangedFallback": [.text("条件已触发，且运行报告了变更。")],
-        "server.pushScheduleFiringBodyNoChange": [.text("条件已触发，但本次运行未发现需要报告的内容。")],
-        "server.pushScheduleFiringBodyNoChangeWithSummary": [.text("条件已触发，但本次运行未发现需要报告的内容。"), .arg("summary")],
-        "server.pushScheduleGoalReachedTitle": [.arg("title"), .text(" 已自动结束")],
-        "server.pushScheduleGoalReachedBody": [.text("一次运行发现已无内容需要继续监控，已结束此定时任务。撤销可恢复运行。")],
-        "server.pushScheduleReportedLateTitle": [.arg("title"), .text(" 补交了报告")],
-        "server.pushSchedulePlannedEndBody": [.text("按计划在运行 "), .plural("runs", ["one": [.arg("runs"), .text(" 次")], "other": [.arg("runs"), .text(" 次")]]), .text("后停止")],
-        "server.pushScheduleOnceMissedTitle": [.arg("title"), .text(" 未运行")],
-        "server.pushScheduleOnceMissedBody": [.text("其一次性运行已错过，之后不会再执行。")],
-        "server.pushScheduleDateToday": [.text("今天")],
-        "server.pushScheduleDateTomorrow": [.text("明天")],
-        "server.pushScheduleDateYesterday": [.text("昨天")],
-        "server.pushScheduleDateAt": [.arg("day"), .text(" "), .arg("time")],
-        "server.pushConditionAgeMinutes": [.plural("count", ["one": [.arg("count"), .text(" 分钟")], "other": [.arg("count"), .text(" 分钟")]])],
-        "server.pushConditionAgeHours": [.plural("count", ["one": [.arg("count"), .text(" 小时")], "other": [.arg("count"), .text(" 小时")]])],
-        "server.pushConditionAgeDays": [.plural("count", ["one": [.arg("count"), .text(" 天")], "other": [.arg("count"), .text(" 天")]])],
-        "server.pushConditionReasonTimeout": [.text("检查已连续超时 "), .arg("count"), .text(" 次。")],
-        "server.pushConditionReasonError": [.text("检查已连续失败 "), .arg("count"), .text(" 次。")],
-        "server.pushConditionReasonRunnerOffline": [.text("已 "), .arg("age"), .text(" 未收到读数：其运行器可能已离线。")],
-        "server.pushConditionReasonRunnerAsleep": [.text("其运行器正在休眠，当前未执行检查。")],
-        "server.pushConditionLastReading": [.text("上次读数为 "), .arg("reading"), .text("（"), .arg("age"), .text("前）。")],
-        "server.pushConditionNeverRead": [.text("尚未读取到任何数值。")],
-        "server.pushConditionUnknownTitle": [.text("无法读取："), .arg("text")],
-        "server.pushConditionUnknownBody": [.arg("reason"), .text(" "), .arg("last")],
-        "server.pushConditionStillWaitingTitle": [.text("仍在等待“"), .arg("text"), .text("”。继续等待吗？")],
-        "server.pushConditionStillWaitingBody": [.text("已连续 "), .arg("days"), .text(" 天未满足条件。")],
-        "server.emailAdminDefaultName": [.text("管理员")],
-        "server.emailWelcomeSubject": [.text("欢迎使用 Orbit，"), .arg("firstName")],
-        "server.emailWelcomeHeading": [.text("你的 Orbit 账号已就绪")],
-        "server.emailWelcomeIntro": [.text("你好 "), .arg("firstName"), .text("，你在 "), .tag(1, [.arg("host")]), .text(" 上使用 "), .tag(0, [.arg("email")]), .text(" 的账号已开通。"), .arg("signInLine")],
-        "server.emailWelcomeSignInGoogle": [.text("请使用该邮箱地址通过 Google 登录。")],
-        "server.emailWelcomeSignInAdminPassword": [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), .arg("admin"), .text(" 提供给你的密码登录。")],
-        "server.emailWelcomeSignInAdminPasswordless": [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。")],
-        "server.emailWelcomeCta": [.text("打开 Orbit")],
-        "server.emailWelcomeCtaText": [.text("打开 Orbit："), .arg("origin")],
-        "server.emailWelcomeStep1ManagedTitle": [.text("正在为你准备运行器")],
-        "server.emailWelcomeStep1ManagedBody": [.text("智能体运行在专属机器上。当前部署会为你自动配置，无需手动安装。")],
-        "server.emailWelcomeStep1SelfTitle": [.text("连接一台电脑")],
-        "server.emailWelcomeStep1SelfBody": [.text("请在“设置 → 运行器”中安装运行器。你的智能体将在该机器上运行，并使用该机器的权限。")],
-        "server.emailWelcomeStep2Title": [.text("开启你的第一个会话")],
-        "server.emailWelcomeStep2Body": [.text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。")],
-        "server.emailWelcomeStep3Title": [.text("随时随地掌握进度")],
-        "server.emailWelcomeStep3Body": [.text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。")],
-        "server.emailWelcomeFooter": [.text("你收到这封一次性邮件，是因为有人在 "), .arg("host"), .text(" 上为 "), .arg("email"), .text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。")],
-        "server.emailSessionInviteUntitledSession": [.text("未命名会话")],
-        "server.emailSessionInviteSubject": [.arg("owner"), .text(" 邀请你在“"), .arg("title"), .text("”中回复")],
-        "server.emailSessionInviteBody": [.arg("owner"), .text(" 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 "), .arg("owner"), .text(" 的智能体并在 "), .arg("owner"), .text(" 的机器上运行。")],
-        "server.emailSessionInviteCta": [.text("打开对话")],
-        "server.emailSessionInviteCtaText": [.text("打开对话："), .arg("link")],
-        "server.emailSessionInviteOrOpen": [.text("或者打开 "), .tag(0, [.arg("displayLink")])],
-        "server.emailSessionInviteSignIn": [.text("使用 "), .arg("email"), .text(" 登录即可打开。")],
-        "server.ownerRequestTitleSettingsChange": [.plural("count", ["one": [.text("更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("更改 "), .arg("count"), .text(" 项设置？")]])],
-        "server.ownerRequestTitleBrowserSignIn": [.text("登录 "), .arg("site")],
-        "server.ownerRequestTitleWikiCreate": [.text("要为 "), .arg("repository"), .text(" 创建 Wiki 吗？")],
-        "server.ownerRequestTitleGitIdentity": [.arg("runner"), .text(" 上的 Git 需要为 "), .arg("repository"), .text(" 设置姓名和邮箱")],
-        "server.ownerRequestTitleProjectReopen": [.text("要重新打开项目“"), .arg("project"), .text("”吗？")],
-        "server.ownerRequestTitleLandingPolicyChange": [.text("要更新“"), .arg("project"), .text("”的合入策略吗？")],
-        "server.helpCategoryGetStarted": [.text("快速开始")],
-        "server.helpCategoryWorkspacesAndSessions": [.text("工作区与会话")],
-        "server.helpCategoryProjectsAndTasks": [.text("项目与任务")],
-        "server.helpCategoryWiki": [.text("Wiki")],
-        "server.helpCategoryMachinesAndEngines": [.text("机器与引擎")],
-        "server.helpCategoryModelsKeysAndAccounts": [.text("模型、密钥与账号")],
-        "server.helpCategoryPhoneAndDesktopApps": [.text("手机与桌面应用")],
-        "server.helpCategoryIntegrationsAndApi": [.text("集成与 API")],
-        "server.helpCategoryAdminAndSelfHosting": [.text("管理与自托管")],
-        "server.helpAskSourcesHeader": [.text("参考来源：")],
-        "server.helpAskNoKey": [.text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。")],
-        "server.helpAskUnreachable": [.text("无法连接 DeepSeek 或请求超时，请重试。")],
-        "server.helpAskBadStatus": [.text("DeepSeek 返回状态码 "), .arg("status"), .text("，请稍后重试。")],
-        "server.helpAskEmptyAnswer": [.text("DeepSeek 未返回回答，请重试。")],
-        "server.helpAskGenericFailed": [.text("Orbit 暂时无法回答此问题，请重试。")],
-        "server.helpAskStaleError": [.text("未收到回答，请重试。")],
-        "server.errHelpUnknownLanguage": [.text("未知的帮助语言："), .arg("language")],
-        "server.errHelpArticleNotFound": [.text("未找到该帮助文章")],
-        "server.errHelpAskContentEmpty": [.text("请输入问题内容。")],
-        "server.errHelpAskContentTooLong": [.text("问题内容不能超过 "), .arg("max"), .text(" 个字符。")],
-        "server.errHelpAskNoKey": [.text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。")],
-        "server.errHelpAskFull": [.text("此提问已达到消息上限，请发起新问题。")],
-        "server.errHelpAskWorking": [.text("上一个问题仍在回答中，请稍候。")],
-        "server.errHelpAskNotFound": [.text("未找到该提问")],
-        "server.errHelpAskNoAdmin": [.text("此 Orbit 实例上没有其他管理员可接收该问题。")],
-        "server.errFeishuOpenWorkspaceRequired": [.text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。")],
-        "server.errFeishuAppTaken": [.text("此飞书应用已连接到另一个 Orbit 账号。")],
-        "server.errFeishuNotAllowed": [.text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")],
-        "server.errFeishuNoApp": [.text("此账号尚未连接飞书应用。")],
-        "server.errFeishuNoOwner": [.text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")],
-        "server.errFeishuAppOff": [.text("此飞书应用已关闭，请先开启后再发送测试消息。")],
-        "server.errFeishuSecretUnreadable": [.text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")],
-        "server.errFeishuSendFailed": [.text("飞书未能送达测试消息（"), .arg("reason"), .text("）。")],
-        "server.errFeishuCredentialsEmpty": [.text("请同时填写 App ID 和 App Secret。")],
-        "server.errFeishuCredentialsRejected": [.text("飞书拒绝了此 App ID 和 App Secret："), .arg("reason"), .text("（错误码 "), .arg("code"), .text("）。未保存任何更改。")],
-        "server.errFeishuUnreachable": [.text("Orbit 无法向 "), .arg("host"), .text(" 验证这些凭据（"), .arg("reason"), .text("）。未保存任何更改，请重试。")],
-        "server.errFeishuChatTicketInvalid": [.text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")],
-        "server.errFeishuChatBotRemoved": [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")],
-        "server.errFeishuChatUsesAppSettings": [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")],
-        "server.errFeishuChatNotFound": [.text("未找到该已连接的群聊。")],
-        "server.errWorkspaceNotFound": [.text("未找到该工作区。")],
-        "server.errSessionEnded": [.text("会话已结束")],
-        "server.errSessionInTrash": [.text("会话已在回收站中")],
-        "server.errSessionNoRunner": [.text("此工作区尚未绑定运行节点。")],
-        "server.errWorkspaceDisabled": [.text("此工作区已禁用。")],
-        "server.errTranslationFailed": [.text("消息翻译失败。")],
-        "server.feishuOpenInOrbit": [.text("在 Orbit 中打开")],
-        "server.feishuDetailsHidden": [.text("已根据你的设置隐藏详情")],
-        "server.feishuCutNote": [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")],
-        "server.feishuTooLongNote": [.text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。")],
-        "server.feishuReplyHint": [.text("直接回复此消息即可向会话发送回复。")],
-        "server.feishuAnswerInOrbit": [.text("请在 Orbit 中处理。")],
-        "server.feishuUntitledSession": [.text("未命名会话")],
-        "server.feishuStartedBySomeone": [.text("一位飞书用户")],
-        "server.feishuStartedBySomeGroup": [.text("某个群聊")],
-        "server.feishuStartedByDirect": [.text("由 "), .arg("who"), .text(" 在私聊中发起")],
-        "server.feishuStartedByGroup": [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")],
-        "server.feishuApprovalsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])],
-        "server.feishuApprovalsCount": [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])],
-        "server.feishuStatusFinished": [.text("已完成")],
-        "server.feishuStatusFailed": [.text("已失败")],
-        "server.feishuAgentSentMessage": [.text("智能体给你发来一条消息")],
-        "server.feishuNeedsYourReplyTool": [.text("等待你的回复 · "), .arg("tool")],
-        "server.feishuAgentAskedQuestion": [.text("智能体向你提出了一个问题")],
-        "server.feishuConfirmPrefix": [.text("待确认："), .arg("kind")],
-        "server.feishuAllowOnce": [.text("允许一次")],
-        "server.feishuDeny": [.text("拒绝")],
-        "server.feishuSubmit": [.text("提交")],
-        "server.feishuChooseOne": [.text("选择一项")],
-        "server.feishuChooseOneOrMore": [.text("选择一项或多项")],
-        "server.feishuOrTypeOwnAnswer": [.text("或输入你的回答")],
-        "server.feishuProjectCreateBind": [.text("此会话将成为该项目的协调者。")],
-        "server.feishuProjectCreateNew": [.text("将开启新的协调者会话。")],
-        "server.feishuProjectCreateNewInWorkspace": [.text("将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")],
-        "server.feishuProjectCreateNewWithCurrent": [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将开启新的协调者会话。")],
-        "server.feishuProjectCreateNewWithCurrentInWorkspace": [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")],
-        "server.feishuOwnerItemApproveMerge": [.text("合并到主分支需要你的批准")],
-        "server.feishuOwnerItemCoordinatorQuestion": [.text("协调者有一个问题")],
-        "server.feishuOwnerItemEscalated": [.text("已升级交由你处理")],
-        "server.feishuOwnerItemFusePaused": [.text("协调者已自动暂停")],
-        "server.feishuOwnerItemLandedWithoutConfirmation": [.text("未经你确认已合入")],
-        "server.feishuOrbitCardTaskCreate": [.text("创建任务")],
-        "server.feishuOrbitCardTaskBatch": [.text("批量创建任务")],
-        "server.feishuOrbitCardProjectCreate": [.text("创建项目")],
-        "server.feishuOrbitCardAgentCreate": [.text("创建工作区")],
-        "server.feishuOrbitCardAgentUpdate": [.text("修改工作区")],
-        "server.feishuOrbitCardAgentDelete": [.text("删除工作区")],
-        "server.feishuOrbitCardRunnerDelete": [.text("删除运行节点")],
-        "server.feishuOrbitCardBrowserClearLogins": [.text("清除已保存的登录状态")],
-        "server.feishuOrbitCardDagChange": [.text("调整依赖关系")],
-        "server.feishuOrbitCardBlockerResolve": [.text("解决阻塞项")],
-        "server.feishuOrbitCardSkipMergeCheck": [.text("跳过合并检查直接合入")],
-        "server.feishuOrbitCardUpdateIntegration": [.text("修改合并检查")],
-        "server.feishuOrbitCardProviderCreate": [.text("添加提供商")],
-        "server.feishuOrbitCardProviderUpdate": [.text("修改提供商")],
-        "server.feishuOrbitCardProviderDelete": [.text("移除提供商")],
-        "server.feishuOrbitCardFallback": [.text("Orbit 确认")],
-        "server.feishuConnectGroupTitle": [.text("连接此群聊")],
-        "server.feishuConnectGroupNamedTitle": [.text("连接群聊 "), .arg("chatName")],
-        "server.feishuConnectGroupButton": [.text("选择设置")],
-        "server.feishuConnectGroupBody": [.text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")],
-        "server.feishuConnectGroupExpiry": [.plural("minutes", ["one": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")], "other": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")]])],
-        "server.feishuPickerTitle": [.text("选择默认工作区")],
-        "server.feishuPickerBody": [.text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")],
-        "server.feishuPickerChosenTitle": [.text("已设置默认工作区")],
-        "server.feishuPickerChosenBody": [.text("在此发送新消息将在 "), .arg("name"), .text(" 中开启会话。重新发送消息即可开始。")],
-        "server.feishuStatusEmptyTitle": [.text("暂无待办事项")],
-        "server.feishuStatusEmptyBody": [.text("Orbit 中目前没有等待你处理的事项。")],
-        "server.feishuStatusWaitingTitle": [.text("等待你处理 · "), .arg("count")],
-        "server.feishuStatusMore": [.text("Orbit 中还有 "), .arg("count"), .text(" 项。")],
-        "server.feishuReplyCutNote": [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")],
-        "server.feishuReplyCutNoteGroup": [.text("（内容过长已截断。）")],
-        "server.feishuOutcomeNoLongerWaiting": [.text("Orbit 中已无需等待 · "), .arg("time")],
-        "server.feishuOutcomeAllowedInFeishu": [.text("已在飞书中允许 · "), .arg("time")],
-        "server.feishuOutcomeAllowedInOrbit": [.text("已在 Orbit 中允许 · "), .arg("time")],
-        "server.feishuOutcomeAllowed": [.text("已允许 · "), .arg("time")],
-        "server.feishuOutcomeDeniedInFeishu": [.text("已在飞书中拒绝 · "), .arg("time")],
-        "server.feishuOutcomeDeniedInOrbit": [.text("已在 Orbit 中拒绝 · "), .arg("time")],
-        "server.feishuOutcomeDenied": [.text("已拒绝 · "), .arg("time")],
-        "server.feishuOutcomeAnsweredInFeishu": [.text("已在飞书中回复 · "), .arg("time")],
-        "server.feishuOutcomeAnsweredInOrbit": [.text("已在 Orbit 中回复 · "), .arg("time")],
-        "server.feishuOutcomeAnswered": [.text("已回复 · "), .arg("time")],
-        "server.feishuOutcomeResolvedInOrbit": [.text("已在 Orbit 中解决 · "), .arg("time")],
-        "server.feishuCoordinatorFallbackPrefix": [.text("未经协调者审核 · ")],
-        "server.feishuCardWorking": [.text("处理中…")],
-        "server.feishuCardAllowed": [.text("已允许。")],
-        "server.feishuCardDenied": [.text("已拒绝。")],
-        "server.feishuCardAnswered": [.text("回答已发送。")],
-        "server.feishuCardIncomplete": [.text("请回答所有问题后再提交。")],
-        "server.feishuCardQuestionHidden": [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")],
-        "server.feishuCardStale": [.text("已在 Orbit 中处理。")],
-        "server.feishuCardOff": [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")],
-        "server.feishuCardRemember": [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")],
-        "server.feishuCardOpenInOrbit": [.text("请在 Orbit 中处理。")],
-        "server.feishuOwnerConnected": [.text("你已绑定为此 Orbit 机器人的所有者。")],
-        "server.feishuOwnerExpired": [.text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。")],
-        "server.feishuOwnerInvalid": [.text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。")],
-        "server.feishuOwnerGroup": [.text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。")],
-        "server.feishuOwnerDisconnected": [.text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。")],
-        "server.feishuOwnerTest": [.text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。")],
-        "server.feishuOwnerStranger": [.text("此机器人仅接收所有者的私聊消息。")],
-        "server.feishuOwnerNoOwner": [.text("此机器人尚未完成设置。")],
-        "server.feishuOwnerStrangerCard": [.text("只有此机器人的所有者才能操作此卡片。")],
-        "server.feishuDirectNonText": [.text("目前仅支持文本消息。")],
-        "server.feishuDirectHelp": [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")],
-        "server.feishuDirectNotLinked": [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")],
-        "server.feishuDirectNoWorkspace": [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")],
-        "server.feishuDirectStarted": [.text("已启动 · "), .arg("title"), .text(" · "), .arg("workspace")],
-        "server.feishuDirectNotStarted": [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")],
-        "server.feishuDirectNotSent": [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")],
-        "server.feishuDirectWorkspaceGone": [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")],
-        "server.feishuDirectWorkspaceChosen": [.text("默认工作区："), .arg("name")],
-        "server.feishuOpenDirectStarted": [.text("已启动 · "), .arg("title")],
-        "server.feishuOpenDirectNotLinked": [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")],
-        "server.feishuOpenDirectNotStarted": [.text("未能启动会话："), .arg("reason"), .text("。")],
-        "server.feishuOpenDirectNotSent": [.text("未能将此消息发送到会话："), .arg("reason"), .text("。")],
-        "server.feishuOpenNotAvailable": [.text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")],
-        "server.feishuOpenPersonRunning": [.plural("count", ["one": [.text("你已有 1 个会话正在运行，请等待其完成后再试。")], "other": [.text("你已有 "), .arg("count"), .text(" 个会话正在运行，请等待其中一个完成后再试。")]])],
-        "server.feishuOpenPersonDaily": [.plural("count", ["one": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")], "other": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")]])],
-        "server.feishuOpenTotalRunning": [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])],
-        "server.feishuOpenTotalDaily": [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])],
-        "server.feishuOpenSwitchedOff": [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")],
-        "server.feishuGroupConnectSent": [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")],
-        "server.feishuGroupStrangerConnect": [.text("只有此机器人的所有者才能连接此群聊。")],
-        "server.feishuGroupExternal": [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")],
-        "server.feishuGroupUnreadable": [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")],
-        "server.feishuGroupNotConnected": [.text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), .arg("bot"), .text(" connect”进行连接。")],
-        "server.feishuGroupSwitchedOff": [.text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")],
-        "server.feishuGroupNotAllowed": [.text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")],
-        "server.feishuGroupEmpty": [.text("请在 @"), .arg("bot"), .text(" 后说明你的需求，例如：@"), .arg("bot"), .text(" 修复失败的测试。")],
-        "server.feishuGroupNotLinked": [.text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), .arg("bot"), .text(" "), .arg("example"), .text("”，而非在话题内发送。")],
-        "server.feishuGroupRequestWord": [.text("需求")],
-        "server.feishuGroupBusy": [.plural("limit", ["one": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")], "other": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。")]])],
-        "server.feishuGroupDailyLimit": [.plural("limit", ["one": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")], "other": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")]])],
-        "server.feishuGroupGone": [.text("未能启动会话：此群聊已断开连接。")],
-        "server.feishuGroupNeutralReason": [.text("需要由机器人所有者处理")],
-        "server.feishuEventEngineSignedOut": [.text("引擎已退出登录")],
-        "server.feishuEventAccountNeedsAction": [.text("账号需要处理")],
-        "server.feishuEventClaudeRegionBlocked": [.text("此运行节点不可用 Claude")],
-        "server.feishuEventRunnerUpdating": [.text("运行节点正在更新")],
-        "server.feishuEventRunnerOffline": [.text("运行节点已离线")],
-        "server.feishuEventRunnerOnline": [.text("运行节点已恢复在线")],
-        "server.feishuEventConfirmationRaised": [.text("协调者提交此项待你决策")],
-        "server.feishuEventConfirmationProblems": [.text("确认后发现问题")],
-        "server.feishuEventOwnerRequest": [.text("待你处理的请求")],
-        "server.feishuEventCrossingRequest": [.text("跨项目请求")],
-        "server.feishuEventDecisionCard": [.text("待你决策")],
-        "server.feishuEventWatchMatched": [.text("监控条件已触发")],
-        "server.feishuEventLoopMissed": [.text("定时唤醒已错过")],
-        "server.feishuEventWakeupDropped": [.text("计划唤醒已丢弃")],
-        "server.feishuEventWikiManual": [.text("Wiki 已切换为手动模式")],
-        "server.feishuEventWikiTiered": [.text("Wiki 提取已暂停冷却")],
-        "server.feishuEventWikiMaintenance": [.text("Wiki 维护需要关注")],
-        "server.feishuEventProjectOrphan": [.text("当前无人负责")],
-        "server.feishuEventHeldMessage": [.text("消息未发送")],
-        "server.feishuEventLandingAwaitingOwner": [.text("需要批准合入")],
-        "server.feishuEventSchedule": [.text("定时任务")],
-        "server.feishuEventCondition": [.text("条件触发")],
-        "server.feishuEventOrbitAlert": [.text("Orbit 提醒")],
-    ]
+    private static func fillServerEn0(_ m: inout [String: [Node]]) {
+        m["server.notFound"] = [.text("Not found")]
+        m["server.pushRunnerDefaultName"] = [.text("Your runner")]
+        m["server.pushRunnerOffline"] = [.arg("machine"), .text(" is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back.")]
+        m["server.pushRunnerOnline"] = [.arg("machine"), .text(" is back online.")]
+        m["server.pushHeldMessage"] = [.text("Your message wasn't sent: it couldn't be translated.")]
+        m["server.pushApprovalBody"] = [.text("Needs your reply · "), .arg("toolName")]
+        m["server.pushApprovalBodyFallback"] = [.text("Not reviewed by the coordinator · Needs your reply · "), .arg("toolName")]
+        m["server.pushAgentMessageFallback"] = [.text("Not reviewed by the coordinator · "), .arg("body")]
+        m["server.pushEngineSignedOut"] = [.arg("engine"), .text(" signed out — sessions on this runner won't start until you sign in again.")]
+        m["server.pushProjectDoneTitle"] = [.arg("title"), .text(" is done")]
+        m["server.pushProjectDoneBody"] = [.text("Orbit recorded it: all "), .arg("count"), .text(" criteria met and on main.")]
+        m["server.pushLandingGateFlagged"] = [.text("Policy Gate flagged a landing into "), .arg("branch"), .text(" for your review")]
+        m["server.pushLandingReadyToApprove"] = [.text("Ready to approve landing into "), .arg("branch"), .text(" ("), .plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]]), .text(")")]
+        m["server.pushConfirmationRaisedWithCount"] = [.text("Coordinator raised this for your decision · "), .arg("count"), .text(" to decide")]
+        m["server.pushConfirmationRaised"] = [.text("Coordinator raised this for your confirmation")]
+        m["server.pushConfirmationProblems"] = [.plural("count", ["one": [.arg("count"), .text(" problem found after you confirmed")], "other": [.arg("count"), .text(" problems found after you confirmed")]])]
+        m["server.pushWatchMatchedTitle"] = [.text("Watch matched")]
+        m["server.pushWakeupReasonRunnerOffline"] = [.text("the runner is offline")]
+        m["server.pushWakeupReasonSessionFailed"] = [.text("the session failed")]
+        m["server.pushWakeupReasonTurnQueued"] = [.text("its turn is queued and has not started")]
+        m["server.pushLoopMissedBody"] = [.text("Wakeup loop missed "), .plural("ticks", ["one": [.arg("ticks"), .text(" tick")], "other": [.arg("ticks"), .text(" ticks")]]), .text(": "), .arg("reason"), .text(".")]
+        m["server.pushWakeupDroppedBody"] = [.text("Scheduled wakeup dropped: "), .arg("reason"), .text(".")]
+        m["server.pushWikiReviewModeManualTitle"] = [.text("Wiki switched to Manual")]
+        m["server.pushWikiReviewModeManualBody"] = [.arg("title"), .text(": "), .arg("rejected"), .text(" of the last "), .arg("window"), .text(" spot checks were rejected, so nothing applies without your review until you switch the mode back.")]
+        m["server.pushWikiVerificationTrippedTitle"] = [.text("Wiki extraction paused for cooldown")]
+        m["server.pushWikiVerificationTrippedBody"] = [.arg("title"), .text(": "), .arg("unsupported"), .text(" of the last "), .arg("window"), .text(" verified maintenance proposals had no support in their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.")]
+        m["server.pushWikiMemoryWritesQuietTitle"] = [.text("Wiki maintenance saw no memory writes in "), .arg("runs"), .text(" runs")]
+        m["server.pushWikiMemoryWritesQuietBody"] = [.arg("title"), .text(": Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them.")]
+        m["server.pushWikiRepositoryAttentionTitle"] = [.text("Wiki code checks paused for "), .arg("runs"), .text(" runs")]
+        m["server.pushWikiRepositoryAttentionBody"] = [.arg("title"), .text(": "), .arg("detail"), .text(". Fix it in the wiki's Settings.")]
+        m["server.pushWikiMaintenanceFailingTitle"] = [.text("Wiki maintenance failed "), .arg("failures"), .text(" times")]
+        m["server.pushWikiMaintenanceFailingBody"] = [.arg("title"), .text(": nothing new reaches the wiki until a run succeeds.")]
+        m["server.pushWikiMaintenanceFailingBodyWithError"] = [.arg("title"), .text(": nothing new reaches the wiki until a run succeeds. Last error: "), .arg("error")]
+        m["server.pushFeishuEventEngineSignedOut"] = [.text("Engine signed out")]
+        m["server.pushFeishuEventAccountNeedsAction"] = [.text("Account needs action")]
+        m["server.pushFeishuEventClaudeRegionBlocked"] = [.text("Claude is not available on this runner")]
+        m["server.pushFeishuEventRunnerUpdating"] = [.text("Runner updating")]
+        m["server.pushFeishuEventRunnerOffline"] = [.text("Runner offline")]
+        m["server.pushFeishuEventRunnerOnline"] = [.text("Runner back online")]
+        m["server.pushFeishuEventConfirmationRaised"] = [.text("Coordinator raised this for your decision")]
+        m["server.pushFeishuEventConfirmationProblems"] = [.text("Problems found after you confirmed")]
+        m["server.pushFeishuEventOwnerRequest"] = [.text("Request for you")]
+        m["server.pushFeishuEventCrossingRequest"] = [.text("Cross-project request")]
+        m["server.pushFeishuEventDecisionCard"] = [.text("Decision for you")]
+        m["server.pushFeishuEventWatchMatched"] = [.text("Watch matched")]
+        m["server.pushFeishuEventLoopMissed"] = [.text("Wakeup loop missed")]
+        m["server.pushFeishuEventWakeupDropped"] = [.text("Scheduled wakeup dropped")]
+        m["server.pushFeishuEventWikiReviewModeManual"] = [.text("Wiki switched to Manual")]
+        m["server.pushFeishuEventWikiReviewModeTiered"] = [.text("Wiki extraction paused for cooldown")]
+        m["server.pushFeishuEventWikiMaintenanceFailing"] = [.text("Wiki maintenance needs attention")]
+        m["server.pushFeishuEventProjectOrphan"] = [.text("Nobody has this")]
+        m["server.pushFeishuEventHeldMessage"] = [.text("Message not sent")]
+        m["server.pushFeishuEventLandingAwaitingOwner"] = [.text("Merge approval needed")]
+        m["server.pushFeishuEventSchedule"] = [.text("Scheduled task")]
+        m["server.pushFeishuEventCondition"] = [.text("Condition")]
+        m["server.pushFeishuEventDefault"] = [.text("Orbit alert")]
+        m["server.pushSettleFinished"] = [.text("Finished")]
+        m["server.pushSettleFailed"] = [.text("Failed")]
+        m["server.pushSettleFailedWithError"] = [.text("Failed · "), .arg("excerpt")]
+        m["server.pushOwnerItemMergeTitle"] = [.text("Merge "), .arg("source"), .text(" into "), .arg("upstream"), .text("?")]
+        m["server.pushOwnerItemMergeBody"] = [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]]), .text(" passed checks on the combined tree")]
+        m["server.pushOwnerItemCoordinatorQuestionTitle"] = [.text("The coordinator has a question")]
+        m["server.pushOwnerItemFusePausedTitle"] = [.text("The coordinator paused itself")]
+        m["server.pushOwnerItemLandedWithoutConfirmationTitle"] = [.text("Landed without your confirmation")]
+        m["server.pushOwnerItemEscalatedLeaseExpired"] = [.text("Now yours — no report from the runner for "), .arg("minutes"), .text("m")]
+        m["server.pushOwnerItemEscalatedCoordinatorEnded"] = [.text("Now yours — the coordinator conversation ended")]
+        m["server.pushOwnerItemEscalatedChainLimit"] = [.text("Now yours — the 3rd failure in this chain")]
+        m["server.pushOwnerItemEscalatedHandedOver"] = [.text("Now yours — the coordinator handed it over")]
+        m["server.pushOwnerItemEscalatedNoCoordinator"] = [.text("Now yours — this project has no coordinator")]
+        m["server.pushOwnerItemEscalatedUnreachable"] = [.text("Now yours — the coordinator can’t take messages")]
+        m["server.pushOwnerItemEscalatedNoOneActed"] = [.text("Now yours — no one acted on this for "), .arg("span")]
+        m["server.pushOwnerItemWaitedAWhile"] = [.text("a while")]
+        m["server.pushSpanSeconds"] = [.arg("count"), .text("s")]
+        m["server.pushSpanMinutes"] = [.arg("count"), .text("m")]
+        m["server.pushSpanHours"] = [.arg("count"), .text("h")]
+        m["server.pushSpanHoursMinutes"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m")]
+        m["server.pushSpanDays"] = [.arg("count"), .text("d")]
+        m["server.pushSpanDaysHours"] = [.arg("days"), .text("d "), .arg("hours"), .text("h")]
+        m["server.pushCoordinatorHealthNoCoordinator"] = [.text("Now yours — this project has no coordinator")]
+        m["server.pushCoordinatorHealthSessionDeleted"] = [.text("Now yours — coordinator session was deleted")]
+        m["server.pushCoordinatorHealthSessionFailed"] = [.text("Now yours — coordinator session failed")]
+        m["server.pushCoordinatorHealthSessionEnded"] = [.text("Now yours — the coordinator conversation ended")]
+        m["server.pushCoordinatorHealthRunnerOffline"] = [.text("Now yours — coordinator runner offline "), .arg("op"), .text("15m")]
+        m["server.pushCoordinatorHealthIdleNoActivity"] = [.text("Now yours — coordinator idle with no activity for "), .arg("window")]
+        m["server.pushFuseSelfStartedTurns"] = [.text("It started "), .arg("observed"), .text(" turns on its own today — the limit is "), .arg("limit")]
+        m["server.pushFuseSessionsOpened"] = [.text("It opened "), .arg("observed"), .text(" sessions today — the limit is "), .arg("limit")]
+        m["server.pushFuseSuccessorRetries"] = [.text("It retried one piece of work "), .arg("observed"), .text(" times — the limit is "), .arg("limit")]
+        m["server.pushFuseDefault"] = [.text("It spent "), .arg("observed"), .text(" of the "), .arg("limit"), .text(" it may spend on its own today")]
+        m["server.pushCrossingTakeOut"] = [.text("Take a task out of “"), .arg("from"), .text("”?")]
+        m["server.pushCrossingMoveBetween"] = [.text("Move a task from “"), .arg("from"), .text("” to “"), .arg("to"), .text("”?")]
+        m["server.pushCrossingAskWork"] = [.text("“"), .arg("from"), .text("” asks for work in “"), .arg("to"), .text("”")]
+        m["server.pushOwnerCardEvidence"] = [.text("Does this evidence settle the task? · Revision "), .arg("revision")]
+        m["server.pushOwnerCardOwnerConfirmation"] = [.text("Waiting for your confirmation")]
+        m["server.pushOwnerCardCriteriaDecision"] = [.text("A criteria change is waiting for your decision")]
+        m["server.pushOwnerCardStandardSet"] = [.text("Confirm the new criteria?")]
+        m["server.pushOwnerCardDoneRequest"] = [.text("Is this project done?")]
+        m["server.pushOwnerCardRecordAsDone"] = [.text("This project looks finished · Record it as done?")]
+        m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("Scheduled task")]
+        m["server.pushOwnerCardScheduleCreate"] = [.text("Create scheduled task?")]
+        m["server.pushOwnerCardScheduleUpdate"] = [.text("A change to this scheduled task is waiting for you")]
+    }
+
+    private static func fillServerEn1(_ m: inout [String: [Node]]) {
+        m["server.pushOwnerRequestDecision"] = [.text("Decision needed")]
+        m["server.pushOwnerRequestSecret"] = [.text("Secret needed")]
+        m["server.pushOwnerRequestManualStep"] = [.text("Action needed")]
+        m["server.pushOwnerRequestConfirm"] = [.text("Please confirm")]
+        m["server.pushOwnerRequestWikiCreate"] = [.text("Create a wiki?")]
+        m["server.pushOwnerRequestSettingsChange"] = [.text("Confirm settings")]
+        m["server.pushOwnerRequestBrowserSignIn"] = [.text("Sign in needed")]
+        m["server.pushOwnerRequestChange"] = [.text("Setting change")]
+        m["server.pushOwnerRequestProjectReopen"] = [.text("Reopen project?")]
+        m["server.pushOwnerRequestGitIdentity"] = [.text("Git name and email needed")]
+        m["server.pushOwnerRequestLandingPolicyChange"] = [.text("Landing policy change")]
+        m["server.pushAccountHealthUnclassified"] = [.arg("product"), .text(" failed to start "), .arg("count"), .text(" runs on this account. Orbit is using your other accounts.")]
+        m["server.pushAccountHealthClassified"] = [.arg("product"), .text(" can't run on this account. Orbit is using your other accounts and tries this one again from time to time.")]
+        m["server.pushAccountHealthClassifiedWithSaid"] = [.arg("product"), .text(" can't run on this account: \""), .arg("said"), .text("\". Orbit is using your other accounts and tries this one again from time to time.")]
+        m["server.pushClaudeRegionBlocked"] = [.text("Claude Code can’t use Anthropic on "), .arg("machine"), .text(" — its connection is now in "), .arg("region"), .text(". Sessions on Anthropic accounts or keys there wait until you switch provider or move them.")]
+        m["server.pushOrphanCoordinatorEndedTitle"] = [.arg("projectTitle"), .text(": paused")]
+        m["server.pushOrphanCoordinatorEndedException"] = [.text("Its coordinator has ended and an exception is waiting for it.")]
+        m["server.pushOrphanCoordinatorEndedEvidence"] = [.text("Its coordinator has ended and evidence is waiting for it.")]
+        m["server.pushOrphanNobodyHasThisTitle"] = [.arg("projectTitle"), .text(": nobody has this")]
+        m["server.pushOrphanLineBlockedTitle"] = [.arg("projectTitle"), .text(": a landing line is still blocked")]
+        m["server.pushOrphanLineBlockedBody"] = [.text("“"), .arg("itemTitle"), .text("” has held the landings of "), .plural("otherTasks", ["one": [.arg("otherTasks"), .text(" other task")], "other": [.arg("otherTasks"), .text(" other tasks")]]), .text(" for "), .arg("heldSpan"), .text(", and the run that must act on it went idle. The coordinator was told "), .arg("toldSpan"), .text(" ago.")]
+        m["server.pushScheduleOverBudgetTitle"] = [.arg("title"), .text(" skipped a run")]
+        m["server.pushScheduleOverBudgetBody"] = [.text("A run was not started: it had already started "), .plural("runs", ["one": [.arg("runs"), .text(" run")], "other": [.arg("runs"), .text(" runs")]]), .text(" in the past 7 days, as many as you allowed. Its slots run again as older runs leave the 7 days; Run now still starts one.")]
+        m["server.pushScheduleFailedTitle"] = [.arg("title"), .text(" failed")]
+        m["server.pushScheduleFailedTitleInARow"] = [.arg("title"), .text(" failed "), .arg("count"), .text(" runs in a row")]
+        m["server.pushScheduleFailedBody"] = [.text("The last run "), .arg("reason"), .text(". It keeps running until you pause it.")]
+        m["server.pushScheduleFailureRunnerUnavailable"] = [.text("found no runner online")]
+        m["server.pushScheduleFailureRunnerFull"] = [.text("waited for a full runner until its window closed")]
+        m["server.pushScheduleFailureQuota"] = [.text("hit the engine's usage limit")]
+        m["server.pushScheduleFailureEngineCrashedBeforeStart"] = [.text("stopped before its engine started")]
+        m["server.pushScheduleFailureReportedFailed"] = [.text("reported a failure")]
+        m["server.pushScheduleFailureNoReport"] = [.text("ended without a report")]
+        m["server.pushScheduleFailureEngineCrashed"] = [.text("ended when its engine stopped")]
+        m["server.pushScheduleFailureApprovalTimeout"] = [.text("waited 2 hours for an approval with no answer")]
+        m["server.pushScheduleFailureRunLimit"] = [.text("ran past its run limit")]
+        m["server.pushScheduleFailureCancelledByOwner"] = [.text("was stopped by you")]
+        m["server.pushScheduleFailureOverBudget"] = [.text("was over what you allowed this week")]
+        m["server.pushScheduleFailureLandingFailed"] = [.text("could not land on main")]
+        m["server.pushScheduleFailureRanEarly"] = [.text("ran early by Run now")]
+        m["server.pushScheduleFailureReportedFailedWithSummary"] = [.text("reported a failure: "), .arg("summary")]
+        m["server.pushScheduleFailureLandingFailedWithSummary"] = [.text("could not land on main: "), .arg("summary")]
+        m["server.pushScheduleHeldTitle"] = [.arg("title"), .text(" is held")]
+        m["server.pushScheduleHeldBody"] = [.text("It could not start on "), .arg("when"), .text(": "), .arg("reason"), .text(". Nothing runs until "), .arg("until"), .text(" and you resume.")]
+        m["server.pushScheduleHeldWorkspaceNotOwnedClause"] = [.text("the workspace "), .arg("workspace"), .text(" is no longer yours")]
+        m["server.pushScheduleHeldWorkspaceNotOwnedUntil"] = [.text("it is yours again")]
+        m["server.pushScheduleHeldWorkspaceDeletedClause"] = [.text("the workspace "), .arg("workspace"), .text(" was deleted")]
+        m["server.pushScheduleHeldWorkspaceDeletedUntil"] = [.text("it runs in another workspace")]
+        m["server.pushScheduleHeldWorkspaceDisabledClause"] = [.text("the workspace "), .arg("workspace"), .text(" is disabled")]
+        m["server.pushScheduleHeldWorkspaceDisabledUntil"] = [.text("it is enabled")]
+        m["server.pushScheduleHeldAgentMissingClause"] = [.text("the agent \""), .arg("agent"), .text("\" no longer exists")]
+        m["server.pushScheduleHeldAgentMissingInWorkspaceClause"] = [.text("the agent \""), .arg("agent"), .text("\" in workspace "), .arg("workspace"), .text(" no longer exists")]
+        m["server.pushScheduleHeldAgentMissingUntil"] = [.text("it has an agent")]
+        m["server.pushScheduleHeldAgentDisabledClause"] = [.text("the agent \""), .arg("agent"), .text("\" is disabled")]
+        m["server.pushScheduleHeldAgentDisabledInWorkspaceClause"] = [.text("the agent \""), .arg("agent"), .text("\" in workspace "), .arg("workspace"), .text(" is disabled")]
+        m["server.pushScheduleHeldAgentDisabledUntil"] = [.text("it is enabled")]
+        m["server.pushScheduleHeldOutsideEnvelopeClause"] = [.text("it no longer fits what you allowed")]
+        m["server.pushScheduleHeldOutsideEnvelopeUntil"] = [.text("you allow it")]
+        m["server.pushScheduleHeldAccessNotEnforceableClause"] = [.text("the engine it would run on cannot enforce its access level")]
+        m["server.pushScheduleHeldAccessNotEnforceableUntil"] = [.text("it runs on an engine that can")]
+        m["server.pushScheduleHeldModeWiderClause"] = [.text("your account's default permission mode is narrower than its runs use (set it to Default in Settings "), .arg("sep"), .text(" General)")]
+        m["server.pushScheduleHeldModeWiderUntil"] = [.text("your default mode allows it")]
+        m["server.pushScheduleHeldNoRepositoryClause"] = [.text("the workspace "), .arg("workspace"), .text(" has no repository")]
+        m["server.pushScheduleHeldNoRepositoryUntil"] = [.text("it has one")]
+        m["server.pushScheduleHeldSessionRefusedClause"] = [.text("its run's session could not be opened")]
+        m["server.pushScheduleHeldSessionRefusedUntil"] = [.text("that is fixed")]
+        m["server.pushScheduleHeldWorktreeDisabledClause"] = [.text("the workspace "), .arg("workspace"), .text(" has worktrees disabled")]
+        m["server.pushScheduleHeldWorktreeDisabledUntil"] = [.text("worktrees are enabled")]
+        m["server.pushScheduleHeldDefaultAgent"] = [.text("its agent")]
+        m["server.pushScheduleHeldDefaultWorkspace"] = [.text("its workspace")]
+        m["server.pushScheduleApprovalTitle"] = [.arg("title"), .text(" wants to run a command")]
+        m["server.pushScheduleApprovalBody"] = [.text("If nobody answers by "), .arg("deadline"), .text(" this run fails; the next one starts "), .arg("next"), .text(".")]
+        m["server.pushScheduleWidenTitleLand"] = [.text("Let "), .arg("title"), .text(" land on main?")]
+        m["server.pushScheduleWidenTitleAccessLevel"] = [.text("Let "), .arg("title"), .text(" open PRs?")]
+        m["server.pushScheduleWidenTitleRunsPerWeek"] = [.text("Let "), .arg("title"), .text(" run more often?")]
+        m["server.pushScheduleWidenTitleWorkspace"] = [.text("Let "), .arg("title"), .text(" run in "), .arg("workspace"), .text("?")]
+        m["server.pushScheduleWidenTitleProbeCommand"] = [.text("Let "), .arg("title"), .text(" check with a new command?")]
+        m["server.pushScheduleWidenTitleDiagnosticCommands"] = [.text("Let "), .arg("title"), .text(" run new diagnostic commands?")]
+        m["server.pushScheduleWidenBody"] = [.arg("reason"), .text(" Now: "), .arg("now"), .text(". Asked: "), .arg("asked")]
+        m["server.pushScheduleWidenBodyNoReason"] = [.text("Now: "), .arg("now"), .text(". Asked: "), .arg("asked")]
+        m["server.pushScheduleFiringTitle"] = [.arg("title"), .text(": "), .arg("condition"), .text(", read "), .arg("reading")]
+        m["server.pushScheduleFiringTitleFallback"] = [.arg("title"), .text(": its condition fired")]
+        m["server.pushScheduleFiringBodyChangedFallback"] = [.text("The condition fired and the run reported a change.")]
+        m["server.pushScheduleFiringBodyNoChange"] = [.text("The condition fired and the run found nothing to report.")]
+        m["server.pushScheduleFiringBodyNoChangeWithSummary"] = [.text("The condition fired and the run found nothing to report. "), .arg("summary")]
+        m["server.pushScheduleGoalReachedTitle"] = [.arg("title"), .text(" ended itself")]
+        m["server.pushScheduleGoalReachedBody"] = [.text("A run found nothing left to watch and ended this scheduled task. Undo resumes it.")]
+        m["server.pushScheduleReportedLateTitle"] = [.arg("title"), .text(" reported after all")]
+        m["server.pushSchedulePlannedEndBody"] = [.text("Stopped as planned after "), .plural("runs", ["one": [.arg("runs"), .text(" run")], "other": [.arg("runs"), .text(" runs")]])]
+        m["server.pushScheduleOnceMissedTitle"] = [.arg("title"), .text(" did not run")]
+        m["server.pushScheduleOnceMissedBody"] = [.text("Its one run was missed, and nothing else will run.")]
+        m["server.pushScheduleDateToday"] = [.text("today")]
+        m["server.pushScheduleDateTomorrow"] = [.text("tomorrow")]
+        m["server.pushScheduleDateYesterday"] = [.text("yesterday")]
+        m["server.pushConditionAgeMinutes"] = [.plural("count", ["one": [.arg("count"), .text(" minute")], "other": [.arg("count"), .text(" minutes")]])]
+        m["server.pushConditionAgeHours"] = [.plural("count", ["one": [.arg("count"), .text(" hour")], "other": [.arg("count"), .text(" hours")]])]
+        m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" day")], "other": [.arg("count"), .text(" days")]])]
+        m["server.pushConditionReasonTimeout"] = [.text("The check timed out "), .arg("count"), .text(" times in a row.")]
+        m["server.pushConditionReasonError"] = [.text("The check failed "), .arg("count"), .text(" times in a row.")]
+        m["server.pushConditionReasonRunnerOffline"] = [.text("No reading has arrived for "), .arg("age"), .text(": its runner may be offline.")]
+        m["server.pushConditionReasonRunnerAsleep"] = [.text("Its runner is asleep, so nothing is checking it.")]
+    }
+
+    private static func fillServerEn2(_ m: inout [String: [Node]]) {
+        m["server.pushConditionLastReading"] = [.text("The last reading was "), .arg("reading"), .text(", "), .arg("age"), .text(" ago.")]
+        m["server.pushConditionNeverRead"] = [.text("It has not been read yet.")]
+        m["server.pushConditionUnknownTitle"] = [.text("Can't read: "), .arg("text")]
+        m["server.pushConditionUnknownBody"] = [.arg("reason"), .text(" "), .arg("last")]
+        m["server.pushConditionStillWaitingTitle"] = [.text("Still waiting for "), .arg("text"), .text(". Keep waiting?")]
+        m["server.pushConditionStillWaitingBody"] = [.text("It has not held in "), .arg("days"), .text(" days.")]
+        m["server.emailAdminDefaultName"] = [.text("An administrator")]
+        m["server.emailWelcomeSubject"] = [.text("Welcome to Orbit, "), .arg("firstName")]
+        m["server.emailWelcomeHeading"] = [.text("Your Orbit account is ready")]
+        m["server.emailWelcomeIntro"] = [.text("Hi "), .arg("firstName"), .text(", an account for "), .tag(0, [.arg("email")]), .text(" is open on "), .tag(1, [.arg("host")]), .text(". "), .arg("signInLine")]
+        m["server.emailWelcomeSignInGoogle"] = [.text("Sign in with Google, using that same address.")]
+        m["server.emailWelcomeSignInAdminPassword"] = [.arg("admin"), .text(" added you to Orbit. Sign in with this email address and the password "), .arg("admin"), .text(" gave you.")]
+        m["server.emailWelcomeSignInAdminPasswordless"] = [.arg("admin"), .text(" added you to Orbit. Sign in with Google, using this address.")]
+        m["server.emailWelcomeCta"] = [.text("Open Orbit")]
+        m["server.emailWelcomeCtaText"] = [.text("Open Orbit: "), .arg("origin")]
+        m["server.emailWelcomeStep1ManagedTitle"] = [.text("Your runner is being prepared")]
+        m["server.emailWelcomeStep1ManagedBody"] = [.text("Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install.")]
+        m["server.emailWelcomeStep1SelfTitle"] = [.text("Connect a computer")]
+        m["server.emailWelcomeStep1SelfBody"] = [.text("Install the runner from Settings → Runners. Your agents run there, with that machine's access.")]
+        m["server.emailWelcomeStep2Title"] = [.text("Start your first session")]
+        m["server.emailWelcomeStep2Body"] = [.text("Pick a workspace, describe what you want done, and an agent starts working on it.")]
+        m["server.emailWelcomeStep3Title"] = [.text("Keep an eye on it from anywhere")]
+        m["server.emailWelcomeStep3Body"] = [.text("Turn tasks into tracked work and get notified when an agent needs you.")]
+        m["server.emailWelcomeFooter"] = [.text("You are receiving this one-time email because an account was created for "), .arg("email"), .text(" on "), .arg("host"), .text(". If that wasn't you, reply to this email to reach the administrator.")]
+        m["server.emailSessionInviteUntitledSession"] = [.text("Untitled session")]
+        m["server.emailSessionInviteSubject"] = [.arg("owner"), .text(" invited you to reply in “"), .arg("title"), .text("”")]
+        m["server.emailSessionInviteBody"] = [.arg("owner"), .text(" invited you to a conversation on Orbit. You can read it and send messages; they go to "), .arg("owner"), .text("’s agent and run on "), .arg("owner"), .text("’s machine.")]
+        m["server.emailSessionInviteCta"] = [.text("Open conversation")]
+        m["server.emailSessionInviteCtaText"] = [.text("Open conversation: "), .arg("link")]
+        m["server.emailSessionInviteOrOpen"] = [.text("Or open "), .tag(0, [.arg("displayLink")])]
+        m["server.emailSessionInviteSignIn"] = [.text("Sign in as "), .arg("email"), .text(" to open it.")]
+        m["server.ownerRequestTitleSettingsChange"] = [.plural("count", ["one": [.text("Change "), .arg("count"), .text(" setting?")], "other": [.text("Change "), .arg("count"), .text(" settings?")]])]
+        m["server.ownerRequestTitleBrowserSignIn"] = [.text("Sign in to "), .arg("site")]
+        m["server.ownerRequestTitleWikiCreate"] = [.text("Create a wiki for "), .arg("repository"), .text("?")]
+        m["server.ownerRequestTitleGitIdentity"] = [.text("Git on "), .arg("runner"), .text(" needs a name and email for "), .arg("repository")]
+        m["server.ownerRequestTitleProjectReopen"] = [.text("Reopen project “"), .arg("project"), .text("”?")]
+        m["server.ownerRequestTitleLandingPolicyChange"] = [.text("Update landing policy for “"), .arg("project"), .text("”?")]
+        m["server.helpCategoryGetStarted"] = [.text("Get started")]
+        m["server.helpCategoryWorkspacesAndSessions"] = [.text("Workspaces & sessions")]
+        m["server.helpCategoryProjectsAndTasks"] = [.text("Projects & tasks")]
+        m["server.helpCategoryWiki"] = [.text("Wiki")]
+        m["server.helpCategoryMachinesAndEngines"] = [.text("Machines & engines")]
+        m["server.helpCategoryModelsKeysAndAccounts"] = [.text("Models, keys & accounts")]
+        m["server.helpCategoryPhoneAndDesktopApps"] = [.text("Phone & desktop apps")]
+        m["server.helpCategoryIntegrationsAndApi"] = [.text("Integrations & API")]
+        m["server.helpCategoryAdminAndSelfHosting"] = [.text("Admin & self-hosting")]
+        m["server.helpAskSourcesHeader"] = [.text("Sources:")]
+        m["server.helpAskNoKey"] = [.text("This Orbit server has no DeepSeek key, so Ask cannot answer.")]
+        m["server.helpAskUnreachable"] = [.text("DeepSeek could not be reached, or took too long. Ask again.")]
+        m["server.helpAskBadStatus"] = [.text("DeepSeek answered "), .arg("status"), .text(". Ask again in a moment.")]
+        m["server.helpAskEmptyAnswer"] = [.text("DeepSeek returned no answer. Ask again.")]
+        m["server.helpAskGenericFailed"] = [.text("Orbit could not answer this one. Ask again.")]
+        m["server.helpAskStaleError"] = [.text("The answer did not arrive. Ask again.")]
+        m["server.errHelpUnknownLanguage"] = [.text("unknown help language: "), .arg("language")]
+        m["server.errHelpArticleNotFound"] = [.text("no such help article")]
+        m["server.errHelpAskContentEmpty"] = [.text("content is the question, and it has to say something")]
+        m["server.errHelpAskContentTooLong"] = [.text("content must be at most "), .arg("max"), .text(" characters")]
+        m["server.errHelpAskNoKey"] = [.text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.")]
+        m["server.errHelpAskFull"] = [.text("This Ask is as long as one can be. Start a new question.")]
+        m["server.errHelpAskWorking"] = [.text("The last question is still being answered.")]
+        m["server.errHelpAskNotFound"] = [.text("no such question")]
+        m["server.errHelpAskNoAdmin"] = [.text("There is no other admin on this Orbit to send the question to.")]
+        m["server.errFeishuOpenWorkspaceRequired"] = [.text("Choose the workspace that sessions other people start open in before opening the bot to them.")]
+        m["server.errFeishuAppTaken"] = [.text("This Feishu app is already connected to another Orbit account.")]
+        m["server.errFeishuNotAllowed"] = [.text("An administrator has turned off Feishu bots on this Orbit server.")]
+        m["server.errFeishuNoApp"] = [.text("No Feishu app is connected to this account.")]
+        m["server.errFeishuNoOwner"] = [.text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")]
+        m["server.errFeishuAppOff"] = [.text("This Feishu app is switched off. Switch it on to send a test message.")]
+        m["server.errFeishuSecretUnreadable"] = [.text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")]
+        m["server.errFeishuSendFailed"] = [.text("Feishu did not deliver the test message ("), .arg("reason"), .text(").")]
+        m["server.errFeishuCredentialsEmpty"] = [.text("Enter both the App ID and the App Secret.")]
+        m["server.errFeishuCredentialsRejected"] = [.text("Feishu did not accept this App ID and App Secret: "), .arg("reason"), .text(" (code "), .arg("code"), .text("). Nothing was saved.")]
+        m["server.errFeishuUnreachable"] = [.text("Orbit could not check these credentials with "), .arg("host"), .text(" ("), .arg("reason"), .text("). Nothing was saved; try again.")]
+        m["server.errFeishuChatTicketInvalid"] = [.text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")]
+        m["server.errFeishuChatBotRemoved"] = [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")]
+        m["server.errFeishuChatUsesAppSettings"] = [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")]
+        m["server.errFeishuChatNotFound"] = [.text("No such connected group.")]
+        m["server.errWorkspaceNotFound"] = [.text("No such workspace.")]
+        m["server.errSessionEnded"] = [.text("the session has ended")]
+        m["server.errSessionInTrash"] = [.text("the session is in Trash")]
+        m["server.errSessionNoRunner"] = [.text("This workspace has no runner attached yet.")]
+        m["server.errWorkspaceDisabled"] = [.text("This workspace is disabled.")]
+        m["server.errTranslationFailed"] = [.text("Your message couldn't be translated.")]
+        m["server.feishuOpenInOrbit"] = [.text("Open in Orbit")]
+        m["server.feishuDetailsHidden"] = [.text("Details hidden by your settings")]
+        m["server.feishuCutNote"] = [.text("(Cut to fit a Feishu card. The rest is in Orbit.)")]
+        m["server.feishuTooLongNote"] = [.text("This alert is too long for a Feishu card. Open it in Orbit to see it.")]
+        m["server.feishuReplyHint"] = [.text("Reply to this message to reply to the session.")]
+        m["server.feishuAnswerInOrbit"] = [.text("Answer this in Orbit.")]
+        m["server.feishuUntitledSession"] = [.text("Untitled session")]
+        m["server.feishuStartedBySomeone"] = [.text("a Feishu user")]
+        m["server.feishuStartedBySomeGroup"] = [.text("a group")]
+        m["server.feishuStartedByDirect"] = [.text("Started by "), .arg("who"), .text(" in a direct message")]
+        m["server.feishuStartedByGroup"] = [.text("Started by "), .arg("who"), .text(" in "), .arg("group")]
+        m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
+        m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
+        m["server.feishuStatusFinished"] = [.text("Finished")]
+        m["server.feishuStatusFailed"] = [.text("Failed")]
+        m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
+        m["server.feishuNeedsYourReplyTool"] = [.text("Needs your reply · "), .arg("tool")]
+    }
+
+    private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.feishuAgentAskedQuestion"] = [.text("The agent asked you a question")]
+        m["server.feishuConfirmPrefix"] = [.text("Confirm: "), .arg("kind")]
+        m["server.feishuAllowOnce"] = [.text("Allow once")]
+        m["server.feishuDeny"] = [.text("Deny")]
+        m["server.feishuSubmit"] = [.text("Submit")]
+        m["server.feishuChooseOne"] = [.text("Choose one")]
+        m["server.feishuChooseOneOrMore"] = [.text("Choose one or more")]
+        m["server.feishuOrTypeOwnAnswer"] = [.text("Or type your own answer")]
+        m["server.feishuProjectCreateBind"] = [.text("This session becomes this project's coordinator.")]
+        m["server.feishuProjectCreateNew"] = [.text("A new coordinator session opens.")]
+        m["server.feishuProjectCreateNewInWorkspace"] = [.text("A new coordinator session opens in "), .arg("workspace"), .text(".")]
+        m["server.feishuProjectCreateNewWithCurrent"] = [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens.")]
+        m["server.feishuProjectCreateNewWithCurrentInWorkspace"] = [.text("This session coordinates "), .arg("current"), .text(" and stays with it. A new coordinator session opens in "), .arg("workspace"), .text(".")]
+        m["server.feishuOwnerItemApproveMerge"] = [.text("Merge to main needs your approval")]
+        m["server.feishuOwnerItemCoordinatorQuestion"] = [.text("The coordinator has a question")]
+        m["server.feishuOwnerItemEscalated"] = [.text("Escalated to you")]
+        m["server.feishuOwnerItemFusePaused"] = [.text("The coordinator paused itself")]
+        m["server.feishuOwnerItemLandedWithoutConfirmation"] = [.text("Landed without your confirmation")]
+        m["server.feishuOrbitCardTaskCreate"] = [.text("Create a task")]
+        m["server.feishuOrbitCardTaskBatch"] = [.text("Create tasks")]
+        m["server.feishuOrbitCardProjectCreate"] = [.text("Create a project")]
+        m["server.feishuOrbitCardAgentCreate"] = [.text("Create a workspace")]
+        m["server.feishuOrbitCardAgentUpdate"] = [.text("Change a workspace")]
+        m["server.feishuOrbitCardAgentDelete"] = [.text("Delete a workspace")]
+        m["server.feishuOrbitCardRunnerDelete"] = [.text("Delete a runner")]
+        m["server.feishuOrbitCardBrowserClearLogins"] = [.text("Clear saved logins")]
+        m["server.feishuOrbitCardDagChange"] = [.text("Restructure dependencies")]
+        m["server.feishuOrbitCardBlockerResolve"] = [.text("Resolve a blocker")]
+        m["server.feishuOrbitCardSkipMergeCheck"] = [.text("Land without the merge check")]
+        m["server.feishuOrbitCardUpdateIntegration"] = [.text("Change the merge check")]
+        m["server.feishuOrbitCardProviderCreate"] = [.text("Add a provider")]
+        m["server.feishuOrbitCardProviderUpdate"] = [.text("Change a provider")]
+        m["server.feishuOrbitCardProviderDelete"] = [.text("Remove a provider")]
+        m["server.feishuOrbitCardFallback"] = [.text("Orbit confirmation")]
+        m["server.feishuConnectGroupTitle"] = [.text("Connect this group")]
+        m["server.feishuConnectGroupNamedTitle"] = [.text("Connect "), .arg("chatName")]
+        m["server.feishuConnectGroupButton"] = [.text("Choose settings")]
+        m["server.feishuConnectGroupBody"] = [.text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")]
+        m["server.feishuConnectGroupExpiry"] = [.plural("minutes", ["one": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minute.")], "other": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minutes.")]])]
+        m["server.feishuPickerTitle"] = [.text("Choose a default workspace")]
+        m["server.feishuPickerBody"] = [.text("New messages here start a session in your default workspace. Choose one, then send your message again.")]
+        m["server.feishuPickerChosenTitle"] = [.text("Default workspace set")]
+        m["server.feishuPickerChosenBody"] = [.text("New messages here start a session in "), .arg("name"), .text(". Send your message again to start one.")]
+        m["server.feishuStatusEmptyTitle"] = [.text("Nothing is waiting on you")]
+        m["server.feishuStatusEmptyBody"] = [.text("Nothing in Orbit is waiting on you right now.")]
+        m["server.feishuStatusWaitingTitle"] = [.text("Waiting on you · "), .arg("count")]
+        m["server.feishuStatusMore"] = [.text("And "), .arg("count"), .text(" more in Orbit.")]
+        m["server.feishuReplyCutNote"] = [.text("(Cut to fit a Feishu message. The rest is in Orbit.)")]
+        m["server.feishuReplyCutNoteGroup"] = [.text("(Cut to fit a Feishu message.)")]
+        m["server.feishuOutcomeNoLongerWaiting"] = [.text("No longer waiting in Orbit · "), .arg("time")]
+        m["server.feishuOutcomeAllowedInFeishu"] = [.text("Allowed in Feishu · "), .arg("time")]
+        m["server.feishuOutcomeAllowedInOrbit"] = [.text("Allowed in Orbit · "), .arg("time")]
+        m["server.feishuOutcomeAllowed"] = [.text("Allowed · "), .arg("time")]
+        m["server.feishuOutcomeDeniedInFeishu"] = [.text("Denied in Feishu · "), .arg("time")]
+        m["server.feishuOutcomeDeniedInOrbit"] = [.text("Denied in Orbit · "), .arg("time")]
+        m["server.feishuOutcomeDenied"] = [.text("Denied · "), .arg("time")]
+        m["server.feishuOutcomeAnsweredInFeishu"] = [.text("Answered in Feishu · "), .arg("time")]
+        m["server.feishuOutcomeAnsweredInOrbit"] = [.text("Answered in Orbit · "), .arg("time")]
+        m["server.feishuOutcomeAnswered"] = [.text("Answered · "), .arg("time")]
+        m["server.feishuOutcomeResolvedInOrbit"] = [.text("Resolved in Orbit · "), .arg("time")]
+        m["server.feishuCoordinatorFallbackPrefix"] = [.text("Not reviewed by the coordinator · ")]
+        m["server.feishuCardWorking"] = [.text("Working…")]
+        m["server.feishuCardAllowed"] = [.text("Allowed.")]
+        m["server.feishuCardDenied"] = [.text("Denied.")]
+        m["server.feishuCardAnswered"] = [.text("Answer sent.")]
+        m["server.feishuCardIncomplete"] = [.text("Answer every question, then submit.")]
+        m["server.feishuCardQuestionHidden"] = [.text("This question is answered in Orbit. Open it in Orbit to answer.")]
+        m["server.feishuCardStale"] = [.text("Already answered in Orbit.")]
+        m["server.feishuCardOff"] = [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")]
+        m["server.feishuCardRemember"] = [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")]
+        m["server.feishuCardOpenInOrbit"] = [.text("Answer this in Orbit.")]
+        m["server.feishuOwnerConnected"] = [.text("You're connected as the owner of this Orbit bot.")]
+        m["server.feishuOwnerExpired"] = [.text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.")]
+        m["server.feishuOwnerInvalid"] = [.text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).")]
+        m["server.feishuOwnerGroup"] = [.text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.")]
+        m["server.feishuOwnerDisconnected"] = [.text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.")]
+        m["server.feishuOwnerTest"] = [.text("This is a test message from Orbit. Your alerts will arrive here.")]
+        m["server.feishuOwnerStranger"] = [.text("This bot only takes direct messages from its owner.")]
+        m["server.feishuOwnerNoOwner"] = [.text("This bot isn't set up yet.")]
+        m["server.feishuOwnerStrangerCard"] = [.text("Only the owner of this bot can answer this card.")]
+        m["server.feishuDirectNonText"] = [.text("Only text messages are supported for now.")]
+        m["server.feishuDirectHelp"] = [.text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")]
+        m["server.feishuDirectNotLinked"] = [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")]
+        m["server.feishuDirectNoWorkspace"] = [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")]
+        m["server.feishuDirectStarted"] = [.text("Started · "), .arg("title"), .text(" · "), .arg("workspace")]
+        m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
+        m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
+        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
+        m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
+        m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
+        m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
+        m["server.feishuOpenDirectNotStarted"] = [.text("Nothing was started: "), .arg("reason"), .text(".")]
+        m["server.feishuOpenDirectNotSent"] = [.text("This wasn't sent to the session: "), .arg("reason"), .text(".")]
+        m["server.feishuOpenNotAvailable"] = [.text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")]
+        m["server.feishuOpenPersonRunning"] = [.plural("count", ["one": [.text("You already have a session running. Wait for it to finish, then send this again.")], "other": [.text("You already have "), .arg("count"), .text(" sessions running. Wait for one to finish, then send this again.")]])]
+        m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("You've started "), .arg("count"), .text(" session today, the most this bot allows one person. Try again after midnight UTC.")], "other": [.text("You've started "), .arg("count"), .text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")]])]
+        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])]
+        m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
+        m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
+        m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
+    }
+
+    private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuGroupStrangerConnect"] = [.text("Only the owner of this bot can connect this group.")]
+        m["server.feishuGroupExternal"] = [.text("This bot works only in groups inside your organization. This group has members from other organizations.")]
+        m["server.feishuGroupUnreadable"] = [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")]
+        m["server.feishuGroupNotConnected"] = [.text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), .arg("bot"), .text(" connect\" here.")]
+        m["server.feishuGroupSwitchedOff"] = [.text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")]
+        m["server.feishuGroupNotAllowed"] = [.text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")]
+        m["server.feishuGroupEmpty"] = [.text("Say what you want done after @"), .arg("bot"), .text(", for example: @"), .arg("bot"), .text(" fix the failing test.")]
+        m["server.feishuGroupNotLinked"] = [.text("This topic isn't linked to a session. To start one, send \"@"), .arg("bot"), .text(" "), .arg("example"), .text("\" in the group, not in a topic.")]
+        m["server.feishuGroupRequestWord"] = [.text("request")]
+        m["server.feishuGroupBusy"] = [.plural("limit", ["one": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" session running, the most its connection allows at a time. Try again when one finishes.")], "other": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" sessions running, the most its connection allows at a time. Try again when one finishes.")]])]
+        m["server.feishuGroupDailyLimit"] = [.plural("limit", ["one": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" session today, the most its connection allows in a day. Try again after midnight UTC.")], "other": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")]])]
+        m["server.feishuGroupGone"] = [.text("Nothing was started: this group is no longer connected.")]
+        m["server.feishuGroupNeutralReason"] = [.text("the bot's owner needs to look into it")]
+        m["server.feishuEventEngineSignedOut"] = [.text("Engine signed out")]
+        m["server.feishuEventAccountNeedsAction"] = [.text("Account needs action")]
+        m["server.feishuEventClaudeRegionBlocked"] = [.text("Claude is not available on this runner")]
+        m["server.feishuEventRunnerUpdating"] = [.text("Runner updating")]
+        m["server.feishuEventRunnerOffline"] = [.text("Runner offline")]
+        m["server.feishuEventRunnerOnline"] = [.text("Runner back online")]
+        m["server.feishuEventConfirmationRaised"] = [.text("Coordinator raised this for your decision")]
+        m["server.feishuEventConfirmationProblems"] = [.text("Problems found after you confirmed")]
+        m["server.feishuEventOwnerRequest"] = [.text("Request for you")]
+        m["server.feishuEventCrossingRequest"] = [.text("Cross-project request")]
+        m["server.feishuEventDecisionCard"] = [.text("Decision for you")]
+        m["server.feishuEventWatchMatched"] = [.text("Watch matched")]
+        m["server.feishuEventLoopMissed"] = [.text("Wakeup loop missed")]
+        m["server.feishuEventWakeupDropped"] = [.text("Scheduled wakeup dropped")]
+        m["server.feishuEventWikiManual"] = [.text("Wiki switched to Manual")]
+        m["server.feishuEventWikiTiered"] = [.text("Wiki extraction paused for cooldown")]
+        m["server.feishuEventWikiMaintenance"] = [.text("Wiki maintenance needs attention")]
+        m["server.feishuEventProjectOrphan"] = [.text("Nobody has this")]
+        m["server.feishuEventHeldMessage"] = [.text("Message not sent")]
+        m["server.feishuEventLandingAwaitingOwner"] = [.text("Merge approval needed")]
+        m["server.feishuEventSchedule"] = [.text("Scheduled task")]
+        m["server.feishuEventCondition"] = [.text("Condition")]
+        m["server.feishuEventOrbitAlert"] = [.text("Orbit alert")]
+    }
+
+    static let serverZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 436)
+        fillServerZhHans0(&m)
+        fillServerZhHans1(&m)
+        fillServerZhHans2(&m)
+        fillServerZhHans3(&m)
+        fillServerZhHans4(&m)
+        return m
+    }()
+
+    private static func fillServerZhHans0(_ m: inout [String: [Node]]) {
+        m["server.notFound"] = [.text("未找到")]
+        m["server.pushRunnerDefaultName"] = [.text("你的运行器")]
+        m["server.pushRunnerOffline"] = [.arg("machine"), .text(" 已离线：Orbit 已 5 分钟未收到其心跳。在其恢复前，该机器上的会话无法运行。")]
+        m["server.pushRunnerOnline"] = [.arg("machine"), .text(" 已恢复在线。")]
+        m["server.pushHeldMessage"] = [.text("你的消息未发送：无法完成翻译。")]
+        m["server.pushApprovalBody"] = [.text("需要你回复 · "), .arg("toolName")]
+        m["server.pushApprovalBodyFallback"] = [.text("未经协调者审核 · 需要你回复 · "), .arg("toolName")]
+        m["server.pushAgentMessageFallback"] = [.text("未经协调者审核 · "), .arg("body")]
+        m["server.pushEngineSignedOut"] = [.arg("engine"), .text(" 已退出登录——在你重新登录前，此运行器上的会话无法启动。")]
+        m["server.pushProjectDoneTitle"] = [.arg("title"), .text(" 已完成")]
+        m["server.pushProjectDoneBody"] = [.text("Orbit 已记录完成：全部 "), .arg("count"), .text(" 项验收标准已满足并合入主分支。")]
+        m["server.pushLandingGateFlagged"] = [.text("策略门控已标记合入 "), .arg("branch"), .text(" 的变更为待你审核")]
+        m["server.pushLandingReadyToApprove"] = [.text("待审批合入 "), .arg("branch"), .text("（"), .plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("）")]
+        m["server.pushConfirmationRaisedWithCount"] = [.text("协调者已提交此项待你决定 · "), .arg("count"), .text(" 项待决")]
+        m["server.pushConfirmationRaised"] = [.text("协调者已提交此项待你确认")]
+        m["server.pushConfirmationProblems"] = [.text("你确认后发现了 "), .plural("count", ["one": [.arg("count"), .text(" 个问题")], "other": [.arg("count"), .text(" 个问题")]])]
+        m["server.pushWatchMatchedTitle"] = [.text("监听已触发")]
+        m["server.pushWakeupReasonRunnerOffline"] = [.text("运行器已离线")]
+        m["server.pushWakeupReasonSessionFailed"] = [.text("会话已失败")]
+        m["server.pushWakeupReasonTurnQueued"] = [.text("该轮次正在排队，尚未开始")]
+        m["server.pushLoopMissedBody"] = [.text("唤醒循环漏过了 "), .plural("ticks", ["one": [.arg("ticks"), .text(" 次触发")], "other": [.arg("ticks"), .text(" 次触发")]]), .text("："), .arg("reason"), .text("。")]
+        m["server.pushWakeupDroppedBody"] = [.text("定时唤醒已丢弃："), .arg("reason"), .text("。")]
+        m["server.pushWikiReviewModeManualTitle"] = [.text("知识库已切换为手动审核")]
+        m["server.pushWikiReviewModeManualBody"] = [.arg("title"), .text("：最近 "), .arg("window"), .text(" 次抽检中有 "), .arg("rejected"), .text(" 次被驳回，因此在你切换回自动模式前，所有变更均需由你审核后才会生效。")]
+        m["server.pushWikiVerificationTrippedTitle"] = [.text("知识库提取已暂停冷却")]
+        m["server.pushWikiVerificationTrippedBody"] = [.arg("title"), .text("：最近 "), .arg("window"), .text(" 条已验证的维护提案中有 "), .arg("unsupported"), .text(" 条在来源中无依据，因此维护提取已暂停进入冷却期，自动验证与质疑分诊仍保持开启。")]
+        m["server.pushWikiMemoryWritesQuietTitle"] = [.text("知识库维护连续 "), .arg("runs"), .text(" 次运行未检测到记忆写入")]
+        m["server.pushWikiMemoryWritesQuietBody"] = [.arg("title"), .text("：已读取 Claude 会话，但没有任何会话写入记忆文件。Claude 保存记忆文件的方式可能已发生变化。")]
+        m["server.pushWikiRepositoryAttentionTitle"] = [.text("知识库代码检查已暂停 "), .arg("runs"), .text(" 次运行")]
+        m["server.pushWikiRepositoryAttentionBody"] = [.arg("title"), .text("："), .arg("detail"), .text("。请在知识库设置中修复。")]
+        m["server.pushWikiMaintenanceFailingTitle"] = [.text("知识库维护已连续失败 "), .arg("failures"), .text(" 次")]
+        m["server.pushWikiMaintenanceFailingBody"] = [.arg("title"), .text("：在有一次运行成功前，新内容不会写入知识库。")]
+        m["server.pushWikiMaintenanceFailingBodyWithError"] = [.arg("title"), .text("：在有一次运行成功前，新内容不会写入知识库。最近一次错误："), .arg("error")]
+        m["server.pushFeishuEventEngineSignedOut"] = [.text("引擎已退出登录")]
+        m["server.pushFeishuEventAccountNeedsAction"] = [.text("账号需要处理")]
+        m["server.pushFeishuEventClaudeRegionBlocked"] = [.text("此运行器无法使用 Claude")]
+        m["server.pushFeishuEventRunnerUpdating"] = [.text("运行器正在更新")]
+        m["server.pushFeishuEventRunnerOffline"] = [.text("运行器已离线")]
+        m["server.pushFeishuEventRunnerOnline"] = [.text("运行器已恢复在线")]
+        m["server.pushFeishuEventConfirmationRaised"] = [.text("协调者已提交此项待你决定")]
+        m["server.pushFeishuEventConfirmationProblems"] = [.text("你确认后发现了问题")]
+        m["server.pushFeishuEventOwnerRequest"] = [.text("待你处理的请求")]
+        m["server.pushFeishuEventCrossingRequest"] = [.text("跨项目请求")]
+        m["server.pushFeishuEventDecisionCard"] = [.text("待你决定的事项")]
+        m["server.pushFeishuEventWatchMatched"] = [.text("监听已触发")]
+        m["server.pushFeishuEventLoopMissed"] = [.text("唤醒循环漏触发")]
+        m["server.pushFeishuEventWakeupDropped"] = [.text("定时唤醒已丢弃")]
+        m["server.pushFeishuEventWikiReviewModeManual"] = [.text("知识库已切换为手动审核")]
+        m["server.pushFeishuEventWikiReviewModeTiered"] = [.text("知识库提取已暂停冷却")]
+        m["server.pushFeishuEventWikiMaintenanceFailing"] = [.text("知识库维护需要关注")]
+        m["server.pushFeishuEventProjectOrphan"] = [.text("无人接手此项")]
+        m["server.pushFeishuEventHeldMessage"] = [.text("消息未发送")]
+        m["server.pushFeishuEventLandingAwaitingOwner"] = [.text("需要合并审批")]
+        m["server.pushFeishuEventSchedule"] = [.text("定时任务")]
+        m["server.pushFeishuEventCondition"] = [.text("条件触发")]
+        m["server.pushFeishuEventDefault"] = [.text("Orbit 提醒")]
+        m["server.pushSettleFinished"] = [.text("已完成")]
+        m["server.pushSettleFailed"] = [.text("失败")]
+        m["server.pushSettleFailedWithError"] = [.text("失败 · "), .arg("excerpt")]
+        m["server.pushOwnerItemMergeTitle"] = [.text("将 "), .arg("source"), .text(" 合并到 "), .arg("upstream"), .text("？")]
+        m["server.pushOwnerItemMergeBody"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("已通过合并代码树检查")]
+        m["server.pushOwnerItemCoordinatorQuestionTitle"] = [.text("协调者有一个问题")]
+        m["server.pushOwnerItemFusePausedTitle"] = [.text("协调者已自行暂停")]
+        m["server.pushOwnerItemLandedWithoutConfirmationTitle"] = [.text("未经你确认已合入")]
+        m["server.pushOwnerItemEscalatedLeaseExpired"] = [.text("已转交给你——运行器已 "), .arg("minutes"), .text(" 分钟未上报")]
+        m["server.pushOwnerItemEscalatedCoordinatorEnded"] = [.text("已转交给你——协调者会话已结束")]
+        m["server.pushOwnerItemEscalatedChainLimit"] = [.text("已转交给你——此链路第 3 次失败")]
+        m["server.pushOwnerItemEscalatedHandedOver"] = [.text("已转交给你——协调者已移交给你")]
+        m["server.pushOwnerItemEscalatedNoCoordinator"] = [.text("已转交给你——此项目没有协调者")]
+        m["server.pushOwnerItemEscalatedUnreachable"] = [.text("已转交给你——协调者无法接收消息")]
+        m["server.pushOwnerItemEscalatedNoOneActed"] = [.text("已转交给你——已等待 "), .arg("span"), .text(" 无人处理")]
+        m["server.pushOwnerItemWaitedAWhile"] = [.text("一段时间")]
+        m["server.pushSpanSeconds"] = [.arg("count"), .text(" 秒")]
+        m["server.pushSpanMinutes"] = [.arg("count"), .text(" 分钟")]
+        m["server.pushSpanHours"] = [.arg("count"), .text(" 小时")]
+        m["server.pushSpanHoursMinutes"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["server.pushSpanDays"] = [.arg("count"), .text(" 天")]
+        m["server.pushSpanDaysHours"] = [.arg("days"), .text(" 天 "), .arg("hours"), .text(" 小时")]
+        m["server.pushCoordinatorHealthNoCoordinator"] = [.text("已转交给你——此项目没有协调者")]
+        m["server.pushCoordinatorHealthSessionDeleted"] = [.text("已转交给你——协调者会话已被删除")]
+        m["server.pushCoordinatorHealthSessionFailed"] = [.text("已转交给你——协调者会话失败")]
+        m["server.pushCoordinatorHealthSessionEnded"] = [.text("已转交给你——协调者会话已结束")]
+        m["server.pushCoordinatorHealthRunnerOffline"] = [.text("已转交给你——协调者运行器离线 "), .arg("op"), .text("15 分钟")]
+        m["server.pushCoordinatorHealthIdleNoActivity"] = [.text("已转交给你——协调者已空闲 "), .arg("window"), .text(" 无活动")]
+        m["server.pushFuseSelfStartedTurns"] = [.text("今天已自主发起 "), .arg("observed"), .text(" 轮对话——上限为 "), .arg("limit")]
+        m["server.pushFuseSessionsOpened"] = [.text("今天已开启 "), .arg("observed"), .text(" 个会话——上限为 "), .arg("limit")]
+        m["server.pushFuseSuccessorRetries"] = [.text("同一项工作已重试 "), .arg("observed"), .text(" 次——上限为 "), .arg("limit")]
+        m["server.pushFuseDefault"] = [.text("今天已使用自主额度 "), .arg("observed"), .text(" / "), .arg("limit")]
+        m["server.pushCrossingTakeOut"] = [.text("将任务移出“"), .arg("from"), .text("”？")]
+        m["server.pushCrossingMoveBetween"] = [.text("将任务从“"), .arg("from"), .text("”移至“"), .arg("to"), .text("”？")]
+        m["server.pushCrossingAskWork"] = [.text("“"), .arg("from"), .text("”请求在“"), .arg("to"), .text("”中执行工作")]
+        m["server.pushOwnerCardEvidence"] = [.text("这些证据能证明任务已完成吗？· 第 "), .arg("revision"), .text(" 版")]
+        m["server.pushOwnerCardOwnerConfirmation"] = [.text("等待你的确认")]
+        m["server.pushOwnerCardCriteriaDecision"] = [.text("有一项验收标准变更等待你决定")]
+        m["server.pushOwnerCardStandardSet"] = [.text("确认新的验收标准？")]
+        m["server.pushOwnerCardDoneRequest"] = [.text("这个项目完成了吗？")]
+        m["server.pushOwnerCardRecordAsDone"] = [.text("此项目看起来已完成 · 标记为已完成？")]
+        m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("定时任务")]
+        m["server.pushOwnerCardScheduleCreate"] = [.text("创建定时任务？")]
+        m["server.pushOwnerCardScheduleUpdate"] = [.text("此定时任务有一项变更等待你确认")]
+    }
+
+    private static func fillServerZhHans1(_ m: inout [String: [Node]]) {
+        m["server.pushOwnerRequestDecision"] = [.text("需要决定")]
+        m["server.pushOwnerRequestSecret"] = [.text("需要密钥")]
+        m["server.pushOwnerRequestManualStep"] = [.text("需要操作")]
+        m["server.pushOwnerRequestConfirm"] = [.text("请确认")]
+        m["server.pushOwnerRequestWikiCreate"] = [.text("创建知识库？")]
+        m["server.pushOwnerRequestSettingsChange"] = [.text("确认设置")]
+        m["server.pushOwnerRequestBrowserSignIn"] = [.text("需要登录")]
+        m["server.pushOwnerRequestChange"] = [.text("设置变更")]
+        m["server.pushOwnerRequestProjectReopen"] = [.text("重新打开项目？")]
+        m["server.pushOwnerRequestGitIdentity"] = [.text("需要 Git 名称和邮箱")]
+        m["server.pushOwnerRequestLandingPolicyChange"] = [.text("合入策略变更")]
+        m["server.pushAccountHealthUnclassified"] = [.arg("product"), .text(" 在此账号上连续 "), .arg("count"), .text(" 次启动运行失败。Orbit 正在使用你的其他账号。")]
+        m["server.pushAccountHealthClassified"] = [.arg("product"), .text(" 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。")]
+        m["server.pushAccountHealthClassifiedWithSaid"] = [.arg("product"), .text(" 无法在此账号上运行：“"), .arg("said"), .text("”。Orbit 正在使用你的其他账号，并会不定期重试此账号。")]
+        m["server.pushClaudeRegionBlocked"] = [.text("Claude Code 无法在 "), .arg("machine"), .text(" 上使用 Anthropic——该机器当前连接位于 "), .arg("region"), .text("。使用 Anthropic 账号或密钥的会话将暂停等待，直到你切换提供商或迁移会话。")]
+        m["server.pushOrphanCoordinatorEndedTitle"] = [.arg("projectTitle"), .text("：已暂停")]
+        m["server.pushOrphanCoordinatorEndedException"] = [.text("其协调者已结束，且有一项异常正等待处理。")]
+        m["server.pushOrphanCoordinatorEndedEvidence"] = [.text("其协调者已结束，且有完成证据正等待审核。")]
+        m["server.pushOrphanNobodyHasThisTitle"] = [.arg("projectTitle"), .text("：无人接手此项")]
+        m["server.pushOrphanLineBlockedTitle"] = [.arg("projectTitle"), .text("：合入线仍处于阻塞状态")]
+        m["server.pushOrphanLineBlockedBody"] = [.text("“"), .arg("itemTitle"), .text("”已阻塞其他 "), .plural("otherTasks", ["one": [.arg("otherTasks"), .text(" 个任务")], "other": [.arg("otherTasks"), .text(" 个任务")]]), .text("的合入达 "), .arg("heldSpan"), .text("，且负责处理的运行已空闲。协调者已于 "), .arg("toldSpan"), .text(" 前收到通知。")]
+        m["server.pushScheduleOverBudgetTitle"] = [.arg("title"), .text(" 跳过了一次运行")]
+        m["server.pushScheduleOverBudgetBody"] = [.text("未启动运行：过去 7 天内已启动 "), .plural("runs", ["one": [.arg("runs"), .text(" 次运行")], "other": [.arg("runs"), .text(" 次运行")]]), .text("，已达到你的上限。随着较早的运行滑出 7 天窗口，后续计划将恢复执行；手动“立即运行”仍可启动一次。")]
+        m["server.pushScheduleFailedTitle"] = [.arg("title"), .text(" 失败")]
+        m["server.pushScheduleFailedTitleInARow"] = [.arg("title"), .text(" 已连续失败 "), .arg("count"), .text(" 次")]
+        m["server.pushScheduleFailedBody"] = [.text("上次运行"), .arg("reason"), .text("。在你暂停前，它仍会按计划继续运行。")]
+        m["server.pushScheduleFailureRunnerUnavailable"] = [.text("未找到在线的运行器")]
+        m["server.pushScheduleFailureRunnerFull"] = [.text("在窗口关闭前一直在等待满载的运行器")]
+        m["server.pushScheduleFailureQuota"] = [.text("触及引擎使用配额上限")]
+        m["server.pushScheduleFailureEngineCrashedBeforeStart"] = [.text("在引擎启动前就已停止")]
+        m["server.pushScheduleFailureReportedFailed"] = [.text("报告了失败")]
+        m["server.pushScheduleFailureNoReport"] = [.text("结束时未提交报告")]
+        m["server.pushScheduleFailureEngineCrashed"] = [.text("因引擎停止而结束")]
+        m["server.pushScheduleFailureApprovalTimeout"] = [.text("等待审批超过 2 小时无回复")]
+        m["server.pushScheduleFailureRunLimit"] = [.text("超出了运行上限")]
+        m["server.pushScheduleFailureCancelledByOwner"] = [.text("已被你停止")]
+        m["server.pushScheduleFailureOverBudget"] = [.text("超出了本周允许的运行次数")]
+        m["server.pushScheduleFailureLandingFailed"] = [.text("无法合入主分支")]
+        m["server.pushScheduleFailureRanEarly"] = [.text("已通过“立即运行”提前执行")]
+        m["server.pushScheduleFailureReportedFailedWithSummary"] = [.text("报告了失败："), .arg("summary")]
+        m["server.pushScheduleFailureLandingFailedWithSummary"] = [.text("无法合入主分支："), .arg("summary")]
+        m["server.pushScheduleHeldTitle"] = [.arg("title"), .text(" 已搁置")]
+        m["server.pushScheduleHeldBody"] = [.text("无法在 "), .arg("when"), .text(" 启动："), .arg("reason"), .text("。在"), .arg("until"), .text("并由你恢复前，不会再运行。")]
+        m["server.pushScheduleHeldWorkspaceNotOwnedClause"] = [.text("工作区 "), .arg("workspace"), .text(" 已不再属于你")]
+        m["server.pushScheduleHeldWorkspaceNotOwnedUntil"] = [.text("该工作区重新归属于你")]
+        m["server.pushScheduleHeldWorkspaceDeletedClause"] = [.text("工作区 "), .arg("workspace"), .text(" 已被删除")]
+        m["server.pushScheduleHeldWorkspaceDeletedUntil"] = [.text("改在其他工作区运行")]
+        m["server.pushScheduleHeldWorkspaceDisabledClause"] = [.text("工作区 "), .arg("workspace"), .text(" 已停用")]
+        m["server.pushScheduleHeldWorkspaceDisabledUntil"] = [.text("该工作区重新启用")]
+        m["server.pushScheduleHeldAgentMissingClause"] = [.text("智能体“"), .arg("agent"), .text("”已不存在")]
+        m["server.pushScheduleHeldAgentMissingInWorkspaceClause"] = [.text("工作区 "), .arg("workspace"), .text(" 中的智能体“"), .arg("agent"), .text("”已不存在")]
+        m["server.pushScheduleHeldAgentMissingUntil"] = [.text("重新配置智能体")]
+        m["server.pushScheduleHeldAgentDisabledClause"] = [.text("智能体“"), .arg("agent"), .text("”已停用")]
+        m["server.pushScheduleHeldAgentDisabledInWorkspaceClause"] = [.text("工作区 "), .arg("workspace"), .text(" 中的智能体“"), .arg("agent"), .text("”已停用")]
+        m["server.pushScheduleHeldAgentDisabledUntil"] = [.text("该智能体重新启用")]
+        m["server.pushScheduleHeldOutsideEnvelopeClause"] = [.text("已超出你允许的范围")]
+        m["server.pushScheduleHeldOutsideEnvelopeUntil"] = [.text("你重新授权")]
+        m["server.pushScheduleHeldAccessNotEnforceableClause"] = [.text("目标引擎无法强制执行其访问级别")]
+        m["server.pushScheduleHeldAccessNotEnforceableUntil"] = [.text("改在支持该级别的引擎上运行")]
+        m["server.pushScheduleHeldModeWiderClause"] = [.text("你账号的默认权限模式比该任务所需更严格（请在“设置 "), .arg("sep"), .text(" 常规”中设为默认）")]
+        m["server.pushScheduleHeldModeWiderUntil"] = [.text("你的默认模式允许该权限")]
+        m["server.pushScheduleHeldNoRepositoryClause"] = [.text("工作区 "), .arg("workspace"), .text(" 未绑定代码仓库")]
+        m["server.pushScheduleHeldNoRepositoryUntil"] = [.text("绑定代码仓库")]
+        m["server.pushScheduleHeldSessionRefusedClause"] = [.text("无法为本次运行打开会话")]
+        m["server.pushScheduleHeldSessionRefusedUntil"] = [.text("该问题修复")]
+        m["server.pushScheduleHeldWorktreeDisabledClause"] = [.text("工作区 "), .arg("workspace"), .text(" 已禁用 worktree")]
+        m["server.pushScheduleHeldWorktreeDisabledUntil"] = [.text("启用 worktree")]
+        m["server.pushScheduleHeldDefaultAgent"] = [.text("该智能体")]
+        m["server.pushScheduleHeldDefaultWorkspace"] = [.text("该工作区")]
+        m["server.pushScheduleApprovalTitle"] = [.arg("title"), .text(" 请求运行命令")]
+        m["server.pushScheduleApprovalBody"] = [.text("如果在 "), .arg("deadline"), .text(" 前无人回复，本次运行将失败；下次运行将于 "), .arg("next"), .text(" 开始。")]
+        m["server.pushScheduleWidenTitleLand"] = [.text("允许 "), .arg("title"), .text(" 合入主分支？")]
+        m["server.pushScheduleWidenTitleAccessLevel"] = [.text("允许 "), .arg("title"), .text(" 创建 PR？")]
+        m["server.pushScheduleWidenTitleRunsPerWeek"] = [.text("允许 "), .arg("title"), .text(" 更频繁地运行？")]
+        m["server.pushScheduleWidenTitleWorkspace"] = [.text("允许 "), .arg("title"), .text(" 在 "), .arg("workspace"), .text(" 中运行？")]
+        m["server.pushScheduleWidenTitleProbeCommand"] = [.text("允许 "), .arg("title"), .text(" 使用新命令进行检查？")]
+        m["server.pushScheduleWidenTitleDiagnosticCommands"] = [.text("允许 "), .arg("title"), .text(" 运行新的诊断命令？")]
+        m["server.pushScheduleWidenBody"] = [.arg("reason"), .text(" 当前："), .arg("now"), .text("。请求："), .arg("asked")]
+        m["server.pushScheduleWidenBodyNoReason"] = [.text("当前："), .arg("now"), .text("。请求："), .arg("asked")]
+        m["server.pushScheduleFiringTitle"] = [.arg("title"), .text("："), .arg("condition"), .text("，读数 "), .arg("reading")]
+        m["server.pushScheduleFiringTitleFallback"] = [.arg("title"), .text("：触发条件已满足")]
+        m["server.pushScheduleFiringBodyChangedFallback"] = [.text("条件已触发，且运行报告了变更。")]
+        m["server.pushScheduleFiringBodyNoChange"] = [.text("条件已触发，但本次运行未发现需要报告的内容。")]
+        m["server.pushScheduleFiringBodyNoChangeWithSummary"] = [.text("条件已触发，但本次运行未发现需要报告的内容。"), .arg("summary")]
+        m["server.pushScheduleGoalReachedTitle"] = [.arg("title"), .text(" 已自动结束")]
+        m["server.pushScheduleGoalReachedBody"] = [.text("一次运行发现已无内容需要继续监控，已结束此定时任务。撤销可恢复运行。")]
+        m["server.pushScheduleReportedLateTitle"] = [.arg("title"), .text(" 补交了报告")]
+        m["server.pushSchedulePlannedEndBody"] = [.text("按计划在运行 "), .plural("runs", ["one": [.arg("runs"), .text(" 次")], "other": [.arg("runs"), .text(" 次")]]), .text("后停止")]
+        m["server.pushScheduleOnceMissedTitle"] = [.arg("title"), .text(" 未运行")]
+        m["server.pushScheduleOnceMissedBody"] = [.text("其一次性运行已错过，之后不会再执行。")]
+        m["server.pushScheduleDateToday"] = [.text("今天")]
+        m["server.pushScheduleDateTomorrow"] = [.text("明天")]
+        m["server.pushScheduleDateYesterday"] = [.text("昨天")]
+        m["server.pushConditionAgeMinutes"] = [.plural("count", ["one": [.arg("count"), .text(" 分钟")], "other": [.arg("count"), .text(" 分钟")]])]
+        m["server.pushConditionAgeHours"] = [.plural("count", ["one": [.arg("count"), .text(" 小时")], "other": [.arg("count"), .text(" 小时")]])]
+        m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" 天")], "other": [.arg("count"), .text(" 天")]])]
+        m["server.pushConditionReasonTimeout"] = [.text("检查已连续超时 "), .arg("count"), .text(" 次。")]
+        m["server.pushConditionReasonError"] = [.text("检查已连续失败 "), .arg("count"), .text(" 次。")]
+        m["server.pushConditionReasonRunnerOffline"] = [.text("已 "), .arg("age"), .text(" 未收到读数：其运行器可能已离线。")]
+        m["server.pushConditionReasonRunnerAsleep"] = [.text("其运行器正在休眠，当前未执行检查。")]
+    }
+
+    private static func fillServerZhHans2(_ m: inout [String: [Node]]) {
+        m["server.pushConditionLastReading"] = [.text("上次读数为 "), .arg("reading"), .text("（"), .arg("age"), .text("前）。")]
+        m["server.pushConditionNeverRead"] = [.text("尚未读取到任何数值。")]
+        m["server.pushConditionUnknownTitle"] = [.text("无法读取："), .arg("text")]
+        m["server.pushConditionUnknownBody"] = [.arg("reason"), .text(" "), .arg("last")]
+        m["server.pushConditionStillWaitingTitle"] = [.text("仍在等待“"), .arg("text"), .text("”。继续等待吗？")]
+        m["server.pushConditionStillWaitingBody"] = [.text("已连续 "), .arg("days"), .text(" 天未满足条件。")]
+        m["server.emailAdminDefaultName"] = [.text("管理员")]
+        m["server.emailWelcomeSubject"] = [.text("欢迎使用 Orbit，"), .arg("firstName")]
+        m["server.emailWelcomeHeading"] = [.text("你的 Orbit 账号已就绪")]
+        m["server.emailWelcomeIntro"] = [.text("你好 "), .arg("firstName"), .text("，你在 "), .tag(1, [.arg("host")]), .text(" 上使用 "), .tag(0, [.arg("email")]), .text(" 的账号已开通。"), .arg("signInLine")]
+        m["server.emailWelcomeSignInGoogle"] = [.text("请使用该邮箱地址通过 Google 登录。")]
+        m["server.emailWelcomeSignInAdminPassword"] = [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), .arg("admin"), .text(" 提供给你的密码登录。")]
+        m["server.emailWelcomeSignInAdminPasswordless"] = [.arg("admin"), .text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。")]
+        m["server.emailWelcomeCta"] = [.text("打开 Orbit")]
+        m["server.emailWelcomeCtaText"] = [.text("打开 Orbit："), .arg("origin")]
+        m["server.emailWelcomeStep1ManagedTitle"] = [.text("正在为你准备运行器")]
+        m["server.emailWelcomeStep1ManagedBody"] = [.text("智能体运行在专属机器上。当前部署会为你自动配置，无需手动安装。")]
+        m["server.emailWelcomeStep1SelfTitle"] = [.text("连接一台电脑")]
+        m["server.emailWelcomeStep1SelfBody"] = [.text("请在“设置 → 运行器”中安装运行器。你的智能体将在该机器上运行，并使用该机器的权限。")]
+        m["server.emailWelcomeStep2Title"] = [.text("开启你的第一个会话")]
+        m["server.emailWelcomeStep2Body"] = [.text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。")]
+        m["server.emailWelcomeStep3Title"] = [.text("随时随地掌握进度")]
+        m["server.emailWelcomeStep3Body"] = [.text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。")]
+        m["server.emailWelcomeFooter"] = [.text("你收到这封一次性邮件，是因为有人在 "), .arg("host"), .text(" 上为 "), .arg("email"), .text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。")]
+        m["server.emailSessionInviteUntitledSession"] = [.text("未命名会话")]
+        m["server.emailSessionInviteSubject"] = [.arg("owner"), .text(" 邀请你在“"), .arg("title"), .text("”中回复")]
+        m["server.emailSessionInviteBody"] = [.arg("owner"), .text(" 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 "), .arg("owner"), .text(" 的智能体并在 "), .arg("owner"), .text(" 的机器上运行。")]
+        m["server.emailSessionInviteCta"] = [.text("打开对话")]
+        m["server.emailSessionInviteCtaText"] = [.text("打开对话："), .arg("link")]
+        m["server.emailSessionInviteOrOpen"] = [.text("或者打开 "), .tag(0, [.arg("displayLink")])]
+        m["server.emailSessionInviteSignIn"] = [.text("使用 "), .arg("email"), .text(" 登录即可打开。")]
+        m["server.ownerRequestTitleSettingsChange"] = [.plural("count", ["one": [.text("更改 "), .arg("count"), .text(" 项设置？")], "other": [.text("更改 "), .arg("count"), .text(" 项设置？")]])]
+        m["server.ownerRequestTitleBrowserSignIn"] = [.text("登录 "), .arg("site")]
+        m["server.ownerRequestTitleWikiCreate"] = [.text("要为 "), .arg("repository"), .text(" 创建 Wiki 吗？")]
+        m["server.ownerRequestTitleGitIdentity"] = [.arg("runner"), .text(" 上的 Git 需要为 "), .arg("repository"), .text(" 设置姓名和邮箱")]
+        m["server.ownerRequestTitleProjectReopen"] = [.text("要重新打开项目“"), .arg("project"), .text("”吗？")]
+        m["server.ownerRequestTitleLandingPolicyChange"] = [.text("要更新“"), .arg("project"), .text("”的合入策略吗？")]
+        m["server.helpCategoryGetStarted"] = [.text("快速开始")]
+        m["server.helpCategoryWorkspacesAndSessions"] = [.text("工作区与会话")]
+        m["server.helpCategoryProjectsAndTasks"] = [.text("项目与任务")]
+        m["server.helpCategoryWiki"] = [.text("Wiki")]
+        m["server.helpCategoryMachinesAndEngines"] = [.text("机器与引擎")]
+        m["server.helpCategoryModelsKeysAndAccounts"] = [.text("模型、密钥与账号")]
+        m["server.helpCategoryPhoneAndDesktopApps"] = [.text("手机与桌面应用")]
+        m["server.helpCategoryIntegrationsAndApi"] = [.text("集成与 API")]
+        m["server.helpCategoryAdminAndSelfHosting"] = [.text("管理与自托管")]
+        m["server.helpAskSourcesHeader"] = [.text("参考来源：")]
+        m["server.helpAskNoKey"] = [.text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。")]
+        m["server.helpAskUnreachable"] = [.text("无法连接 DeepSeek 或请求超时，请重试。")]
+        m["server.helpAskBadStatus"] = [.text("DeepSeek 返回状态码 "), .arg("status"), .text("，请稍后重试。")]
+        m["server.helpAskEmptyAnswer"] = [.text("DeepSeek 未返回回答，请重试。")]
+        m["server.helpAskGenericFailed"] = [.text("Orbit 暂时无法回答此问题，请重试。")]
+        m["server.helpAskStaleError"] = [.text("未收到回答，请重试。")]
+        m["server.errHelpUnknownLanguage"] = [.text("未知的帮助语言："), .arg("language")]
+        m["server.errHelpArticleNotFound"] = [.text("未找到该帮助文章")]
+        m["server.errHelpAskContentEmpty"] = [.text("请输入问题内容。")]
+        m["server.errHelpAskContentTooLong"] = [.text("问题内容不能超过 "), .arg("max"), .text(" 个字符。")]
+        m["server.errHelpAskNoKey"] = [.text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。")]
+        m["server.errHelpAskFull"] = [.text("此提问已达到消息上限，请发起新问题。")]
+        m["server.errHelpAskWorking"] = [.text("上一个问题仍在回答中，请稍候。")]
+        m["server.errHelpAskNotFound"] = [.text("未找到该提问")]
+        m["server.errHelpAskNoAdmin"] = [.text("此 Orbit 实例上没有其他管理员可接收该问题。")]
+        m["server.errFeishuOpenWorkspaceRequired"] = [.text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。")]
+        m["server.errFeishuAppTaken"] = [.text("此飞书应用已连接到另一个 Orbit 账号。")]
+        m["server.errFeishuNotAllowed"] = [.text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")]
+        m["server.errFeishuNoApp"] = [.text("此账号尚未连接飞书应用。")]
+        m["server.errFeishuNoOwner"] = [.text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")]
+        m["server.errFeishuAppOff"] = [.text("此飞书应用已关闭，请先开启后再发送测试消息。")]
+        m["server.errFeishuSecretUnreadable"] = [.text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")]
+        m["server.errFeishuSendFailed"] = [.text("飞书未能送达测试消息（"), .arg("reason"), .text("）。")]
+        m["server.errFeishuCredentialsEmpty"] = [.text("请同时填写 App ID 和 App Secret。")]
+        m["server.errFeishuCredentialsRejected"] = [.text("飞书拒绝了此 App ID 和 App Secret："), .arg("reason"), .text("（错误码 "), .arg("code"), .text("）。未保存任何更改。")]
+        m["server.errFeishuUnreachable"] = [.text("Orbit 无法向 "), .arg("host"), .text(" 验证这些凭据（"), .arg("reason"), .text("）。未保存任何更改，请重试。")]
+        m["server.errFeishuChatTicketInvalid"] = [.text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")]
+        m["server.errFeishuChatBotRemoved"] = [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")]
+        m["server.errFeishuChatUsesAppSettings"] = [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")]
+        m["server.errFeishuChatNotFound"] = [.text("未找到该已连接的群聊。")]
+        m["server.errWorkspaceNotFound"] = [.text("未找到该工作区。")]
+        m["server.errSessionEnded"] = [.text("会话已结束")]
+        m["server.errSessionInTrash"] = [.text("会话已在回收站中")]
+        m["server.errSessionNoRunner"] = [.text("此工作区尚未绑定运行节点。")]
+        m["server.errWorkspaceDisabled"] = [.text("此工作区已禁用。")]
+        m["server.errTranslationFailed"] = [.text("消息翻译失败。")]
+        m["server.feishuOpenInOrbit"] = [.text("在 Orbit 中打开")]
+        m["server.feishuDetailsHidden"] = [.text("已根据你的设置隐藏详情")]
+        m["server.feishuCutNote"] = [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")]
+        m["server.feishuTooLongNote"] = [.text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。")]
+        m["server.feishuReplyHint"] = [.text("直接回复此消息即可向会话发送回复。")]
+        m["server.feishuAnswerInOrbit"] = [.text("请在 Orbit 中处理。")]
+        m["server.feishuUntitledSession"] = [.text("未命名会话")]
+        m["server.feishuStartedBySomeone"] = [.text("一位飞书用户")]
+        m["server.feishuStartedBySomeGroup"] = [.text("某个群聊")]
+        m["server.feishuStartedByDirect"] = [.text("由 "), .arg("who"), .text(" 在私聊中发起")]
+        m["server.feishuStartedByGroup"] = [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")]
+        m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
+        m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
+        m["server.feishuStatusFinished"] = [.text("已完成")]
+        m["server.feishuStatusFailed"] = [.text("已失败")]
+        m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
+        m["server.feishuNeedsYourReplyTool"] = [.text("等待你的回复 · "), .arg("tool")]
+    }
+
+    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.feishuAgentAskedQuestion"] = [.text("智能体向你提出了一个问题")]
+        m["server.feishuConfirmPrefix"] = [.text("待确认："), .arg("kind")]
+        m["server.feishuAllowOnce"] = [.text("允许一次")]
+        m["server.feishuDeny"] = [.text("拒绝")]
+        m["server.feishuSubmit"] = [.text("提交")]
+        m["server.feishuChooseOne"] = [.text("选择一项")]
+        m["server.feishuChooseOneOrMore"] = [.text("选择一项或多项")]
+        m["server.feishuOrTypeOwnAnswer"] = [.text("或输入你的回答")]
+        m["server.feishuProjectCreateBind"] = [.text("此会话将成为该项目的协调者。")]
+        m["server.feishuProjectCreateNew"] = [.text("将开启新的协调者会话。")]
+        m["server.feishuProjectCreateNewInWorkspace"] = [.text("将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")]
+        m["server.feishuProjectCreateNewWithCurrent"] = [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将开启新的协调者会话。")]
+        m["server.feishuProjectCreateNewWithCurrentInWorkspace"] = [.text("此会话正在协调“"), .arg("current"), .text("”并保持不变。将在 "), .arg("workspace"), .text(" 中开启新的协调者会话。")]
+        m["server.feishuOwnerItemApproveMerge"] = [.text("合并到主分支需要你的批准")]
+        m["server.feishuOwnerItemCoordinatorQuestion"] = [.text("协调者有一个问题")]
+        m["server.feishuOwnerItemEscalated"] = [.text("已升级交由你处理")]
+        m["server.feishuOwnerItemFusePaused"] = [.text("协调者已自动暂停")]
+        m["server.feishuOwnerItemLandedWithoutConfirmation"] = [.text("未经你确认已合入")]
+        m["server.feishuOrbitCardTaskCreate"] = [.text("创建任务")]
+        m["server.feishuOrbitCardTaskBatch"] = [.text("批量创建任务")]
+        m["server.feishuOrbitCardProjectCreate"] = [.text("创建项目")]
+        m["server.feishuOrbitCardAgentCreate"] = [.text("创建工作区")]
+        m["server.feishuOrbitCardAgentUpdate"] = [.text("修改工作区")]
+        m["server.feishuOrbitCardAgentDelete"] = [.text("删除工作区")]
+        m["server.feishuOrbitCardRunnerDelete"] = [.text("删除运行节点")]
+        m["server.feishuOrbitCardBrowserClearLogins"] = [.text("清除已保存的登录状态")]
+        m["server.feishuOrbitCardDagChange"] = [.text("调整依赖关系")]
+        m["server.feishuOrbitCardBlockerResolve"] = [.text("解决阻塞项")]
+        m["server.feishuOrbitCardSkipMergeCheck"] = [.text("跳过合并检查直接合入")]
+        m["server.feishuOrbitCardUpdateIntegration"] = [.text("修改合并检查")]
+        m["server.feishuOrbitCardProviderCreate"] = [.text("添加提供商")]
+        m["server.feishuOrbitCardProviderUpdate"] = [.text("修改提供商")]
+        m["server.feishuOrbitCardProviderDelete"] = [.text("移除提供商")]
+        m["server.feishuOrbitCardFallback"] = [.text("Orbit 确认")]
+        m["server.feishuConnectGroupTitle"] = [.text("连接此群聊")]
+        m["server.feishuConnectGroupNamedTitle"] = [.text("连接群聊 "), .arg("chatName")]
+        m["server.feishuConnectGroupButton"] = [.text("选择设置")]
+        m["server.feishuConnectGroupBody"] = [.text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")]
+        m["server.feishuConnectGroupExpiry"] = [.plural("minutes", ["one": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")], "other": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")]])]
+        m["server.feishuPickerTitle"] = [.text("选择默认工作区")]
+        m["server.feishuPickerBody"] = [.text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")]
+        m["server.feishuPickerChosenTitle"] = [.text("已设置默认工作区")]
+        m["server.feishuPickerChosenBody"] = [.text("在此发送新消息将在 "), .arg("name"), .text(" 中开启会话。重新发送消息即可开始。")]
+        m["server.feishuStatusEmptyTitle"] = [.text("暂无待办事项")]
+        m["server.feishuStatusEmptyBody"] = [.text("Orbit 中目前没有等待你处理的事项。")]
+        m["server.feishuStatusWaitingTitle"] = [.text("等待你处理 · "), .arg("count")]
+        m["server.feishuStatusMore"] = [.text("Orbit 中还有 "), .arg("count"), .text(" 项。")]
+        m["server.feishuReplyCutNote"] = [.text("（内容过长已截断，完整内容请在 Orbit 中查看。）")]
+        m["server.feishuReplyCutNoteGroup"] = [.text("（内容过长已截断。）")]
+        m["server.feishuOutcomeNoLongerWaiting"] = [.text("Orbit 中已无需等待 · "), .arg("time")]
+        m["server.feishuOutcomeAllowedInFeishu"] = [.text("已在飞书中允许 · "), .arg("time")]
+        m["server.feishuOutcomeAllowedInOrbit"] = [.text("已在 Orbit 中允许 · "), .arg("time")]
+        m["server.feishuOutcomeAllowed"] = [.text("已允许 · "), .arg("time")]
+        m["server.feishuOutcomeDeniedInFeishu"] = [.text("已在飞书中拒绝 · "), .arg("time")]
+        m["server.feishuOutcomeDeniedInOrbit"] = [.text("已在 Orbit 中拒绝 · "), .arg("time")]
+        m["server.feishuOutcomeDenied"] = [.text("已拒绝 · "), .arg("time")]
+        m["server.feishuOutcomeAnsweredInFeishu"] = [.text("已在飞书中回复 · "), .arg("time")]
+        m["server.feishuOutcomeAnsweredInOrbit"] = [.text("已在 Orbit 中回复 · "), .arg("time")]
+        m["server.feishuOutcomeAnswered"] = [.text("已回复 · "), .arg("time")]
+        m["server.feishuOutcomeResolvedInOrbit"] = [.text("已在 Orbit 中解决 · "), .arg("time")]
+        m["server.feishuCoordinatorFallbackPrefix"] = [.text("未经协调者审核 · ")]
+        m["server.feishuCardWorking"] = [.text("处理中…")]
+        m["server.feishuCardAllowed"] = [.text("已允许。")]
+        m["server.feishuCardDenied"] = [.text("已拒绝。")]
+        m["server.feishuCardAnswered"] = [.text("回答已发送。")]
+        m["server.feishuCardIncomplete"] = [.text("请回答所有问题后再提交。")]
+        m["server.feishuCardQuestionHidden"] = [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")]
+        m["server.feishuCardStale"] = [.text("已在 Orbit 中处理。")]
+        m["server.feishuCardOff"] = [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")]
+        m["server.feishuCardRemember"] = [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")]
+        m["server.feishuCardOpenInOrbit"] = [.text("请在 Orbit 中处理。")]
+        m["server.feishuOwnerConnected"] = [.text("你已绑定为此 Orbit 机器人的所有者。")]
+        m["server.feishuOwnerExpired"] = [.text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。")]
+        m["server.feishuOwnerInvalid"] = [.text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。")]
+        m["server.feishuOwnerGroup"] = [.text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。")]
+        m["server.feishuOwnerDisconnected"] = [.text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。")]
+        m["server.feishuOwnerTest"] = [.text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。")]
+        m["server.feishuOwnerStranger"] = [.text("此机器人仅接收所有者的私聊消息。")]
+        m["server.feishuOwnerNoOwner"] = [.text("此机器人尚未完成设置。")]
+        m["server.feishuOwnerStrangerCard"] = [.text("只有此机器人的所有者才能操作此卡片。")]
+        m["server.feishuDirectNonText"] = [.text("目前仅支持文本消息。")]
+        m["server.feishuDirectHelp"] = [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")]
+        m["server.feishuDirectNotLinked"] = [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")]
+        m["server.feishuDirectNoWorkspace"] = [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")]
+        m["server.feishuDirectStarted"] = [.text("已启动 · "), .arg("title"), .text(" · "), .arg("workspace")]
+        m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
+        m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
+        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
+        m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
+        m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
+        m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]
+        m["server.feishuOpenDirectNotStarted"] = [.text("未能启动会话："), .arg("reason"), .text("。")]
+        m["server.feishuOpenDirectNotSent"] = [.text("未能将此消息发送到会话："), .arg("reason"), .text("。")]
+        m["server.feishuOpenNotAvailable"] = [.text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")]
+        m["server.feishuOpenPersonRunning"] = [.plural("count", ["one": [.text("你已有 1 个会话正在运行，请等待其完成后再试。")], "other": [.text("你已有 "), .arg("count"), .text(" 个会话正在运行，请等待其中一个完成后再试。")]])]
+        m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")], "other": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")]])]
+        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])]
+        m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
+        m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
+        m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
+    }
+
+    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuGroupStrangerConnect"] = [.text("只有此机器人的所有者才能连接此群聊。")]
+        m["server.feishuGroupExternal"] = [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")]
+        m["server.feishuGroupUnreadable"] = [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")]
+        m["server.feishuGroupNotConnected"] = [.text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), .arg("bot"), .text(" connect”进行连接。")]
+        m["server.feishuGroupSwitchedOff"] = [.text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")]
+        m["server.feishuGroupNotAllowed"] = [.text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")]
+        m["server.feishuGroupEmpty"] = [.text("请在 @"), .arg("bot"), .text(" 后说明你的需求，例如：@"), .arg("bot"), .text(" 修复失败的测试。")]
+        m["server.feishuGroupNotLinked"] = [.text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), .arg("bot"), .text(" "), .arg("example"), .text("”，而非在话题内发送。")]
+        m["server.feishuGroupRequestWord"] = [.text("需求")]
+        m["server.feishuGroupBusy"] = [.plural("limit", ["one": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")], "other": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。")]])]
+        m["server.feishuGroupDailyLimit"] = [.plural("limit", ["one": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")], "other": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")]])]
+        m["server.feishuGroupGone"] = [.text("未能启动会话：此群聊已断开连接。")]
+        m["server.feishuGroupNeutralReason"] = [.text("需要由机器人所有者处理")]
+        m["server.feishuEventEngineSignedOut"] = [.text("引擎已退出登录")]
+        m["server.feishuEventAccountNeedsAction"] = [.text("账号需要处理")]
+        m["server.feishuEventClaudeRegionBlocked"] = [.text("此运行节点不可用 Claude")]
+        m["server.feishuEventRunnerUpdating"] = [.text("运行节点正在更新")]
+        m["server.feishuEventRunnerOffline"] = [.text("运行节点已离线")]
+        m["server.feishuEventRunnerOnline"] = [.text("运行节点已恢复在线")]
+        m["server.feishuEventConfirmationRaised"] = [.text("协调者提交此项待你决策")]
+        m["server.feishuEventConfirmationProblems"] = [.text("确认后发现问题")]
+        m["server.feishuEventOwnerRequest"] = [.text("待你处理的请求")]
+        m["server.feishuEventCrossingRequest"] = [.text("跨项目请求")]
+        m["server.feishuEventDecisionCard"] = [.text("待你决策")]
+        m["server.feishuEventWatchMatched"] = [.text("监控条件已触发")]
+        m["server.feishuEventLoopMissed"] = [.text("定时唤醒已错过")]
+        m["server.feishuEventWakeupDropped"] = [.text("计划唤醒已丢弃")]
+        m["server.feishuEventWikiManual"] = [.text("Wiki 已切换为手动模式")]
+        m["server.feishuEventWikiTiered"] = [.text("Wiki 提取已暂停冷却")]
+        m["server.feishuEventWikiMaintenance"] = [.text("Wiki 维护需要关注")]
+        m["server.feishuEventProjectOrphan"] = [.text("当前无人负责")]
+        m["server.feishuEventHeldMessage"] = [.text("消息未发送")]
+        m["server.feishuEventLandingAwaitingOwner"] = [.text("需要批准合入")]
+        m["server.feishuEventSchedule"] = [.text("定时任务")]
+        m["server.feishuEventCondition"] = [.text("条件触发")]
+        m["server.feishuEventOrbitAlert"] = [.text("Orbit 提醒")]
+    }
 }

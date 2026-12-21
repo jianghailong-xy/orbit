@@ -192,7 +192,6 @@
   "pushScheduleDateToday": "today",
   "pushScheduleDateTomorrow": "tomorrow",
   "pushScheduleDateYesterday": "yesterday",
-  "pushScheduleDateAt": "{day} {time}",
   "pushConditionAgeMinutes": "{count, plural, one {# minute} other {# minutes}}",
   "pushConditionAgeHours": "{count, plural, one {# hour} other {# hours}}",
   "pushConditionAgeDays": "{count, plural, one {# day} other {# days}}",

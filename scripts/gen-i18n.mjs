@@ -186,6 +186,24 @@ export const { t, segments } = createTranslator(${quote(locale)}, messages);
     if (kind === 'tag') return `.tag(${value}, ${swiftNodes(children)})`;
     return `.${kind}(${quote(value)})`;
   }).join(', ') + ']';
+  // One literal per catalog makes the Swift type checker (and emit-module) hold the whole table at
+  // once and run out of memory past a few thousand messages, so fill it in chunks the way Kotlin does.
+  const swiftLocaleMap = (n, name, keys, locale, suffix) => {
+    if (!keys.length) return `    static let ${n}${suffix}: [String: [Node]] = [:]`;
+    const chunkSize = 100;
+    const chunks = [];
+    for (let offset = 0; offset < keys.length; offset += chunkSize) chunks.push(keys.slice(offset, offset + chunkSize));
+    const helpers = chunks.map((chunk, idx) =>
+      `    private static func fill${name}${suffix}${idx}(_ m: inout [String: [Node]]) {\n` +
+      chunk.map(k => `        m[${quote(n + '.' + k)}] = ${swiftNodes(catalogs[locale][n][k])}`).join('\n') +
+      `\n    }`
+    ).join('\n\n');
+    const builder = `    static let ${n}${suffix}: [String: [Node]] = {\n` +
+      `        var m = [String: [Node]](minimumCapacity: ${keys.length})\n` +
+      chunks.map((_, idx) => `        fill${name}${suffix}${idx}(&m)`).join('\n') +
+      `\n        return m\n    }()`;
+    return `${builder}\n\n${helpers}`;
+  };
   const ktQuote = value => quote(value).replaceAll('$', '\\$');
   const ktNodes = nodes => 'listOf(' + nodes.map(([kind, value, children]) => {
     if (kind === 'plural') return `Node.Plural(${ktQuote(value)}, mapOf(${Object.entries(children).map(([k, v]) => `${ktQuote(k)} to ${ktNodes(v)}`).join(', ')}))`;
@@ -201,7 +219,7 @@ export const { t, segments } = createTranslator(${quote(locale)}, messages);
 ${keys.map(k => `        public static let ${k} = ${quote(n + '.' + k)}`).join('\n')}
     }
 
-${locales.map((locale, i) => `    static let ${n}${i === 0 ? 'En' : 'ZhHans'}: [String: [Node]] = ${keys.length ? '[\n' + keys.map(k => `        ${quote(n + '.' + k)}: ${swiftNodes(catalogs[locale][n][k])},`).join('\n') + '\n    ]' : '[:]'}`).join('\n\n')}
+${locales.map((locale, i) => swiftLocaleMap(n, name, keys, locale, i === 0 ? 'En' : 'ZhHans')).join('\n\n')}
 }
 `);
     const ktLocaleMap = (locale, suffix) => {

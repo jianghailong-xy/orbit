@@ -27,57 +27,69 @@ extension OrbitL10n {
         public static let sidebarRailBrowse = "macos.sidebarRailBrowse"
     }
 
-    static let macosEn: [String: [Node]] = [
-        "macos.newSession": [.text("New Session")],
-        "macos.completeSession": [.text("Complete Session")],
-        "macos.checkUpdates": [.text("Check for Updates…")],
-        "macos.settings": [.text("Settings…")],
-        "macos.toggleSidebar": [.text("Toggle Sidebar")],
-        "macos.toggleFullScreen": [.text("Toggle Full Screen")],
-        "macos.bigger": [.text("Bigger")],
-        "macos.smaller": [.text("Smaller")],
-        "macos.actualSize": [.text("Actual Size")],
-        "macos.go": [.text("Go")],
-        "macos.searchSessions": [.text("Search Sessions…")],
-        "macos.worktreeChanges": [.text("Worktree changes")],
-        "macos.mainCheckout": [.text("Main checkout")],
-        "macos.thisMac": [.text("This Mac")],
-        "macos.previousFile": [.text("Previous File")],
-        "macos.nextFile": [.text("Next File")],
-        "macos.unifiedDiff": [.text("Unified Diff")],
-        "macos.splitDiff": [.text("Split Diff")],
-        "macos.sidebarRailShow": [.text("Show Sidebar")],
-        "macos.sidebarRailHide": [.text("Hide Sidebar")],
-        "macos.sidebarRailShowHint": [.text("Show Sidebar (⌥⌘S)")],
-        "macos.sidebarRailHideHint": [.text("Hide Sidebar (⌥⌘S)")],
-        "macos.sidebarRailSearchHint": [.text("Search Sessions (⌘K)")],
-        "macos.sidebarRailBrowse": [.text("Browse "), .arg("section"), .text(" in the list.")],
-    ]
+    static let macosEn: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 24)
+        fillMacosEn0(&m)
+        return m
+    }()
 
-    static let macosZhHans: [String: [Node]] = [
-        "macos.newSession": [.text("新建会话")],
-        "macos.completeSession": [.text("完成会话")],
-        "macos.checkUpdates": [.text("检查更新…")],
-        "macos.settings": [.text("设置…")],
-        "macos.toggleSidebar": [.text("切换侧边栏")],
-        "macos.toggleFullScreen": [.text("切换全屏")],
-        "macos.bigger": [.text("放大")],
-        "macos.smaller": [.text("缩小")],
-        "macos.actualSize": [.text("实际大小")],
-        "macos.go": [.text("前往")],
-        "macos.searchSessions": [.text("搜索会话…")],
-        "macos.worktreeChanges": [.text("工作树变更")],
-        "macos.mainCheckout": [.text("主检出目录")],
-        "macos.thisMac": [.text("此 Mac")],
-        "macos.previousFile": [.text("上一个文件")],
-        "macos.nextFile": [.text("下一个文件")],
-        "macos.unifiedDiff": [.text("统一差异视图")],
-        "macos.splitDiff": [.text("分栏差异视图")],
-        "macos.sidebarRailShow": [.text("显示侧边栏")],
-        "macos.sidebarRailHide": [.text("隐藏侧边栏")],
-        "macos.sidebarRailShowHint": [.text("显示侧边栏 (⌥⌘S)")],
-        "macos.sidebarRailHideHint": [.text("隐藏侧边栏 (⌥⌘S)")],
-        "macos.sidebarRailSearchHint": [.text("搜索会话 (⌘K)")],
-        "macos.sidebarRailBrowse": [.text("在列表中浏览"), .arg("section"), .text("。")],
-    ]
+    private static func fillMacosEn0(_ m: inout [String: [Node]]) {
+        m["macos.newSession"] = [.text("New Session")]
+        m["macos.completeSession"] = [.text("Complete Session")]
+        m["macos.checkUpdates"] = [.text("Check for Updates…")]
+        m["macos.settings"] = [.text("Settings…")]
+        m["macos.toggleSidebar"] = [.text("Toggle Sidebar")]
+        m["macos.toggleFullScreen"] = [.text("Toggle Full Screen")]
+        m["macos.bigger"] = [.text("Bigger")]
+        m["macos.smaller"] = [.text("Smaller")]
+        m["macos.actualSize"] = [.text("Actual Size")]
+        m["macos.go"] = [.text("Go")]
+        m["macos.searchSessions"] = [.text("Search Sessions…")]
+        m["macos.worktreeChanges"] = [.text("Worktree changes")]
+        m["macos.mainCheckout"] = [.text("Main checkout")]
+        m["macos.thisMac"] = [.text("This Mac")]
+        m["macos.previousFile"] = [.text("Previous File")]
+        m["macos.nextFile"] = [.text("Next File")]
+        m["macos.unifiedDiff"] = [.text("Unified Diff")]
+        m["macos.splitDiff"] = [.text("Split Diff")]
+        m["macos.sidebarRailShow"] = [.text("Show Sidebar")]
+        m["macos.sidebarRailHide"] = [.text("Hide Sidebar")]
+        m["macos.sidebarRailShowHint"] = [.text("Show Sidebar (⌥⌘S)")]
+        m["macos.sidebarRailHideHint"] = [.text("Hide Sidebar (⌥⌘S)")]
+        m["macos.sidebarRailSearchHint"] = [.text("Search Sessions (⌘K)")]
+        m["macos.sidebarRailBrowse"] = [.text("Browse "), .arg("section"), .text(" in the list.")]
+    }
+
+    static let macosZhHans: [String: [Node]] = {
+        var m = [String: [Node]](minimumCapacity: 24)
+        fillMacosZhHans0(&m)
+        return m
+    }()
+
+    private static func fillMacosZhHans0(_ m: inout [String: [Node]]) {
+        m["macos.newSession"] = [.text("新建会话")]
+        m["macos.completeSession"] = [.text("完成会话")]
+        m["macos.checkUpdates"] = [.text("检查更新…")]
+        m["macos.settings"] = [.text("设置…")]
+        m["macos.toggleSidebar"] = [.text("切换侧边栏")]
+        m["macos.toggleFullScreen"] = [.text("切换全屏")]
+        m["macos.bigger"] = [.text("放大")]
+        m["macos.smaller"] = [.text("缩小")]
+        m["macos.actualSize"] = [.text("实际大小")]
+        m["macos.go"] = [.text("前往")]
+        m["macos.searchSessions"] = [.text("搜索会话…")]
+        m["macos.worktreeChanges"] = [.text("工作树变更")]
+        m["macos.mainCheckout"] = [.text("主检出目录")]
+        m["macos.thisMac"] = [.text("此 Mac")]
+        m["macos.previousFile"] = [.text("上一个文件")]
+        m["macos.nextFile"] = [.text("下一个文件")]
+        m["macos.unifiedDiff"] = [.text("统一差异视图")]
+        m["macos.splitDiff"] = [.text("分栏差异视图")]
+        m["macos.sidebarRailShow"] = [.text("显示侧边栏")]
+        m["macos.sidebarRailHide"] = [.text("隐藏侧边栏")]
+        m["macos.sidebarRailShowHint"] = [.text("显示侧边栏 (⌥⌘S)")]
+        m["macos.sidebarRailHideHint"] = [.text("隐藏侧边栏 (⌥⌘S)")]
+        m["macos.sidebarRailSearchHint"] = [.text("搜索会话 (⌘K)")]
+        m["macos.sidebarRailBrowse"] = [.text("在列表中浏览"), .arg("section"), .text("。")]
+    }
 }
