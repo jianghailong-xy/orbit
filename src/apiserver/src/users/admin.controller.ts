@@ -152,7 +152,7 @@ export class AdminController {
    *  password once when none was supplied — the admin shows it to the new user. */
   @Post('users')
   createUser(@CurrentUser() admin: AuthUser, @Body() dto: CreateUserDto) {
-    return createOrResetUser(this.prisma, dto, admin.userId);
+    return createOrResetUser(this.prisma, dto, admin.actorId);
   }
 
   @Patch('users/:id/role')
@@ -180,7 +180,7 @@ export class AdminController {
    */
   @Delete('users/:id')
   async deleteUser(@CurrentUser() me: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    if (id === me.userId) throw new BadRequestException('you cannot delete your own account');
+    if (id === me.actorId) throw new BadRequestException('you cannot delete your own account');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { role: true, disabledAt: true } });
     if (!target) return { id, deleted: false };
     if (target.role === 'ADMIN' && target.disabledAt === null) {
@@ -232,7 +232,7 @@ export class AdminController {
    */
   @Patch('users/:id/disabled')
   async setDisabled(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDisabledDto) {
-    if (dto.disabled && id === admin.userId) throw new BadRequestException('you cannot disable your own account');
+    if (dto.disabled && id === admin.actorId) throw new BadRequestException('you cannot disable your own account');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { email: true, role: true, disabledAt: true } });
     if (!target) throw new NotFoundException('user not found');
     if (dto.disabled && target.role === 'ADMIN' && target.disabledAt === null) {
@@ -249,7 +249,7 @@ export class AdminController {
         else await tx.refreshToken.deleteMany({ where: { userId: id } });
         await tx.activity.create({
           data: {
-            actorId: admin.userId,
+            actorId: admin.actorId,
             type: dto.disabled ? USER_DISABLED_ACTIVITY : USER_ENABLED_ACTIVITY,
             payload: { userId: id, email: target.email },
             credentialKind: 'LOGIN',
@@ -291,7 +291,7 @@ export class AdminController {
       const after = await tx.user.update({ where: { id }, data: next, select });
       await tx.activity.create({
         data: {
-          actorId: admin.userId,
+          actorId: admin.actorId,
           type: USER_DRIVE_QUOTA_ACTIVITY,
           payload: { userId: id, email: before.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
           credentialKind: 'LOGIN',
@@ -315,15 +315,15 @@ export class AdminController {
   async impersonate(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ImpersonateDto) {
     const reason = dto.reason.trim();
     if (!reason) throw new BadRequestException('a reason is required');
-    if (id === admin.userId) throw new BadRequestException('you cannot view Orbit as yourself');
+    if (id === admin.actorId) throw new BadRequestException('you cannot view Orbit as yourself');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { id: true, email: true, name: true, role: true, disabledAt: true } });
     if (!target) throw new NotFoundException('user not found');
     if (target.role === 'ADMIN') throw new BadRequestException('you cannot view Orbit as another administrator');
     if (target.disabledAt !== null) throw new BadRequestException('this account is disabled');
-    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.userId, target);
+    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.actorId, target);
     await this.prisma.activity.create({
       data: {
-        actorId: admin.userId,
+        actorId: admin.actorId,
         type: USER_IMPERSONATED_ACTIVITY,
         payload: { userId: id, email: target.email, reason, expiresAt: expiresAt.toISOString() },
         credentialKind: 'LOGIN',
@@ -354,6 +354,6 @@ export class AdminController {
    */
   @Delete('users/:id/identities/google')
   unlinkGoogle(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.google.unlinkByAdmin(admin.userId, id);
+    return this.google.unlinkByAdmin(admin.actorId, id);
   }
 }

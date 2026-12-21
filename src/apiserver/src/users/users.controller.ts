@@ -89,7 +89,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
-    const account = await this.prisma.user.findUnique({ where: { id: user.userId }, select: ME_SELECT });
+    const account = await this.prisma.user.findUnique({ where: { id: user.actorId }, select: ME_SELECT });
     return account && this.answer(account);
   }
 
@@ -124,7 +124,7 @@ export class UsersController {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('name must not be empty');
     return this.answer(await this.prisma.user.update({
-      where: { id: user.userId },
+      where: { id: user.actorId },
       data: { name },
       select: ME_SELECT,
     }));
@@ -142,8 +142,8 @@ export class UsersController {
     const { mimeType, data } = readAvatar(file);
     const updatedAt = new Date();
     await this.prisma.userAvatar.upsert({
-      where: { userId: user.userId },
-      create: { userId: user.userId, mimeType, data, updatedAt },
+      where: { userId: user.actorId },
+      create: { userId: user.actorId, mimeType, data, updatedAt },
       update: { mimeType, data, updatedAt },
     });
     return this.me(user);
@@ -159,7 +159,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Delete('me')
   closeAccount(@CurrentUser() user: AuthUser) {
-    return this.closure!.close(user.userId);
+    return this.closure!.close(user.actorId);
   }
 
   /** Remove the current user's profile photo, so every client draws the name's first letter again.
@@ -167,7 +167,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Delete('me/avatar')
   async removeAvatar(@CurrentUser() user: AuthUser) {
-    await this.prisma.userAvatar.deleteMany({ where: { userId: user.userId } });
+    await this.prisma.userAvatar.deleteMany({ where: { userId: user.actorId } });
     return this.me(user);
   }
 
@@ -180,7 +180,7 @@ export class UsersController {
   @Get('me/avatar')
   async avatar(@CurrentUser() user: AuthUser): Promise<StreamableFile> {
     const photo = await this.prisma.userAvatar.findUnique({
-      where: { userId: user.userId },
+      where: { userId: user.actorId },
       select: { mimeType: true, data: true },
     });
     if (!photo) throw new NotFoundException('no profile photo');
@@ -205,26 +205,26 @@ export class UsersController {
     if (dto.defaultModels !== undefined) {
       // Keyed by (engine, provider) — `<engine>:<provider>` — and an older client's own keys kept as it
       // wrote them, beside the new key each means (docs/provider-engine-contract.md §6.5).
-      values.defaultModels = await normalizeDefaultModels(this.prisma, user.userId, dto.defaultModels);
+      values.defaultModels = await normalizeDefaultModels(this.prisma, user.ownerId, dto.defaultModels);
     }
     const sender = senderClientColumns(senderClientOfRequest(user.credential, client, device));
     const account = await withTransactionRetry(this.prisma, async (tx) => {
       const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
-        SELECT "preferences" FROM "user" WHERE "id" = ${user.userId}::uuid FOR NO KEY UPDATE`;
+        SELECT "preferences" FROM "user" WHERE "id" = ${user.actorId}::uuid FOR NO KEY UPDATE`;
       const current = (row?.preferences ?? {}) as Record<string, unknown>;
       const { merged, written } = mergePreferences(current, values);
       // Settings changed directly by the owner lose their conversation-card mark.
       const preferences = withChangedBy(merged, written);
       const updated = await tx.user.update({
-        where: { id: user.userId },
+        where: { id: user.actorId },
         data: { preferences: preferences as Prisma.InputJsonValue },
         select: ME_SELECT,
       });
-      await recordDefaultPermissionModeChange(tx, user.userId, current, preferences, sender);
+      await recordDefaultPermissionModeChange(tx, user.actorId, current, preferences, sender);
       return updated;
     }, loggedRetry(this.logger, 'users.updatePreferences'));
     // Committed off: every sandbox of the account that runs stops now, its storage kept.
-    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.userId);
+    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.ownerId);
     return this.answer(account);
   }
 }

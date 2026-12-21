@@ -12,7 +12,7 @@ export class AdminRoleGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
-    const userId: string | undefined = req.user?.userId;
+    const userId: string | undefined = req.user?.actorId;
     if (!userId) throw new ForbiddenException('admin only');
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
