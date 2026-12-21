@@ -1,5 +1,6 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.UiLanguagePreference
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.translation.Translation
 import java.time.Instant
@@ -49,7 +50,8 @@ object SettingsFromConversation {
         key to SettingPlace(key, title, page, webPage, section)
 
     private val rows: Map<String, SettingPlace> = mapOf(
-        row("theme", "Theme", null, "Appearance", null),
+        row("theme", "Theme", APPEARANCE_PAGE, "Appearance", null),
+        row("uiLanguage", "Language", APPEARANCE_PAGE, "Appearance", null),
         row("translationEnabled", "Translate conversations", GENERAL_PAGE, "General", "Translation"),
         row("translationLanguage", "Your language", GENERAL_PAGE, "General", "Translation"),
         row("translationAgentLanguage", "Agents work in", GENERAL_PAGE, "General", "Translation"),
@@ -79,6 +81,7 @@ object SettingsFromConversation {
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
     const val GENERAL_PAGE = "sessions"
     const val NOTIFICATIONS_PAGE = "notifications"
+    const val APPEARANCE_PAGE = "appearance"
     const val MODEL_ROUTING_PAGE = "model-routing"
     const val SANDBOXES_PAGE = "sandboxes"
 
@@ -129,6 +132,7 @@ object SettingsFromConversation {
         when (key) {
             "translationLanguage", "translationAgentLanguage" -> value.str()?.let { raw -> Translation.LANGUAGES.firstOrNull { it.first == raw }?.let { return it.second } }
             "theme" -> value.str()?.let { themeLabels[it] }?.let { return it }
+            "uiLanguage" -> value.str()?.let { raw -> UiLanguagePreference.entries.firstOrNull { it.tag == raw }?.displayName }?.let { return it }
             "optimizeFor" -> value.str()?.let { optimizeLabels[it] }?.let { return it }
             "defaultPermissionMode" -> value.str()?.let { permissionLabels[it] }?.let { return it }
             "defaultEffort" -> return value.str()?.takeIf { it.isNotEmpty() } ?: "Engine default"

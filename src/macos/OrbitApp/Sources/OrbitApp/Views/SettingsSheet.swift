@@ -178,6 +178,7 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
+        case .appearance:     AppearanceSettingsPage()
         // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
         case .storage:        DriveStoragePage()
         case .sandboxes:      SandboxesSettingsPage()
@@ -203,8 +204,6 @@ struct SettingsHomeView: View {
     /// Set in the two-column sheet, where the list stands beside the page it has selected.
     @Environment(\.settingsSelection) private var selection
 
-    @State private var theme = "system"
-    @State private var seeded = false
     /// This device's own answer to "may Orbit alert you" — nil until asked.
     @State private var alertsAllowed: Bool?
     @State private var confirmingSignOut = false
@@ -280,12 +279,6 @@ struct SettingsHomeView: View {
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
         }
-        // Changes apply the moment they are made, as settings do on iOS. The write is guarded
-        // against the value the account already has, so seeding the picker never writes.
-        .onChange(of: theme) { _, value in
-            model.saveTheme(value)
-        }
-        .onAppear(perform: seed)
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
         // and Providers' value are what Needs you holds: the machines, and the pools — a Codex one of the
         // account's own with its people and keys, which say whether it can run.
@@ -395,12 +388,6 @@ struct SettingsHomeView: View {
     @ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {
         let label = SettingsRowLabel(row)
         switch row {
-        case .appearance:
-            Picker(selection: $theme) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
-            } label: { label }
         case .providers:
             SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {
@@ -420,7 +407,7 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
-        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
+        case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
                 SettingsLink(NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
@@ -499,12 +486,6 @@ struct SettingsHomeView: View {
                 }
             }
         }
-    }
-
-    private func seed() {
-        guard !seeded else { return }
-        seeded = true
-        theme = model.theme
     }
 }
 
@@ -1464,6 +1445,65 @@ private struct NotificationSettingsPage: View {
         Task {
             await model.savePreferences(UpdatePreferencesRequest(notifySessionFinished: finished,
                                                                  notifyAgentMessage: message))
+        }
+    }
+}
+
+// MARK: - Appearance
+
+/// Settings → Appearance (web `AppearancePage.tsx`): theme and UI language, account-synced and
+/// independent of Session Translation.
+private struct AppearanceSettingsPage: View {
+    @Environment(AppModel.self) private var model
+    @State private var theme = "system"
+    @State private var uiLanguage = "system"
+    @State private var seeded = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(SettingsCopy.theme, selection: $theme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .settingRow("theme")
+                SettingChangedLineView(key: "theme")
+            } footer: {
+                Text(SettingsCopy.themeDescription)
+            }
+
+            Section {
+                Picker(SettingsCopy.language, selection: $uiLanguage) {
+                    ForEach(UiLanguagePreference.allCases) { option in
+                        Text(option.displayName).tag(option.rawValue)
+                    }
+                }
+                .settingRow("uiLanguage")
+                SettingChangedLineView(key: "uiLanguage")
+            } footer: {
+                Text(SettingsCopy.languageDescription)
+            }
+        }
+        .settingsAnchorScroll()
+        .navigationTitle(SettingsPage.appearance.title)
+        .onAppear {
+            guard !seeded else { return }
+            seeded = true
+            theme = model.theme
+            uiLanguage = model.uiLanguage
+        }
+        .onChange(of: theme) { _, value in
+            model.saveTheme(value)
+        }
+        .onChange(of: uiLanguage) { _, value in
+            model.saveUiLanguage(value)
+        }
+        .onChange(of: model.theme) { _, value in
+            if theme != value { theme = value }
+        }
+        .onChange(of: model.uiLanguage) { _, value in
+            if uiLanguage != value { uiLanguage = value }
         }
     }
 }

@@ -36,6 +36,7 @@ import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.i18n.UiLanguagePreference
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
@@ -82,6 +83,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
         "model-routing" -> ModelRoutingPage(api, revision)
+        "appearance" -> AppearanceSettingsPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
         "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
             fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } })
@@ -129,6 +131,7 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
         else -> null
     } ?: MachinesAndModels.TITLE
     "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
+    "appearance" -> "Appearance"
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
     "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
@@ -258,6 +261,7 @@ internal object DeleteAccountCopy {
 @Composable
 internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
     val appearance = LocalAppearanceChanged.current
+    val uiLanguageChanged = LocalUiLanguageChanged.current
     val smartSelectionChanged = LocalSmartSelectionChanged.current
     val recapsChanged = LocalSessionRecapsChanged.current
     val translationChanged = LocalTranslationChanged.current
@@ -269,12 +273,41 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
             val saved = (record.value as? JsonObject)?.get("preferences") as? JsonObject
             when (key) {
                 "theme" -> appearance(saved?.text("theme")?.ifBlank { null } ?: "system")
+                "uiLanguage" -> uiLanguageChanged(UiLanguagePreference.fromStored(saved?.text("uiLanguage")).tag)
                 "modelRouting" -> smartSelectionChanged(smartModelSelection(saved))
                 "recaps" -> recapsChanged(sessionRecapsEnabled(saved))
                 "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual" -> translationChanged(AccountTranslation.of(record.value as? JsonObject))
                 "promptOptimizer" -> promptOptimizerChanged(PromptOptimizer.isOn(record.value as? JsonObject))
             }
         }
+    }
+}
+
+/** Settings → Appearance (web `AppearancePage.tsx`, iOS `AppearanceSettingsPage`): Theme and Language,
+ * both account-synced and independent of Session Translation. */
+@Composable
+private fun AppearanceSettingsPage(api: ManagementApi, revision: Long) {
+    val record = remember(api) { PersonalRecord { api.get("users/me") } }
+    PersonalRecordLifecycle(record, revision)
+    val preference = rememberPreferenceWrite(api, record)
+    val user = record.value as? JsonObject
+    val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
+        SettingsGroup(null, footer = "Synced to your account across devices.") {
+            SettingsPicker("Theme", R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
+                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
+                Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
+            SettingChangedLine("theme", user, preference)
+        }
+        SettingsGroup(null, footer = "Language used by Orbit.") {
+            SettingsPicker("Language", R.drawable.ic_globe,
+                UiLanguagePreference.fromStored(preferences.text("uiLanguage")).tag,
+                UiLanguagePreference.entries.map { it.tag to it.displayName }, record.ready,
+                Modifier.settingRow("uiLanguage")) { preference("uiLanguage", JsonPrimitive(it)) }
+            SettingChangedLine("uiLanguage", user, preference)
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -381,10 +414,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             // The account's session settings are a page of their own, as on iOS (SessionSettings).
             SettingsLink(GENERAL, R.drawable.ic_settings) { page("sessions") }
             SettingsLink("Notifications", R.drawable.ic_bell, when (alerts) { true -> "On"; false -> "Off"; null -> "Unavailable" }) { page("notifications") }
-            SettingsPicker("Appearance", R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
-                Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
-            SettingChangedLine("theme", user, preference)
+            SettingsLink("Appearance", R.drawable.ic_appearance) { page("appearance") }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }

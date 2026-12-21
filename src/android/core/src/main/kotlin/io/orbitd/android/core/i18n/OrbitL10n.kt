@@ -1,15 +1,31 @@
 package io.orbitd.android.core.i18n
 
 import io.orbitd.android.core.i18n.generated.message
+import io.orbitd.android.core.i18n.generated.uiLanguageNativeName
 import java.util.Locale
 import kotlin.math.abs
 
 enum class UiLanguage(val tag: String) {
-    EN("en"), ZH_HANS("zh-Hans")
+    EN("en"), ZH_HANS("zh-Hans");
+
+    val nativeName: String get() = uiLanguageNativeName(this)
 }
 
 enum class UiLanguagePreference(val tag: String) {
-    SYSTEM("system"), EN("en"), ZH_HANS("zh-Hans")
+    SYSTEM("system"), EN("en"), ZH_HANS("zh-Hans");
+
+    val displayName: String get() = when (this) {
+        SYSTEM -> "System"
+        EN -> UiLanguage.EN.nativeName
+        ZH_HANS -> UiLanguage.ZH_HANS.nativeName
+    }
+
+    companion object {
+        const val PREFERENCES_CHANGED_EVENT = "preferences.changed"
+
+        fun fromStored(raw: String?): UiLanguagePreference =
+            entries.firstOrNull { it.tag == raw } ?: SYSTEM
+    }
 }
 
 fun matchUiLanguage(candidates: List<String>): UiLanguage {

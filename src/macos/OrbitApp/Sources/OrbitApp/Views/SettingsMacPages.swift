@@ -319,26 +319,35 @@ struct SettingsMacNotificationsPage: View {
 
 // MARK: - Appearance
 
-/// Settings → Appearance (web `AppearancePage.tsx`): the theme, account-synced, written the moment it is picked.
+/// Settings → Appearance (web `AppearancePage.tsx`): theme and UI language, account-synced and written the moment they are picked.
 struct SettingsMacAppearancePage: View {
     @Environment(AppModel.self) private var model
 
-    static let themeDescription = "Synced to your account across devices."
+    static let themeDescription = SettingsCopy.themeDescription
 
     var body: some View {
         let theme = model.theme
+        let uiLanguage = model.uiLanguage
         SettingsMacPageBody {
             SettingsMacCard {
-                SettingsMacRow(title: "Theme", description: Self.themeDescription, first: true) {
+                SettingsMacRow(title: SettingsCopy.theme, description: Self.themeDescription, first: true) {
                     MacSegmented(options: [.init(value: "system", label: "System"),
                                            .init(value: "light", label: "Light"),
                                            .init(value: "dark", label: "Dark")],
                                  selection: theme) { picked in
                         model.saveTheme(picked)
                     }
-                    .accessibilityLabel("Theme")
+                    .accessibilityLabel(SettingsCopy.theme)
                 }
                 .settingRow("theme")
+                SettingsMacRow(title: SettingsCopy.language, description: SettingsCopy.languageDescription) {
+                    MacSegmented(options: UiLanguagePreference.allCases.map { .init(value: $0.rawValue, label: $0.displayName) },
+                                 selection: uiLanguage) { picked in
+                        model.saveUiLanguage(picked)
+                    }
+                    .accessibilityLabel(SettingsCopy.language)
+                }
+                .settingRow("uiLanguage")
             }
         }
     }

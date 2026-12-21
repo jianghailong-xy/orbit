@@ -1,14 +1,32 @@
 import Foundation
 
-public enum UiLanguage: String, Codable, Sendable {
+public enum UiLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
     case en
     case zhHans = "zh-Hans"
+
+    public var id: String { rawValue }
 }
 
-public enum UiLanguagePreference: String, Codable, Sendable {
+public enum UiLanguagePreference: String, Codable, CaseIterable, Identifiable, Sendable {
     case system
     case en
     case zhHans = "zh-Hans"
+
+    public var id: String { rawValue }
+
+    /// Display label in Settings → Appearance and SETTINGS_CHANGE cards: `"System"`, `"English"`, or `"简体中文"`.
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .en: return UiLanguage.en.nativeName
+        case .zhHans: return UiLanguage.zhHans.nativeName
+        }
+    }
+
+    /// An absent or unknown stored preference reads as `.system`.
+    public init(stored: String?) {
+        self = UiLanguagePreference(rawValue: stored ?? "") ?? .system
+    }
 }
 
 public func matchUiLanguage(_ candidates: [String]) -> UiLanguage {

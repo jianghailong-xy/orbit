@@ -1875,6 +1875,7 @@ struct AccountFooter: View {
                 let now = Date()
                 let profile = AccountMenuLogic.profile(user: model.user)
                 let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
+                let uiLanguage = UiLanguagePreference(stored: model.uiLanguage)
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
@@ -1942,15 +1943,30 @@ struct AccountFooter: View {
                         trailing: .text(theme.label, tone: .secondary),
                         maxWidth: 240
                     ) {
-                        for option in AccountMenuLogic.ThemeChoice.allCases {
-                            OrbitMenuAction(
-                                option.label,
-                                id: "theme-\(option.rawValue)",
-                                icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
-                                checked: option == theme,
-                                iconInLabel: true
-                            ) {
-                                model.saveTheme(option.rawValue)
+                        OrbitMenuSection {
+                            for option in AccountMenuLogic.ThemeChoice.allCases {
+                                OrbitMenuAction(
+                                    option.label,
+                                    id: "theme-\(option.rawValue)",
+                                    icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
+                                    checked: option == theme,
+                                    iconInLabel: true
+                                ) {
+                                    model.saveTheme(option.rawValue)
+                                }
+                            }
+                        }
+                        OrbitMenuSection {
+                            for option in UiLanguagePreference.allCases {
+                                OrbitMenuAction(
+                                    option.displayName,
+                                    id: "ui-language-\(option.rawValue)",
+                                    icon: .system("globe", tone: option == uiLanguage ? .brand : .quiet),
+                                    checked: option == uiLanguage,
+                                    iconInLabel: true
+                                ) {
+                                    model.saveUiLanguage(option.rawValue)
+                                }
                             }
                         }
                     }

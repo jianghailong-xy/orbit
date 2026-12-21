@@ -989,6 +989,29 @@ final class AppModel {
         }
     }
 
+    /// A UI language picked but not yet answered by the server. The UI follows it at once rather
+    /// than waiting a round trip for `updatePreferences` to return.
+    private var pendingUiLanguage: String?
+
+    /// The UI language preference on screen ("system" | "en" | "zh-Hans"): the pick in flight, else the account's.
+    var uiLanguage: String { pendingUiLanguage ?? user?.preferences?.uiLanguage ?? "system" }
+
+    /// Resolved UI language (`en` | `zh-Hans`) for the active preference.
+    var resolvedUiLanguage: UiLanguage {
+        if let explicit = UiLanguage(rawValue: uiLanguage) { return explicit }
+        return matchUiLanguage(Locale.preferredLanguages)
+    }
+
+    /// Show `value` now and save it to the account; a failed save puts the account's UI language back.
+    func saveUiLanguage(_ value: String) {
+        guard value != uiLanguage else { return }
+        pendingUiLanguage = value
+        Task {
+            await savePreferences(UpdatePreferencesRequest(uiLanguage: value))
+            if pendingUiLanguage == value { pendingUiLanguage = nil }
+        }
+    }
+
     func savePreferences(_ req: UpdatePreferencesRequest) async {
         guard let api else { return }
         do { user = try await api.updatePreferences(req) }
@@ -2878,8 +2901,8 @@ final class AppModel {
         switch place.page {
         case .sandboxes:     openSettings(page: .sandboxes)
         case .notifications: openSettings(page: .notifications)
+        case .appearance:    openSettings(page: .appearance)
         case .general:       openSettings(page: .general)
-        case nil where place.key == "theme": openSettings(page: .appearance)
         default:             selectedSection = .settings
         }
         #endif

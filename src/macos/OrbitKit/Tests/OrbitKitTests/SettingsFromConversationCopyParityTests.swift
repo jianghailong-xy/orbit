@@ -86,7 +86,7 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
         let tiers = try read(Self.tiers)
         let pages = try read(Self.pages)
         let card = try read("src/web/src/lib/settingsChange.ts")
-        for key in ["theme", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
+        for key in ["theme", "uiLanguage", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
                     "notifySessionFinished", "notifyAgentMessage", "recaps", "promptSuggestions", "promptOptimizer",
                     "modelRouting", "optimizeFor", "defaultPermissionMode", "enableOrchestration", "cardFreeTaskCreates"] {
             let place = try XCTUnwrap(SettingsFromConversation.place(key), key)

@@ -41,6 +41,9 @@ class SettingsChangeTest {
         assertEquals("Off", SettingsFromConversation.valueLabel("recaps", JsonPrimitive(false)))
         assertEquals("Chinese (Simplified)", SettingsFromConversation.valueLabel("translationLanguage", JsonPrimitive("zh-Hans")))
         assertEquals("Dark", SettingsFromConversation.valueLabel("theme", JsonPrimitive("dark")))
+        assertEquals("System", SettingsFromConversation.valueLabel("uiLanguage", JsonPrimitive("system")))
+        assertEquals("English", SettingsFromConversation.valueLabel("uiLanguage", JsonPrimitive("en")))
+        assertEquals("简体中文", SettingsFromConversation.valueLabel("uiLanguage", JsonPrimitive("zh-Hans")))
         assertEquals("Accept Edits", SettingsFromConversation.valueLabel("defaultPermissionMode", JsonPrimitive("acceptEdits")))
         assertEquals("Intelligence", SettingsFromConversation.valueLabel("optimizeFor", JsonPrimitive("intelligence")))
         assertEquals("None", SettingsFromConversation.valueLabel("subagentBlockedProviders", JsonArray(emptyList())))
@@ -65,6 +68,9 @@ class SettingsChangeTest {
         assertEquals("Settings › General › Translation", SettingsFromConversation.pathLabel(SettingsFromConversation.loneLink("[Open](orbit-settings:translationEnabled)")!!))
         assertEquals("translationAgentLanguage", SettingsFromConversation.loneLink("[x](orbit-settings:agentLanguage)")?.key)
         assertEquals("Settings › Appearance", SettingsFromConversation.pathLabel(SettingsFromConversation.place("theme")!!))
+        assertEquals(SettingsFromConversation.APPEARANCE_PAGE, SettingsFromConversation.place("theme")!!.page)
+        assertEquals("Settings › Appearance", SettingsFromConversation.pathLabel(SettingsFromConversation.place("uiLanguage")!!))
+        assertEquals(SettingsFromConversation.APPEARANCE_PAGE, SettingsFromConversation.place("uiLanguage")!!.page)
         // The routing switches are on Providers → Model routing, a page with no sections (web settingPathLabel).
         for (key in listOf("modelRouting", "optimizeFor")) {
             assertEquals("Settings › Model routing", SettingsFromConversation.pathLabel(key))

@@ -66,6 +66,9 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("translationEnabled", .bool(false)), "Off")
         XCTAssertEqual(SettingsFromConversation.valueLabel("translationLanguage", .string("zh-Hans")), "Chinese (Simplified)")
         XCTAssertEqual(SettingsFromConversation.valueLabel("theme", .string("dark")), "Dark")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("system")), "System")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("en")), "English")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("uiLanguage", .string("zh-Hans")), UiLanguage.zhHans.nativeName)
         XCTAssertEqual(SettingsFromConversation.valueLabel("optimizeFor", .string("cost")), "Cost")
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
@@ -79,6 +82,9 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.place("agentLanguage")?.key, "translationAgentLanguage")
         XCTAssertNil(SettingsFromConversation.place("nonsense"))
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "notifyAgentMessage"), "Settings › Notifications")
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "uiLanguage"), "Settings › Appearance")
+        XCTAssertEqual(SettingsFromConversation.place("uiLanguage")?.page, .appearance)
+        XCTAssertEqual(SettingsFromConversation.place("theme")?.page, .appearance)
         XCTAssertNil(SettingsFromConversation.pathLabel(forKey: "defaultModel"))
     }
 

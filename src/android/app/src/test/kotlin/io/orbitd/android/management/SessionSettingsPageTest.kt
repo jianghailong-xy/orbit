@@ -101,4 +101,20 @@ class SessionSettingsPageTest {
             assertEquals(it, 0, compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().size)
         }
     }
+
+    @Test fun theAppearancePageShowsLanguageDirectlyUnderThemeAndSavesUiLanguage() {
+        val api = api()
+        compose.setContent {
+            SettingsScreen(api, OrbitRoute(Destination.SETTINGS, "appearance"), revision, {}, {}, logout = {}, changed = {}, workspaceDeleted = {},
+                deviceAlerts = { true }, notifications = {}, about = {})
+        }
+        await("Language")
+        assertTrue("Language sits directly under Theme", top("Theme") < top("Language"))
+        compose.onNodeWithText("Language").performClick()
+        compose.onNodeWithText("English").assertExists()
+        compose.onNodeWithText("简体中文").performClick()
+        compose.waitUntil(10_000) { fixture.uiLanguage == "zh-Hans" }
+        assertTrue(fixture.bodies.any { it.contains("users/me/preferences") && it.contains("\"uiLanguage\":\"zh-Hans\"") })
+        assertEquals("Appearance", settingsTitle("appearance"))
+    }
 }

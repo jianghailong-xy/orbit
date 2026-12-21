@@ -7,7 +7,7 @@ import CoreGraphics   // CGSize/CGRect's Swift members on Apple platforms; Found
 /// (`NavNode.settingsPage`). Change password and Model routing are the ones opened from a page rather than the list:
 /// Profile's, and Providers' (Machines & models' on a Mac and an iPad), as the web has Model routing under Providers.
 public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
-    case general, notifications, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
     case modelRouting
 
     /// The page's navigation title — the same words as the row that opens it.
@@ -15,6 +15,7 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
         switch self {
         case .general:        return SettingsHome.title(.general)
         case .notifications:  return SettingsHome.title(.notifications)
+        case .appearance:     return SettingsHome.title(.appearance)
         case .storage:        return SettingsHome.title(.storage)
         case .sandboxes:      return SettingsHome.title(.sandboxes)
         case .profile:        return SettingsHome.title(.profile)
@@ -136,12 +137,12 @@ public enum SettingsHome {
         }
     }
 
-    /// The page a row opens. Nil for Appearance, a menu on the row itself.
+    /// The page a row opens.
     public static func page(_ row: Row) -> SettingsPage? {
         switch row {
         case .general:       return .general
         case .notifications: return .notifications
-        case .appearance:    return nil
+        case .appearance:    return .appearance
         case .storage:       return .storage
         case .sandboxes:     return .sandboxes
         case .profile:       return .profile
@@ -405,6 +406,13 @@ public enum SettingsCopy {
     public static let notificationsOffTitle = "Notifications are off"
     public static let notificationsOffDetail = "Hear when a session finishes or an agent asks for you."
     public static let turnOn = "Turn on"
+
+    // MARK: Appearance (the web's Appearance page)
+
+    public static let theme = "Theme"
+    public static let themeDescription = "Synced to your account across devices."
+    public static let language = "Language"
+    public static let languageDescription = "Language used by Orbit."
 
     // MARK: Default permission (the web page's Session defaults card)
 

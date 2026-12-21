@@ -88,7 +88,8 @@ public enum SettingsFromConversation {
             (key, SettingPlace(key: key, title: title, page: page, webPage: webPage, section: section))
         }
         return Dictionary(uniqueKeysWithValues: [
-            row("theme", "Theme", nil, "Appearance", nil),
+            row("theme", "Theme", .appearance, "Appearance", nil),
+            row("uiLanguage", "Language", .appearance, "Appearance", nil),
             row("translationEnabled", "Translate conversations", .general, "General", "Translation"),
             row("translationLanguage", "Your language", .general, "General", "Translation"),
             row("translationAgentLanguage", "Agents work in", .general, "General", "Translation"),
@@ -171,6 +172,10 @@ public enum SettingsFromConversation {
             case "light": return "Light"
             case "dark": return "Dark"
             default: break
+            }
+        case "uiLanguage":
+            if let raw = value.stringValue, let preference = UiLanguagePreference(rawValue: raw) {
+                return preference.displayName
             }
         case "optimizeFor":
             if let raw = value.stringValue, let pick = OptimizeFor(rawValue: raw) { return pick.label }

@@ -79,7 +79,7 @@ public enum ControlEventRoute: Equatable, Sendable {
         case .watchChanged: return .watches
         case .folderChanged: return .folders
         case .wikiChanged: return .wiki
-        case .translationStatusChanged: return .account
+        case .translationStatusChanged, .preferencesChanged: return .account
         case .driveChanged: return .drive(syncs: false)
         case .driveSync: return .drive(syncs: true)
         case .notification, .unknown: return .nothing

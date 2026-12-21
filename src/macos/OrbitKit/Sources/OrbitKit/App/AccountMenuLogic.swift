@@ -57,6 +57,12 @@ public enum AccountMenuLogic {
         return ThemeChoice(rawValue: raw) ?? .system
     }
 
+    public static let languageTitle = "Language"
+
+    public static func currentLanguage(_ preferences: UserPreferences?) -> UiLanguagePreference {
+        UiLanguagePreference(stored: preferences?.uiLanguage)
+    }
+
     // MARK: - Machines
 
     public struct MachineRow: Equatable, Identifiable, Sendable {

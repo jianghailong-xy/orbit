@@ -63,7 +63,7 @@ class SettingsChangeCopyParityTest {
         val index = read("src/shared/src/settingsIndex.ts")
         val tiers = read("src/shared/src/settingsTiers.ts")
         val pages = read("src/web/src/pages/settings/settingsIndex.ts")
-        for (key in listOf("theme", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
+        for (key in listOf("theme", "uiLanguage", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
             "notifySessionFinished", "notifyAgentMessage", "recaps", "promptSuggestions", "promptOptimizer", "acceptBetaUpdates", "modelRouting", "optimizeFor",
             "defaultPermissionMode", "enableOrchestration", "cardFreeTaskCreates")) {
             val place = SettingsFromConversation.place(key)!!
