@@ -109,8 +109,8 @@ scope, the fields that are the owner's own decision are refused the same way and
 them, so nothing it carried is written: `status`, `integration` and `acceptanceCriteriaItems` on
 `PATCH /projects/:id`, `integration` on `POST /projects`, the project's authorization set and
 coordinator (`automatic`, `coordinatorEnabled`, `maxConcurrentTasks`, `sessionBudgetPerDay`,
-`coordinatorAgentId`) on both, `maintenance` on `POST /wiki/spaces`, `reviewMode`, `maintenance` and
-`automaticSpotChecks` on `PATCH /wiki/spaces/:id`, and `permissionMode` — to any value — on
+`coordinatorAgentId`) on both, `maintenance` on `POST /wiki/spaces`, `reviewMode` and
+`maintenance` on `PATCH /wiki/spaces/:id`, and `permissionMode` — to any value — on
 `PATCH /sessions/:id/config`, `POST /sessions/:id/resume` and `POST /sessions`.
 The rule turns on the credential, not on a session: the user door carries no acting session, so the
 session conditions below never see a token, and a login on the same doors is answered exactly as the

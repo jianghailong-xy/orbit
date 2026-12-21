@@ -140,9 +140,8 @@
       },
       "automaticSpotChecks": {
         "type": "boolean",
-        "default": false,
-        "means": "Whether the owner is also shown a sample of what an automatic space's verification applies (reviewModes.spotChecks.automatic): on, one in every rules.automaticSpotCheckEvery ops a verdict applies is drawn as a spot-check card, which the owner may answer until the space's next maintenance run settles it itself (reviewModes.spotChecks.settled); off, none is drawn. Either way the owner is never the one who has to check them: in Automatic the agent settles every spot check, so this is only an opt-in to see them. Tiered draws its spot checks whatever this says, and they stay the owner's.",
-        "channel": "The owner's alone, like reviewMode: PATCH /api/wiki/spaces/:id on the user door with no session header, and WIKI_OWNER_CHANNEL_ONLY otherwise."
+        "deprecated": true,
+        "means": "Merged into reviewMode = automatic (2026-12-21): no longer a separate setting. An Automatic space always draws one in every rules.automaticSpotCheckEvery ops a verdict applies as a background spot check and maintenance settles it itself (reviewModes.spotChecks.settled); pending spot checks in an Automatic space never appear in the owner's Review queue or pendingOps count. A write that names automaticSpotChecks is dropped by the door's whitelist, and no client shows or sends it. Tiered draws its spot checks (1 in 10) for the owner in Review as ever."
       },
       "reviewModeChangedAt": {
         "type": "ISO 8601 date-time",
@@ -606,7 +605,7 @@
       "terminal": ["accepted", "edited", "conflict", "expired", "withdrawn"],
       "transitions": [
         { "from": "verifying", "to": "auto_applied", "trigger": "its verification found it supported or partly supported, and the verdict applied it (reviewModes.verification.verdicts)" },
-        { "from": "verifying", "to": "pending", "trigger": "the verdict applied it and the draw made it a spot check (reviewModes.spotChecks.automatic): its effect stands, and the owner is asked to check it" },
+        { "from": "verifying", "to": "pending", "trigger": "the verdict applied it and the draw made it a spot check (reviewModes.spotChecks.automatic): its effect stands, and maintenance settles it itself without placing it in the owner's Review queue" },
         { "from": "verifying", "to": "rejected", "trigger": "its verification found it unsupported (not_true) or a duplicate of an entry the space holds (duplicate)" },
         { "from": "verifying", "to": "conflict", "trigger": "an amend whose entry moved, or passed into the owner's hands, before its verdict arrived: nothing applied" },
         { "from": "verifying", "to": "withdrawn", "trigger": "the owner reverted the run it belongs to, or an amend's entry left active, before its verdict arrived" },
@@ -902,9 +901,9 @@
       }
     },
     "spotChecks": {
-      "trigger": "Facts, never a clock: tiered draws one of every rules.spotCheckEvery ops it applies at once into Review; automatic draws none unless settings.automaticSpotChecks is on (automatic). Which one is read off a hash of the space and the block's number, so a replay draws the same one and nothing decides it by the time of day.",
-      "automatic": "Off by default, so the owner is sent no spot-check card for what an automatic space's verification applies. Turned on by the owner, one in every rules.automaticSpotCheckEvery ops a verdict applies is drawn, the same way, as the verdict applies it — shown to the owner, and settled by the space's next maintenance run (settled) unless the owner answers it first. Owner, 2026-12-17 (Agent First): in an Automatic space the owner does not want to be the one checking these; the agent researches and decides, and asks a person only for intent or preference.",
-      "card": "The op is recorded pending with spot_check set: its effect already stands, and its changeset stays pending until the owner answers it. It is a card in Review, and it does NOT count toward pendingOpsPerSpace — that cap is kept for what waits on the owner's decision — so a full queue neither refuses an op a mode applied nor skips the draw.",
+      "trigger": "Facts, never a clock: tiered draws one of every rules.spotCheckEvery ops it applies at once into Review; automatic always draws one of every rules.automaticSpotCheckEvery ops a verdict applies for maintenance to settle in the background (automatic). Which one is read off a hash of the space and the block's number, so a replay draws the same one and nothing decides it by the time of day.",
+      "automatic": "Merged with reviewMode = automatic (2026-12-21): there is no separate automaticSpotChecks toggle. Whenever a space is in Automatic, one in every rules.automaticSpotCheckEvery ops a verdict applies is drawn as a spot check (spot_check set, decision pending) and settled by maintenance (settled). Pending spot checks in an Automatic space are excluded from the owner's Review queue, pendingOps badge, and run toReview counts — Automatic handles everything on its own, without putting Spot check cards in Review. Owner, 2026-12-17 (Agent First) & 2026-12-21: in an Automatic space the owner does not want to be checking these; the agent researches and decides, and asks a person only for intent or preference.",
+      "card": "The op is recorded pending with spot_check set: its effect already stands, and its changeset stays pending until answered or settled. In a Tiered space it is a card in Review; in an Automatic space it stays out of the owner's Review queue and pendingOps count while maintenance settles it (automatic, settled). It does NOT count toward pendingOpsPerSpace — that cap is kept for what waits on the owner's decision — so a full queue neither refuses an op a mode applied nor skips the draw.",
       "answers": {
         "accept": "Confirms what the mode applied: the entry's trust becomes confirmed.",
         "edit": "The owner's changes laid over the op's, written as a revision the owner authored, and the entry confirmed.",
@@ -947,7 +946,7 @@
         "auto": "Of the applied adds and amends, those whose entry is active, still at the revision the op wrote, with trust auto.",
         "unreviewed": "The same, with trust unreviewed.",
         "rejectedByCheck": "Ops an unsupported or duplicate verdict rejected.",
-        "toReview": "Ops waiting for the owner in Review (decision pending): its spot checks, and what the floors kept. A challenge that is maintenance's is not counted (challenge.ownerQueue)."
+        "toReview": "Ops waiting for the owner in Review (decision pending): Tiered's spot checks, and what the floors kept. A challenge that is maintenance's (challenge.ownerQueue) and a pending spot check in an Automatic space (spotChecks.automatic) are not counted."
       },
       "revertible": "What revert.route would undo if it were called now, by its own rules (revert.does, revert.skipped): revert.adds counts the adds whose entry is still active, revert.amends the entries an amend changed that nobody has changed since, optional revert.retires the retired entries this run retired that are still retired, and optional revert.supersedes the superseded entries this run superseded that are still superseded (omitted when 0 for backward-compatible client decoders). revertible is true when any count is above 0, and false once the changeset was reverted (the idempotency key revert:<changeset id>); revert is null whenever revertible is false. A client offers Revert run… exactly when revertible is true, and its dialog says those counts.",
       "timeline": "Each item of GET /api/wiki/spaces/:id/timeline carries changesetId, the changeset its op came in, and changesetAppliedByMode, that changeset's appliedByMode. A client folds the items of a changeset whose changesetAppliedByMode is not null into one row and opens it through read.route; every other item stays a row of its own. origin is the changeset's, and appliedByMode stays the op's own.",
@@ -2417,8 +2416,8 @@
         "ask": "Ask",
         "emptyHint": "Ask about this page, or say what should change.",
         "emptyNote": "Nothing in the wiki changes until you apply it.",
-        "placeholder": "Ask about this page, or say what should change",
-        "placeholderDraft": "Reply, or say what to change in the draft",
+        "placeholder": "Ask or suggest a change",
+        "placeholderDraft": "Reply or edit the draft",
         "noWorktree": "Turn on worktrees for a workspace in this repository to chat here",
         "chooseWorkspace": "Choose where this space's chats run",
         "offline": "{machine} is offline. The chat waits for it to come back.",
@@ -3072,7 +3071,7 @@
     { "code": "WIKI_QUOTA", "httpStatus": 429, "scope": "op", "when": "A session's new note is past agentSurface.note.rules.perSession. Or the op is past limits.opsPerChangeset in its request; or it would wait for the owner and pass limits.opsPerTurn for the request or limits.opsPerSession for the calling session (limitNotes.quota); or the review mode would apply it and the changeset would pass the circuit breaker (reviewModes.floors)." },
     { "code": "WIKI_REVIEW_QUEUE_FULL", "httpStatus": 429, "scope": "op", "when": "The op would wait for review and the space already has limits.pendingOpsPerSpace non-challenge pending ops that wait on the owner's decision (spot checks, open challenges and ops waiting for their verification not counted)." },
     { "code": "WIKI_PROBE_REFUSED", "httpStatus": 422, "scope": "op", "when": "The title or text, or a session's note (agentSurface.note.probe), reads as a tool probe (test, probe, TEST_WRITE_CHECK). The message says the tool works and not to retry." },
-    {"code": "WIKI_OWNER_CHANNEL_ONLY", "httpStatus": 403, "scope": "request", "when": "A decide, a revert, an entry's Reject or Confirm, a reopening of verifications, a change of the review mode or of automaticSpotChecks, or any request of the plan's on the user door (plan.who.owner) arrived with a session header, whatever the session's role: each is the owner's, on the user door, with no acting session. So is every route of the wiki chat (chat.door: making or listing chats, reading cards, and the presses — apply, edit, discard, undo, retry, seen) and a restore of a section's version (docs.versions.restore)."},
+    {"code": "WIKI_OWNER_CHANNEL_ONLY", "httpStatus": 403, "scope": "request", "when": "A decide, a revert, an entry's Reject or Confirm, a reopening of verifications, a change of the review mode, or any request of the plan's on the user door (plan.who.owner) arrived with a session header, whatever the session's role: each is the owner's, on the user door, with no acting session. So is every route of the wiki chat (chat.door: making or listing chats, reading cards, and the presses — apply, edit, discard, undo, retry, seen) and a restore of a section's version (docs.versions.restore)."},
     {"code": "WIKI_SESSION_EXCLUDED", "httpStatus": 403, "scope": "request", "addedByThisContract": true, "when": "The calling session verifies, forems or judges work (task.verifiesTaskId, task.isForeman, a judgment session). Knowledge is not evidence, so such a session neither reads nor proposes. And wiki_draft from a session that is not a wiki chat (agentSurface.chat.draft.who): it drafts for the owner of a chat, and no other session has one."},
     { "code": "WIKI_IDEMPOTENCY_KEY_REUSED", "httpStatus": 409, "scope": "request", "addedByThisContract": true, "when": "An idempotency key the owner already used arrived with a different request (its normalized digest differs). The same request under the same key is a replay and gets the recorded answer." },
     { "code": "WIKI_CURSOR_BEHIND", "httpStatus": 409, "scope": "request", "phase": 2, "addedByThisContract": true, "when": "A succeeded run asked to advance the cursor to a token behind the space's watermark: another run already went further, and the cursor only moves forward (maintenance.cursor.advance). The answer carries the cursor as it stands." },

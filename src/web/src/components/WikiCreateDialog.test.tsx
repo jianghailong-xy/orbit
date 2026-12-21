@@ -166,9 +166,9 @@ describe('the wiki head picker', () => {
     await press(picker());
     const children = [...document.querySelectorAll('[role="menu"].wk-space-menu > *')];
     expect(children.map((node) => (node.classList.contains('orbit-menu-separator') ? 'HR' : node.getAttribute('role')))).toEqual([
-      'menuitem', 'menuitem', 'HR', 'menuitem', 'menuitem',
+      'menuitem', 'menuitem', 'HR', 'menuitem', 'menuitem', 'menuitem',
     ]);
-    expect(words(children.at(-2))).toBe(start.hasWiki.newWiki);
+    expect(words(children.at(-3))).toBe(start.hasWiki.newWiki);
   });
 
   it('opens the Create wiki form from New wiki…, and the head stays on its wiki', async () => {

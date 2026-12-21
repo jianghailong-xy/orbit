@@ -380,8 +380,9 @@ final class WikiCopyParityTests: XCTestCase {
                            "{ key: 'manage', label: WIKI_MANAGE_SPACES,"],
                     "the head's space: a menu ending at Manage spaces (board docs/mocks/wiki-space-menu)")
         XCTAssertFalse(head.contains("spaces.length < 2"), "one space is a menu too, as on this end (board 47)")
-        assertSays(page, "wikiDefaultSpace(spaces.data ?? [], { workspaceId: readWikiFromWorkspace(), lastSlug: readWikiLastSpace() })",
-                   in: Self.page)
+        // On web, `/wiki` now renders the all-wikis directory (`WikiSpacesPage`, board docs/mocks/wiki-index) instead
+        // of auto-entering a default space; `wikiDefaultSpace` stays shared in `wikiSpace.ts` and `wiki-space.fixture.json`.
+        assertSays(page, "<WikiSpacesPage spaces={spaces.data} />", in: Self.page)
         let rules = try source(Self.spaceLib)
         assertOrder(rules, ["if (bound) return bound;", "if (last) return last;",
                             "(most === null || (space.docs?.written ?? 0) > (most.docs?.written ?? 0) ? space : most)"],
