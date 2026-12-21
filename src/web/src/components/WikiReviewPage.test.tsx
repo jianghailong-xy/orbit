@@ -114,11 +114,11 @@ const THREE: WikiChangeset[] = [
   changeset({ id: 'changeset-three', ops: [RETIRE] }),
 ];
 
-function paint(changesets: WikiChangeset[] = THREE, spaceSlug = 'orbit'): string {
+function paint(changesets: WikiChangeset[] = THREE, spaceSlug = 'orbit', settings?: Record<string, unknown>): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const spaceId = '0196b000-0000-7000-8000-0000000000dd';
   client.setQueryData(['wiki', 'review', spaceId], changesets);
-  client.setQueryData(['wiki', 'spaces'], [{ id: spaceId, slug: spaceSlug, title: 'Orbit', pendingOps: changesets.length }]);
+  client.setQueryData(['wiki', 'spaces'], [{ id: spaceId, slug: spaceSlug, title: 'Orbit', pendingOps: changesets.length, settings }]);
   // Ninety-six entries is the corpus the mock's own card says `similar[]` was computed against.
   client.setQueryData(
     ['wiki', 'space', spaceId, 'entries'],
@@ -212,6 +212,13 @@ describe('Review — one card per op', () => {
     expect(html).toContain('Adds a source to an existing entry');
     expect(html).toContain('Challenge');
     expect(html).toContain('Always asks you');
+    expect(html).toContain('Add, Amend and Retire, and anything a session proposed after reading the web.');
+  });
+
+  it('says what still asks in an Automatic space, where the System model decides the rest', () => {
+    const html = paint(THREE, 'orbit', { reviewMode: 'automatic' });
+    expect(html).toContain('Principles, and anything a session proposed after reading the web. The System model decides every other change');
+    expect(html).not.toContain('Add, Amend and Retire');
   });
 
   it('says nothing is waiting rather than drawing an empty queue', () => {

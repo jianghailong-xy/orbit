@@ -988,6 +988,7 @@ struct MacWikiRunDrawer: View {
 struct MacWikiReviewPage: View {
     @Environment(AppModel.self) private var model
     let cards: [WikiLogic.ReviewCard]
+    var mode: WikiReviewMode = .manual
     var entry: (String) -> WikiEntry? = { _ in nil }
     var now: Date = Date()
     var busy = false
@@ -1054,7 +1055,7 @@ struct MacWikiReviewPage: View {
                             .foregroundStyle(OrbitTokens.Palette.text3)
                         autoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
                         autoRow(WikiCopy.challenge, WikiCopy.challengeNote)
-                        (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNote))
+                        (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode)))
                             .font(.orbitNote)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                             .padding(10)
