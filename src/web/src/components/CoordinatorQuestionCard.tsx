@@ -31,7 +31,7 @@ import { AttachmentResolverContext } from '../lib/attachmentResolver';
 import { answerRefusedUntranslated } from '../lib/translation';
 import { decisionReceiptAnchor, type ReceiptPlacement } from '../lib/decisionReceipt';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { markdownToPlainText } from '../lib/markdownText';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { ago } from '../lib/watches';
@@ -254,7 +254,9 @@ function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element 
   if (href.startsWith('orbit-attachment:')) {
     const id = href.slice('orbit-attachment:'.length);
     const name = (typeof props.title === 'string' && props.title.trim()) || plainText(props.children).trim();
-    return <AttachmentFile id={id} name={name || ATTACHED_FILE} inline />;
+    const gap = gapClass(props.node);
+    const file = <AttachmentFile id={id} name={name || ATTACHED_FILE} inline />;
+    return gap ? <span className={`md-link-gap${gap}`}>{file}</span> : file;
   }
   return <ReferenceLink {...props} />;
 }
@@ -475,7 +477,7 @@ export function CoordinatorQuestionCard({
         <div className="coordinator-question-text md">
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeCodeWords]}
+            rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={questionUrlTransform}
             components={{ a: QuestionLink }}
           >
@@ -851,7 +853,7 @@ export function AnsweredQuestionCard({
           <div className="coordinator-question-text md">
             <Markdown
               remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeCodeWords]}
+              rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
               urlTransform={questionUrlTransform}
               components={{ a: QuestionLink }}
             >

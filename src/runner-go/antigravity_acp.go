@@ -1867,7 +1867,8 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	case turn.interrupted || parsed.StopReason == "cancelled":
 		status, subtype = stInterrupted, "interrupted"
 	case failure != "":
-		status, subtype, errText = stFailed, "error", failure
+		turn.failure = antigravityTurnFailureOf(nil, failure, time.Now())
+		status, subtype, errText = stFailed, "error", turn.failure.Text
 	case settled != nil && settled.err != nil:
 		turn.failure = antigravityTurnFailureOf(nil, settled.err.Error(), time.Now())
 		status, subtype, errText = stFailed, "error", turn.failure.Text

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -333,7 +332,7 @@ func TestReclaimStarterWithNothingToStartIsFinished(t *testing.T) {
 // loop do not wait for them, a claim settles its session before taking it over, the sweep arms only once
 // they have all ended, and the end is logged with the count and the time it took.
 func TestRunLoopStartsTheStartupReclaimInTheBackground(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +465,7 @@ func TestAHeartbeatMergeOrCommitForAReclaimingSessionWaitsForItsStart(t *testing
 
 // Both heartbeat loops ask deferForReclaim before they take the operation on, and the starter is wired to it.
 func TestRunLoopDefersHeartbeatWorktreeOperationsForReclaimingSessions(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

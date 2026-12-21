@@ -37,8 +37,8 @@ summary: 接受、编辑或拒绝会话对 Wiki 的提议，并选择多少内�
 
 - **Manual**：来自会话、维护和导入的每一处改动都会在 Review 里等你。
 - **Tiered**：你自己的话和机器检查过的条目立即应用；其余显示为 Unreviewed，且不会发给 Agent。
-- **Automatic**（默认）：System 模型先对照来源检查每处改动。有依据的改动会应用，部分有依据的显示为 Unreviewed，其余会被拒绝并给出原因。
+- **Automatic**（默认）：System 模型先对照来源检查每处改动。有依据的改动会应用，部分有依据的显示为 Unreviewed，其余会被拒绝并给出原因。对你写的或你确认过的条目的改动也是这样：只有基于网页内容的改动仍会等你。
 
-Tiered 会把它应用的改动中每 10 条里的 1 条作为抽查送到 Review。使用 Automatic 时，**Spot-check Automatic** 会把它已应用的改动中每 200 条里的 1 条送到 Review，让你看到它放行了什么。
+Tiered 会把它应用的改动中每 10 条里的 1 条作为抽查送到 Review。在 Automatic 下，维护会在后台自行完成每 200 条 1 条的抽查，不再把 Spot check 卡片送到 Review。
 
 完整指南：[Self-hosting: Wiki System model](../../../self-hosting.md#wiki-system-model)。

@@ -101,6 +101,34 @@ func TestAgyACPFinishTurnReportsZeroNumTurnsWhenNoPromptSent(t *testing.T) {
 	}
 }
 
+func TestAgyACPStartupFailureCarriesModelCapacity(t *testing.T) {
+	var completed []TurnCompleteRequest
+	d := &agyACPDriver{
+		ctx:     context.Background(),
+		job:     &ClaimedSession{SessionID: "s-unknown-model", Provider: providerAntigravity, Agent: AgentExecConfig{Model: "gemini-4-neon"}},
+		emit:    func(string, map[string]interface{}) {},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+		turn: newAgyACPActiveTurn(context.Background(), "t1", ""),
+	}
+
+	d.finishTurn(nil, agyUnknownModel)
+
+	if len(completed) != 1 {
+		t.Fatalf("completions = %d, want 1", len(completed))
+	}
+	failure := completed[0].Failure
+	if failure == nil || failure.Kind != failureCapacity || failure.Scope != failureScopeModel {
+		t.Fatalf("failure = %+v, want CAPACITY with model scope", failure)
+	}
+	if completed[0].Admission == nil || !*completed[0].Admission {
+		t.Fatalf("admission = %v, want true", completed[0].Admission)
+	}
+}
+
 func TestAgyFinishTurnReportsZeroNumTurnsBeforeInit(t *testing.T) {
 	var turnEndNumTurns int = -1
 	var completed []TurnCompleteRequest

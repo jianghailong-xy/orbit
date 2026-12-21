@@ -159,6 +159,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_CHALLENGE_NOTE", WikiCopy.challengeNote),
             ("WIKI_ALWAYS_ASKS", WikiCopy.alwaysAsks),
             ("WIKI_ALWAYS_ASKS_NOTE", WikiCopy.alwaysAsksNote),
+            ("WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC", WikiCopy.alwaysAsksNoteAutomatic),
             ("WIKI_PREVIOUS", WikiCopy.previous),
             ("WIKI_NEXT", WikiCopy.next),
             ("WIKI_TAB_ALL", WikiCopy.tabAll),

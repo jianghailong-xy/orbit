@@ -10,7 +10,7 @@ import {
   LeftOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { KIND_SPECS, WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
+import { KIND_SPECS, WIKI_CHALLENGE_TRIAGE, wikiSpaceSettings, type WikiChallengeQuestion, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
 import { relTime } from './Transcript';
 import { wikiReviewItemAnchor } from '../lib/wikiChat';
 import { WikiCard, WikiEmpty } from './WikiCards';
@@ -29,7 +29,6 @@ import {
   WIKI_ACTION_RETIRE,
   WIKI_AFTER_RETIRE,
   WIKI_ALWAYS_ASKS,
-  WIKI_ALWAYS_ASKS_NOTE,
   WIKI_AUTO_ACCEPT,
   WIKI_AUTO_ACCEPT_HINT,
   WIKI_CHALLENGE,
@@ -97,6 +96,7 @@ import {
   type WikiAnchor,
   type WikiChangesetOp,
   type WikiSource,
+  wikiAlwaysAsksNote,
 } from '../lib/wiki';
 import { useToast } from '../lib/toast';
 import { decideWikiChangeset, useWikiWrite, wikiEditedChanges, type WikiDecision } from '../lib/wikiWrites';
@@ -141,7 +141,8 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
   // Each space is reviewed in its own Review, never across spaces (owner, 2026-12-17): the queue is the
   // space's, and every card is handed how many entries the proposal was compared against.
   const spaces = useQuery(wikiSpacesQuery());
-  const spaceId = spaces.data?.find((row) => row.slug === spaceSlug)?.id ?? null;
+  const space = spaces.data?.find((row) => row.slug === spaceSlug) ?? null;
+  const spaceId = space?.id ?? null;
   const review = useQuery({ ...wikiReviewQuery(spaceId), enabled: spaceId !== null });
   const entries = useQuery({ ...wikiEntriesQuery(spaceId), enabled: spaceId !== null });
 
@@ -310,7 +311,7 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
               </div>
             </div>
             <div className="aa-ask">
-              <b>{WIKI_ALWAYS_ASKS}</b> · {WIKI_ALWAYS_ASKS_NOTE}
+              <b>{WIKI_ALWAYS_ASKS}</b> · {wikiAlwaysAsksNote(wikiSpaceSettings(space?.settings).reviewMode)}
             </div>
           </WikiCard>
         </div>

@@ -10,6 +10,7 @@ import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
 import { rehypeCodeWords } from '../lib/codeWords';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { mainBranchName } from '../lib/projectStart';
@@ -1005,7 +1006,7 @@ export function ApprovalPanel({
         {plan ? (
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeCodeWords]}
+            rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >
@@ -1140,7 +1141,7 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       {about && <p className="dag-approval-caption">{about}</p>}
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1149,7 +1150,7 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <p className="dag-approval-caption">The agent says it no longer blocks</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1182,7 +1183,7 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
       <p className="dag-approval-caption">The agent says this red is the check&rsquo;s, not the work&rsquo;s</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeCodeWords]}
+        rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
         urlTransform={transcriptUrlTransform}
         components={{ a: MarkdownLink, img: MarkdownImage }}
       >
@@ -1387,7 +1388,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
       {input.coordinatorLine && <p className="dag-approval-foot">{input.coordinatorLine}</p>}
       {input.brief && <details className="create-fold" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
         <summary>{briefOpen ? createFoldHideLabel('brief') : createFoldLabel('brief', input.brief.length)}</summary>
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
+        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
       </details>}
       {!input.isProject && input.title && <p className="create-title">{input.title}</p>}
       {startWhen && <StartWhenFacts lines={startWhen} />}
@@ -1404,7 +1405,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
           </summary>
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeCodeWords]}
+            rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >
@@ -1419,7 +1420,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
             <>
               <Markdown
                 remarkPlugins={[remarkGfm]}
-                rehypePlugins={[rehypeCodeWords]}
+                rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
                 urlTransform={transcriptUrlTransform}
                 components={{ a: MarkdownLink, img: MarkdownImage }}
               >
