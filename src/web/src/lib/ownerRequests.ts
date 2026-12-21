@@ -1,16 +1,19 @@
 import {
   CONDITION_STILL_WAITING_KIND,
   CONDITION_WAITING_KIND,
-  GIT_IDENTITY_COPY,
   SCHEDULE_COPY,
   SCHEDULE_WAITING_KINDS,
+  t as englishT,
+  type createTranslator,
   type OwnerCardTranslation,
   type OwnerRequestChangeSpec,
 } from '@orbit/shared';
 import { CONDITION_COPY } from './conditions';
 import { useEffect, useSyncExternalStore } from 'react';
-import { formatSpan, sameResourceId } from './watches';
+import { sameResourceId } from './watches';
 import { routeId } from './idCodec';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Owner requests: what a session has asked the account owner to do (apiserver `owner-requests`).
@@ -152,57 +155,90 @@ export function multiSecretKeys(request: Pick<OwnerRequest, 'kind' | 'secretSpec
   return request.kind === 'SECRET' && request.secretSpecs && request.secretSpecs.length > 1 ? request.secretSpecs : null;
 }
 
-export const WAITING_ON_YOU = 'Waiting on you';
+export const WAITING_ON_YOU = englishT('sessions.ownerRequestWaitingOnYou');
 
-export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
-  DECISION: 'DECISION',
-  SECRET: 'SECRET',
-  MANUAL_STEP: 'STEPS',
-  CONFIRM: 'CONFIRM',
-  WIKI_CREATE: 'WIKI',
-  LANDING_POLICY_CHANGE: 'LANDING POLICY',
-  SETTINGS_CHANGE: 'SETTINGS',
-  PROJECT_REOPEN: 'REOPEN',
-  BROWSER_SIGN_IN: 'SIGN IN',
-  CHANGE: 'SETTING',
-  GIT_IDENTITY: GIT_IDENTITY_COPY.tag,
-  SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
-  SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
-  SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,
-  SCHEDULE_WIDEN: SCHEDULE_COPY.waiting.kinds.schedule,
-  CONDITION_UNKNOWN: CONDITION_COPY.waitingKind,
-  CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
-};
+/** The tag beside a card's title, in the UI language of `t` (English when omitted). */
+export function kindTags(t: TranslateFn = englishT): Readonly<Record<OwnerRequestKind, string>> {
+  return {
+    DECISION: t('sessions.ownerRequestTagDecision'),
+    SECRET: t('sessions.ownerRequestTagSecret'),
+    MANUAL_STEP: t('sessions.ownerRequestTagSteps'),
+    CONFIRM: t('sessions.ownerRequestTagConfirm'),
+    WIKI_CREATE: t('sessions.ownerRequestTagWiki'),
+    LANDING_POLICY_CHANGE: t('sessions.ownerRequestTagLandingPolicy'),
+    SETTINGS_CHANGE: t('sessions.ownerRequestTagSettings'),
+    PROJECT_REOPEN: t('sessions.ownerRequestTagReopen'),
+    BROWSER_SIGN_IN: t('sessions.ownerRequestTagSignIn'),
+    CHANGE: t('sessions.ownerRequestTagSetting'),
+    GIT_IDENTITY: t('sessions.ownerRequestTagGit'),
+    SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
+    SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
+    SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,
+    SCHEDULE_WIDEN: SCHEDULE_COPY.waiting.kinds.schedule,
+    CONDITION_UNKNOWN: CONDITION_COPY.waitingKind,
+    CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
+  };
+}
+
+export const KIND_TAGS = kindTags();
 
 /**
  * The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). I'm signed in answers the card from the card itself or
  * from the browser tab's banner: a command-line login ends on a page that says to close the window, and the owner comes
  * back to the card.
  */
-export const BROWSER_SIGN_IN_COPY = {
-  eyebrow: 'Sign in needed · Orbit Cloud browser',
-  fromSession: (title: string) => `From session ${title}`,
-  note: 'You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.',
-  openBrowser: 'Open browser',
-  imSignedIn: 'I’m signed in',
-  notNow: 'Not now',
-  signedIn: (site: string) => `Signed in to ${site}`,
-  action: 'Sign in',
-} as const;
+export function browserSignInCopy(t: TranslateFn = englishT) {
+  return {
+    eyebrow: t('sessions.ownerRequestSignInEyebrow'),
+    fromSession: (title: string) => t('sessions.ownerRequestSignInFrom', { title }),
+    note: t('sessions.ownerRequestSignInNote'),
+    openBrowser: t('sessions.ownerRequestOpenBrowser'),
+    imSignedIn: t('sessions.ownerRequestImSignedIn'),
+    notNow: t('sessions.ownerRequestNotNow'),
+    signedIn: (site: string) => t('sessions.ownerRequestSignedInTo', { site }),
+    action: t('sessions.ownerRequestSignIn'),
+  };
+}
+
+/** In English: its `notNow` is also the reason a press of Not now sends the agent, whatever language the card is in. */
+export const BROWSER_SIGN_IN_COPY = browserSignInCopy();
 
 /** The CHANGE card's words; OrbitKit's and Android's cards say the same ones. */
-export const CHANGE_COPY = {
-  tag: 'SETTING',
-  primary: 'Apply',
-  setting: (runner: string) => `${runner} · Max Concurrent`,
-  runningNow: (n: number) => `${n} running now`,
-  wasWhenAsked: (before: number) => `Was ${before} when asked.`,
-  lowering: (n: number) => `Nothing running stops. New sessions wait until fewer than ${n} run.`,
-  raising: (n: number) => `Up to ${n} sessions can run at once on this machine.`,
-  numberLabel: 'Max Concurrent',
-  applied: (runner: string, from: number, to: number, requested: number) =>
-    `Applied: ${runner} Max Concurrent ${from} → ${to}${to !== requested ? ` (asked for ${requested})` : ''}`,
-} as const;
+export function changeCopy(t: TranslateFn = englishT) {
+  return {
+    tag: t('sessions.ownerRequestTagSetting'),
+    primary: t('sessions.ownerRequestApply'),
+    setting: (runner: string) => t('sessions.ownerRequestChangeSetting', { runner }),
+    runningNow: (n: number) => t('sessions.ownerRequestChangeRunning', { count: String(n) }),
+    wasWhenAsked: (before: number) => t('sessions.ownerRequestChangeWas', { before: String(before) }),
+    lowering: (n: number) => t('sessions.ownerRequestChangeLowering', { count: String(n) }),
+    raising: (n: number) => t('sessions.ownerRequestChangeRaising', { count: String(n) }),
+    numberLabel: t('sessions.ownerRequestMaxConcurrent'),
+    applied: (runner: string, from: number, to: number, requested: number) => {
+      const said = { runner, from: String(from), to: String(to) };
+      return to !== requested
+        ? t('sessions.ownerRequestChangeAppliedOther', { ...said, requested: String(requested) })
+        : t('sessions.ownerRequestChangeApplied', said);
+    },
+  };
+}
+
+export const CHANGE_COPY = changeCopy();
+
+/**
+ * The GIT_IDENTITY card's words in the UI language: `GIT_IDENTITY_COPY` (@orbit/shared) says the same ones in English,
+ * and what the server refuses a value with stays there (`gitIdentityValueError`).
+ */
+export function gitIdentityCopy(t: TranslateFn = englishT) {
+  return {
+    primary: t('sessions.ownerRequestSaveAndContinue'),
+    nameLabel: t('sessions.ownerRequestGitName'),
+    emailLabel: t('sessions.ownerRequestGitEmail'),
+    where: (runner: string, root: string) => t('sessions.ownerRequestGitWhere', { runner, root }),
+    pausedCount: (count: number) => t('sessions.ownerRequestGitPaused', { count }),
+    saved: (name: string, email: string) => t('sessions.ownerRequestGitSaved', { identity: `${name} <${email}>` }),
+  };
+}
 
 /** The number typed on a CHANGE card: an integer of at least 1, or null. */
 export function changeNumber(text: string): number | null {
@@ -211,14 +247,14 @@ export function changeNumber(text: string): number | null {
 }
 
 const DEVICES: Readonly<Record<string, string>> = {
-  web: 'Web',
   ios: 'iPhone',
   macos: 'Mac',
   android: 'Android',
 };
 
 /** The device a request was ended from, or null when the server did not say. */
-export function deviceLabel(client: string | null | undefined): string | null {
+export function deviceLabel(client: string | null | undefined, t: TranslateFn = englishT): string | null {
+  if (client === 'web') return t('sessions.ownerRequestDeviceWeb');
   return client ? (DEVICES[client] ?? null) : null;
 }
 
@@ -227,11 +263,39 @@ export function pastDeadline(request: Pick<OwnerRequest, 'expiresAt'>, now: numb
   return request.expiresAt !== null && Date.parse(request.expiresAt) <= now;
 }
 
+/** A span on the card's header, rounded as `formatSpan` (lib/watches) rounds it: "12m", "3h 20m", "2d 4h". */
+function spanText(ms: number, t: TranslateFn): string {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  if (seconds < 60) return t('sessions.ownerRequestSpanSeconds', { count: String(Math.max(1, seconds)) });
+  if (seconds < 3600) return t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(seconds / 60)) });
+  if (seconds < 86_400) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return hours < 6 && minutes > 0
+      ? t('sessions.ownerRequestSpanHoursMinutes', { hours: String(hours), minutes: String(minutes) })
+      : t('sessions.ownerRequestSpanHours', { count: String(hours) });
+  }
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3600);
+  return days < 3 && hours > 0
+    ? t('sessions.ownerRequestSpanDaysHours', { days: String(days), hours: String(hours) })
+    : t('sessions.ownerRequestSpanDays', { count: String(days) });
+}
+
+/** The header's right half: "Asked 2m ago". */
+export function askedText(request: Pick<OwnerRequest, 'createdAt'>, now: number, t: TranslateFn = englishT): string {
+  const since = now - Date.parse(request.createdAt);
+  const ago = Number.isNaN(since)
+    ? t('common.unknown')
+    : since < 10_000 ? t('sessions.ownerRequestJustNow') : t('sessions.ownerRequestAgo', { span: spanText(since, t) });
+  return t('sessions.ownerRequestAsked', { ago });
+}
+
 /** The header's right half after "Asked …": how long is left, or nothing when there is no deadline. */
-export function expiryText(request: Pick<OwnerRequest, 'expiresAt'>, now: number): string | null {
+export function expiryText(request: Pick<OwnerRequest, 'expiresAt'>, now: number, t: TranslateFn = englishT): string | null {
   if (request.expiresAt === null) return null;
   const left = Date.parse(request.expiresAt) - now;
-  return left <= 0 ? 'expired' : `expires in ${formatSpan(left)}`;
+  return left <= 0 ? t('sessions.ownerRequestExpired') : t('sessions.ownerRequestExpiresIn', { span: spanText(left, t) });
 }
 
 /** A link the card may open: only a web page, because the address is an agent's words. */
@@ -263,16 +327,16 @@ export function questionsCompleteEnds(
 }
 
 /** The confirmation Complete asks for when the session still has questions waiting on the owner. */
-export const COMPLETE_WITH_QUESTIONS_COPY = {
-  title: (count: number) => (count === 1
-    ? 'This session has a question waiting on you'
-    : `This session has ${count} questions waiting on you`),
-  description: (count: number) => (count === 1
-    ? 'Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.'
-    : 'Completing it withdraws them unanswered, and the session goes ahead as if nobody answered.'),
-  confirm: 'Complete and withdraw',
-  cancel: 'Keep it open',
-} as const;
+export function completeWithQuestionsCopy(t: TranslateFn = englishT) {
+  return {
+    title: (count: number) => t('sessions.ownerRequestCompleteTitle', { count }),
+    description: (count: number) => t('sessions.ownerRequestCompleteDescription', { count }),
+    confirm: t('sessions.ownerRequestCompleteConfirm'),
+    cancel: t('sessions.ownerRequestCompleteCancel'),
+  };
+}
+
+export const COMPLETE_WITH_QUESTIONS_COPY = completeWithQuestionsCopy();
 
 /** Whether one of these pending requests holds this task up. */
 export function isTaskHeld(requests: readonly Pick<OwnerRequest, 'blocksTaskIds'>[], taskId: string): boolean {
@@ -287,7 +351,7 @@ export function isTaskHeld(requests: readonly Pick<OwnerRequest, 'blocksTaskIds'
 /** What the armed composer's bar says, ahead of the request's title. */
 export const OWNER_REQUEST_CHAT_PREFIX = 'About your request: ';
 /** What the empty composer asks for while armed. */
-export const OWNER_REQUEST_CHAT_PLACEHOLDER = 'Ask about this request…';
+export const OWNER_REQUEST_CHAT_PLACEHOLDER = englishT('sessions.ownerRequestChatPlaceholder');
 
 /** What rides in front of the owner's words: which request, and that it is still open. */
 export function ownerRequestChatContext(request: Pick<OwnerRequest, 'id' | 'title'>): string {
@@ -300,18 +364,18 @@ export function ownerRequestChatContext(request: Pick<OwnerRequest, 'id' | 'titl
 const RESOLUTION_HEAD = /^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] /;
 const RESOLUTION_MARK = 'This turn was queued by Orbit when the request ended, not typed by a person.';
 
-const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
-  DONE: 'Owner action resolved',
-  DECLINED: 'Owner declined the request',
-  EXPIRED: 'Owner request expired',
-  WITHDRAWN: 'Owner request withdrawn',
-};
+const RESOLUTION_LABELS = {
+  DONE: 'sessions.ownerRequestTurnDone',
+  DECLINED: 'sessions.ownerRequestTurnDeclined',
+  EXPIRED: 'sessions.ownerRequestTurnExpired',
+  WITHDRAWN: 'sessions.ownerRequestTurnWithdrawn',
+} as const;
 
 /** The divider drawn for the turn Orbit starts when a request ends, or null for any other turn. */
-export function resolutionTurnLabel(text: string): string | null {
+export function resolutionTurnLabel(text: string, t: TranslateFn = englishT): string | null {
   if (!text.includes(RESOLUTION_MARK)) return null;
   const head = RESOLUTION_HEAD.exec(text);
-  return head ? `${RESOLUTION_LABELS[head[2]]} · turn started automatically` : null;
+  return head ? t(RESOLUTION_LABELS[head[2] as keyof typeof RESOLUTION_LABELS]) : null;
 }
 
 /**
@@ -331,14 +395,18 @@ export type ResolutionTurnProgress =
   | { stage: 'steered' }
   | { stage: 'read'; at?: string };
 
-export const RESOLUTION_PROGRESS_COPY = {
-  queued: 'Agent reads it next turn',
-  sendNow: 'Send now',
-  sendNowTip: 'Send into the current turn now',
-  sending: 'Sending…',
-  steered: 'Sent into this turn',
-  read: 'Agent has it',
-} as const;
+export function resolutionProgressCopy(t: TranslateFn = englishT) {
+  return {
+    queued: t('sessions.ownerRequestProgressQueued'),
+    sendNow: t('sessions.ownerRequestProgressSendNow'),
+    sendNowTip: t('sessions.ownerRequestProgressSendNowTip'),
+    sending: t('sessions.ownerRequestProgressSending'),
+    steered: t('sessions.ownerRequestProgressSteered'),
+    read: t('sessions.ownerRequestProgressRead'),
+  };
+}
+
+export const RESOLUTION_PROGRESS_COPY = resolutionProgressCopy();
 
 /* ── Remind me later ──────────────────────────────────────────────────────────────────────────────
    The server has no snooze, so a reminder belongs to this browser: it folds the card here, and
@@ -347,16 +415,16 @@ export const RESOLUTION_PROGRESS_COPY = {
 const SNOOZE_KEY = 'orbit:owner-request-snoozes';
 const HOUR = 3_600_000;
 
-export const SNOOZE_CHOICES: readonly { key: string; label: string; ms: number }[] = [
-  { key: '1h', label: 'In 1 hour', ms: HOUR },
-  { key: '4h', label: 'In 4 hours', ms: 4 * HOUR },
-  { key: '1d', label: 'Tomorrow', ms: 24 * HOUR },
-];
+const SNOOZE_CHOICES = [
+  { key: '1h', label: 'sessions.ownerRequestInOneHour', ms: HOUR },
+  { key: '4h', label: 'sessions.ownerRequestInFourHours', ms: 4 * HOUR },
+  { key: '1d', label: 'sessions.ownerRequestTomorrow', ms: 24 * HOUR },
+] as const;
 
 /** The choices that come back before the deadline: a reminder after it would remind nobody. */
-export function snoozeChoices(request: Pick<OwnerRequest, 'expiresAt'>, now: number) {
+export function snoozeChoices(request: Pick<OwnerRequest, 'expiresAt'>, now: number, t: TranslateFn = englishT) {
   const deadline = request.expiresAt === null ? Infinity : Date.parse(request.expiresAt);
-  return SNOOZE_CHOICES.filter((choice) => now + choice.ms < deadline);
+  return SNOOZE_CHOICES.filter((choice) => now + choice.ms < deadline).map((choice) => ({ ...choice, label: t(choice.label) }));
 }
 
 const EMPTY: Record<string, number> = {};

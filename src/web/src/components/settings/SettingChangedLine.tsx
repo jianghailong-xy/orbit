@@ -2,9 +2,11 @@ import { createContext, type ComponentType, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { meQuery, type Me } from '../../lib/queries';
-import { SETTINGS_CHANGE_COPY as COPY, changedByLead, settingKeyOfAnchor } from '../../lib/settingsChange';
+import { changedByLead, settingKeyOfAnchor, settingsChangeCopy } from '../../lib/settingsChange';
+import { useLocale } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
-import { ago, linkId } from '../../lib/watches';
+import { cardAgo } from '../../lib/cardAgo';
+import { linkId } from '../../lib/watches';
 import { AppLink } from '../AppLink';
 
 /**
@@ -20,6 +22,8 @@ export const SettingChangedLineSlot = createContext<ComponentType<{ anchor: stri
  * also ends the mark (board 3 note 9).
  */
 export function SettingChangedLine({ anchor }: { anchor: string }): JSX.Element | null {
+  const { t } = useLocale();
+  const COPY = settingsChangeCopy(t);
   const key = settingKeyOfAnchor(anchor);
   const me = useQuery(meQuery());
   const qc = useQueryClient();
@@ -28,21 +32,21 @@ export function SettingChangedLine({ anchor }: { anchor: string }): JSX.Element 
     mutationFn: (body: Record<string, unknown>) => api<Me>('/users/me/preferences', { method: 'PATCH', body }),
     onSuccess: (updated) => {
       qc.setQueryData(meQuery().queryKey, updated);
-      message.success('Setting saved');
+      message.success(COPY.saved);
     },
-    onError: (e: Error) => message.error("Couldn't save the setting", e.message),
+    onError: (e: Error) => message.error(COPY.saveFailed, e.message),
   });
   const mark = key ? me.data?.changedBy?.[key] : undefined;
   if (!key || !mark) return null;
   return (
     <div className="settings-row-changed" data-changed-by={key}>
-      {`${changedByLead(mark)} `}
+      {`${changedByLead(mark, t)} `}
       {mark.sessionTitle !== null ? (
-        <AppLink to={`/sessions/${linkId(mark.sessionId)}`}>{mark.sessionTitle || 'Untitled conversation'}</AppLink>
+        <AppLink to={`/sessions/${linkId(mark.sessionId)}`}>{mark.sessionTitle || COPY.untitledConversation}</AppLink>
       ) : (
         COPY.aConversation
       )}
-      {` · ${ago(mark.at, Date.now())} · `}
+      {` · ${cardAgo(mark.at, Date.now(), t)} · `}
       <button
         type="button"
         className="settings-row-changed-undo"

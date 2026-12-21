@@ -2,7 +2,8 @@ import { RocketOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { meQuery } from '../lib/queries';
-import { WELCOME_LEAD, welcomeTitle } from '../lib/welcomeCopy';
+import { useLocale } from '../lib/locale';
+import { welcomeTitle } from '../lib/welcomeCopy';
 import type { SessionReach } from '../lib/sessionReach';
 import './MachineSetupCard.css';
 
@@ -30,6 +31,7 @@ export function useNewAccount(enabled: boolean): boolean {
 
 /** The card's head: who it greets and what Orbit is, in one sentence. */
 export function WelcomeHead() {
+  const { t } = useLocale();
   const me = useQuery(meQuery());
   return (
     <div className="msc-head">
@@ -37,8 +39,8 @@ export function WelcomeHead() {
         <RocketOutlined aria-hidden="true" />
       </span>
       <div>
-        <div className="msc-title">{welcomeTitle(me.data?.name)}</div>
-        <div className="msc-sub">{WELCOME_LEAD}</div>
+        <div className="msc-title">{welcomeTitle(me.data?.name, t)}</div>
+        <div className="msc-sub">{t('sessions.welcomeLead')}</div>
       </div>
     </div>
   );

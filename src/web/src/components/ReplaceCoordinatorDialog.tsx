@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { CoordinatorHandoffSuccessor } from '@orbit/shared';
 import { useCoordinatorEngineChoices } from '../lib/coordinatorEngines';
+import { useLocale } from '../lib/locale';
 import { sessionQuery } from '../lib/queries';
 import { replaceProjectCoordinator, type CoordinatorResult } from './CoordinatorChange';
 import { failedSuccessorModelOf, SuccessorPicker } from './CoordinatorHandoff';
@@ -47,9 +48,10 @@ export function ReplaceCoordinatorDialog({
   onReplaced: (result: CoordinatorResult) => void;
 }) {
   const engines = useCoordinatorEngineChoices(workspaceId);
+  const { t } = useLocale();
   const outgoing = useQuery(sessionQuery(sessionId));
   const row = outgoing.data as { engine?: string | null; provider?: string | null; error?: string | null; lastTurnOutcome?: string | null } | undefined;
-  const failed = row?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(row) : null;
+  const failed = row?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(row, t) : null;
   const [successor, setSuccessor] = useState<CoordinatorHandoffSuccessor>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

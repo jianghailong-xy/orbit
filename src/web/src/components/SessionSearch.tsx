@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CloseOutlined, FolderOutlined, SearchOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { SessionSearchHit, WikiSearchRow } from '@orbit/shared';
+import { t as englishT, type createTranslator, type SessionSearchHit, type WikiSearchRow } from '@orbit/shared';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { sessionSearchQuery, wikiSearchQuery } from '../lib/queries';
 import { splitHighlight } from '../lib/searchHighlight';
 import { sessionMarks } from '../lib/sessionDisplay';
@@ -15,6 +16,8 @@ import { StatusIcon, statusLabel } from './WorkspaceView';
 import { Dialog } from './ui/Dialog';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // Matches the server's CONTENT_MIN_CHARS. Below it the search only matches names (session title,
 // branch, workspace, task) — the palette says so rather than letting the narrower result set read as
@@ -60,46 +63,44 @@ export const setSessionSearchScope = (scope: SessionSearchScope | null): void =>
 
 /** Where a hit lives, when that isn't the normal Open list — so a result the user can't find in
  *  the sidebar explains itself instead of looking like a ghost. */
-export const scopeBadge = (hit: SessionSearchHit): string | null => {
+export const scopeBadge = (hit: SessionSearchHit, t: TranslateFn = englishT): string | null => {
   const lifecycle = sessionLifecycleStateOf(hit);
-  return lifecycle === 'TRASH' ? 'Trash' : lifecycle === 'COMPLETED' ? 'Completed' : null;
+  return lifecycle === 'TRASH' ? t('common.statusTrash') : lifecycle === 'COMPLETED' ? t('common.statusCompleted') : null;
 };
 
 /** What the hit matched on, when it isn't the title (which the row already shows). */
-const MATCH_LABEL: Partial<Record<SessionSearchHit['matchField'], string>> = {
-  id: 'ID',
-  prompt: 'first message',
-  reply: 'last reply',
-  message: 'message',
-  branch: 'branch',
-  agent: 'workspace',
-  task: 'task',
-};
+const MATCH_KEY = {
+  id: 'sessions.listSearchInId',
+  prompt: 'sessions.listSearchInPrompt',
+  reply: 'sessions.listSearchInReply',
+  message: 'sessions.listSearchInMessage',
+  branch: 'sessions.listSearchInBranch',
+  agent: 'sessions.listSearchInWorkspace',
+  task: 'sessions.listSearchInTask',
+} as const satisfies Partial<Record<SessionSearchHit['matchField'], string>>;
 
 
 /** The placeholder: what this palette searches. */
-export const SEARCH_PLACEHOLDER = 'Search sessions…';
+export const SEARCH_PLACEHOLDER = englishT('sessions.listSearchPlaceholder');
 /** The foot, when nothing is typed. */
-export const SEARCH_FOOT_IDLE = 'Recent sessions';
+export const SEARCH_FOOT_IDLE = englishT('sessions.listRecentSessions');
 /** The same, scoped to a folder. */
-export const searchFootIdleIn = (folder: string): string => `Recent sessions in ${folder}`;
+export const searchFootIdleIn = (folder: string, t: TranslateFn = englishT): string =>
+  t('sessions.listRecentIn', { folder });
 /** The placeholder, scoped to a folder. */
-export const searchPlaceholderIn = (folder: string): string => `Search in ${folder}…`;
+export const searchPlaceholderIn = (folder: string, t: TranslateFn = englishT): string =>
+  t('sessions.folderSearchInEllipsis', { folder });
 /** The scope chip's remove button, and the empty answer's way out of the folder. */
-export const SEARCH_SCOPE_REMOVE = 'Search everywhere';
-/** What the field's Backspace does to the scope, said in the foot while it is on. */
-export const SEARCH_SCOPE_HINT = '⌫ removes the folder';
+export const SEARCH_SCOPE_REMOVE = englishT('sessions.listSearchEverywhere');
 /** A scoped search that found nothing. */
-export const searchEmptyIn = (folder: string, q: string): string =>
-  q ? `No sessions in ${folder} match “${q}”.` : `No sessions in ${folder}.`;
+export const searchEmptyIn = (folder: string, q: string, t: TranslateFn = englishT): string =>
+  q ? t('sessions.listSearchEmptyMatchIn', { folder, query: q }) : t('sessions.listSearchEmptyIn', { folder });
 /** The foot, when something is. */
-export const SEARCH_FOOT_SEARCHING = 'Searching IDs, titles, messages, workspaces and tasks';
+export const SEARCH_FOOT_SEARCHING = englishT('sessions.listSearchFoot');
 /** The wiki palette's foot, before and after something is typed, and its empty answer. */
-export const WIKI_FOOT_IDLE = 'Type to search wiki entries';
-export const WIKI_FOOT_SEARCHING = 'Searching wiki entries';
-export const wikiEmpty = (q: string): string => `No wiki entries match “${q}”.`;
-/** What a wiki row says when the entry is filed under no topic. */
-export const WIKI_ROW_NO_TOPIC = 'No topic';
+export const WIKI_FOOT_IDLE = englishT('sessions.listSearchWikiIdle');
+export const WIKI_FOOT_SEARCHING = englishT('sessions.listSearchWikiFoot');
+export const wikiEmpty = (q: string, t: TranslateFn = englishT): string => t('sessions.listSearchWikiEmpty', { query: q });
 
 /**
  * Where a wiki row's click goes: the entry's own page, which takes its space as well as its id.
@@ -126,6 +127,7 @@ function WikiRow({
   onHover: () => void;
   onOpen: () => void;
 }) {
+  const { t } = useLocale();
   const anchor = wikiAnchorMark({ anchorState: hit.anchorState, anchorCheckedRef: hit.anchorCheckedRef ?? null });
   return (
     <div
@@ -141,7 +143,7 @@ function WikiRow({
         </div>
         <div className="ssearch-meta">
           <span className="ssearch-workspace">{wikiKindWord(hit.kind)}</span>
-          <span>{hit.topics?.[0] ?? WIKI_ROW_NO_TOPIC}</span>
+          <span>{hit.topics?.[0] ?? t('sessions.listSearchNoTopic')}</span>
           {anchor && <WikiAnchorMark mark={anchor} />}
         </div>
       </div>
@@ -169,6 +171,7 @@ export interface SearchRow {
   kind: 'session' | 'wiki';
 }
 export function SessionSearch() {
+  const { t, segments } = useLocale();
   const [open, setOpen] = useState(false);
   // What this opening searches: sessions (⌘K, the session column) or the wiki (the Wiki page).
   const [mode, setMode] = useState<'sessions' | 'wiki'>('sessions');
@@ -349,11 +352,11 @@ export function SessionSearch() {
           <span className="ssearch-scope">
             <FolderOutlined />
             <span className="ssearch-scope-name">{scope.name}</span>
-            <Tooltip content={SEARCH_SCOPE_REMOVE} side="bottom">
+            <Tooltip content={t('sessions.listSearchEverywhere')} side="bottom">
               <button
                 type="button"
                 className="ssearch-scope-remove"
-                aria-label={SEARCH_SCOPE_REMOVE}
+                aria-label={t('sessions.listSearchEverywhere')}
                 // Keeps the field's focus, whose blur would close the palette.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={unscope}
@@ -370,7 +373,7 @@ export function SessionSearch() {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onInputKey}
           onBlur={onInputBlur}
-          placeholder={isWiki ? WIKI_SEARCH_PLACEHOLDER : scope ? searchPlaceholderIn(scope.name) : SEARCH_PLACEHOLDER}
+          placeholder={isWiki ? WIKI_SEARCH_PLACEHOLDER : scope ? searchPlaceholderIn(scope.name, t) : t('sessions.listSearchPlaceholder')}
           spellCheck={false}
           autoComplete="off"
         />
@@ -388,28 +391,28 @@ export function SessionSearch() {
           />
         ))}
         {isWiki && trimmed !== '' && wikiHits.length === 0 && !wiki.isFetching && (
-          <div className="ssearch-empty">{wikiEmpty(trimmed)}</div>
+          <div className="ssearch-empty">{wikiEmpty(trimmed, t)}</div>
         )}
         {!isWiki && hits.length === 0 && !search.isFetching && (
           <div className="ssearch-empty">
             {scope ? (
               <>
-                {searchEmptyIn(scope.name, trimmed)}
+                {searchEmptyIn(scope.name, trimmed, t)}
                 <button
                   type="button"
                   className="ssearch-empty-widen"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={unscope}
                 >
-                  {SEARCH_SCOPE_REMOVE}
+                  {t('sessions.listSearchEverywhere')}
                 </button>
               </>
-            ) : trimmed ? `No sessions match “${trimmed}”.` : 'No sessions yet.'}
+            ) : trimmed ? t('sessions.listSearchEmptyMatch', { query: trimmed }) : t('sessions.listSearchEmpty')}
           </div>
         )}
         {hits.map((hit, i) => {
-          const badge = scopeBadge(hit);
-          const matchLabel = MATCH_LABEL[hit.matchField];
+          const badge = scopeBadge(hit, t);
+          const matchKey = hit.matchField in MATCH_KEY ? MATCH_KEY[hit.matchField as keyof typeof MATCH_KEY] : undefined;
           const at = i;
           return (
             <div
@@ -428,7 +431,7 @@ export function SessionSearch() {
                   {hit.agent?.name && <span className="ssearch-workspace">{hit.agent.name}</span>}
                   <span>{statusLabel(hit)}</span>
                   <SessionMarkChips marks={sessionMarks(hit)} />
-                  {matchLabel && <span className="ssearch-in">in {matchLabel}</span>}
+                  {matchKey && <span className="ssearch-in">{t(matchKey)}</span>}
                 </div>
                 {hit.snippet && hit.matchField !== 'title' && (
                   <div className="ssearch-snippet">
@@ -450,30 +453,29 @@ export function SessionSearch() {
         {tooShortForContent ? (
           <span className="ssearch-hint-warn">
             {isShort ? (
-              <>
-                Matching names only — type {missingChars} more character
-                {missingChars === 1 ? '' : 's'} to search message text.
-              </>
+              t('sessions.listSearchTypeMore', { count: missingChars })
             ) : (
-              <>
-                No exact match — matching names by word. Message text needs the exact phrase.
-              </>
+              t('sessions.listSearchByWord')
             )}
           </span>
         ) : (
           <span>
             {isWiki
-              ? trimmed ? WIKI_FOOT_SEARCHING : WIKI_FOOT_IDLE
+              ? t(trimmed ? 'sessions.listSearchWikiFoot' : 'sessions.listSearchWikiIdle')
               : !trimmed
-                ? scope ? searchFootIdleIn(scope.name) : SEARCH_FOOT_IDLE
+                ? scope ? searchFootIdleIn(scope.name, t) : t('sessions.listRecentSessions')
                 : capped
-                  ? `Top ${hits.length} of ${total} matching sessions`
-                  : SEARCH_FOOT_SEARCHING}
+                  ? t('sessions.listSearchTop', { shown: String(hits.length), total: String(total) })
+                  : t('sessions.listSearchFoot')}
           </span>
         )}
         <span className="ssearch-keys">
-          {scope && <span className="ssearch-scope-hint">{SEARCH_SCOPE_HINT}</span>}
-          <kbd>↑↓</kbd> navigate <kbd>↵</kbd> open <kbd>esc</kbd> close
+          {scope && <span className="ssearch-scope-hint">{t('sessions.listSearchRemoveHint')}</span>}
+          {renderSegments(segments('sessions.listSearchKeys'), {
+            0: (key) => <kbd>{key}</kbd>,
+            1: (key) => <kbd>{key}</kbd>,
+            2: (key) => <kbd>{key}</kbd>,
+          })}
         </span>
       </div>
     </Dialog>

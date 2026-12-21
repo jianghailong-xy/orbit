@@ -8,20 +8,24 @@ import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
-import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
+import { buildBatchGraph, validBatchTasks, type BatchGraph as BatchGraphData } from '../lib/batchGraph';
+import { localizedAgo } from '../lib/cardAgo';
 import { rehypeCodeWords } from '../lib/codeWords';
+import { useLocale } from '../lib/locale';
 import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { mainBranchName } from '../lib/projectStart';
-import { RUNNER_OFFLINE, RUNNER_ONLINE, runnerOfflineLastSeen } from '../lib/runnerCopy';
+import { runnerOfflineLastSeen } from '../lib/runnerCopy';
 import { ago } from '../lib/runnerEngines';
+import { REPORT_CLAMP } from './OwnerConfirmationCard';
 import {
-  OWNER_CONFIRMATION_SHOW_ALL,
-  OWNER_CONFIRMATION_SHOW_LESS,
-  REPORT_CLAMP,
-} from './OwnerConfirmationCard';
-import { bashCommandRules, type ApprovalTranslation } from '@orbit/shared';
+  bashCommandRules,
+  t as englishT,
+  type ApprovalTranslation,
+  type PlainMessageKey,
+  type createTranslator,
+} from '@orbit/shared';
 import { shownQuestions } from '../lib/translation';
 import type { HeldDecision } from '../lib/approvalDecisions';
 import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationParts';
@@ -30,6 +34,8 @@ import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 import { encodeId } from '../lib/idCodec';
 import { Link } from 'react-router-dom';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What the card says once nothing is listening for its answer.
@@ -50,13 +56,12 @@ import { Link } from 'react-router-dom';
  * coordinator turn raised — and since 2026-09-10 that decision is no question at all but Orbit's
  * own card (`EvidenceDecisionCard.tsx`), drawn from the pending read.
  */
-export const UNANSWERABLE_NOTE =
-  'This turn has ended, so an answer here would reach nobody. ' +
-  'If it still matters, say so in a new message.';
+export const UNANSWERABLE_NOTE = englishT('sessions.approvalUnanswerable');
 
 /** The line a dead card carries in place of its actions. */
 function UnanswerableNote(): JSX.Element {
-  return <p className="approval-stale">{UNANSWERABLE_NOTE}</p>;
+  const { t } = useLocale();
+  return <p className="approval-stale">{t('sessions.approvalUnanswerable')}</p>;
 }
 
 /**
@@ -89,7 +94,7 @@ export const decliningPrefix = (toolName: string | null | undefined): string =>
               : 'Not creating: ';
 
 /** What the empty composer asks for while a decline is armed. */
-export const DECLINE_PLACEHOLDER = 'Say what to do instead…';
+export const DECLINE_PLACEHOLDER = englishT('sessions.approvalDeclinePlaceholder');
 
 // claude routes plan-mode "exit?" through the same permission tool as any other gated
 // call; ExitPlanMode is the one worth a rich render (its input carries the plan).
@@ -208,18 +213,18 @@ interface CreateInput {
 /** Where a single create lands and how it settles, under the pill. The assignee is deliberately not
  *  named: the create defaults it to the calling agent, so "unassigned" is a claim this card cannot
  *  make from the input — and when nothing can run it, the pill says so instead. */
-export function createDetail(input: CreateInput): string {
+export function createDetail(input: CreateInput, t: TranslateFn = englishT): string {
   const list = input.preview?.lists?.[0]?.title ?? '';
-  return [list && `into ${list}`, input.criterion].filter(Boolean).join(' · ');
+  return [list && t('sessions.approvalBatchInto', { lists: list }), input.criterion].filter(Boolean).join(' · ');
 }
 
 /** The caption over the field the owner is agreeing to. macOS/iOS: `Approvals.createDoneWhen`. */
-export const CREATE_DONE_WHEN = 'Done when';
+export const CREATE_DONE_WHEN = englishT('sessions.approvalCreateDoneWhen');
 
 /** The single-task card's second yes: create the task and start its run in the same press, so the
  *  owner is not asked again to start it. macOS/iOS: `Approvals.createAndStartAction`; Android:
  *  `CardVerb.CREATE_AND_START`. */
-export const CREATE_AND_START = 'Create and start';
+export const CREATE_AND_START = englishT('sessions.approvalCreateAndStart');
 
 /**
  * Whether the single-task card offers Create and start: only when the server's forecast says nothing
@@ -248,22 +253,30 @@ export function createAndStartLeads(a: ApprovalInfo): boolean {
 
 /** Under a new project's criteria: approving the create is not confirming them — the project's
  *  start card asks that, once its coordinator has a plan to start. */
-export const CREATE_CRITERIA_CONFIRMED_AT_START = 'You’ll confirm these when the project starts.';
+export const CREATE_CRITERIA_CONFIRMED_AT_START = englishT('sessions.approvalCreateCriteriaConfirmedAtStart');
+
+/** The fields a create folds, each with its own two lines: a noun put into a sentence does not translate. */
+const CREATE_FOLD_KEYS = {
+  goal: { open: 'sessions.approvalCreateFoldGoal', hide: 'sessions.approvalCreateHideGoal' },
+  description: { open: 'sessions.approvalCreateFoldDescription', hide: 'sessions.approvalCreateHideDescription' },
+  brief: { open: 'sessions.approvalCreateFoldBrief', hide: 'sessions.approvalCreateHideBrief' },
+} as const;
+type CreateFoldNoun = keyof typeof CREATE_FOLD_KEYS;
 
 /** The fold's own line, carrying its length the way the evidence card's claim fold does: this is the
  *  longest field on the card and the least decisive, and how much of it there is is what decides
  *  whether to open it. macOS/iOS: `Approvals.createFold`. */
-export function createFoldLabel(noun: string, chars: number): string {
-  return `the ${noun} (${chars} characters)`;
+export function createFoldLabel(noun: CreateFoldNoun, chars: number, t: TranslateFn = englishT): string {
+  return t(CREATE_FOLD_KEYS[noun].open, { chars: String(chars) });
 }
 
 /** What the fold's control says once it is open. macOS/iOS: `Approvals.createFoldHide`. */
-export function createFoldHideLabel(noun: string): string {
-  return `hide the ${noun}`;
+export function createFoldHideLabel(noun: CreateFoldNoun, t: TranslateFn = englishT): string {
+  return t(CREATE_FOLD_KEYS[noun].hide);
 }
 
 /** The noun the fold names, so a project's goal is never called a description. */
-export const createFoldNoun = (input: CreateInput): string => (input.isProject ? 'goal' : 'description');
+export const createFoldNoun = (input: CreateInput): CreateFoldNoun => (input.isProject ? 'goal' : 'description');
 
 /**
  * Orbit's ask before an agent ends a project blocker.
@@ -382,7 +395,7 @@ export function contextSize(tokens: number): string {
  * The runner files only what the write sets (`providerCard`), so an update shows its changes and
  * nothing it leaves alone.
  */
-export function providerWriteInput(a: ApprovalInfo): ProviderWriteInput | null {
+export function providerWriteInput(a: ApprovalInfo, t: TranslateFn = englishT): ProviderWriteInput | null {
   if (!isProviderWrite(a)) return null;
   const obj = (a.input ?? {}) as Record<string, unknown>;
   const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -396,12 +409,12 @@ export function providerWriteInput(a: ApprovalInfo): ProviderWriteInput | null {
   };
   // On an add the label is the heading; on a change it is one of the things being written.
   if (verb === 'add') known.add('label');
-  else field('label', 'Label', text(obj.label), false);
+  else field('label', t('sessions.approvalProviderLabel'), text(obj.label), false);
   const runtime = text(obj.runtime);
-  field('runtime', 'Protocol', PROVIDER_PROTOCOLS[runtime] ? `${PROVIDER_PROTOCOLS[runtime]} (${runtime})` : runtime, false);
-  field('baseUrl', 'Base URL', text(obj.baseUrl), true);
-  field('apiKey', 'API key', 'Set — not shown', false);
-  field('defaultModel', 'Default model', text(obj.defaultModel), true);
+  field('runtime', t('sessions.approvalProviderProtocol'), PROVIDER_PROTOCOLS[runtime] ? `${PROVIDER_PROTOCOLS[runtime]} (${runtime})` : runtime, false);
+  field('baseUrl', t('sessions.approvalProviderBaseUrl'), text(obj.baseUrl), true);
+  field('apiKey', t('sessions.approvalProviderApiKey'), t('sessions.approvalProviderKeySet'), false);
+  field('defaultModel', t('sessions.approvalProviderDefaultModel'), text(obj.defaultModel), true);
   // Anything a later runner sends that this card has no name for is still shown, never dropped.
   for (const [key, value] of Object.entries(obj)) {
     if (known.has(key)) continue;
@@ -414,7 +427,7 @@ export function providerWriteInput(a: ApprovalInfo): ProviderWriteInput | null {
         return {
           value,
           label: text(row.label),
-          context: typeof row.contextWindow === 'number' ? `${contextSize(row.contextWindow)} context` : '',
+          context: typeof row.contextWindow === 'number' ? t('sessions.approvalProviderContext', { size: contextSize(row.contextWindow) }) : '',
           isDefault: value !== '' && value === text(obj.defaultModel),
         };
       })
@@ -444,7 +457,7 @@ interface DeleteInput {
   workspaces: Array<{ name: string; workDir: string | null }>;
 }
 
-function deleteInput(a: ApprovalInfo, now: number): DeleteInput | null {
+function deleteInput(a: ApprovalInfo, now: number, t: TranslateFn): DeleteInput | null {
   const runner = isRunnerDelete(a);
   if (!runner && !isWorkspaceDelete(a)) return null;
   const obj = (a.input ?? {}) as Record<string, unknown>;
@@ -455,7 +468,9 @@ function deleteInput(a: ApprovalInfo, now: number): DeleteInput | null {
       noun: 'runner',
       workspaceImpact: text(obj.workspaceImpact) || undefined,
       name: text(obj.displayName) || text(obj.name),
-      status: obj.online === true ? RUNNER_ONLINE : seen ? runnerOfflineLastSeen(ago(seen, now)) : RUNNER_OFFLINE,
+      status: obj.online === true
+        ? t('settings.runnerOnline')
+        : seen ? runnerOfflineLastSeen(localizedAgo(ago(seen, now), t), t) : t('settings.runnerOffline'),
       workDir: null,
       workspaces: (Array.isArray(obj.workspaces) ? obj.workspaces : []).map((w) => {
         const row = (w ?? {}) as Record<string, unknown>;
@@ -468,7 +483,7 @@ function deleteInput(a: ApprovalInfo, now: number): DeleteInput | null {
   return {
     noun: 'workspace',
     name: text(obj.name),
-    status: hostName ? `On ${hostName}` : 'On no runner',
+    status: hostName ? t('sessions.approvalOnRunner', { runner: hostName }) : t('sessions.approvalOnNoRunner'),
     workDir: text(obj.workDir) || null,
     workspaces: [],
   };
@@ -486,9 +501,7 @@ const isWorkspaceCreate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_ag
 const isWorkspaceUpdate = (a: ApprovalInfo): boolean => a.toolName === 'orbit_agent_update';
 
 /** What the yes reaches, under the facts. macOS/iOS: `Approvals.workspaceWriteNote`; Android: `WorkspaceWriteCards.note`. */
-export const WORKSPACE_WRITE_NOTE =
-  'Every later session in this workspace starts with this, in any permission mode. ' +
-  'A variable can run code as soon as the engine starts.';
+export const WORKSPACE_WRITE_NOTE = englishT('sessions.approvalWorkspaceNote');
 
 interface WorkspaceWriteInput {
   creating: boolean;
@@ -505,7 +518,7 @@ interface WorkspaceWriteInput {
   fields: Array<{ caption: string; value: string }>;
 }
 
-function workspaceWriteInput(a: ApprovalInfo): WorkspaceWriteInput | null {
+function workspaceWriteInput(a: ApprovalInfo, t: TranslateFn): WorkspaceWriteInput | null {
   const creating = isWorkspaceCreate(a);
   if (!creating && !isWorkspaceUpdate(a)) return null;
   const obj = (a.input ?? {}) as Record<string, unknown>;
@@ -519,26 +532,26 @@ function workspaceWriteInput(a: ApprovalInfo): WorkspaceWriteInput | null {
   };
   const host = runnerName(obj.runner);
   // An empty string is a field being cleared, which a blank block on a card would not say.
-  const written = (v: unknown): string => text(v) || 'Cleared';
+  const written = (v: unknown): string => text(v) || t('sessions.approvalWorkspaceCleared');
   const fields: WorkspaceWriteInput['fields'] = [];
-  if (changes.workDir !== undefined) fields.push({ caption: 'Working directory', value: written(changes.workDir) });
-  if (changes.systemPrompt !== undefined) fields.push({ caption: 'Base instructions', value: written(changes.systemPrompt) });
-  if (changes.appendSystemPrompt !== undefined) fields.push({ caption: 'Runtime instructions', value: written(changes.appendSystemPrompt) });
-  if (changes.runner !== undefined) fields.push({ caption: 'Runner', value: runnerName(changes.runner) });
+  if (changes.workDir !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceDirectory'), value: written(changes.workDir) });
+  if (changes.systemPrompt !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceBaseInstructions'), value: written(changes.systemPrompt) });
+  if (changes.appendSystemPrompt !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceRuntimeInstructions'), value: written(changes.appendSystemPrompt) });
+  if (changes.runner !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceRunner'), value: runnerName(changes.runner) });
   if (changes.enableWorktree !== undefined) {
     fields.push({
-      caption: 'Worktree',
-      value: changes.enableWorktree === true ? 'Each session gets its own git worktree' : 'Sessions run in the shared folder',
+      caption: t('sessions.approvalWorkspaceWorktree'),
+      value: t(changes.enableWorktree === true ? 'sessions.approvalWorkspaceWorktreeOn' : 'sessions.approvalWorkspaceWorktreeOff'),
     });
   }
-  if (!creating && changes.name !== undefined) fields.push({ caption: 'Name', value: written(changes.name) });
-  if (changes.description !== undefined) fields.push({ caption: 'Description', value: written(changes.description) });
-  if (changes.defaultMergeTarget !== undefined) fields.push({ caption: 'Merge target', value: written(changes.defaultMergeTarget) });
+  if (!creating && changes.name !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceName'), value: written(changes.name) });
+  if (changes.description !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceDescription'), value: written(changes.description) });
+  if (changes.defaultMergeTarget !== undefined) fields.push({ caption: t('sessions.approvalWorkspaceMergeTarget'), value: written(changes.defaultMergeTarget) });
   const env = changes.env;
   return {
     creating,
     name: text(obj.name),
-    status: host ? `On ${host}` : 'On no runner',
+    status: host ? t('sessions.approvalOnRunner', { runner: host }) : t('sessions.approvalOnNoRunner'),
     workDir: text(obj.workDir) || null,
     env: env !== null && typeof env === 'object'
       ? Object.entries(env as Record<string, unknown>)
@@ -577,7 +590,7 @@ function blockerResolveInput(a: ApprovalInfo, shown?: ApprovalTranslation): Bloc
 
 /** `shown`: the card's translation (orbitCardTranslation) while it is drawn translated; each field it
  *  lacks is the original's. */
-function createInput(a: ApprovalInfo, shown?: ApprovalTranslation): CreateInput | null {
+function createInput(a: ApprovalInfo, shown?: ApprovalTranslation, t: TranslateFn = englishT): CreateInput | null {
   const project = isProjectCreate(a);
   if (!project && !isTaskCreate(a)) return null;
   const obj = (a.input ?? {}) as Record<string, unknown>;
@@ -589,9 +602,14 @@ function createInput(a: ApprovalInfo, shown?: ApprovalTranslation): CreateInput 
   const projectTitle = text(coordinator?.currentProject?.title);
   const workspaceName = text(coordinator?.workspace?.name);
   const coordinatorLine = coordinator?.mode === 'bind'
-    ? "This session becomes this project's coordinator."
+    ? t('sessions.approvalCreateCoordinatorBind')
     : coordinator?.mode === 'new'
-      ? `${projectTitle ? `This session coordinates ${projectTitle} and stays with it. ` : ''}Approving creates this project and opens a new coordinator session${workspaceName ? ` in ${workspaceName}` : ''}.`
+      ? [
+          projectTitle && t('sessions.approvalCreateCoordinatorStays', { project: projectTitle }),
+          workspaceName
+            ? t('sessions.approvalCreateCoordinatorNewIn', { workspace: workspaceName })
+            : t('sessions.approvalCreateCoordinatorNew'),
+        ].filter(Boolean).join(' ')
       : '';
   return {
     isProject: project,
@@ -601,7 +619,7 @@ function createInput(a: ApprovalInfo, shown?: ApprovalTranslation): CreateInput 
       ? items
           .map((c, i) => shown?.acceptanceCriteriaItems?.[i]?.text || text((c as { text?: unknown } | null)?.text))
           .filter(Boolean)
-          .map((t) => `- ${t}`)
+          .map((line) => `- ${line}`)
           .join('\n')
       : shown?.acceptanceCriteria || text(obj.acceptanceCriteria),
     // The same key the batch card reads, for the same reason: the counts are the decision and the
@@ -711,6 +729,25 @@ export function rememberRulesFor(a: ApprovalInfo): PermissionRule[] {
 
 /** Maximum individual rule chips shown inline in the footer before collapsing the rest into "+N more". */
 const MAX_SHOWN_RULES = 6;
+
+const TOOL_HEADING_KEYS: readonly PlainMessageKey[] = [
+  'sessions.approvalToolRunCommand',
+  'sessions.approvalToolEditFile',
+  'sessions.approvalToolWriteFile',
+  'sessions.approvalToolReadFile',
+  'sessions.approvalToolEditNotebook',
+  'sessions.approvalToolFetchPage',
+  'sessions.approvalToolSearchWeb',
+  'sessions.approvalToolSearchFiles',
+  'sessions.approvalToolCall',
+];
+
+/** The plain card's question (`toolCallHeading`) in the UI language. */
+export function toolHeading(toolName: string | null | undefined, input: unknown, t: TranslateFn = englishT): string {
+  const heading = toolCallHeading(toolName, input);
+  const key = TOOL_HEADING_KEYS.find((k) => englishT(k) === heading);
+  return key ? t(key) : heading;
+}
 
 /** Compact monochrome icon for a plain tool call's header. */
 function ToolCallIcon({ toolName, hasCommand }: { toolName: string | null | undefined; hasCommand: boolean }): JSX.Element {
@@ -846,6 +883,7 @@ export function ApprovalPanel({
    *  press falls back to denying where it stands. See `decliningPrefix`. */
   onDecline?: (id: string, toolName: string, subject: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const isQuestion = approval.toolName === 'AskUserQuestion';
   const narrow = useIsMobile();
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -883,7 +921,7 @@ export function ApprovalPanel({
   if (approval.status === 'ALLOWED' && isProjectCreate(approval) && approval.createdProject) {
     const { id, coordinatorSessionId } = approval.createdProject;
     return <div className="approval-card"><Link to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}>
-      Created · {coordinatorSessionId ? 'Open coordinator' : 'Open project'}
+      {t(coordinatorSessionId ? 'sessions.approvalCreatedOpenCoordinator' : 'sessions.approvalCreatedOpenProject')}
     </Link></div>;
   }
   if (isQuestion) {
@@ -906,16 +944,17 @@ export function ApprovalPanel({
   const translatedDescription = shown?.description;
   const dag = isDagChange(approval) ? dagInput(approval.input, cardShown) : null;
   const batch = isBatch(approval) ? batchPreview(approval.input, cardShown) : null;
-  const create = createInput(approval, cardShown);
+  const create = createInput(approval, cardShown, t);
   const blocker = blockerResolveInput(approval, cardShown);
   const skipCheck = skipMergeCheckInput(approval);
   const mergeCheck = mergeCheckChangeInput(approval);
-  const deleting = deleteInput(approval, Date.now());
-  const writing = workspaceWriteInput(approval);
-  const provider = providerWriteInput(approval);
+  const deleting = deleteInput(approval, Date.now(), t);
+  const writing = workspaceWriteInput(approval, t);
+  const provider = providerWriteInput(approval, t);
   // What the composer's bar would name as the thing not being done: the proposal's own subject, and
   // never the tool's name, which says nothing about what is not being created. Null for everything
   // that is not one of Orbit's own asks — a plan, a tool call — which keeps its one-press Reject.
+  // English whatever the UI is in: it rides back to the agent with the refusal.
   const declineSubject: string | null = dag
     ? (dag.preview.listTitle ?? 'this list')
     : batch
@@ -938,40 +977,46 @@ export function ApprovalPanel({
   const plainCall = !isPlan(approval) && !dag && !batch && !create && !blocker && !skipCheck && !mergeCheck
     && !deleting && !writing && !provider;
   const heading = isPlan(approval)
-          ? '📋 Confirm: exit plan mode and proceed with this plan?'
+          ? t('sessions.approvalPlanConfirm')
           : dag
-            ? `🔗 Confirm: restructure dependencies in ${dag.preview.listTitle ?? 'this list'}?`
+            ? t('sessions.approvalDagConfirm', { list: dag.preview.listTitle ?? t('sessions.approvalThisList') })
             : batch
-              ? `🧩 Confirm: create ${batch.taskCount ?? 0} task${batch.taskCount === 1 ? '' : 's'}?`
+              ? t('sessions.approvalBatchConfirm', { count: batch.taskCount ?? 0 })
               : create
                 ? create.isProject
-                  ? `📁 Confirm: create project “${create.title}”?`
+                  ? t('sessions.approvalCreateProjectConfirm', { title: create.title })
                   // A task's own name is the card's first row, where it can wrap to as many lines
                   // as it needs; the header carries the count, exactly as the batch card's does.
                   : startWhenOf(create)
                     ? CONDITION_COPY.createTaskHeading
-                    : '📝 Confirm: create 1 task?'
+                    : t('sessions.approvalCreateTaskConfirm')
                 : blocker
-                  ? `🚧 Confirm: this no longer blocks ${blocker.projectTitle || 'the project'}?`
+                  ? t('sessions.approvalBlockerConfirm', { project: blocker.projectTitle || t('sessions.approvalBlockerTheProject') })
                   : skipCheck
-                    ? `⏭ Confirm: land ${skipCheck.taskTitle || 'this task'} without the merge check?`
+                    ? t('sessions.approvalSkipConfirm', { task: skipCheck.taskTitle || t('sessions.approvalSkipThisTask') })
                     : mergeCheck
                       ? LANDING_CHECK_COPY.CONFIRM_TITLE
                       : deleting
-                        ? `🗑 Confirm: delete ${deleting.noun} “${deleting.name || `this ${deleting.noun}`}”?`
+                        ? deleting.noun === 'runner'
+                          ? t('sessions.approvalDeleteRunnerConfirm', { name: deleting.name || t('sessions.approvalThisRunner') })
+                          : t('sessions.approvalDeleteWorkspaceConfirm', { name: deleting.name || t('sessions.approvalThisWorkspace') })
                         : writing
-                          ? `⚙️ Confirm: ${writing.creating ? 'create' : 'change'} workspace “${writing.name || 'this workspace'}”?`
+                          ? t(writing.creating ? 'sessions.approvalWorkspaceCreateConfirm' : 'sessions.approvalWorkspaceChangeConfirm', {
+                              name: writing.name || t('sessions.approvalThisWorkspace'),
+                            })
                           : provider
-                            ? `🔌 Confirm: ${provider.verb} provider${provider.name ? ` “${provider.name}”` : ''}?`
-                            : toolCallHeading(approval.toolName, approval.input);
+                            ? provider.name
+                              ? t(PROVIDER_WORDS[provider.verb].confirmNamed, { name: provider.name })
+                              : t(PROVIDER_WORDS[provider.verb].confirm)
+                            : toolHeading(approval.toolName, approval.input, t);
   const createAndStartButton = (tone: 'primary' | 'accent') => (
     <CardActionButton
       tone={tone}
       disabled={!answerable}
-      title="Create the task and start its run now, so you are not asked again to start it."
+      title={t('sessions.approvalCreateAndStartHint')}
       onClick={startAfterCreate}
     >
-      {CREATE_AND_START}
+      {t('sessions.approvalCreateAndStart')}
       {keys && tone === 'primary' && <span className="approval-kbd">{ENTER_HINT}</span>}
     </CardActionButton>
   );
@@ -984,11 +1029,11 @@ export function ApprovalPanel({
   return (
     <ReviewCard enabled={compact} title={heading}
       summary={plainCall ? toolCallSummary(approval.toolName, approval.input) : markdownToPlainLines(plan || create?.prose || '')}
-      meta={!answerable ? 'No longer waiting for an answer' : undefined}
+      meta={!answerable ? t('sessions.approvalNoLongerWaiting') : undefined}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div ref={anchor} className={plainCall ? 'approval-card is-tool-call' : 'approval-card'}>
       {subagent !== null && (
-        <div className="approval-subagent">{subagent ? `Agent · ${subagent}` : 'Agent'}</div>
+        <div className="approval-subagent">{subagent ? t('sessions.approvalAgentNamed', { name: subagent }) : t('sessions.approvalAgent')}</div>
       )}
       <div className="approval-head">
         {plainCall ? (
@@ -1047,28 +1092,28 @@ export function ApprovalPanel({
           onClick={() => onDecide(approval.id, 'allow')}
         >
           {isPlan(approval)
-            ? 'Approve & run'
+            ? t('sessions.approvalPlanApprove')
             : dag
-              ? 'Apply changes'
+              ? t('sessions.approvalDagApply')
               : batch
                 ? // The count, not "them": the question above it scrolls away on a long batch. The
                   // native card says the same (`Approvals.batchCreateAction`).
-                  `Create ${batch.taskCount ?? 0} task${batch.taskCount === 1 ? '' : 's'}`
+                  t('sessions.approvalBatchCreate', { count: batch.taskCount ?? 0 })
                 : create
-                  ? 'Create it'
+                  ? t('sessions.approvalCreateIt')
                   : blocker
-                    ? 'Resolve it'
+                    ? t('sessions.approvalBlockerResolve')
                     : skipCheck
-                      ? 'Land it without the check'
+                      ? t('sessions.approvalSkipAction')
                       : mergeCheck
                         ? LANDING_CHECK_COPY.CONFIRM_ACTION
                         : deleting
-                          ? 'Delete it'
+                          ? t('sessions.approvalDeleteIt')
                           : writing
-                            ? (writing.creating ? 'Create it' : 'Save changes')
+                            ? t(writing.creating ? 'sessions.approvalCreateIt' : 'sessions.approvalSaveChanges')
                             : provider
-                              ? PROVIDER_ACTIONS[provider.verb]
-                              : 'Approve'}
+                              ? t(PROVIDER_WORDS[provider.verb].action)
+                              : t('sessions.approvalApprove')}
           {keys && !startLeads && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         {/* On a held task Create and start is still offered, but second: Create it keeps Enter. */}
@@ -1077,10 +1122,10 @@ export function ApprovalPanel({
           <CardActionButton
             tone="accent"
             disabled={!answerable}
-            title={`Stop asking about calls like this — here and in this workspace's other sessions: ${allRuleNames.join(', ')}. Revocable in the workspace's settings.`}
+            title={t('sessions.approvalAlwaysAllowHint', { rules: allRuleNames.join(', ') })}
             onClick={() => onDecide(approval.id, 'allow', undefined, undefined, rules)}
           >
-            Always allow
+            {t('sessions.approvalAlwaysAllow')}
             {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
           </CardActionButton>
         )}
@@ -1102,18 +1147,20 @@ export function ApprovalPanel({
           {/* Orbit's own asks say what the question card says, because the press does what the
               question card's press does. A plan and a plain tool call keep their own words: both
               are refused where they stand, with nothing to discuss. */}
-          {isPlan(approval) ? 'Keep planning' : declineSubject !== null ? '💬 Chat about this' : 'Reject'}
+          {t(isPlan(approval)
+            ? 'sessions.approvalPlanKeep'
+            : declineSubject !== null ? 'sessions.approvalChatEmoji' : 'sessions.approvalReject')}
         </CardActionButton>
       </CardActions>
       {rules.length > 0 && (
         <div className={`approval-remember-scope${answerable ? '' : ' is-disabled'}`}>
-          <span className="approval-remember-label">Always allow remembers:</span>
+          <span className="approval-remember-label">{t('sessions.approvalAlwaysAllowRemembers')}</span>
           {shownRuleNames.map((name, idx) => (
             <code key={`${name}-${idx}`} className="approval-rule">{name}</code>
           ))}
           {hiddenRuleNames.length > 0 && (
             <Tooltip content={hiddenRuleNames.join(', ')} mono>
-              <span className="approval-rule-more">+{hiddenRuleNames.length} more</span>
+              <span className="approval-rule-more">{t('sessions.approvalMore', { count: String(hiddenRuleNames.length) })}</span>
             </Tooltip>
           )}
         </div>
@@ -1132,10 +1179,11 @@ export function ApprovalPanel({
  * stays on the row afterwards as the resolution note.
  */
 function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Element {
+  const { t } = useLocale();
   // What this wait is about, in one line: the task when it is about one, and otherwise the kind —
   // a blocker about a provider or the project itself has no task to name, and a card that then
   // said nothing at all above the sentence would read as though it came from nowhere.
-  const about = input.subjectTitle ? `About ${input.subjectTitle}` : input.kind;
+  const about = input.subjectTitle ? t('sessions.approvalBlockerAbout', { subject: input.subjectTitle }) : input.kind;
   return (
     <div className="dag-approval">
       {about && <p className="dag-approval-caption">{about}</p>}
@@ -1147,7 +1195,7 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       >
         {input.requiredAction}
       </Markdown>
-      <p className="dag-approval-caption">The agent says it no longer blocks</p>
+      <p className="dag-approval-caption">{t('sessions.approvalBlockerReason')}</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
@@ -1174,13 +1222,14 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
  * not agreed to run something else next time.
  */
 function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="dag-approval">
-      {input.projectTitle && <p className="dag-approval-caption">In {input.projectTitle}</p>}
-      <p className="dag-approval-caption">This landing runs without the merge check</p>
+      {input.projectTitle && <p className="dag-approval-caption">{t('sessions.approvalSkipIn', { project: input.projectTitle })}</p>}
+      <p className="dag-approval-caption">{t('sessions.approvalSkipCommand')}</p>
       <pre className="approval-input">{input.checkCommand}</pre>
       {input.failure && <p className="dag-approval-foot">{input.failure}</p>}
-      <p className="dag-approval-caption">The agent says this red is the check&rsquo;s, not the work&rsquo;s</p>
+      <p className="dag-approval-caption">{t('sessions.approvalSkipReason')}</p>
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
@@ -1190,8 +1239,7 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
         {input.reason}
       </Markdown>
       <p className="create-criteria-note">
-        Once, and only this landing: the project&rsquo;s check command is unchanged, and the next
-        landing and every merge into {input.mainBranch} are checked as before.
+        {t('sessions.approvalSkipNote', { branch: input.mainBranch })}
       </p>
     </div>
   );
@@ -1203,13 +1251,14 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
  * means, in the words the runner page's own Delete uses.
  */
 function DeleteBody({ input }: { input: DeleteInput }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="dag-approval">
       <p className="dag-approval-note">{input.status}</p>
       {input.workDir && <pre className="approval-input">{input.workDir}</pre>}
       {input.noun === 'runner' && (input.workspaces.length > 0 ? (
         <>
-          <p className="dag-approval-caption">Deleted with it</p>
+          <p className="dag-approval-caption">{t('sessions.approvalDeleteGoesWith')}</p>
           <ul className="dag-approval-ops">
             {input.workspaces.map((w, i) => (
               <li key={i} className="dag-op dag-op--remove">
@@ -1221,12 +1270,12 @@ function DeleteBody({ input }: { input: DeleteInput }): JSX.Element {
           </ul>
         </>
       ) : (
-        !input.workspaceImpact && <p className="dag-approval-foot">No workspaces are bound to it.</p>
+        !input.workspaceImpact && <p className="dag-approval-foot">{t('sessions.approvalDeleteNoWorkspaces')}</p>
       ))}
       <p className="create-criteria-note">
         {input.noun === 'runner'
-          ? input.workspaceImpact ?? 'This removes the runner and its workspaces from your account. Re-register the machine to add it back.'
-          : 'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.'}
+          ? input.workspaceImpact ?? t('sessions.approvalDeleteRunnerNote')
+          : t('sessions.approvalDeleteWorkspaceNote')}
       </p>
     </div>
   );
@@ -1238,30 +1287,31 @@ function DeleteBody({ input }: { input: DeleteInput }): JSX.Element {
  * A value is on its own line in full: a value cut short would be a yes to something nobody read.
  */
 function WorkspaceWriteBody({ input }: { input: WorkspaceWriteInput }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="dag-approval">
       <p className="dag-approval-note">{input.status}</p>
       {input.workDir && <pre className="approval-input">{input.workDir}</pre>}
       {input.env && (
         <>
-          <p className="dag-approval-caption">Environment variables</p>
+          <p className="dag-approval-caption">{t('sessions.approvalWorkspaceVariables')}</p>
           {input.env.length > 0
             ? input.env.map(({ name, value }) => (
                 <pre key={name} className="approval-input">{`${name}=${value}`}</pre>
               ))
-            : <p className="dag-approval-foot">No variables</p>}
+            : <p className="dag-approval-foot">{t('sessions.approvalWorkspaceNoVariables')}</p>}
         </>
       )}
       {input.envRemoved.length > 0 && (
         <>
-          <p className="dag-approval-caption">Variables removed</p>
+          <p className="dag-approval-caption">{t('sessions.approvalWorkspaceVariablesRemoved')}</p>
           <pre className="approval-input">{input.envRemoved.join('\n')}</pre>
         </>
       )}
       {input.fields.map(({ caption, value }) => (
         <Command key={caption} label={caption} command={value} />
       ))}
-      <p className="create-criteria-note">{WORKSPACE_WRITE_NOTE}</p>
+      <p className="create-criteria-note">{t('sessions.approvalWorkspaceNote')}</p>
     </div>
   );
 }
@@ -1278,6 +1328,7 @@ function WorkspaceWriteBody({ input }: { input: WorkspaceWriteInput }): JSX.Elem
  * state, not as "no check at all".
  */
 function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.Element {
+  const { t } = useLocale();
   const raw = input.snapshot;
   const command = (value: unknown): string | null => typeof value === 'string' ? value : null;
   const seconds = (value: unknown): number | null => typeof value === 'number' ? value : null;
@@ -1289,13 +1340,13 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
       <div className="landing-check-confirmation">
         {(['landing', 'merge'] as const).map((layer) => (
           <section key={layer}>
-            <h4>{layer === 'landing' ? LANDING_CHECK_COPY.LABEL : 'Merge check'}</h4>
+            <h4>{layer === 'landing' ? LANDING_CHECK_COPY.LABEL : t('sessions.approvalMergeCheck')}</h4>
             {[false, true].map((after) => {
               const check = command(value(`${layer}CheckCommand`, after));
               const timeout = seconds(value(`${layer}CheckTimeoutSeconds`, after));
               return <div key={String(after)}>
-                <Command label={after ? 'after' : 'now'} command={check ?? 'no check configured'} />
-                {timeout !== null ? <p className="dag-approval-caption">{`${timeout} seconds`}</p> : null}
+                <Command label={t(after ? 'sessions.approvalMergeCheckAfter' : 'sessions.approvalMergeCheckNow')} command={check ?? t('sessions.approvalMergeCheckNone')} />
+                {timeout !== null ? <p className="dag-approval-caption">{t('sessions.approvalMergeCheckSeconds', { count: String(timeout) })}</p> : null}
               </div>;
             })}
           </section>
@@ -1307,17 +1358,30 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
 }
 
 /** The yes on a provider write's card. The native card says the same (`ProviderWritePreview.action`). */
-export const PROVIDER_ACTIONS: Record<ProviderWriteInput['verb'], string> = {
-  add: 'Add it',
-  change: 'Save changes',
-  delete: 'Delete it',
-};
-export const PROVIDER_CHANGE_NOTE = 'Only the fields shown change. Everything else stays as it is.';
-export const PROVIDER_DELETE_NOTE = 'The provider and its key are removed from your account.';
-export const PROVIDER_MODELS_REPLACE = 'Models · replaces the current list';
+const PROVIDER_WORDS = {
+  add: {
+    confirm: 'sessions.approvalProviderAddConfirm',
+    confirmNamed: 'sessions.approvalProviderAddNamedConfirm',
+    action: 'sessions.approvalProviderAdd',
+  },
+  change: {
+    confirm: 'sessions.approvalProviderChangeConfirm',
+    confirmNamed: 'sessions.approvalProviderChangeNamedConfirm',
+    action: 'sessions.approvalSaveChanges',
+  },
+  delete: {
+    confirm: 'sessions.approvalProviderDeleteConfirm',
+    confirmNamed: 'sessions.approvalProviderDeleteNamedConfirm',
+    action: 'sessions.approvalDeleteIt',
+  },
+} as const;
+export const PROVIDER_CHANGE_NOTE = englishT('sessions.approvalProviderChangeNote');
+export const PROVIDER_DELETE_NOTE = englishT('sessions.approvalProviderDeleteNote');
+export const PROVIDER_MODELS_REPLACE = englishT('sessions.approvalProviderModelsReplace');
 
 /** A provider as it would be written: the fields by name, then the model list one model a row. */
 function ProviderWriteBody({ input }: { input: ProviderWriteInput }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="dag-approval">
       {input.fields.length > 0 && (
@@ -1333,14 +1397,14 @@ function ProviderWriteBody({ input }: { input: ProviderWriteInput }): JSX.Elemen
       {input.models && (
         <>
           <p className="dag-approval-caption">
-            {input.verb === 'change' ? PROVIDER_MODELS_REPLACE : 'Models'}
+            {t(input.verb === 'change' ? 'sessions.approvalProviderModelsReplace' : 'sessions.approvalProviderModels')}
           </p>
           <ul className="dag-approval-changes provider-write-models">
             {input.models.map((m) => (
               <li key={m.value}>
                 <span>
                   <code>{m.value}</code>
-                  {m.isDefault && <span className="provider-write-default">default</span>}
+                  {m.isDefault && <span className="provider-write-default">{t('sessions.approvalProviderDefault')}</span>}
                 </span>
                 <span className="provider-write-model">{[m.label, m.context].filter(Boolean).join(' · ')}</span>
               </li>
@@ -1348,8 +1412,8 @@ function ProviderWriteBody({ input }: { input: ProviderWriteInput }): JSX.Elemen
           </ul>
         </>
       )}
-      {input.verb === 'change' && <p className="dag-approval-foot">{PROVIDER_CHANGE_NOTE}</p>}
-      {input.verb === 'delete' && <p className="dag-approval-note">{PROVIDER_DELETE_NOTE}</p>}
+      {input.verb === 'change' && <p className="dag-approval-foot">{t('sessions.approvalProviderChangeNote')}</p>}
+      {input.verb === 'delete' && <p className="dag-approval-note">{t('sessions.approvalProviderDeleteNote')}</p>}
     </div>
   );
 }
@@ -1368,11 +1432,12 @@ function Command({ label, command }: { label: string; command: string }): JSX.El
  *  first, then where it lands and the name — and the two fields that used to be the whole card,
  *  folded. */
 function CreateBody({ input }: { input: CreateInput }): JSX.Element {
+  const { t } = useLocale();
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
   const noun = createFoldNoun(input);
-  const detail = createDetail(input);
+  const detail = createDetail(input, t);
   const startWhen = startWhenOf(input);
   // A task's criteria is one prose block written as a prompt for the agent that will run it — the
   // field that turns into a wall. Its marks taken off, its lines kept, and folded at the ceiling the
@@ -1387,7 +1452,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
       {detail && <p className="dag-approval-foot">{detail}</p>}
       {input.coordinatorLine && <p className="dag-approval-foot">{input.coordinatorLine}</p>}
       {input.brief && <details className="create-fold" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
-        <summary>{briefOpen ? createFoldHideLabel('brief') : createFoldLabel('brief', input.brief.length)}</summary>
+        <summary>{briefOpen ? createFoldHideLabel('brief', t) : createFoldLabel('brief', input.brief.length, t)}</summary>
         <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
       </details>}
       {!input.isProject && input.title && <p className="create-title">{input.title}</p>}
@@ -1400,8 +1465,8 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
         >
           <summary>
             {descriptionOpen
-              ? createFoldHideLabel(noun)
-              : createFoldLabel(noun, input.prose.length)}
+              ? createFoldHideLabel(noun, t)
+              : createFoldLabel(noun, input.prose.length, t)}
           </summary>
           <Markdown
             remarkPlugins={[remarkGfm]}
@@ -1415,7 +1480,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
       )}
       {input.criteria && (
         <>
-          <p className="dag-approval-caption">{CREATE_DONE_WHEN}</p>
+          <p className="dag-approval-caption">{t('sessions.approvalCreateDoneWhen')}</p>
           {input.isProject ? (
             <>
               <Markdown
@@ -1426,7 +1491,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
               >
                 {input.criteria}
               </Markdown>
-              <p className="create-criteria-note">{CREATE_CRITERIA_CONFIRMED_AT_START}</p>
+              <p className="create-criteria-note">{t('sessions.approvalCreateCriteriaConfirmedAtStart')}</p>
             </>
           ) : (
             <>
@@ -1440,7 +1505,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
                   aria-expanded={criteriaOpen}
                   onClick={() => setCriteriaOpen(!criteriaOpen)}
                 >
-                  {criteriaOpen ? OWNER_CONFIRMATION_SHOW_LESS : OWNER_CONFIRMATION_SHOW_ALL}
+                  {t(criteriaOpen ? 'common.showLess' : 'sessions.approvalShowAll')}
                 </button>
               )}
             </>
@@ -1463,7 +1528,7 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
  */
 function impactLines(
   preview: BatchPreview,
-  { withZeroStarting }: { withZeroStarting: boolean },
+  { withZeroStarting, t = englishT }: { withZeroStarting: boolean; t?: TranslateFn },
 ): Array<{ tone: '' | 'run' | 'block'; text: string }> {
   const starting = preview.startingNow ?? 0;
   const blocked = preview.blocked ?? 0;
@@ -1473,11 +1538,11 @@ function impactLines(
   if (starting > 0 || withZeroStarting) {
     lines.push({
       tone: starting > 0 ? 'run' : '',
-      text: `${starting} start${starting === 1 ? 's' : ''} running within the minute`,
+      text: t('sessions.approvalImpactStarting', { count: starting }),
     });
   }
   if (blocked > 0) {
-    lines.push({ tone: '', text: `${blocked} wait${blocked === 1 ? 's' : ''} on a prerequisite` });
+    lines.push({ tone: '', text: t('sessions.approvalImpactWaiting', { count: blocked }) });
   }
   if (manual > 0) {
     // Every root of a fresh DAG. Auto-run starts a task when a prerequisite finishes, so one
@@ -1485,7 +1550,7 @@ function impactLines(
     // start" here is what this card got wrong before it was ever used.
     lines.push({
       tone: '',
-      text: `${manual} need${manual === 1 ? 's' : ''} a manual start — nothing will trigger ${manual === 1 ? 'it' : 'them'}`,
+      text: t('sessions.approvalImpactManual', { count: manual }),
     });
   }
   if (inert > 0) {
@@ -1493,7 +1558,7 @@ function impactLines(
     // assigns them, so a batch that is silently all of these did nothing at all.
     lines.push({
       tone: 'block',
-      text: `${inert} cannot run — unassigned, no runner, auto-run off, or the list is paused`,
+      text: t('sessions.approvalImpactCannotRun', { count: String(inert) }),
     });
   }
   return lines;
@@ -1504,8 +1569,9 @@ function ImpactPills({ preview, withZeroStarting }: {
   preview: BatchPreview | null;
   withZeroStarting: boolean;
 }): JSX.Element | null {
+  const { t } = useLocale();
   if (!preview) return null;
-  const lines = impactLines(preview, { withZeroStarting });
+  const lines = impactLines(preview, { withZeroStarting, t });
   if (lines.length === 0) return null;
   return (
     <div className="dag-approval-impact">
@@ -1518,6 +1584,21 @@ function ImpactPills({ preview, withZeroStarting }: {
   );
 }
 
+/** The batch's shape in words: `describeShape` (lib/batchGraph) in the UI language. */
+export function batchShape(g: BatchGraphData, t: TranslateFn = englishT): string {
+  const count = String(g.nodes.length);
+  const width = String(g.width);
+  if (g.nodes.length === 0) return '';
+  if (g.edges.length === 0) {
+    return g.nodes.length === 1 ? t('sessions.approvalBatchShapeSingle') : t('sessions.approvalBatchShapeIndependent', { count });
+  }
+  if (g.width === 1) return t('sessions.approvalBatchShapeChain', { count });
+  if (g.depth === 2 && g.nodes.filter((n) => n.layer === 0).length === 1) {
+    return t('sessions.approvalBatchShapeAfterOne', { width });
+  }
+  return t('sessions.approvalBatchShapeLevels', { depth: String(g.depth), width });
+}
+
 /**
  * What a batch would create, led by how much of it starts running.
  *
@@ -1526,23 +1607,24 @@ function ImpactPills({ preview, withZeroStarting }: {
  * costs two runs, and fifty independent ones costs fifty.
  */
 function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
+  const { t } = useLocale();
   const edges = (preview.internalEdges ?? 0) + (preview.externalEdges ?? 0);
   const tasks = validBatchTasks(preview.tasks);
   // Described from the window the card draws, not the whole batch — so the sentence says what the
   // picture shows, and the "+N more" below says what it does not.
   const graph = buildBatchGraph(tasks);
-  const shape = describeShape(graph);
+  const shape = batchShape(graph, t);
   return (
     <div className="dag-approval">
       <ImpactPills preview={preview} withZeroStarting />
       {(preview.lists?.length ?? 0) > 0 && (
         <p className="dag-approval-foot">
-          into {preview.lists!.map((l) => l.title).join(', ')}
-          {edges > 0 && ` · ${edges} dependency edge${edges === 1 ? '' : 's'}`}
+          {t('sessions.approvalBatchInto', { lists: preview.lists!.map((l) => l.title).join(', ') })}
+          {edges > 0 && ` · ${t('sessions.approvalBatchEdges', { count: edges })}`}
         </p>
       )}
       <p className="dag-approval-caption">
-        Tasks{shape ? ` — ${shape}` : ''}
+        {shape ? t('sessions.approvalBatchTasksShape', { shape }) : t('sessions.approvalBatchTasks')}
       </p>
       {/* The picture — the project page's own canvas, drawn top to bottom on a card — or, when
           there is no shape to draw or none that fits this width, the titles. A chain of ten and ten
@@ -1552,13 +1634,15 @@ function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
         tasks={tasks}
         fallback={
           <ul className="dag-approval-ops">
-            {tasks.map((t, i) => (
+            {tasks.map((task, i) => (
               <li key={i} className="dag-op">
                 <span className="dag-op-verb">+</span>
-                <span className="dag-op-text">{t.title}</span>
-                {((t.dependsOnRefs?.length ?? 0) + (t.dependsOnTaskIds?.length ?? 0)) > 0 && (
+                <span className="dag-op-text">{task.title}</span>
+                {((task.dependsOnRefs?.length ?? 0) + (task.dependsOnTaskIds?.length ?? 0)) > 0 && (
                   <span className="dag-op-noop">
-                    waits on {(t.dependsOnRefs?.length ?? 0) + (t.dependsOnTaskIds?.length ?? 0)}
+                    {t('sessions.approvalBatchWaitsOn', {
+                      count: String((task.dependsOnRefs?.length ?? 0) + (task.dependsOnTaskIds?.length ?? 0)),
+                    })}
                   </span>
                 )}
               </li>
@@ -1567,7 +1651,7 @@ function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
         }
       />
       {(preview.titlesTruncated ?? 0) > 0 && (
-        <p className="dag-approval-foot">+{preview.titlesTruncated} more</p>
+        <p className="dag-approval-foot">{t('sessions.approvalMore', { count: String(preview.titlesTruncated) })}</p>
       )}
     </div>
   );
@@ -1581,6 +1665,7 @@ function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
  * those within the minute — the edges are what is written, the released tasks are what happens.
  */
 function DagChangeBody({ note, preview }: { note: string; preview: DagPreview }): JSX.Element {
+  const { t } = useLocale();
   const runnable = preview.becomingRunnable ?? 0;
   const manual = preview.becomingManual ?? 0;
   const blocked = preview.becomingBlocked ?? 0;
@@ -1591,40 +1676,43 @@ function DagChangeBody({ note, preview }: { note: string; preview: DagPreview })
       <div className="dag-approval-impact">
         {runnable > 0 && (
           <span className="dag-impact dag-impact--run">
-            {runnable} task{runnable === 1 ? '' : 's'} become runnable — these start on the next sweep
+            {t('sessions.approvalDagRunnable', { count: runnable })}
           </span>
         )}
         {blocked > 0 && (
           <span className="dag-impact dag-impact--block">
-            {blocked} task{blocked === 1 ? ' stops' : 's stop'} being runnable
+            {t('sessions.approvalDagStops', { count: blocked })}
           </span>
         )}
         {manual > 0 && (
           // Freed from waiting and still not going anywhere: losing your last prerequisite means
           // nothing is left to trigger you.
           <span className="dag-impact">
-            {manual} stop{manual === 1 ? 's' : ''} waiting, but now need{manual === 1 ? 's' : ''} a manual start
+            {t('sessions.approvalDagManual', { count: manual })}
           </span>
         )}
         {runnable === 0 && blocked === 0 && manual === 0 && (
-          <span className="dag-impact">No task changes state — this only rewrites edges</span>
+          <span className="dag-impact">{t('sessions.approvalDagNoChange')}</span>
         )}
       </div>
-      {ops.length > 0 && <p className="dag-approval-caption">Edges written</p>}
+      {ops.length > 0 && <p className="dag-approval-caption">{t('sessions.approvalDagEdgesWritten')}</p>}
       <ul className="dag-approval-ops">
         {ops.map((o, i) => (
           <li key={i} className={`dag-op dag-op--${o.op}${o.noop ? ' is-noop' : ''}`}>
             <span className="dag-op-verb">{o.op === 'add' ? '+' : '−'}</span>
             <span className="dag-op-text">
-              {o.taskTitle} {o.op === 'add' ? 'waits on' : 'no longer waits on'} {o.dependsOnTitle}
+              {t(o.op === 'add' ? 'sessions.approvalDagWaitsOn' : 'sessions.approvalDagNoLongerWaitsOn', {
+                task: o.taskTitle ?? '',
+                dependency: o.dependsOnTitle ?? '',
+              })}
             </span>
-            {o.noop && <span className="dag-op-noop">already so</span>}
+            {o.noop && <span className="dag-op-noop">{t('sessions.approvalDagAlreadySo')}</span>}
           </li>
         ))}
       </ul>
       {(preview.changes?.length ?? 0) > 0 && (
         <>
-        <p className="dag-approval-caption">Tasks that change state as a result</p>
+        <p className="dag-approval-caption">{t('sessions.approvalDagChanges')}</p>
         <ul className="dag-approval-changes">
           {preview.changes!.map((c) => (
             <li key={c.taskId}>
@@ -1638,7 +1726,7 @@ function DagChangeBody({ note, preview }: { note: string; preview: DagPreview })
         </>
       )}
       <p className="dag-approval-foot">
-        {preview.edgesBefore} → {preview.edgesAfter} edges
+        {t('sessions.approvalDagEdges', { before: String(preview.edgesBefore ?? ''), after: String(preview.edgesAfter ?? '') })}
       </p>
     </div>
   );
@@ -1683,6 +1771,7 @@ function QuestionForm({
   onChatAbout?: (id: string, question: string, about: string) => void;
   untranslated?: HeldDecision;
 }): JSX.Element {
+  const { t } = useLocale();
   const [reviewOpen, setReviewOpen] = useState(false);
   // Shown in the owner's language once the server has translated the card (Settings › Translation, 3A).
   // Answers are keyed by what is shown; the server maps them back to the English the engine asked in.
@@ -1737,12 +1826,12 @@ function QuestionForm({
   };
 
   return (
-    <ReviewCard title="Claude has a question for you"
+    <ReviewCard title={t('sessions.approvalQuestionTitle')}
       summary={questions.map((question) => question.question ?? '').join(' · ')}
-      meta={!answerable ? 'No longer waiting for an answer' : `${questions.length} question${questions.length === 1 ? '' : 's'}`}
+      meta={!answerable ? t('sessions.approvalNoLongerWaiting') : t('sessions.approvalQuestionCount', { count: questions.length })}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card">
-      <div className="approval-head">❓ Claude has a question for you</div>
+      <div className="approval-head">{t('sessions.approvalQuestionHead')}</div>
       <div className="approval-body is-questions">
         <div className="chat-questions">
           {questions.map((qq, k) => {
@@ -1774,12 +1863,12 @@ function QuestionForm({
                 <input
                   type="text"
                   className="chat-q-custom"
-                  placeholder="Or type your own answer…"
+                  placeholder={t('sessions.ownerRequestOwnAnswer')}
                   value={custom[q] ?? ''}
                   disabled={!answerable}
                   onChange={(e) => onCustom(q, e.target.value, multi)}
                 />
-                {multi && <div className="chat-q-multi">Multiple choice</div>}
+                {multi && <div className="chat-q-multi">{t('sessions.approvalQuestionMultiple')}</div>}
               </div>
             );
           })}
@@ -1791,7 +1880,7 @@ function QuestionForm({
         {/* Unanswered questions cannot be submitted, so the control that would submit them is not
             pressable — the same rule the decision card's Confirm is under. */}
         <CardActionButton tone="primary" disabled={!answerable || !complete} onClick={submit}>
-          Submit
+          {t('sessions.approvalQuestionSubmit')}
         </CardActionButton>
         {/* Chatting about it is not a way around a dead card: the reply rides back as a `deny` on
             this same approval, through the same poll loop that is no longer there to read it. */}
@@ -1800,7 +1889,7 @@ function QuestionForm({
           disabled={!answerable}
           onClick={() => { setReviewOpen(false); onChatAbout?.(approval.id, chatLabel, questionReplyContext(questions)); }}
         >
-          💬 Chat about this
+          {t('sessions.approvalChatEmoji')}
         </CardActionButton>
       </CardActions>
     </div>
