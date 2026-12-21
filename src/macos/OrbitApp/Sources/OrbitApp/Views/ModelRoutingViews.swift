@@ -715,11 +715,6 @@ struct SettingsMacRoutingPage: View {
             Task { await model.savePreferences(UpdatePreferencesRequest(optimizeFor: value.rawValue)) }
         }
         .onChange(of: relaxPins) { _, value in
-            let saved = model.user?.preferences?.relaxBlockedPins ?? false
-            guard saved != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(relaxBlockedPins: value)) }
-        }
-        .onChange(of: relaxPins) { _, value in
             guard (model.user?.preferences?.relaxBlockedPins ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(relaxBlockedPins: value)) }
         }
