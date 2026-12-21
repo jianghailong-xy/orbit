@@ -360,8 +360,7 @@ function factTasksOf(fact: WakeFact): Array<{ taskId: string; title: string | nu
  */
 export function settledAcceptanceProtocol(projectId: string): string {
   return (
-    '\n\nThis PROJECT_TASKS_SETTLED fact calls for checking the evidence on main. Act in the order below; '
-    + 'the order is a hard constraint, not advice:\n'
+    '\n\nThis PROJECT_TASKS_SETTLED fact calls for checking the evidence on main. Act in the order below:\n'
     + `1. First read this project’s stated acceptance criteria with project_get (projectId: ${projectId}), `
     + 'and the landingReason of each criterion in derivedDone.\n'
     + '2. Confirm that the implementation has really landed on main, and that the behaviour on main satisfies '
@@ -379,18 +378,16 @@ export function settledAcceptanceProtocol(projectId: string): string {
     + 'tasks concerned to escalate it to a person, then end this turn. '
     + 'Only when an acceptance criterion really still lacks work — not a merge — open an ordinary task with '
     + 'task_create, carrying the criterionKey it serves.\n'
-    + '4. When you have verified that the work is merged into main, the evidence must come in this order: '
-    + 'merge into main → record main’s current content as evidence with project_merge_evidence.\n'
-    + '5. Stop there. **Nothing in Orbit judges these acceptance criteria**: 0229 removed the project acceptance '
-    + 'judgment, and its runs, per-criterion verdicts, conclusion events and DONE gate no longer exist. Write '
-    + 'what you checked, criterion by criterion, and the evidence in a task_comment for the account owner, and '
-    + 'do not look for a tool that submits a verdict — there is none.\n'
-    + '6. You cannot change the acceptance criteria: the ruler belongs to the account owner’s channel. You '
+    + '4. **Nothing in Orbit judges these acceptance criteria**: 0229 removed the project acceptance '
+    + 'judgment, and its runs, per-criterion verdicts, conclusion events and DONE gate no longer exist. Once '
+    + 'the work is on main, write what you checked, criterion by criterion, and the evidence in a task_comment '
+    + 'for the account owner, and do not look for a tool that submits a verdict — there is none.\n'
+    + '5. You cannot change the acceptance criteria: the ruler belongs to the account owner’s channel. You '
     + 'cannot write status with project_update either; the server refuses the whole request with '
     + 'PROJECT_STATUS_NOT_SESSION_WRITABLE — whether it is written is the account owner’s decision, and you '
     + 'hand in the evidence.\n\n'
-    + 'The order once more: a landing in flight ends this turn → open no “merge into main” task → '
-    + 'merge into main → project_merge_evidence → hand in the evidence, criterion by criterion, in a task_comment.'
+    + 'Summary: a landing in flight ends this turn → open no “merge into main” task → '
+    + 'hand in what you checked, criterion by criterion, in a task_comment.'
   );
 }
 

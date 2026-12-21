@@ -11,6 +11,7 @@ import {
   buildJudgmentOpening,
   describeWakeFact,
   judgmentSessionTitle,
+  settledAcceptanceProtocol,
 } from './coordinator-judgment-opening';
 import { completionEvidenceRevisedFact } from './completion-input';
 import {
@@ -265,18 +266,20 @@ test('a blocker notification gives the coordinator the human handoff and the exi
   assert.match(message, /do not merge, and do not release the next task/);
 });
 
-test('PROJECT_TASKS_SETTLED carries the merge-evidence order and stops where the judgment did', () => {
+test('PROJECT_TASKS_SETTLED drops dead project_merge_evidence hard-constraint wording and stops where the judgment did', () => {
   const settled = projectTasksSettledFact(PROJECT, [
     { taskId: TASK, status: 'DONE' },
   ])!;
   const opening = buildJudgmentOpening(settled, '验收闭环');
+  const protocol = settledAcceptanceProtocol(uuidToBase62(PROJECT));
 
-  for (const tool of ['project_get', 'project_merge_evidence', 'task_comment']) {
+  for (const tool of ['project_get', 'task_comment']) {
     assert.match(opening, new RegExp(tool), `settlement judgment must be handed ${tool}`);
   }
-  const merge = opening.lastIndexOf('merge into main');
-  const evidence = opening.lastIndexOf('project_merge_evidence');
-  assert.ok(merge < evidence, 'the evidence order drifted');
+  assert.equal(protocol.includes('project_merge_evidence'), false,
+    'settledAcceptanceProtocol must not instruct the dead project_merge_evidence order');
+  assert.equal(protocol.includes('hard constraint'), false,
+    'settledAcceptanceProtocol must not carry the dead hard-constraint wording');
 
   // Migration 0229 removed the judgment these three tools were: a prompt that still named them
   // would send a one-shot session looking for a door that is not there, and the session has no
