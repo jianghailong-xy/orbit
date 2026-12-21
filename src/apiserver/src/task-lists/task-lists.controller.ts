@@ -31,13 +31,13 @@ export class TaskListsController {
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskListDto) {
-    return this.taskLists.create(user.userId, dto);
+    return this.taskLists.create(user.ownerId, dto);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.taskLists.list(user.userId);
+    return this.taskLists.list(user.ownerId);
   }
 
   /**
@@ -56,14 +56,14 @@ export class TaskListsController {
       throw new BadRequestException("tasks must be 'none' when set");
     }
     return mode === 'none'
-      ? this.taskLists.getHeader(user.userId, id)
-      : this.taskLists.get(user.userId, id);
+      ? this.taskLists.getHeader(user.ownerId, id)
+      : this.taskLists.get(user.ownerId, id);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateTaskListDto) {
-    return this.taskLists.update(user.userId, id, dto);
+    return this.taskLists.update(user.ownerId, id, dto);
   }
 
   /**
@@ -79,14 +79,14 @@ export class TaskListsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: OpenTaskListConsoleDto,
   ) {
-    return this.taskLists.console(user.userId, id, dto?.workspaceId);
+    return this.taskLists.console(user.ownerId, id, dto?.workspaceId);
   }
 
   /** This list's dispatch-policy history, newest first. */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/revisions')
   revisions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.taskLists.revisions(user.userId, id);
+    return this.taskLists.revisions(user.ownerId, id);
   }
 
   /**
@@ -101,12 +101,12 @@ export class TaskListsController {
     @Param('version', ParseIntPipe) version: number,
     @Body() dto: RestoreTaskListRevisionDto,
   ) {
-    return this.taskLists.restoreRevision(user.userId, id, version, dto?.note);
+    return this.taskLists.restoreRevision(user.ownerId, id, version, dto?.note);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.taskLists.remove(user.userId, id);
+    return this.taskLists.remove(user.ownerId, id);
   }
 }
