@@ -1531,6 +1531,25 @@ def remove_lab():
     sh("docker", "rm", "-f", PG, NATS, LINK_GW, ok=False)
 
 
+# The images this lab built or tagged. The public bases it ran (postgres, nats, the Ceph CLI) and other work's
+# orbit-vm-runner tags stay.
+LAB_IMAGES = re.compile(r"^(orbit-blk-csi:|orbit-cloud-runner-vmlab:|orbit-link-gateway:vmlab$|orbit-sandbox-base:vmlab$|orbit-vm-lab/|"
+                        r"orbit-vm-runner:a6da2bf4f362$|orbit-vm-rootfs:local$|lab\.invalid/)")
+
+
+def lab_images():
+    return [i for i in sh("docker", "images", "--format", "{{.Repository}}:{{.Tag}}").split() if LAB_IMAGES.match(i)]
+
+
+def remove_files():
+    """The lab's images on this host, and its directory (the nodes' disks, the server's data, the keys)."""
+    for image in lab_images():
+        sh("docker", "rmi", image, ok=False)
+    for node in ("vm", "k3s"):
+        sh("systemctl", "stop", f"orbit-vmlab-node-{node}", ok=False)
+    shutil.rmtree(LAB, ignore_errors=True)
+
+
 def removal_check():
     """Nothing of the lab on this host or in Ceph."""
     units = sh("systemctl", "list-units", "--all", "--plain", "--no-legend", "orbit-vmlab-*", ok=False).strip()
@@ -1541,7 +1560,7 @@ def removal_check():
     check("no port of the lab listens", not ports, ports)
     containers = sh("docker", "ps", "-a", "--filter", "label=orbit.lab=vm-runner-lab", "-q").strip()
     check("no container of the lab", not containers, containers)
-    pictures = sh("sh", "-c", "docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'orbit-vm-lab|vmlab|orbit-blk-csi:|lab.invalid' || true").strip()
+    pictures = lab_images()
     check("no image of the lab", not pictures, pictures)
     check(f"no {LAB}", not LAB.exists(), sh("ls", "-la", LAB, ok=False))
     namespaces = ceph("rbd", "namespace", "ls", POOL)
@@ -1555,7 +1574,7 @@ def removal_check():
 
 
 REMOVE = {"runners": remove_runners, "profile": remove_profile, "manifests": remove_manifests, "node": remove_node, "key": remove_key,
-          "lab": remove_lab, "check": removal_check}
+          "lab": remove_lab, "files": remove_files, "check": removal_check}
 
 
 def cmd_remove(args):
