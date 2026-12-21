@@ -14,7 +14,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
-import { startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
 import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -122,23 +122,22 @@ test('Feishu locale fallback (uiLanguage -> ClientVersion.locale -> platform) an
   assert.equal(await sendDm(larkConn, LARK_APP.appId, STRANGER_OPEN_ID, 'hi in zh'), '此机器人仅接收所有者的私聊消息。');
 
   // 4. Human HTTP route localizes with X-Orbit-Locale: zh-Hans; /api/runner/* stays strictly English
-  const humanZh = await fetch(`${server.baseUrl}/api/help/articles/does-not-exist`, {
-    headers: { authorization: `Bearer ${feishuBearer}`, 'x-orbit-locale': 'zh-Hans' },
+  const humanZh = await call(server, 'GET', '/api/help/articles/does-not-exist', feishuBearer, undefined, {
+    'x-orbit-locale': 'zh-Hans',
   });
   assert.equal(humanZh.status, 404);
-  const humanZhJson = (await humanZh.json()) as { message: string };
-  assert.equal(humanZhJson.message, '未找到该帮助文章');
+  assert.equal(humanZh.json.message, '未找到该帮助文章');
 
-  const humanEn = await fetch(`${server.baseUrl}/api/help/articles/does-not-exist`, {
-    headers: { authorization: `Bearer ${feishuBearer}`, 'x-orbit-locale': 'en' },
+  const humanEn = await call(server, 'GET', '/api/help/articles/does-not-exist', feishuBearer, undefined, {
+    'x-orbit-locale': 'en',
   });
   assert.equal(humanEn.status, 404);
-  assert.equal(((await humanEn.json()) as { message: string }).message, 'no such help article');
+  assert.equal(humanEn.json.message, 'no such help article');
 
   // /api/runner/* route with X-Orbit-Locale: zh-Hans stays strictly English (401/403/404 from runner door)
-  const runnerZh = await fetch(`${server.baseUrl}/api/runner/settings`, {
-    headers: { 'x-orbit-locale': 'zh-Hans', 'accept-language': 'zh-CN' },
+  const runnerZh = await call(server, 'GET', '/api/runner/settings', undefined, undefined, {
+    'x-orbit-locale': 'zh-Hans',
+    'accept-language': 'zh-CN',
   });
-  const runnerText = await runnerZh.text();
-  assert.doesNotMatch(runnerText, /[\u3400-\u4dbf\u4e00-\u9fff]/, `runner route leaked Chinese: ${runnerText}`);
+  assert.doesNotMatch(runnerZh.text, /[\u3400-\u4dbf\u4e00-\u9fff]/, `runner route leaked Chinese: ${runnerZh.text}`);
 });
