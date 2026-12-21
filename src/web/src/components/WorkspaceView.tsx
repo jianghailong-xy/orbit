@@ -1851,8 +1851,9 @@ const guestContextOf = (
   fallbackRunner: string,
   managedRunnerId: string | null,
   accountPermissionMode: string | undefined,
+  t: TranslateFn,
 ) => ({
-  runnerName: (s.assignedRunner ? machineName(s.assignedRunner, managedRunnerId) : '') || fallbackRunner,
+  runnerName: (s.assignedRunner ? machineName(s.assignedRunner, managedRunnerId, t) : '') || fallbackRunner,
   // A session that stored no mode runs in the account's, else Auto, as the server resolves it.
   permissionMode:
     typeof s.permissionMode === 'string' ? s.permissionMode : (accountPermissionMode ?? DEFAULT_PERMISSION_MODE),
@@ -14583,7 +14584,7 @@ export function WorkspaceView({
             onClose={() => setShareOpen(false)}
             kind="SESSION"
             rootId={selected.id}
-            guests={guestContextOf(selected, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
+            guests={guestContextOf(selected, runnerShownName, managedRunnerId, accountDefaultPermissionMode, t)}
           />
         )}
         {/* On a phone the settings are a sheet over the whole screen; wider, a column (below). */}
@@ -14594,7 +14595,7 @@ export function WorkspaceView({
             onClose={() => setShareRow(null)}
             kind="SESSION"
             rootId={shareRow.id}
-            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
+            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId, accountDefaultPermissionMode, t)}
           />
         )}
         <SessionMoveModal

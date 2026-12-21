@@ -429,7 +429,7 @@ export function SessionSearch() {
                 </div>
                 <div className="ssearch-meta">
                   {hit.agent?.name && <span className="ssearch-workspace">{hit.agent.name}</span>}
-                  <span>{statusLabel(hit)}</span>
+                  <span>{statusLabel(hit, null, null, null, t)}</span>
                   <SessionMarkChips marks={sessionMarks(hit)} />
                   {matchKey && <span className="ssearch-in">{t(matchKey)}</span>}
                 </div>

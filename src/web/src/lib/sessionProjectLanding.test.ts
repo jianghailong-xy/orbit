@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectListIntegration, SessionProjectMembership } from '@orbit/shared';
+import { createTranslator, type ProjectListIntegration, type SessionProjectMembership } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import type { SidebarProject } from './projectAttention';
 import {
   sessionProjectLandingLine,
@@ -46,6 +47,13 @@ describe('sessionProjectLandingLine', () => {
     expect(sessionProjectLandingLine(integration({
       inFlight: { taskTitle: 'P5：接通 Web、macOS 和 iOS', kind: 'LAND_TASK', phase: 'CHECK', state: 'RUNNING', startedAt: ago(4), heartbeatAt: ago(0) },
     }), NOW)).toEqual({ text: 'Landing · checking · 4m · P5：接通 Web、macOS 和 iOS', tone: 'running' });
+  });
+
+  it('says the job, its state and its wait in the reader’s language', () => {
+    const zh = createTranslator('zh-Hans', messages).t;
+    const text = sessionProjectLandingLine(integration(), NOW, 'main', zh)!.text;
+    expect(text).toMatch(/ · 13 分钟$/);
+    expect(text).not.toMatch(/Merge|queued|13m/);
   });
 
   it('names the count instead of one task when several jobs are in flight', () => {

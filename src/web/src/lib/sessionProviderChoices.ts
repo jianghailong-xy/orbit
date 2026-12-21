@@ -368,7 +368,7 @@ export const PI_CONNECT_KEY_HREF = '/settings/providers/new';
 /** What an account's sign-in is called in the menu: the one account the runner reports by its own
  *  name, else Default — the account dispatch resolves a session on the sign-in to. */
 const signInLabel = (health: RunnerEngineHealth | undefined, t: TranslateFn): string =>
-  health?.accounts?.length === 1 ? accountNameOf(health.accounts[0]) : t('sessions.pickerEffortDefault');
+  health?.accounts?.length === 1 ? accountNameOf(health.accounts[0], t) : t('sessions.pickerEffortDefault');
 
 /** The runner's accounts of an engine, when it has signed in more than one: each with its own
  *  quota's tightest window, as the composer's quota pill reads it. An account signed out on this
@@ -382,18 +382,18 @@ function accountChoices(
   if (!isAccountEngine(engine) || (health?.accounts?.length ?? 0) < 2) return undefined;
   return health!.accounts!.filter((account) => account.auth !== 'no' || runsOnEnvKey(health, account)).map((account): AccountChoice => {
     // Antigravity's Default on the runner's Gemini key: it runs, on the key, with no quota.
-    if (runsOnEnvKey(health, account)) return { id: account.id, label: accountNameOf(account), quota: t('settings.accountCopyEnvKey') };
+    if (runsOnEnvKey(health, account)) return { id: account.id, label: accountNameOf(account, t), quota: t('settings.accountCopyEnvKey') };
     const snapshot = accountPlanUsage(usage, engine, account.id);
     // A Cursor CLI account is spent once a turn on it met Cursor's limit, which no reading says.
     if (engine === AgentProvider.CURSOR && account.auth === 'yes' && cursorUsageLimit(snapshot)) {
-      return { id: account.id, label: accountNameOf(account), quota: t('settings.poolStatusSpent'), nearLimit: true };
+      return { id: account.id, label: accountNameOf(account, t), quota: t('settings.poolStatusSpent'), nearLimit: true };
     }
     // The window that stops it: a Claude login's 5-hour window can read 0% while its weekly one is
     // spent, and the first window alone would say it has room.
     const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(snapshot)) : undefined;
     return {
       id: account.id,
-      label: accountNameOf(account),
+      label: accountNameOf(account, t),
       ...(quota
         ? {
             // Antigravity's buckets go by agy's own names for them (gemini-5h).

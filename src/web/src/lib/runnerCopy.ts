@@ -63,7 +63,8 @@ export function runnerResourcesLastReading(ago: string, t?: TranslateFn): string
   return pickT(t)('settings.runnerResourcesLastReading', { ago });
 }
 export function runnerResourcesPredates(what: 'CPU' | 'memory', t?: TranslateFn): string {
-  return pickT(t)('settings.runnerResourcesPredates', { what });
+  const tr = pickT(t);
+  return tr('settings.runnerResourcesPredates', { what: what === 'CPU' ? what : tr('settings.runnerResourcesMemory').toLowerCase() });
 }
 
 export const RUNNER_CPU_ONE_CORE = enT('settings.runnerCpuOneCore');

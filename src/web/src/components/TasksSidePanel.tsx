@@ -67,7 +67,6 @@ import type {
 } from '@orbit/shared';
 import { managedSetupState, type createTranslator } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
-import { DISK_LOW_TITLE, QUEUED_LABEL } from '../lib/runnerSlots';
 import { waitingMarkHint } from '../lib/queuedCapacity';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
 import { WebPushOffer } from './WebPushOffer';
@@ -343,10 +342,10 @@ interface Workspace {
 }
 
 /** A GitHub workspace's machines by name, in priority order (`runnerLabels`: runner id → name). */
-function workspaceMachineNames(workspace: Workspace, runnerLabels: Map<string, string>, managedRunnerId?: string | null) {
+function workspaceMachineNames(workspace: Workspace, runnerLabels: Map<string, string>, managedRunnerId: string | null | undefined, t: TranslateFn) {
   if (workspace.source !== 'GITHUB') return [];
   return (workspace.machines ?? [])
-    .map((m) => runnerLabels.get(m.runnerId) ?? (m.runner ? machineName(m.runner, managedRunnerId) : ''))
+    .map((m) => runnerLabels.get(m.runnerId) ?? (m.runner ? machineName(m.runner, managedRunnerId, t) : ''))
     .filter(Boolean);
 }
 
@@ -600,9 +599,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // machine. Reuses the already-loaded ['runners'] cache, so the group headers cost no extra request.
   const runnerLabels = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of runners.data ?? []) m.set(r.id, machineName(r, managedRunnerId));
+    for (const r of runners.data ?? []) m.set(r.id, machineName(r, managedRunnerId, t));
     return m;
-  }, [runners.data, managedRunnerId]);
+  }, [runners.data, managedRunnerId, t]);
 
   // The account menu's Machines row: every machine, Orbit Cloud first, and how many of them are online.
   const machineList = managedFirst(runners.data ?? [], managedRunnerId);
@@ -966,10 +965,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           const runnerId = workspaceRunnerId(a);
           const shortcutLabel = workspaceShortcutLabel(i);
           const badge = machineBadge(a, wakeableRunnerId, t);
-          const machineNames = workspaceMachineNames(a, runnerLabels, managedRunnerId);
+          const machineNames = workspaceMachineNames(a, runnerLabels, managedRunnerId, t);
           const runnerLabel =
             (runnerId ? runnerLabels.get(runnerId) : null) ??
-            (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
+            (a.runner ? machineName(a.runner, managedRunnerId, t) || null : null) ??
             t('sessions.listShared');
           return (
             <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? (machineNames.length > 1 ? machineNames.join(', ') : runnerLabel)}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
@@ -980,7 +979,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                 <span className="tp-rail-avatar">{(a.name.trim()[0] ?? '?').toUpperCase()}</span>
                 <WorkspaceStateMark
                   compact
-                  managed={managedRowOf(accountManaged, runnerId)}
+                  managed={managedRowOf(accountManaged, runnerId, t)}
                   offline={
                     !managedRowOf(accountManaged, runnerId) &&
                     workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
@@ -1094,7 +1093,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     const runnerId = workspaceRunnerId(a);
                     const runnerLabel =
                       (runnerId ? runnerLabels.get(runnerId) : null) ??
-                      (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
+                      (a.runner ? machineName(a.runner, managedRunnerId, t) || null : null) ??
                       t('sessions.listShared');
                     // Orbit Cloud is hosted, apart from your own machines' tools and keys: its workspaces wear its
                     // cloud, and every other workspace keeps the folder (docs/mocks/workspace-machine-icon, B).
@@ -1105,10 +1104,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         workspace={a}
                         wakeableRunnerId={wakeableRunnerId}
                         runnerLabel={runnerLabel}
-                        machineNames={workspaceMachineNames(a, runnerLabels, managedRunnerId)}
+                        machineNames={workspaceMachineNames(a, runnerLabels, managedRunnerId, t)}
                         cloud={onCloud}
                         active={a.id === litWorkspaceId}
-                        managed={managedRowOf(accountManaged, runnerId)}
+                        managed={managedRowOf(accountManaged, runnerId, t)}
                         offline={
                           !managedRowOf(accountManaged, runnerId) &&
                           workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
@@ -1152,7 +1151,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     <FolderAddOutlined aria-hidden="true" />
                   </span>
                   <span className="tp-label tp-workspace-label">
-                    <span className="tp-workspace-name">{setupTitle(machineName(runner, managedRunnerId))}</span>
+                    <span className="tp-workspace-name">{setupTitle(machineName(runner, managedRunnerId, t))}</span>
                   </span>
                 </div>
               ))}
@@ -1284,13 +1283,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   children: [
                     ...machineList.map((runner, index) => {
                       // The managed runner's own state stands for Online/Offline; Ready says no more than its green dot.
-                      const managedRow = managedRowOf(accountManaged, runner.id);
+                      const managedRow = managedRowOf(accountManaged, runner.id, t);
                       const ready = managedRow ? managedRow.tone === 'ready' : runner.online;
                       // Orbit Cloud, pinned first with its blue cloud icon, no divider before your own machines.
                       const cloud = index === 0 && !!managedRunnerId && routeId(runner.id) === routeId(managedRunnerId);
                       return {
                         key: `machine-${runner.id}`,
-                        textValue: machineName(runner, managedRunnerId),
+                        textValue: machineName(runner, managedRunnerId, t),
                         icon: (
                           <span
                             className="tp-account-machine-dot"
@@ -1302,13 +1301,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                             {cloud ? (
                               <span className="tp-account-machine-cloud">
                                 <CloudOutlined aria-hidden />
-                                {machineName(runner, managedRunnerId)}
+                                {machineName(runner, managedRunnerId, t)}
                               </span>
                             ) : (
                               // Every other machine by the OS it reported (docs/mocks/machine-menu-icons, A).
                               <span className="tp-account-machine-os">
                                 <MachineOsIcon runner={runner} />
-                                {machineName(runner, managedRunnerId)}
+                                {machineName(runner, managedRunnerId, t)}
                               </span>
                             )}
                             {!ready && (
@@ -1573,9 +1572,10 @@ export function WorkspaceStateMark({
 /** The amber mark on a workspace while Keep Free holds one of its sessions for low disk (board
  *  docs/mocks/workspace-disk-low-mark, B): only the owner can free the space. */
 function LowDiskMark({ className }: { className: string }) {
+  const { t } = useLocale();
   return (
-    <Tooltip content={DISK_LOW_TITLE}>
-      <ExclamationCircleFilled className={className} role="img" aria-label={DISK_LOW_TITLE} />
+    <Tooltip content={t('projects.runnerDiskLow')}>
+      <ExclamationCircleFilled className={className} role="img" aria-label={t('projects.runnerDiskLow')} />
     </Tooltip>
   );
 }
@@ -1693,7 +1693,7 @@ export function WorkspaceRow({
   // Last in line (board docs/mocks/queue-on-folder-and-workspace): sessions waiting for a free slot, or any queued
   // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
-  const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
+  const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel, t) : t('settings.runnerUpdatingQueued');
   const [dropHover, setDropHover] = useState(() => hoveredWorkspaceDrop() === workspace.id);
   const sessionDropRef = useRef(onSessionDrop);
   sessionDropRef.current = onSessionDrop;

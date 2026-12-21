@@ -964,7 +964,7 @@ function RetryPress({
   const runTask = useMutation(runTaskAgainMutationOptions(qc, projectId, row.taskId ?? ''));
   const failure = runAgain ? runTask : integration;
   const error = failure.error instanceof Error ? failure.error : null;
-  const conflict = error ? readTaskRunConflict(error) : null;
+  const conflict = error ? readTaskRunConflict(error, t) : null;
   const label = actionLabel(row, 'RETRY', t);
   const reason = row.requiredAction?.trim() || RETRY_REASON_FALLBACK;
   return (

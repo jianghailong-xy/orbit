@@ -67,7 +67,7 @@ export function SessionCreatedTasksStrip({
   // One task is named rather than counted, as the Watching row names its one target.
   const single = card.counts.total === 1 && card.rows.length === 1 ? card.rows[0] : undefined;
   // More than one: what is running, or the newest task and how it stands, as the Agents line says it.
-  const band = sessionTaskBand(card);
+  const band = sessionTaskBand(card, t);
   const pill = single ? single.standing : band?.row.standing;
   const { running, total } = card.counts;
   const bandWords =

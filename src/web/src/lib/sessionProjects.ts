@@ -353,7 +353,7 @@ export function sessionProjectLandingLine(
       return { text: [t('sessions.projectMergeCheck'), t('sessions.projectNoProgressFor', { minutes: String(minutes) })].join(' · '), tone: 'warning' };
     }
     const branch = mainBranchName(candidate.upstreamRef || main);
-    const elapsed = elapsedLabel(candidate.startedAt, now);
+    const elapsed = elapsedLabel(candidate.startedAt, now, t);
     const inFlightQueued = integration?.inFlight?.state === 'QUEUED';
     switch (candidate.state) {
       case 'PREPARING':
@@ -423,7 +423,7 @@ export function sessionProjectLandingLine(
     // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so its
     // quiet is not silence). A healthy long check stays "checking".
     return {
-      text: [head, landingPhaseWord(job.phase, main, t), elapsedLabel(job.startedAt, now),
+      text: [head, landingPhaseWord(job.phase, main, t), elapsedLabel(job.startedAt, now, t),
         count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
       tone: 'running',
     };
@@ -437,7 +437,7 @@ export function sessionProjectLandingLine(
     : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null, t)
       : landingPhaseWord(job.phase, main, t);
   return {
-    text: [head, state, elapsedLabel(job.startedAt, now),
+    text: [head, state, elapsedLabel(job.startedAt, now, t),
       count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
     tone: running ? 'running' : 'queued',
   };
@@ -688,7 +688,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     : coordinatorEnded
       ? { text: copy.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
     : pausedAt
-      ? { text: runningNow > 0 ? copy.pausedRuns(runningNow) : copy.pausedAgo(elapsedLabel(pausedAt, now)), tone: 'paused', glyph: 'pause' }
+      ? { text: runningNow > 0 ? copy.pausedRuns(runningNow) : copy.pausedAgo(elapsedLabel(pausedAt, now, t)), tone: 'paused', glyph: 'pause' }
       : null;
   const main = mainBranchName(summary?.mainBranch);
   const summaryOwnerItems = open
@@ -718,7 +718,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     target = { kind: 'session', id: coordinator!.id };
   } else if (coordinator && summary?.attention?.coordinatorItems) {
     const held = summary.attention.coordinatorItems;
-    line = { text: [sessionProjectLeadWord(held.leadKind, t), elapsedLabel(held.oldestWaitingSince, opts.now ?? Date.now())].filter(Boolean).join(' · '), tone: 'running' };
+    line = { text: [sessionProjectLeadWord(held.leadKind, t), elapsedLabel(held.oldestWaitingSince, opts.now ?? Date.now(), t)].filter(Boolean).join(' · '), tone: 'running' };
     target = { kind: 'session', id: coordinator.id };
   } else if (coordinator && coordinatorLine && !opts.runnerOffline && opts.motion(coordinator) === 'spinner') {
     line = coordinatorLine;

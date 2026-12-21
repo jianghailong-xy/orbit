@@ -102,7 +102,7 @@ export function useSessionFolderFiling() {
   ): Promise<boolean> => {
     const failure = await moveSession(session.id, { folderId: folder?.id ?? null, workspaceId: target.workspaceId }).then(
       () => null,
-      moveFailureText,
+      (error) => moveFailureText(error, t),
     );
     refreshAfterSessionMove(session);
     void qc.invalidateQueries({ queryKey: ['workspaces'] });
