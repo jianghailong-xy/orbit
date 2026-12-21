@@ -31,7 +31,9 @@ import type { PrismaService } from '../prisma/prisma.service';
  *     403 MANAGED_RUNNER_INSTANCE_SUPERSEDED, a fenced or deleted mapping 403 …_FENCED, another instance UID
  *     403 …_NOT_AUTHORIZED, an instance the manager has not recorded yet 503 …_PENDING.
  *
- * The mount credential never enters the user's container, and the runner credential never enters the mounter (§6).
+ * On the runc runner Pod the mount credential never enters the user's container, and the runner credential never enters
+ * the mounter (§6.1). A VM-shaped runner's guest holds it, readable by guest root alone: the Drive client runs there
+ * (§4.3, §6.5; docs/cloud-runner-microvm-evaluation.md §8.1).
  */
 
 const logger = new Logger('DriveMountCredential');

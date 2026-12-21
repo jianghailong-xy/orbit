@@ -554,10 +554,18 @@ like user data), and the dirty spool's readers — the daemon and whoever restar
 - Trusted guest init formats it XFS at **every** boot and mounts it at `/var/lib/orbit-drive`. The
   `emptyDir` dies with the Pod, so every generation starts it empty.
 - On it, mirroring the host layout the daemon's flags already take (`src/drive-mount/main.go`): the spool
-  and the chunk cache at `/var/lib/orbit-drive/spool` (limits 4 GiB and 1 GiB, unchanged), the state
-  directory with `errors.log`, `status.json` and `unsent/` at `/var/lib/orbit-drive/state` (`unsent/`
-  limit 1 GiB). Six GiB of limits on an 8 GiB disk, under the `emptyDir`'s limit, charged as the Pod's
-  ephemeral storage.
+  and the chunk cache at `/var/lib/orbit-drive/spool` (limits 4 GiB and 1 GiB, unchanged), and `unsent/`
+  at `/var/lib/orbit-drive/unsent` (limit 1 GiB), bound at `/run/orbit-drive/unsent`. Six GiB of limits
+  on an 8 GiB disk, under the `emptyDir`'s limit, charged as the Pod's ephemeral storage.
+- The parent directory stays `/run/orbit-drive` on the guest's tmpfs, as the runner and its sandboxes
+  know it: the credential (§4), `drive/`, and `errors.log` and `status.json`, which are bounded small
+  (1,000 lines; one object). The parent mounts the drive there directly, so a remount reaches the runner
+  with no propagation to arrange, and the credential never leaves the tmpfs for the node's disk.
+- `orbit-drive-mount guest --server … --generation … --pod-uid …` is the parent with these paths fixed
+  (`src/drive-mount/guest.go`). Init starts it after the volume and before the runner, waits up to 20 s
+  for the mount (the runner starts either way), starts it again 2 s after it dies, and stops it after the
+  runner: SIGTERM, 20 s for the daemon to commit what is open, then the `drive` cgroup is killed — inside
+  the launcher's 210 s, after the runner's 180.
 - Durability is unchanged in kind: the spool holds writes until they are committed or reported failed
   (§5.3), never more. A daemon crash inside a live guest is salvaged into `unsent/` by the guest's parent
   from the same disk, as today's host parent does. A dead guest takes its writers — the guest's own
@@ -610,8 +618,8 @@ Marked by the task; no product code is written here. New components are named fo
 - `csi/driver.go`, the DaemonSet: unchanged — a VM Pod never references `drive.orbit.dev`, and the runc
   path is untouched. The `blk.orbit.dev` driver is new code modeled on `csi/driver.go` (its own task),
   with §2's checks, the systemd daemon, the record writer of §3 and the RBAC of §9's deploy list.
-- `main.go`, `README.md`: the guest boot wiring (the parent and daemon started by trusted init with §8's
-  paths and limits) and its documentation.
+- `main.go`, `guest.go`, `README.md`: the guest boot wiring (the parent and daemon started by trusted
+  init with §8's paths and limits, the `guest` subcommand) and its documentation.
 
 **`deploy/managed-runner/`**
 

@@ -12,6 +12,7 @@ The VM is the launcher's: the kernel, the erofs root on virtio-pmem with DAX, th
 vhost-user-blk, the config disk, the verdict's serial port. The production image has no way in to look around, so the
 checks inside the guest run as the runner itself: a small initramfs mounts the root and binds a script over
 /usr/local/bin/orbit, then switches to the root's own, unchanged init. `real-runner` has no initramfs and no script.
+`drive` needs a real Orbit server and runs only when named, from src/apiserver/src/drive/drive-mount-vm.pg.e2e.ts.
 Exit 0 only if every check passes.
 """
 import hashlib
@@ -88,7 +89,7 @@ class Case:
 class VM:
     """One boot. script is what runs in the runner's place; None is the image's own runner, with no initramfs."""
 
-    def __init__(self, case, number, script=None, args="", cpus=2, memory=2048, asked=None, before_init=""):
+    def __init__(self, case, number, script=None, args="", cpus=2, memory=2048, asked=None, before_init="", net=None):
         self.case, self.lines, self.changed = case, [], threading.Condition()
         self.dir = case.work / f"boot{number}"
         self.dir.mkdir()
@@ -110,6 +111,15 @@ class VM:
         disks = [f"vhost_user=on,socket={blk},num_queues={cpus},queue_size=256"]
         if (case.work / "config.img").exists():
             disks.append(f"path={case.work}/config.img,readonly=on,image_type=raw")
+            # The Drive's scratch disk, as the launcher makes it at every boot: a sparse file the host never reads (§8).
+            with open(self.dir / "scratch.raw", "wb") as f:
+                f.truncate(8 << 30)
+            disks.append(f"path={self.dir}/scratch.raw,image_type=raw")
+        if net:
+            # A tap the caller made, in place of passt: the guest reaches the host's address on it, and nothing else.
+            tap, guest, host = net
+            command += ["--net", f"tap={tap},mac=52:54:00:4f:52:42"]
+            line += f"ip={guest}::{host}:255.255.255.0::eth0:off "
         command += ["--cmdline", line, "--cpus", f"boot={cpus}", "--memory", f"size={memory}M,shared=on",
                     "--pmem", f"file={ROOTFS},discard_writes=on", "--disk", *disks,
                     "--balloon", "size=0,deflate_on_oom=on,free_page_reporting=on",
@@ -266,7 +276,8 @@ echo "T queue=$(cat scheduler) $(cat rotational read_ahead_kb max_sectors_kb wbt
 cd
 echo "T token=$(cat "$ORBIT_RUNNER_CREDENTIAL_FILE") $(cat /run/orbit-bootstrap/generation)"
 echo "T instance=$ORBIT_MANAGED_RUNNER_GENERATION $ORBIT_MANAGED_RUNNER_POD_UID $ORBIT_RUNNER_NAME"
-for f in /run/orbit-drive/token /dev/vda /dev/vdb /dev/pmem0 /dev/ttyS0 /dev/ptp0 /dev/input/event0 /dev/fuse /dev/mem /proc/1/environ /proc/1/mem; do
+echo "T drive=$(awk '$5 == "/run/orbit-drive/drive" { for (i = 7; $i != "-"; i++); t = $(i + 1) } END { print t }' /proc/self/mountinfo) $(stat -c %u:%g /run/orbit-drive/drive)"
+for f in /run/orbit-drive/token /dev/vda /dev/vdb /dev/vdc /dev/pmem0 /dev/ttyS0 /dev/ptp0 /dev/input/event0 /dev/fuse /dev/mem /proc/1/environ /proc/1/mem; do
   [ -e "$f" ] || echo "T missing=$f"
   timeout 2 head -c 1 "$f" >/dev/null 2>&1; [ $? = 1 ] || echo "T readable=$f"
 done
@@ -305,7 +316,8 @@ while :; do sleep 0.1; done
 
 READ_BACK = r"""
 echo "T sum=$(sha256sum < ~/just-before)"
-echo "T log=$(dmesg | grep -c 'Starting recovery') $(dmesg | grep -c 'Ending clean mount')"
+# The volume's own: the Drive's scratch disk (vdc) is formatted afresh at every boot and mounts clean.
+echo "T log=$(dmesg | grep -c 'XFS (vda): Starting recovery') $(dmesg | grep -c 'XFS (vda): Ending clean mount')"
 echo "T blocks=$(stat -f -c '%b %S' ~)"
 echo "T kept=$(find ~/kept -type f | wc -l) $(cat ~/kept/* | sha256sum)"
 """
@@ -317,7 +329,7 @@ def case_runner(case):
     case.config_disk()
     vm = case.boot(script=IDENTITY + "\necho DONE; exec sleep infinity", args="orbit.format=1")
     vm.wait_for("DONE")
-    for key in ("id", "caps", "no_new_privs", "setuid", "nofile", "home", "tmp", "queue", "instance", "leaked", "listening", "cmdline"):
+    for key in ("id", "caps", "no_new_privs", "setuid", "nofile", "home", "tmp", "queue", "instance", "drive", "leaked", "listening", "cmdline"):
         case.say(f"{key}: {vm.said(key)}")
     case.check("the runner is uid 10001 in group 10001 alone", vm.said("id") == "10001:10001:10001")
     case.check("with no capability in any set", vm.said("caps") == "0" * 80)
@@ -332,6 +344,7 @@ def case_runner(case):
     case.check(f"it cannot read the Drive credential, the disks or init (readable: {vm.said('readable')}, missing: {vm.said('missing')})",
                vm.said("readable") is None and vm.said("missing") is None)
     case.check("the Drive credential is nowhere it can look", vm.said("leaked") == "")
+    case.check("the Drive is mounted for it, its server unreachable", vm.said("drive") == "fuse.orbit-drive 10001:10001")
     case.check("no credential on the kernel command line", "credential" not in vm.said("cmdline"))
     case.check("nothing in the guest listens, vsock included", vm.said("listening") == "0 0")
     vm.press_power_button()
@@ -520,6 +533,114 @@ def case_clock(case):
                minutes >= CLOCK_MINUTES and len(offsets) >= 12 * CLOCK_MINUTES and max(map(abs, offsets)) < 10)
 
 
+# The Drive case's guest side, as the runner: $D is the mount, SESSION the session its writes are made for. `conn` is the
+# mount's FUSE connection, which a remount changes. The two kill files are read by a root helper the initramfs leaves
+# behind, standing in for a daemon or a parent that dies: the runner itself can do neither.
+DRIVE = r"""
+D=/run/orbit-drive/drive
+conn() { awk -v p=$D '$5 == p { c = $3 } END { print c }' /proc/self/mountinfo; }
+answers() { [ -n "$(conn)" ] && timeout 5 stat $D >/dev/null 2>&1; }
+remounted() { for i in $(seq 300); do c=$(conn); [ -n "$c" ] && [ "$c" != "$1" ] && answers && return; sleep 0.1; done; }
+write() { printf '%s\n' "$2" > /tmp/w && ORBIT_SESSION_ID=$SESSION cp /tmp/w "$D/$1"; }
+for i in $(seq 200); do answers && break; sleep 0.1; done
+echo "T id=$(id -u):$(id -g)"
+echo "T fstype=$(awk -v p=$D '$5 == p { for (i = 7; $i != "-"; i++); t = $(i + 1) } END { print t }' /proc/self/mountinfo)"
+echo "T read=$(sha256sum < $D/$OWNER_FILE | cut -d' ' -f1)"
+echo "T owner=$(stat -c %u:%g $D/$OWNER_FILE)"
+write from-guest.txt "written in the guest as uid $(id -u)"; echo "T wrote=$?"
+echo "T back=$(cat $D/from-guest.txt)"
+echo "T listed=$(ls -n $D | awk 'NR > 1 { print $3 ":" $4, $9 }' | sort | tr '\n' ' ')"
+
+before=$(conn); touch /tmp/.kill-drive-daemon; remounted "$before"
+echo "T daemon_remount=$before $(conn)"
+echo "T read_after_daemon=$(sha256sum < $D/$OWNER_FILE | cut -d' ' -f1)"
+write after-daemon.txt "written after the daemon was killed"; echo "T wrote_after_daemon=$?"
+
+before=$(conn); touch /tmp/.kill-drive-parent; remounted "$before"
+echo "T parent_remount=$before $(conn)"
+write after-parent.txt "written after the parent was killed"; echo "T wrote_after_parent=$?"
+
+echo REVOKE
+for i in $(seq 120); do
+  if ! write after-revoke-$i.txt "written while revoking" 2>/tmp/refusal; then
+    echo "T refused=$i $EPOCHREALTIME $(tr '\n' ' ' < /tmp/refusal)"; break
+  fi
+  sleep 1
+done
+before=$(conn); sleep 5
+echo "T status=$(tr -d '\n' < /run/orbit-drive/status.json)"
+echo "T read_revoked=$(cat $D/$OWNER_FILE >/dev/null 2>&1 && echo allowed || echo refused)"
+echo "T conn_revoked=$before $(conn)"
+echo DONE; exec sleep infinity
+"""
+
+KILLER = r"""chroot /root /bin/bash -c 'while :; do
+  [ -e /tmp/.kill-drive-daemon ] && rm -f /tmp/.kill-drive-daemon && pkill -KILL -u 65532
+  [ -e /tmp/.kill-drive-parent ] && rm -f /tmp/.kill-drive-parent && pkill -KILL -f "^/usr/local/bin/orbit-drive-mount guest"
+  sleep 0.2; done' </dev/null >/dev/null 2>&1 &"""
+
+
+def case_drive(case):
+    """The Drive client in the guest against a real server: a read and a write as uid 10001, a write attributed to its
+    session, a remount after the daemon and then the parent are killed, and a refusal once the credential is revoked.
+    Only when named, and only from src/apiserver/src/drive/drive-mount-vm.pg.e2e.ts, which runs the server, writes
+    $ORBIT_DRIVE_VM_E2E and checks the server's side; the two meet at the files revoke and revoked in its directory."""
+    import json
+    setup_file = os.environ.get("ORBIT_DRIVE_VM_E2E")
+    assert setup_file, "the drive case runs from drive-mount-vm.pg.e2e.ts, which sets ORBIT_DRIVE_VM_E2E"
+    setup = json.loads(Path(setup_file).read_text())
+    control = Path(setup_file).parent
+    case.make_volume(1024)
+    case.config_disk(**{"bootstrap/generation": setup["generation"], "instance/generation": setup["generation"],
+                        "instance/pod-uid": setup["podUid"], "drive/token": setup["token"],
+                        "env": f"ORBIT_RUNNER_SERVER_URL={setup['server']}\nORBIT_RUNNER_NAME=drive test\n"
+                               f"ORBIT_RUNNER_MAX_CONCURRENT=2\nORBIT_RUNNER_EXPECTED_ID={RUNNER}\n"})
+    script = f"SESSION={setup['session']}\nOWNER_FILE={setup['ownerFile']}\n" + DRIVE
+    vm = case.boot(script=script, args="orbit.format=1", before_init=KILLER, net=(setup["tap"], setup["guestIp"], setup["hostIp"]))
+    try:
+        vm.wait_for("REVOKE", 180)
+        (control / "revoke").touch()
+        deadline = time.time() + 60
+        while not (control / "revoked").exists():
+            assert time.time() < deadline, "the server's side did not revoke the credential"
+            time.sleep(0.1)
+        revoked_at = float((control / "revoked").read_text())
+        vm.wait_for("DONE", 180)
+        said = {key: vm.said(key) for key in ("id", "fstype", "read", "owner", "wrote", "back", "listed", "daemon_remount",
+                                              "read_after_daemon", "wrote_after_daemon", "parent_remount", "wrote_after_parent",
+                                              "refused", "status", "read_revoked", "conn_revoked")}
+        for key, value in said.items():
+            case.say(f"{key}: {value}")
+        (control / "said.json").write_text(json.dumps(said))
+        case.check("the runner is uid 10001", said["id"] == "10001:10001")
+        case.check("the runner's mount check sees fuse.orbit-drive", said["fstype"] == "fuse.orbit-drive")
+        case.check("it reads the owner's file whole", said["read"] == setup["ownerSha256"])
+        case.check("every entry is the runner's, 10001:10001", said["owner"] == "10001:10001" and
+                   all(item.startswith("10001:10001 ") for item in re.findall(r"\S+ \S+", said["listed"] or "")))
+        case.check("it writes a file and reads it back", said["wrote"] == "0" and said["back"] == "written in the guest as uid 10001")
+        old, new = (said["daemon_remount"] or "- -").split()
+        case.check(f"a killed daemon is replaced by a new mount ({old} → {new})", old != new and new != "-")
+        case.check("which reads and writes", said["read_after_daemon"] == setup["ownerSha256"] and said["wrote_after_daemon"] == "0")
+        old, new = (said["parent_remount"] or "- -").split()
+        case.check(f"a killed parent is started again by init and mounts again ({old} → {new})", old != new and new != "-")
+        case.check("which writes", said["wrote_after_parent"] == "0")
+        refused = (said["refused"] or "").split(maxsplit=2)
+        case.check("once the credential is revoked a write is refused", len(refused) >= 2 and float(refused[1]) > revoked_at - 2)
+        status = json.loads(said["status"] or "{}")
+        case.check("the daemon says the credential was refused", status.get("fenced") == "DRIVE_MOUNT_CREDENTIAL_REFUSED" and status.get("connected") is False)
+        case.check("and the drive reads nothing more", said["read_revoked"] == "refused")
+        old, new = (said["conn_revoked"] or "- -").split()
+        case.check("and is not mounted again", old == new)
+        for line in vm.console().splitlines():
+            if "drive" in line:
+                case.say(f"console: {line}")
+        vm.press_power_button()
+        case.check("the power button stops it with 0", vm.end().startswith("0 stopped"))
+        case.check("no credential on the console", setup["token"] not in vm.console())
+    finally:
+        vm.kill()
+
+
 CASES = {name[5:].replace("_", "-"): run for name, run in list(globals().items()) if name.startswith("case_")}
 
 
@@ -559,7 +680,7 @@ if __name__ == "__main__":
     VMLINUX, ROOTFS = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     WORK = Path(sys.argv[3] if len(sys.argv) > 3 else "/mnt/tmp/orbit-vm-image/test-init").resolve()
     prepare()
-    chosen = sys.argv[4:] or list(CASES)
+    chosen = sys.argv[4:] or [name for name in CASES if name != "drive"]
     print(f"kernel {hashlib.sha256(VMLINUX.read_bytes()).hexdigest()[:16]}, root {ROOTFS}, Cloud Hypervisor {PINS['CH_VERSION']}, "
           f"host Linux {os.uname().release}; cases: {' '.join(chosen)}", flush=True)
     with ThreadPoolExecutor(len(chosen)) as pool:

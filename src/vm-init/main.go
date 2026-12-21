@@ -8,8 +8,9 @@
 //  3. sets the clock from /dev/ptp0 and keeps it there;
 //  4. reads the config disk into /run;
 //  5. formats the volume if it is empty and the launcher says so, tunes, mounts and grows it;
-//  6. runs `orbit container run` as uid 10001 with no capabilities, and gives the file cache back while it idles;
-//  7. stops the runner, unmounts the volume, writes its verdict to the serial port and powers the VM off.
+//  6. formats the scratch disk and starts the Drive's parent as root, which mounts the Drive for the runner (§8);
+//  7. runs `orbit container run` as uid 10001 with no capabilities, and gives the file cache back while it idles;
+//  8. stops the runner, then the Drive, unmounts the volume, writes its verdict to the serial port and powers the VM off.
 //
 // It uses only Go's standard library, so the root image builds it with nothing to download.
 package main
@@ -120,6 +121,12 @@ func bootSteps() (*verdict, error) {
 	if !opts.runner {
 		return &verdict{exitClean, "volume-ready", "no runner was asked for"}, nil
 	}
+	// The Drive before the runner, which looks for it when it starts, and after it, so that its last writes commit.
+	drive, err := startDrive(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer drive.stop()
 	select {
 	case <-stop:
 		return &verdict{exitClean, "stopped", "asked to stop before the runner started"}, nil

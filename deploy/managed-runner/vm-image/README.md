@@ -13,7 +13,9 @@ pinned in [pins.env](pins.env):
    (finding 3 of [docs/cloud-runner-microvm-spike.md](../../docs/cloud-runner-microvm-spike.md)):
    every VM on the node shares the host's one page-cache copy of the root. It carries the guest's
    PID 1, `/usr/sbin/orbit-vm-init`, built from [src/vm-init](../../../src/vm-init) with the runner
-   image's own Go.
+   image's own Go, and the Drive client `/usr/local/bin/orbit-drive-mount`, built from
+   [src/drive-mount](../../../src/drive-mount) with the same Go, which init runs as root (the
+   contract §8).
 3. **The VM image** ([image/](image)): one image holding the kernel, the root, Cloud Hypervisor,
    passt and the launcher, with pinned digests, built by
    [image/build-vm-image.sh](image/build-vm-image.sh). Its entrypoint is the launcher,
@@ -61,7 +63,7 @@ never published to the production registry without the owner's OK.**
 
 The root build also refuses a runner image whose `Env` has an entry with white space (the guest's
 init reads the file line by line), and checks the root carries what the guest needs:
-`/usr/sbin/orbit-vm-init`, `/usr/local/bin/orbit`, `tini`, `setpriv`, `mkfs.xfs` and `xfs_growfs`, `bwrap`, `ip`, `fusermount3`.
+`/usr/sbin/orbit-vm-init`, `/usr/local/bin/orbit`, `/usr/local/bin/orbit-drive-mount`, `tini`, `setpriv`, `mkfs.xfs` and `xfs_growfs`, `bwrap`, `ip`, `fusermount3`.
 
 ## The kernel options the design requires
 
