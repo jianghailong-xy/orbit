@@ -76,9 +76,11 @@ func (d *device) ready(ctx context.Context) (string, error) {
 // syncClock asks Android to take network time now. The clean snapshot resumes
 // with its bake-time clock until Android's own NTP poll, seconds later or after
 // a backoff, and until then the guest's public HTTPS check fails certificate
-// validity. The proof itself decides; this only removes the wait.
+// validity. The proof itself decides; this only removes the wait. An NTP answer
+// takes well under a second, and a refresh still waiting on a lost one goes on
+// in system_server after the shell is cut, so the cap keeps attempts coming.
 func (d *device) syncClock(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	out, err := adbShell(ctx, d.key, "/system/bin/cmd network_time_update_service force_refresh")
 	if err == nil && out != "true\n" {
