@@ -33,7 +33,7 @@ import { LOGIN_COMMANDS } from '../sessions/engine-signin-preflight';
 import { proposalReason, type GuideProposal } from './help-ask-proposals';
 
 /**
- * The guide's action cards (docs/guide-in-ask-design.md §4.3, board docs/mocks/guide-in-ask 02 ①; migration 2321).
+ * The guide's action cards (docs/guide-in-ask-design.md §4.3, board docs/mocks/guide-in-ask 02 ①; migration 2330).
  *
  * The guide's model names an action and the object it is about; `propose` checks both and writes the card. A card that
  * changes something is an owner request filed by the Ask itself (`asked_by_help_ask_id`, no session started for it),

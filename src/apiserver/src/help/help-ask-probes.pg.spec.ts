@@ -1,5 +1,5 @@
 /**
- * The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6; help/help-ask-probes.ts, migration 2320), held
+ * The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6; help/help-ask-probes.ts, migration 2329), held
  * against the production apiserver — `build/main.js`, the whole AppModule — over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, with DeepSeek played by a stub on 127.0.0.1:
  *

@@ -28,7 +28,7 @@ import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
- * The guide's machine checks (docs/guide-in-ask-design.md §4.4, board docs/mocks/guide-in-ask 02 ③; migration 2320).
+ * The guide's machine checks (docs/guide-in-ask-design.md §4.4, board docs/mocks/guide-in-ask 02 ③; migration 2329).
  *
  * A person in the guide's panel asks one of their machines to collect a few named, read-only checks. The machine
  * collects and redacts them (runner-go guide_probe.go), the server stores what came back and shows it to the person,

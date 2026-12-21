@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 
 /**
- * Where an owner request came from (migration 2321). A session files one (`request_owner_action` and its siblings),
+ * Where an owner request came from (migration 2330). A session files one (`request_owner_action` and its siblings),
  * and the guide files its own from an Ask (help/help-ask-actions.ts, docs/guide-in-ask-design.md §4.3):
  * `owner_request_origin_chk` holds each row to exactly one of the two.
  *
