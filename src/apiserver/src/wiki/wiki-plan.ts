@@ -692,8 +692,12 @@ function checkProtected(walk: Walk, plan: PlanContent, base: PlanContent | null,
   });
 }
 
-/** Keys for the sections that have none: a protected document's are its own, then the key its title had before, then the next `s<n>`. */
-function assignKeys(plan: PlanContent, base: PlanContent | null): void {
+/**
+ * Keys for the sections that have none: a protected document's are its own, then the key its title had before, then the
+ * next `s<n>` that neither this document nor its earlier version uses. A removed section's key is never handed to a new
+ * one, or the new section would read as that section changed and take its versions.
+ */
+export function assignKeys(plan: PlanContent, base: PlanContent | null): void {
   const before = new Map((base?.docs ?? []).map((doc) => [doc.slug, doc]));
   for (const doc of plan.docs) {
     const earlier = before.get(doc.slug);
@@ -703,6 +707,7 @@ function assignKeys(plan: PlanContent, base: PlanContent | null): void {
     }
     const used = new Set(doc.sections.map((section) => section.key).filter((key): key is string => key !== null));
     const byTitle = new Map((earlier?.sections ?? []).map((section) => [section.title, section.key]));
+    const retired = new Set((earlier?.sections ?? []).map((section) => section.key).filter((key): key is string => key !== null));
     let next = 1;
     for (const section of doc.sections) {
       if (section.key !== null) continue;
@@ -710,7 +715,7 @@ function assignKeys(plan: PlanContent, base: PlanContent | null): void {
       if (kept && !used.has(kept)) {
         section.key = kept;
       } else {
-        while (used.has(`s${next}`)) next += 1;
+        while (used.has(`s${next}`) || retired.has(`s${next}`)) next += 1;
         section.key = `s${next}`;
       }
       used.add(section.key);
