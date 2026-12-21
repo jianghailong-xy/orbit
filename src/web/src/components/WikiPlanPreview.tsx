@@ -15,6 +15,7 @@ import {
   wikiPlanPreview,
   wikiPlanPreviewAnchor,
   wikiPlanPreviewBlocks,
+  wikiPlanMapTicks,
   wikiPlanPreviewChips,
   wikiPlanTally,
   wikiPlanTextDiff,
@@ -40,48 +41,35 @@ export function useWikiPlanPreview(spaceId: string, view: WikiChatDraftView | nu
 
 const MARK: Record<WikiPlanPreviewRow['kind'], string> = { added: '+', removed: '−', changed: '~', same: '' };
 
-/** The card's counts and outline (board ②): every document's sections in their new order, kept runs folded. */
-export function WikiPlanOutline({ preview, expanded }: { preview: WikiPlanPreview; expanded: boolean }) {
+/**
+ * A plan card's summary (board wiki-plan-change-diff 02 ②): its counts, and a change map of each document it changes —
+ * a tick per section, green added, amber changed, grey kept, a thin red one where a section goes — with its section
+ * counts before and after. Phrasing content only, since the card draws it inside the button that opens the preview.
+ */
+export function WikiPlanCardSummary({ preview }: { preview: WikiPlanPreview }) {
   return (
-    <div className="wk-pv-card">
-      <div className="wk-pv-chips">
-        {wikiPlanPreviewChips(preview.counts).map((chip) => (
+    <span className="wk-pv-sum">
+      <span className="wk-pv-chips">
+        {wikiPlanPreviewChips(preview).map((chip) => (
           <span key={chip.text} className={`wk-pv-chip ${chip.tone}`}>
             {chip.text}
           </span>
         ))}
-      </div>
+      </span>
       {preview.docs.map((doc) => (
-        <div key={doc.slug} className="wk-pv-mini">
-          {preview.docs.length > 1 && (
-            <div className="wk-pv-mini-h">
-              {doc.number} {doc.title}
-            </div>
-          )}
-          {expanded && doc.fields.length > 0 && <PreviewFields doc={doc} />}
-          {wikiPlanPreviewBlocks(doc.rows).map((block, i) =>
-            'fold' in block ? (
-              <div key={`f${i}`} className="r fold">
-                <span className="m" />
-                <span className="n">{wikiPlanFoldPlace(block.fold)}</span>
-                <span className="t">{wikiPlanFoldLine(block.fold)}</span>
-                <span className="w" />
-              </div>
-            ) : (
-              <div key={`${block.row.kind}${block.row.key}`} className={`r ${block.row.kind}`}>
-                <span className="m">{MARK[block.row.kind]}</span>
-                <span className="n">§{block.row.number ?? block.row.was}</span>
-                <span className="t">
-                  {block.row.title}
-                  {expanded && <RowDetail row={block.row} />}
-                </span>
-                <span className="w">{rowNote(block.row)}</span>
-              </div>
-            ),
-          )}
-        </div>
+        <span key={doc.slug} className="wk-pv-map">
+          <span className="ticks" aria-hidden="true">
+            {wikiPlanMapTicks(doc.rows).map((kind, i) => (
+              <i key={i} className={kind} />
+            ))}
+          </span>
+          <span className="cap">
+            {preview.docs.length > 1 && <b>{doc.number}</b>}
+            {doc.added ? `${doc.sectionsAfter} sections, new` : `${doc.sectionsAfter} sections, was ${doc.sectionsBefore}`}
+          </span>
+        </span>
       ))}
-    </div>
+    </span>
   );
 }
 

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WikiChatDraftView, WikiPlanVersion } from '@orbit/shared';
 import { WikiDraftCard, WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import { WikiPlanPreviewPage } from './WikiPlanPreview';
-import { wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanFoldLine } from '../lib/wikiPlanPreview';
+import { wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks } from '../lib/wikiPlanPreview';
 
 /**
  * A plan card's change laid over its version (board docs/mocks/wiki-plan-change-diff): the rows and stops the page and
@@ -73,6 +73,12 @@ describe('wikiPlanPreview', () => {
     expect(preview.counts).toEqual({ added: 2, removed: 1, changed: 2, renumbered: 3, fields: 1 });
     const fold = wikiPlanPreviewBlocks(doc.rows).find((block) => 'fold' in block) as { fold: typeof doc.rows };
     expect(wikiPlanFoldLine(fold.fold)).toBe('2 unchanged, were §3–§4');
+  });
+
+  it('a long document shares ticks, each wearing its most telling kind', () => {
+    const rows = wikiPlanPreview(BASE, CHANGE)!.docs[0]!.rows;
+    expect(wikiPlanMapTicks(rows, 3)).toEqual(['changed', 'added', 'changed']);
+    expect(wikiPlanMapTicks(rows)).toHaveLength(7);
   });
 
   it('is null for a change without its draft (an older server)', () => {
@@ -155,8 +161,8 @@ async function press(label: string) {
   await settle();
 }
 
-describe('the plan card with its draft (board ②)', () => {
-  it('wears counts and an outline instead of a row per section, and opens Preview in wiki', async () => {
+describe('the plan card with its draft (board 02 ②)', () => {
+  it('is compact: counts, a change map and its Why, and the whole card opens Preview in wiki', async () => {
     const calls: string[] = [];
     const host: WikiDraftCardHost = {
       spaceId: SPACE, openSection: () => {}, openEntry: () => {}, openReview: () => {}, openSettings: () => {},
@@ -174,15 +180,20 @@ describe('the plan card with its draft (board ②)', () => {
       );
     });
     await settle();
-    expect([...container.querySelectorAll('.wk-pv-chip')].map((one) => one.textContent)).toEqual(['+2 sections', '−1 section', '~2 changed', '3 renumbered', 'Document: 1 field']);
-    expect([...container.querySelectorAll('.wk-pv-mini > .r')].map((one) => one.className.replace('r ', ''))).toEqual(['changed', 'removed', 'added', 'added', 'fold', 'changed']);
-    expect([...container.querySelectorAll('.wk-draft-kv > .l')].map((one) => one.textContent)).toEqual(['Why']);
-    expect(buttons()).toEqual(['Apply & rebuild', 'Preview in wiki', 'Discard', 'Show all changes']);
-    await press('Show all changes');
-    expect(container.querySelector('.wk-pv-mini .wk-see-del')?.textContent).toBe('Which runState?');
-    expect(container.querySelector('.wk-pv-mini > .r.changed .wk-see-del')?.textContent).toBe('Lists the runState machine.');
-    await press('Preview in wiki');
-    expect(calls).toEqual(['preview D1']);
+    expect([...container.querySelectorAll('.wk-pv-chip')].map((one) => one.textContent)).toEqual(['+2 sections', '−1 section', '~2 changed', '1 field']);
+    expect([...container.querySelectorAll('.wk-pv-map .ticks > i')].map((one) => one.className)).toEqual(['changed', 'removed', 'added', 'added', 'same', 'same', 'changed']);
+    expect(container.querySelector('.wk-pv-map .cap')?.textContent).toBe('6 sections, was 5');
+    expect(container.querySelector('.wk-pv-why b')?.textContent).toBe('Why');
+    // No outline and no Rewrites on the card: the preview has them.
+    expect(container.querySelector('.wk-draft-kv')).toBeNull();
+    expect(buttons().slice(1)).toEqual(['Apply & rebuild', 'Discard']);
+    // Its heading's button, the card's padding, its label: each opens the preview; Discard does not.
+    await act(async () => container.querySelector<HTMLButtonElement>('.wk-pv-door-b')!.click());
+    await act(async () => container.querySelector<HTMLElement>('.wk-pv-door')!.click());
+    await act(async () => container.querySelector<HTMLElement>('.wk-pv-door-lk')!.click());
+    expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
+    await act(async () => button('Discard').click());
+    expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
   });
 });
 
