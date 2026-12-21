@@ -8,7 +8,8 @@ import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
  *
  *   PVC     mr-data-<runner uuid>   deploy/managed-runner/storage/pvc.template.json
  *   Pod     mr-<runner uuid>        deploy/managed-runner/runner-pod.yaml.example
- *   Secret  mr-boot-<runner uuid>   the bootstrap credential of the Pod's generation
+ *   Secret  mr-boot-<runner uuid>   the bootstrap credential of the Pod's generation; for a VM-shaped Pod,
+ *                                   mr-boot-<runner uuid>-<generation>
  *
  * Names come from the canonical runner UUID and nothing else (a CHECK on `managed_runner` holds the
  * PVC and Pod names to it), so a retried or concurrent create can only ever meet the same object.
@@ -105,6 +106,12 @@ function canonical(runnerId: string): string {
 export const managedPodName = (runnerId: string): string => `mr-${canonical(runnerId)}`;
 export const managedPvcName = (runnerId: string): string => `mr-data-${canonical(runnerId)}`;
 export const managedSecretName = (runnerId: string): string => `mr-boot-${canonical(runnerId)}`;
+/**
+ * A VM-shaped generation's bootstrap Secret, which carries its drive credential too: a name of its own for each
+ * generation. A kubelet reads an immutable Secret once and serves that copy for as long as any Pod on its node refers to
+ * the name, so under one name a Pod that lingered on the node gave its own credentials to every generation after it.
+ */
+export const managedVmSecretName = (runnerId: string, generation: number): string => `mr-boot-${canonical(runnerId)}-${generation}`;
 /** The runc Pod's mount credential Secret, in the files namespace (never the runner's); the VM shape has none. */
 export const driveMountSecretName = (runnerId: string): string => `mrf-${canonical(runnerId)}`;
 /** The ConfigMap an operator writes a fencing receipt into (managed-runner-fencing.ts). */
@@ -284,7 +291,10 @@ export function buildManagedPvc(
   };
 }
 
-/** The bootstrap Secret: the runner credential of `identity.generation`, immutable once created. */
+/**
+ * The bootstrap Secret: the runner credential of `identity.generation`, immutable once created. With `driveToken` it is
+ * a VM-shaped generation's, under that generation's own name (`managedVmSecretName`).
+ */
 export function buildManagedSecret(identity: ManagedRunnerIdentity, credential: string, driveToken?: string): Secret {
   return {
     apiVersion: 'v1',
@@ -292,7 +302,7 @@ export function buildManagedSecret(identity: ManagedRunnerIdentity, credential: 
     type: 'Opaque',
     immutable: true,
     metadata: {
-      name: managedSecretName(identity.runnerId),
+      name: driveToken ? managedVmSecretName(identity.runnerId, identity.generation) : managedSecretName(identity.runnerId),
       namespace: identity.namespace,
       labels: { 'app.kubernetes.io/name': 'orbit-cloud-runner' },
       annotations: {
@@ -531,7 +541,9 @@ export function buildManagedVmPod(
   const vmMount = { name: 'vm', mountPath: '/run/vm' };
   const vmmEnv = (base.spec.containers as Array<{ env: unknown[] }>)[0].env;
   const bootstrap = base.spec.volumes!.find(v => v.name === 'bootstrap')!;
-  (bootstrap.secret as { items: unknown[] }).items.push({ key: 'drive-token', path: 'drive-token' });
+  const secret = bootstrap.secret as { secretName: string; items: unknown[] };
+  secret.secretName = managedVmSecretName(identity.runnerId, identity.generation);
+  secret.items.push({ key: 'drive-token', path: 'drive-token' });
   return {
     ...base,
     spec: {

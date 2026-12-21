@@ -2239,11 +2239,13 @@ export class ManagedRunnerManager {
 
   /**
    * The bootstrap credential of a generation the gate retired (`credential`, as just read): removed, by UID, before
-   * this generation's is issued under the same name. It stopped working when the generation advanced.
+   * this generation's is issued. It stopped working when the generation advanced. One `retired` for its name alone goes
+   * the same way.
    */
   private async replaceRetiredCredential(mapping: ManagedRunner, credential: ManagedCredential | null): Promise<Step | null> {
     if (mapping.podUid) return null;
-    if (!credential || credential.generation === null || credential.generation >= mapping.generation) return null;
+    if (!credential) return null;
+    if (!credential.retired && (credential.generation === null || credential.generation >= mapping.generation)) return null;
     // Not this runner's: ensureCredential reports the conflict.
     if (credential.ownerId !== mapping.ownerId || credential.runnerId !== mapping.runnerId) return null;
     if (credential.removing) return this.waitWithin(mapping, 'CREDENTIAL_REMOVING');
@@ -2697,7 +2699,7 @@ export class ManagedRunnerManager {
         const { terms } = this.backend;
         throw new ManagedRunnerConflict(
           'SECRET_MISSING',
-          `${terms.credential} ${this.backend.names(mapping.runnerId).credential} is gone after ${terms.instance} ${mapping.podUid} was started`,
+          `${terms.credential} ${this.backend.names(mapping.runnerId).credential} of generation ${mapping.generation} is gone after ${terms.instance} ${mapping.podUid} was started`,
         );
       }
       current = await this.beginOperation(mapping, 'CREATE_SECRET');

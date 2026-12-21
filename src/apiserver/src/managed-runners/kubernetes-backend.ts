@@ -65,6 +65,7 @@ import {
   managedPodName,
   managedPvcName,
   managedSecretName,
+  managedVmSecretName,
   podHeldForStopReport,
   podIdentityProblem,
   podStopConfirmed,
@@ -85,7 +86,8 @@ import { schedulerMessage, unschedulableSince } from './sandbox-queue';
  * the one namespace a profile names, through the narrow client of kube-client.ts.
  *
  *   data volume   PVC `mr-data-<runner uuid>` (storage/pvc.template.json), bound to a Ceph-CSI PV
- *   credential    Secret `mr-boot-<runner uuid>`, the runner credential of one generation
+ *   credential    Secret `mr-boot-<runner uuid>`, the runner credential of one generation; a VM-shaped
+ *                 generation's has its own name, `mr-boot-<runner uuid>-<generation>`
  *   instance      bare Pod `mr-<runner uuid>` (runner-pod.yaml.example), behind the admission guard
  *   stop report   the kubelet's terminal container states (podStopConfirmed), kept on the Pod by the
  *                 manager's finalizer until the manager has recorded them, whoever deleted it
@@ -441,9 +443,30 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   // ── the bootstrap credential ───────────────────────────────────────────────────────────────
 
+  /**
+   * The runc shape's Secret has one name, a VM-shaped generation's one of its own. Where the profile has a VM shape,
+   * every name one may be left under is read: this generation's, the one before's, and the runc shape's, since a runner
+   * may change shape. None is older: a generation advances only past a recorded Pod, which was made only once the
+   * Secrets before its own were removed.
+   */
   async readCredential(mapping: ManagedRunner): Promise<KubeCredential | null> {
-    const secret = await this.kube.secrets.get(managedSecretName(mapping.runnerId));
-    return secret ? credentialOf(secret) : null;
+    const { runnerId, generation, podUid } = mapping;
+    const read = (name: string) => this.kube.secrets.get(name);
+    if (!this.profile.runner.vm) {
+      const secret = await read(managedSecretName(runnerId));
+      return secret ? credentialOf(secret) : null;
+    }
+    const [fixed, own, previous] = await Promise.all([
+      read(managedSecretName(runnerId)),
+      read(managedVmSecretName(runnerId, generation)),
+      !podUid && generation > 1 ? read(managedVmSecretName(runnerId, generation - 1)) : null,
+    ]);
+    // A recorded Pod reads the one its shape had when it was made, whatever the mapping's shape is now.
+    const [current, other] = podUid || selectsVm(this.profile, mapping) ? [own, fixed] : [fixed, own];
+    if (podUid) return current ?? other ? credentialOf((current ?? other)!) : null;
+    const retired = previous ?? other;
+    if (retired) return { ...credentialOf(retired), retired: true };
+    return current ? credentialOf(current) : null;
   }
 
   async issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<KubeCredential> {
@@ -457,8 +480,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return null;
   }
 
-  async removeCredential(mapping: ManagedRunner, credential: KubeCredential): Promise<void> {
-    await this.kube.secrets.delete(managedSecretName(mapping.runnerId), { uid: credential.secret.metadata.uid });
+  async removeCredential(_mapping: ManagedRunner, credential: KubeCredential): Promise<void> {
+    await this.kube.secrets.delete(credential.secret.metadata.name, { uid: credential.secret.metadata.uid });
   }
 
   // ── the instance ───────────────────────────────────────────────────────────────────────────

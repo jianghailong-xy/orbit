@@ -148,6 +148,8 @@ export interface ManagedCredential {
   readonly token: string | null;
   /** Its removal was asked and it is not gone yet. */
   readonly removing: boolean;
+  /** Under a name the mapping's next instance does not read (Kubernetes, the VM shape's names): to be removed. */
+  readonly retired?: true;
 }
 
 /**
@@ -417,6 +419,10 @@ export interface ManagedRunnerBackend {
   recordedVolumeHolders?(mapping: ManagedRunner, replacement: ManagedReplacementVolume): Promise<string[]>;
 
   // ── the instance credential ──
+  /**
+   * The credential of the mapping. While no instance is recorded, one left under a name the next instance does not read
+   * is answered first, as `retired`, so that it is removed before the generation's is issued.
+   */
   readCredential(mapping: ManagedRunner): Promise<ManagedCredential | null>;
   /** Deliver `token`, the credential of the mapping's generation, where its instance reads it (create once). */
   issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<ManagedCredential>;

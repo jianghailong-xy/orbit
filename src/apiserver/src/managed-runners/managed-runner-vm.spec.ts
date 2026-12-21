@@ -5,7 +5,7 @@ import { TEST_MANAGER_USERNAME, TEST_VM_CONFIG, testManagedRunnerProfile } from 
 import { decidePodAdmission, type PodAdmissionMapping } from './managed-runner-admission';
 import { computeShare } from './managed-runner-capacity';
 import { parseManagedRunnerProfile, selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
-import { buildManagedPod, buildManagedRunnerPod, buildManagedSecret, managedPvcName, podIdentityProblem } from './managed-runner-resources';
+import { buildManagedPod, buildManagedRunnerPod, buildManagedSecret, managedPvcName, managedSecretName, managedVmSecretName, podIdentityProblem } from './managed-runner-resources';
 import type { Pod } from './kube-client';
 
 const profile = testManagedRunnerProfile({ files: true });
@@ -77,6 +77,15 @@ test('VM Pod has the native network sidecar, only the four volumes, the KVM slot
   assert.equal(buildManagedSecret(identity, 'runner').data!['drive-token'], undefined);
 });
 
+test("a VM generation's Secret is its own by name, and its Pod reads that one; the runc shape keeps its one name", () => {
+  assert.equal(managedVmSecretName(runnerId, 3), `mr-boot-${runnerId}-3`);
+  assert.equal(buildManagedSecret(identity, 'runner', 'drive').metadata.name, `mr-boot-${runnerId}-3`);
+  assert.equal((vmPod().spec.volumes![0].secret as { secretName: string }).secretName, `mr-boot-${runnerId}-3`);
+  assert.equal(buildManagedSecret(identity, 'runner').metadata.name, `mr-boot-${runnerId}`);
+  const runc = buildManagedRunnerPod(identity, pvcUid, vmProfile, { vmShape: false });
+  assert.equal((runc.spec.volumes!.find((v) => v.name === 'bootstrap')!.secret as { secretName: string }).secretName, `mr-boot-${runnerId}`);
+});
+
 test("the profile's host aliases are on the VM Pod too, and admission holds the Pod to them", () => {
   const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid'] }];
   const aliased = { ...vmProfile, runner: { ...vmProfile.runner, hostAliases } };
@@ -120,6 +129,9 @@ test('admission accepts the VM shape and rejects each variation', () => {
     legacyDrive: p => p.spec.volumes.push({ name: 'drive', csi: { driver: 'files.orbit.dev' } }),
     hostPath: p => p.spec.volumes.push({ name: 'host', hostPath: { path: '/' } }),
     secret: p => p.spec.volumes[0].secret.secretName = 'other',
+    earlierSecret: p => p.spec.volumes[0].secret.secretName = managedVmSecretName(runnerId, 2),
+    laterSecret: p => p.spec.volumes[0].secret.secretName = managedVmSecretName(runnerId, 4),
+    runcSecret: p => p.spec.volumes[0].secret.secretName = managedSecretName(runnerId),
     attrs: p => p.spec.volumes[3].csi.volumeAttributes.extra = 'x',
     runner: p => p.spec.volumes[3].csi.volumeAttributes.runner = 'invalid',
     claim: p => p.spec.volumes[3].csi.volumeAttributes.claim = 'other',
