@@ -2036,6 +2036,9 @@ export class ManagedRunnerManager {
     }
     let proof = stopProofFor(mapping.fencingReceipt, predecessor);
     if (instance) {
+      // Placed since the last pass that recorded it. A receipt for a storage daemon no record names is checked
+      // against this node, which nothing can tell once the instance is gone.
+      if (instance.vmShape && instance.node && !mapping.nodeName) return { next: await this.commit(mapping, { nodeName: instance.node }) };
       if (instance.stopConfirmed) {
         let current = mapping;
         if (!proof) {
@@ -2084,7 +2087,8 @@ export class ManagedRunnerManager {
   /**
    * The gate's storage condition for a predecessor whose volume was direct-attached: nothing attached it, so the
    * record of the storage daemon that served it has to say that daemon stopped. Null for any other predecessor
-   * (`volumeHolders` decides). In the record's place an operator's receipt that covers that daemon is taken: the one
+   * (`volumeHolders` decides). In the record's place an operator's receipt that covers that daemon is taken — with no
+   * usable record, the power-off of the node the predecessor ran on (managed-runner-fencing.ts): the one
    * `proof` already is, or one left while the gate waits on the record of an instance whose stop was observed, which
    * joins that proof. Nothing is written here: the proof answered is stored by whoever retires the generation on it.
    */
@@ -2118,7 +2122,7 @@ export class ManagedRunnerManager {
   /**
    * A fencing receipt for this predecessor, read where the backend has an operator leave it and
    * recorded once accepted. An unacceptable one is reported on the mapping (what was wrong goes to the
-   * log) and changes nothing.
+   * log) and changes nothing. With none, a direct-attached predecessor's mapping says which one its storage daemon needs.
    */
   private async receivedFencing(
     mapping: ManagedRunner,
@@ -2126,7 +2130,14 @@ export class ManagedRunnerManager {
     backing: ManagedVolumeBacking,
   ): Promise<{ mapping: ManagedRunner; proof: ManagedRunnerStopProof } | null> {
     const receipt = await this.backend.readFencingReceipt(mapping, predecessor, backing, this.now());
-    if (!receipt) return null;
+    if (!receipt) {
+      const holders = await this.backend.storageDaemonHolders?.(mapping, predecessor, backing);
+      const detail = `${this.goneUnproven(mapping)}: ${holders?.join(', ')}`;
+      if (holders?.length && (mapping.lastError as { detail?: unknown } | null)?.detail !== detail) {
+        await this.commit(mapping, { lastError: { ...managedRunnerReason('PREDECESSOR_STOP_UNPROVEN'), detail } });
+      }
+      return null;
+    }
     const { verdict } = receipt;
     if (!verdict.ok) {
       const detail = verdict.problems.join('; ');

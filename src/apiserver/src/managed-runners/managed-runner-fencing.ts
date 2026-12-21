@@ -1,4 +1,5 @@
 import type { ConfigMap, PersistentVolume, Pod } from './kube-client';
+import { managedFencingReceiptName } from './managed-runner-resources';
 
 /**
  * Proof that a managed runner's recorded instance has stopped, which is what the manager needs
@@ -18,7 +19,8 @@ import type { ConfigMap, PersistentVolume, Pod } from './kube-client';
  * A direct-attached volume (the VM shape) is never attached: a storage daemon on the node, outside the
  * Pod, holds it. The other half is then that daemon's record (`readStorageDaemonRecord`; the design's
  * "Direct-attached volumes"), written by the node plugin `blk.orbit.dev` alone and only read here. In
- * its place the gate takes a fencing receipt that covers the daemon the record's start part names.
+ * its place the gate takes a fencing receipt that covers the daemon the record's start part names, or, where
+ * no usable record names one, the power-off of the node that generation ran on.
  *
  * The manager has no power over nodes or Ceph and never performs a fencing action. The receipt is
  * the operator's record of one, delivered as ConfigMap `mr-fence-<runner-uuid>` in the managed
@@ -112,6 +114,13 @@ export interface StorageDaemonStart {
   daemon: { invocationId: string; watcher: { address: string; nonce: string } } | null;
 }
 
+/** A direct-attached generation no usable record names a daemon of: the one node any daemon of it can have run on. */
+export interface UnrecordedStorageDaemon {
+  record: string;
+  /** The node the mapping recorded for the Pod; its UID when what is left of the record still gives one. */
+  node: { name: string; uid: string | null };
+}
+
 export interface ObservedStopProof {
   kind: 'OBSERVED_STOP';
   predecessor: ManagedRunnerPredecessor;
@@ -139,6 +148,8 @@ export interface FencingReceiptProof {
   receipt: FencingReceiptV1 | DockerFencingReceiptV1;
   /** Direct-attached volumes only: the storage daemon the receipt was found to cover. */
   daemon?: StorageDaemonStart;
+  /** In place of `daemon` when no usable record named one: the node whose power-off the receipt proves. */
+  unrecordedDaemon?: UnrecordedStorageDaemon;
   retiredAt?: string;
 }
 
@@ -195,6 +206,10 @@ export interface StorageDaemonVerdict {
   holders: string[];
   /** The start part, when it is complete and bound: what an operator's receipt has to cover. */
   start: StorageDaemonStart | null;
+  /** Without one, the node a power-off has to cover; null when that node is not known for certain. */
+  unrecorded: UnrecordedStorageDaemon | null;
+  /** Which operator's receipt releases the wait, for whoever reads the holders. */
+  release: string;
 }
 
 /**
@@ -203,6 +218,10 @@ export interface StorageDaemonVerdict {
  * the RBD image of `pv`, and the stop part judged the daemon the start part names. Anything else is a
  * holder, and every problem is reported. `pv` is null only for an operator's volume switch, when the
  * recorded PV can no longer be found: the volume handle still binds the image.
+ *
+ * With no complete and bound start part nothing says which daemon ran, but the node is still known: the
+ * plugin starts a generation's daemon only on the node its Pod was bound to, which the mapping recorded.
+ * A record that names another node contradicts that, and then no node is taken for certain.
  */
 export function readStorageDaemonRecord(
   name: string,
@@ -210,10 +229,22 @@ export function readStorageDaemonRecord(
   predecessor: ManagedRunnerPredecessor,
   pv: PersistentVolume | null,
 ): StorageDaemonVerdict {
-  const held = (problems: string[], start: StorageDaemonStart | null = null): StorageDaemonVerdict => ({
-    holders: problems.length ? [`daemon record ${name}: ${problems.join('; ')}`] : [],
-    start,
-  });
+  const held = (problems: string[], start: StorageDaemonStart | null = null, named: { name?: unknown; uid?: unknown } | null = null): StorageDaemonVerdict => {
+    const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+    const contradicted = !start && filled(named?.name) && named.name !== predecessor.nodeName;
+    const unrecorded = !start && predecessor.nodeName && !contradicted
+      ? { record: name, node: { name: predecessor.nodeName, uid: filled(named?.uid) ? named.uid : null } }
+      : null;
+    const node = start?.node ?? unrecorded?.node;
+    const watcher = start?.daemon?.watcher;
+    const release = node
+      ? `released by a receipt in ConfigMap ${managedFencingReceiptName(predecessor.runnerId)}: NODE_POWER_OFF of node ${node.name}${node.uid ? ` (UID ${node.uid})` : ''} for generation ${predecessor.generation}`
+        + (watcher ? `, or STORAGE_FENCE listing client ${watcher.address} with nonce ${watcher.nonce}` : '')
+      : `no receipt releases it: ${contradicted
+        ? `the record names node ${named!.name as string}, the mapping ${predecessor.nodeName ?? 'none'}`
+        : 'the mapping recorded no node'}`;
+    return { holders: problems.length ? [`daemon record ${name}: ${problems.join('; ')}`] : [], start, unrecorded, release };
+  };
   if (!configMap) return held(['missing']);
   let value: unknown;
   try {
@@ -281,12 +312,13 @@ export function readStorageDaemonRecord(
       same('stop.daemon.watcher.nonce', daemon.watcher.nonce, "the start part's");
     }
   }
-  return held(problems, start);
+  return held(problems, start, at('start.node') as { name?: unknown; uid?: unknown } | null);
 }
 
 /** The storage daemon `proof` covers by an operator's receipt, or null: then only its record says it stopped. */
-export function fencedStorageDaemon(proof: ManagedRunnerStopProof): StorageDaemonStart | null {
-  return (proof.kind === 'FENCING_RECEIPT' ? proof : proof.storageReceipt)?.daemon ?? null;
+export function fencedStorageDaemon(proof: ManagedRunnerStopProof): StorageDaemonStart | UnrecordedStorageDaemon | null {
+  const receipt = proof.kind === 'FENCING_RECEIPT' ? proof : proof.storageReceipt;
+  return receipt?.daemon ?? receipt?.unrecordedDaemon ?? null;
 }
 
 export type FencingReceiptVerdict =
@@ -301,7 +333,9 @@ export type FencingReceiptVerdict =
  * `storage`, for a direct-attached volume, is that generation's daemon record as judged. The receipt then
  * stands in for the record, so it must also cover the daemon the record's start part names: be of that
  * node, by name and UID, and of that image; and as a STORAGE_FENCE list the daemon's own client address
- * and nonce. With no such start part nothing says what to cover, and no receipt is accepted.
+ * and nonce. With no such start part the daemon's client is unknown, so no STORAGE_FENCE can be checked:
+ * only a NODE_POWER_OFF of the node that generation ran on is accepted, which ends every daemon there,
+ * recorded or not.
  */
 export function readFencingReceipt(
   configMap: ConfigMap,
@@ -369,7 +403,15 @@ export function readFencingReceipt(
   }
 
   const daemon = storage?.start;
-  if (storage && !daemon) problems.push(`no storage daemon is known for it to cover: ${storage.holders.join('; ')}`);
+  const unrecorded = storage?.unrecorded;
+  if (storage && !daemon && !unrecorded) problems.push(`no storage daemon is known for it to cover: ${storage.holders.join('; ')}; ${storage.release}`);
+  if (unrecorded) {
+    if (method === 'STORAGE_FENCE') {
+      problems.push(`method STORAGE_FENCE cannot be checked: ${unrecorded.record} names no client of that generation's daemon, so only NODE_POWER_OFF covers it`);
+    }
+    same('predecessor.nodeName', unrecorded.node.name);
+    if (unrecorded.node.uid) same('predecessor.nodeUid', unrecorded.node.uid, "the daemon record's");
+  }
   if (daemon) {
     same('predecessor.nodeName', daemon.node.name, "the daemon record's");
     same('predecessor.nodeUid', daemon.node.uid, "the daemon record's");
@@ -430,6 +472,7 @@ export function readFencingReceipt(
       },
       receipt: value as FencingReceiptV1,
       ...(daemon ? { daemon } : {}),
+      ...(unrecorded ? { unrecordedDaemon: unrecorded } : {}),
     },
   };
 }

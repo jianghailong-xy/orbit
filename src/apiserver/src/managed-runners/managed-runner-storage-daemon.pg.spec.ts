@@ -15,6 +15,8 @@
  *   (3) the same receipts stand in for a record that stays NOT_STOPPED after an observed stop;
  *   (4) the shape that counts is the retired generation's, whatever is selected for the next one;
  *   (5) an operator's switch to a restored volume waits for that daemon too;
+ *   (6) a generation with no usable record — missing, malformed, or bound to something else — waits too, saying which
+ *       receipt releases it: the power-off of the node its Pod ran on, and no other receipt;
  *   and nowhere does the manager write a record or a receipt.
  */
 import assert from 'node:assert/strict';
@@ -172,7 +174,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
   /** Every record that does not pass, against one waiting runner, and last the one that does. */
   async function everyRecord(p: Pilot, outcome: string) {
     p.removeRecord();
-    await p.held(outcome, WAIT, /^daemon record blk-\S+-1: missing$/, 'missing');
+    await p.held(outcome, WAIT, /^daemon record blk-\S+-1: missing; released by a receipt in ConfigMap mr-fence-\S+: NODE_POWER_OFF of node node-a for generation 1$/, 'missing');
     for (const [label, change, cause] of HELD) {
       p.writeRecord(p.stoppedRecord(change));
       await p.held(outcome, WAIT, cause, label);
@@ -231,6 +233,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     ['STORAGE_FENCE', 'a temporary blocklist', (r) => void (r.storageFence.persistent = false), /persistent must be true/],
     ['STORAGE_FENCE', 'another node of that name', (r) => void (r.predecessor.nodeUid = 'other'), /predecessor\.nodeUid is "other"/],
   ];
+  const ONLY_POWER_OFF = /method STORAGE_FENCE cannot be checked: blk-\S+-1 names no client .*only NODE_POWER_OFF covers it/;
   const notStopped: Change = HELD.find(([label]) => label === 'NOT_STOPPED')![1];
 
   await run('(1a) a restart waits on every record but the STOPPED one of its own daemon', async () => {
@@ -283,13 +286,13 @@ test('storage daemon stop record: a direct-attached generation is retired only o
         p.leaveReceipt(receipt(p, of, change));
         await p.held('FENCING', 'FENCING_RECEIPT_INVALID', cause, `${of}: ${label}`);
       }
-      // A right receipt with no start part to say what it has to cover.
       p.leaveReceipt(receipt(p, method));
-      p.removeRecord();
-      await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover: daemon record \S+: missing/, `${method}: no record`);
-      p.writeRecord(p.stoppedRecord((r) => { r.start.pod.uid = randomUUID(); r.stop = null; }));
-      await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover: .*start\.pod\.uid/, `${method}: another Pod's record`);
       if (method === 'STORAGE_FENCE') {
+        // Its clients cannot be checked with no start part to say which one the daemon was.
+        p.removeRecord();
+        await p.held('FENCING', 'FENCING_RECEIPT_INVALID', ONLY_POWER_OFF, 'no record');
+        p.writeRecord(p.stoppedRecord((r) => { r.start.pod.uid = randomUUID(); r.stop = null; }));
+        await p.held('FENCING', 'FENCING_RECEIPT_INVALID', ONLY_POWER_OFF, "another Pod's record");
         p.writeRecord(p.stoppedRecord((r) => { delete r.start.daemon; r.stop = null; }));
         await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /names no client a storage fence could cover/, 'a daemon whose client was never recorded');
       }
@@ -389,5 +392,108 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     const { mapping: switched } = await request();
     assert.deepEqual([switched.generation, switched.pvcUid], [mapping.generation + 1, restored.metadata.uid]);
     p.readOnly();
+  });
+
+  /** Every way a generation is left with no usable record of its daemon, the Pod's node still not in doubt. */
+  const UNRECORDED: Array<[label: string, leave: (p: Pilot) => void, cause: RegExp]> = [
+    ['missing', (p) => p.removeRecord(), /daemon record blk-\S+-1: missing;/],
+    ['not JSON', (p) => p.plantRaw({ 'daemon.json': '{"version":1,' }), /daemon\.json is missing or not JSON;/],
+    ['no start part', (p) => p.writeRecord(p.stoppedRecord((r) => void delete r.start)), /start\.runner is undefined/],
+    ["another Pod's", (p) => p.writeRecord(p.stoppedRecord((r) => void (r.start.pod.uid = randomUUID()))), /start\.pod\.uid is /],
+  ];
+  const RELEASED_BY = /; released by a receipt in ConfigMap mr-fence-\S+: NODE_POWER_OFF of node node-a (\(UID node-a-uid\) )?for generation 1$/;
+  /** Receipts that prove nothing about that generation's daemon. */
+  const NOT_ITS_RECEIPT: Array<[label: string, method: 'NODE_POWER_OFF' | 'STORAGE_FENCE', change: Change, cause: RegExp]> = [
+    ['another node', 'NODE_POWER_OFF', (r) => void (r.predecessor.nodeName = 'node-b'), /predecessor\.nodeName is "node-b", not the recorded "node-a"/],
+    ['another runner', 'NODE_POWER_OFF', (r) => void (r.predecessor.runnerId = randomUUID()), /predecessor\.runnerId is /],
+    ['another generation', 'NODE_POWER_OFF', (r) => void (r.predecessor.generation = 2), /predecessor\.generation is 2, not the recorded 1/],
+    ['another Pod', 'NODE_POWER_OFF', (r) => void (r.predecessor.podUid = randomUUID()), /predecessor\.podUid is /],
+    ['a node not kept out', 'NODE_POWER_OFF', (r) => void (r.nodePowerOff.quarantined = false), /quarantined must be true/],
+    ['a power-off nobody observed', 'NODE_POWER_OFF', (r) => void delete r.verification, /verification\.observedAt must be/],
+    ['a storage fence', 'STORAGE_FENCE', () => undefined, ONLY_POWER_OFF],
+  ];
+
+  await run('(6a) with no usable record, a gone Pod waits for the power-off of its own node', async () => {
+    for (const [label, leave, cause] of UNRECORDED) {
+      const p = await pilot();
+      p.w.cluster.remove('pods', p.podName);
+      leave(p);
+      assert.equal(await p.w.primary.reconcile(p.mapping.id), 'FENCING');
+      await p.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', cause, label);
+      await p.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', RELEASED_BY, label);
+      for (const [of, method, change, why] of NOT_ITS_RECEIPT) {
+        p.leaveReceipt(receipt(p, method, change));
+        await p.held('FENCING', 'FENCING_RECEIPT_INVALID', why, `${label}: ${of}`);
+      }
+      p.leaveReceipt(receipt(p, 'NODE_POWER_OFF'));
+      const proof = (await p.replaced()).fencingReceipt as { kind: string; daemon?: unknown; unrecordedDaemon: { node: { name: string } } };
+      assert.deepEqual([proof.kind, proof.daemon, proof.unrecordedDaemon.node.name], ['FENCING_RECEIPT', undefined, 'node-a'], label);
+      p.readOnly();
+    }
+  });
+
+  await run('(6b) so does one whose stop was observed', async () => {
+    for (const [label, leave, cause] of UNRECORDED) {
+      const p = await pilot();
+      await p.crash();
+      leave(p);
+      await p.held('WAITING', WAIT, cause, label);
+      await p.held('WAITING', WAIT, RELEASED_BY, label);
+      for (const [of, method, change, why] of NOT_ITS_RECEIPT) {
+        p.leaveReceipt(receipt(p, method, change));
+        await p.held('WAITING', WAIT, why, `${label}: ${of}`);
+      }
+      p.leaveReceipt(receipt(p, 'NODE_POWER_OFF'));
+      const proof = (await p.replaced()).fencingReceipt as { kind: string; storageReceipt: { unrecordedDaemon: { node: { name: string } } } };
+      assert.deepEqual([proof.kind, proof.storageReceipt.unrecordedDaemon.node.name], ['OBSERVED_STOP', 'node-a'], label);
+      p.readOnly();
+    }
+  });
+
+  await run('(6c) a VM Pod that ended before its volume was published: its node is recorded while the Pod is there', async () => {
+    const p = await pilot();
+    const { w, mapping } = p;
+    p.removeRecord();
+    // The mapping never got to record where the Pod was placed, and no container of it ever started.
+    await db.managedRunner.update({ where: { id: mapping.id }, data: { nodeName: null, managementState: 'FENCING' } });
+    const pod = w.cluster.object<Pod>('pods', p.podName)!;
+    pod.status = { phase: 'Failed', containerStatuses: (pod.spec.containers as Array<{ name: string }>).map(({ name }) => ({ name, state: { waiting: { reason: 'ContainerCreating' } } })) };
+    assert.equal(await w.primary.reconcile(mapping.id), 'FENCING');
+    assert.equal((await w.mappingOf(p.ownerId)).nodeName, 'node-a');
+    w.cluster.remove('pods', p.podName);
+    await p.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', RELEASED_BY, 'never published');
+    p.leaveReceipt(receipt(p, 'NODE_POWER_OFF'));
+    await p.replaced();
+  });
+
+  await run('(6d) where the node is in doubt, no receipt releases it', async () => {
+    // The record names another node than the one the mapping recorded: powering off either leaves the other.
+    const torn = await pilot();
+    torn.w.cluster.remove('pods', torn.podName);
+    torn.writeRecord(torn.stoppedRecord((r) => { r.start.node = { name: 'node-b', uid: 'node-b-uid' }; r.stop = null; }));
+    assert.equal(await torn.w.primary.reconcile(torn.mapping.id), 'FENCING');
+    await torn.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', /no receipt releases it: the record names node node-b, the mapping node-a$/, 'two nodes');
+    for (const node of [{ nodeName: 'node-a', nodeUid: 'node-a-uid' }, { nodeName: 'node-b', nodeUid: 'node-b-uid' }]) {
+      torn.leaveReceipt(receipt(torn, 'NODE_POWER_OFF', (r) => void Object.assign(r.predecessor, node)));
+      await torn.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover: .*no receipt releases it/, node.nodeName);
+    }
+
+    // The same node name with another UID than the unusable record still gives.
+    const renamed = await pilot();
+    renamed.w.cluster.remove('pods', renamed.podName);
+    renamed.writeRecord(renamed.stoppedRecord((r) => { delete r.start.pvcUid; r.stop = null; }));
+    assert.equal(await renamed.w.primary.reconcile(renamed.mapping.id), 'FENCING');
+    renamed.leaveReceipt(receipt(renamed, 'NODE_POWER_OFF', (r) => void (r.predecessor.nodeUid = 'node-a-reinstalled')));
+    await renamed.held('FENCING', 'FENCING_RECEIPT_INVALID', /predecessor\.nodeUid is "node-a-reinstalled", not the daemon record's "node-a-uid"/, 'reinstalled');
+
+    // No record, and the Pod vanished before the manager saw where it was placed.
+    const unplaced = await pilot();
+    unplaced.removeRecord();
+    unplaced.w.cluster.remove('pods', unplaced.podName);
+    await db.managedRunner.update({ where: { id: unplaced.mapping.id }, data: { nodeName: null } });
+    assert.equal(await unplaced.w.primary.reconcile(unplaced.mapping.id), 'FENCING');
+    await unplaced.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', /missing; no receipt releases it: the mapping recorded no node$/, 'no node');
+    unplaced.leaveReceipt(receipt(unplaced, 'NODE_POWER_OFF', (r) => void (r.predecessor.nodeName = 'node-a')));
+    await unplaced.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover/, 'no node, a receipt for some node');
   });
 });

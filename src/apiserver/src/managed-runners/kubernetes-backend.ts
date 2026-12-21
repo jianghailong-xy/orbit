@@ -375,7 +375,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   async storageDaemonHolders(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, backing: KubeBacking | null): Promise<string[] | null> {
     if (!this.directAttached(mapping)) return null;
-    return (await this.storageDaemon(predecessor, backing)).holders.map((holder) => holder.slice(0, DETAIL_MAX));
+    const { holders, release } = await this.storageDaemon(predecessor, backing);
+    return holders.map((holder) => `${holder.slice(0, DETAIL_MAX)}; ${release}`);
   }
 
   /**

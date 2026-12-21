@@ -389,7 +389,8 @@ export interface ManagedRunnerBackend {
   volumeHolders(volume: VerifiedVolume): Promise<string[]>;
   /**
    * For a recorded instance whose volume is direct-attached: why the storage daemon that served it is not proven
-   * stopped, empty once it is (Kubernetes: the `blk.orbit.dev` daemon record of that generation). Null when the
+   * stopped and which operator's receipt would release it, empty once it is (Kubernetes: the `blk.orbit.dev`
+   * daemon record of that generation). Null when the
    * instance's volume is attached by its host, and `volumeHolders` says what holds it. `backing` is null when the
    * recorded storage can no longer be found (an operator's switch to a restored volume). Absent: no such volumes.
    */
