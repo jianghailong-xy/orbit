@@ -610,6 +610,18 @@ interface Effects {
 }
 
 /**
+ * A call in any form a body writes one: `PERFORM f(`, `x := f(`, `IF f(` or any other expression,
+ * `FROM f(`, quoted or schema-qualified. A name followed by `(` is also a built-in, a cast, a table in
+ * `INSERT INTO t (` or a CTE, so only a name the migrations define as a function is followed
+ * (functionEffects finds no body for the rest), never one right after INTO, TABLE or REFERENCES, and
+ * never a CTE. A function is known by its name alone: of the names defined with more than one argument
+ * list, the last body written under the name is the one followed. Dynamic SQL (`EXECUTE format(...)`,
+ * as the open_list_bump_* functions run) is read only as far as its text spells a name: a function or
+ * table chosen at run time (`%I`, TG_ARGV, a variable) cannot be followed by reading text.
+ */
+const FUNCTION_CALL = new RegExp(String.raw`(?<![a-z_0-9."$])(?<!\b(?:INTO|TABLE|REFERENCES)\s+)${FUNCTION_NAME}\s*\(`, 'gi');
+
+/**
  * What a trigger function does beyond its own row, following the functions it calls: the rows of
  * OTHER relations it locks or writes, the channels it notifies, and the advisory locks it takes.
  */
@@ -645,8 +657,11 @@ function functionEffects(
     const call = balanced(body, match.index! + match[0].length - 1);
     effects.advisoryLocks.add(`${match[0].replace(/\s*\($/, '')}${call ?? '('}`.split(/\s+/).join(' '));
   }
-  for (const match of body.matchAll(/(?:PERFORM|SELECT)\s+"?([a-z_0-9]+)"?\s*\(/gi)) {
-    const nested = functionEffects(match[1], table, bodies, seen);
+  for (const match of body.matchAll(FUNCTION_CALL)) {
+    // A CTE with a column list, `WITH f (a, b) AS (`, is a name and parentheses, not a call.
+    const args = balanced(body, match.index! + match[0].length - 1);
+    if (args && /^\s*AS\s*\(/i.test(body.slice(match.index! + match[0].length - 1 + args.length))) continue;
+    const nested = functionEffects(functionName(match[1], match[2]), table, bodies, seen);
     for (const field of ['takes', 'notifies', 'advisoryLocks'] as const) {
       for (const effect of nested[field]) effects[field].add(effect);
     }
@@ -739,6 +754,39 @@ test('the four advisory-lock triggers record their locks', () => {
   assert.deepEqual(entry('provider_slug_alias', 'provider_slug_alias_dispatch_slug_guard').advisoryLocks, [slug]);
   assert.deepEqual(entry('executable_dead_man_event', 'executable_dead_man_expectation_guard').advisoryLocks, [
     "pg_advisory_xact_lock(hashtextextended( concat('runtime-expectation-observation:v1:', NEW.expectation_generation::text), 0 ))",
+  ]);
+});
+
+test('a helper reached through an assignment or a condition is followed, and only defined functions are', () => {
+  // No migration today calls a writing helper outside `PERFORM f(` or `SELECT f(`, so this text is
+  // its own. The trigger reaches one helper through `x := public.f(...)` and another through
+  // `IF "g"(...) THEN`; each writes a relation of its own. `INSERT INTO probe_log (` names a table
+  // that is also a function, and `coalesce(` is a built-in: neither is a call to follow.
+  const sql = withoutSqlComments(`
+    CREATE FUNCTION probe_assigned(p uuid) RETURNS uuid LANGUAGE plpgsql AS $f$
+    BEGIN UPDATE "probe_assigned_target" SET "seen" = true WHERE "id" = p; RETURN p; END $f$;
+    CREATE FUNCTION "probe_condition"(p uuid) RETURNS boolean LANGUAGE plpgsql AS $$
+    BEGIN INSERT INTO "probe_condition_target" ("id") VALUES (p); RETURN true; END $$;
+    CREATE FUNCTION probe_log() RETURNS void LANGUAGE plpgsql AS $$
+    BEGIN DELETE FROM "probe_log_only_if_called"; END $$;
+    CREATE FUNCTION probe_trigger() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE x uuid;
+    BEGIN
+      x := public.probe_assigned(NEW."id");
+      IF "probe_condition"(coalesce(x, NEW."id")) THEN
+        INSERT INTO probe_log ("id") VALUES (x);
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER "probe_fires" AFTER INSERT ON "probe" FOR EACH ROW EXECUTE FUNCTION probe_trigger();
+  `);
+  const files = [{ dir: '9999_probe', sql }];
+  const [probe] = [...liveTriggers(files).values()];
+  assert.equal(probe.fn, 'probe_trigger');
+  assert.deepEqual([...functionEffects(probe.fn, probe.table, functionBodies(files)).takes].sort(), [
+    'probe_assigned_target WRITE',
+    'probe_condition_target WRITE',
+    'probe_log WRITE',
   ]);
 });
 
