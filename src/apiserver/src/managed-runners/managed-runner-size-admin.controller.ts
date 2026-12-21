@@ -132,7 +132,7 @@ export class ManagedRunnerSizeAdminController {
       // Do not change the selection while a generation's immutable credentials or Pod may be under creation.
       const held = readReservation(row.reservation);
       if (row.managementState !== 'READY' && row.managementState !== 'SLEEPING'
-          && !(row.managementState === 'REQUESTED' && !held?.compute && !row.podUid)) {
+          && !(['REQUESTED', 'WAITING_CAPACITY'].includes(row.managementState) && !held?.compute && !row.podUid)) {
         throw new ConflictException('The Cloud Runner must be ready or asleep before its VM shape can be changed.');
       }
       const pool = await syncCapacityPool(tx, row, capacityBudget(profile));
@@ -143,6 +143,7 @@ export class ManagedRunnerSizeAdminController {
         where: { id: row.id },
         data: {
           vmShape: enabled,
+          ...(row.managementState === 'WAITING_CAPACITY' ? { nextAttemptAt: null, capacityRevision: null } : {}),
           ...(reserved.reservation ? { reservation: reserved.reservation as unknown as Prisma.InputJsonValue } : {}),
           revision: { increment: 1 },
         },

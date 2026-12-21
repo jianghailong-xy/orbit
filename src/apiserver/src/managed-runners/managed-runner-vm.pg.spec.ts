@@ -5,9 +5,10 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { TEST_VM_CONFIG } from '../test-support/managed-runner-profile.fixture';
-import { managedRunnerWorld } from '../test-support/managed-runner-world';
+import { IDLE, managedRunnerWorld } from '../test-support/managed-runner-world';
 import { readReservation } from './managed-runner-capacity';
 import { managedPodName, managedSecretName, isManagedVmPod } from './managed-runner-resources';
+import { managedRunnerHeartbeat } from './managed-runner-sleep';
 import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -37,7 +38,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   const client = w.cluster.client();
   let pod = (await client.pods.get(managedPodName(first.runnerId)))!;
   assert.equal(isManagedVmPod(pod), true);
-  assert.equal((pod.spec.containers as any[])[0].env.find(e => e.name === 'ORBIT_FORMAT').value, '1');
+  assert.equal((pod.spec.containers as any[])[0].env.find((e: { name: string; value: string }) => e.name === 'ORBIT_FORMAT').value, '1');
   assert.ok((await client.secrets.get(managedSecretName(first.runnerId)))!.data!['drive-token']);
   assert.equal(await client.driveSecrets!.get('mrf-' + first.runnerId), null);
   assert.equal(readReservation(first.reservation)?.compute?.kvmSlots, 1);
@@ -56,7 +57,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   assert.equal((await w.drive(pilot)).at(-1), 'READY');
   const second = await w.mappingOf(pilot);
   pod = (await client.pods.get(managedPodName(first.runnerId)))!;
-  assert.equal((pod.spec.containers as any[])[0].env.find(e => e.name === 'ORBIT_FORMAT').value, '0');
+  assert.equal((pod.spec.containers as any[])[0].env.find((e: { name: string; value: string }) => e.name === 'ORBIT_FORMAT').value, '0');
   assert.equal(second.pvcUid, first.pvcUid);
 
   await w.putToSleep(pilot);
@@ -82,6 +83,27 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   assert.equal(readReservation(pending.reservation)?.compute?.vmShape, false);
   assert.equal(readReservation(pending.reservation)?.compute?.kvmSlots, 1);
   assert.equal(isManagedVmPod((await client.pods.get(managedPodName(other.mapping.runnerId)))!), false);
+  await controller.setVmShape(admin, other.ownerId, false);
+  assert.equal((await db.managedRunnerCapacity.findFirstOrThrow({ where: { clusterKey: w.profile.clusterKey } })).kvmSlotsReserved, 0);
+  await controller.setVmShape(admin, other.ownerId, true);
+  const selectedAgain = await w.mappingOf(other.ownerId);
   await w.heartbeat(other.mapping.runnerId, { idleSeconds: 1 });
-  assert.equal(await w.primary.reconcile(pending.id), 'DRAINING');
+  assert.equal(await w.primary.reconcile(selectedAgain.id), 'DRAINING');
+  const draining = await w.mappingOf(other.ownerId);
+  await managedRunnerHeartbeat(w.prisma, {
+    mappingId: draining.id, generation: draining.generation, podUid: draining.podUid!,
+  }, { ...IDLE, sleepReady: draining.stopRequestedAt!.toISOString() }, w.now());
+  w.cluster.stopPod(managedPodName(draining.runnerId));
+  assert.equal((await w.drive(other.ownerId)).at(-1), 'READY');
+  const changed = await w.mappingOf(other.ownerId);
+  assert.equal(changed.pvcUid, other.mapping.pvcUid);
+  assert.equal(isManagedVmPod((await client.pods.get(managedPodName(changed.runnerId)))!), true);
+  assert.equal(await client.driveSecrets!.get('mrf-' + changed.runnerId), null);
+  w.cluster.stopPod(managedPodName(changed.runnerId), 71);
+  assert.equal(await w.primary.reconcile(changed.id), 'FAILED');
+  const refused = await w.mappingOf(other.ownerId);
+  assert.equal((refused.lastError as { code: string }).code, 'VM_VOLUME_SIGNATURE');
+  assert.equal((refused.lastError as { retryable: boolean }).retryable, false);
+  assert.equal(refused.nextAttemptAt, null);
+  assert.equal(refused.volumeInitializedAt?.getTime(), changed.volumeInitializedAt?.getTime());
 });

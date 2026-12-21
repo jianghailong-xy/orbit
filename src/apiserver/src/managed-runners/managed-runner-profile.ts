@@ -572,10 +572,17 @@ function parseVm(raw: unknown, problems: string[]): ManagedRunnerProfile['runner
   const vm = raw as Record<string, unknown>;
   if (vm.enabled === false) return { enabled: false };
   if (vm.enabled !== true) return invalid('enabled must be boolean');
-  if (typeof vm.image !== 'string' || !PINNED_IMAGE.test(vm.image)) return invalid('image must be pinned by digest');
+  if (typeof vm.image !== 'string' || PLACEHOLDER.test(vm.image) || !PINNED_IMAGE.test(vm.image)) return invalid('image must be pinned by digest');
+  const label = /^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/;
+  const labelKey = (key: string) => {
+    const parts = key.split('/');
+    const name = parts.pop()!;
+    return parts.length <= 1 && (!parts.length || (parts[0].length <= 253 && DNS_SUBDOMAIN.test(parts[0])))
+      && name.length <= 63 && label.test(name);
+  };
   const selector = vm.nodeSelector;
   if (!selector || typeof selector !== 'object' || Array.isArray(selector)
-      || !Object.keys(selector).length || Object.values(selector).some(v => typeof v !== 'string' || !v)) {
+      || !Object.keys(selector).length || Object.entries(selector).some(([key, v]) => !labelKey(key) || typeof v !== 'string' || v.length > 63 || !label.test(v))) {
     return invalid('nodeSelector must select the dedicated VM node');
   }
   const tolerations = vm.tolerations ?? [];

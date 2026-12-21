@@ -68,7 +68,7 @@ test('VM Pod has the native network sidecar, only the four volumes, the KVM slot
   assert.equal(computeShare(vmProfile, true).memoryBytes, 5.5 * 2 ** 30);
   assert.equal(computeShare(vmProfile, true).kvmSlots, 1);
   assert.equal(computeShare(vmProfile, true).ephemeralBytes, 8 * 2 ** 30);
-  const format = (p: Pod) => (p.spec.containers as any[])[0].env.find(e => e.name === 'ORBIT_FORMAT').value;
+  const format = (p: Pod) => (p.spec.containers as any[])[0].env.find((e: { name: string; value: string }) => e.name === 'ORBIT_FORMAT').value;
   assert.equal(format(pod), '1');
   assert.equal(format(vmPod(true)), '0');
   assert.equal(podIdentityProblem(pod, identity, pvcUid), null);
@@ -79,6 +79,19 @@ test('VM Pod has the native network sidecar, only the four volumes, the KVM slot
 
 test('admission accepts the VM shape and rejects each variation', () => {
   assert.equal(decide(vmPod()).allowed, true);
+  const defaulted = vmPod();
+  const spec = defaulted.spec as any;
+  Object.assign(spec, { schedulerName: 'default-scheduler', serviceAccountName: 'default', serviceAccount: 'default',
+    priority: 0, preemptionPolicy: 'PreemptLowerPriority' });
+  spec.tolerations = [...spec.tolerations, ...['not-ready', 'unreachable'].map(node => ({
+    key: 'node.kubernetes.io/' + node, operator: 'Exists', effect: 'NoExecute', tolerationSeconds: 300,
+  }))];
+  for (const container of [...spec.initContainers, ...spec.containers]) {
+    container.terminationMessagePath = '/dev/termination-log';
+    container.terminationMessagePolicy = 'File';
+  }
+  defaulted.metadata.annotations!['container.apparmor.security.beta.kubernetes.io/net'] = 'localhost/orbit-win-passt';
+  assert.equal(decide(defaulted).allowed, true);
   assert.equal(decide(vmPod(true), { ...mapping, volumeInitializedAt: new Date() }).allowed, true);
   assert.equal(decide(vmPod(), { ...mapping, vmShape: false }).allowed, false);
   assert.equal(decide(vmPod(), mapping, 'other').allowed, false);
@@ -117,6 +130,14 @@ test('admission accepts the VM shape and rejects each variation', () => {
     hostPID: p => p.spec.hostPID = true,
     hostIPC: p => p.spec.hostIPC = true,
   };
+  const before = vmPod();
+  const resized = structuredClone(before);
+  (resized.spec.containers as any[])[0].resources.limits.memory = '4Gi';
+  const update = decidePodAdmission({
+    uid: 'review', operation: 'UPDATE', subResource: 'resize', namespace: identity.namespace,
+    oldObject: before, object: resized,
+  }, new Map([[mapping.pvcName, mapping]]), { namespace: identity.namespace, managerUsername: TEST_MANAGER_USERNAME, image: profile.runner.image, profile: vmProfile });
+  assert.equal(update.allowed, false);
   for (const [name, mutate] of Object.entries(mutations)) {
     const pod = vmPod();
     mutate(pod);

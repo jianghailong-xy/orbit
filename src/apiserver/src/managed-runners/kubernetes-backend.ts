@@ -157,7 +157,7 @@ function exitOf(pod: Pod): ManagedInstance['exit'] {
   const all = [...ended(pod.status?.initContainerStatuses), ...runner];
   if (all.length === 0) return storageFull ? { code: null, outOfMemory: false, storageFull } : null;
   return {
-    code: (runner[0] ?? all[0]).exitCode ?? null,
+    code: (isManagedVmPod(pod) ? runner[0]?.exitCode : (runner[0] ?? all[0]).exitCode) ?? null,
     outOfMemory: all.some((t) => t.reason === 'OOMKilled' && t.exitCode === 137),
     ...(storageFull ? { storageFull } : {}),
   };
@@ -222,6 +222,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
   const omittedVolumeInit = !isManagedVmPod(pod) && !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
   return {
     name: pod.metadata.name,
+    ...(isManagedVmPod(pod) ? { vmShape: true as const } : {}),
     uid: pod.metadata.uid!,
     node: pod.spec.nodeName ?? null,
     phase: pod.status?.phase,

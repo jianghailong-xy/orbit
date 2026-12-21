@@ -50,7 +50,7 @@ export interface ManagedRunnerReservation {
   /** `size`: the Cloud Runner size the share was taken for, and its instance is built at — the mapping's own
    *  (managed-runner-size.ts `ownSize`), or null for the profile's; absent from a share taken before sizes, which was
    *  the profile's. */
-  compute: (ComputeAmounts & { reservedAt: string; generation: number; size?: ManagedRunnerSizeAmounts | null; vmShape?: boolean }) | null;
+  compute: (ComputeAmounts & { reservedAt: string; generation: number; size?: ManagedRunnerSizeAmounts | null; vmShape?: boolean; shapeExtra?: ComputeAmounts }) | null;
 }
 
 /** The dimensions a refusal names, in the order a reason lists them. */
@@ -432,6 +432,23 @@ export async function reserveShapeChange(
     await releaseCapacity(db, poolId, wanted, null);
     return { reservation };
   }
+  const currentVm = held.vmShape ?? !!held.kvmSlots;
+  // A change cancelled before the old instance drains gives its pending overhead back immediately.
+  if (currentVm === !!wanted.kvmSlots && held.shapeExtra) {
+    const { shapeExtra, vmShape, ...current } = held;
+    await releaseCapacity(db, poolId, shapeExtra, null);
+    return { reservation: {
+      ...reservation!,
+      compute: {
+        ...current,
+        cpuMillis: current.cpuMillis - shapeExtra.cpuMillis,
+        memoryBytes: current.memoryBytes - shapeExtra.memoryBytes,
+        ephemeralBytes: current.ephemeralBytes - shapeExtra.ephemeralBytes,
+        kvmSlots: (current.kvmSlots ?? 0) - (shapeExtra.kvmSlots ?? 0),
+      },
+    } };
+  }
+  if (currentVm === !!wanted.kvmSlots) return { reservation };
   const extra: ComputeAmounts = {
     cpuMillis: Math.max(0, wanted.cpuMillis - held.cpuMillis),
     memoryBytes: Math.max(0, wanted.memoryBytes - held.memoryBytes),
@@ -444,7 +461,8 @@ export async function reserveShapeChange(
     ...reservation!,
     compute: {
       ...held,
-      vmShape: held.vmShape ?? !!held.kvmSlots,
+      vmShape: currentVm,
+      shapeExtra: extra,
       cpuMillis: held.cpuMillis + extra.cpuMillis,
       memoryBytes: held.memoryBytes + extra.memoryBytes,
       ephemeralBytes: held.ephemeralBytes + extra.ephemeralBytes,

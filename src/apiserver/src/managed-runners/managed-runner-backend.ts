@@ -172,6 +172,8 @@ export type ManagedImageChannel = 'latest' | 'stable';
 
 /** A runner's instance, as found under its name. */
 export interface ManagedInstance {
+  /** The instance itself uses the VM runner Pod shape. */
+  readonly vmShape?: true;
   /** Its fixed name. Recorded as `podName`. */
   readonly name: string;
   /** Its own identity, never reused (Kubernetes: the Pod UID). Recorded as `podUid`. */

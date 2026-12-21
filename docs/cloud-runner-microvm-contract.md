@@ -113,7 +113,8 @@ RuntimeClass is added or changed.
 the VMM's threads). Memory: request the runc shape's request; **limit = the guest's RAM (size + 1 GiB)
 plus a 512 MiB Pod overhead** for the VMM, passt, the launcher and the tmpfs volumes — finding 13 measured
 the host holding 4.9 GiB for a 4.5 GiB guest, and the limit must never let the cgroup OOM killer reach the
-VMM because the guest filled its own memory. The KVM slot is requested and limited 1. The manager reserves the entire VM Pod memory limit, including overhead, against
+VMM because the guest filled its own memory. The KVM slot is requested and limited 1.
+The manager reserves the entire VM Pod memory limit, including overhead, against
 `capacity.compute.memory`, 8 GiB against ephemeral storage, and one slot against
 `capacity.compute.kvmSlots` (zero by default). The sidecar's CPU and memory requests and limits come
 out of the Pod's total. The image's entrypoint runs the launcher; the manager supplies `VCPUS`
@@ -448,8 +449,8 @@ resize is. It takes effect at the next generation: a running runner is recreated
 way a resized one is (`resizeWhenIdle` — after its sessions drain, never mid-session), and the way back to
 runc is clearing the flag and letting it wake. A live generation's reservation holds the larger of
 the old and new amounts until it stops; a sleeping runner checks capacity and reserves again on
-wake. A change during Pod or credential provisioning is refused (§8 Manager: "Rollback is a wake under the old shape, on the
-same PVC").
+wake. Cancelling a pending change releases its extra capacity. A change during Pod or credential
+provisioning is refused (§8 Manager: "Rollback is a wake under the old shape, on the same PVC").
 
 **Admission** (`managed-runner-admission.ts`): the guard learns the VM template as a second allowed shape
 — it resolves `blk.orbit.dev` inline volumes to their mapping by the `runner` attribute and applies the

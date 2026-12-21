@@ -517,6 +517,7 @@ export function buildManagedVmPod(
   const cpuRequest = quantityUnits(requests.cpu, 'milli')!;
   const cpuLimit = quantityUnits(limits.cpu, 'milli')!;
   const netCpu = Math.min(5, Math.floor(cpuRequest / 2));
+  const netCpuLimit = Math.max(netCpu, Math.min(100, Math.floor(cpuLimit / 10)));
   const memory = (bytes: number) => bytes % 2 ** 30 === 0 ? `${bytes / 2 ** 30}Gi` : bytes % MiB === 0 ? `${bytes / MiB}Mi` : String(bytes);
   const cpu = (millis: number) => millis % 1000 === 0 ? String(millis / 1000) : `${millis}m`;
   const security = { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } };
@@ -548,7 +549,7 @@ export function buildManagedVmPod(
           seccompProfile: { type: 'Localhost', localhostProfile: 'profiles/orbit-win-passt.json' },
           appArmorProfile: { type: 'Localhost', localhostProfile: 'orbit-win-passt' },
         },
-        resources: { requests: { cpu: cpu(netCpu), memory: memory(netRequest) }, limits: { cpu: cpu(netCpu), memory: memory(netLimit) } },
+        resources: { requests: { cpu: cpu(netCpu), memory: memory(netRequest) }, limits: { cpu: cpu(netCpuLimit), memory: memory(netLimit) } },
         volumeMounts: [vmMount],
       }],
       containers: [{
@@ -563,7 +564,7 @@ export function buildManagedVmPod(
         ],
         resources: {
           requests: { cpu: cpu(cpuRequest - netCpu), memory: memory(memoryRequest - netRequest), 'ephemeral-storage': storageQuantity(VM_SCRATCH_BYTES), [vm.kvmResourceName]: '1' },
-          limits: { cpu: cpu(cpuLimit - netCpu), memory: memory(podBytes - netLimit), 'ephemeral-storage': storageQuantity(VM_SCRATCH_BYTES), [vm.kvmResourceName]: '1' },
+          limits: { cpu: cpu(cpuLimit - netCpuLimit), memory: memory(podBytes - netLimit), 'ephemeral-storage': storageQuantity(VM_SCRATCH_BYTES), [vm.kvmResourceName]: '1' },
         },
         volumeMounts: [vmMount, { name: 'bootstrap', mountPath: BOOTSTRAP_MOUNT, readOnly: true },
           { name: 'scratch', mountPath: '/scratch' }, { name: 'blk', mountPath: '/run/orbit-blk', readOnly: true }],

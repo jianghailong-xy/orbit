@@ -302,6 +302,14 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
     message: 'The runner filled its temporary storage and was stopped, so it is being started again on the same data volume. Messages sent meanwhile wait for it.',
     retryable: true,
   },
+  VM_LAUNCH_CONFIG: {
+    message: 'The VM runner could not start because its launcher configuration is invalid. An operator needs to fix the configuration.',
+    retryable: false,
+  },
+  VM_VOLUME_SIGNATURE: {
+    message: 'The VM runner refused the data volume because its filesystem signature was unexpected. An operator needs to inspect the volume.',
+    retryable: false,
+  },
   POD_TERMINATED: {
     message: 'The runner instance stopped too often to be started again at once. It is started again by itself later while work is waiting for it, and a retry starts it now; the data volume is kept.',
     retryable: true,
@@ -1020,7 +1028,7 @@ export class ManagedRunnerManager {
    * read (`Step.verified`).
    */
   private async provisioning(start: ManagedRunner): Promise<Step> {
-    const drive = this.backend.computeShare(start).kvmSlots ? undefined : this.backend.driveMount;
+    const drive = this.backend.driveMount;
     const [{ mapping, volume }, credential, mount] = await settledInOrder([
       this.ensureVolume(start),
       start.pvcUid ? this.backend.readCredential(start) : Promise.resolve(null),
@@ -1881,6 +1889,10 @@ export class ManagedRunnerManager {
     const stopped = `managed runner ${mapping.id}: POD_TERMINATED: ${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation} `
       + `stopped in ${mapping.managementState} with exit code ${instance.exit?.code ?? 'unknown'}, ${cause}`;
     const stoppedOptions = { runnerOffline: true, interruptSessions };
+    if (instance.vmShape && (instance.exit?.code === 64 || instance.exit?.code === 71)) {
+      const code = instance.exit.code === 64 ? 'VM_LAUNCH_CONFIG' : 'VM_VOLUME_SIGNATURE';
+      return this.fail(mapping, code, `${detail}, launcher exit ${instance.exit.code}`, { ...recorded, attempt: mapping.attempt + 1 }, stoppedOptions);
+    }
     if (mapping.desiredState !== 'RUNNING') {
       this.log.warn(`${stopped}; its owner asked it to sleep, so it goes to sleep`);
       return {
@@ -2636,10 +2648,18 @@ export class ManagedRunnerManager {
    * caller waits (DRIVE_MOUNT_PENDING). It writes no mapping row.
    */
   private async driveMountInPlace(mapping: ManagedRunner, found: ManagedCredential | null): Promise<'IN_PLACE' | 'DELIVERED' | 'PENDING'> {
-    const drive = this.backend.computeShare(mapping).kvmSlots ? undefined : this.backend.driveMount;
+    const drive = this.backend.driveMount;
     if (!drive) return 'IN_PLACE';
     const mine = (read: ManagedCredential) => read.ownerId === mapping.ownerId && read.runnerId === mapping.runnerId;
     const current = (read: ManagedCredential) => mine(read) && read.generation === mapping.generation && !!read.token && !read.removing;
+    if (this.backend.computeShare(mapping).kvmSlots) {
+      // The VM's token lives in the bootstrap Secret. Remove the retired runc delivery if present.
+      if (!found) return 'IN_PLACE';
+      if (!mine(found)) throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
+      if (found.removing) return 'PENDING';
+      await drive.remove(mapping, found);
+      return 'PENDING';
+    }
     if (found && current(found)) return 'IN_PLACE';
     if (found && !mine(found)) {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
