@@ -4,6 +4,7 @@ import type { ProjectStartedCard as Started } from '@orbit/shared';
 import type { RecordedStandardSetConfirmation } from '../lib/acceptanceConfirmation';
 import { routeId } from '../lib/idCodec';
 import { startConfirmationProjectKey } from '../lib/projectStarted';
+import { useLocale } from '../lib/locale';
 import { AcceptanceReceiptFold } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { RunSettingsSummary } from './RunSettingsSummary';
@@ -107,6 +108,7 @@ export function ProjectStartedCard({
   /** Optional start confirmation record (defaults to `StartConfirmationCtx`). */
   confirmation?: RecordedStandardSetConfirmation | null;
 }) {
+  const { t } = useLocale();
   const [allTasks, setAllTasks] = useState(false);
   const startCtx = useContext(StartConfirmationCtx);
   const confirmed = (() => {
@@ -187,7 +189,7 @@ export function ProjectStartedCard({
         {confirmed ? <AcceptanceReceiptFold confirmation={confirmed} /> : null}
         <div className="psc-meta">
           {projectStartedBy(card)} · {PROJECT_STARTED_NOTIFICATION}
-          {ts ? ` · ${relTime(ts)}` : ''}
+          {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && (
           <div className="psc-undelivered">The session has not confirmed it received this.</div>

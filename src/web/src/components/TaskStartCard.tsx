@@ -2,6 +2,7 @@ import { useContext, useState, type ReactNode } from 'react';
 import { PlayCircleFilled, SafetyCertificateOutlined } from '@ant-design/icons';
 import type { TaskStartCard as Card } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import {
   TASK_START_AUTO_LABEL,
   TASK_START_CRITERIA_HEADING,
@@ -57,6 +58,7 @@ export function TaskStartCard({
   /** The queue's own line, while a resumed run's brief still waits behind a running turn. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   // An export is read on paper, where nothing can be opened: it gets the card open.
   const exporting = useContext(ExportCtx) != null;
   const [shown, setShown] = useState(false);
@@ -136,7 +138,7 @@ export function TaskStartCard({
         </div>
         <div className="tsc-meta">
           Task {taskPublic ?? card.taskId}
-          {ts ? ` · ${relTime(ts)}` : ''}
+          {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && (
           <div className="tsc-undelivered">The session has not confirmed it received this.</div>

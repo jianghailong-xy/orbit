@@ -2687,6 +2687,171 @@ extension OrbitL10n {
         public static let composerReplyLoginsKept = "sessions.composerReplyLoginsKept"
         public static let composerReplyAsItIs = "sessions.composerReplyAsItIs"
         public static let composerReplyNotCreated = "sessions.composerReplyNotCreated"
+        public static let consoleMoreSettingsTitle = "sessions.consoleMoreSettingsTitle"
+        public static let consoleMoreLinkOffTitle = "sessions.consoleMoreLinkOffTitle"
+        public static let consoleMoreLinkOffBody = "sessions.consoleMoreLinkOffBody"
+        public static let consoleMoreLinkOffAction = "sessions.consoleMoreLinkOffAction"
+        public static let consoleMoreCopyIdClick = "sessions.consoleMoreCopyIdClick"
+        public static let consoleMoreCopyIdTouch = "sessions.consoleMoreCopyIdTouch"
+        public static let consoleMoreNoVariables = "sessions.consoleMoreNoVariables"
+        public static let consoleMoreVariableReplaced = "sessions.consoleMoreVariableReplaced"
+        public static let consoleMoreVariablesNote = "sessions.consoleMoreVariablesNote"
+        public static let consoleMoreVariablesNoteSwipe = "sessions.consoleMoreVariablesNoteSwipe"
+        public static let consoleMoreNewVariable = "sessions.consoleMoreNewVariable"
+        public static let consoleMoreEditVariable = "sessions.consoleMoreEditVariable"
+        public static let consoleMoreNameRequired = "sessions.consoleMoreNameRequired"
+        public static let consoleMoreNameReserved = "sessions.consoleMoreNameReserved"
+        public static let consoleMoreRestartQueued = "sessions.consoleMoreRestartQueued"
+        public static let consoleMoreRestartAfterTurn = "sessions.consoleMoreRestartAfterTurn"
+        public static let consoleMoreRestartingNow = "sessions.consoleMoreRestartingNow"
+        public static let consoleMoreRestartIdle = "sessions.consoleMoreRestartIdle"
+        public static let consoleMoreSettingsUnsupported = "sessions.consoleMoreSettingsUnsupported"
+        public static let consoleMoreSaveFailed = "sessions.consoleMoreSaveFailed"
+        public static let consoleMoreAwaitingRestart = "sessions.consoleMoreAwaitingRestart"
+        public static let cardsBusinessNotConnected = "sessions.cardsBusinessNotConnected"
+        public static let cardsBusinessOther = "sessions.cardsBusinessOther"
+        public static let cardsBusinessOpenRun = "sessions.cardsBusinessOpenRun"
+        public static let cardsBusinessConfirmDone = "sessions.cardsBusinessConfirmDone"
+        public static let cardsBusinessSendBack = "sessions.cardsBusinessSendBack"
+        public static let cardsBusinessApproveCriteria = "sessions.cardsBusinessApproveCriteria"
+        public static let cardsBusinessKeepCriteria = "sessions.cardsBusinessKeepCriteria"
+        public static let cardsBusinessConfirmCriteria = "sessions.cardsBusinessConfirmCriteria"
+        public static let cardsBusinessRestartTask = "sessions.cardsBusinessRestartTask"
+        public static let cardsBusinessConfirmTaskTitle = "sessions.cardsBusinessConfirmTaskTitle"
+        public static let cardsBusinessAskedForMore = "sessions.cardsBusinessAskedForMore"
+        public static let cardsBusinessEvidenceTitle = "sessions.cardsBusinessEvidenceTitle"
+        public static let cardsBusinessCriteriaTitle = "sessions.cardsBusinessCriteriaTitle"
+        public static let cardsBusinessProjectCriteria = "sessions.cardsBusinessProjectCriteria"
+        public static let cardsBusinessMergeCheckTitle = "sessions.cardsBusinessMergeCheckTitle"
+        public static let cardsBusinessThisLanding = "sessions.cardsBusinessThisLanding"
+        public static let cardsBusinessNewWorkspaceBadge = "sessions.cardsBusinessNewWorkspaceBadge"
+        public static let cardsBusinessNewProviderBadge = "sessions.cardsBusinessNewProviderBadge"
+        public static let cardsBusinessRecorded = "sessions.cardsBusinessRecorded"
+        public static let attachmentOpenFailed = "sessions.attachmentOpenFailed"
+        public static let attachmentActionFailed = "sessions.attachmentActionFailed"
+        public static let attachmentLoading = "sessions.attachmentLoading"
+        public static let attachmentSaveToFiles = "sessions.attachmentSaveToFiles"
+        public static let attachmentOpenElsewhere = "sessions.attachmentOpenElsewhere"
+        public static let attachmentCopyFile = "sessions.attachmentCopyFile"
+        public static let attachmentShareFile = "sessions.attachmentShareFile"
+        public static let attachmentNoPreview = "sessions.attachmentNoPreview"
+        public static let attachmentCannotPreview = "sessions.attachmentCannotPreview"
+        public static let attachmentCannotPreviewHint = "sessions.attachmentCannotPreviewHint"
+        public static let attachmentPreviewOrOpen = "sessions.attachmentPreviewOrOpen"
+        public static let attachmentPreviewFile = "sessions.attachmentPreviewFile"
+        public static let attachmentImportEmpty = "sessions.attachmentImportEmpty"
+        public static let attachmentImportPermission = "sessions.attachmentImportPermission"
+        public static let attachmentImportConvert = "sessions.attachmentImportConvert"
+        public static let attachmentImportUnreadable = "sessions.attachmentImportUnreadable"
+        public static let transcriptViewerDismiss = "sessions.transcriptViewerDismiss"
+        public static let transcriptViewerActions = "sessions.transcriptViewerActions"
+        public static let transcriptViewerUnavailable = "sessions.transcriptViewerUnavailable"
+        public static let readerLinkOpen = "sessions.readerLinkOpen"
+        public static let readerLinkNoApp = "sessions.readerLinkNoApp"
+        public static let readerLinkUnavailable = "sessions.readerLinkUnavailable"
+        public static let readerLinkImageRetry = "sessions.readerLinkImageRetry"
+        public static let markdownOutputClose = "sessions.markdownOutputClose"
+        public static let markdownOutputSave = "sessions.markdownOutputSave"
+        public static let markdownOutputSelect = "sessions.markdownOutputSelect"
+        public static let markdownOutputSaveFailed = "sessions.markdownOutputSaveFailed"
+        public static let orbitLinkNotAvailable = "sessions.orbitLinkNotAvailable"
+        public static let orbitLinkUnavailableReason = "sessions.orbitLinkUnavailableReason"
+        public static let orbitLinkUnassigned = "sessions.orbitLinkUnassigned"
+        public static let orbitLinkNeverRun = "sessions.orbitLinkNeverRun"
+        public static let orbitLinkNoAnchor = "sessions.orbitLinkNoAnchor"
+        public static let orbitLinkOpen = "sessions.orbitLinkOpen"
+        public static let orbitLinkNoTasks = "sessions.orbitLinkNoTasks"
+        public static let orbitLinkTaskList = "sessions.orbitLinkTaskList"
+        public static let orbitLinkStalled = "sessions.orbitLinkStalled"
+        public static let orbitLinkRuns = "sessions.orbitLinkRuns"
+        public static let orbitLinkTurns = "sessions.orbitLinkTurns"
+        public static let orbitLinkTasks = "sessions.orbitLinkTasks"
+        public static let orbitLinkLastRun = "sessions.orbitLinkLastRun"
+        public static let orbitLinkLastRunTurns = "sessions.orbitLinkLastRunTurns"
+        public static let orbitLinkActiveRun = "sessions.orbitLinkActiveRun"
+        public static let orbitLinkCountDone = "sessions.orbitLinkCountDone"
+        public static let orbitLinkRun = "sessions.orbitLinkRun"
+        public static let orbitLinkRunStarted = "sessions.orbitLinkRunStarted"
+        public static let deliveryLineEvidenceSubmitted = "sessions.deliveryLineEvidenceSubmitted"
+        public static let deliveryLineEvidenceMovedIn = "sessions.deliveryLineEvidenceMovedIn"
+        public static let deliveryLineDependentReady = "sessions.deliveryLineDependentReady"
+        public static let deliveryLineDispatchRefused = "sessions.deliveryLineDispatchRefused"
+        public static let deliveryLineBlockerRaised = "sessions.deliveryLineBlockerRaised"
+        public static let deliveryLineRunStopped = "sessions.deliveryLineRunStopped"
+        public static let deliveryLineCriterionUnlanded = "sessions.deliveryLineCriterionUnlanded"
+        public static let deliveryLineLanded = "sessions.deliveryLineLanded"
+        public static let deliveryLineLandedHeld = "sessions.deliveryLineLandedHeld"
+        public static let deliveryLineLandedDone = "sessions.deliveryLineLandedDone"
+        public static let deliveryLineLooksFinished = "sessions.deliveryLineLooksFinished"
+        public static let deliveryLineSettledUnmerged = "sessions.deliveryLineSettledUnmerged"
+        public static let deliveryLineMerged = "sessions.deliveryLineMerged"
+        public static let deliveryLineCriteriaApproved = "sessions.deliveryLineCriteriaApproved"
+        public static let deliveryLineCriteriaRejected = "sessions.deliveryLineCriteriaRejected"
+        public static let deliveryLineNobodyHasThis = "sessions.deliveryLineNobodyHasThis"
+        public static let deliveryLineEvidenceUndecided = "sessions.deliveryLineEvidenceUndecided"
+        public static let deliveryLineSentToSession = "sessions.deliveryLineSentToSession"
+        public static let deliveryLineSessionTold = "sessions.deliveryLineSessionTold"
+        public static let decisionRailOpenQuestions = "sessions.decisionRailOpenQuestions"
+        public static let decisionRailUnread = "sessions.decisionRailUnread"
+        public static let decisionRailWaitingOnYou = "sessions.decisionRailWaitingOnYou"
+        public static let decisionRailWaitingCount = "sessions.decisionRailWaitingCount"
+        public static let decisionRailNeedsDecision = "sessions.decisionRailNeedsDecision"
+        public static let decisionRailResubmit = "sessions.decisionRailResubmit"
+        public static let decisionRailReadyToStart = "sessions.decisionRailReadyToStart"
+        public static let decisionRailConfirmDone = "sessions.decisionRailConfirmDone"
+        public static let decisionRailWeakening = "sessions.decisionRailWeakening"
+        public static let decisionRailGoToCard = "sessions.decisionRailGoToCard"
+        public static let decisionRailGoToNext = "sessions.decisionRailGoToNext"
+        public static let decisionRailNoCriterion = "sessions.decisionRailNoCriterion"
+        public static let decisionRailRevision = "sessions.decisionRailRevision"
+        public static let decisionRailNoDecision = "sessions.decisionRailNoDecision"
+        public static let decisionRailWaitingAction = "sessions.decisionRailWaitingAction"
+        public static let reviewCardOpen = "sessions.reviewCardOpen"
+        public static let planUsageRemaining = "sessions.planUsageRemaining"
+        public static let planUsageExtra = "sessions.planUsageExtra"
+        public static let planUsageExtraUsed = "sessions.planUsageExtraUsed"
+        public static let planUsageOpenClaude = "sessions.planUsageOpenClaude"
+        public static let planUsageResetsLeft = "sessions.planUsageResetsLeft"
+        public static let planUsageResetsMaybe = "sessions.planUsageResetsMaybe"
+        public static let managedNoticeAttemptAt = "sessions.managedNoticeAttemptAt"
+        public static let managedNoticeAttemptDue = "sessions.managedNoticeAttemptDue"
+        public static let managedNoticeNeedsModel = "sessions.managedNoticeNeedsModel"
+        public static let managedNoticeNeedsModelDetail = "sessions.managedNoticeNeedsModelDetail"
+        public static let managedNoticeConnectModel = "sessions.managedNoticeConnectModel"
+        public static let managedNoticeOpen = "sessions.managedNoticeOpen"
+        public static let managedNoticeRegisterOwn = "sessions.managedNoticeRegisterOwn"
+        public static let listSheetTitle = "sessions.listSheetTitle"
+        public static let listSheetCloseHint = "sessions.listSheetCloseHint"
+        public static let listSheetResults = "sessions.listSheetResults"
+        public static let listSheetScope = "sessions.listSheetScope"
+        public static let listSheetInAgent = "sessions.listSheetInAgent"
+        public static let consoleMoreCallsOf = "sessions.consoleMoreCallsOf"
+        public static let consoleMoreSpentOf = "sessions.consoleMoreSpentOf"
+        public static let consoleMoreHiddenCalls = "sessions.consoleMoreHiddenCalls"
+        public static let consoleMoreCantComplete = "sessions.consoleMoreCantComplete"
+        public static let consoleMoreCompleteFailed = "sessions.consoleMoreCompleteFailed"
+        public static let consoleMoreCantOpen = "sessions.consoleMoreCantOpen"
+        public static let consoleMorePurgeFailed = "sessions.consoleMorePurgeFailed"
+        public static let consoleMoreTagCreateFailed = "sessions.consoleMoreTagCreateFailed"
+        public static let consoleMoreTagUpdateFailed = "sessions.consoleMoreTagUpdateFailed"
+        public static let consoleMoreTagDeleteFailed = "sessions.consoleMoreTagDeleteFailed"
+        public static let consoleMoreStartingRun = "sessions.consoleMoreStartingRun"
+        public static let consoleMoreStartAgainFailed = "sessions.consoleMoreStartAgainFailed"
+        public static let consoleMoreMoveFailed = "sessions.consoleMoreMoveFailed"
+        public static let consoleMoreAccountResumeFailed = "sessions.consoleMoreAccountResumeFailed"
+        public static let consoleMoreChangeFailed = "sessions.consoleMoreChangeFailed"
+        public static let consoleMoreResumeUnverified = "sessions.consoleMoreResumeUnverified"
+        public static let consoleMoreRetrying = "sessions.consoleMoreRetrying"
+        public static let consoleMoreStartFailed = "sessions.consoleMoreStartFailed"
+        public static let consoleMoreInterruptFailed = "sessions.consoleMoreInterruptFailed"
+        public static let consoleMoreRetryFailed = "sessions.consoleMoreRetryFailed"
+        public static let consoleMoreSendAsWrittenFailed = "sessions.consoleMoreSendAsWrittenFailed"
+        public static let consoleMoreAttachmentsUnread = "sessions.consoleMoreAttachmentsUnread"
+        public static let consoleMoreFileUnreadable = "sessions.consoleMoreFileUnreadable"
+        public static let consoleMorePasteUnreadable = "sessions.consoleMorePasteUnreadable"
+        public static let consoleMoreDriveUploadFailed = "sessions.consoleMoreDriveUploadFailed"
+        public static let consoleMoreReplyFailed = "sessions.consoleMoreReplyFailed"
+        public static let consoleMoreApprovalFailed = "sessions.consoleMoreApprovalFailed"
     }
 
     static let sessionsEn: [String: [Node]] = [
@@ -5376,6 +5541,171 @@ extension OrbitL10n {
         "sessions.composerReplyLoginsKept": [.text("Keeping the saved logins: "), .arg("title")],
         "sessions.composerReplyAsItIs": [.text("Leaving it as it is: "), .arg("title")],
         "sessions.composerReplyNotCreated": [.text("Not creating: "), .arg("title")],
+        "sessions.consoleMoreSettingsTitle": [.text("Session Settings")],
+        "sessions.consoleMoreLinkOffTitle": [.text("Turn off the public link?")],
+        "sessions.consoleMoreLinkOffBody": [.text("The link stops working at once. Turning it on again makes a new link.")],
+        "sessions.consoleMoreLinkOffAction": [.text("Turn Off")],
+        "sessions.consoleMoreCopyIdClick": [.text("Right-click an ID to copy it.")],
+        "sessions.consoleMoreCopyIdTouch": [.text("Touch and hold an ID to copy it.")],
+        "sessions.consoleMoreNoVariables": [.text("No variables of this session's own.")],
+        "sessions.consoleMoreVariableReplaced": [.text("Replaced by this session's")],
+        "sessions.consoleMoreVariablesNote": [.text("A session variable with the same name replaces the workspace's.")],
+        "sessions.consoleMoreVariablesNoteSwipe": [.text("A session variable with the same name replaces the workspace's. Swipe left to delete.")],
+        "sessions.consoleMoreNewVariable": [.text("New Variable")],
+        "sessions.consoleMoreEditVariable": [.text("Edit Variable")],
+        "sessions.consoleMoreNameRequired": [.text("Give the variable a name.")],
+        "sessions.consoleMoreNameReserved": [.text("ORBIT_ variables are set by Orbit.")],
+        "sessions.consoleMoreRestartQueued": [.text("The engine restarts with the new variables.")],
+        "sessions.consoleMoreRestartAfterTurn": [.text("Orbit restarts it when this turn ends. The conversation is kept.")],
+        "sessions.consoleMoreRestartingNow": [.text("Orbit is restarting it now. The conversation is kept.")],
+        "sessions.consoleMoreRestartIdle": [.text("Orbit restarts the engine with the new variables. The conversation is kept.")],
+        "sessions.consoleMoreSettingsUnsupported": [.text("This server doesn't offer session settings yet.")],
+        "sessions.consoleMoreSaveFailed": [.text("Couldn't save")],
+        "sessions.consoleMoreAwaitingRestart": [.text("Waiting for a restart")],
+        "sessions.cardsBusinessNotConnected": [.text("Conversation discussion is not connected yet.")],
+        "sessions.cardsBusinessOther": [.text("Other")],
+        "sessions.cardsBusinessOpenRun": [.text("Open the run")],
+        "sessions.cardsBusinessConfirmDone": [.text("Confirm done")],
+        "sessions.cardsBusinessSendBack": [.text("Send back")],
+        "sessions.cardsBusinessApproveCriteria": [.text("Approve changes")],
+        "sessions.cardsBusinessKeepCriteria": [.text("Keep current criteria")],
+        "sessions.cardsBusinessConfirmCriteria": [.text("Confirm criteria")],
+        "sessions.cardsBusinessRestartTask": [.text("Restart the task")],
+        "sessions.cardsBusinessConfirmTaskTitle": [.text("Confirm this task is done?")],
+        "sessions.cardsBusinessAskedForMore": [.text("Asked for more")],
+        "sessions.cardsBusinessEvidenceTitle": [.text("Completion evidence")],
+        "sessions.cardsBusinessCriteriaTitle": [.text("Change the criteria?")],
+        "sessions.cardsBusinessProjectCriteria": [.text("Project criteria")],
+        "sessions.cardsBusinessMergeCheckTitle": [.text("Change project integration settings?")],
+        "sessions.cardsBusinessThisLanding": [.text("this landing")],
+        "sessions.cardsBusinessNewWorkspaceBadge": [.text("new workspace")],
+        "sessions.cardsBusinessNewProviderBadge": [.text("new provider")],
+        "sessions.cardsBusinessRecorded": [.text("Recorded")],
+        "sessions.attachmentOpenFailed": [.text("Couldn't open that file. Retry or open it in another app.")],
+        "sessions.attachmentActionFailed": [.text("Couldn't open or save this file. Check access and try again.")],
+        "sessions.attachmentLoading": [.text("Loading file…")],
+        "sessions.attachmentSaveToFiles": [.text("Save to Files")],
+        "sessions.attachmentOpenElsewhere": [.text("Open in another app")],
+        "sessions.attachmentCopyFile": [.text("Copy file")],
+        "sessions.attachmentShareFile": [.text("Share file")],
+        "sessions.attachmentNoPreview": [.text("No preview available")],
+        "sessions.attachmentCannotPreview": [.text("This file can’t be previewed here.")],
+        "sessions.attachmentCannotPreviewHint": [.text("Save it to Files or open it in another app.")],
+        "sessions.attachmentPreviewOrOpen": [.text("Preview or open this file")],
+        "sessions.attachmentPreviewFile": [.text("Preview file")],
+        "sessions.attachmentImportEmpty": [.text("File is empty")],
+        "sessions.attachmentImportPermission": [.text("File permission expired. Select the file again.")],
+        "sessions.attachmentImportConvert": [.text("Couldn't convert this image.")],
+        "sessions.attachmentImportUnreadable": [.text("Couldn't read this image.")],
+        "sessions.transcriptViewerDismiss": [.text("Dismiss image")],
+        "sessions.transcriptViewerActions": [.text("Image actions")],
+        "sessions.transcriptViewerUnavailable": [.text("Image unavailable")],
+        "sessions.readerLinkOpen": [.text("Open link")],
+        "sessions.readerLinkNoApp": [.text("No application can open this link.")],
+        "sessions.readerLinkUnavailable": [.text("This file or link is unavailable on this device.")],
+        "sessions.readerLinkImageRetry": [.text("Image unavailable · Retry")],
+        "sessions.markdownOutputClose": [.text("Close output")],
+        "sessions.markdownOutputSave": [.text("Save text")],
+        "sessions.markdownOutputSelect": [.text("Select a portion to copy, or save the complete text.")],
+        "sessions.markdownOutputSaveFailed": [.text("Couldn't save text. Try another destination.")],
+        "sessions.orbitLinkNotAvailable": [.text("Not available")],
+        "sessions.orbitLinkUnavailableReason": [.text("Deleted, or not in this account.")],
+        "sessions.orbitLinkUnassigned": [.text("Unassigned")],
+        "sessions.orbitLinkNeverRun": [.text("never run")],
+        "sessions.orbitLinkNoAnchor": [.text("No anchor")],
+        "sessions.orbitLinkOpen": [.text("Open")],
+        "sessions.orbitLinkNoTasks": [.text("No tasks yet")],
+        "sessions.orbitLinkTaskList": [.text("Task list")],
+        "sessions.orbitLinkStalled": [.plural("count", ["one": [.arg("shown"), .text(" task is ready, but nothing is running.")], "other": [.arg("shown"), .text(" tasks are ready, but nothing is running.")]])],
+        "sessions.orbitLinkRuns": [.plural("count", ["one": [.arg("shown"), .text(" run")], "other": [.arg("shown"), .text(" runs")]])],
+        "sessions.orbitLinkTurns": [.plural("count", ["one": [.arg("shown"), .text(" turn")], "other": [.arg("shown"), .text(" turns")]])],
+        "sessions.orbitLinkTasks": [.plural("count", ["one": [.arg("shown"), .text(" task")], "other": [.arg("shown"), .text(" tasks")]])],
+        "sessions.orbitLinkLastRun": [.text("last "), .arg("word")],
+        "sessions.orbitLinkLastRunTurns": [.text("last "), .arg("word"), .text(", "), .arg("turns")],
+        "sessions.orbitLinkActiveRun": [.text("run "), .arg("number")],
+        "sessions.orbitLinkCountDone": [.arg("count"), .text(" done")],
+        "sessions.orbitLinkRun": [.text("Run")],
+        "sessions.orbitLinkRunStarted": [.text("Run started")],
+        "sessions.deliveryLineEvidenceSubmitted": [.text("Evidence revision "), .arg("revision"), .text(" submitted: "), .arg("task")],
+        "sessions.deliveryLineEvidenceMovedIn": [.text("Evidence revision "), .arg("revision"), .text(" moved in: "), .arg("task")],
+        "sessions.deliveryLineDependentReady": [.text("Can start now: "), .arg("task")],
+        "sessions.deliveryLineDispatchRefused": [.text("Could not start: "), .arg("task")],
+        "sessions.deliveryLineBlockerRaised": [.text("Blocker raised: "), .arg("task")],
+        "sessions.deliveryLineRunStopped": [.text("Run stopped: "), .arg("task")],
+        "sessions.deliveryLineCriterionUnlanded": [.plural("count", ["one": [.text("Work not on main yet: "), .arg("count"), .text(" task")], "other": [.text("Work not on main yet: "), .arg("count"), .text(" tasks")]])],
+        "sessions.deliveryLineLanded": [.plural("count", ["one": [.text("The only criterion landed")], "other": [.text("All "), .arg("count"), .text(" criteria landed")]])],
+        "sessions.deliveryLineLandedHeld": [.plural("count", ["one": [.text("The only criterion landed, Done held back")], "other": [.text("All "), .arg("count"), .text(" criteria landed, Done held back")]])],
+        "sessions.deliveryLineLandedDone": [.plural("count", ["one": [.text("The only criterion landed, recorded Done")], "other": [.text("All "), .arg("count"), .text(" criteria landed, recorded Done")]])],
+        "sessions.deliveryLineLooksFinished": [.text("Looks finished, not recorded Done")],
+        "sessions.deliveryLineSettledUnmerged": [.plural("count", ["one": [.text("Settled with work not on main: "), .arg("count"), .text(" commit")], "other": [.text("Settled with work not on main: "), .arg("count"), .text(" commits")]])],
+        "sessions.deliveryLineMerged": [.plural("count", ["one": [.text("Merged into main: "), .arg("count"), .text(" task")], "other": [.text("Merged into main: "), .arg("count"), .text(" tasks")]])],
+        "sessions.deliveryLineCriteriaApproved": [.text("Criteria proposal approved")],
+        "sessions.deliveryLineCriteriaRejected": [.text("Criteria proposal rejected")],
+        "sessions.deliveryLineNobodyHasThis": [.text("Nobody has this: "), .arg("task")],
+        "sessions.deliveryLineEvidenceUndecided": [.text("Evidence still undecided: "), .arg("task")],
+        "sessions.deliveryLineSentToSession": [.text("Sent to this session · "), .arg("time")],
+        "sessions.deliveryLineSessionTold": [.text("What this session was told")],
+        "sessions.decisionRailOpenQuestions": [.text("Open questions")],
+        "sessions.decisionRailUnread": [.text("Open questions: this queue could not be read.")],
+        "sessions.decisionRailWaitingOnYou": [.text("WAITING ON YOU")],
+        "sessions.decisionRailWaitingCount": [.arg("count"), .text(" waiting on you")],
+        "sessions.decisionRailNeedsDecision": [.arg("count"), .text(" needs your decision")],
+        "sessions.decisionRailResubmit": [.arg("count"), .text(" to resubmit")],
+        "sessions.decisionRailReadyToStart": [.text("Ready to start")],
+        "sessions.decisionRailConfirmDone": [.text("Confirm done: "), .arg("title")],
+        "sessions.decisionRailWeakening": [.text("A weakening change to this project’s ruler needs your decision")],
+        "sessions.decisionRailGoToCard": [.text("Go to its card")],
+        "sessions.decisionRailGoToNext": [.text("Go to the next card")],
+        "sessions.decisionRailNoCriterion": [.text("no stated criterion")],
+        "sessions.decisionRailRevision": [.text("rev "), .arg("revision")],
+        "sessions.decisionRailNoDecision": [.text("no decision can be recorded about this evidence")],
+        "sessions.decisionRailWaitingAction": [.text("This is your own submission, and you are the one who can clear it: submit another evidence revision quoting the project criterion this work serves. Until you do, no decision can be recorded here — not by this session and not by any other.")],
+        "sessions.reviewCardOpen": [.text("Open to review")],
+        "sessions.planUsageRemaining": [.arg("percent"), .text("% remaining")],
+        "sessions.planUsageExtra": [.text("Extra usage")],
+        "sessions.planUsageExtraUsed": [.arg("amount"), .text(" used")],
+        "sessions.planUsageOpenClaude": [.text("Open claude.ai usage")],
+        "sessions.planUsageResetsLeft": [.plural("count", ["one": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly reset to use on claude.ai.")], "other": [.text("Weekly limit nearly used. You have "), .arg("count"), .text(" weekly resets to use on claude.ai.")]])],
+        "sessions.planUsageResetsMaybe": [.text("Weekly limit nearly used. If your plan includes a weekly reset, you can use it on claude.ai.")],
+        "sessions.managedNoticeAttemptAt": [.text("Attempt "), .arg("attempt"), .text(" · next automatic try at "), .arg("time")],
+        "sessions.managedNoticeAttemptDue": [.text("Attempt "), .arg("attempt"), .text(" · next automatic try as soon as work is waiting")],
+        "sessions.managedNoticeNeedsModel": [.arg("runner"), .text(" needs a model")],
+        "sessions.managedNoticeNeedsModelDetail": [.text("Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.")],
+        "sessions.managedNoticeConnectModel": [.text("Connect a model")],
+        "sessions.managedNoticeOpen": [.text("Open "), .arg("runner")],
+        "sessions.managedNoticeRegisterOwn": [.text("Register your own machine")],
+        "sessions.listSheetTitle": [.text("Search Sessions")],
+        "sessions.listSheetCloseHint": [.text("Close (Esc)")],
+        "sessions.listSheetResults": [.plural("count", ["one": [.arg("count"), .text(" result")], "other": [.arg("count"), .text(" results")]])],
+        "sessions.listSheetScope": [.text("IDs, titles, messages, agents and tasks")],
+        "sessions.listSheetInAgent": [.text("in agent")],
+        "sessions.consoleMoreCallsOf": [.arg("done"), .text(" of "), .arg("total")],
+        "sessions.consoleMoreSpentOf": [.arg("spent"), .text(" of "), .arg("limit")],
+        "sessions.consoleMoreHiddenCalls": [.arg("count"), .text(" more")],
+        "sessions.consoleMoreCantComplete": [.text("This session can't be completed right now.")],
+        "sessions.consoleMoreCompleteFailed": [.text("Couldn't complete the session.")],
+        "sessions.consoleMoreCantOpen": [.text("This session can't be moved to Open right now.")],
+        "sessions.consoleMorePurgeFailed": [.text("Couldn't delete the session permanently.")],
+        "sessions.consoleMoreTagCreateFailed": [.text("Couldn't create the tag.")],
+        "sessions.consoleMoreTagUpdateFailed": [.text("Couldn't update the tag.")],
+        "sessions.consoleMoreTagDeleteFailed": [.text("Couldn't delete the tag.")],
+        "sessions.consoleMoreStartingRun": [.text("Starting a new run…")],
+        "sessions.consoleMoreStartAgainFailed": [.text("Couldn't start it again")],
+        "sessions.consoleMoreMoveFailed": [.text("Couldn't move this session")],
+        "sessions.consoleMoreAccountResumeFailed": [.text("Couldn't resume the account")],
+        "sessions.consoleMoreChangeFailed": [.text("Couldn't apply change")],
+        "sessions.consoleMoreResumeUnverified": [.text("Couldn't verify whether this session can resume. Check your connection and try again.")],
+        "sessions.consoleMoreRetrying": [.text("Connection problem — retrying…")],
+        "sessions.consoleMoreStartFailed": [.text("Couldn't start the session")],
+        "sessions.consoleMoreInterruptFailed": [.text("Interrupt failed")],
+        "sessions.consoleMoreRetryFailed": [.text("Retry failed")],
+        "sessions.consoleMoreSendAsWrittenFailed": [.text("Send as written failed")],
+        "sessions.consoleMoreAttachmentsUnread": [.text("Its attachments couldn't be read.")],
+        "sessions.consoleMoreFileUnreadable": [.text("Couldn't read "), .arg("name")],
+        "sessions.consoleMorePasteUnreadable": [.text("Couldn’t read the pasted image")],
+        "sessions.consoleMoreDriveUploadFailed": [.text("Couldn’t upload "), .arg("name"), .text(" to Drive")],
+        "sessions.consoleMoreReplyFailed": [.text("Reply failed")],
+        "sessions.consoleMoreApprovalFailed": [.text("Approval failed")],
     ]
 
     static let sessionsZhHans: [String: [Node]] = [
@@ -8065,5 +8395,170 @@ extension OrbitL10n {
         "sessions.composerReplyLoginsKept": [.text("保留已保存的登录状态："), .arg("title")],
         "sessions.composerReplyAsItIs": [.text("保持原样："), .arg("title")],
         "sessions.composerReplyNotCreated": [.text("不创建："), .arg("title")],
+        "sessions.consoleMoreSettingsTitle": [.text("会话设置")],
+        "sessions.consoleMoreLinkOffTitle": [.text("关闭公开链接？")],
+        "sessions.consoleMoreLinkOffBody": [.text("链接会立即失效。重新开启时会生成新的链接。")],
+        "sessions.consoleMoreLinkOffAction": [.text("关闭")],
+        "sessions.consoleMoreCopyIdClick": [.text("右键点按 ID 可复制。")],
+        "sessions.consoleMoreCopyIdTouch": [.text("长按 ID 可复制。")],
+        "sessions.consoleMoreNoVariables": [.text("此会话没有自己的变量。")],
+        "sessions.consoleMoreVariableReplaced": [.text("已被此会话的变量覆盖")],
+        "sessions.consoleMoreVariablesNote": [.text("同名的会话变量会覆盖工作区的变量。")],
+        "sessions.consoleMoreVariablesNoteSwipe": [.text("同名的会话变量会覆盖工作区的变量。向左轻扫可删除。")],
+        "sessions.consoleMoreNewVariable": [.text("新建变量")],
+        "sessions.consoleMoreEditVariable": [.text("编辑变量")],
+        "sessions.consoleMoreNameRequired": [.text("请为变量命名。")],
+        "sessions.consoleMoreNameReserved": [.text("以 ORBIT_ 开头的变量由 Orbit 设置。")],
+        "sessions.consoleMoreRestartQueued": [.text("引擎会使用新的变量重启。")],
+        "sessions.consoleMoreRestartAfterTurn": [.text("本轮结束后，Orbit 会重启引擎。对话会保留。")],
+        "sessions.consoleMoreRestartingNow": [.text("Orbit 正在重启引擎。对话会保留。")],
+        "sessions.consoleMoreRestartIdle": [.text("Orbit 会使用新的变量重启引擎。对话会保留。")],
+        "sessions.consoleMoreSettingsUnsupported": [.text("此服务器尚不支持会话设置。")],
+        "sessions.consoleMoreSaveFailed": [.text("无法保存")],
+        "sessions.consoleMoreAwaitingRestart": [.text("等待重启")],
+        "sessions.cardsBusinessNotConnected": [.text("对话讨论尚未连接。")],
+        "sessions.cardsBusinessOther": [.text("其他")],
+        "sessions.cardsBusinessOpenRun": [.text("打开该运行")],
+        "sessions.cardsBusinessConfirmDone": [.text("确认完成")],
+        "sessions.cardsBusinessSendBack": [.text("退回")],
+        "sessions.cardsBusinessApproveCriteria": [.text("批准变更")],
+        "sessions.cardsBusinessKeepCriteria": [.text("保留当前验收标准")],
+        "sessions.cardsBusinessConfirmCriteria": [.text("确认验收标准")],
+        "sessions.cardsBusinessRestartTask": [.text("重新启动任务")],
+        "sessions.cardsBusinessConfirmTaskTitle": [.text("确认此任务已完成？")],
+        "sessions.cardsBusinessAskedForMore": [.text("已要求补充")],
+        "sessions.cardsBusinessEvidenceTitle": [.text("完成证据")],
+        "sessions.cardsBusinessCriteriaTitle": [.text("更改验收标准？")],
+        "sessions.cardsBusinessProjectCriteria": [.text("项目验收标准")],
+        "sessions.cardsBusinessMergeCheckTitle": [.text("更改项目集成设置？")],
+        "sessions.cardsBusinessThisLanding": [.text("本次合入")],
+        "sessions.cardsBusinessNewWorkspaceBadge": [.text("新工作区")],
+        "sessions.cardsBusinessNewProviderBadge": [.text("新提供商")],
+        "sessions.cardsBusinessRecorded": [.text("已记录")],
+        "sessions.attachmentOpenFailed": [.text("无法打开该文件。请重试或在其他应用中打开。")],
+        "sessions.attachmentActionFailed": [.text("无法打开或保存此文件。请检查访问权限后重试。")],
+        "sessions.attachmentLoading": [.text("正在加载文件…")],
+        "sessions.attachmentSaveToFiles": [.text("保存到文件")],
+        "sessions.attachmentOpenElsewhere": [.text("在其他应用中打开")],
+        "sessions.attachmentCopyFile": [.text("复制文件")],
+        "sessions.attachmentShareFile": [.text("分享文件")],
+        "sessions.attachmentNoPreview": [.text("无法预览")],
+        "sessions.attachmentCannotPreview": [.text("此文件无法在这里预览。")],
+        "sessions.attachmentCannotPreviewHint": [.text("请保存到文件，或在其他应用中打开。")],
+        "sessions.attachmentPreviewOrOpen": [.text("预览或打开此文件")],
+        "sessions.attachmentPreviewFile": [.text("预览文件")],
+        "sessions.attachmentImportEmpty": [.text("文件为空")],
+        "sessions.attachmentImportPermission": [.text("文件访问权限已过期，请重新选择该文件。")],
+        "sessions.attachmentImportConvert": [.text("无法转换此图片。")],
+        "sessions.attachmentImportUnreadable": [.text("无法读取此图片。")],
+        "sessions.transcriptViewerDismiss": [.text("关闭图片")],
+        "sessions.transcriptViewerActions": [.text("图片操作")],
+        "sessions.transcriptViewerUnavailable": [.text("图片不可用")],
+        "sessions.readerLinkOpen": [.text("打开链接")],
+        "sessions.readerLinkNoApp": [.text("没有可以打开此链接的应用。")],
+        "sessions.readerLinkUnavailable": [.text("此文件或链接在本设备上不可用。")],
+        "sessions.readerLinkImageRetry": [.text("图片不可用 · 重试")],
+        "sessions.markdownOutputClose": [.text("关闭输出")],
+        "sessions.markdownOutputSave": [.text("保存文本")],
+        "sessions.markdownOutputSelect": [.text("请选择要复制的部分，或保存完整文本。")],
+        "sessions.markdownOutputSaveFailed": [.text("无法保存文本，请换一个位置重试。")],
+        "sessions.orbitLinkNotAvailable": [.text("不可用")],
+        "sessions.orbitLinkUnavailableReason": [.text("已删除，或不在此账号中。")],
+        "sessions.orbitLinkUnassigned": [.text("未分配")],
+        "sessions.orbitLinkNeverRun": [.text("从未运行")],
+        "sessions.orbitLinkNoAnchor": [.text("无锚点")],
+        "sessions.orbitLinkOpen": [.text("未完成")],
+        "sessions.orbitLinkNoTasks": [.text("还没有任务")],
+        "sessions.orbitLinkTaskList": [.text("任务列表")],
+        "sessions.orbitLinkStalled": [.plural("count", ["one": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")], "other": [.arg("shown"), .text(" 个任务已就绪，但没有任何任务在运行。")]])],
+        "sessions.orbitLinkRuns": [.plural("count", ["one": [.arg("shown"), .text(" 次运行")], "other": [.arg("shown"), .text(" 次运行")]])],
+        "sessions.orbitLinkTurns": [.plural("count", ["one": [.arg("shown"), .text(" 个轮次")], "other": [.arg("shown"), .text(" 个轮次")]])],
+        "sessions.orbitLinkTasks": [.plural("count", ["one": [.arg("shown"), .text(" 个任务")], "other": [.arg("shown"), .text(" 个任务")]])],
+        "sessions.orbitLinkLastRun": [.text("上次"), .arg("word")],
+        "sessions.orbitLinkLastRunTurns": [.text("上次"), .arg("word"), .text("，"), .arg("turns")],
+        "sessions.orbitLinkActiveRun": [.text("第 "), .arg("number"), .text(" 次运行")],
+        "sessions.orbitLinkCountDone": [.arg("count"), .text(" 个已完成")],
+        "sessions.orbitLinkRun": [.text("运行")],
+        "sessions.orbitLinkRunStarted": [.text("已开始运行")],
+        "sessions.deliveryLineEvidenceSubmitted": [.text("已提交证据第 "), .arg("revision"), .text(" 版："), .arg("task")],
+        "sessions.deliveryLineEvidenceMovedIn": [.text("证据第 "), .arg("revision"), .text(" 版已移入："), .arg("task")],
+        "sessions.deliveryLineDependentReady": [.text("现在可以开始："), .arg("task")],
+        "sessions.deliveryLineDispatchRefused": [.text("无法开始："), .arg("task")],
+        "sessions.deliveryLineBlockerRaised": [.text("已报告阻塞："), .arg("task")],
+        "sessions.deliveryLineRunStopped": [.text("运行已停止："), .arg("task")],
+        "sessions.deliveryLineCriterionUnlanded": [.plural("count", ["one": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")], "other": [.text("尚未进入 main 的工作："), .arg("count"), .text(" 个任务")]])],
+        "sessions.deliveryLineLanded": [.plural("count", ["one": [.text("唯一的验收标准已落地")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地")]])],
+        "sessions.deliveryLineLandedHeld": [.plural("count", ["one": [.text("唯一的验收标准已落地，暂未记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，暂未记为已完成")]])],
+        "sessions.deliveryLineLandedDone": [.plural("count", ["one": [.text("唯一的验收标准已落地，已记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，已记为已完成")]])],
+        "sessions.deliveryLineLooksFinished": [.text("看起来已完成，尚未记为已完成")],
+        "sessions.deliveryLineSettledUnmerged": [.plural("count", ["one": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")], "other": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")]])],
+        "sessions.deliveryLineMerged": [.plural("count", ["one": [.text("已合并到 main："), .arg("count"), .text(" 个任务")], "other": [.text("已合并到 main："), .arg("count"), .text(" 个任务")]])],
+        "sessions.deliveryLineCriteriaApproved": [.text("验收标准提案已批准")],
+        "sessions.deliveryLineCriteriaRejected": [.text("验收标准提案已拒绝")],
+        "sessions.deliveryLineNobodyHasThis": [.text("无人处理："), .arg("task")],
+        "sessions.deliveryLineEvidenceUndecided": [.text("证据仍未裁定："), .arg("task")],
+        "sessions.deliveryLineSentToSession": [.text("已发送给此会话 · "), .arg("time")],
+        "sessions.deliveryLineSessionTold": [.text("此会话收到的内容")],
+        "sessions.decisionRailOpenQuestions": [.text("待处理的问题")],
+        "sessions.decisionRailUnread": [.text("待处理的问题：无法读取此队列。")],
+        "sessions.decisionRailWaitingOnYou": [.text("等待你处理")],
+        "sessions.decisionRailWaitingCount": [.arg("count"), .text(" 项等待你处理")],
+        "sessions.decisionRailNeedsDecision": [.arg("count"), .text(" 项需要你决定")],
+        "sessions.decisionRailResubmit": [.arg("count"), .text(" 项待重新提交")],
+        "sessions.decisionRailReadyToStart": [.text("可以开始")],
+        "sessions.decisionRailConfirmDone": [.text("确认完成："), .arg("title")],
+        "sessions.decisionRailWeakening": [.text("一项放宽此项目验收标准的更改需要你决定")],
+        "sessions.decisionRailGoToCard": [.text("前往对应卡片")],
+        "sessions.decisionRailGoToNext": [.text("前往下一张卡片")],
+        "sessions.decisionRailNoCriterion": [.text("未指明验收标准")],
+        "sessions.decisionRailRevision": [.text("第 "), .arg("revision"), .text(" 版")],
+        "sessions.decisionRailNoDecision": [.text("无法对此证据记录决定")],
+        "sessions.decisionRailWaitingAction": [.text("这是你自己提交的内容，也只有你能解决：请再提交一版证据，并引用此工作所对应的项目验收标准。在此之前，无论是此会话还是其他会话，都无法在这里记录决定。")],
+        "sessions.reviewCardOpen": [.text("打开查看")],
+        "sessions.planUsageRemaining": [.text("剩余 "), .arg("percent"), .text("%")],
+        "sessions.planUsageExtra": [.text("额外用量")],
+        "sessions.planUsageExtraUsed": [.text("已用 "), .arg("amount")],
+        "sessions.planUsageOpenClaude": [.text("打开 claude.ai 用量页面")],
+        "sessions.planUsageResetsLeft": [.plural("count", ["one": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")], "other": [.text("每周限额即将用完。你还有 "), .arg("count"), .text(" 次每周重置机会，可在 claude.ai 上使用。")]])],
+        "sessions.planUsageResetsMaybe": [.text("每周限额即将用完。如果你的套餐包含每周重置，可在 claude.ai 上使用。")],
+        "sessions.managedNoticeAttemptAt": [.text("第 "), .arg("attempt"), .text(" 次尝试 · 下次自动尝试时间："), .arg("time")],
+        "sessions.managedNoticeAttemptDue": [.text("第 "), .arg("attempt"), .text(" 次尝试 · 一有工作等待就会自动再试")],
+        "sessions.managedNoticeNeedsModel": [.arg("runner"), .text(" 需要一个模型")],
+        "sessions.managedNoticeNeedsModelDetail": [.text("这里没有已登录的账号，你的 API 密钥也都无法在此运行。连接一个即可立即开始。")],
+        "sessions.managedNoticeConnectModel": [.text("连接模型")],
+        "sessions.managedNoticeOpen": [.text("打开 "), .arg("runner")],
+        "sessions.managedNoticeRegisterOwn": [.text("注册你自己的机器")],
+        "sessions.listSheetTitle": [.text("搜索会话")],
+        "sessions.listSheetCloseHint": [.text("关闭 (Esc)")],
+        "sessions.listSheetResults": [.plural("count", ["one": [.arg("count"), .text(" 个结果")], "other": [.arg("count"), .text(" 个结果")]])],
+        "sessions.listSheetScope": [.text("ID、标题、消息、智能体和任务")],
+        "sessions.listSheetInAgent": [.text("匹配智能体")],
+        "sessions.consoleMoreCallsOf": [.arg("done"), .text("/"), .arg("total")],
+        "sessions.consoleMoreSpentOf": [.arg("spent"), .text(" / "), .arg("limit")],
+        "sessions.consoleMoreHiddenCalls": [.text("其余 "), .arg("count"), .text(" 个")],
+        "sessions.consoleMoreCantComplete": [.text("该会话目前无法完成。")],
+        "sessions.consoleMoreCompleteFailed": [.text("无法完成该会话。")],
+        "sessions.consoleMoreCantOpen": [.text("该会话目前无法移到开启。")],
+        "sessions.consoleMorePurgeFailed": [.text("无法永久删除该会话。")],
+        "sessions.consoleMoreTagCreateFailed": [.text("无法创建标签。")],
+        "sessions.consoleMoreTagUpdateFailed": [.text("无法更新标签。")],
+        "sessions.consoleMoreTagDeleteFailed": [.text("无法删除标签。")],
+        "sessions.consoleMoreStartingRun": [.text("正在开始新的运行…")],
+        "sessions.consoleMoreStartAgainFailed": [.text("无法重新开始")],
+        "sessions.consoleMoreMoveFailed": [.text("无法移动该会话")],
+        "sessions.consoleMoreAccountResumeFailed": [.text("无法恢复该账号")],
+        "sessions.consoleMoreChangeFailed": [.text("无法应用更改")],
+        "sessions.consoleMoreResumeUnverified": [.text("无法确认该会话能否恢复。请检查网络连接后重试。")],
+        "sessions.consoleMoreRetrying": [.text("连接出现问题，正在重试…")],
+        "sessions.consoleMoreStartFailed": [.text("无法启动会话")],
+        "sessions.consoleMoreInterruptFailed": [.text("中断失败")],
+        "sessions.consoleMoreRetryFailed": [.text("重试失败")],
+        "sessions.consoleMoreSendAsWrittenFailed": [.text("按原文发送失败")],
+        "sessions.consoleMoreAttachmentsUnread": [.text("无法读取其附件。")],
+        "sessions.consoleMoreFileUnreadable": [.text("无法读取 "), .arg("name")],
+        "sessions.consoleMorePasteUnreadable": [.text("无法读取粘贴的图片")],
+        "sessions.consoleMoreDriveUploadFailed": [.text("无法将 "), .arg("name"), .text(" 上传到网盘")],
+        "sessions.consoleMoreReplyFailed": [.text("回复失败")],
+        "sessions.consoleMoreApprovalFailed": [.text("批准失败")],
     ]
 }

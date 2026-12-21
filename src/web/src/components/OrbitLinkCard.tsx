@@ -31,6 +31,8 @@ import type { Components } from 'react-markdown';
 import { keepPreviousData, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   LINK_PREVIEW_MAX_REFS,
+  t as englishT,
+  type createTranslator,
   type LinkPreview,
   type LinkPreviewList,
   type LinkPreviewProject,
@@ -38,11 +40,12 @@ import {
   type LinkPreviewSession,
   type LinkPreviewTask,
   type LinkPreviewWiki,
+  type PlainMessageKey,
 } from '@orbit/shared';
 import { api } from '../api';
+import { useLocale } from '../lib/locale';
 import { linkPreviewsQuery } from '../lib/queries';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
-import { RETRY_ENTRY_LABEL, RUN_ENTRY_LABEL } from '../lib/taskRunHandoff';
 import { refreshTaskScheduleViews } from '../lib/taskSchedule';
 import { useToast } from '../lib/toast';
 import { reportTaskRunConflict } from './TaskRunHandoffNotice';
@@ -70,6 +73,8 @@ import { SessionMarkChips } from './SessionStateDisplay';
 import { relTime } from './Transcript';
 import { Tooltip } from './ui/Tooltip';
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /**
  * What an Orbit link card says, from the preview the server sent for it.
  *
@@ -79,8 +84,7 @@ import { Tooltip } from './ui/Tooltip';
  * in by the session view below; a failure says its error, as its glyph and the native card do), and
  * the progress line is the tasks page's — so a card and the page it leads to cannot describe the
  * same object in two vocabularies. OrbitKit draws the same four cards; `OrbitLinkCopy` is the list
- * of sentences it is checked against, which is why every one of them is an exported constant rather
- * than a literal in the middle of a builder
+ * of sentences it is checked against, by catalog key
  * (`src/macos/OrbitKit/Tests/OrbitKitTests/OrbitLinkCopyParityTests.swift`).
  *
  * Cards are drawn only inside a session view: `OrbitLinkCardsProvider` is what a conversation page
@@ -91,41 +95,17 @@ import { Tooltip } from './ui/Tooltip';
 
 // MARK: - every sentence a card can say, in one place
 
-/** The two states a card can be in before (or instead of) showing an object. */
-export const ORBIT_LINK_NOT_AVAILABLE = 'Not available';
-export const ORBIT_LINK_UNAVAILABLE_REASON = 'Deleted, or not in this account.';
-
 /** What parts two facts on one line. */
 export const ORBIT_LINK_SEPARATOR = ' · ';
 
-/** A task's owner, when it has none — the list row's own word. */
-export const ORBIT_LINK_UNASSIGNED = 'Unassigned';
-/** A task nothing has ever run. */
-export const ORBIT_LINK_NEVER_RUN = 'never run';
-
-/** A wiki entry filed under nothing. Not a warning: plenty of notes are true everywhere. */
-export const ORBIT_LINK_NO_ANCHOR = 'No anchor';
-
-/** The badge on a session that coordinates a project, and the head of a project card's foot. */
-export const ORBIT_LINK_COORDINATOR = 'Coordinator';
-
-/** The progress line's labels, the tasks page's own. */
-export const ORBIT_LINK_DONE_LABEL = 'Done';
-export const ORBIT_LINK_OPEN_LABEL = 'Open';
-export const ORBIT_LINK_RUNNING_LABEL = 'Running';
-export const ORBIT_LINK_QUEUED_LABEL = 'Queued';
-export const ORBIT_LINK_FAILED_LABEL = 'Failed';
-/** A project with no tasks in it, in place of a progress line of zeros. */
-export const ORBIT_LINK_NO_TASKS = 'No tasks yet';
-
 /** The type name on the card's first row. */
-export const ORBIT_LINK_TYPE_NAMES: Record<OrbitLinkKind, string> = {
-  task: 'Task',
-  session: 'Session',
-  project: 'Project',
-  list: 'Task list',
-  wiki: 'Wiki',
-};
+const TYPE_NAME_KEYS = {
+  task: 'sessions.ownerRequestTask',
+  session: 'sessions.listSession',
+  project: 'common.project',
+  list: 'sessions.orbitLinkTaskList',
+  wiki: 'common.navWiki',
+} as const satisfies Record<OrbitLinkKind, string>;
 
 /**
  * The card's first row: the type's name, and for a wiki entry the kind it is.
@@ -135,10 +115,11 @@ export const ORBIT_LINK_TYPE_NAMES: Record<OrbitLinkKind, string> = {
  * make a reader open it to learn whether they are looking at a rule or a war story. The kind's word
  * is `lib/wiki`'s, so the card and the Wiki pages cannot name one kind two ways.
  */
-export function orbitLinkTypeName(kind: OrbitLinkKind, entryKind: string | undefined): string {
-  if (kind !== 'wiki') return ORBIT_LINK_TYPE_NAMES[kind];
+export function orbitLinkTypeName(kind: OrbitLinkKind, entryKind: string | undefined, t: TranslateFn = englishT): string {
+  const name = t(TYPE_NAME_KEYS[kind]);
+  if (kind !== 'wiki') return name;
   const entry = entryKind ? wikiKindWord(entryKind) : '';
-  return entry === '' ? ORBIT_LINK_TYPE_NAMES.wiki : `${ORBIT_LINK_TYPE_NAMES.wiki}${ORBIT_LINK_SEPARATOR}${entry}`;
+  return entry === '' ? name : `${name}${ORBIT_LINK_SEPARATOR}${entry}`;
 }
 
 /** Groups thousands the way the app's other counts do (`27,468`). */
@@ -155,38 +136,39 @@ export function orbitLinkProgressLine(counts: {
   running?: number;
   queued?: number;
   failed?: number;
-}): string {
+}, t: TranslateFn = englishT): string {
   const parts = [
-    `${ORBIT_LINK_DONE_LABEL} ${orbitLinkNumber(counts.done)} / ${orbitLinkNumber(counts.total)}`,
-    `${ORBIT_LINK_OPEN_LABEL} ${orbitLinkNumber(counts.open)}`,
+    `${t('common.statusDone')} ${orbitLinkNumber(counts.done)} / ${orbitLinkNumber(counts.total)}`,
+    `${t('sessions.orbitLinkOpen')} ${orbitLinkNumber(counts.open)}`,
   ];
-  if (counts.running) parts.push(`${ORBIT_LINK_RUNNING_LABEL} ${orbitLinkNumber(counts.running)}`);
-  if (counts.queued) parts.push(`${ORBIT_LINK_QUEUED_LABEL} ${orbitLinkNumber(counts.queued)}`);
-  if (counts.failed) parts.push(`${ORBIT_LINK_FAILED_LABEL} ${orbitLinkNumber(counts.failed)}`);
+  if (counts.running) parts.push(`${t('common.running')} ${orbitLinkNumber(counts.running)}`);
+  if (counts.queued) parts.push(`${t('sessions.displayQueued')} ${orbitLinkNumber(counts.queued)}`);
+  if (counts.failed) parts.push(`${t('common.statusFailed')} ${orbitLinkNumber(counts.failed)}`);
   return parts.join(ORBIT_LINK_SEPARATOR);
 }
 
 /** Ready work exists and nothing is picking it up — the project page's own sentence. */
-export function orbitLinkStalled(ready: number): string {
-  const noun = ready === 1 ? 'task is' : 'tasks are';
-  return `${orbitLinkNumber(ready)} ${noun} ready, but nothing is running.`;
+export function orbitLinkStalled(ready: number, t: TranslateFn = englishT): string {
+  return t('sessions.orbitLinkStalled', { count: ready, shown: orbitLinkNumber(ready) });
 }
 
 /** `2 runs` — a task's runs, and `never run` for a task nothing has run. */
-export function orbitLinkRuns(count: number): string {
-  if (count === 0) return ORBIT_LINK_NEVER_RUN;
-  return count === 1 ? '1 run' : `${orbitLinkNumber(count)} runs`;
+export function orbitLinkRuns(count: number, t: TranslateFn = englishT): string {
+  if (count === 0) return t('sessions.orbitLinkNeverRun');
+  return t('sessions.orbitLinkRuns', { count, shown: orbitLinkNumber(count) });
 }
 
 /** `93 turns`. */
-export function orbitLinkTurns(count: number): string {
-  return count === 1 ? '1 turn' : `${orbitLinkNumber(count)} turns`;
+export function orbitLinkTurns(count: number, t: TranslateFn = englishT): string {
+  return t('sessions.orbitLinkTurns', { count, shown: orbitLinkNumber(count) });
 }
 
 /** `last Succeeded, 93 turns` — how the newest run of a task came out, in the words its own glyph
  *  already uses. */
-export function orbitLinkLastRun(word: string, turns: number): string {
-  return turns > 0 ? `last ${word}, ${orbitLinkTurns(turns)}` : `last ${word}`;
+export function orbitLinkLastRun(word: string, turns: number, t: TranslateFn = englishT): string {
+  return turns > 0
+    ? t('sessions.orbitLinkLastRunTurns', { word, turns: orbitLinkTurns(turns, t) })
+    : t('sessions.orbitLinkLastRun', { word });
 }
 
 // MARK: - the card
@@ -260,13 +242,15 @@ function lastActivity(at: Array<string | null | undefined>): string | null {
 }
 
 /** `4 tasks` — the count in a task list's header. */
-export function orbitLinkTaskCount(count: number): string {
-  return count === 1 ? '1 task' : `${orbitLinkNumber(count)} tasks`;
+export function orbitLinkTaskCount(count: number, t: TranslateFn = englishT): string {
+  return t('sessions.orbitLinkTasks', { count, shown: orbitLinkNumber(count) });
 }
 
 /** A task's state as a row draws it: the task list's own word, a tone, and the glyph that carries it. */
-function taskState(task: LinkPreviewTask): { word: string; tone: 'live' | 'done' | 'failed' | 'idle'; glyph: ReactNode } {
-  const word = taskStatusLabel(task.status, task.running, task.queued);
+function taskState(task: LinkPreviewTask, t: TranslateFn): { word: string; tone: 'live' | 'done' | 'failed' | 'idle'; glyph: ReactNode } {
+  const label = taskStatusLabel(task.status, task.running, task.queued);
+  const key = TASK_WORD_KEYS.get(label);
+  const word = key ? t(key) : label;
   if (task.running) return { word, tone: 'live', glyph: <LoadingOutlined /> };
   if (task.queued) return { word, tone: 'idle', glyph: <ClockCircleOutlined /> };
   if (task.status === 'DONE') return { word, tone: 'done', glyph: <CheckSquareOutlined /> };
@@ -277,45 +261,57 @@ function taskState(task: LinkPreviewTask): { word: string; tone: 'live' | 'done'
 }
 
 /** `run 1` — the active run's ordinal while a task is running, avoiding "1 run · last Running". */
-function orbitLinkActiveRun(count: number): string {
-  return count > 0 ? `run ${orbitLinkNumber(count)}` : '1 run';
+function orbitLinkActiveRun(count: number, t: TranslateFn): string {
+  return count > 0 ? t('sessions.orbitLinkActiveRun', { number: orbitLinkNumber(count) }) : orbitLinkRuns(1, t);
 }
+
+/** The lifecycle words `taskStatusLabel` answers in, by catalog key; a status it doesn't know keeps its own. */
+const TASK_WORD_KEYS = new Map<string, PlainMessageKey>(
+  (['common.statusDone', 'common.statusInProgress', 'common.statusOpen', 'common.statusFailed', 'common.statusCancelled',
+    'common.running', 'sessions.displayQueued'] as const).map((key) => [englishT(key), key]),
+);
+
+/** Whether a state word says one of `keys`: in the card's language, or in English from a page that hands it English. */
+const saysOne = (word: string, keys: readonly PlainMessageKey[], t: TranslateFn): boolean =>
+  keys.some((key) => [t(key), englishT(key)].some((said) => said.toLowerCase() === word.toLowerCase()));
+const FINISHED_KEYS = ['sessions.displayFinished', 'sessions.lineSucceeded', 'common.statusDone', 'sessions.displayIdle'] as const;
 
 /** `orbit-ws01 · run 1 · 4 turns` / `orbit · 2 runs · 93 turns` / `orbit · 1 run · merge check red`:
  *  who has the task and how its runs went, without repeating the card's own live state word. */
 function taskFactsParts(
   task: LinkPreviewTask,
   stateWord: (row: SessionStateSource) => string,
+  t: TranslateFn,
 ): { lead: string; rest: string[]; failureReason?: string } {
-  const lead = task.assignee?.name ?? ORBIT_LINK_UNASSIGNED;
+  const lead = task.assignee?.name ?? t('sessions.orbitLinkUnassigned');
   if (task.running) {
-    const rest = [orbitLinkActiveRun(task.runs)];
+    const rest = [orbitLinkActiveRun(task.runs, t)];
     if (task.lastRun && task.lastRun.numTurns > 0) {
-      rest.push(orbitLinkTurns(task.lastRun.numTurns));
+      rest.push(orbitLinkTurns(task.lastRun.numTurns, t));
     }
     return { lead, rest };
   }
-  const rest = [orbitLinkRuns(task.runs)];
+  const rest = [orbitLinkRuns(task.runs, t)];
   if (task.lastRun) {
     // The newest run's own word, from the same vocabulary the conversation header uses.
     const word = stateWord(task.lastRun);
     const trimmed = word.trim();
-    if (task.status === 'DONE' && /^(finished|succeeded|done|idle)$/i.test(trimmed)) {
-      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns));
+    if (task.status === 'DONE' && saysOne(trimmed, FINISHED_KEYS, t)) {
+      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns, t));
     } else if (task.status === 'FAILED') {
-      const genericFailed = trimmed === '' || trimmed.toLowerCase() === ORBIT_LINK_FAILED_LABEL.toLowerCase();
-      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns));
+      const genericFailed = trimmed === '' || saysOne(trimmed, ['common.statusFailed', 'sessions.displayFailed'], t);
+      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns, t));
       if (!genericFailed) return { lead, rest, failureReason: trimmed };
     } else {
-      rest.push(orbitLinkLastRun(word, task.lastRun.numTurns));
+      rest.push(orbitLinkLastRun(word, task.lastRun.numTurns, t));
     }
   }
   return { lead, rest };
 }
 
 /** `orbit · 2 runs · 93 turns`: who has the task and how its runs went. */
-function taskFacts(task: LinkPreviewTask, stateWord: (row: SessionStateSource) => string): string {
-  const { lead, rest, failureReason } = taskFactsParts(task, stateWord);
+function taskFacts(task: LinkPreviewTask, stateWord: (row: SessionStateSource) => string, t: TranslateFn): string {
+  const { lead, rest, failureReason } = taskFactsParts(task, stateWord, t);
   return [lead, ...rest, failureReason].filter(Boolean).join(ORBIT_LINK_SEPARATOR);
 }
 
@@ -336,9 +332,9 @@ function sessionStateGlyph(state: SessionRunState): ReactNode {
 }
 
 /** When anything last happened to a task, relative. */
-function taskTime(task: LinkPreviewTask): string | null {
+function taskTime(task: LinkPreviewTask, t: TranslateFn): string | null {
   const at = lastActivity([task.lastRun?.endedAt, task.updatedAt]);
-  return at ? relTime(at) : null;
+  return at ? relTime(at, t) : null;
 }
 
 /** Whether a press of Run would start the task now: the server's own `runnable` (the task list's
@@ -355,6 +351,7 @@ function taskStartable(task: LinkPreviewTask): boolean {
  */
 function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTask }) {
   const qc = useQueryClient();
+  const { t } = useLocale();
   const message = useToast();
   const id = publicId(link.target);
   const run = useMutation({
@@ -362,7 +359,7 @@ function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTa
     mutationFn: ({ triggerId }: { triggerId: string }) =>
       api(`/tasks/${id}/execute`, { method: 'POST', body: { triggerId } }),
     onSuccess: async () => {
-      message.success('Run started');
+      message.success(t('sessions.orbitLinkRunStarted'));
       await Promise.all([
         refreshTaskScheduleViews(qc, id, task.project?.id ?? null),
         qc.invalidateQueries({ queryKey: LINK_PREVIEWS_KEY }),
@@ -384,7 +381,7 @@ function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTa
         run.mutate({ triggerId: newRunRequestToken() });
       }}
     >
-      {retry ? RETRY_ENTRY_LABEL : RUN_ENTRY_LABEL}
+      {t(retry ? 'common.retry' : 'sessions.orbitLinkRun')}
     </Button>
   );
 }
@@ -423,6 +420,7 @@ export function OrbitLinkCard({
   /** The conversation page's own word for a row's state (`WorkspaceView.statusLabel`). */
   stateWord: (row: SessionStateSource) => string;
 }) {
+  const { t } = useLocale();
   const kind = link.target.kind;
   const answer:
     | LinkPreviewTask
@@ -460,15 +458,15 @@ export function OrbitLinkCard({
   let foot: CardFoot | null = null;
 
   if (state === 'unavailable') {
-    title = ORBIT_LINK_NOT_AVAILABLE;
-    lines.push({ text: ORBIT_LINK_UNAVAILABLE_REASON });
+    title = t('sessions.orbitLinkNotAvailable');
+    lines.push({ text: t('sessions.orbitLinkUnavailableReason') });
   } else if (state === 'ready' && kind === 'task') {
     // Two lines (docs/mocks/task-link-card/board.png, A): the state's glyph stands where the type's
     // name was, the title is one line, and the project leads the facts under it.
     const task = answer as LinkPreviewTask;
-    const shown = taskState(task);
-    const time = taskTime(task);
-    const facts = [task.project?.title || null, taskFacts(task, stateWord), time].filter(Boolean);
+    const shown = taskState(task, t);
+    const time = taskTime(task, t);
+    const facts = [task.project?.title || null, taskFacts(task, stateWord, t), time].filter(Boolean);
     return (
       <div className="orbit-link-card is-ready is-compact" data-kind={kind} data-state={state}>
         <div className="olc-row">
@@ -484,7 +482,7 @@ export function OrbitLinkCard({
     const session = answer as LinkPreviewSession;
     // With the facts: the state from `phase` alone in the pill, blue while it runs, and the marks after it
     // (lib/sessionDisplay). From an older control plane, the conversation header's word as before.
-    const shown = sessionDisplayState(session);
+    const shown = sessionDisplayState(session, t);
     if (shown) {
       headRight = (
         <span className="olc-state-group">
@@ -509,14 +507,14 @@ export function OrbitLinkCard({
       );
     }
     title = cardTitle(session.title, link);
-    const parts = [session.workspace?.name ?? ORBIT_LINK_UNASSIGNED];
+    const parts = [session.workspace?.name ?? t('sessions.orbitLinkUnassigned')];
     if (session.model) parts.push(session.model);
-    if (session.numTurns > 0) parts.push(orbitLinkTurns(session.numTurns));
+    if (session.numTurns > 0) parts.push(orbitLinkTurns(session.numTurns, t));
     const at = lastActivity([session.lastTurnAt, session.updatedAt, session.createdAt]);
-    if (at) parts.push(relTime(at));
+    if (at) parts.push(relTime(at, t));
     lines.push({
       text: parts.join(ORBIT_LINK_SEPARATOR),
-      badge: session.projectId ? ORBIT_LINK_COORDINATOR : undefined,
+      badge: session.projectId ? t('sessions.listCoordinator') : undefined,
     });
   } else if (state === 'ready' && kind === 'project') {
     const project = answer as LinkPreviewProject;
@@ -538,10 +536,10 @@ export function OrbitLinkCard({
       const at = coordinator ? lastActivity([coordinator.lastTurnAt, coordinator.updatedAt]) : null;
       const facts = [
         project.total > 0
-          ? orbitLinkProgressLine({ done, total: project.total, open, running, failed })
-          : ORBIT_LINK_NO_TASKS,
-        coordinator ? ORBIT_LINK_COORDINATOR : null,
-        at ? relTime(at) : null,
+          ? orbitLinkProgressLine({ done, total: project.total, open, running, failed }, t)
+          : t('sessions.orbitLinkNoTasks'),
+        coordinator ? t('sessions.listCoordinator') : null,
+        at ? relTime(at, t) : null,
       ].filter(Boolean);
       return (
         <div className="orbit-link-card is-ready is-compact" data-kind={kind} data-state={state}>
@@ -557,23 +555,23 @@ export function OrbitLinkCard({
             )}
           </div>
           <div className="olc-meta">{facts.join(ORBIT_LINK_SEPARATOR)}</div>
-          {stalled && <div className="olc-meta is-warning">{orbitLinkStalled(ready)}</div>}
+          {stalled && <div className="olc-meta is-warning">{orbitLinkStalled(ready, t)}</div>}
         </div>
       );
     }
     title = cardTitle(project.title, link);
     meter = meterSegments(done, ready, failed, project.total);
     lines.push({
-      text: orbitLinkProgressLine({ done, total: project.total, open, running, failed }),
+      text: orbitLinkProgressLine({ done, total: project.total, open, running, failed }, t),
     });
     if (stalled) {
-      lines.push({ text: orbitLinkStalled(ready), glyph: <WarningOutlined />, isWarning: true });
+      lines.push({ text: orbitLinkStalled(ready, t), glyph: <WarningOutlined />, isWarning: true });
     }
     if (project.coordinator) {
       const at = lastActivity([project.coordinator.lastTurnAt, project.coordinator.updatedAt]);
       foot = {
-        text: `${ORBIT_LINK_COORDINATOR}${ORBIT_LINK_SEPARATOR}${stateWord(project.coordinator)}`,
-        time: at ? relTime(at) : null,
+        text: `${t('sessions.listCoordinator')}${ORBIT_LINK_SEPARATOR}${stateWord(project.coordinator)}`,
+        time: at ? relTime(at, t) : null,
       };
     }
   } else if (state === 'ready' && kind === 'wiki') {
@@ -590,7 +588,7 @@ export function OrbitLinkCard({
     const mark = wikiAnchorMark(entry);
     const anchorLabel = entry.anchor ? wikiAnchorLabel(entry.anchor) : null;
     lines.push({
-      text: anchorLabel ?? ORBIT_LINK_NO_ANCHOR,
+      text: anchorLabel ?? t('sessions.orbitLinkNoAnchor'),
       glyph: mark ? <WikiAnchorMark mark={mark} /> : undefined,
       isWarning: mark?.tone === 'amber' || mark?.tone === 'red',
     });
@@ -614,7 +612,7 @@ export function OrbitLinkCard({
         running: counts?.running,
         queued: counts?.queued,
         failed,
-      }),
+      }, t),
     });
   }
 
@@ -625,7 +623,7 @@ export function OrbitLinkCard({
           <span className="olc-tile" aria-hidden="true">
             {KIND_ICONS[kind]}
           </span>
-          {orbitLinkTypeName(kind, state === 'ready' && kind === 'wiki' ? (answer as LinkPreviewWiki).kind : undefined)}
+          {orbitLinkTypeName(kind, state === 'ready' && kind === 'wiki' ? (answer as LinkPreviewWiki).kind : undefined, t)}
         </span>
         {headRight}
       </div>
@@ -863,6 +861,7 @@ export function OrbitCreatedToolCard({
   onToggle?: () => void;
   detail?: ReactNode;
 }) {
+  const { t } = useLocale();
   const cards = useContext(OrbitLinkCardsCtx);
   useEffect(() => {
     for (const link of links) cards?.register(link);
@@ -893,22 +892,22 @@ export function OrbitCreatedToolCard({
     const doneCount = loaded.filter((t) => !t.running && t.status === 'DONE').length;
     const failedCount = loaded.filter((t) => !t.running && t.status === 'FAILED').length;
 
-    const metaParts: string[] = [orbitLinkTaskCount(links.length)];
+    const metaParts: string[] = [orbitLinkTaskCount(links.length, t)];
     if (doneCount > 0 && doneCount < links.length) {
-      metaParts.push(`${orbitLinkNumber(doneCount)} done`);
+      metaParts.push(t('sessions.orbitLinkCountDone', { count: orbitLinkNumber(doneCount) }));
     } else if (batchSummary && runningCount === 0 && doneCount === 0 && failedCount === 0) {
       metaParts.push(batchSummary);
     }
 
     let aggregate: { tone: 'live' | 'done' | 'failed' | 'idle'; glyph: ReactNode; text: string } | null = null;
     if (runningCount > 0) {
-      aggregate = { tone: 'live', glyph: <LoadingOutlined />, text: `${orbitLinkNumber(runningCount)} running` };
+      aggregate = { tone: 'live', glyph: <LoadingOutlined />, text: t('sessions.displayCountRunning', { count: orbitLinkNumber(runningCount) }) };
     } else if (failedCount > 0) {
-      aggregate = { tone: 'failed', glyph: <CloseSquareOutlined />, text: `${orbitLinkNumber(failedCount)} failed` };
+      aggregate = { tone: 'failed', glyph: <CloseSquareOutlined />, text: t('sessions.displayCountFailed', { count: orbitLinkNumber(failedCount) }) };
     } else if (loaded.length === links.length && doneCount === links.length) {
-      aggregate = { tone: 'done', glyph: <CheckSquareOutlined />, text: 'All done' };
+      aggregate = { tone: 'done', glyph: <CheckSquareOutlined />, text: t('sessions.subagentAllDone') };
     } else if (queuedCount > 0) {
-      aggregate = { tone: 'idle', glyph: <ClockCircleOutlined />, text: `${orbitLinkNumber(queuedCount)} queued` };
+      aggregate = { tone: 'idle', glyph: <ClockCircleOutlined />, text: t('sessions.displayCountQueued', { count: orbitLinkNumber(queuedCount) }) };
     }
 
     return (
@@ -958,18 +957,18 @@ export function OrbitCreatedToolCard({
                       </div>
                     ) : (
                       <>
-                        <RowTitle title={ORBIT_LINK_NOT_AVAILABLE} href={href} />
-                        <div className="olc-meta">{ORBIT_LINK_UNAVAILABLE_REASON}</div>
+                        <RowTitle title={t('sessions.orbitLinkNotAvailable')} href={href} />
+                        <div className="olc-meta">{t('sessions.orbitLinkUnavailableReason')}</div>
                       </>
                     )}
                   </div>
                 </div>
               );
             }
-            const shown = taskState(task);
-            const time = taskTime(task);
+            const shown = taskState(task, t);
+            const time = taskTime(task, t);
             const project = shared === '' ? task.project?.title || null : null;
-            const facts = [project, taskFacts(task, cards.stateWord), time].filter(Boolean).join(ORBIT_LINK_SEPARATOR);
+            const facts = [project, taskFacts(task, cards.stateWord, t), time].filter(Boolean).join(ORBIT_LINK_SEPARATOR);
             return (
               <div key={linkKey(link.target)} className="chat-tool-create-batch-row is-ready">
                 <span className={`olc-glyph is-${shown.tone}`} aria-hidden="true">
@@ -1009,7 +1008,7 @@ export function OrbitCreatedToolCard({
     const openCount = running + ready + (buckets?.blocked ?? 0) + (buckets?.awaitingVerification ?? 0);
     const stalled = !!project && ready > 0 && running === 0;
     const coordinator = project?.coordinator ?? null;
-    const displayShown = coordinator ? sessionDisplayState(coordinator) : null;
+    const displayShown = coordinator ? sessionDisplayState(coordinator, t) : null;
     const displayMarks = coordinator && displayShown ? sessionMarks(coordinator) : null;
     const legacyState = coordinator && !displayShown ? sessionRunStateOf(coordinator) : null;
     const tone = displayShown
@@ -1023,16 +1022,16 @@ export function OrbitCreatedToolCard({
     const projectMeta = project
       ? [
           project.total > 0
-            ? orbitLinkProgressLine({ done, total: project.total, open: openCount, running, failed })
-            : ORBIT_LINK_NO_TASKS,
-          at ? relTime(at) : null,
+            ? orbitLinkProgressLine({ done, total: project.total, open: openCount, running, failed }, t)
+            : t('sessions.orbitLinkNoTasks'),
+          at ? relTime(at, t) : null,
         ]
           .filter(Boolean)
           .join(ORBIT_LINK_SEPARATOR)
       : null;
     const shownTitle = project
       ? cardTitle(project.title, link)
-      : fallbackTitle || ORBIT_LINK_NOT_AVAILABLE;
+      : fallbackTitle || t('sessions.orbitLinkNotAvailable');
     const clickable = href !== null && (!!project || loading);
 
     return (
@@ -1055,7 +1054,7 @@ export function OrbitCreatedToolCard({
             ) : projectMeta !== null ? (
               projectMeta
             ) : (
-              ORBIT_LINK_UNAVAILABLE_REASON
+              t('sessions.orbitLinkUnavailableReason')
             )}
           </span>
           <span className="chat-tool-create-right">
@@ -1071,7 +1070,7 @@ export function OrbitCreatedToolCard({
               </>
             )}
             {!loading && !project && (
-              <span className="chat-tool-create-status is-idle">{ORBIT_LINK_NOT_AVAILABLE}</span>
+              <span className="chat-tool-create-status is-idle">{t('sessions.orbitLinkNotAvailable')}</span>
             )}
           </span>
         </div>
@@ -1090,7 +1089,7 @@ export function OrbitCreatedToolCard({
         {stalled && (
           <div className="chat-tool-create-warning">
             <WarningOutlined aria-hidden="true" />
-            <span>{orbitLinkStalled(ready)}</span>
+            <span>{orbitLinkStalled(ready, t)}</span>
           </div>
         )}
         {detail}
@@ -1100,12 +1099,12 @@ export function OrbitCreatedToolCard({
 
   // Single task (default)
   const task = preview?.state === 'ok' && preview.kind === 'task' ? preview.task : undefined;
-  const shown = task ? taskState(task) : null;
-  const time = task ? taskTime(task) : null;
-  const parts = task ? taskFactsParts(task, cards.stateWord) : null;
+  const shown = task ? taskState(task, t) : null;
+  const time = task ? taskTime(task, t) : null;
+  const parts = task ? taskFactsParts(task, cards.stateWord, t) : null;
   const shownTitle = task
     ? cardTitle(task.title, link)
-    : fallbackTitle || ORBIT_LINK_NOT_AVAILABLE;
+    : fallbackTitle || t('sessions.orbitLinkNotAvailable');
   const clickable = href !== null && (!!task || loading);
 
   return (
@@ -1146,7 +1145,7 @@ export function OrbitCreatedToolCard({
               {time && `${ORBIT_LINK_SEPARATOR}${time}`}
             </>
           ) : (
-            ORBIT_LINK_UNAVAILABLE_REASON
+            t('sessions.orbitLinkUnavailableReason')
           )}
         </span>
         <span className="chat-tool-create-right">
@@ -1158,7 +1157,7 @@ export function OrbitCreatedToolCard({
             </span>
           )}
           {!loading && !task && (
-            <span className="chat-tool-create-status is-idle">{ORBIT_LINK_NOT_AVAILABLE}</span>
+            <span className="chat-tool-create-status is-idle">{t('sessions.orbitLinkNotAvailable')}</span>
           )}
         </span>
       </div>
@@ -1193,6 +1192,7 @@ export function OrbitLinkGroup({
   previewFor: (link: OrbitLinkRef) => LinkPreview | undefined;
   stateWord: (row: SessionStateSource) => string;
 }) {
+  const { t } = useLocale();
   const tasks = links.map((link) => {
     const preview = previewFor(link);
     const task = preview?.state === 'ok' && preview.kind === 'task' ? preview.task : undefined;
@@ -1212,7 +1212,7 @@ export function OrbitLinkGroup({
             <span className="olc-group-project">{shared}</span>
           </>
         )}
-        <span className="olc-group-count">{orbitLinkTaskCount(links.length)}</span>
+        <span className="olc-group-count">{orbitLinkTaskCount(links.length, t)}</span>
       </div>
       {tasks.map(({ link, task, loading }) => {
         const href = targetHref(link.target, undefined);
@@ -1229,16 +1229,16 @@ export function OrbitLinkGroup({
                   </div>
                 ) : (
                   <>
-                    <RowTitle title={ORBIT_LINK_NOT_AVAILABLE} href={href} />
-                    <div className="olc-meta">{ORBIT_LINK_UNAVAILABLE_REASON}</div>
+                    <RowTitle title={t('sessions.orbitLinkNotAvailable')} href={href} />
+                    <div className="olc-meta">{t('sessions.orbitLinkUnavailableReason')}</div>
                   </>
                 )}
               </div>
             </div>
           );
         }
-        const shown = taskState(task);
-        const time = taskTime(task);
+        const shown = taskState(task, t);
+        const time = taskTime(task, t);
         const project = shared === '' ? task.project?.title || null : null;
         return (
           <div key={linkKey(link.target)} className="olc-group-row is-ready">
@@ -1247,7 +1247,7 @@ export function OrbitLinkGroup({
             </span>
             <div className="olc-group-body">
               <RowTitle title={cardTitle(task.title, link)} href={href} />
-              <div className="olc-meta">{[project, taskFacts(task, stateWord)].filter(Boolean).join(ORBIT_LINK_SEPARATOR)}</div>
+              <div className="olc-meta">{[project, taskFacts(task, stateWord, t)].filter(Boolean).join(ORBIT_LINK_SEPARATOR)}</div>
             </div>
             {taskStartable(task) && <TaskRunButton link={link} task={task} />}
             <div className="olc-group-side">

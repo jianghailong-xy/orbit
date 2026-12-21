@@ -19,6 +19,12 @@ extension OrbitL10n {
         public static let nextFile = "macos.nextFile"
         public static let unifiedDiff = "macos.unifiedDiff"
         public static let splitDiff = "macos.splitDiff"
+        public static let sidebarRailShow = "macos.sidebarRailShow"
+        public static let sidebarRailHide = "macos.sidebarRailHide"
+        public static let sidebarRailShowHint = "macos.sidebarRailShowHint"
+        public static let sidebarRailHideHint = "macos.sidebarRailHideHint"
+        public static let sidebarRailSearchHint = "macos.sidebarRailSearchHint"
+        public static let sidebarRailBrowse = "macos.sidebarRailBrowse"
     }
 
     static let macosEn: [String: [Node]] = [
@@ -40,6 +46,12 @@ extension OrbitL10n {
         "macos.nextFile": [.text("Next File")],
         "macos.unifiedDiff": [.text("Unified Diff")],
         "macos.splitDiff": [.text("Split Diff")],
+        "macos.sidebarRailShow": [.text("Show Sidebar")],
+        "macos.sidebarRailHide": [.text("Hide Sidebar")],
+        "macos.sidebarRailShowHint": [.text("Show Sidebar (⌥⌘S)")],
+        "macos.sidebarRailHideHint": [.text("Hide Sidebar (⌥⌘S)")],
+        "macos.sidebarRailSearchHint": [.text("Search Sessions (⌘K)")],
+        "macos.sidebarRailBrowse": [.text("Browse "), .arg("section"), .text(" in the list.")],
     ]
 
     static let macosZhHans: [String: [Node]] = [
@@ -61,5 +73,11 @@ extension OrbitL10n {
         "macos.nextFile": [.text("下一个文件")],
         "macos.unifiedDiff": [.text("统一差异视图")],
         "macos.splitDiff": [.text("分栏差异视图")],
+        "macos.sidebarRailShow": [.text("显示侧边栏")],
+        "macos.sidebarRailHide": [.text("隐藏侧边栏")],
+        "macos.sidebarRailShowHint": [.text("显示侧边栏 (⌥⌘S)")],
+        "macos.sidebarRailHideHint": [.text("隐藏侧边栏 (⌥⌘S)")],
+        "macos.sidebarRailSearchHint": [.text("搜索会话 (⌘K)")],
+        "macos.sidebarRailBrowse": [.text("在列表中浏览"), .arg("section"), .text("。")],
     ]
 }

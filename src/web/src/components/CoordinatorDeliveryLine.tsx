@@ -1,17 +1,13 @@
 import type { ReactNode } from 'react';
 import { ArrowRightOutlined, WarningOutlined } from '@ant-design/icons';
-import type { CoordinatorDeliveryCard, CoordinatorDeliveryKind } from '@orbit/shared';
+import type { CoordinatorDeliveryCard, CoordinatorDeliveryKind, createTranslator } from '@orbit/shared';
 import { AppLink } from './AppLink';
-import { decisionReceiptTime, sentToCoordinatorLine } from './EvidenceDecisionCard';
-import { OWNER_ANSWER_TOLD } from './OwnerAnswerLine';
-import {
-  COORDINATOR_DELIVERY_ITS_TASK,
-  COORDINATOR_DELIVERY_SENT_TO_SESSION,
-  COORDINATOR_DELIVERY_SESSION_TOLD,
-  coordinatorDeliverySentence,
-} from '../lib/coordinatorDelivery';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A turn Orbit wrote to tell a session about a committed fact — a fact a project's coordinator is told,
@@ -62,7 +58,8 @@ export function CoordinatorDeliveryLine({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
-  const sentence = coordinatorDeliverySentence(card);
+  const { t } = useLocale();
+  const sentence = deliverySentence(card, t);
   const taskPublic = card.task ? routeId(card.task.id) : null;
   const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
   return (
@@ -83,25 +80,25 @@ export function CoordinatorDeliveryLine({
             <span className="coordinator-delivery-words">
               <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
               <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
-              <span className="coordinator-delivery-sent">{sentLine(card)}</span>
+              <span className="coordinator-delivery-sent">{sentLine(card, t)}</span>
             </span>
             <span className="owner-answer-chev" aria-hidden="true">›</span>
           </summary>
         </Tooltip>
         <div className="owner-answer-told">
           <div className="owner-answer-told-head">
-            {card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}
+            {t(card.toCoordinator ? 'sessions.ownerAnswerTold' : 'sessions.deliveryLineSessionTold')}
           </div>
           <pre>{text}</pre>
           {taskPublic && (
             <AppLink className="coordinator-delivery-task" to={`/tasks/${encodeURIComponent(taskPublic)}`}>
-              {COORDINATOR_DELIVERY_ITS_TASK}
+              {t('sessions.messageItsTask')}
             </AppLink>
           )}
         </div>
       </details>
       {undelivered && (
-        <div className="owner-answer-undelivered">The session has not confirmed it received this.</div>
+        <div className="owner-answer-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>
       )}
       {queued && <div className="owner-answer-queued">{queued}</div>}
     </div>
@@ -109,8 +106,34 @@ export function CoordinatorDeliveryLine({
 }
 
 /** Where it was sent, then when: the coordinator, or this session where the conversation is not one. */
-function sentLine(card: CoordinatorDeliveryCard): string {
-  return card.toCoordinator
-    ? sentToCoordinatorLine(card.deliveredAt)
-    : `${COORDINATOR_DELIVERY_SENT_TO_SESSION} · ${decisionReceiptTime(card.deliveredAt)}`;
+function sentLine(card: CoordinatorDeliveryCard, t: TranslateFn): string {
+  return t(card.toCoordinator ? 'sessions.ownerAnswerSent' : 'sessions.deliveryLineSentToSession', {
+    time: decisionReceiptTime(card.deliveredAt),
+  });
+}
+
+/** The sentence before it, in the interface's language: in English, `coordinatorDeliverySentence`'s (lib/coordinatorDelivery). */
+export function deliverySentence(card: CoordinatorDeliveryCard, t: TranslateFn): string {
+  const task = card.task?.title ?? '';
+  const revision = String(card.revision ?? '');
+  const count = card.count ?? 0;
+  switch (card.kind) {
+    case 'EVIDENCE_SUBMITTED': return t('sessions.deliveryLineEvidenceSubmitted', { revision, task });
+    case 'EVIDENCE_MOVED_IN': return t('sessions.deliveryLineEvidenceMovedIn', { revision, task });
+    case 'DEPENDENT_READY': return t('sessions.deliveryLineDependentReady', { task });
+    case 'TASK_DISPATCH_REFUSED': return t('sessions.deliveryLineDispatchRefused', { task });
+    case 'PROJECT_BLOCKER_RAISED': return t('sessions.deliveryLineBlockerRaised', { task });
+    case 'TASK_RUN_STOPPED': return t('sessions.deliveryLineRunStopped', { task });
+    case 'CRITERION_UNLANDED': return t('sessions.deliveryLineCriterionUnlanded', { count });
+    case 'ACCEPTANCE_LANDED': return t('sessions.deliveryLineLanded', { count });
+    case 'ACCEPTANCE_LANDED_HELD': return t('sessions.deliveryLineLandedHeld', { count });
+    case 'ACCEPTANCE_LANDED_DONE': return t('sessions.deliveryLineLandedDone', { count });
+    case 'LOOKS_FINISHED': return t('sessions.deliveryLineLooksFinished');
+    case 'SETTLED_UNMERGED': return t('sessions.deliveryLineSettledUnmerged', { count });
+    case 'MERGED_INTO_MAIN': return t('sessions.deliveryLineMerged', { count });
+    case 'CRITERIA_APPROVED': return t('sessions.deliveryLineCriteriaApproved');
+    case 'CRITERIA_REJECTED': return t('sessions.deliveryLineCriteriaRejected');
+    case 'NOBODY_HAS_THIS': return t('sessions.deliveryLineNobodyHasThis', { task });
+    case 'EVIDENCE_UNDECIDED': return t('sessions.deliveryLineEvidenceUndecided', { task });
+  }
 }

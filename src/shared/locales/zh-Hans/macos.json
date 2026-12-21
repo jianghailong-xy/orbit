@@ -16,5 +16,11 @@
   "previousFile": "上一个文件",
   "nextFile": "下一个文件",
   "unifiedDiff": "统一差异视图",
-  "splitDiff": "分栏差异视图"
+  "splitDiff": "分栏差异视图",
+  "sidebarRailShow": "显示侧边栏",
+  "sidebarRailHide": "隐藏侧边栏",
+  "sidebarRailShowHint": "显示侧边栏 (⌥⌘S)",
+  "sidebarRailHideHint": "隐藏侧边栏 (⌥⌘S)",
+  "sidebarRailSearchHint": "搜索会话 (⌘K)",
+  "sidebarRailBrowse": "在列表中浏览{section}。"
 }

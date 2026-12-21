@@ -2,6 +2,7 @@ import { useContext, useState, type ReactNode } from 'react';
 import { CalendarOutlined } from '@ant-design/icons';
 import type { ScheduledRunCard as Card } from '@orbit/shared';
 import { SCHEDULED_RUN_COPY as C, SCHEDULED_RUN_FOLDED_KEYS, scheduledRunDay } from '../lib/scheduledRunOpening';
+import { useLocale } from '../lib/locale';
 import { schedulePath } from '../lib/schedules';
 import { AppLink } from './AppLink';
 import { ExportCtx, MD, relTime } from './Transcript';
@@ -35,6 +36,7 @@ export function ScheduledRunCard({
   undelivered?: boolean;
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   const exporting = useContext(ExportCtx) != null;
   const [shown, setShown] = useState(false);
   const open = shown || exporting;
@@ -101,7 +103,7 @@ export function ScheduledRunCard({
         )}
         <div className="tsc-meta">
           {C.run(card.runNumber)} · {fired ? C.fired : C.planned} {card.plannedLocal}
-          {ts ? ` · ${relTime(ts)}` : ''}
+          {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && <div className="tsc-undelivered">The session has not confirmed it received this.</div>}
         <details className="tsc-raw src-raw" open={exporting || undefined}>

@@ -22,6 +22,12 @@ object Macos {
     const val nextFile = "macos.nextFile"
     const val unifiedDiff = "macos.unifiedDiff"
     const val splitDiff = "macos.splitDiff"
+    const val sidebarRailShow = "macos.sidebarRailShow"
+    const val sidebarRailHide = "macos.sidebarRailHide"
+    const val sidebarRailShowHint = "macos.sidebarRailShowHint"
+    const val sidebarRailHideHint = "macos.sidebarRailHideHint"
+    const val sidebarRailSearchHint = "macos.sidebarRailSearchHint"
+    const val sidebarRailBrowse = "macos.sidebarRailBrowse"
 }
 
 private fun putMacosEn0(m: MutableMap<String, List<Node>>) {
@@ -43,9 +49,15 @@ private fun putMacosEn0(m: MutableMap<String, List<Node>>) {
     m["macos.nextFile"] = listOf(Node.Text("Next File"))
     m["macos.unifiedDiff"] = listOf(Node.Text("Unified Diff"))
     m["macos.splitDiff"] = listOf(Node.Text("Split Diff"))
+    m["macos.sidebarRailShow"] = listOf(Node.Text("Show Sidebar"))
+    m["macos.sidebarRailHide"] = listOf(Node.Text("Hide Sidebar"))
+    m["macos.sidebarRailShowHint"] = listOf(Node.Text("Show Sidebar (⌥⌘S)"))
+    m["macos.sidebarRailHideHint"] = listOf(Node.Text("Hide Sidebar (⌥⌘S)"))
+    m["macos.sidebarRailSearchHint"] = listOf(Node.Text("Search Sessions (⌘K)"))
+    m["macos.sidebarRailBrowse"] = listOf(Node.Text("Browse "), Node.Arg("section"), Node.Text(" in the list."))
 }
 
-internal val macosEn: Map<String, List<Node>> = buildMap(18) {
+internal val macosEn: Map<String, List<Node>> = buildMap(24) {
     putMacosEn0(this)
 }
 
@@ -68,8 +80,14 @@ private fun putMacosZhHans0(m: MutableMap<String, List<Node>>) {
     m["macos.nextFile"] = listOf(Node.Text("下一个文件"))
     m["macos.unifiedDiff"] = listOf(Node.Text("统一差异视图"))
     m["macos.splitDiff"] = listOf(Node.Text("分栏差异视图"))
+    m["macos.sidebarRailShow"] = listOf(Node.Text("显示侧边栏"))
+    m["macos.sidebarRailHide"] = listOf(Node.Text("隐藏侧边栏"))
+    m["macos.sidebarRailShowHint"] = listOf(Node.Text("显示侧边栏 (⌥⌘S)"))
+    m["macos.sidebarRailHideHint"] = listOf(Node.Text("隐藏侧边栏 (⌥⌘S)"))
+    m["macos.sidebarRailSearchHint"] = listOf(Node.Text("搜索会话 (⌘K)"))
+    m["macos.sidebarRailBrowse"] = listOf(Node.Text("在列表中浏览"), Node.Arg("section"), Node.Text("。"))
 }
 
-internal val macosZhHans: Map<String, List<Node>> = buildMap(18) {
+internal val macosZhHans: Map<String, List<Node>> = buildMap(24) {
     putMacosZhHans0(this)
 }
