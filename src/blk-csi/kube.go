@@ -257,7 +257,10 @@ func (k *kube) save(ctx context.Context, r *record) error {
 	if err = k.request(ctx, method, path, body, &result); err != nil {
 		return err
 	}
-	if result.Metadata.ResourceVersion == "" || result.Metadata.UID == "" || result.Metadata.Name != r.meta.Name || result.Immutable != body.Immutable || !maps.Equal(result.Data, body.Data) {
+	if result.Metadata.ResourceVersion == "" || result.Metadata.UID == "" || result.Metadata.Name != r.meta.Name ||
+		r.meta.UID != "" && result.Metadata.UID != r.meta.UID || result.Metadata.DeletionTimestamp != "" ||
+		result.Metadata.Labels[runnerLabel] != r.Start.Runner || result.Metadata.Annotations[volumeAnnotation] != r.meta.Annotations[volumeAnnotation] ||
+		result.Immutable != body.Immutable || !maps.Equal(result.Data, body.Data) {
 		return errors.New("the API did not persist the daemon record")
 	}
 	r.meta = result.Metadata

@@ -347,7 +347,7 @@ func TestStopFailures(t *testing.T) {
 }
 
 func TestOrphanSweep(t *testing.T) {
-	for _, reason := range []string{"missing", "replaced", "moved", "deleting", "read failed", "another node", "incomplete start"} {
+	for _, reason := range []string{"missing", "replaced", "moved", "deleting", "read failed", "no UID", "no node", "another node", "incomplete start"} {
 		t.Run(reason, func(t *testing.T) {
 			d, h := testDriver(t)
 			f := h.f
@@ -366,6 +366,12 @@ func TestOrphanSweep(t *testing.T) {
 			case "read failed":
 				f.fail = "pods/"
 				gone = false
+			case "no UID":
+				delete(f.podMeta, "uid")
+				gone = false
+			case "no node":
+				delete(f.podSpec, "nodeName")
+				gone = false
 			case "another node":
 				d.k.node.UID = "other"
 				gone = false
@@ -383,6 +389,34 @@ func TestOrphanSweep(t *testing.T) {
 			}
 			if got := f.read(t, 1).final(); got != (gone && reason != "incomplete start") {
 				t.Fatal("unsafe verdict", got)
+			}
+		})
+	}
+}
+
+func TestUnboundStopProof(t *testing.T) {
+	d, h := testDriver(t)
+	f := h.f
+	unpublish(t, d, f, codes.Unavailable)
+	publish(t, d, f)
+	unpublish(t, d, f, codes.OK)
+	for _, change := range []struct {
+		name   string
+		mutate func(*record)
+	}{
+		{"wrong invocation", func(r *record) { r.Stop.Daemon.InvocationID = strings.Repeat("f", 32) }},
+		{"wrong watcher", func(r *record) { r.Stop.Daemon.Watcher = remoteWatch }},
+		{"missing identity", func(r *record) { r.Stop.Daemon = nil }},
+		{"unjudged", func(r *record) { r.Stop.JudgedAt = time.Time{} }},
+		{"holder", func(r *record) { r.Stop.Holders = []string{"still running"} }},
+		{"missing observations", func(r *record) { r.Stop.Checks = nil }},
+		{"deleting", func(r *record) { r.meta.DeletionTimestamp = "now" }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			r := f.read(t, 1)
+			change.mutate(r)
+			if err := r.validate(f.scope, true); err == nil {
+				t.Fatal("accepted unbound proof")
 			}
 		})
 	}

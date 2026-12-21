@@ -107,7 +107,7 @@ func (r *record) final() bool { return r.Stop != nil && r.Stop.Verdict == stoppe
 func (r *record) validate(scope scope, immutable bool) error {
 	s := r.Start
 	invalid := fmt.Errorf("invalid daemon record %q", r.meta.Name)
-	if r.Version != 1 || r.meta.UID == "" || r.meta.ResourceVersion == "" || r.meta.Name != s.name() ||
+	if r.Version != 1 || r.meta.UID == "" || r.meta.ResourceVersion == "" || r.meta.Name != s.name() || r.meta.DeletionTimestamp != "" ||
 		r.meta.Labels[runnerLabel] != s.Runner || r.meta.Annotations[volumeAnnotation] == "" ||
 		!uuid.MatchString(s.Runner) || s.Generation <= 0 || !uuid.MatchString(s.Pod.UID) ||
 		(s.Pod.Name != "mr-"+s.Runner && s.Pod.Name != "mr-pool-init-"+s.Runner) ||
@@ -121,8 +121,17 @@ func (r *record) validate(scope scope, immutable bool) error {
 			return invalid
 		}
 	}
-	if r.final() && (s.Daemon == nil || r.Stop.Daemon == nil || *s.Daemon != *r.Stop.Daemon || len(r.Stop.Holders) > 0 || len(r.Stop.Checks) == 0) {
-		return invalid
+	if proof := r.Stop; proof != nil {
+		if proof.JudgedAt.IsZero() || (proof.Daemon == nil) != (s.Daemon == nil) || proof.Daemon != nil && *proof.Daemon != *s.Daemon {
+			return invalid
+		}
+		if r.final() {
+			if s.Daemon == nil || len(proof.Holders) > 0 || len(proof.Checks) != 4 {
+				return invalid
+			}
+		} else if proof.Verdict != notStopped || len(proof.Holders) == 0 {
+			return invalid
+		}
 	}
 	return nil
 }

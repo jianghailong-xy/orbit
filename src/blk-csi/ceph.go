@@ -21,8 +21,8 @@ type ceph struct {
 
 func newCeph(client, monitors, osds string) (*ceph, error) {
 	c := &ceph{client: client, keyPath: "/etc/orbit-blk/ceph-key", monitors: strings.Split(monitors, ","), run: command}
-	if !component.MatchString(client) {
-		return nil, errors.New("a Ceph client ID is required")
+	if !component.MatchString(client) || client == "admin" || strings.HasPrefix(client, "client.") {
+		return nil, errors.New("supply a dedicated non-admin Ceph client ID without the client. prefix")
 	}
 	for _, host := range append(slices.Clone(c.monitors), strings.Split(osds, ",")...) {
 		ip, err := netip.ParseAddr(host)

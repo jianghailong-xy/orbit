@@ -218,7 +218,9 @@ func (d *driver) reconcile(ctx context.Context, r *record, orphanOnly bool) erro
 	if err != nil {
 		return unavailable(err)
 	}
-	if current.meta.UID != r.meta.UID || current.Start.Node != s.Node || current.Start.Pod != s.Pod || current.Start.Image != s.Image {
+	if current.meta.UID != r.meta.UID || current.meta.Annotations[volumeAnnotation] != r.meta.Annotations[volumeAnnotation] ||
+		current.Start.Node != s.Node || current.Start.Pod != s.Pod || current.Start.Image != s.Image ||
+		current.Start.PVCUID != s.PVCUID || current.Start.VolumeHandle != s.VolumeHandle {
 		return status.Error(codes.Unavailable, "daemon reservation changed")
 	}
 	if orphanOnly && !current.final() {
@@ -226,6 +228,9 @@ func (d *driver) reconcile(ctx context.Context, r *record, orphanOnly bool) erro
 		err = d.k.request(ctx, "GET", d.k.managedPath("pods", s.Pod.Name), nil, &p)
 		if err != nil && !errors.Is(err, missing) {
 			return unavailable(err)
+		}
+		if err == nil && (p.Metadata.Name != s.Pod.Name || p.Metadata.UID == "" || p.Spec.NodeName == "") {
+			return status.Error(codes.Unavailable, "incomplete Pod identity during orphan check")
 		}
 		if err == nil && p.Metadata.UID == s.Pod.UID && p.Spec.NodeName == s.Node.Name {
 			// A deletion timestamp alone does not end the guest's grace period.

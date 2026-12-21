@@ -135,6 +135,11 @@ func TestHostProcesses(t *testing.T) {
 }
 
 func TestCeph(t *testing.T) {
+	for _, id := range []string{"", "admin", "client.admin", "id,user=admin"} {
+		if _, err := newCeph(id, "192.0.2.1", "192.0.2.2"); err == nil {
+			t.Fatalf("accepted invalid client %q", id)
+		}
+	}
 	h := testHost(t)
 	i := image{"kubernetes", "proof", "disk"}
 	want := watcher{"192.0.2.10:0/18446744069414584321", "18446744069414584321"}
