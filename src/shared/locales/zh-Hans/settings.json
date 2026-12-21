@@ -1,0 +1,10 @@
+{
+  "title": "设置",
+  "appearance": "外观",
+  "theme": "主题",
+  "language": "语言",
+  "languageDescription": "Orbit 使用的显示语言。",
+  "system": "跟随系统",
+  "light": "浅色",
+  "dark": "深色"
+}

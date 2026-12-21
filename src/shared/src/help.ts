@@ -31,7 +31,7 @@ export type HelpPlatform = (typeof HELP_PLATFORMS)[number];
  */
 export const HELP_LANGUAGES = [
   { code: 'en', name: 'English' },
-  { code: 'zh-Hans', name: '中文' },
+  { code: 'zh-Hans', name: '简体中文' },
 ] as const;
 export type HelpLanguage = (typeof HELP_LANGUAGES)[number]['code'];
 
