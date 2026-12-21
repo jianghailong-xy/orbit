@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -171,6 +170,16 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The host may already run `opencode serve`: only a server of the probe's own shape that
+	// appears during the probe counts as leaked.
+	probeServers := func() []string {
+		out, _ := exec.Command("pgrep", "-f", bin+" serve --hostname 127.0.0.1 --port 0").Output()
+		return strings.Fields(string(out))
+	}
+	before := map[string]bool{}
+	for _, pid := range probeServers() {
+		before[pid] = true
+	}
 	models, err := fetchOpenCodeModelCatalog(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -186,9 +195,14 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 		if defaultModel == "" {
 			t.Fatal("the probe did not record OpenCode's default model")
 		}
-		out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
-		if len(bytes.TrimSpace(out)) > 0 {
-			t.Fatalf("opencode serve left running: %s", out)
+		var leaked []string
+		for _, pid := range probeServers() {
+			if !before[pid] {
+				leaked = append(leaked, pid)
+			}
+		}
+		if len(leaked) > 0 {
+			t.Fatalf("opencode serve left running: %s", strings.Join(leaked, ", "))
 		}
 	}
 }
