@@ -4880,10 +4880,13 @@ extension OrbitL10n {
         public static let projectExceptionFoldLine = "projects.projectExceptionFoldLine"
         public static let projectExceptionFoldNoLongerOpen = "projects.projectExceptionFoldNoLongerOpen"
         public static let projectReplaceFailed = "projects.projectReplaceFailed"
+        public static let cardConfirmMergeBody = "projects.cardConfirmMergeBody"
+        public static let cardConfirmStopWatchBody = "projects.cardConfirmStopWatchBody"
+        public static let cardConfirmWikiRevertBody = "projects.cardConfirmWikiRevertBody"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4879)
+        var m = [String: [Node]](minimumCapacity: 4882)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -9960,10 +9963,13 @@ extension OrbitL10n {
         m["projects.projectExceptionFoldLine"] = [.arg("count"), .text(" "), .arg("word")]
         m["projects.projectExceptionFoldNoLongerOpen"] = [.text("no longer open")]
         m["projects.projectReplaceFailed"] = [.text("No new coordinator was started — "), .arg("reason")]
+        m["projects.cardConfirmMergeBody"] = [.text("Merge the displayed source revision into "), .arg("branch"), .text(". The server checks this exact revision again.")]
+        m["projects.cardConfirmStopWatchBody"] = [.text("Stop this watch. It will no longer wait for its condition.")]
+        m["projects.cardConfirmWikiRevertBody"] = [.text("Take back the changes shown in this run's revert plan.")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4879)
+        var m = [String: [Node]](minimumCapacity: 4882)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15040,5 +15046,8 @@ extension OrbitL10n {
         m["projects.projectExceptionFoldLine"] = [.arg("count"), .text(" 项"), .arg("word")]
         m["projects.projectExceptionFoldNoLongerOpen"] = [.text("已不再待处理")]
         m["projects.projectReplaceFailed"] = [.text("未能启动新的协调者 —— "), .arg("reason")]
+        m["projects.cardConfirmMergeBody"] = [.text("将所示的源修订版合并到 "), .arg("branch"), .text("。服务器会再次检查这个修订版。")]
+        m["projects.cardConfirmStopWatchBody"] = [.text("停止此监控。它将不再等待其条件。")]
+        m["projects.cardConfirmWikiRevertBody"] = [.text("撤回此次运行的还原计划中所示的更改。")]
     }
 }

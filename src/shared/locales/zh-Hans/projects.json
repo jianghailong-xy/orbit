@@ -4877,5 +4877,8 @@
   "projectExceptionCancelTaskTitle": "取消任务？",
   "projectExceptionFoldLine": "{count} 项{word}",
   "projectExceptionFoldNoLongerOpen": "已不再待处理",
-  "projectReplaceFailed": "未能启动新的协调者 —— {reason}"
+  "projectReplaceFailed": "未能启动新的协调者 —— {reason}",
+  "cardConfirmMergeBody": "将所示的源修订版合并到 {branch}。服务器会再次检查这个修订版。",
+  "cardConfirmStopWatchBody": "停止此监控。它将不再等待其条件。",
+  "cardConfirmWikiRevertBody": "撤回此次运行的还原计划中所示的更改。"
 }

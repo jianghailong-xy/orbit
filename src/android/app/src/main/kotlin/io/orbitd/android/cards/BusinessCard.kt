@@ -2,6 +2,7 @@ package io.orbitd.android.cards
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalTranslation
@@ -263,9 +264,9 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
             // The task panel's own question (`TaskReopen`): a receipt's reopen is a second place to press the one door.
             CardVerb.REOPEN_TASK -> TaskReopen.paragraphs(buildJsonObject { (card.context.obj("view")?.text("projectId"))?.let { put("projectId", it) } }, l10n)
                 .joinToString("\n\n")
-            CardVerb.CONFIRM_MERGE -> "Merge the displayed source revision into ${card.source.text("upstreamRef")}. The server checks this exact revision again."
-            CardVerb.WIKI_REVERT -> "Take back the changes shown in this run's revert plan."
-            else -> "Stop this watch. It will no longer wait for its condition."
+            CardVerb.CONFIRM_MERGE -> l10n.t(Projects.cardConfirmMergeBody, mapOf("branch" to card.source.text("upstreamRef").orEmpty()))
+            CardVerb.WIKI_REVERT -> l10n.t(Projects.cardConfirmWikiRevertBody)
+            else -> l10n.t(Projects.cardConfirmStopWatchBody)
         }) }, confirmButton = { TextButton(modifier = Modifier.testTag("confirm:${verb.name}"), enabled = enabled, onClick = { confirming = null; send(verb) }) { Text(verb.labelIn(l10n)) } },
         dismissButton = { TextButton(onClick = { confirming = null }) { Text(l10n.t(if (verb == CardVerb.REOPEN_TASK) Common.cancel else Common.back)) } }) }
 }

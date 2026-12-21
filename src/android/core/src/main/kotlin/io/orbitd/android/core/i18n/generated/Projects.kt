@@ -4883,6 +4883,9 @@ object Projects {
     const val projectExceptionFoldLine = "projects.projectExceptionFoldLine"
     const val projectExceptionFoldNoLongerOpen = "projects.projectExceptionFoldNoLongerOpen"
     const val projectReplaceFailed = "projects.projectReplaceFailed"
+    const val cardConfirmMergeBody = "projects.cardConfirmMergeBody"
+    const val cardConfirmStopWatchBody = "projects.cardConfirmStopWatchBody"
+    const val cardConfirmWikiRevertBody = "projects.cardConfirmWikiRevertBody"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -9909,9 +9912,12 @@ private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.projectExceptionFoldLine"] = listOf(Node.Arg("count"), Node.Text(" "), Node.Arg("word"))
     m["projects.projectExceptionFoldNoLongerOpen"] = listOf(Node.Text("no longer open"))
     m["projects.projectReplaceFailed"] = listOf(Node.Text("No new coordinator was started — "), Node.Arg("reason"))
+    m["projects.cardConfirmMergeBody"] = listOf(Node.Text("Merge the displayed source revision into "), Node.Arg("branch"), Node.Text(". The server checks this exact revision again."))
+    m["projects.cardConfirmStopWatchBody"] = listOf(Node.Text("Stop this watch. It will no longer wait for its condition."))
+    m["projects.cardConfirmWikiRevertBody"] = listOf(Node.Text("Take back the changes shown in this run's revert plan."))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(4879) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(4882) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -14987,9 +14993,12 @@ private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.projectExceptionFoldLine"] = listOf(Node.Arg("count"), Node.Text(" 项"), Node.Arg("word"))
     m["projects.projectExceptionFoldNoLongerOpen"] = listOf(Node.Text("已不再待处理"))
     m["projects.projectReplaceFailed"] = listOf(Node.Text("未能启动新的协调者 —— "), Node.Arg("reason"))
+    m["projects.cardConfirmMergeBody"] = listOf(Node.Text("将所示的源修订版合并到 "), Node.Arg("branch"), Node.Text("。服务器会再次检查这个修订版。"))
+    m["projects.cardConfirmStopWatchBody"] = listOf(Node.Text("停止此监控。它将不再等待其条件。"))
+    m["projects.cardConfirmWikiRevertBody"] = listOf(Node.Text("撤回此次运行的还原计划中所示的更改。"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(4879) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(4882) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

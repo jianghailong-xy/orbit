@@ -10403,6 +10403,9 @@ export interface MessageParams {
   "projects.projectExceptionFoldLine": { count: string; word: string };
   "projects.projectExceptionFoldNoLongerOpen": undefined;
   "projects.projectReplaceFailed": { reason: string };
+  "projects.cardConfirmMergeBody": { branch: string };
+  "projects.cardConfirmStopWatchBody": undefined;
+  "projects.cardConfirmWikiRevertBody": undefined;
   "wiki.title": undefined;
   "drive.title": undefined;
   "admin.title": undefined;

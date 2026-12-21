@@ -4877,5 +4877,8 @@
   "projectExceptionCancelTaskTitle": "Cancel task?",
   "projectExceptionFoldLine": "{count} {word}",
   "projectExceptionFoldNoLongerOpen": "no longer open",
-  "projectReplaceFailed": "No new coordinator was started — {reason}"
+  "projectReplaceFailed": "No new coordinator was started — {reason}",
+  "cardConfirmMergeBody": "Merge the displayed source revision into {branch}. The server checks this exact revision again.",
+  "cardConfirmStopWatchBody": "Stop this watch. It will no longer wait for its condition.",
+  "cardConfirmWikiRevertBody": "Take back the changes shown in this run's revert plan."
 }
