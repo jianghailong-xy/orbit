@@ -665,6 +665,16 @@ allows only the required Orbit, DNS, repository, and provider endpoints. Admissi
 volume/owner binding; a user's shell cannot mount another user's PVC or reach infrastructure Secrets.
 CSI/OSD privileges belong to trusted infrastructure components, not tenant Pods.
 
+**The VM shape (off by default).** A runner can run in a virtual machine instead of a container: Cloud Hypervisor inside a
+hardened runc Pod, with a guest kernel of its own ([contract](cloud-runner-microvm-contract.md)). Code in the runner then
+meets the guest's kernel, and the VMM it would have to escape runs as uid 10001 with no capability. The host never mounts
+that runner's volume: a storage daemon on the node opens the RBD image and hands the VM one socket, so no Ceph key, address
+or route reaches the guest. The VM leaves through its Pod's address, so the same NetworkPolicy covers it, and it runs on a
+node of its own whose CPU has one thread per core. The storage plugin is root on that node and its Ceph key opens every image
+of the runner pool, so both belong to trusted infrastructure. A runner is a VM only where the profile's `runner.vm.enabled`
+and an administrator's switch for that runner are both set; every other runner stays the container described here. What the
+node needs, and the runbook: [deploy/managed-runner/blk-csi](../deploy/managed-runner/blk-csi/README.md).
+
 Separate PVCs, namespaces/RBAC, and container controls reduce accidental and credential-based
 cross-tenant access; a shared host kernel is not a hardened boundary for hostile public arbitrary
 code. Public untrusted tenancy is blocked until the owner specifies and tests a stronger supported

@@ -450,6 +450,8 @@ PVC. They are enabled independently of Linux gVisor sandboxes through the profil
    - Hardening: `priorityClassName: system-node-critical`, `privileged: false`, `allowPrivilegeEscalation: false`,
      `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `hostPath` mounts limited to `/var/lib/kubelet/device-plugins`
      and `/dev/kvm` (`CharDevice`).
+   - A node with VM runners has [a plugin of its own](../deploy/managed-runner/blk-csi/kvm-device-plugin.yaml) that offers
+     the slots of both. This DaemonSet must not select that node.
    - Check: `$K get node <node> -o jsonpath='{.status.allocatable}'` reports `"devices.kubevirt.io/kvm":"2"`.
 3. **Node-read RBAC for readiness.** Grant `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`
    least-privilege read-only `get` on the approved Node object alone (ClusterRole + ClusterRoleBinding

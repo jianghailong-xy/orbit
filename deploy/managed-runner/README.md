@@ -421,6 +421,12 @@ kubectl --context "$AUTHORIZED_TEST_CONTEXT" --namespace "$AUTHORIZED_TEST_NAMES
   -p '[{"op":"test","path":"/metadata/finalizers/0","value":"orbit.dev/managed-runner-stop-report"},{"op":"remove","path":"/metadata/finalizers/0"}]'
 ```
 
+### VM runners (off by default)
+
+[blk-csi](blk-csi/README.md) has what a node and the cluster need before a runner can run as a VM: the storage plugin, its
+RBAC and admission rule, the KVM slots, passt's profiles, the VM image's pin, and the runbook to install, upgrade, move a
+runner over and back, clear a stuck record and remove it all.
+
 ### Manager permissions
 
 In the managed namespace: Pods get, create (including `dryRun`), delete, patch (only to take its own

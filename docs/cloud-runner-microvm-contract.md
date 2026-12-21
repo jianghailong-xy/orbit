@@ -61,8 +61,8 @@ account token, no service links, `dnsPolicy: ClusterFirst` as the runc Pod's.
   `profiles/orbit-win-passt.json` (seccomp) and `orbit-win-passt` (AppArmor) that the Windows sandbox deploy
   already puts on the node; passt isolates itself with namespaces and pivot_root, which RuntimeDefault
   refuses, and the VMM needs no such profile (finding 5). .3's Linux 6.1 does not mediate user namespaces;
-  a node whose AppArmor does (Debian 13's 6.12, measured 2026-12-21) denies passt's until the
-  `orbit-win-passt` profile gets a `userns,` rule, and `node-profiles.sh` does not notice. The sidecar form
+  a node whose AppArmor does (Debian 13's 6.12, measured 2026-12-21) denies passt's without a `userns,` rule
+  in the `orbit-win-passt` profile, so `node-profiles.sh` adds that one rule there. The sidecar form
   is what makes passt outlive the VM by construction: on a Pod stop the SIGTERM reaches the main container first, the guest shuts down
   while its network still works, and only then does the kubelet stop passt. The spike measured the wrong
   order losing a just-written file to an XFS log replay, and names this fix (finding 12).
@@ -337,7 +337,7 @@ How the VM runner's secrets and instance identity reach the guest (§8: "The boo
 the guest on a read-only config disk"; §8.1 scope: "its mount credential (token, generation, Pod UID)
 reaches the guest on the read-only config disk, readable by guest root").
 
-**What it carries**, six files in a FAT12 filesystem image (no partition table; the guest kernel has
+**What it carries**, up to seven files in a FAT12 filesystem image (no partition table; the guest kernel has
 `CONFIG_VFAT_FS`):
 
 | File | Content | Source in the Pod |
@@ -348,6 +348,7 @@ reaches the guest on the read-only config disk, readable by guest root").
 | `/instance/generation` | this Pod's generation | the Downward API (`metadata.annotations['orbit.dev/generation']`) |
 | `/instance/pod-uid` | this Pod's UID | the Downward API (`metadata.uid`) |
 | `/env` | `KEY=VALUE` lines: `ORBIT_RUNNER_SERVER_URL`, `ORBIT_RUNNER_NAME`, `ORBIT_RUNNER_MAX_CONCURRENT`, `ORBIT_RUNNER_EXPECTED_ID` | the `vmm` container's environment, which the manager sets from the profile and the mapping |
+| `/hosts` | the profile's `runner.hostAliases`, as lines of a hosts file; no file where the profile has none | the Pod's `/etc/hosts`, below the kubelet's `# Entries added by HostAliases.` |
 
 **How the values get from the Secrets to the disk without reaching a log or the kernel command line.** The
 manager writes both credentials into the one bootstrap Secret `mr-boot-<runner uuid>` — per generation,
@@ -392,6 +393,9 @@ tmpfs `/run` and unmounts the disk:
 - the instance pair and `/env`, applied by guest init when it starts the runner as uid 10001:
   `ORBIT_MANAGED_RUNNER_GENERATION` and `ORBIT_MANAGED_RUNNER_POD_UID` from `/instance/*`, the
   `ORBIT_RUNNER_*` values from `/env`.
+
+`/hosts` is no secret. Init takes only lines of an address and names, and puts them after the guest's own in
+`/etc/hosts`, so a runner on an internal route resolves the server's name as a runc runner does.
 
 The credential's scope and revocation are unchanged (§8.1): the owner's Drive through `/runner/drive/*`
 only, for one generation and one Pod UID, revoked when the manager advances or retires the generation; the
@@ -626,7 +630,9 @@ Marked by the task; no product code is written here. New components are named fo
 - `blk-csi/` (new): namespace `orbit-blk-system`, the `CSIDriver` object of §2, the DaemonSet (the plugin
   container with the D-Bus, kubelet and socket-directory host mounts; `node-driver-registrar`), the RBAC —
   its ServiceAccount reads Pods, claims and PVs of the runner namespace and Nodes, writes ConfigMaps only
-  in `orbit-blk-system`, and reads only its own key Secret — the plugin's NetworkPolicy, and its README.
+  in `orbit-blk-system`, and reads no Secret: its key is a file of the node, where systemd loads it — an
+  admission policy that ties a record to its plugin's node, the plugin's NetworkPolicy, the KVM slots, the
+  VM image's pin, the node setup, and its README with the runbook.
 - `manager-profile.example.json`: the `runner.vm` section of §6. `README.md` "Manager permissions": the
   manager's new ConfigMap read in `orbit-blk-system` and the `drive-token` key it writes.
 - `README.md`: the second Pod shape, the profile switch, the format flag, the rollback.

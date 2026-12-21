@@ -2252,6 +2252,13 @@ That firewall is the Docker backend's. Managed runners on Kubernetes get the sam
 cluster operator applies to the runner namespace:
 [deploy/managed-runner/network](../deploy/managed-runner/network/README.md).
 
+On Kubernetes there is also a stronger boundary than a container, **off by default**: a runner in a virtual machine with a
+kernel of its own, so a flaw in the host's kernel is no longer one step away from the code in it. It needs a dedicated
+Debian 13 node with KVM and a CPU with one thread per core, Ceph storage, and a storage plugin that is root on that node. It
+covers only the runners an administrator moves to it; the others, and every runner on Docker, stay containers with the limits
+above. [deploy/managed-runner/blk-csi](../deploy/managed-runner/blk-csi/README.md) has the manifests and the runbook. An
+install or upgrade never applies them.
+
 The firewall needs Docker's iptables (or iptables with firewalld) firewall backend, nft or legacy iptables underneath,
 and Docker run as root. With rootless Docker, Docker's nftables backend, or `"iptables": false`, the install stops
 before it writes anything. A cloud provider's firewall or security groups are neither changed nor needed. The firewall
@@ -2493,7 +2500,7 @@ Four steps, in this order. Each leaves the deployment working if the next never 
    "hostAliases": [{ "ip": "10.66.0.4", "hostnames": ["orbit.example.com"] }]
    ```
 
-   The names must include `runner.serverUrl`'s host, and that URL must be `https`: the certificate for the public
+   The names reach a VM runner's guest as well. They must include `runner.serverUrl`'s host, and that URL must be `https`: the certificate for the public
    name is what proves the private address is this deployment. A Docker profile that names the field is refused,
    as the Docker channel gives a runner no host entries. The apiserver reads the profile at its start; a running
    runner Pod keeps its route, and each one takes the alias at its next start, which also makes the rollout one
