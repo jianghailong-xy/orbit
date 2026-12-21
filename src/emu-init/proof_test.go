@@ -157,3 +157,35 @@ func TestDeviceClockRefresh(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// A refresh with no NTP answer blocks for a long time and later calls queue
+// behind it in system_server, so a second one is never started meanwhile.
+func TestClockRefreshIsSingleFlight(t *testing.T) {
+	oldShell, oldWait := adbShell, clockWait
+	defer func() { adbShell, clockWait = oldShell, oldWait }()
+	clockWait = 50 * time.Millisecond
+	release := make(chan struct{})
+	var started atomic.Int32
+	adbShell = func(ctx context.Context, _ *rsa.PrivateKey, _ string) (string, error) {
+		started.Add(1)
+		select {
+		case <-release:
+			return "true\n", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	d := &device{}
+	for range 3 {
+		if e := d.syncClock(context.Background()); e == nil || !strings.Contains(e.Error(), "still running") {
+			t.Fatal(e)
+		}
+	}
+	close(release)
+	if e := d.syncClock(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	if e := d.syncClock(context.Background()); e != nil || started.Load() != 2 {
+		t.Fatalf("%v after %d refreshes", e, started.Load())
+	}
+}

@@ -30,6 +30,7 @@ type device struct {
 	rpc       *emulator.Client
 	network   probe.Network
 	probeHash string
+	refresh   chan error // the network time refresh in flight, if any
 }
 
 func (d *device) initialize(ctx context.Context) error { return d.rpc.InstallJWK(ctx, runDir) }
@@ -73,20 +74,37 @@ func (d *device) ready(ctx context.Context) (string, error) {
 	}
 }
 
+// clockWait is how long a proof attempt waits for the network time refresh.
+var clockWait = 5 * time.Second
+
 // syncClock asks Android to take network time now. The clean snapshot resumes
 // with its bake-time clock until Android's own NTP poll, seconds later or after
 // a backoff, and until then the guest's public HTTPS check fails certificate
-// validity. The proof itself decides; this only removes the wait. An NTP answer
-// takes well under a second, and a refresh still waiting on a lost one goes on
-// in system_server after the shell is cut, so the cap keeps attempts coming.
+// validity. The proof itself decides; this only removes the wait. A refresh
+// with no NTP answer blocks for half a minute or more, and calls queue behind
+// it in system_server, so only one runs at a time and an attempt waits for it
+// at most clockWait.
 func (d *device) syncClock(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	out, err := adbShell(ctx, d.key, "/system/bin/cmd network_time_update_service force_refresh")
-	if err == nil && out != "true\n" {
-		err = fmt.Errorf("network time refresh printed %q", printable(strings.TrimSpace(out), 40))
+	if d.refresh == nil {
+		done := make(chan error, 1)
+		d.refresh = done
+		go func() {
+			out, err := adbShell(ctx, d.key, "/system/bin/cmd network_time_update_service force_refresh")
+			if err == nil && out != "true\n" {
+				err = fmt.Errorf("network time refresh printed %q", printable(strings.TrimSpace(out), 40))
+			}
+			done <- err
+		}()
 	}
-	return err
+	select {
+	case err := <-d.refresh:
+		d.refresh = nil
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(clockWait):
+		return errors.New("network time refresh still running")
+	}
 }
 func (d *device) isolation(ctx context.Context) error {
 	var targets, resolvers []string

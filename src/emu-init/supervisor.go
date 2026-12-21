@@ -222,9 +222,10 @@ func (s *supervisor) watch(ctx context.Context, d virtualDevice, once bool, budg
 // reads the bake time until Android syncs it, some seconds later and later
 // still on a loaded node; until then the guest's public HTTPS check fails
 // certificate validity. proveIsolation asks for network time before each
-// attempt; the window covers a lost or slow NTP answer on a loaded node.
+// attempt; the window covers a lost or slow NTP answer. It stays inside the
+// boot budget (120 s by default), which bounds the whole startup.
 // Each attempt is the full proof, both sides.
-var proofWindow = 30 * time.Second
+var proofWindow = 60 * time.Second
 
 // proveIsolation asks the guest to sync its clock, then runs the full isolation
 // proof, and repeats both while the proof reports only PROBE_FAILED, within
