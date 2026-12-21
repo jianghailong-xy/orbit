@@ -165,7 +165,7 @@ test('both write doors refuse an undeclared criterion with one identical refusal
 
   // The same request, twice: nothing about it names a criterion, and nothing about it implies one.
   const undeclared = () => ({ title: 'work whose completion nobody declared' });
-  const fromUser = await bodyOf(() => userDoor.create({ userId: 'owner-1' } as never, undeclared() as never));
+  const fromUser = await bodyOf(() => userDoor.create({ userId: 'owner-1', ownerId: 'owner-1', actorId: 'owner-1' } as never, undeclared() as never));
   const fromRunner = await bodyOf(
     () => runnerDoor.createTask(runner, 'workspace-1', undefined, 'session-1', undeclared() as never),
   );
@@ -179,7 +179,7 @@ test('both write doors refuse an undeclared criterion with one identical refusal
   // And batch creation, where the refusal also has to say WHICH item was undeclared.
   const undeclaredBatch = () => ({ tasks: [{ title: 'one undeclared item' }] });
   const batchFromUser = await bodyOf(
-    () => userDoor.batchCreate({ userId: 'owner-1' } as never, undeclaredBatch() as never),
+    () => userDoor.batchCreate({ userId: 'owner-1', ownerId: 'owner-1', actorId: 'owner-1' } as never, undeclaredBatch() as never),
   );
   const batchFromRunner = await bodyOf(
     () => runnerDoor.createTasks(runner, 'workspace-1', undefined, 'session-1', undeclaredBatch() as never),
