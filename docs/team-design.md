@@ -1,11 +1,13 @@
 # Teams in Orbit: design
 
-Status: draft, revision 3 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
+Status: draft, revision 4 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
 against the code as it stands, folded in what the pricing page has promised for the Team plan since (§2.1, §6.1,
 §8.1), and added the surfaces revision 1 left out (§5.1, §7.5, §8.2). Revision 3 records the owner's answers of
 2026-12-21 to Q2, Q3, Q4 and Q6 (§10): work in a team is private to its person unless they share it (§7), only the
 responsible person decides on their work (§5), there are no per-project roles (§4), and a personal runner may do
-team work after its card (§6.1). The questions still open in §10 need answers before any board or migration.
+team work after its card (§6.1). Revision 4 records the answers to Q7, Q8 and Q9: a seat's Cloud Machine is the
+team's (§6.1), a member's own subscription on a team runner stays that member's (§6.2), and a VIEWER takes no seat
+(§8.1). The questions still open in §10 need answers before any board or migration.
 
 ## 1. Where Orbit stands today
 
@@ -203,11 +205,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
   everyone.
 - Managed runners are made for the account that asks, so a team's managed runner is the team's.
-- **Cloud Machines come one per seat** (§2.1). Proposed: each is a team runner, owned by the team account and
-  assigned to one member. That member's sessions start there by default, an ADMIN can reassign it, and when the
-  member leaves the machine and its disk stay with the team. The other choice is to upgrade each member's personal
-  Cloud Machine. That keeps the member's own files on it, so team agents could not run there without the card
-  above, and the team loses the work on it when the member leaves (§10, Q7).
+- **Cloud Machines come one per seat** (§2.1) **and belong to the team** (owner's decision, §10 Q7). Each is a team
+  runner, owned by the team account and assigned to one member. That member's sessions start there by default, an
+  ADMIN can reassign it, and when the member leaves, the machine and its disk stay with the team and the member's
+  own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
+  account and is not changed by joining a team.
 - A team runner is shared capacity, so the queue takes turns between requesters when it is full. One member's batch
   of forty tasks must not hold every slot until it ends.
 
@@ -219,11 +221,16 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   Orbit never moves one into a team. A team that wants subscription seats uses the vendor's team plan as a provider,
   or a shared pool where each member signs in their own account. `ProviderPoolPerson` already works that way for
   ChatGPT logins.
-- A member who signs their own subscription into a team runner has put a personal login on a shared machine. Each
-  engine login on a team runner therefore records who signed it in and is used only for sessions that member
-  requested, unless they mark it as the team's (a vendor team-plan seat, for example). The runner already keeps
-  several accounts per engine in slots and dispatch already chooses among them, so this is one more rule for that
-  choice. Without it, "shared fleet" would quietly mean "shared subscriptions" (§10, Q8).
+- A member's own subscription on a team runner stays that member's (owner's decision, §10 Q8). Each engine login
+  on a team runner records who signed it in and is used only for sessions that member requested. There is no
+  switch that turns it into the team's: a team that wants shared model access uses a team provider or a pool,
+  above. Only the member, or their leaving the team, signs the login out; an ADMIN can see that it exists and whose
+  it is, and nothing more. The runner already keeps several accounts per engine in slots and dispatch already
+  chooses among them, so this is one more rule for that choice. A session whose requester has no login for its
+  engine on that runner waits with that reason, and never borrows another member's.
+- The same limit as §7.3 applies: the login's files sit on a machine account other members' agents also run under.
+  Dispatch will not use them for anyone else, but that is Orbit's rule, not a wall on the disk. This is one more
+  reason each seat's Cloud Machine is assigned to one member.
 - The existing shared pool becomes a team pool: its people are the team's members, and pool ADMIN follows team
   ADMIN. Existing shared pools keep their own people lists until the owner migrates them (§9, phase 4).
 
@@ -326,8 +333,9 @@ Account.plan   FREE | PRO | TEAM      a PERSONAL account is FREE or PRO; a TEAM 
 Account.seats  Int                    TEAM only: the seats paid for
 ```
 
-- **A seat** is a member with the role MEMBER, ADMIN or OWNER. Proposed: a VIEWER takes no seat, so a manager or a
-  client can follow the work for free, and session guests stay free as today (§10, Q9). An invitation that would
+- **A seat** is a member with the role MEMBER, ADMIN or OWNER. A VIEWER takes no seat (owner's decision, §10 Q9), so
+  a manager or a client can follow the shared work for free, and session guests stay free as today. Raising a
+  VIEWER to MEMBER takes a seat, like an invitation. An invitation that would
   exceed the seats is refused until an OWNER adds one.
 - **Allowances are computed, not stored**: sandbox core-hours = 200 × seats, Drive = 1 TiB × seats, Cloud Machines =
   seats, running sandboxes = 2 × seats. Each is one number for the account. Nothing is tracked per member, so a
@@ -393,11 +401,9 @@ product change, so they can land and soak behind the current single-account beha
 4. ~~Are per-project roles needed now?~~ Answered 2026-12-21: no (§4).
 5. ~~Billing.~~ Answered by the pricing page (§2.1): one account, per seat, with pooled allowances (§8.1).
 6. ~~Personal runners in team work.~~ Answered 2026-12-21: allowed after the card (§6.1).
-7. **Cloud Machines per seat:** team-owned machines assigned to members (proposed, §6.1), or each member's personal
-   Cloud Machine made larger?
-8. **A member's own subscription on a team runner:** used only for that member's sessions unless they share it
-   (proposed, §6.2), or is any login on a team runner the team's?
-9. **Does a VIEWER take a seat?** Proposed: no (§8.1).
+7. ~~Cloud Machines per seat.~~ Answered 2026-12-21: owned by the team (§6.1).
+8. ~~A member's own subscription on a team runner.~~ Answered 2026-12-21: the member's own (§6.2).
+9. ~~Does a VIEWER take a seat?~~ Answered 2026-12-21: no (§8.1).
 10. **Who sets the visibility default:** each member for themselves only (proposed, §7.2), or may an ADMIN also set
     or require a default for the whole team?
 11. **A leaving member's private work:** passes to the OWNERs (proposed, §7.4), or is offered to the member to move
