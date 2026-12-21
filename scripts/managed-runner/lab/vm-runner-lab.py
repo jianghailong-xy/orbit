@@ -1508,26 +1508,33 @@ def remove_key():
 
 
 def remove_lab():
-    """What the lab made beyond the runbook: the pilot's volume, Ceph-CSI's key, the namespace, the VMs, the server."""
-    state = walk_state()
-    m = mapping(state) if state.get("userUuid") else None
-    if m and m["management_state"] != "SLEEPING":
-        status, _ = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": m["revision"]}, token=token(state))
-        until("SLEEPING", lambda: mapping(state)["management_state"] == "SLEEPING", 600, 3)
+    """What the lab made beyond the runbook: the pilot's volume, Ceph-CSI's key, the namespace, the VMs, the server.
+    It can run again after a partial run, also once the lab's cluster is gone."""
+    if (LAB / "kubeconfig.yaml").exists() and active(f"orbit-vmlab-node-k3s"):
+        state = walk_state()
+        m = mapping(state) if state.get("userUuid") else None
+        if m and m["management_state"] != "SLEEPING":
+            status, _ = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": m["revision"]}, token=token(state))
+            until("SLEEPING", lambda: mapping(state)["management_state"] == "SLEEPING", 600, 3)
+        server_stop()
+        for pvc in json.loads(kubectl("-n", RUNNERS, "get", "pvc", "-o", "json"))["items"]:
+            kubectl("-n", RUNNERS, "delete", "pvc", pvc["metadata"]["name"], "--wait=true")
+        for pv in json.loads(kubectl("get", "pv", "-o", "json"))["items"]:
+            kubectl("delete", "pv", pv["metadata"]["name"])
     server_stop()
-    for pvc in json.loads(kubectl("-n", RUNNERS, "get", "pvc", "-o", "json"))["items"]:
-        kubectl("-n", RUNNERS, "delete", "pvc", pvc["metadata"]["name"], "--wait=true")
-    for pv in json.loads(kubectl("get", "pv", "-o", "json"))["items"]:
-        kubectl("delete", "pv", pv["metadata"]["name"])
-    for image in ceph("rbd", "ls", f"{POOL}/{RADOS_NAMESPACE}", ok=False).split():
-        ceph("rbd", "rm", f"{POOL}/{RADOS_NAMESPACE}/{image}")
-    # Ceph-CSI keeps its own omap objects (csi.volumes.default and the like) in the namespace: they go with it.
-    for obj in ceph("rados", "-p", POOL, "-N", RADOS_NAMESPACE, "ls", ok=False).split():
-        ceph("rados", "-p", POOL, "-N", RADOS_NAMESPACE, "rm", obj)
-    ceph("rbd", "namespace", "remove", f"{POOL}/{RADOS_NAMESPACE}")
-    ceph("ceph", "auth", "rm", f"client.{CSI_CLIENT}", ok=False)
     for node in ("vm", "k3s"):
         sh("systemctl", "stop", f"orbit-vmlab-node-{node}", ok=False)
+    if RADOS_NAMESPACE in ceph("rbd", "namespace", "ls", POOL):
+        # A client of a stopped node keeps its watch until Ceph times it out (about 30 s).
+        for image in ceph("rbd", "ls", f"{POOL}/{RADOS_NAMESPACE}", ok=False).split():
+            until(f"rbd rm {image}", lambda: ceph("rbd", "rm", f"{POOL}/{RADOS_NAMESPACE}/{image}", ok=False) is not None
+                  and image not in ceph("rbd", "ls", f"{POOL}/{RADOS_NAMESPACE}", ok=False).split() or None, 300, 15)
+        ceph("rbd", "trash", "purge", f"{POOL}/{RADOS_NAMESPACE}", ok=False)
+        # Ceph-CSI keeps its own omap objects (csi.volumes.default and the like) in the namespace: they go with it.
+        for obj in ceph("rados", "-p", POOL, "-N", RADOS_NAMESPACE, "ls", ok=False).split():
+            ceph("rados", "-p", POOL, "-N", RADOS_NAMESPACE, "rm", obj, ok=False)
+        ceph("rbd", "namespace", "remove", f"{POOL}/{RADOS_NAMESPACE}")
+    ceph("ceph", "auth", "rm", f"client.{CSI_CLIENT}", ok=False)
     sh("docker", "rm", "-f", PG, NATS, LINK_GW, ok=False)
 
 
