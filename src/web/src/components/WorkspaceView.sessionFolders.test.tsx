@@ -582,6 +582,35 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
   });
 
+  it('reloads a session in a folder open in place on the list, not on the folder’s page', async () => {
+    // The Wiki folder was left open on this device.
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key.startsWith('orbit.sessionFolders.open.') ? JSON.stringify([WIKI.id]) : null),
+      setItem: () => {}, removeItem: () => {},
+    });
+    await mount(`/sessions/${CURSOR.id}`, () => expect(childTitles()).toEqual(['Wiki cursor']));
+    await settle();
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+    expect(folderNames()).toEqual(['Release', 'Wiki']);
+    expect(mounted().querySelector('.session-folder-preview .session-row.active .session-title')?.textContent).toBe('Wiki cursor');
+    expect(location).toBe(`/sessions/${CURSOR.id}`);
+  });
+
+  it('leaves no focus on a folder row a mouse click opens, so ↑ / ↓ step from the open session', async () => {
+    await mountOnLoose();
+    const release = folderRow('Release');
+    release.focus();
+    await act(async () => {
+      release.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    await settle();
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+    expect(document.activeElement).not.toBe(folderRow('Release'));
+    // From Loose one, the open session, ↑ steps onto the Wiki row above it — not from Release.
+    await press(document.body, 'ArrowUp');
+    await until(() => expect(document.activeElement).toBe(folderRow('Wiki')));
+  });
+
   it('steps ↑ / ↓ line by line through folder rows and an open folder’s rows, and ← / → close and open', async () => {
     await mountOnLoose();
     await click(toggle('Release'), 'the Release triangle');
