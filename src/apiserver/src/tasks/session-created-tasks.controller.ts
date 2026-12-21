@@ -27,6 +27,6 @@ export class SessionCreatedTasksController {
     @Param('id', PublicIdPipe) id: string,
     @Query('limit') limit?: string,
   ) {
-    return this.createdTasks.read(user.userId, id, limit);
+    return this.createdTasks.read(user.ownerId, id, limit);
   }
 }

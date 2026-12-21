@@ -18,6 +18,6 @@ export class TaskRerunCheckController {
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
   @Post()
   rerun(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.rerunCheck.rerun(user.userId, id);
+    return this.rerunCheck.rerun(user.ownerId, id);
   }
 }

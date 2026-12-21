@@ -60,7 +60,7 @@ export class TasksController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
     requireExplicitCompletionCriterion(dto);
-    return this.tasks.create(user.userId, dto, undefined, undefined, user.credential);
+    return this.tasks.create(user.ownerId, dto, undefined, undefined, user.credential);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: 'LIST' })
@@ -69,7 +69,7 @@ export class TasksController {
     @CurrentUser() user: AuthUser,
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.list(user.userId, { creatorSessionId }, workspaceConfinement(user));
+    return this.tasks.list(user.ownerId, { creatorSessionId }, workspaceConfinement(user));
   }
 
   // Kept above :id so Nest never interprets the literal "page" as a task UUID.
@@ -95,7 +95,7 @@ export class TasksController {
     // A number, never an id: no PublicIdPipe.
     @Query('minPriority') minPriority?: string,
   ) {
-    return this.tasks.listPage(user.userId, {
+    return this.tasks.listPage(user.ownerId, {
       cursor,
       limit,
       status,
@@ -122,7 +122,7 @@ export class TasksController {
     @Query('labels') labels?: string | string[],
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.taskCounts(user.userId, { listId, projectId, assigneeId, labels, creatorSessionId });
+    return this.tasks.taskCounts(user.ownerId, { listId, projectId, assigneeId, labels, creatorSessionId });
   }
 
   // Above :id, like "page" and "labels" — none of these literals is a task uuid.
@@ -133,7 +133,7 @@ export class TasksController {
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
   ) {
-    return this.tasks.activeTasks(user.userId, { listId, projectId });
+    return this.tasks.activeTasks(user.ownerId, { listId, projectId });
   }
 
   // Above :id for the same reason as "page" — "labels" is not a task uuid.
@@ -145,7 +145,7 @@ export class TasksController {
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
     @Query('assigneeId', PublicIdPipe) assigneeId?: string,
   ) {
-    return this.tasks.labelSummary(user.userId, { listId, projectId, assigneeId });
+    return this.tasks.labelSummary(user.ownerId, { listId, projectId, assigneeId });
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
@@ -158,7 +158,7 @@ export class TasksController {
     @Query('maxNodes') maxNodes?: string,
     @Query('pairUnary') pairUnary?: string,
   ) {
-    return this.tasks.dependencyGraph(user.userId, id, {
+    return this.tasks.dependencyGraph(user.ownerId, id, {
       direction,
       maxDepth,
       maxNodes,
@@ -173,7 +173,7 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ExpandDependencyGraphDto,
   ) {
-    return this.tasks.expandDependencyGraph(user.userId, id, dto);
+    return this.tasks.expandDependencyGraph(user.ownerId, id, dto);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
@@ -183,7 +183,7 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: RefreshDependencyGraphNodesDto,
   ) {
-    return this.tasks.dependencyGraphNodes(user.userId, id, dto.taskIds);
+    return this.tasks.dependencyGraphNodes(user.ownerId, id, dto.taskIds);
   }
 
   /**
@@ -202,7 +202,7 @@ export class TasksController {
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/attribution')
   attributionOf(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.attribution.read(user.userId, id);
+    return this.attribution.read(user.ownerId, id);
   }
 
   /** Lightweight list-row hydration for incremental `task.changed` events. Kept separate from
@@ -210,25 +210,25 @@ export class TasksController {
   @PatScope('tasks:read', { workspaceConfinable: { params: { id: 'task' } } })
   @Get(':id/row')
   listRow(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tasks.listRow(user.userId, id);
+    return this.tasks.listRow(user.ownerId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { id: 'task' } } })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tasks.get(user.userId, id);
+    return this.tasks.get(user.ownerId, id);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { assigneeId: 'workspace' } } })
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateTaskDto) {
-    return this.tasks.update(user.userId, id, dto);
+    return this.tasks.update(user.ownerId, id, dto);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tasks.remove(user.userId, id);
+    return this.tasks.remove(user.ownerId, id);
   }
 
   // Declared before ':id/execute' so the literal path isn't shadowed by the param route.
@@ -245,32 +245,32 @@ export class TasksController {
     // will apply: a plan the writer would refuse must not be previewed as one it would accept.
     dto.tasks?.forEach((item, index) => requireExplicitCompletionCriterion(item, index));
     return dto.dryRun
-      ? this.tasks.previewPlan(user.userId, dto)
-      : this.tasks.createMany(user.userId, dto, undefined, undefined, user.credential);
+      ? this.tasks.previewPlan(user.ownerId, dto)
+      : this.tasks.createMany(user.ownerId, dto, undefined, undefined, user.credential);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-execute')
   batchExecute(@CurrentUser() user: AuthUser, @Body() dto: BatchExecuteDto) {
-    return this.tasks.batchExecute(user.userId, dto.taskIds, dto.maxConcurrent, dto.triggerId);
+    return this.tasks.batchExecute(user.ownerId, dto.taskIds, dto.maxConcurrent, dto.triggerId);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-stop')
   batchStop(@CurrentUser() user: AuthUser, @Body() dto: BatchStopDto) {
-    return this.tasks.batchStop(user.userId, dto.taskIds);
+    return this.tasks.batchStop(user.ownerId, dto.taskIds);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-delete')
   batchDelete(@CurrentUser() user: AuthUser, @Body() dto: BatchDeleteDto) {
-    return this.tasks.batchDelete(user.userId, dto.taskIds);
+    return this.tasks.batchDelete(user.ownerId, dto.taskIds);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-assign')
   batchAssign(@CurrentUser() user: AuthUser, @Body() dto: BatchAssignDto) {
-    return this.tasks.batchAssign(user.userId, dto.taskIds, dto.assigneeId);
+    return this.tasks.batchAssign(user.ownerId, dto.taskIds, dto.assigneeId);
   }
 
   /**
@@ -285,7 +285,7 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: RunTaskDto,
   ) {
-    return this.tasks.execute(user.userId, id, undefined, dto?.triggerId);
+    return this.tasks.execute(user.ownerId, id, undefined, dto?.triggerId);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { mentions: 'workspace' } } })
@@ -295,7 +295,7 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: CreateTaskCommentDto,
   ) {
-    return this.tasks.addComment(user.userId, id, dto);
+    return this.tasks.addComment(user.ownerId, id, dto);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
@@ -305,7 +305,7 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Param('commentId', PublicIdPipe) commentId: string,
   ) {
-    return this.tasks.removeComment(user.userId, id, commentId);
+    return this.tasks.removeComment(user.ownerId, id, commentId);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { dependsOnTaskId: 'task' } } })
@@ -316,9 +316,9 @@ export class TasksController {
     @Body() dto: AddDependencyDto,
   ) {
     if (dto.waitForUpstream !== undefined) {
-      return this.tasks.addDependency(user.userId, id, dto.dependsOnTaskId, undefined, dto.waitForUpstream);
+      return this.tasks.addDependency(user.ownerId, id, dto.dependsOnTaskId, undefined, dto.waitForUpstream);
     }
-    return this.tasks.addDependency(user.userId, id, dto.dependsOnTaskId);
+    return this.tasks.addDependency(user.ownerId, id, dto.dependsOnTaskId);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task', dependsOnTaskId: 'task' } } })
@@ -328,6 +328,6 @@ export class TasksController {
     @Param('id', PublicIdPipe) id: string,
     @Param('dependsOnTaskId', PublicIdPipe) dependsOnTaskId: string,
   ) {
-    return this.tasks.removeDependency(user.userId, id, dependsOnTaskId);
+    return this.tasks.removeDependency(user.ownerId, id, dependsOnTaskId);
   }
 }

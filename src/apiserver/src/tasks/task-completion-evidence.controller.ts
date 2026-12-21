@@ -26,9 +26,9 @@ export class TaskCompletionEvidenceController {
     @Body() dto: SubmitTaskCompletionEvidenceDto,
   ) {
     return this.evidence.submit(
-      user.userId,
+      user.ownerId,
       taskId,
-      { type: CreatorType.USER, id: user.userId },
+      { type: CreatorType.USER, id: user.actorId },
       dto,
     );
   }
@@ -40,9 +40,9 @@ export class TaskCompletionEvidenceController {
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: ImportLegacyTaskCommentEvidenceDto,
   ) {
-    return this.evidence.importLegacyComment(user.userId, taskId, {
+    return this.evidence.importLegacyComment(user.ownerId, taskId, {
       type: CreatorType.USER,
-      id: user.userId,
+      id: user.actorId,
     }, dto);
   }
 
@@ -69,11 +69,11 @@ export class TaskCompletionEvidenceController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.evidence.decide(
-      user.userId,
+      user.ownerId,
       taskId,
-      { type: CreatorType.USER, id: user.userId },
+      { type: CreatorType.USER, id: user.actorId },
       dto,
-      { door: 'USER', userId: user.userId, actingSessionId },
+      { door: 'USER', userId: user.ownerId, actingSessionId },
     );
   }
 
@@ -90,13 +90,13 @@ export class TaskCompletionEvidenceController {
     @Param('revision') revision: string,
     @Body() dto: RunTaskDto,
   ) {
-    return this.evidence.restartFromEvidence(user.userId, taskId, revision, dto?.triggerId);
+    return this.evidence.restartFromEvidence(user.ownerId, taskId, revision, dto?.triggerId);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get()
   list(@CurrentUser() user: AuthUser, @Param('taskId', PublicIdPipe) taskId: string) {
-    return this.evidence.list(user.userId, taskId);
+    return this.evidence.list(user.ownerId, taskId);
   }
 
   /** What one version cites, a page at a time, for the card that shows it (`FilesService.evidenceFiles`). */
@@ -108,6 +108,6 @@ export class TaskCompletionEvidenceController {
     @Param('revision') revision: string,
     @Query('offset') offset?: string,
   ) {
-    return this.evidence.citedFiles(user.userId, taskId, revision, offset);
+    return this.evidence.citedFiles(user.ownerId, taskId, revision, offset);
   }
 }

@@ -21,7 +21,7 @@ export class TaskModelRoutingReportController {
     @Query('since') since?: string,
     @Query('agentId', PublicIdPipe) agentId?: string,
   ) {
-    return this.report.read(user.userId, since, agentId);
+    return this.report.read(user.ownerId, since, agentId);
   }
 
   // The report's SubAgents and Workflows views (docs/subagent-design.md §7, board docs/mocks/subagent-workflow/08-report.html).
@@ -32,6 +32,6 @@ export class TaskModelRoutingReportController {
     @Query('since') since?: string,
     @Query('agentId', PublicIdPipe) agentId?: string,
   ) {
-    return this.subagents.read(user.userId, since, agentId);
+    return this.subagents.read(user.ownerId, since, agentId);
   }
 }

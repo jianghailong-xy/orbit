@@ -15,7 +15,7 @@ export class TaskProgressController {
   @PatScope('tasks:read', { workspaceConfinable: { params: { id: 'task' } } })
   @Get(':id/progress')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.progress.get(user.userId, id);
+    return this.progress.get(user.ownerId, id);
   }
 
   /** Each field named replaces that field and `null` clears it; `expectedRevision` makes the report a compare-and-set. */
@@ -23,6 +23,6 @@ export class TaskProgressController {
   @Post(':id/progress')
   @HttpCode(HttpStatus.OK)
   report(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ReportTaskProgressDto) {
-    return this.progress.report(user.userId, id, dto);
+    return this.progress.report(user.ownerId, id, dto);
   }
 }

@@ -33,7 +33,7 @@ export class PendingEvidenceJudgmentsController {
     if (!decidingSessionId) {
       throw new BadRequestException('decidingSessionId names the session these rows are read for');
     }
-    const queue = await this.evidence.pending(user.userId, decidingSessionId);
+    const queue = await this.evidence.pending(user.ownerId, decidingSessionId);
     if (res) {
       // Conditional, decided here for the reason the Open list's is: the global `Cache-Control:
       // no-cache` makes Express's own freshness check refuse, and its body-hash ETag would differ on
