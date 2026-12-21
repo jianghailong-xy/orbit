@@ -43,8 +43,12 @@ export async function settleChecksOfEndedRun(
   run: { sessionId: string; taskId: string | null },
   ending: string,
   /** The run parked idle rather than ending: it has ended only if nothing will wake it again
-   *  (`hasPendingWakeSource` — a job, a watch, a wake-up, an armed retry). */
-  parked?: { runningBgJobs: readonly string[]; retryAt: Date | null },
+   *  (`hasPendingWakeSource` — a job, a SubAgent, a watch, a wake-up, an armed retry). */
+  parked?: {
+    runningBgJobs: readonly string[];
+    runningSubagents?: readonly string[];
+    retryAt: Date | null;
+  },
 ): Promise<SettledCriterionCheck[]> {
   if (!run.taskId) return [];
   const pending = await tx.projectCriterionConfirmation.findMany({
