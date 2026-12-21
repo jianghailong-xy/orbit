@@ -62,6 +62,21 @@
   .kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #dee0e3; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: #646a73; background: #fff; }
   .cur { box-shadow: inset 3px 0 0 #3370ff, 0 0 0 2px #c9dafe; position: relative; z-index: 1; }
   .curtag { font-size: 11px; font-weight: 600; color: #3370ff; margin-left: 6px; }
+  .vbar { width: 1px; height: 22px; background: #ffd591; flex-shrink: 0; }
+  .pend { display: flex; align-items: center; gap: 8px; margin-top: auto; background: #fff; border: 1px solid #ffd591; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+  .pend .dot { width: 8px; height: 8px; border-radius: 4px; background: #fa8c16; flex-shrink: 0; }
+  .pend .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .composer { border: 1px solid #dee0e3; border-radius: 10px; background: #fff; padding: 9px 12px; color: #8f959e; font-size: 13px; }
+  .ref { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 14px; }
+  .ref > div { background: #fff; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #444; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .ref b { color: #1f2329; display: block; margin-bottom: 3px; }
+  .ref .y { color: #1a7f37; font-weight: 700; } .ref .n { color: #8f959e; font-weight: 700; }
+  .opt { background: #fff7e6; color: #c2710c; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .dec { display: inline-flex; gap: 6px; margin-left: 8px; }
+  .gate { grid-column: 3 / -1; margin-top: 6px; background: #fff; border: 1px solid #ffccc7; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; color: #8a2a25; }
+  .gate b { color: #cf3b35; }
+  .tally { font-size: 12px; color: #646a73; white-space: nowrap; }
+  .sec.kept { opacity: .55; } .sec.kept .was { color: #1a7f37; font-weight: 600; }
   .banner b { color: #c2710c; } .banner .sp { flex: 1; } .banner .sub { color: #646a73; }
   .doc { border: 1px solid #dee0e3; border-radius: 10px; padding: 12px 16px 6px; }
   .doc .dh { display: flex; align-items: baseline; gap: 8px; }
@@ -102,7 +117,15 @@
 </style></head>
 <body><div class="board">
   <h1>Plan change: show the difference in the wiki, not as a wall of text</h1>
-  <p class="lede">A plan-change card today lists the new values only: an Adds line, a Changes line and one Covers row per section, eleven paragraphs for the 3.1 draft. It never shows what a section said before, where new sections land, or that the old §2 goes away. Proposed: the card shrinks to what changes and how much, and <b>Preview in wiki</b> opens the plan page with the draft laid over the confirmed plan. Sections the draft adds are green, the ones it removes are struck through, changed fields show before and after, and Apply / Discard are on the page. Section content is the owner's wiki text and stays as written; everything the product draws is English.</p>
+  <p class="lede">A plan-change card today lists the new values only: an Adds line, a Changes line and one Covers row per section, eleven paragraphs for the 3.1 draft. It never shows what a section said before, where new sections land, or that the old §2 goes away. Proposed: the card shrinks to what changes and how much, and <b>Preview in wiki</b> opens the plan page with the draft laid over the confirmed plan. Sections the draft adds are green, the ones it removes are struck through, changed fields show before and after, and Apply / Discard are on the page. Section content is the owner's wiki text and stays as written; everything the product draws is English. Reference: Nimbalyst's AI-edit review (a bar pinned over the document with ‹ 1 of 6 › Undo / Keep / Undo All / Keep All, and an Edited list above the chat input); what this board takes from it is in ⓪.</p>
+
+  <h2><span class="num">0</span> From the reference <span class="tag">Nimbalyst AI-edit review</span></h2>
+  <div class="ref">
+    <div><b><span class="y">Taken</span> · the diff is where you read</b>Their chat keeps only a small "Edit · applied" record; the red/green is in the document. Same move as ② and ③.</div>
+    <div><b><span class="y">Taken</span> · one bar, step and decide</b>Stepper and Keep All / Undo All sit in one bar over the document. ③'s banner now groups them the same way.</div>
+    <div><b><span class="y">Taken</span> · waiting changes above the input</b>Their "Edited 1 · file" stays above the composer. ③ adds "1 plan draft waiting · Review", the way back into the preview once the card has scrolled away.</div>
+    <div><b><span class="n">Option</span> · Keep / Undo one change</b>Their counter drops as each change is decided (1 of 6 → 1 of 5). A plan is gated whole, so each choice re-checks the draft: drawn as ④ for a decision. <b style="display:inline;color:#8f959e">Not taken:</b> writing before review (their shadow state); ours writes nothing until Apply.</div>
+  </div>
 
   <div class="cols">
     <div>
@@ -161,7 +184,7 @@
     <div class="pg">
       <div class="crumb">Wiki › Plan</div>
       <div class="ptitle">Plan</div>
-      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="sub">over plan v14 · nothing is written until you apply</span><span class="sp"></span><span class="step"><span class="pv">‹ Previous</span><span class="at">Change <b>3</b> of 6</span><span class="nx">Next ›</span></span><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="btn lk">Close preview</span></div>
+      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="sub">over plan v14 · nothing is written until you apply</span><span class="sp"></span><span class="step"><span class="pv">‹ Previous</span><span class="at">Change <b>3</b> of 6</span><span class="nx">Next ›</span></span><span class="vbar"></span><span class="btn">Discard</span><span class="btn pri">Apply &amp; rebuild</span><span class="btn lk">Close</span></div>
 
       <div class="doc">
         <div class="dh"><span class="no">3.1</span><span class="tt">Session 运行与恢复</span><span class="chip chg">changed</span><span class="sp"></span><span class="crumb">15 sections (was 8) · ~18,000 chars (was 9,000)</span></div>
@@ -239,14 +262,45 @@
         <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="step" style="margin-left:auto"><span class="pv">‹</span><span class="at">3 / 6</span><span class="nx">›</span></span></div>
       </div>
       <p class="note" style="margin:0">While the page previews a card, the card says so and drops its outline; the page shows it. Its ‹ 3 / 6 › stepper is the same as the banner's, so the owner can read the reasons in the chat and step through the page beside it. Apply, Discard or a newer card ends the preview.</p>
+      <div class="pend"><span class="dot"></span><span class="t"><b>1 plan draft waiting</b> · 3.1 Session 运行与恢复 · +8 −1 ~3</span><span class="btn lk">Review</span></div>
+      <div class="composer">Ask about the wiki, or tell it what to change…</div>
+      <p class="note" style="margin:0">The strip above the input lists the chat's drafts not yet applied or discarded (as the reference's Edited list). Review opens the preview at the first change; several drafts list one row each.</p>
     </div>
   </div>
 
-  <h2><span class="num">4</span> What it needs</h2>
+  <h2><span class="num">4</span> Option: keep or drop one change at a time <span class="opt">Needs a decision</span></h2>
+  <div class="frame" style="grid-template-columns: minmax(0,1fr) 400px">
+    <div class="pg">
+      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="tally">2 kept · 0 dropped · 4 left</span><span class="sp"></span><span class="step"><span class="pv">‹</span><span class="at">Change <b>1</b> of 4</span><span class="nx">›</span></span><span class="btn">Drop</span><span class="btn pri" style="background:#1a7f37;border-color:#1a7f37">Keep</span><span class="vbar"></span><span class="btn">Discard all</span><span class="btn pri">Apply kept &amp; rebuild</span></div>
+      <div class="doc">
+        <div class="dh"><span class="no">3.1</span><span class="tt">Session 运行与恢复</span><span class="chip chg">changed</span><span class="sp"></span><span class="crumb">Document fields and §1 kept</span></div>
+        <div class="secs">
+          <div class="sec chg kept"><span class="m">~</span><span class="n">1</span><span class="t">概览：Session 运行与恢复的边界<span class="chg-t">covers · length</span></span><span class="ty">Overview</span><span class="len">1,400</span><span class="was">✓ kept</span></div>
+          <div class="sec rem cur">
+            <span class="m">−</span><span class="n">2</span><span class="t">Session 状态机：runState 七态<span class="cov">七个状态词 PENDING/RUNNING/AWAITING_INPUT/… 及 endReason 的转换规则</span></span><span class="ty">Concept</span><span class="len">1,500</span><span class="was">removed</span>
+            <div class="gate"><b>Can't drop this change.</b> Keeping the old §2 next to the eight new sections puts 3.1 at 19,500 characters, over its 18,000 limit. Keep the removal, or drop some added sections first.</div>
+          </div>
+          <div class="sec add"><span class="m">+</span><span class="n">2–9</span><span class="t">状态模型总览 · 三态 phase · phase 旁边的事实 · … 8 sections</span><span class="ty">8 new</span><span class="len">9,500</span><span class="was">next</span></div>
+          <div class="sec chg"><span class="m">~</span><span class="n">13</span><span class="t">Session Resume Continuation 与 Graceful Drain<span class="chg-t">covers</span></span><span class="ty">Recipe</span><span class="len">1,800</span><span class="was">was §6</span></div>
+          <div class="sec chg"><span class="m">~</span><span class="n">15</span><span class="t">已知的坑与竞态边界<span class="chg-t">covers · sources</span></span><span class="ty">Pitfall</span><span class="len">1,600</span><span class="was">was §8</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="chat" style="gap:8px">
+      <p class="note" style="margin:0 0 4px"><b>How it would work.</b></p>
+      <p class="note" style="margin:0">Keep or Drop decides the outlined change and moves to the next; the counter counts what is left (1 of 6 → 1 of 4 after two Keeps), as in the reference.</p>
+      <p class="note" style="margin:0">Each Drop re-runs the plan's gate on the draft without that change. If the result fails, Drop is refused in place with the gate's reason and the change stays undecided, as on §2 here.</p>
+      <p class="note" style="margin:0">Undecided changes count as kept, so Apply kept &amp; rebuild works at any point; with nothing dropped it is ③'s Apply &amp; rebuild.</p>
+      <p class="note" style="margin:0"><b>Cost:</b> the gate becomes a call per Drop (a dry run of <code>plan/edits</code>), and a dropped run of added sections may renumber the rest. Without ④, ③ stays all-or-nothing and the owner asks the chat to change the draft instead.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">5</span> What it needs</h2>
   <div class="keys" style="font-size:13px; color:#1f2329">
     <span><span class="ann">a</span><b>Fix the key reuse first.</b> <code>assignKeys</code> (wiki-plan.ts:696) must not hand a removed section's key to a new one, or the old §2 shows as "changed" and the new §2 inherits its version history.</span>
     <span><span class="ann">b</span><b>The card's change carries the draft plan.</b> An added <code>change.draft</code> (the proposed docs, as stored) beside <code>baseVersion</code>; the web reads the base plan it already queries and diffs the two. Contract and Apple/Android parity: additive field, older clients ignore it.</span>
     <span><span class="ann">c</span><b>Renumbering is a change.</b> A kept section whose position moved reports "was §N", so §13/§15 no longer hide that they were §6/§8.</span>
+    <span><span class="ann">e</span><b>Only for ④:</b> a dry-run gate for the draft minus the dropped changes, and the card keeping which changes were dropped, so Undo and the chat record what was applied.</span>
     <span><span class="ann">d</span><b>Preview in wiki replaces Open in Plan.</b> Today it opens the confirmed plan, so a document the draft adds is "not in this version of the plan" and a split's other documents are ignored.</span>
   </div>
 </div></body></html>
