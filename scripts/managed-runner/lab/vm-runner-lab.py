@@ -1286,33 +1286,60 @@ def walk_vm_again():
     walk_shape(True)
 
 
-def failed_start(label, break_it, mend_it):
-    """A storage daemon start that fails before RBD is opened: the record seals STOPPED with no receipt and no
-    power-off, and the next wake starts a new generation."""
+def failed_start(label, break_it, mend_it, refused_before_start=False):
+    """A fault on the lab VM node while a wake comes. Either the plugin's own Ceph check refuses it before any record
+    or daemon (refused_before_start), or the storage daemon's start fails before RBD is opened and its record seals
+    STOPPED. Neither writes a receipt or powers off the node, and once mended the runner starts and answers."""
     state = walk_state()
     t = token(state)
+    until("READY before the fault", lambda: mapping(state)["management_state"] == "READY", 900, 3)
     before = mapping(state)
     status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": before["revision"]}, token=t)
+    check(f"{label}: sleep accepted: {status}", status in (200, 202), answer)
     until("SLEEPING", lambda: mapping(state)["management_state"] == "SLEEPING", 600, 3)
+    asleep = mapping(state)
     break_it()
+    gen = None
     try:
         boots = on("vm", "journalctl --list-boots --no-pager | tail -1 | awk '{print $2}'").strip()
         word = label.replace("-", "")
         run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'"), word, wait=False)
-        gen = until("a generation whose start failed", lambda: next(
-            (g for g in range(before["generation"] + 1, before["generation"] + 6)
-             if (r := record(before["runner_id"], g)) and r.get("stop")), None), 900, 5)
-        rec = record(before["runner_id"], gen)
-        print(json.dumps({"start": {k: (rec.get("start") or {}).get(k) for k in ("rbdOpen", "daemon")}, "stop": rec.get("stop")}, indent=1))
-        stop = rec["stop"]
-        check(f"{label}: generation {gen}'s record sealed STOPPED with proof BEFORE_RBD_OPEN",
-              stop.get("verdict") == "STOPPED" and "BEFORE_RBD_OPEN" in json.dumps(stop) and rec["immutable"], stop)
+        if refused_before_start:
+            def refused():
+                m = mapping(state)
+                if not m["pod_uid"] or m["pod_uid"] == asleep["pod_uid"]:
+                    return None
+                events = json.loads(kubectl("-n", RUNNERS, "get", "events", "--field-selector", f"involvedObject.uid={m['pod_uid']}", "-o", "json"))
+                said_ = [e.get("message", "") for e in events["items"] if e.get("reason") == "FailedMount"]
+                return (m, said_[-1]) if said_ else None
+            m, why = until("the wake's Pod refused its volume", refused, 600, 5)
+            say(f"generation {m['generation']}'s Pod {m['pod_uid']}: {why[-400:]}")
+            time.sleep(120)
+            m = mapping(state)
+            rec = record(before["runner_id"], m["generation"])
+            unit = unit_state(before["runner_id"])
+            print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"],
+                              "record": rec and {"start.daemon": rec.get("start", {}).get("daemon"), "stop": rec.get("stop")}, "unit": unit},
+                             indent=1, default=str))
+            check(f"{label}: the plugin's Ceph check refused the start before any daemon: {why[-200:]}",
+                  "cannot read Ceph watchers" in why and (rec is None or not (rec.get("start") or {}).get("daemon"))
+                  and unit.get("ActiveState") != "active", rec)
+            check(f"{label}: the runner waits, it is not READY and not FAILED", m["management_state"] not in ("READY", "FAILED"), m["last_error"])
+        else:
+            gen = until("a generation whose start failed", lambda: next(
+                (g for g in range(before["generation"] + 1, before["generation"] + 6)
+                 if (r := record(before["runner_id"], g)) and r.get("stop")), None), 900, 5)
+            rec = record(before["runner_id"], gen)
+            print(json.dumps({"start": {k: (rec.get("start") or {}).get(k) for k in ("rbdOpen", "daemon")}, "stop": rec.get("stop")}, indent=1))
+            stop = rec["stop"]
+            check(f"{label}: generation {gen}'s record sealed STOPPED with proof BEFORE_RBD_OPEN",
+                  stop.get("verdict") == "STOPPED" and stop.get("proof") == "BEFORE_RBD_OPEN" and rec["immutable"], stop)
+            m = mapping(state)
+            print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
         receipts = kubectl("-n", RUNNERS, "get", "configmaps", "-o", "name", ok=False)
         check(f"{label}: no fencing receipt was written, the node was not powered off",
               "mr-fence-" not in receipts and on("vm", "journalctl --list-boots --no-pager | tail -1 | awk '{print $2}'").strip() == boots, receipts)
-        m = mapping(state)
-        print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
-        plugin_log = kubectl("-n", SYSTEM, "logs", "daemonset/orbit-blk-csi", "-c", "plugin", "--tail=300", ok=False)
+        plugin_log = kubectl("-n", SYSTEM, "logs", "daemonset/orbit-blk-csi", "-c", "plugin", "--since=20m", ok=False)
         print("\n".join(l for l in plugin_log.splitlines() if before["runner_id"] in l)[-3000:])
     finally:
         mend_it()
@@ -1320,8 +1347,9 @@ def failed_start(label, break_it, mend_it):
         status, answer = http("POST", "/managed-runner/retry", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(state)["revision"]}, token=token(state))
         check(f"{label}: FAILED while broken; a retry once mended: {status}", status in (200, 202), answer)
         until("off FAILED", lambda: mapping(state)["management_state"] != "FAILED", 60, 1)
-    m = wait_ready(state, m, 1200, above=gen)
-    check(f"{label}: once mended, a new generation ({m['generation']}) starts and answers", m["generation"] > gen)
+    m = wait_ready(state, asleep, 1200, above=gen)
+    if gen is not None:
+        check(f"{label}: once mended, a new generation ({m['generation']}) starts past the failed one ({gen})", m["generation"] > gen)
     rows = until("the answer", lambda: sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
                                             f"and payload::text like '%VMLAB-{word.upper()}-END%' limit 1"), 300, 2)
     check(f"{label}: the waiting message is answered with the data", said(rows[0]["p"], "COMMIT") == state["commit"], rows[0]["p"][-500:])
@@ -1332,7 +1360,7 @@ def walk_wrong_key():
         # A well-formed key of the right type that Ceph does not know.
         wrong = base64.b64encode(base64.b64decode((LAB / "secrets/blk.key").read_text().strip())[:12] + os.urandom(32)).decode()
         on("vm", "cp -a /etc/orbit-blk/ceph-key /root/orbit-vm/ceph-key.good && cat > /etc/orbit-blk/ceph-key", input=wrong + "\n")
-    failed_start("wrong-key", break_it, lambda: on("vm", "cp -a /root/orbit-vm/ceph-key.good /etc/orbit-blk/ceph-key && rm /root/orbit-vm/ceph-key.good"))
+    failed_start("wrong-key", break_it, lambda: on("vm", "cp -a /root/orbit-vm/ceph-key.good /etc/orbit-blk/ceph-key && rm /root/orbit-vm/ceph-key.good"), refused_before_start=True)
 
 
 def walk_monitor_away():
