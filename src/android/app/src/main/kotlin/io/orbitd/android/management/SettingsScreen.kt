@@ -478,7 +478,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 modifier = Modifier.clickable(role = Role.Button) { adding = true })
         }
         // Integrations → GitHub, between Machines and Providers as the web's settings nav groups it (docs/github-workspace-design.md §8).
-        SettingsGroup(l10n.t(Settings.groupIntegrations), footer = GithubCopy.GITHUB_ROW_HINT) {
+        SettingsGroup(l10n.t(Settings.groupIntegrations), footer = GithubCopy.rowHint(l10n)) {
             SettingsLink(l10n.t(Settings.pageGithub), R.drawable.ic_github) { page("github") }
         }
         // No header over Providers: its one row says its name (SettingsHome.header).

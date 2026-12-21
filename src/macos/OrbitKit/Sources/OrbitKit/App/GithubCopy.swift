@@ -1,90 +1,123 @@
 import Foundation
 
 /// Settings → GitHub (docs/github-workspace-design.md §8, board 02): the account's GitHub connection, where Orbit's
-/// app is installed, and the workspaces cloned from GitHub. The words are the web's `lib/githubIntegration.ts` and
-/// `pages/GithubIntegrationPage.tsx`, word for word; `GithubCopyParityTests` holds each one to them.
+/// app is installed, and the workspaces cloned from GitHub. Backed by shared `OrbitL10n.Settings.github*` catalog keys
+/// across Web, macOS/iOS, and Android (`GithubCopyParityTests`).
 public enum GithubCopy {
-    public static let TITLE = "GitHub"
-    /// Settings' group the GitHub row is in, as the web's settings nav names it.
-    public static let INTEGRATIONS = "Integrations"
-    public static let GITHUB_ROW_HINT = "Clone your repositories into workspaces, and land work back to them."
-    public static let GITHUB_NOT_SET_UP = "Not set up on this Orbit — ask an administrator."
+    private static let en = OrbitL10n(.en)
 
-    public static let LOAD_FAILED = "Couldn't load your GitHub connection"
-    public static let RETRY = "Retry"
-    public static let ACCOUNT = "Your GitHub account"
-    public static let BADGE_SIGN_IN_AGAIN = "Sign in again"
-    public static let BADGE_CONNECTED = "Connected"
-    public static func needsSignInAgain(login: String) -> String { "@\(login) needs to sign in again" }
-    public static let SEES_ONLY = "Orbit sees only the repositories you install its app on."
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.pageGithub) }
+    public static func integrations(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.groupIntegrations) }
+    public static func rowHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubRowHint) }
+    public static func notSetUp(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubNotSetUp) }
+    public static func loadFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubLoadFailed) }
+    public static func retry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.retry) }
+    public static func account(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubAccount) }
+    public static func badgeSignInAgain(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubBadgeSignInAgain) }
+    public static func badgeConnected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubBadgeConnected) }
+    public static func seesOnly(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubSeesOnly) }
+    public static func reconnect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubReconnect) }
+    public static func disconnect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubDisconnect) }
+    public static func disconnectTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubDisconnectTitle) }
+    public static func disconnectNoWorkspaces(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubDisconnectNoWorkspaces) }
+    public static func connectLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubConnectLead) }
+    public static func connect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubConnect) }
+    public static func installedWhere(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubInstalledWhere) }
+    public static func noAnswer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubNoAnswer) }
+    public static func configureOnGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubConfigureOnGithub) }
+    public static func installOnGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubInstallOnGithub) }
+    public static func installOnAnother(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubInstallOnAnother) }
+    public static func workspacesFromGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubWorkspacesFromGithub) }
+    public static func connectedToast(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubConnectedToast) }
+    public static func disconnectedToast(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubDisconnectedToast) }
+    public static func disconnectFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubDisconnectFailed) }
+    public static func connectFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.githubConnectFailed) }
+
+    public static var TITLE: String { title(en) }
+    /// Settings' group the GitHub row is in, as the web's settings nav names it.
+    public static var INTEGRATIONS: String { integrations(en) }
+    public static var GITHUB_ROW_HINT: String { rowHint(en) }
+    public static var GITHUB_NOT_SET_UP: String { notSetUp(en) }
+
+    public static var LOAD_FAILED: String { loadFailed(en) }
+    public static var RETRY: String { retry(en) }
+    public static var ACCOUNT: String { account(en) }
+    public static var BADGE_SIGN_IN_AGAIN: String { badgeSignInAgain(en) }
+    public static var BADGE_CONNECTED: String { badgeConnected(en) }
+    public static func needsSignInAgain(login: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.githubNeedsSignInAgain, ["login": .text(login)])
+    }
+    public static var SEES_ONLY: String { seesOnly(en) }
     /// "Connected Nov 3 · Orbit sees only …".
-    public static func connectedSince(_ connectedAt: String?, now: Date = Date()) -> String {
+    public static func connectedSince(_ connectedAt: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let at = connectedAt.flatMap(RelativeTime.parse) ?? now
         let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US")
-        format.setLocalizedDateFormatFromTemplate("MMMd")
-        return "Connected \(format.string(from: at)) · \(SEES_ONLY)"
+        format.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
+        format.dateFormat = l10n.t(OrbitL10n.Settings.poolCapResetDatePattern)
+        return l10n.t(OrbitL10n.Settings.githubConnectedSince, ["date": .text(format.string(from: at))])
     }
-    public static let RECONNECT = "Reconnect"
-    public static let DISCONNECT = "Disconnect"
-    public static let DISCONNECT_TITLE = "Disconnect GitHub?"
-    public static let DISCONNECT_NO_WORKSPACES = "Orbit forgets your GitHub sign-in. You can connect again any time."
+    public static var RECONNECT: String { reconnect(en) }
+    public static var DISCONNECT: String { disconnect(en) }
+    public static var DISCONNECT_TITLE: String { disconnectTitle(en) }
+    public static var DISCONNECT_NO_WORKSPACES: String { disconnectNoWorkspaces(en) }
     /// "2 workspaces keep their folders. …" — said before Disconnect when any workspace came from GitHub.
-    public static func disconnectWarning(workspaceCount: Int) -> String {
-        let lead = workspaceCount == 1 ? "1 workspace keeps its folder." : "\(workspaceCount) workspaces keep their folders."
-        return "\(lead) Clones and landings that need GitHub will stop until you connect again."
+    public static func disconnectWarning(workspaceCount: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.githubDisconnectWarning, ["count": .number(workspaceCount)])
     }
-    public static let CONNECT_LEAD =
-        "Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on."
-    public static let CONNECT = "Connect"
-    public static let INSTALLED_WHERE = "Where Orbit’s app is installed"
-    public static let NO_ANSWER = "GitHub didn’t answer. Try again in a moment."
-    public static let CONFIGURE_ON_GITHUB = "Configure on GitHub"
-    public static let INSTALL_ON_GITHUB = "Install on GitHub"
-    public static let INSTALL_ON_ANOTHER = "Install on another account"
-    public static let WORKSPACES_FROM_GITHUB = "Workspaces from GitHub"
-    public static func onMachine(_ machine: String) -> String { "on \(machine)" }
+    public static var CONNECT_LEAD: String { connectLead(en) }
+    public static var CONNECT: String { connect(en) }
+    public static var INSTALLED_WHERE: String { installedWhere(en) }
+    public static var NO_ANSWER: String { noAnswer(en) }
+    public static var CONFIGURE_ON_GITHUB: String { configureOnGithub(en) }
+    public static var INSTALL_ON_GITHUB: String { installOnGithub(en) }
+    public static var INSTALL_ON_ANOTHER: String { installOnAnother(en) }
+    public static var WORKSPACES_FROM_GITHUB: String { workspacesFromGithub(en) }
+    public static func onMachine(_ machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.githubOnMachine, ["machine": .text(machine)])
+    }
 
-    public static let CONNECTED_TOAST = "GitHub connected"
-    public static let DISCONNECTED_TOAST = "GitHub disconnected"
-    public static let DISCONNECT_FAILED = "Couldn't disconnect GitHub"
-    public static let CONNECT_FAILED = "Couldn't start connecting GitHub"
+    public static var CONNECTED_TOAST: String { connectedToast(en) }
+    public static var DISCONNECTED_TOAST: String { disconnectedToast(en) }
+    public static var DISCONNECT_FAILED: String { disconnectFailed(en) }
+    public static var CONNECT_FAILED: String { connectFailed(en) }
 
     /// Which credential a workspace from GitHub uses, as its clone reported it (board 02, note 3).
-    public static func credentialText(credential: String?, cloneState: String?) -> String {
-        if credential == "github-app" { return "Uses Orbit’s GitHub app" }
-        if credential == "machine" { return "Uses this machine’s Git credential" }
+    public static func credentialText(credential: String?, cloneState: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if credential == "github-app" { return l10n.t(OrbitL10n.Settings.githubCredentialApp) }
+        if credential == "machine" { return l10n.t(OrbitL10n.Settings.githubCredentialMachine) }
         switch cloneState {
-        case "PENDING", "CLONING": return "Cloning"
-        case "FAILED": return "The clone failed"
-        default: return "Credential not reported"
+        case "PENDING", "CLONING": return l10n.t(OrbitL10n.Settings.githubCredentialCloning)
+        case "FAILED": return l10n.t(OrbitL10n.Settings.githubCredentialFailed)
+        default: return l10n.t(OrbitL10n.Settings.githubCredentialNotReported)
         }
     }
 
     /// What the callback's `github_error` means, said to the person who came back with it.
-    public static func errorText(_ code: String) -> String {
+    public static func errorText(_ code: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch code {
         case "GITHUB_ACCOUNT_IN_USE":
-            return "That GitHub account is already connected to another Orbit account. Disconnect it there first, or sign in to GitHub as someone else."
+            return l10n.t(OrbitL10n.Settings.githubErrorAccountInUse)
         case "GITHUB_DENIED":
-            return "GitHub sign-in was cancelled."
+            return l10n.t(OrbitL10n.Settings.githubErrorDenied)
         case "GITHUB_FLOW_EXPIRED":
-            return "The GitHub sign-in expired or was finished in another browser. Try again."
+            return l10n.t(OrbitL10n.Settings.githubErrorFlowExpired)
         case "GITHUB_NOT_CONFIGURED":
-            return GITHUB_NOT_SET_UP
+            return notSetUp(l10n)
         default:
-            return "GitHub didn't confirm the sign-in. Try again."
+            return l10n.t(OrbitL10n.Settings.githubErrorFallback)
         }
     }
 
     /// "Personal account · 3 selected repositories" or "Organization · All repositories (11)".
-    public static func installationText(_ installation: GithubInstallation) -> String {
-        let kind = installation.type == "Organization" ? "Organization" : "Personal account"
+    public static func installationText(_ installation: GithubInstallation, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let kind = installation.type == "Organization"
+            ? l10n.t(OrbitL10n.Settings.githubKindOrganization)
+            : l10n.t(OrbitL10n.Settings.githubKindPersonal)
         let count = installation.repositoryCount
         let repositories = installation.repositorySelection == "all"
-            ? "All repositories (\(count))"
-            : "\(count) \(count == 1 ? "selected repository" : "selected repositories")"
-        return "\(kind) · \(repositories)"
+            ? l10n.t(OrbitL10n.Settings.githubReposAll, ["count": .number(count)])
+            : l10n.t(OrbitL10n.Settings.githubReposSelected, ["count": .number(count)])
+        return l10n.t(OrbitL10n.Settings.githubInstallationSummary, ["kind": .text(kind), "repositories": .text(repositories)])
     }
 
     /// Where an installation's repositories are chosen, on GitHub.

@@ -274,7 +274,7 @@ public enum SharedPoolPage {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = l10n.language == .zhHans ? "M月d日" : "MMM d"
+        formatter.dateFormat = l10n.t(OrbitL10n.Settings.poolCapResetDatePattern)
         return formatter.string(from: at)
     }
 

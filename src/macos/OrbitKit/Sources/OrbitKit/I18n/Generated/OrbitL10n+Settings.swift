@@ -1411,6 +1411,313 @@ extension OrbitL10n {
         public static let keyNoModelsMenuNote = "settings.keyNoModelsMenuNote"
         public static let keyNoModelsMenuAddModel = "settings.keyNoModelsMenuAddModel"
         public static let keyNoModelsSendHint = "settings.keyNoModelsSendHint"
+        public static let githubRowHint = "settings.githubRowHint"
+        public static let githubNotSetUp = "settings.githubNotSetUp"
+        public static let githubLoadFailed = "settings.githubLoadFailed"
+        public static let githubAccount = "settings.githubAccount"
+        public static let githubBadgeSignInAgain = "settings.githubBadgeSignInAgain"
+        public static let githubBadgeConnected = "settings.githubBadgeConnected"
+        public static let githubNeedsSignInAgain = "settings.githubNeedsSignInAgain"
+        public static let githubSeesOnly = "settings.githubSeesOnly"
+        public static let githubConnectedSince = "settings.githubConnectedSince"
+        public static let githubReconnect = "settings.githubReconnect"
+        public static let githubDisconnect = "settings.githubDisconnect"
+        public static let githubDisconnectTitle = "settings.githubDisconnectTitle"
+        public static let githubDisconnectNoWorkspaces = "settings.githubDisconnectNoWorkspaces"
+        public static let githubDisconnectWarning = "settings.githubDisconnectWarning"
+        public static let githubConnectLead = "settings.githubConnectLead"
+        public static let githubConnect = "settings.githubConnect"
+        public static let githubInstalledWhere = "settings.githubInstalledWhere"
+        public static let githubNoAnswer = "settings.githubNoAnswer"
+        public static let githubConfigureOnGithub = "settings.githubConfigureOnGithub"
+        public static let githubInstallOnGithub = "settings.githubInstallOnGithub"
+        public static let githubInstallOnAnother = "settings.githubInstallOnAnother"
+        public static let githubWorkspacesFromGithub = "settings.githubWorkspacesFromGithub"
+        public static let githubOnMachine = "settings.githubOnMachine"
+        public static let githubConnectedToast = "settings.githubConnectedToast"
+        public static let githubDisconnectedToast = "settings.githubDisconnectedToast"
+        public static let githubDisconnectFailed = "settings.githubDisconnectFailed"
+        public static let githubConnectFailed = "settings.githubConnectFailed"
+        public static let githubCredentialApp = "settings.githubCredentialApp"
+        public static let githubCredentialMachine = "settings.githubCredentialMachine"
+        public static let githubCredentialCloning = "settings.githubCredentialCloning"
+        public static let githubCredentialFailed = "settings.githubCredentialFailed"
+        public static let githubCredentialNotReported = "settings.githubCredentialNotReported"
+        public static let githubErrorAccountInUse = "settings.githubErrorAccountInUse"
+        public static let githubErrorDenied = "settings.githubErrorDenied"
+        public static let githubErrorFlowExpired = "settings.githubErrorFlowExpired"
+        public static let githubErrorFallback = "settings.githubErrorFallback"
+        public static let githubKindOrganization = "settings.githubKindOrganization"
+        public static let githubKindPersonal = "settings.githubKindPersonal"
+        public static let githubReposAll = "settings.githubReposAll"
+        public static let githubReposSelected = "settings.githubReposSelected"
+        public static let githubInstallationSummary = "settings.githubInstallationSummary"
+        public static let feishuPageDescription = "settings.feishuPageDescription"
+        public static let feishuLoadFailed = "settings.feishuLoadFailed"
+        public static let feishuNotAllowedNotice = "settings.feishuNotAllowedNotice"
+        public static let feishuNotAllowedWithApp = "settings.feishuNotAllowedWithApp"
+        public static let feishuNotAllowedNoApp = "settings.feishuNotAllowedNoApp"
+        public static let feishuSecretUnreadableNotice = "settings.feishuSecretUnreadableNotice"
+        public static let feishuOneConsumerNote = "settings.feishuOneConsumerNote"
+        public static let feishuPlatformFeishu = "settings.feishuPlatformFeishu"
+        public static let feishuPlatformLark = "settings.feishuPlatformLark"
+        public static let feishuScopeSendAsBot = "settings.feishuScopeSendAsBot"
+        public static let feishuScopeP2pMsg = "settings.feishuScopeP2pMsg"
+        public static let feishuScopeGroupAtMsg = "settings.feishuScopeGroupAtMsg"
+        public static let feishuScopeChatRead = "settings.feishuScopeChatRead"
+        public static let feishuScopeUserBase = "settings.feishuScopeUserBase"
+        public static let feishuScopeAppSelfManage = "settings.feishuScopeAppSelfManage"
+        public static let feishuAlertsHint = "settings.feishuAlertsHint"
+        public static let feishuMessageDetailHint = "settings.feishuMessageDetailHint"
+        public static let feishuApprovalsHint = "settings.feishuApprovalsHint"
+        public static let feishuShowOrbitHint = "settings.feishuShowOrbitHint"
+        public static let feishuDefaultWorkspaceHint = "settings.feishuDefaultWorkspaceHint"
+        public static let feishuCopyNameAria = "settings.feishuCopyNameAria"
+        public static let feishuConnNotConnected = "settings.feishuConnNotConnected"
+        public static let feishuConnReplicas = "settings.feishuConnReplicas"
+        public static let feishuChangeAppFailed = "settings.feishuChangeAppFailed"
+        public static let feishuAppRemoved = "settings.feishuAppRemoved"
+        public static let feishuRemoveAppFailed = "settings.feishuRemoveAppFailed"
+        public static let feishuBadgeNeedsSecret = "settings.feishuBadgeNeedsSecret"
+        public static let feishuBadgeSaved = "settings.feishuBadgeSaved"
+        public static let feishuYourApp = "settings.feishuYourApp"
+        public static let feishuAppProblemTitle = "settings.feishuAppProblemTitle"
+        public static let feishuPlatformLabel = "settings.feishuPlatformLabel"
+        public static let feishuAppIdLabel = "settings.feishuAppIdLabel"
+        public static let feishuAppSecretLabel = "settings.feishuAppSecretLabel"
+        public static let feishuSecretUnreadableState = "settings.feishuSecretUnreadableState"
+        public static let feishuSecretSavedState = "settings.feishuSecretSavedState"
+        public static let feishuConnectionLabel = "settings.feishuConnectionLabel"
+        public static let feishuBotLabel = "settings.feishuBotLabel"
+        public static let feishuLastEventLabel = "settings.feishuLastEventLabel"
+        public static let feishuNoEventsYet = "settings.feishuNoEventsYet"
+        public static let feishuUseThisApp = "settings.feishuUseThisApp"
+        public static let feishuUseThisAppHint = "settings.feishuUseThisAppHint"
+        public static let feishuSendAlerts = "settings.feishuSendAlerts"
+        public static let feishuIncludeDetails = "settings.feishuIncludeDetails"
+        public static let feishuAnswerApprovals = "settings.feishuAnswerApprovals"
+        public static let feishuShowOrbit = "settings.feishuShowOrbit"
+        public static let feishuDefaultWorkspace = "settings.feishuDefaultWorkspace"
+        public static let feishuNoDefaultWorkspace = "settings.feishuNoDefaultWorkspace"
+        public static let feishuReplaceCredentials = "settings.feishuReplaceCredentials"
+        public static let feishuRemoveAppTitle = "settings.feishuRemoveAppTitle"
+        public static let feishuRemoveAppDescription = "settings.feishuRemoveAppDescription"
+        public static let feishuRemoveApp = "settings.feishuRemoveApp"
+        public static let feishuConnectAccount = "settings.feishuConnectAccount"
+        public static let feishuOpenBot = "settings.feishuOpenBot"
+        public static let feishuSendTest = "settings.feishuSendTest"
+        public static let feishuOwnerHint = "settings.feishuOwnerHint"
+        public static let feishuGenerateCodeFailed = "settings.feishuGenerateCodeFailed"
+        public static let feishuOwnerDisconnected = "settings.feishuOwnerDisconnected"
+        public static let feishuOwnerDisconnectedDetail = "settings.feishuOwnerDisconnectedDetail"
+        public static let feishuDisconnectFailed = "settings.feishuDisconnectFailed"
+        public static let feishuTestSent = "settings.feishuTestSent"
+        public static let feishuTestSentDetail = "settings.feishuTestSentDetail"
+        public static let feishuTestFailed = "settings.feishuTestFailed"
+        public static let feishuCodeCopied = "settings.feishuCodeCopied"
+        public static let feishuCopyCodeFailed = "settings.feishuCopyCodeFailed"
+        public static let feishuCopyByHand = "settings.feishuCopyByHand"
+        public static let feishuYourFeishuAccount = "settings.feishuYourFeishuAccount"
+        public static let feishuNotConnected = "settings.feishuNotConnected"
+        public static let feishuConnectedAs = "settings.feishuConnectedAs"
+        public static let feishuUnknownOwnerName = "settings.feishuUnknownOwnerName"
+        public static let feishuNoOwnerYet = "settings.feishuNoOwnerYet"
+        public static let feishuOwnerNameMissingTitle = "settings.feishuOwnerNameMissingTitle"
+        public static let feishuOwnerNameMissingDesc = "settings.feishuOwnerNameMissingDesc"
+        public static let feishuCopyFixPrompt = "settings.feishuCopyFixPrompt"
+        public static let feishuYourCodeAria = "settings.feishuYourCodeAria"
+        public static let feishuSendCodeHint = "settings.feishuSendCodeHint"
+        public static let feishuDisconnectOwnerTitle = "settings.feishuDisconnectOwnerTitle"
+        public static let feishuDisconnectOwnerDesc = "settings.feishuDisconnectOwnerDesc"
+        public static let feishuConnectAccountFirst = "settings.feishuConnectAccountFirst"
+        public static let feishuGenerateAnotherCode = "settings.feishuGenerateAnotherCode"
+        public static let feishuConnectDifferentAccount = "settings.feishuConnectDifferentAccount"
+        public static let feishuAccessOwnerOnly = "settings.feishuAccessOwnerOnly"
+        public static let feishuAccessOwnerOnlyHint = "settings.feishuAccessOwnerOnlyHint"
+        public static let feishuAccessAvailability = "settings.feishuAccessAvailability"
+        public static let feishuAccessAvailabilityHint = "settings.feishuAccessAvailabilityHint"
+        public static let feishuOpenToOthers = "settings.feishuOpenToOthers"
+        public static let feishuOpenAccessConsequence = "settings.feishuOpenAccessConsequence"
+        public static let feishuOpenAccessAvailability = "settings.feishuOpenAccessAvailability"
+        public static let feishuAccessOwnerChannelNote = "settings.feishuAccessOwnerChannelNote"
+        public static let feishuOpenAccessConsequenceTitle = "settings.feishuOpenAccessConsequenceTitle"
+        public static let feishuBotOpenToast = "settings.feishuBotOpenToast"
+        public static let feishuBotOwnerOnlyToast = "settings.feishuBotOwnerOnlyToast"
+        public static let feishuWhoCanUseBot = "settings.feishuWhoCanUseBot"
+        public static let feishuSessionsOthersStart = "settings.feishuSessionsOthersStart"
+        public static let feishuWorkspaceLabel = "settings.feishuWorkspaceLabel"
+        public static let feishuWorkspaceSafeHint = "settings.feishuWorkspaceSafeHint"
+        public static let feishuChooseWorkspace = "settings.feishuChooseWorkspace"
+        public static let feishuPermissionModeLabel = "settings.feishuPermissionModeLabel"
+        public static let feishuLimitsLabel = "settings.feishuLimitsLabel"
+        public static let feishuLimitsHint = "settings.feishuLimitsHint"
+        public static let feishuEachPerson = "settings.feishuEachPerson"
+        public static let feishuEachPersonAtATime = "settings.feishuEachPersonAtATime"
+        public static let feishuEachPersonADay = "settings.feishuEachPersonADay"
+        public static let feishuEveryoneTogether = "settings.feishuEveryoneTogether"
+        public static let feishuEveryoneAtATime = "settings.feishuEveryoneAtATime"
+        public static let feishuEveryoneADay = "settings.feishuEveryoneADay"
+        public static let feishuAtATime = "settings.feishuAtATime"
+        public static let feishuADay = "settings.feishuADay"
+        public static let feishuOpenDevConsole = "settings.feishuOpenDevConsole"
+        public static let feishuSaveAccessFailed = "settings.feishuSaveAccessFailed"
+        public static let feishuOffReasonBotRemoved = "settings.feishuOffReasonBotRemoved"
+        public static let feishuOffReasonOwner = "settings.feishuOffReasonOwner"
+        public static let feishuOwnSettings = "settings.feishuOwnSettings"
+        public static let feishuUsesSettingsAbove = "settings.feishuUsesSettingsAbove"
+        public static let feishuOpenGroupOff = "settings.feishuOpenGroupOff"
+        public static let feishuOpenGroupIdle = "settings.feishuOpenGroupIdle"
+        public static let feishuFirstUseUnknown = "settings.feishuFirstUseUnknown"
+        public static let feishuFirstUseTodayAt = "settings.feishuFirstUseTodayAt"
+        public static let feishuFirstUseOnDateAt = "settings.feishuFirstUseOnDateAt"
+        public static let feishuSessionsToday = "settings.feishuSessionsToday"
+        public static let feishuFirstUsedBy = "settings.feishuFirstUsedBy"
+        public static let feishuChangeGroupFailed = "settings.feishuChangeGroupFailed"
+        public static let feishuUnnamedGroup = "settings.feishuUnnamedGroup"
+        public static let feishuGroupRemoved = "settings.feishuGroupRemoved"
+        public static let feishuRemoveGroupFailed = "settings.feishuRemoveGroupFailed"
+        public static let feishuEveryoneInGroup = "settings.feishuEveryoneInGroup"
+        public static let feishuPeopleAndYou = "settings.feishuPeopleAndYou"
+        public static let feishuGroupSummary = "settings.feishuGroupSummary"
+        public static let feishuCopiedFixPrompt = "settings.feishuCopiedFixPrompt"
+        public static let feishuRemoveGroupTitle = "settings.feishuRemoveGroupTitle"
+        public static let feishuRemoveGroupDesc = "settings.feishuRemoveGroupDesc"
+        public static let feishuRemoveGroup = "settings.feishuRemoveGroup"
+        public static let feishuGroupsHintOwnerOnly = "settings.feishuGroupsHintOwnerOnly"
+        public static let feishuGroupsHintOpen = "settings.feishuGroupsHintOpen"
+        public static let feishuAWorkspace = "settings.feishuAWorkspace"
+        public static let feishuGroupsTitle = "settings.feishuGroupsTitle"
+        public static let feishuLoadGroupsFailed = "settings.feishuLoadGroupsFailed"
+        public static let feishuNoGroupUsedYet = "settings.feishuNoGroupUsedYet"
+        public static let feishuNoGroupsConnected = "settings.feishuNoGroupsConnected"
+        public static let feishuAppSaved = "settings.feishuAppSaved"
+        public static let feishuAppSavedDetail = "settings.feishuAppSavedDetail"
+        public static let feishuConnectYourApp = "settings.feishuConnectYourApp"
+        public static let feishuSecretReenterPlaceholder = "settings.feishuSecretReenterPlaceholder"
+        public static let feishuSecretPastePlaceholder = "settings.feishuSecretPastePlaceholder"
+        public static let feishuSecretVerifyHint = "settings.feishuSecretVerifyHint"
+        public static let feishuSaveAppFailed = "settings.feishuSaveAppFailed"
+        public static let feishuCopiedName = "settings.feishuCopiedName"
+        public static let feishuCopyNameFailed = "settings.feishuCopyNameFailed"
+        public static let feishuSetupStepsTitle = "settings.feishuSetupStepsTitle"
+        public static let feishuStep1Title = "settings.feishuStep1Title"
+        public static let feishuStep1Body = "settings.feishuStep1Body"
+        public static let feishuStep2Title = "settings.feishuStep2Title"
+        public static let feishuStep2Note = "settings.feishuStep2Note"
+        public static let feishuStep3Title = "settings.feishuStep3Title"
+        public static let feishuStep3Body = "settings.feishuStep3Body"
+        public static let feishuStep4Title = "settings.feishuStep4Title"
+        public static let feishuStep4Body = "settings.feishuStep4Body"
+        public static let feishuStep4CallbackIntro = "settings.feishuStep4CallbackIntro"
+        public static let feishuStep4Note = "settings.feishuStep4Note"
+        public static let feishuStep5Title = "settings.feishuStep5Title"
+        public static let feishuStep5Body = "settings.feishuStep5Body"
+        public static let feishuGroupModeDefault = "settings.feishuGroupModeDefault"
+        public static let feishuGroupModeDefaultHint = "settings.feishuGroupModeDefaultHint"
+        public static let feishuGroupModePlan = "settings.feishuGroupModePlan"
+        public static let feishuGroupModePlanHint = "settings.feishuGroupModePlanHint"
+        public static let feishuGroupModeAcceptEdits = "settings.feishuGroupModeAcceptEdits"
+        public static let feishuGroupModeAcceptEditsHint = "settings.feishuGroupModeAcceptEditsHint"
+        public static let feishuGroupModeAuto = "settings.feishuGroupModeAuto"
+        public static let feishuGroupModeAutoHint = "settings.feishuGroupModeAutoHint"
+        public static let feishuGroupModeDontAsk = "settings.feishuGroupModeDontAsk"
+        public static let feishuGroupModeDontAskHint = "settings.feishuGroupModeDontAskHint"
+        public static let feishuGroupModeBypass = "settings.feishuGroupModeBypass"
+        public static let feishuGroupModeBypassHint = "settings.feishuGroupModeBypassHint"
+        public static let feishuGroupConsequence = "settings.feishuGroupConsequence"
+        public static let feishuItsRunner = "settings.feishuItsRunner"
+        public static let feishuConnectGroupTitle = "settings.feishuConnectGroupTitle"
+        public static let feishuConnectLinkExpiredTitle = "settings.feishuConnectLinkExpiredTitle"
+        public static let feishuConnectLinkExpiredDesc = "settings.feishuConnectLinkExpiredDesc"
+        public static let feishuBackToFeishuSettings = "settings.feishuBackToFeishuSettings"
+        public static let feishuGroupConnectedToast = "settings.feishuGroupConnectedToast"
+        public static let feishuGroupConnectedDetail = "settings.feishuGroupConnectedDetail"
+        public static let feishuTheGroup = "settings.feishuTheGroup"
+        public static let feishuTheWorkspace = "settings.feishuTheWorkspace"
+        public static let feishuThisGroup = "settings.feishuThisGroup"
+        public static let feishuConnectGroupDesc = "settings.feishuConnectGroupDesc"
+        public static let feishuConnectGroupAlreadyConnected = "settings.feishuConnectGroupAlreadyConnected"
+        public static let feishuConnectThisGroupAria = "settings.feishuConnectThisGroupAria"
+        public static let feishuConnectGroupWorkspaceHint = "settings.feishuConnectGroupWorkspaceHint"
+        public static let feishuConnectGroupConsequenceDesc = "settings.feishuConnectGroupConsequenceDesc"
+        public static let feishuWhoCanStartSessions = "settings.feishuWhoCanStartSessions"
+        public static let feishuOnlyThesePeople = "settings.feishuOnlyThesePeople"
+        public static let feishuAllowedSendersAria = "settings.feishuAllowedSendersAria"
+        public static let feishuUnnamedMember = "settings.feishuUnnamedMember"
+        public static let feishuNobodyElseInGroup = "settings.feishuNobodyElseInGroup"
+        public static let feishuMembersUnreadableWarning = "settings.feishuMembersUnreadableWarning"
+        public static let feishuAlwaysStartYourself = "settings.feishuAlwaysStartYourself"
+        public static let feishuSessionsAtSameTime = "settings.feishuSessionsAtSameTime"
+        public static let feishuNewSessionsPerDay = "settings.feishuNewSessionsPerDay"
+        public static let feishuConnectGroupFailed = "settings.feishuConnectGroupFailed"
+        public static let feishuConnectGroupAction = "settings.feishuConnectGroupAction"
+        public static let feishuApproveAppAria = "settings.feishuApproveAppAria"
+        public static let feishuApproveAppTitle = "settings.feishuApproveAppTitle"
+        public static let feishuAppApprovedToast = "settings.feishuAppApprovedToast"
+        public static let feishuAppApprovedDetail = "settings.feishuAppApprovedDetail"
+        public static let feishuSetupDeclinedToast = "settings.feishuSetupDeclinedToast"
+        public static let feishuSetupCodeNotFound = "settings.feishuSetupCodeNotFound"
+        public static let feishuSetupCodeUnavailable = "settings.feishuSetupCodeUnavailable"
+        public static let feishuVerificationCode = "settings.feishuVerificationCode"
+        public static let feishuRequestedFrom = "settings.feishuRequestedFrom"
+        public static let feishuSameNetworkBadge = "settings.feishuSameNetworkBadge"
+        public static let feishuOrbitAccount = "settings.feishuOrbitAccount"
+        public static let feishuSetupExpiredTitle = "settings.feishuSetupExpiredTitle"
+        public static let feishuSetupStatusTitle = "settings.feishuSetupStatusTitle"
+        public static let feishuSetupRetryDesc = "settings.feishuSetupRetryDesc"
+        public static let feishuReplaceAppWarningTitle = "settings.feishuReplaceAppWarningTitle"
+        public static let feishuReplaceAppWarningNoGroups = "settings.feishuReplaceAppWarningNoGroups"
+        public static let feishuReplaceAppWarningWithGroups = "settings.feishuReplaceAppWarningWithGroups"
+        public static let feishuApproveSecretPlaceholder = "settings.feishuApproveSecretPlaceholder"
+        public static let feishuApproveSecretHint = "settings.feishuApproveSecretHint"
+        public static let feishuReplaceConfirmCheck = "settings.feishuReplaceConfirmCheck"
+        public static let feishuApproveFailed = "settings.feishuApproveFailed"
+        public static let feishuDeclineFailed = "settings.feishuDeclineFailed"
+        public static let feishuDecline = "settings.feishuDecline"
+        public static let feishuApproveAndConnect = "settings.feishuApproveAndConnect"
+        public static let feishuStartAgentFailed = "settings.feishuStartAgentFailed"
+        public static let feishuSetUpWithAgent = "settings.feishuSetUpWithAgent"
+        public static let feishuSetUpWithAgentHelp = "settings.feishuSetUpWithAgentHelp"
+        public static let feishuSetUpWithOrbitAgent = "settings.feishuSetUpWithOrbitAgent"
+        public static let feishuOpensCloudBrowser = "settings.feishuOpensCloudBrowser"
+        public static let feishuOr = "settings.feishuOr"
+        public static let feishuConfigureWithAgentAria = "settings.feishuConfigureWithAgentAria"
+        public static let feishuConfigureWithAgentTitle = "settings.feishuConfigureWithAgentTitle"
+        public static let feishuConfigureWithAgentHelp = "settings.feishuConfigureWithAgentHelp"
+        public static let feishuConfigureWithOrbitAgent = "settings.feishuConfigureWithOrbitAgent"
+        public static let feishuHaveSetupCodeLink = "settings.feishuHaveSetupCodeLink"
+        public static let feishuSetupCodeAria = "settings.feishuSetupCodeAria"
+        public static let feishuCheckCode = "settings.feishuCheckCode"
+        public static let feishuGenerateOwnerCodeFailed = "settings.feishuGenerateOwnerCodeFailed"
+        public static let feishuCopiedCode = "settings.feishuCopiedCode"
+        public static let feishuCopyCodeShortFailed = "settings.feishuCopyCodeShortFailed"
+        public static let feishuSetupProgressAria = "settings.feishuSetupProgressAria"
+        public static let feishuTrackerStep1Title = "settings.feishuTrackerStep1Title"
+        public static let feishuTrackerStep1Saved = "settings.feishuTrackerStep1Saved"
+        public static let feishuTrackerStep1Staged = "settings.feishuTrackerStep1Staged"
+        public static let feishuTrackerStep1Default = "settings.feishuTrackerStep1Default"
+        public static let feishuTrackerStep2Title = "settings.feishuTrackerStep2Title"
+        public static let feishuTrackerStep2Done = "settings.feishuTrackerStep2Done"
+        public static let feishuTrackerStep2Pending = "settings.feishuTrackerStep2Pending"
+        public static let feishuNoBrowserCodeLink = "settings.feishuNoBrowserCodeLink"
+        public static let feishuTrackerStep3Title = "settings.feishuTrackerStep3Title"
+        public static let feishuTrackerStep3WaitApproval = "settings.feishuTrackerStep3WaitApproval"
+        public static let feishuTrackerStep3Connected = "settings.feishuTrackerStep3Connected"
+        public static let feishuTrackerStep3ConnectedAs = "settings.feishuTrackerStep3ConnectedAs"
+        public static let feishuTrackerStep3Connecting = "settings.feishuTrackerStep3Connecting"
+        public static let feishuTrackerStep4Title = "settings.feishuTrackerStep4Title"
+        public static let feishuTrackerStep4WaitPublish = "settings.feishuTrackerStep4WaitPublish"
+        public static let feishuTrackerStep4Ready = "settings.feishuTrackerStep4Ready"
+        public static let feishuTrackerStep4ConnectedAs = "settings.feishuTrackerStep4ConnectedAs"
+        public static let feishuTrackerStep4NameMissing = "settings.feishuTrackerStep4NameMissing"
+        public static let feishuOneTimeOwnerCodeAria = "settings.feishuOneTimeOwnerCodeAria"
+        public static let feishuOpenBotShort = "settings.feishuOpenBotShort"
+        public static let feishuGenerateOwnerCode = "settings.feishuGenerateOwnerCode"
+        public static let feishuHavingTrouble = "settings.feishuHavingTrouble"
+        public static let feishuTroublePromptHint = "settings.feishuTroublePromptHint"
+        public static let poolCapResetDatePattern = "settings.poolCapResetDatePattern"
+        public static let poolListSeparator = "settings.poolListSeparator"
+        public static let poolListLastSeparator = "settings.poolListLastSeparator"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -2824,6 +3131,313 @@ extension OrbitL10n {
         "settings.keyNoModelsMenuNote": [.text("No models configured on this key. Sessions on it need at least one.")],
         "settings.keyNoModelsMenuAddModel": [.text("Add a model in Settings →")],
         "settings.keyNoModelsSendHint": [.text("Add a model to “"), .arg("label"), .text("” first")],
+        "settings.githubRowHint": [.text("Clone your repositories into workspaces, and land work back to them.")],
+        "settings.githubNotSetUp": [.text("Not set up on this Orbit — ask an administrator.")],
+        "settings.githubLoadFailed": [.text("Couldn't load your GitHub connection")],
+        "settings.githubAccount": [.text("Your GitHub account")],
+        "settings.githubBadgeSignInAgain": [.text("Sign in again")],
+        "settings.githubBadgeConnected": [.text("Connected")],
+        "settings.githubNeedsSignInAgain": [.text("@"), .arg("login"), .text(" needs to sign in again")],
+        "settings.githubSeesOnly": [.text("Orbit sees only the repositories you install its app on.")],
+        "settings.githubConnectedSince": [.text("Connected "), .arg("date"), .text(" · Orbit sees only the repositories you install its app on.")],
+        "settings.githubReconnect": [.text("Reconnect")],
+        "settings.githubDisconnect": [.text("Disconnect")],
+        "settings.githubDisconnectTitle": [.text("Disconnect GitHub?")],
+        "settings.githubDisconnectNoWorkspaces": [.text("Orbit forgets your GitHub sign-in. You can connect again any time.")],
+        "settings.githubDisconnectWarning": [.plural("count", ["one": [.text("1 workspace keeps its folder.")], "other": [.arg("count"), .text(" workspaces keep their folders.")]]), .text(" Clones and landings that need GitHub will stop until you connect again.")],
+        "settings.githubConnectLead": [.text("Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on.")],
+        "settings.githubConnect": [.text("Connect")],
+        "settings.githubInstalledWhere": [.text("Where Orbit’s app is installed")],
+        "settings.githubNoAnswer": [.text("GitHub didn’t answer. Try again in a moment.")],
+        "settings.githubConfigureOnGithub": [.text("Configure on GitHub")],
+        "settings.githubInstallOnGithub": [.text("Install on GitHub")],
+        "settings.githubInstallOnAnother": [.text("Install on another account")],
+        "settings.githubWorkspacesFromGithub": [.text("Workspaces from GitHub")],
+        "settings.githubOnMachine": [.text("on "), .arg("machine")],
+        "settings.githubConnectedToast": [.text("GitHub connected")],
+        "settings.githubDisconnectedToast": [.text("GitHub disconnected")],
+        "settings.githubDisconnectFailed": [.text("Couldn't disconnect GitHub")],
+        "settings.githubConnectFailed": [.text("Couldn't start connecting GitHub")],
+        "settings.githubCredentialApp": [.text("Uses Orbit’s GitHub app")],
+        "settings.githubCredentialMachine": [.text("Uses this machine’s Git credential")],
+        "settings.githubCredentialCloning": [.text("Cloning")],
+        "settings.githubCredentialFailed": [.text("The clone failed")],
+        "settings.githubCredentialNotReported": [.text("Credential not reported")],
+        "settings.githubErrorAccountInUse": [.text("That GitHub account is already connected to another Orbit account. Disconnect it there first, or sign in to GitHub as someone else.")],
+        "settings.githubErrorDenied": [.text("GitHub sign-in was cancelled.")],
+        "settings.githubErrorFlowExpired": [.text("The GitHub sign-in expired or was finished in another browser. Try again.")],
+        "settings.githubErrorFallback": [.text("GitHub didn't confirm the sign-in. Try again.")],
+        "settings.githubKindOrganization": [.text("Organization")],
+        "settings.githubKindPersonal": [.text("Personal account")],
+        "settings.githubReposAll": [.text("All repositories ("), .arg("count"), .text(")")],
+        "settings.githubReposSelected": [.plural("count", ["one": [.arg("count"), .text(" selected repository")], "other": [.arg("count"), .text(" selected repositories")]])],
+        "settings.githubInstallationSummary": [.arg("kind"), .text(" · "), .arg("repositories")],
+        "settings.feishuPageDescription": [.text("Connect a Feishu or Lark app of your own to Orbit as its bot. Orbit reaches Feishu over a long connection it opens itself, so this server needs no public address.")],
+        "settings.feishuLoadFailed": [.text("Couldn't load your Feishu settings")],
+        "settings.feishuNotAllowedNotice": [.text("An administrator has turned off Feishu bots on this Orbit server.")],
+        "settings.feishuNotAllowedWithApp": [.text("Your app stays saved, but Orbit does not connect it.")],
+        "settings.feishuNotAllowedNoApp": [.text("You can connect an app once it is turned back on.")],
+        "settings.feishuSecretUnreadableNotice": [.text("The saved App Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach Feishu as this app until you enter the App Secret again.")],
+        "settings.feishuOneConsumerNote": [.text("Use this app for Orbit alone. Feishu hands each of an app's events to one of its long connections at random, so another tool or another Orbit server connected to the same app would take some of them.")],
+        "settings.feishuPlatformFeishu": [.text("Feishu")],
+        "settings.feishuPlatformLark": [.text("Lark")],
+        "settings.feishuScopeSendAsBot": [.text("Send messages as the app")],
+        "settings.feishuScopeP2pMsg": [.text("Read the direct messages people send the bot")],
+        "settings.feishuScopeGroupAtMsg": [.text("Read group messages that @mention the bot")],
+        "settings.feishuScopeChatRead": [.text("Read group information")],
+        "settings.feishuScopeUserBase": [.text("Read people's basic information, to show their names")],
+        "settings.feishuScopeAppSelfManage": [.text("Check that a person is in the app's availability before the bot answers them")],
+        "settings.feishuAlertsHint": [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot.")],
+        "settings.feishuMessageDetailHint": [.text("On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name.")],
+        "settings.feishuApprovalsHint": [.text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")],
+        "settings.feishuShowOrbitHint": [.text("Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.")],
+        "settings.feishuDefaultWorkspaceHint": [.text("A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu.")],
+        "settings.feishuCopyNameAria": [.text("Copy "), .arg("name")],
+        "settings.feishuConnNotConnected": [.text("Not connected")],
+        "settings.feishuConnReplicas": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]])],
+        "settings.feishuChangeAppFailed": [.text("Couldn't change the app")],
+        "settings.feishuAppRemoved": [.text("Feishu app removed")],
+        "settings.feishuRemoveAppFailed": [.text("Couldn't remove the app")],
+        "settings.feishuBadgeNeedsSecret": [.text("Needs its App Secret")],
+        "settings.feishuBadgeSaved": [.text("Saved")],
+        "settings.feishuYourApp": [.text("Your app")],
+        "settings.feishuAppProblemTitle": [.text("Feishu reported a problem with this app")],
+        "settings.feishuPlatformLabel": [.text("Platform")],
+        "settings.feishuAppIdLabel": [.text("App ID")],
+        "settings.feishuAppSecretLabel": [.text("App Secret")],
+        "settings.feishuSecretUnreadableState": [.text("Saved, but no longer readable")],
+        "settings.feishuSecretSavedState": [.text("Saved. It is never shown again.")],
+        "settings.feishuConnectionLabel": [.text("Connection")],
+        "settings.feishuBotLabel": [.text("Bot")],
+        "settings.feishuLastEventLabel": [.text("Last event")],
+        "settings.feishuNoEventsYet": [.text("None received yet")],
+        "settings.feishuUseThisApp": [.text("Use this app")],
+        "settings.feishuUseThisAppHint": [.text("Off, Orbit keeps the app but neither connects it nor sends anything through it.")],
+        "settings.feishuSendAlerts": [.text("Send alerts to Feishu")],
+        "settings.feishuIncludeDetails": [.text("Include details in alerts")],
+        "settings.feishuAnswerApprovals": [.text("Answer approvals in Feishu")],
+        "settings.feishuShowOrbit": [.text("Show Orbit in Feishu")],
+        "settings.feishuDefaultWorkspace": [.text("Default workspace")],
+        "settings.feishuNoDefaultWorkspace": [.text("No default workspace")],
+        "settings.feishuReplaceCredentials": [.text("Replace credentials")],
+        "settings.feishuRemoveAppTitle": [.text("Remove this Feishu app from Orbit?")],
+        "settings.feishuRemoveAppDescription": [.text("Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console.")],
+        "settings.feishuRemoveApp": [.text("Remove app")],
+        "settings.feishuConnectAccount": [.text("Connect your Feishu account")],
+        "settings.feishuOpenBot": [.text("Open the bot in Feishu")],
+        "settings.feishuSendTest": [.text("Send me a test message")],
+        "settings.feishuOwnerHint": [.text("Orbit sends your alerts to this Feishu account, and only takes direct messages and card answers from it. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")],
+        "settings.feishuGenerateCodeFailed": [.text("Couldn't generate a code")],
+        "settings.feishuOwnerDisconnected": [.text("Feishu account disconnected")],
+        "settings.feishuOwnerDisconnectedDetail": [.text("Orbit stops sending alerts to Feishu until you connect an account again.")],
+        "settings.feishuDisconnectFailed": [.text("Couldn't disconnect")],
+        "settings.feishuTestSent": [.text("Test message sent")],
+        "settings.feishuTestSentDetail": [.text("Look for it in your direct messages with the bot.")],
+        "settings.feishuTestFailed": [.text("Couldn't send the test message")],
+        "settings.feishuCodeCopied": [.text("Code copied")],
+        "settings.feishuCopyCodeFailed": [.text("Couldn't copy the code")],
+        "settings.feishuCopyByHand": [.text("Select it and copy it by hand.")],
+        "settings.feishuYourFeishuAccount": [.text("Your Feishu account")],
+        "settings.feishuNotConnected": [.text("Not connected")],
+        "settings.feishuConnectedAs": [.text("Connected as "), .tag(0, [.arg("name")]), .text(".")],
+        "settings.feishuUnknownOwnerName": [.text("a Feishu user whose name Orbit could not read")],
+        "settings.feishuNoOwnerYet": [.text("No Feishu account is connected yet, so Orbit has nobody to send alerts to.")],
+        "settings.feishuOwnerNameMissingTitle": [.text("Orbit could not read your name from Feishu")],
+        "settings.feishuOwnerNameMissingDesc": [.text("Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account.")],
+        "settings.feishuCopyFixPrompt": [.text("Copy fix prompt")],
+        "settings.feishuYourCodeAria": [.text("Your code")],
+        "settings.feishuSendCodeHint": [.text("Send this code to the bot in a direct message, not in a group. It works once, until "), .arg("time"), .text(".")],
+        "settings.feishuDisconnectOwnerTitle": [.text("Disconnect your Feishu account?")],
+        "settings.feishuDisconnectOwnerDesc": [.text("Orbit stops sending alerts to Feishu. The app stays connected, and you can connect an account again with a new code.")],
+        "settings.feishuConnectAccountFirst": [.text("Connect your Feishu account first")],
+        "settings.feishuGenerateAnotherCode": [.text("Generate another code")],
+        "settings.feishuConnectDifferentAccount": [.text("Connect a different account")],
+        "settings.feishuAccessOwnerOnly": [.text("Only you")],
+        "settings.feishuAccessOwnerOnlyHint": [.text("Direct messages from anyone else are refused, and a group works only once you connect it.")],
+        "settings.feishuAccessAvailability": [.text("Everyone the app is available to in Feishu")],
+        "settings.feishuAccessAvailabilityHint": [.text("Feishu's availability decides who. They can message the bot directly, or @mention it in any group inside your organization that it is in. No group needs connecting.")],
+        "settings.feishuOpenToOthers": [.text("Open to others")],
+        "settings.feishuOpenAccessConsequence": [.text("Approvals and agents' questions come to you in Feishu, never to the person who asked. They get each turn's final reply only: no tool output, files or Orbit links.")],
+        "settings.feishuOpenAccessAvailability": [.text("Who can use the app is set in Feishu's developer console, under the app's availability.")],
+        "settings.feishuAccessOwnerChannelNote": [.text("Only you, signed in to Orbit, can change this. An access token cannot.")],
+        "settings.feishuOpenAccessConsequenceTitle": [.text("Anyone the app is available to in Feishu can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")],
+        "settings.feishuBotOpenToast": [.text("The bot is open to others")],
+        "settings.feishuBotOwnerOnlyToast": [.text("Only you can use the bot now")],
+        "settings.feishuWhoCanUseBot": [.text("Who can use the bot")],
+        "settings.feishuSessionsOthersStart": [.text("Sessions other people start")],
+        "settings.feishuWorkspaceLabel": [.text("Workspace")],
+        "settings.feishuWorkspaceSafeHint": [.text("A workspace of its own, with nothing sensitive in its folder, is safest.")],
+        "settings.feishuChooseWorkspace": [.text("Choose a workspace")],
+        "settings.feishuPermissionModeLabel": [.text("Permission mode")],
+        "settings.feishuLimitsLabel": [.text("Limits")],
+        "settings.feishuLimitsHint": [.text("A message past a limit starts nothing; the bot says why.")],
+        "settings.feishuEachPerson": [.text("Each person")],
+        "settings.feishuEachPersonAtATime": [.text("Each person at a time")],
+        "settings.feishuEachPersonADay": [.text("Each person a day")],
+        "settings.feishuEveryoneTogether": [.text("Everyone together")],
+        "settings.feishuEveryoneAtATime": [.text("Everyone together at a time")],
+        "settings.feishuEveryoneADay": [.text("Everyone together a day")],
+        "settings.feishuAtATime": [.text("at a time")],
+        "settings.feishuADay": [.text("a day")],
+        "settings.feishuOpenDevConsole": [.text("Open the developer console ↗")],
+        "settings.feishuSaveAccessFailed": [.text("Couldn't save who can use the bot")],
+        "settings.feishuOffReasonBotRemoved": [.text("The bot was removed from the group. Add it back and send \"@bot connect\" there to connect it again.")],
+        "settings.feishuOffReasonOwner": [.text("Switched off: mentions in the group start nothing.")],
+        "settings.feishuOwnSettings": [.text("Own settings")],
+        "settings.feishuUsesSettingsAbove": [.text("Uses the settings above")],
+        "settings.feishuOpenGroupOff": [.text("Switched off: a mention here starts nothing, and the bot says so.")],
+        "settings.feishuOpenGroupIdle": [.text("Not in use while only you can use the bot.")],
+        "settings.feishuFirstUseUnknown": [.text("someone Feishu did not name")],
+        "settings.feishuFirstUseTodayAt": [.text(" today at "), .arg("time")],
+        "settings.feishuFirstUseOnDateAt": [.text(" on "), .arg("date"), .text(" at "), .arg("time")],
+        "settings.feishuSessionsToday": [.plural("count", ["one": [.text("1 session today")], "other": [.arg("count"), .text(" sessions today")]])],
+        "settings.feishuFirstUsedBy": [.text("First used by "), .arg("who"), .arg("when"), .text(" · "), .arg("today")],
+        "settings.feishuChangeGroupFailed": [.text("Couldn't change the group")],
+        "settings.feishuUnnamedGroup": [.text("Unnamed group")],
+        "settings.feishuGroupRemoved": [.text("Group removed")],
+        "settings.feishuRemoveGroupFailed": [.text("Couldn't remove the group")],
+        "settings.feishuEveryoneInGroup": [.text("Everyone in the group")],
+        "settings.feishuPeopleAndYou": [.plural("count", ["one": [.arg("count"), .text(" person and you")], "other": [.arg("count"), .text(" people and you")]])],
+        "settings.feishuGroupSummary": [.arg("workspace"), .text(" · "), .arg("mode"), .text(" mode · "), .arg("who"), .text(" · up to "), .arg("concurrent"), .text(" at a time, "), .arg("perDay"), .text(" a day")],
+        "settings.feishuCopiedFixPrompt": [.text("Copied fix prompt")],
+        "settings.feishuRemoveGroupTitle": [.text("Remove "), .arg("name"), .text(" from Orbit?")],
+        "settings.feishuRemoveGroupDesc": [.text("Mentions in the group start nothing until it is connected again. Sessions it already started stay.")],
+        "settings.feishuRemoveGroup": [.text("Remove group")],
+        "settings.feishuGroupsHintOwnerOnly": [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.")],
+        "settings.feishuGroupsHintOpen": [.text("Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served.")],
+        "settings.feishuAWorkspace": [.text("A workspace")],
+        "settings.feishuGroupsTitle": [.text("Groups")],
+        "settings.feishuLoadGroupsFailed": [.text("Couldn't load the groups")],
+        "settings.feishuNoGroupUsedYet": [.text("No group has used the bot yet.")],
+        "settings.feishuNoGroupsConnected": [.text("No groups are connected.")],
+        "settings.feishuAppSaved": [.text("Feishu app saved")],
+        "settings.feishuAppSavedDetail": [.text("Feishu accepted the App ID and App Secret.")],
+        "settings.feishuConnectYourApp": [.text("Connect your app")],
+        "settings.feishuSecretReenterPlaceholder": [.text("Enter the App Secret again")],
+        "settings.feishuSecretPastePlaceholder": [.text("Paste the App Secret")],
+        "settings.feishuSecretVerifyHint": [.text("Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")],
+        "settings.feishuSaveAppFailed": [.text("Couldn't save the app")],
+        "settings.feishuCopiedName": [.text("Copied "), .arg("name")],
+        "settings.feishuCopyNameFailed": [.text("Couldn't copy "), .arg("name")],
+        "settings.feishuSetupStepsTitle": [.text("Set up the app in Feishu")],
+        "settings.feishuStep1Title": [.text("Create a custom app")],
+        "settings.feishuStep1Body": [.text("In the developer console of "), .tag(0, [.text("Feishu")]), .text(" or "), .tag(1, [.text("Lark")]), .text(", create a custom app for your organization and add the Bot feature to it. In a company workspace, publishing an app usually needs an administrator's approval.")],
+        "settings.feishuStep2Title": [.text("Grant it these permissions")],
+        "settings.feishuStep2Note": [.text("Don't grant reading every message in a group: only messages that @mention the bot reach Orbit.")],
+        "settings.feishuStep3Title": [.text("Enter its App ID and App Secret in Orbit first")],
+        "settings.feishuStep3Body": [.text("Copy them from the app's credentials page into the form on this page and save, then wait until Orbit shows the app as connected.")],
+        "settings.feishuStep4Title": [.text("Switch to the long connection")],
+        "settings.feishuStep4Body": [.text("Back in the console, set both events and callbacks to be received through the long connection (persistent connection), then subscribe to these events:")],
+        "settings.feishuStep4CallbackIntro": [.text("and to this callback:")],
+        "settings.feishuStep4Note": [.text("The console only saves the long connection once Orbit is connected to the app, which is why the credentials go into Orbit first.")],
+        "settings.feishuStep5Title": [.text("Publish it")],
+        "settings.feishuStep5Body": [.text("Set who can use the app (at least you, and the members of any group you will use it in) and publish a version.")],
+        "settings.feishuGroupModeDefault": [.text("Default")],
+        "settings.feishuGroupModeDefaultHint": [.text("Agents ask you before editing files or running commands.")],
+        "settings.feishuGroupModePlan": [.text("Plan")],
+        "settings.feishuGroupModePlanHint": [.text("Agents only read and plan; they change nothing.")],
+        "settings.feishuGroupModeAcceptEdits": [.text("Accept Edits")],
+        "settings.feishuGroupModeAcceptEditsHint": [.text("Agents edit files without asking, and ask before running commands.")],
+        "settings.feishuGroupModeAuto": [.text("Auto")],
+        "settings.feishuGroupModeAutoHint": [.text("Agents decide for themselves what is safe to run.")],
+        "settings.feishuGroupModeDontAsk": [.text("Don't Ask")],
+        "settings.feishuGroupModeDontAskHint": [.text("Anything not already allowed is refused without asking you.")],
+        "settings.feishuGroupModeBypass": [.text("Bypass")],
+        "settings.feishuGroupModeBypassHint": [.text("Agents run everything without any check. Only for a workspace with nothing to lose.")],
+        "settings.feishuGroupConsequence": [.text("People in this group can make agents act on "), .arg("runner"), .text(" in "), .arg("mode"), .text(" mode.")],
+        "settings.feishuItsRunner": [.text("its runner")],
+        "settings.feishuConnectGroupTitle": [.text("Connect a Feishu group")],
+        "settings.feishuConnectLinkExpiredTitle": [.text("This link has expired or was already used")],
+        "settings.feishuConnectLinkExpiredDesc": [.text("Send \"@bot connect\" in the group again, and open the new card's link within 30 minutes.")],
+        "settings.feishuBackToFeishuSettings": [.text("Back to Feishu settings")],
+        "settings.feishuGroupConnectedToast": [.text("Group connected")],
+        "settings.feishuGroupConnectedDetail": [.arg("group"), .text(" can now start sessions in "), .arg("workspace"), .text(".")],
+        "settings.feishuTheGroup": [.text("The group")],
+        "settings.feishuTheWorkspace": [.text("the workspace")],
+        "settings.feishuThisGroup": [.text("this group")],
+        "settings.feishuConnectGroupDesc": [.text("Connect "), .tag(0, [.arg("group")]), .text(" to Orbit, so that people in it can start sessions by mentioning the bot. Their messages become instructions to agents on your machine, so choose carefully.")],
+        "settings.feishuConnectGroupAlreadyConnected": [.text(" This group is already connected: confirming replaces its settings.")],
+        "settings.feishuConnectThisGroupAria": [.text("Connect this group")],
+        "settings.feishuConnectGroupWorkspaceHint": [.text("Sessions from this group open here. A workspace of its own, with nothing sensitive in its folder, is safest.")],
+        "settings.feishuConnectGroupConsequenceDesc": [.text("Approvals and agents' questions come to you in Feishu, never to the group. People in the group can't change the mode.")],
+        "settings.feishuWhoCanStartSessions": [.text("Who can start sessions")],
+        "settings.feishuOnlyThesePeople": [.text("Only these people")],
+        "settings.feishuAllowedSendersAria": [.text("Allowed senders")],
+        "settings.feishuUnnamedMember": [.text("A member whose name Feishu did not give")],
+        "settings.feishuNobodyElseInGroup": [.text("Nobody else is in this group yet.")],
+        "settings.feishuMembersUnreadableWarning": [.text("Orbit couldn't read who is in this group from Feishu, so you can only allow everyone in it for now. Check that the app has the im:chat:readonly permission and is still in the group, then open the link again.")],
+        "settings.feishuAlwaysStartYourself": [.text("You can always start sessions yourself.")],
+        "settings.feishuSessionsAtSameTime": [.text("Sessions at the same time")],
+        "settings.feishuNewSessionsPerDay": [.text("New sessions per day")],
+        "settings.feishuConnectGroupFailed": [.text("Couldn't connect the group")],
+        "settings.feishuConnectGroupAction": [.text("Connect group")],
+        "settings.feishuApproveAppAria": [.text("Approve Feishu app")],
+        "settings.feishuApproveAppTitle": [.text("Approve Feishu app?")],
+        "settings.feishuAppApprovedToast": [.text("Feishu app approved")],
+        "settings.feishuAppApprovedDetail": [.text("Orbit saved your app and started connecting to Feishu.")],
+        "settings.feishuSetupDeclinedToast": [.text("Setup request declined")],
+        "settings.feishuSetupCodeNotFound": [.text("This setup code was not found. Ask your agent to start a new setup request.")],
+        "settings.feishuSetupCodeUnavailable": [.text("Setup code unavailable")],
+        "settings.feishuVerificationCode": [.text("Verification code")],
+        "settings.feishuRequestedFrom": [.text("Requested from")],
+        "settings.feishuSameNetworkBadge": [.text("Same network as this browser")],
+        "settings.feishuOrbitAccount": [.text("Orbit account")],
+        "settings.feishuSetupExpiredTitle": [.text("This setup request has expired")],
+        "settings.feishuSetupStatusTitle": [.text("This setup request is "), .arg("status")],
+        "settings.feishuSetupRetryDesc": [.text("Ask your agent to start a new setup request if you still want to connect this app.")],
+        "settings.feishuReplaceAppWarningTitle": [.text("This will replace your current Feishu app")],
+        "settings.feishuReplaceAppWarningNoGroups": [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes its connected group settings, allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")],
+        "settings.feishuReplaceAppWarningWithGroups": [.text("Replacing "), .arg("name"), .text(" ("), .arg("appId"), .text(") permanently deletes all "), .arg("count"), .text(" connected group route(s), allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you.")],
+        "settings.feishuApproveSecretPlaceholder": [.text("Paste the App Secret from the Feishu or Lark console")],
+        "settings.feishuApproveSecretHint": [.text("Orbit verifies this App Secret with Feishu, stores it encrypted, and never shows it to the agent or again here.")],
+        "settings.feishuReplaceConfirmCheck": [.text("I understand this replaces my current Feishu app and deletes its connected group settings.")],
+        "settings.feishuApproveFailed": [.text("Couldn't approve the app")],
+        "settings.feishuDeclineFailed": [.text("Couldn't decline the request")],
+        "settings.feishuDecline": [.text("Decline")],
+        "settings.feishuApproveAndConnect": [.text("Approve & connect")],
+        "settings.feishuStartAgentFailed": [.text("Couldn't start Orbit setup agent")],
+        "settings.feishuSetUpWithAgent": [.text("Set up with an agent")],
+        "settings.feishuSetUpWithAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi — it walks through or configures the Feishu or Lark Developer Console, stages your App ID here, and pauses only when it needs your approval and App Secret.")],
+        "settings.feishuSetUpWithOrbitAgent": [.text("Set up with Orbit agent")],
+        "settings.feishuOpensCloudBrowser": [.text("Opens a session with Orbit Cloud Browser")],
+        "settings.feishuOr": [.text("or")],
+        "settings.feishuConfigureWithAgentAria": [.text("Configure with an agent")],
+        "settings.feishuConfigureWithAgentTitle": [.text("Configure or troubleshoot with an agent")],
+        "settings.feishuConfigureWithAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this app — Orbit pauses whenever it needs your approval or App Secret.")],
+        "settings.feishuConfigureWithOrbitAgent": [.text("Configure with Orbit agent")],
+        "settings.feishuHaveSetupCodeLink": [.text("Have a setup code from an agent? Enter it here")],
+        "settings.feishuSetupCodeAria": [.text("Feishu setup code")],
+        "settings.feishuCheckCode": [.text("Check code")],
+        "settings.feishuGenerateOwnerCodeFailed": [.text("Couldn't generate owner code")],
+        "settings.feishuCopiedCode": [.text("Copied code")],
+        "settings.feishuCopyCodeShortFailed": [.text("Couldn't copy code")],
+        "settings.feishuSetupProgressAria": [.text("Feishu setup progress")],
+        "settings.feishuTrackerStep1Title": [.text("Create & configure app")],
+        "settings.feishuTrackerStep1Saved": [.arg("platform"), .text(" app "), .arg("appId"), .text(" is saved.")],
+        "settings.feishuTrackerStep1Staged": [.text("Your agent staged a Feishu app and is waiting for your approval.")],
+        "settings.feishuTrackerStep1Default": [.text("Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.")],
+        "settings.feishuTrackerStep2Title": [.text("Approve in Orbit")],
+        "settings.feishuTrackerStep2Done": [.text("Approved and saved with your encrypted App Secret.")],
+        "settings.feishuTrackerStep2Pending": [.text("Confirm the verification code and paste App Secret in the approval card or browser tab that opens.")],
+        "settings.feishuNoBrowserCodeLink": [.text("No browser on that machine? Enter its setup code")],
+        "settings.feishuTrackerStep3Title": [.text("Connected & events active")],
+        "settings.feishuTrackerStep3WaitApproval": [.text("Once approved, Orbit opens the long connection so your agent can enable events and publish.")],
+        "settings.feishuTrackerStep3Connected": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(". Your agent can now finish Long Connection & publish.")],
+        "settings.feishuTrackerStep3ConnectedAs": [.plural("count", ["one": [.text("Connected on 1 Orbit server")], "other": [.text("Connected on "), .arg("count"), .text(" Orbit servers")]]), .text(" as "), .arg("botName"), .text(". Your agent can now finish Long Connection & publish.")],
+        "settings.feishuTrackerStep3Connecting": [.text("Connecting to Feishu over a long connection…")],
+        "settings.feishuTrackerStep4Title": [.text("Account linked & verified")],
+        "settings.feishuTrackerStep4WaitPublish": [.text("After publishing, generate a one-time code here and DM it to the bot (never shared with the agent).")],
+        "settings.feishuTrackerStep4Ready": [.text("Once your app is published, generate a one-time code here and send it to the bot in a direct message.")],
+        "settings.feishuTrackerStep4ConnectedAs": [.text("Connected as "), .arg("name"), .text(".")],
+        "settings.feishuTrackerStep4NameMissing": [.text("Connected, but Orbit could not read your name — check that contact:user.base:readonly is granted and published.")],
+        "settings.feishuOneTimeOwnerCodeAria": [.text("Your one-time owner code")],
+        "settings.feishuOpenBotShort": [.text("Open bot in Feishu")],
+        "settings.feishuGenerateOwnerCode": [.text("Generate owner code")],
+        "settings.feishuHavingTrouble": [.text("Having trouble?")],
+        "settings.feishuTroublePromptHint": [.text("Paste this into your coding agent to diagnose and fix Feishu setup issues:")],
+        "settings.poolCapResetDatePattern": [.text("MMM d")],
+        "settings.poolListSeparator": [.text(", ")],
+        "settings.poolListLastSeparator": [.text(" and ")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -4237,5 +4851,312 @@ extension OrbitL10n {
         "settings.keyNoModelsMenuNote": [.text("此密钥未配置模型。使用它运行会话至少需要一个模型。")],
         "settings.keyNoModelsMenuAddModel": [.text("前往设置添加模型 →")],
         "settings.keyNoModelsSendHint": [.text("请先为“"), .arg("label"), .text("”添加模型")],
+        "settings.githubRowHint": [.text("将你的代码仓库克隆到工作区，并将成果合并回仓库。")],
+        "settings.githubNotSetUp": [.text("此 Orbit 服务器尚未配置 GitHub — 请联系管理员。")],
+        "settings.githubLoadFailed": [.text("无法加载你的 GitHub 连接")],
+        "settings.githubAccount": [.text("你的 GitHub 账号")],
+        "settings.githubBadgeSignInAgain": [.text("请重新登录")],
+        "settings.githubBadgeConnected": [.text("已连接")],
+        "settings.githubNeedsSignInAgain": [.text("@"), .arg("login"), .text(" 需要重新登录")],
+        "settings.githubSeesOnly": [.text("Orbit 只能看到你安装其应用的仓库。")],
+        "settings.githubConnectedSince": [.text("已于 "), .arg("date"), .text(" 连接 · Orbit 只能看到你安装其应用的仓库。")],
+        "settings.githubReconnect": [.text("重新连接")],
+        "settings.githubDisconnect": [.text("断开连接")],
+        "settings.githubDisconnectTitle": [.text("断开 GitHub 连接？")],
+        "settings.githubDisconnectNoWorkspaces": [.text("Orbit 将移除你的 GitHub 登录状态。你可以随时重新连接。")],
+        "settings.githubDisconnectWarning": [.plural("count", ["one": [.text("1 个工作区将保留其文件夹。")], "other": [.arg("count"), .text(" 个工作区将保留其文件夹。")]]), .text("需要 GitHub 的克隆和合并操作将暂停，直到你重新连接。")],
+        "settings.githubConnectLead": [.text("连接 GitHub 以将仓库克隆到工作区。Orbit 只能看到你安装其应用的仓库。")],
+        "settings.githubConnect": [.text("连接")],
+        "settings.githubInstalledWhere": [.text("Orbit 应用已安装位置")],
+        "settings.githubNoAnswer": [.text("GitHub 没有响应，请稍后重试。")],
+        "settings.githubConfigureOnGithub": [.text("在 GitHub 上配置")],
+        "settings.githubInstallOnGithub": [.text("在 GitHub 上安装")],
+        "settings.githubInstallOnAnother": [.text("在其他账号上安装")],
+        "settings.githubWorkspacesFromGithub": [.text("来自 GitHub 的工作区")],
+        "settings.githubOnMachine": [.text("位于 "), .arg("machine")],
+        "settings.githubConnectedToast": [.text("GitHub 已连接")],
+        "settings.githubDisconnectedToast": [.text("GitHub 已断开连接")],
+        "settings.githubDisconnectFailed": [.text("无法断开 GitHub 连接")],
+        "settings.githubConnectFailed": [.text("无法开始连接 GitHub")],
+        "settings.githubCredentialApp": [.text("使用 Orbit 的 GitHub 应用")],
+        "settings.githubCredentialMachine": [.text("使用此机器的 Git 凭据")],
+        "settings.githubCredentialCloning": [.text("正在克隆")],
+        "settings.githubCredentialFailed": [.text("克隆失败")],
+        "settings.githubCredentialNotReported": [.text("未上报凭据")],
+        "settings.githubErrorAccountInUse": [.text("该 GitHub 账号已连接到另一个 Orbit 账号。请先在那里断开连接，或使用其他账号登录 GitHub。")],
+        "settings.githubErrorDenied": [.text("GitHub 登录已取消。")],
+        "settings.githubErrorFlowExpired": [.text("GitHub 登录已过期或已在其他浏览器中完成，请重试。")],
+        "settings.githubErrorFallback": [.text("GitHub 未确认此次登录，请重试。")],
+        "settings.githubKindOrganization": [.text("组织")],
+        "settings.githubKindPersonal": [.text("个人账号")],
+        "settings.githubReposAll": [.text("所有仓库（"), .arg("count"), .text("）")],
+        "settings.githubReposSelected": [.plural("count", ["one": [.text("已选 "), .arg("count"), .text(" 个仓库")], "other": [.text("已选 "), .arg("count"), .text(" 个仓库")]])],
+        "settings.githubInstallationSummary": [.arg("kind"), .text(" · "), .arg("repositories")],
+        "settings.feishuPageDescription": [.text("将你自己的飞书或 Lark 应用连接到 Orbit 作为机器人。Orbit 通过主动发起的长连接与飞书通信，因此服务器无需公网地址。")],
+        "settings.feishuLoadFailed": [.text("无法加载你的飞书设置")],
+        "settings.feishuNotAllowedNotice": [.text("管理员已在此 Orbit 服务器上关闭飞书机器人。")],
+        "settings.feishuNotAllowedWithApp": [.text("你的应用配置会保留，但 Orbit 不会连接它。")],
+        "settings.feishuNotAllowedNoApp": [.text("重新启用后即可连接应用。")],
+        "settings.feishuSecretUnreadableNotice": [.text("已保存的 App Secret 无法再解密，通常是因为此服务器更改了 PROVIDER_SECRET_KEY。在重新输入 App Secret 之前，Orbit 无法以此应用访问飞书。")],
+        "settings.feishuOneConsumerNote": [.text("请将此应用专用于 Orbit。飞书会将应用的每个事件随机分发给其中一个长连接，因此连接同一应用的其他工具或 Orbit 服务器会分走部分事件。")],
+        "settings.feishuPlatformFeishu": [.text("飞书")],
+        "settings.feishuPlatformLark": [.text("Lark")],
+        "settings.feishuScopeSendAsBot": [.text("以应用身份发送消息")],
+        "settings.feishuScopeP2pMsg": [.text("读取用户发给机器人的私聊消息")],
+        "settings.feishuScopeGroupAtMsg": [.text("读取群聊中 @机器人的消息")],
+        "settings.feishuScopeChatRead": [.text("读取群组信息")],
+        "settings.feishuScopeUserBase": [.text("读取用户基本信息以显示姓名")],
+        "settings.feishuScopeAppSelfManage": [.text("在机器人回复前检查用户是否在应用可用范围内")],
+        "settings.feishuAlertsHint": [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。")],
+        "settings.feishuMessageDetailHint": [.text("默认开启：通知包含工具输入、摘要、失败原因、代理的消息与提问以及待办文本，且均会存储在飞书服务器。关闭后，仅包含会话或项目标题、事件类型和工具名称。")],
+        "settings.feishuApprovalsHint": [.text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")],
+        "settings.feishuShowOrbitHint": [.text("关闭后，卡片不显示“在 Orbit 中打开”按钮，机器人也不会发送任何 Orbit 链接。已发送的通知卡片仍可在飞书内回复；其他操作请自行打开 Orbit。")],
+        "settings.feishuDefaultWorkspaceHint": [.text("向机器人发送新私聊时将在此工作区启动会话。未选择时，机器人会在飞书中请你选择。")],
+        "settings.feishuCopyNameAria": [.text("复制 "), .arg("name")],
+        "settings.feishuConnNotConnected": [.text("未连接")],
+        "settings.feishuConnReplicas": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]])],
+        "settings.feishuChangeAppFailed": [.text("无法更新应用设置")],
+        "settings.feishuAppRemoved": [.text("已移除飞书应用")],
+        "settings.feishuRemoveAppFailed": [.text("无法移除应用")],
+        "settings.feishuBadgeNeedsSecret": [.text("需要重新输入 App Secret")],
+        "settings.feishuBadgeSaved": [.text("已保存")],
+        "settings.feishuYourApp": [.text("你的应用")],
+        "settings.feishuAppProblemTitle": [.text("飞书报告此应用存在问题")],
+        "settings.feishuPlatformLabel": [.text("平台")],
+        "settings.feishuAppIdLabel": [.text("App ID")],
+        "settings.feishuAppSecretLabel": [.text("App Secret")],
+        "settings.feishuSecretUnreadableState": [.text("已保存，但无法读取")],
+        "settings.feishuSecretSavedState": [.text("已保存，不会再次显示。")],
+        "settings.feishuConnectionLabel": [.text("连接状态")],
+        "settings.feishuBotLabel": [.text("机器人")],
+        "settings.feishuLastEventLabel": [.text("最近事件")],
+        "settings.feishuNoEventsYet": [.text("尚未收到事件")],
+        "settings.feishuUseThisApp": [.text("启用此应用")],
+        "settings.feishuUseThisAppHint": [.text("关闭后，Orbit 保留应用配置，但既不建立连接也不通过它发送任何消息。")],
+        "settings.feishuSendAlerts": [.text("向飞书发送通知")],
+        "settings.feishuIncludeDetails": [.text("在通知中包含详细内容")],
+        "settings.feishuAnswerApprovals": [.text("在飞书中处理审批")],
+        "settings.feishuShowOrbit": [.text("在飞书中显示 Orbit 入口")],
+        "settings.feishuDefaultWorkspace": [.text("默认工作区")],
+        "settings.feishuNoDefaultWorkspace": [.text("无默认工作区")],
+        "settings.feishuReplaceCredentials": [.text("更换凭据")],
+        "settings.feishuRemoveAppTitle": [.text("从 Orbit 移除此飞书应用？")],
+        "settings.feishuRemoveAppDescription": [.text("Orbit 将删除其 App ID 和 App Secret。应用本身仍保留在飞书开发者后台。")],
+        "settings.feishuRemoveApp": [.text("移除应用")],
+        "settings.feishuConnectAccount": [.text("绑定你的飞书账号")],
+        "settings.feishuOpenBot": [.text("在飞书中打开机器人")],
+        "settings.feishuSendTest": [.text("给我发送测试消息")],
+        "settings.feishuOwnerHint": [.text("Orbit 会将你的通知发送至此飞书账号，且仅接受该账号的私聊和卡片回复。向机器人发送此处生成的验证码的人将成为拥有者，请妥善保管验证码。")],
+        "settings.feishuGenerateCodeFailed": [.text("无法生成验证码")],
+        "settings.feishuOwnerDisconnected": [.text("飞书账号已解绑")],
+        "settings.feishuOwnerDisconnectedDetail": [.text("重新绑定账号前，Orbit 将停止向飞书发送通知。")],
+        "settings.feishuDisconnectFailed": [.text("无法断开连接")],
+        "settings.feishuTestSent": [.text("测试消息已发送")],
+        "settings.feishuTestSentDetail": [.text("请查看你与机器人的私聊消息。")],
+        "settings.feishuTestFailed": [.text("无法发送测试消息")],
+        "settings.feishuCodeCopied": [.text("验证码已复制")],
+        "settings.feishuCopyCodeFailed": [.text("无法复制验证码")],
+        "settings.feishuCopyByHand": [.text("请手动选中并复制。")],
+        "settings.feishuYourFeishuAccount": [.text("你的飞书账号")],
+        "settings.feishuNotConnected": [.text("未连接")],
+        "settings.feishuConnectedAs": [.text("已绑定为 "), .tag(0, [.arg("name")]), .text("。")],
+        "settings.feishuUnknownOwnerName": [.text("Orbit 无法读取姓名的飞书用户")],
+        "settings.feishuNoOwnerYet": [.text("尚未绑定飞书账号，Orbit 暂时无法向你发送通知。")],
+        "settings.feishuOwnerNameMissingTitle": [.text("Orbit 无法从飞书读取你的姓名")],
+        "settings.feishuOwnerNameMissingDesc": [.text("请在应用的“权限管理”中授予 contact:user.base:readonly 权限并发布新版本，然后重新绑定账号。")],
+        "settings.feishuCopyFixPrompt": [.text("复制修复提示词")],
+        "settings.feishuYourCodeAria": [.text("你的验证码")],
+        "settings.feishuSendCodeHint": [.text("请通过私聊（而非群聊）将此验证码发给机器人。验证码仅一次有效，截止 "), .arg("time"), .text("。")],
+        "settings.feishuDisconnectOwnerTitle": [.text("解绑你的飞书账号？")],
+        "settings.feishuDisconnectOwnerDesc": [.text("Orbit 将停止向飞书发送通知。应用本身保持连接，你随时可以用新验证码重新绑定账号。")],
+        "settings.feishuConnectAccountFirst": [.text("请先绑定你的飞书账号")],
+        "settings.feishuGenerateAnotherCode": [.text("重新生成验证码")],
+        "settings.feishuConnectDifferentAccount": [.text("绑定其他账号")],
+        "settings.feishuAccessOwnerOnly": [.text("仅限你本人")],
+        "settings.feishuAccessOwnerOnlyHint": [.text("将拒绝其他人的私聊，群聊也仅在你手动连接后可用。")],
+        "settings.feishuAccessAvailability": [.text("飞书应用可用范围内的所有人")],
+        "settings.feishuAccessAvailabilityHint": [.text("由飞书的应用可用范围决定。他们可以直接私聊机器人，或在组织内机器人所在的任意群聊中 @机器人，无需逐个连接群聊。")],
+        "settings.feishuOpenToOthers": [.text("向他人开放")],
+        "settings.feishuOpenAccessConsequence": [.text("审批和代理的提问仍只会发给你本人，不会发给提问者。对方只会收到每轮对话的最终回复：不含工具输出、文件或 Orbit 链接。")],
+        "settings.feishuOpenAccessAvailability": [.text("应用的可用范围在飞书开发者后台的“可用范围”中设置。")],
+        "settings.feishuAccessOwnerChannelNote": [.text("仅限登录 Orbit 的你本人更改此项，访问令牌无法修改。")],
+        "settings.feishuOpenAccessConsequenceTitle": [.text("飞书应用可用范围内的任何人都可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")],
+        "settings.feishuBotOpenToast": [.text("机器人已向他人开放")],
+        "settings.feishuBotOwnerOnlyToast": [.text("现在仅你本人可使用该机器人")],
+        "settings.feishuWhoCanUseBot": [.text("谁可以使用机器人")],
+        "settings.feishuSessionsOthersStart": [.text("他人发起的会话")],
+        "settings.feishuWorkspaceLabel": [.text("工作区")],
+        "settings.feishuWorkspaceSafeHint": [.text("建议使用独立的工作区，且文件夹中不包含敏感内容。")],
+        "settings.feishuChooseWorkspace": [.text("选择工作区")],
+        "settings.feishuPermissionModeLabel": [.text("权限模式")],
+        "settings.feishuLimitsLabel": [.text("用量限制")],
+        "settings.feishuLimitsHint": [.text("超出限制的消息不会启动新会话，机器人会告知原因。")],
+        "settings.feishuEachPerson": [.text("每人")],
+        "settings.feishuEachPersonAtATime": [.text("每人同时运行数")],
+        "settings.feishuEachPersonADay": [.text("每人每日会话数")],
+        "settings.feishuEveryoneTogether": [.text("所有人合计")],
+        "settings.feishuEveryoneAtATime": [.text("所有人合计同时运行数")],
+        "settings.feishuEveryoneADay": [.text("所有人合计每日会话数")],
+        "settings.feishuAtATime": [.text("同时运行")],
+        "settings.feishuADay": [.text("每天")],
+        "settings.feishuOpenDevConsole": [.text("打开开发者后台 ↗")],
+        "settings.feishuSaveAccessFailed": [.text("无法保存机器人使用范围")],
+        "settings.feishuOffReasonBotRemoved": [.text("机器人已被移出该群聊。请将其重新拉入群并发送“@bot connect”重新连接。")],
+        "settings.feishuOffReasonOwner": [.text("已关闭：群内 @机器人 不会启动任何会话。")],
+        "settings.feishuOwnSettings": [.text("独立设置")],
+        "settings.feishuUsesSettingsAbove": [.text("使用上方设置")],
+        "settings.feishuOpenGroupOff": [.text("已关闭：群内 @机器人 不会启动会话，机器人会回复提示。")],
+        "settings.feishuOpenGroupIdle": [.text("仅限你本人使用时暂不生效。")],
+        "settings.feishuFirstUseUnknown": [.text("飞书未提供姓名的用户")],
+        "settings.feishuFirstUseTodayAt": [.text("今天 "), .arg("time")],
+        "settings.feishuFirstUseOnDateAt": [.arg("date"), .text(" "), .arg("time")],
+        "settings.feishuSessionsToday": [.plural("count", ["one": [.text("今日 1 个会话")], "other": [.text("今日 "), .arg("count"), .text(" 个会话")]])],
+        "settings.feishuFirstUsedBy": [.text("首次由 "), .arg("who"), .text(" 于"), .arg("when"), .text("使用 · "), .arg("today")],
+        "settings.feishuChangeGroupFailed": [.text("无法更新群聊设置")],
+        "settings.feishuUnnamedGroup": [.text("未命名群聊")],
+        "settings.feishuGroupRemoved": [.text("已移除群聊")],
+        "settings.feishuRemoveGroupFailed": [.text("无法移除群聊")],
+        "settings.feishuEveryoneInGroup": [.text("群内所有人")],
+        "settings.feishuPeopleAndYou": [.plural("count", ["one": [.arg("count"), .text(" 人和你")], "other": [.arg("count"), .text(" 人和你")]])],
+        "settings.feishuGroupSummary": [.arg("workspace"), .text(" · "), .arg("mode"), .text("模式 · "), .arg("who"), .text(" · 最多同时 "), .arg("concurrent"), .text(" 个，每天 "), .arg("perDay"), .text(" 个")],
+        "settings.feishuCopiedFixPrompt": [.text("已复制修复提示词")],
+        "settings.feishuRemoveGroupTitle": [.text("从 Orbit 移除“"), .arg("name"), .text("”？")],
+        "settings.feishuRemoveGroupDesc": [.text("重新连接前，群内 @机器人 不会启动新会话。已启动的会话会保留。")],
+        "settings.feishuRemoveGroup": [.text("移除群聊")],
+        "settings.feishuGroupsHintOwnerOnly": [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会回复链接，供你选择工作区、权限模式和允许发起会话的成员。仅支持连接本组织内的群聊。")],
+        "settings.feishuGroupsHintOpen": [.text("应用可用范围内的所有人都可以在机器人所在的任意组织内群聊中使用上方设置与机器人对话。如需为某个群单独配置工作区、模式或成员，请在群内发送“@bot connect”。含外部组织成员的群聊不会被响应。")],
+        "settings.feishuAWorkspace": [.text("某个工作区")],
+        "settings.feishuGroupsTitle": [.text("群聊")],
+        "settings.feishuLoadGroupsFailed": [.text("无法加载群聊列表")],
+        "settings.feishuNoGroupUsedYet": [.text("尚无群聊使用过该机器人。")],
+        "settings.feishuNoGroupsConnected": [.text("尚未连接任何群聊。")],
+        "settings.feishuAppSaved": [.text("飞书应用已保存")],
+        "settings.feishuAppSavedDetail": [.text("飞书已验证通过该 App ID 和 App Secret。")],
+        "settings.feishuConnectYourApp": [.text("连接你的应用")],
+        "settings.feishuSecretReenterPlaceholder": [.text("再次输入 App Secret")],
+        "settings.feishuSecretPastePlaceholder": [.text("粘贴 App Secret")],
+        "settings.feishuSecretVerifyHint": [.text("保存前 Orbit 会向飞书验证凭据是否有效，密钥会加密保存且永不再展示。")],
+        "settings.feishuSaveAppFailed": [.text("无法保存应用")],
+        "settings.feishuCopiedName": [.text("已复制 "), .arg("name")],
+        "settings.feishuCopyNameFailed": [.text("无法复制 "), .arg("name")],
+        "settings.feishuSetupStepsTitle": [.text("在飞书中配置应用")],
+        "settings.feishuStep1Title": [.text("创建企业自建应用")],
+        "settings.feishuStep1Body": [.text("在"), .tag(0, [.text("飞书")]), .text("或"), .tag(1, [.text("Lark")]), .text("开发者后台创建企业自建应用并添加机器人能力。在企业工作区中，发布应用通常需要管理员审批。")],
+        "settings.feishuStep2Title": [.text("授予以下权限")],
+        "settings.feishuStep2Note": [.text("请勿授予读取群内全部消息的权限：只有 @机器人的消息才会发送给 Orbit。")],
+        "settings.feishuStep3Title": [.text("先在 Orbit 中填写 App ID 和 App Secret")],
+        "settings.feishuStep3Body": [.text("从应用的凭证页面复制并填写到本页表单中保存，然后等待 Orbit 显示已连接。")],
+        "settings.feishuStep4Title": [.text("切换为长连接接收方式")],
+        "settings.feishuStep4Body": [.text("回到开发者后台，将事件和回调的接收方式都设为“使用长连接接收事件”，然后订阅以下事件：")],
+        "settings.feishuStep4CallbackIntro": [.text("以及以下回调：")],
+        "settings.feishuStep4Note": [.text("只有在 Orbit 已连接到应用后，开发者后台才能保存长连接配置，因此需要先在 Orbit 中填写凭据。")],
+        "settings.feishuStep5Title": [.text("发布应用")],
+        "settings.feishuStep5Body": [.text("配置应用可用范围（至少包含你本人以及要使用的群聊成员）并发布一个版本。")],
+        "settings.feishuGroupModeDefault": [.text("默认")],
+        "settings.feishuGroupModeDefaultHint": [.text("代理在编辑文件或运行命令前会先询问你。")],
+        "settings.feishuGroupModePlan": [.text("计划")],
+        "settings.feishuGroupModePlanHint": [.text("代理仅读取与规划，不做任何修改。")],
+        "settings.feishuGroupModeAcceptEdits": [.text("自动接受编辑")],
+        "settings.feishuGroupModeAcceptEditsHint": [.text("代理可直接编辑文件，运行命令前会询问你。")],
+        "settings.feishuGroupModeAuto": [.text("自动")],
+        "settings.feishuGroupModeAutoHint": [.text("代理自行判断哪些操作可以安全执行。")],
+        "settings.feishuGroupModeDontAsk": [.text("不再询问")],
+        "settings.feishuGroupModeDontAskHint": [.text("未预先允许的操作会直接拒绝，不再询问你。")],
+        "settings.feishuGroupModeBypass": [.text("跳过检查")],
+        "settings.feishuGroupModeBypassHint": [.text("代理不经任何检查直接执行所有操作，仅适用于无敏感数据的工作区。")],
+        "settings.feishuGroupConsequence": [.text("此群聊中的成员可以让代理在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式执行操作。")],
+        "settings.feishuItsRunner": [.text("其运行器")],
+        "settings.feishuConnectGroupTitle": [.text("连接飞书群聊")],
+        "settings.feishuConnectLinkExpiredTitle": [.text("此链接已过期或已被使用")],
+        "settings.feishuConnectLinkExpiredDesc": [.text("请在群聊中重新发送“@bot connect”，并在 30 分钟内打开新卡片中的链接。")],
+        "settings.feishuBackToFeishuSettings": [.text("返回飞书设置")],
+        "settings.feishuGroupConnectedToast": [.text("群聊已连接")],
+        "settings.feishuGroupConnectedDetail": [.text("“"), .arg("group"), .text("”现在可以在“"), .arg("workspace"), .text("”中启动会话。")],
+        "settings.feishuTheGroup": [.text("该群聊")],
+        "settings.feishuTheWorkspace": [.text("该工作区")],
+        "settings.feishuThisGroup": [.text("此群聊")],
+        "settings.feishuConnectGroupDesc": [.text("将"), .tag(0, [.arg("group")]), .text("连接到 Orbit 后，群成员可通过 @机器人 发起会话。他们的消息会作为指令发给机器上的代理，请谨慎选择。")],
+        "settings.feishuConnectGroupAlreadyConnected": [.text(" 此群聊已连接：确认后将覆盖原有设置。")],
+        "settings.feishuConnectThisGroupAria": [.text("连接此群聊")],
+        "settings.feishuConnectGroupWorkspaceHint": [.text("来自此群聊的会话将在此打开。建议使用独立工作区，且文件夹内不含敏感文件。")],
+        "settings.feishuConnectGroupConsequenceDesc": [.text("审批和代理的提问只会私聊发给你本人，不会发到群里。群成员无法更改权限模式。")],
+        "settings.feishuWhoCanStartSessions": [.text("谁可以启动会话")],
+        "settings.feishuOnlyThesePeople": [.text("仅限以下成员")],
+        "settings.feishuAllowedSendersAria": [.text("允许发送者")],
+        "settings.feishuUnnamedMember": [.text("飞书未提供姓名的成员")],
+        "settings.feishuNobodyElseInGroup": [.text("此群聊中暂时没有其他成员。")],
+        "settings.feishuMembersUnreadableWarning": [.text("Orbit 无法从飞书读取群成员列表，目前只能选择允许群内所有人。请检查应用是否具有 im:chat:readonly 权限且仍在群内，然后重新打开链接。")],
+        "settings.feishuAlwaysStartYourself": [.text("你本人始终可以启动会话。")],
+        "settings.feishuSessionsAtSameTime": [.text("同时运行的会话数")],
+        "settings.feishuNewSessionsPerDay": [.text("每日新会话上限")],
+        "settings.feishuConnectGroupFailed": [.text("无法连接群聊")],
+        "settings.feishuConnectGroupAction": [.text("连接群聊")],
+        "settings.feishuApproveAppAria": [.text("批准飞书应用")],
+        "settings.feishuApproveAppTitle": [.text("批准飞书应用？")],
+        "settings.feishuAppApprovedToast": [.text("已批准飞书应用")],
+        "settings.feishuAppApprovedDetail": [.text("Orbit 已保存你的应用并开始连接飞书。")],
+        "settings.feishuSetupDeclinedToast": [.text("已拒绝配置请求")],
+        "settings.feishuSetupCodeNotFound": [.text("未找到此配置码，请让代理重新发起配置请求。")],
+        "settings.feishuSetupCodeUnavailable": [.text("配置码不可用")],
+        "settings.feishuVerificationCode": [.text("验证码")],
+        "settings.feishuRequestedFrom": [.text("请求来源")],
+        "settings.feishuSameNetworkBadge": [.text("与此浏览器处于同一网络")],
+        "settings.feishuOrbitAccount": [.text("Orbit 账号")],
+        "settings.feishuSetupExpiredTitle": [.text("此配置请求已过期")],
+        "settings.feishuSetupStatusTitle": [.text("此配置请求状态为 "), .arg("status")],
+        "settings.feishuSetupRetryDesc": [.text("如果仍想连接此应用，请让代理发起新的配置请求。")],
+        "settings.feishuReplaceAppWarningTitle": [.text("这将替换你当前的飞书应用")],
+        "settings.feishuReplaceAppWarningNoGroups": [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除其已连接的群聊设置、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")],
+        "settings.feishuReplaceAppWarningWithGroups": [.text("替换 "), .arg("name"), .text("（"), .arg("appId"), .text("）将永久删除全部 "), .arg("count"), .text(" 个已连接的群聊路由、允许成员列表和飞书话题映射。你的飞书账号需要重新绑定，“谁可以使用机器人”也将重置为仅限你本人。")],
+        "settings.feishuApproveSecretPlaceholder": [.text("从飞书或 Lark 开发者后台粘贴 App Secret")],
+        "settings.feishuApproveSecretHint": [.text("Orbit 会向飞书验证此 App Secret 并加密保存，绝不会向代理或此处再次展示。")],
+        "settings.feishuReplaceConfirmCheck": [.text("我了解这将替换我当前的飞书应用并删除其已连接的群聊设置。")],
+        "settings.feishuApproveFailed": [.text("无法批准应用")],
+        "settings.feishuDeclineFailed": [.text("无法拒绝请求")],
+        "settings.feishuDecline": [.text("拒绝")],
+        "settings.feishuApproveAndConnect": [.text("批准并连接")],
+        "settings.feishuStartAgentFailed": [.text("无法启动 Orbit 配置代理")],
+        "settings.feishuSetUpWithAgent": [.text("使用代理自动配置")],
+        "settings.feishuSetUpWithAgentHelp": [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中 — 它会引导或操作飞书 / Lark 开发者后台、暂存你的 App ID，并在需要你批准和填写 App Secret 时暂停。")],
+        "settings.feishuSetUpWithOrbitAgent": [.text("使用 Orbit 代理配置")],
+        "settings.feishuOpensCloudBrowser": [.text("将打开带有 Orbit 云浏览器的会话")],
+        "settings.feishuOr": [.text("或")],
+        "settings.feishuConfigureWithAgentAria": [.text("使用代理配置")],
+        "settings.feishuConfigureWithAgentTitle": [.text("使用代理配置或排查故障")],
+        "settings.feishuConfigureWithAgentHelp": [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用 — 每当需要你的批准或 App Secret 时，Orbit 都会暂停等待确认。")],
+        "settings.feishuConfigureWithOrbitAgent": [.text("使用 Orbit 代理配置")],
+        "settings.feishuHaveSetupCodeLink": [.text("已有代理生成的配置码？在此输入")],
+        "settings.feishuSetupCodeAria": [.text("飞书配置码")],
+        "settings.feishuCheckCode": [.text("验证配置码")],
+        "settings.feishuGenerateOwnerCodeFailed": [.text("无法生成绑定码")],
+        "settings.feishuCopiedCode": [.text("已复制验证码")],
+        "settings.feishuCopyCodeShortFailed": [.text("无法复制验证码")],
+        "settings.feishuSetupProgressAria": [.text("飞书配置进度")],
+        "settings.feishuTrackerStep1Title": [.text("创建并配置应用")],
+        "settings.feishuTrackerStep1Saved": [.arg("platform"), .text(" 应用 "), .arg("appId"), .text(" 已保存。")],
+        "settings.feishuTrackerStep1Staged": [.text("代理已暂存一个飞书应用，正在等待你的批准。")],
+        "settings.feishuTrackerStep1Default": [.text("代理将在飞书或 Lark 中创建应用、添加机器人能力、授予 6 项权限并暂存 App ID。")],
+        "settings.feishuTrackerStep2Title": [.text("在 Orbit 中批准")],
+        "settings.feishuTrackerStep2Done": [.text("已批准并使用加密的 App Secret 保存。")],
+        "settings.feishuTrackerStep2Pending": [.text("请在批准卡片或打开的浏览器标签页中核对验证码并粘贴 App Secret。")],
+        "settings.feishuNoBrowserCodeLink": [.text("那台机器没有浏览器？输入配置码")],
+        "settings.feishuTrackerStep3Title": [.text("已连接并启用事件")],
+        "settings.feishuTrackerStep3WaitApproval": [.text("批准后，Orbit 会建立长连接，随后代理即可开启事件订阅并发布应用。")],
+        "settings.feishuTrackerStep3Connected": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("。代理现在可以完成长连接配置并发布应用。")],
+        "settings.feishuTrackerStep3ConnectedAs": [.plural("count", ["one": [.text("已在 1 台 Orbit 服务器上连接")], "other": [.text("已在 "), .arg("count"), .text(" 台 Orbit 服务器上连接")]]), .text("，机器人为 "), .arg("botName"), .text("。代理现在可以完成长连接配置并发布应用。")],
+        "settings.feishuTrackerStep3Connecting": [.text("正在通过长连接连接到飞书…")],
+        "settings.feishuTrackerStep4Title": [.text("账号已绑定并验证")],
+        "settings.feishuTrackerStep4WaitPublish": [.text("发布应用后，在此生成一次性验证码并私聊发给机器人（切勿发给代理）。")],
+        "settings.feishuTrackerStep4Ready": [.text("应用发布后，在此生成一次性验证码并通过私聊发给机器人。")],
+        "settings.feishuTrackerStep4ConnectedAs": [.text("已绑定为 "), .arg("name"), .text("。")],
+        "settings.feishuTrackerStep4NameMissing": [.text("已绑定，但 Orbit 无法读取你的姓名 — 请检查是否已授予并发布 contact:user.base:readonly 权限。")],
+        "settings.feishuOneTimeOwnerCodeAria": [.text("你的一次性绑定码")],
+        "settings.feishuOpenBotShort": [.text("在飞书中打开机器人")],
+        "settings.feishuGenerateOwnerCode": [.text("生成绑定码")],
+        "settings.feishuHavingTrouble": [.text("遇到问题？")],
+        "settings.feishuTroublePromptHint": [.text("将以下内容粘贴到你的编程代理中，以诊断并修复飞书配置问题：")],
+        "settings.poolCapResetDatePattern": [.text("M月d日")],
+        "settings.poolListSeparator": [.text("、")],
+        "settings.poolListLastSeparator": [.text("、")],
     ]
 }

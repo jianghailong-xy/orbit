@@ -199,14 +199,13 @@ internal object PoolPage { // SharedPoolPage
     fun initial(name: String) = name.trim().firstOrNull()?.uppercase() ?: "?"
     /** A month's reset, as a day in UTC: `Nov 1`. */
     fun capReset(iso: String, l10n: OrbitL10n = EN_POOL_L10N): String? = isoMs(iso)?.let {
-        val pattern = if (l10n.language == UiLanguage.ZH_HANS) "M月d日" else "MMM d"
+        val pattern = l10n.t(Settings.poolCapResetDatePattern)
         DateTimeFormatter.ofPattern(pattern, poolLocale(l10n)).withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(it))
     }
     fun plural(n: Int, one: String, many: String? = null) = "$n ${if (n == 1) one else many ?: "${one}s"}"
     fun listOf(items: List<String>, l10n: OrbitL10n = EN_POOL_L10N): String = when {
         items.size <= 1 -> items.firstOrNull().orEmpty()
-        l10n.language == UiLanguage.ZH_HANS -> items.joinToString("、")
-        else -> "${items.dropLast(1).joinToString(", ")} and ${items.last()}"
+        else -> "${items.dropLast(1).joinToString(l10n.t(Settings.poolListSeparator))}${l10n.t(Settings.poolListLastSeparator)}${items.last()}"
     }
 
     fun keyWindow(key: JsonObject, pool: JsonObject): JsonObject? {

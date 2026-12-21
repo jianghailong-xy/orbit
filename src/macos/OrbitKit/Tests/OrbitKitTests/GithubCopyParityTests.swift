@@ -2,13 +2,15 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// Settings → GitHub says what the web's page says. `GithubCopy` is a hand-copy of `src/web/src/lib/githubIntegration.ts`
-/// and `src/web/src/pages/GithubIntegrationPage.tsx`; both are read as text here, and each sentence is looked for in the
-/// spelling the web writes it in (a JSX text, a string literal, or a template with its values as interpolations). A
-/// missing web file is a failure and never an `XCTSkip`.
+/// Settings → GitHub copy parity across Web (`githubIntegration.ts`, `GithubIntegrationPage.tsx`) and OrbitKit
+/// (`GithubCopy.swift`): both clients reference the same shared `settings.github*` catalog keys and render in `en` and `zh-Hans`.
 final class GithubCopyParityTests: XCTestCase {
     private static let lib = "src/web/src/lib/githubIntegration.ts"
     private static let page = "src/web/src/pages/GithubIntegrationPage.tsx"
+    private static let swift = "src/macos/OrbitKit/Sources/OrbitKit/App/GithubCopy.swift"
+
+    private let en = OrbitL10n(.en)
+    private let zh = OrbitL10n(.zhHans)
 
     private enum ParityError: Error { case noRepo }
 
@@ -22,89 +24,99 @@ final class GithubCopyParityTests: XCTestCase {
         throw ParityError.noRepo
     }
 
-    private func assertSays(_ text: String, _ needle: String, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(text.contains(needle), "\(name): the web no longer says \(needle)", file: file, line: line)
-    }
+    func testSharedCatalogKeysMatchAcrossWebAndSwift() throws {
+        let web = try source(Self.lib) + "\n" + source(Self.page)
+        let swift = try source(Self.swift)
 
-    func testTheLibrarysSentencesAreTheWebs() throws {
-        let lib = try source(Self.lib)
-        assertSays(lib, "export const GITHUB_ROW_HINT = '\(GithubCopy.GITHUB_ROW_HINT)';", "GITHUB_ROW_HINT")
-        assertSays(lib, "export const GITHUB_NOT_SET_UP = '\(GithubCopy.GITHUB_NOT_SET_UP)';", "GITHUB_NOT_SET_UP")
-        for code in ["GITHUB_ACCOUNT_IN_USE", "GITHUB_DENIED", "GITHUB_FLOW_EXPIRED"] {
-            assertSays(lib, "case '\(code)':\n      return '\(GithubCopy.errorText(code))';", code)
+        let keys: [(String, String)] = [
+            ("settings.pageGithub", "OrbitL10n.Settings.pageGithub"),
+            ("settings.githubRowHint", "OrbitL10n.Settings.githubRowHint"),
+            ("settings.githubNotSetUp", "OrbitL10n.Settings.githubNotSetUp"),
+            ("settings.githubLoadFailed", "OrbitL10n.Settings.githubLoadFailed"),
+            ("common.retry", "OrbitL10n.Common.retry"),
+            ("settings.githubAccount", "OrbitL10n.Settings.githubAccount"),
+            ("settings.githubBadgeSignInAgain", "OrbitL10n.Settings.githubBadgeSignInAgain"),
+            ("settings.githubBadgeConnected", "OrbitL10n.Settings.githubBadgeConnected"),
+            ("settings.githubNeedsSignInAgain", "OrbitL10n.Settings.githubNeedsSignInAgain"),
+            ("settings.githubConnectedSince", "OrbitL10n.Settings.githubConnectedSince"),
+            ("settings.githubReconnect", "OrbitL10n.Settings.githubReconnect"),
+            ("settings.githubDisconnect", "OrbitL10n.Settings.githubDisconnect"),
+            ("settings.githubDisconnectTitle", "OrbitL10n.Settings.githubDisconnectTitle"),
+            ("settings.githubDisconnectNoWorkspaces", "OrbitL10n.Settings.githubDisconnectNoWorkspaces"),
+            ("settings.githubDisconnectWarning", "OrbitL10n.Settings.githubDisconnectWarning"),
+            ("settings.githubConnectLead", "OrbitL10n.Settings.githubConnectLead"),
+            ("settings.githubConnect", "OrbitL10n.Settings.githubConnect"),
+            ("settings.githubInstalledWhere", "OrbitL10n.Settings.githubInstalledWhere"),
+            ("settings.githubNoAnswer", "OrbitL10n.Settings.githubNoAnswer"),
+            ("settings.githubConfigureOnGithub", "OrbitL10n.Settings.githubConfigureOnGithub"),
+            ("settings.githubInstallOnGithub", "OrbitL10n.Settings.githubInstallOnGithub"),
+            ("settings.githubInstallOnAnother", "OrbitL10n.Settings.githubInstallOnAnother"),
+            ("settings.githubWorkspacesFromGithub", "OrbitL10n.Settings.githubWorkspacesFromGithub"),
+            ("settings.githubOnMachine", "OrbitL10n.Settings.githubOnMachine"),
+            ("settings.githubConnectedToast", "OrbitL10n.Settings.githubConnectedToast"),
+            ("settings.githubDisconnectedToast", "OrbitL10n.Settings.githubDisconnectedToast"),
+            ("settings.githubDisconnectFailed", "OrbitL10n.Settings.githubDisconnectFailed"),
+            ("settings.githubConnectFailed", "OrbitL10n.Settings.githubConnectFailed"),
+            ("settings.githubCredentialApp", "OrbitL10n.Settings.githubCredentialApp"),
+            ("settings.githubCredentialMachine", "OrbitL10n.Settings.githubCredentialMachine"),
+            ("settings.githubCredentialCloning", "OrbitL10n.Settings.githubCredentialCloning"),
+            ("settings.githubCredentialFailed", "OrbitL10n.Settings.githubCredentialFailed"),
+            ("settings.githubCredentialNotReported", "OrbitL10n.Settings.githubCredentialNotReported"),
+            ("settings.githubErrorAccountInUse", "OrbitL10n.Settings.githubErrorAccountInUse"),
+            ("settings.githubErrorDenied", "OrbitL10n.Settings.githubErrorDenied"),
+            ("settings.githubErrorFlowExpired", "OrbitL10n.Settings.githubErrorFlowExpired"),
+            ("settings.githubErrorFallback", "OrbitL10n.Settings.githubErrorFallback"),
+            ("settings.githubKindOrganization", "OrbitL10n.Settings.githubKindOrganization"),
+            ("settings.githubKindPersonal", "OrbitL10n.Settings.githubKindPersonal"),
+            ("settings.githubReposAll", "OrbitL10n.Settings.githubReposAll"),
+            ("settings.githubReposSelected", "OrbitL10n.Settings.githubReposSelected"),
+            ("settings.githubInstallationSummary", "OrbitL10n.Settings.githubInstallationSummary"),
+        ]
+        for (webKey, swiftKey) in keys {
+            XCTAssertTrue(web.contains("'\(webKey)'"), "Web GitHub integration missing catalog key \(webKey)")
+            XCTAssertTrue(swift.contains(swiftKey), "GithubCopy.swift missing catalog key \(swiftKey)")
         }
-        XCTAssertEqual(GithubCopy.errorText("GITHUB_NOT_CONFIGURED"), GithubCopy.GITHUB_NOT_SET_UP)
-        assertSays(lib, "return \"\(GithubCopy.errorText("ANYTHING_ELSE"))\";", "githubErrorText default")
-        assertSays(lib, "'Organization' ? 'Organization' : 'Personal account'", "installationText kind")
-        assertSays(lib, "`All repositories (${installation.repositoryCount})`", "installationText all")
-        assertSays(lib, "'selected repository', 'selected repositories'", "installationText selected")
-        assertSays(lib, "`${kind} · ${repositories}`", "installationText")
     }
 
     func testInstallationTextAndLinks() {
         let mine = GithubInstallation(id: 7, account: "ada", type: "User", repositorySelection: "selected", repositoryCount: 1)
         let org = GithubInstallation(id: 9, account: "orbit-labs", type: "Organization", repositorySelection: "all",
                                      repositoryCount: 11)
-        XCTAssertEqual(GithubCopy.installationText(mine), "Personal account · 1 selected repository")
-        XCTAssertEqual(GithubCopy.installationText(org), "Organization · All repositories (11)")
+        XCTAssertEqual(GithubCopy.installationText(mine, l10n: en), "Personal account · 1 selected repository")
+        XCTAssertEqual(GithubCopy.installationText(org, l10n: en), "Organization · All repositories (11)")
+        XCTAssertNotEqual(GithubCopy.installationText(mine, l10n: en), GithubCopy.installationText(mine, l10n: zh))
+        XCTAssertNotEqual(GithubCopy.installationText(org, l10n: en), GithubCopy.installationText(org, l10n: zh))
         XCTAssertEqual(GithubCopy.installationSettingsURL(mine)?.absoluteString, "https://github.com/settings/installations/7")
         XCTAssertEqual(GithubCopy.installationSettingsURL(org)?.absoluteString,
                        "https://github.com/organizations/orbit-labs/settings/installations/9")
     }
 
-    func testThePagesSentencesAreTheWebs() throws {
-        let page = try source(Self.page)
-        let jsxText: [(String, String)] = [
-            ("ACCOUNT", ">\(GithubCopy.ACCOUNT)</h2>"),
-            ("INSTALLED_WHERE", ">\(GithubCopy.INSTALLED_WHERE)</h2>"),
-            ("WORKSPACES_FROM_GITHUB", ">\(GithubCopy.WORKSPACES_FROM_GITHUB)</h2>"),
-            ("NO_ANSWER", ">\(GithubCopy.NO_ANSWER)</div>"),
-            ("CONNECT_LEAD", ">\(GithubCopy.CONNECT_LEAD)</div>"),
-            ("CONFIGURE_ON_GITHUB", "\(GithubCopy.CONFIGURE_ON_GITHUB) <ExportOutlined />"),
-            ("INSTALL_ON_GITHUB", "'\(GithubCopy.INSTALL_ON_GITHUB)' : '\(GithubCopy.INSTALL_ON_ANOTHER)'"),
-            ("TITLE", "<SettingsHeader title=\"\(GithubCopy.TITLE)\" description={GITHUB_ROW_HINT} />"),
-            ("LOAD_FAILED", "title=\"\(GithubCopy.LOAD_FAILED)\""),
-            ("RETRY", ">\(GithubCopy.RETRY)</Button>"),
-            ("BADGE", "'\(GithubCopy.BADGE_SIGN_IN_AGAIN)' : '\(GithubCopy.BADGE_CONNECTED)'"),
-            ("needsSignInAgain", "`\(GithubCopy.needsSignInAgain(login: "${view.login}"))`"),
-            ("SEES_ONLY", "})} · \(GithubCopy.SEES_ONLY)`"),
-            ("RECONNECT", "\n                  \(GithubCopy.RECONNECT)\n"),
-            ("DISCONNECT_TITLE", "title=\"\(GithubCopy.DISCONNECT_TITLE)\""),
-            ("DISCONNECT_NO_WORKSPACES", ": '\(GithubCopy.DISCONNECT_NO_WORKSPACES)'"),
-            ("DISCONNECT", "confirmText=\"\(GithubCopy.DISCONNECT)\""),
-            ("CONNECT", "\n                  \(GithubCopy.CONNECT)\n"),
-            ("onMachine", "<> on {workspace.machine}</>"),
-            ("CONNECTED_TOAST", "message.success('\(GithubCopy.CONNECTED_TOAST)')"),
-            ("DISCONNECTED_TOAST", "message.success('\(GithubCopy.DISCONNECTED_TOAST)')"),
-            ("DISCONNECT_FAILED", "message.error(\"\(GithubCopy.DISCONNECT_FAILED)\""),
-            ("CONNECT_FAILED", "message.error(\"\(GithubCopy.CONNECT_FAILED)\""),
-        ]
-        for (name, needle) in jsxText { assertSays(page, needle, name) }
-        XCTAssertEqual(GithubCopy.onMachine("mac"), "on mac")
-        XCTAssertTrue(GithubCopy.connectedSince("2026-11-03T10:00:00Z").hasPrefix("Connected Nov 3 · "))
-    }
-
-    func testDisconnectAndCredentialWordsAreTheWebs() throws {
-        let page = try source(Self.page)
-        assertSays(page, "'1 workspace keeps its folder.' : `${workspaceCount} workspaces keep their folders.`", "disconnectWarning")
-        assertSays(page, "`${lead} Clones and landings that need GitHub will stop until you connect again.`", "disconnectWarning")
-        XCTAssertEqual(GithubCopy.disconnectWarning(workspaceCount: 1),
+    func testDisconnectCredentialErrorAndDateFormattingInBothLocales() {
+        XCTAssertEqual(GithubCopy.disconnectWarning(workspaceCount: 1, l10n: en),
                        "1 workspace keeps its folder. Clones and landings that need GitHub will stop until you connect again.")
-        XCTAssertEqual(GithubCopy.disconnectWarning(workspaceCount: 3),
+        XCTAssertEqual(GithubCopy.disconnectWarning(workspaceCount: 3, l10n: en),
                        "3 workspaces keep their folders. Clones and landings that need GitHub will stop until you connect again.")
-        let credential: [(String?, String?)] = [("github-app", nil), ("machine", nil), (nil, "CLONING"), (nil, "FAILED"), (nil, nil)]
-        for (c, state) in credential {
-            assertSays(page, "return '\(GithubCopy.credentialText(credential: c, cloneState: state))';", "credentialText")
-        }
-        XCTAssertEqual(GithubCopy.credentialText(credential: nil, cloneState: "PENDING"), "Cloning")
+        XCTAssertNotEqual(GithubCopy.disconnectWarning(workspaceCount: 1, l10n: en),
+                          GithubCopy.disconnectWarning(workspaceCount: 1, l10n: zh))
+        XCTAssertEqual(GithubCopy.credentialText(credential: nil, cloneState: "PENDING", l10n: en), "Cloning")
+        XCTAssertNotEqual(GithubCopy.credentialText(credential: "github-app", cloneState: nil, l10n: en),
+                          GithubCopy.credentialText(credential: "github-app", cloneState: nil, l10n: zh))
+        XCTAssertEqual(GithubCopy.errorText("GITHUB_NOT_CONFIGURED", l10n: en), GithubCopy.notSetUp(en))
+        XCTAssertNotEqual(GithubCopy.errorText("GITHUB_DENIED", l10n: en), GithubCopy.errorText("GITHUB_DENIED", l10n: zh))
+        XCTAssertEqual(GithubCopy.onMachine("mac", l10n: en), "on mac")
+        XCTAssertNotEqual(GithubCopy.onMachine("mac", l10n: en), GithubCopy.onMachine("mac", l10n: zh))
+        XCTAssertTrue(GithubCopy.connectedSince("2026-11-03T10:00:00Z", l10n: en).hasPrefix("Connected Nov 3 · "))
+        XCTAssertNotEqual(GithubCopy.connectedSince("2026-11-03T10:00:00Z", l10n: en),
+                          GithubCopy.connectedSince("2026-11-03T10:00:00Z", l10n: zh))
     }
 
     func testSettingsNamesTheGroupAndRowAsTheWebsNav() throws {
         let nav = try source("src/web/src/components/settings/SettingsLayout.tsx")
-        assertSays(nav, "<NavGroup title={t('settings.groupIntegrations')}>", "INTEGRATIONS")
-        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.groupIntegrations), GithubCopy.INTEGRATIONS)
+        XCTAssertTrue(nav.contains("<NavGroup title={t('settings.groupIntegrations')}>"))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.groupIntegrations), GithubCopy.INTEGRATIONS)
+        XCTAssertNotEqual(GithubCopy.integrations(en), GithubCopy.integrations(zh))
         let index = try source("src/web/src/pages/settings/settingsIndex.ts")
-        assertSays(index, "{ path: '/settings/integrations/github', label: '\(GithubCopy.TITLE)', labelKey: 'settings.pageGithub' }", "TITLE")
-        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.pageGithub), GithubCopy.TITLE)
+        XCTAssertTrue(index.contains("{ path: '/settings/integrations/github', label: '\(GithubCopy.TITLE)', labelKey: 'settings.pageGithub' }"))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageGithub), GithubCopy.TITLE)
     }
 }

@@ -19,6 +19,7 @@ import { Input } from '../components/ui/Input';
 import { Spinner } from '../components/ui/Spinner';
 import { copyText } from '../lib/clipboard';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { meQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 
@@ -90,12 +91,16 @@ export function FeishuSetupApprovalCard({
   onDone: (integration: FeishuIntegration) => void;
   onCancel: () => void;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const me = useQuery(meQuery());
   const secretId = useId();
   const replaceId = useId();
   const [appSecret, setAppSecret] = useState('');
   const [confirmReplace, setConfirmReplace] = useState(false);
+
+  const platformName = (platform: FeishuPlatform) =>
+    platform === 'LARK' ? t('settings.feishuPlatformLark') : t('settings.feishuPlatformFeishu');
 
   const lookup = useQuery({
     queryKey: ['integrations', 'feishu', 'setup-session', code] as const,
@@ -111,7 +116,7 @@ export function FeishuSetupApprovalCard({
       }),
     onSuccess: (integration) => {
       setAppSecret('');
-      message.success('Feishu app approved', 'Orbit saved your app and started connecting to Feishu.');
+      message.success(t('settings.feishuAppApprovedToast'), t('settings.feishuAppApprovedDetail'));
       onDone(integration);
     },
   });
@@ -119,16 +124,16 @@ export function FeishuSetupApprovalCard({
   const deny = useMutation({
     mutationFn: () => api<{ status: 'DENIED' }>(`/integrations/feishu/setup-sessions/${encodeURIComponent(code)}/deny`, { method: 'POST' }),
     onSuccess: () => {
-      message.info('Setup request declined');
+      message.info(t('settings.feishuSetupDeclinedToast'));
       onCancel();
     },
   });
 
   if (lookup.isPending) {
     return (
-      <section className="orbit-card feishu-card" aria-label="Approve Feishu app">
+      <section className="orbit-card feishu-card" aria-label={t('settings.feishuApproveAppAria')}>
         <div className="orbit-card-head">
-          <h2 className="orbit-card-title">Approve Feishu app?</h2>
+          <h2 className="orbit-card-title">{t('settings.feishuApproveAppTitle')}</h2>
         </div>
         <div className="orbit-card-body">
           <Spinner />
@@ -139,17 +144,17 @@ export function FeishuSetupApprovalCard({
 
   if (lookup.isError) {
     const errText = lookup.error instanceof ApiError && lookup.error.status === 404
-      ? 'This setup code was not found. Ask your agent to start a new setup request.'
+      ? t('settings.feishuSetupCodeNotFound')
       : lookup.error.message;
     return (
-      <section className="orbit-card feishu-card" aria-label="Approve Feishu app">
+      <section className="orbit-card feishu-card" aria-label={t('settings.feishuApproveAppAria')}>
         <div className="orbit-card-head">
-          <h2 className="orbit-card-title">Approve Feishu app?</h2>
+          <h2 className="orbit-card-title">{t('settings.feishuApproveAppTitle')}</h2>
         </div>
         <div className="orbit-card-body feishu-fields">
-          <Alert type="warning" title="Setup code unavailable" description={errText} />
+          <Alert type="warning" title={t('settings.feishuSetupCodeUnavailable')} description={errText} />
           <div className="feishu-actions">
-            <Button onClick={onCancel}>Dismiss</Button>
+            <Button onClick={onCancel}>{t('common.dismiss')}</Button>
           </div>
         </div>
       </section>
@@ -168,34 +173,34 @@ export function FeishuSetupApprovalCard({
   };
 
   return (
-    <form className="orbit-card feishu-card feishu-setup-approval" onSubmit={submit} aria-label="Approve Feishu app">
+    <form className="orbit-card feishu-card feishu-setup-approval" onSubmit={submit} aria-label={t('settings.feishuApproveAppAria')}>
       <div className="orbit-card-head">
-        <h2 className="orbit-card-title">Approve Feishu app?</h2>
+        <h2 className="orbit-card-title">{t('settings.feishuApproveAppTitle')}</h2>
         <Badge tone={isPending ? 'info' : 'default'}>{req.status}</Badge>
       </div>
       <div className="orbit-card-body feishu-fields">
         <dl className="feishu-facts">
-          <dt>Verification code</dt>
+          <dt>{t('settings.feishuVerificationCode')}</dt>
           <dd>
             <code>{req.userCode}</code>
           </dd>
-          <dt>Platform</dt>
+          <dt>{t('settings.feishuPlatformLabel')}</dt>
           <dd>
-            {PLATFORM_NAMES[req.platform]} <span className="feishu-hint">({hostOf(req.platform)})</span>
+            {platformName(req.platform)} <span className="feishu-hint">({hostOf(req.platform)})</span>
           </dd>
-          <dt>App ID</dt>
+          <dt>{t('settings.feishuAppIdLabel')}</dt>
           <dd>
             <code>{req.appId}</code>
           </dd>
           {req.requesterIp && (
             <>
-              <dt>Requested from</dt>
+              <dt>{t('settings.feishuRequestedFrom')}</dt>
               <dd>
                 <code>{req.requesterIp}</code>
                 {req.sameNetworkAsBrowser && (
                   <>
                     {' '}
-                    <Badge tone="success">Same network as this browser</Badge>
+                    <Badge tone="success">{t('settings.feishuSameNetworkBadge')}</Badge>
                   </>
                 )}
               </dd>
@@ -203,7 +208,7 @@ export function FeishuSetupApprovalCard({
           )}
           {me.data?.email && (
             <>
-              <dt>Orbit account</dt>
+              <dt>{t('settings.feishuOrbitAccount')}</dt>
               <dd>{me.data.email}</dd>
             </>
           )}
@@ -212,19 +217,26 @@ export function FeishuSetupApprovalCard({
         {!isPending && (
           <Alert
             type="warning"
-            title={req.status === 'EXPIRED' ? 'This setup request has expired' : `This setup request is ${req.status.toLowerCase()}`}
-            description="Ask your agent to start a new setup request if you still want to connect this app."
+            title={req.status === 'EXPIRED' ? t('settings.feishuSetupExpiredTitle') : t('settings.feishuSetupStatusTitle', { status: req.status.toLowerCase() })}
+            description={t('settings.feishuSetupRetryDesc')}
           />
         )}
 
         {isPending && replacingDifferent && req.existingApp && (
           <Alert
             type="warning"
-            title="This will replace your current Feishu app"
+            title={t('settings.feishuReplaceAppWarningTitle')}
             description={
-              `Replacing ${req.existingApp.botName ?? req.existingApp.appId} (${req.existingApp.appId}) permanently deletes `
-              + `${req.existingApp.connectedGroupCount === 0 ? 'its connected group settings' : `all ${req.existingApp.connectedGroupCount} connected group route(s)`}, `
-              + 'allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and "Who can use the bot" resets to Only you.'
+              req.existingApp.connectedGroupCount === 0
+                ? t('settings.feishuReplaceAppWarningNoGroups', {
+                  name: req.existingApp.botName ?? req.existingApp.appId,
+                  appId: req.existingApp.appId,
+                })
+                : t('settings.feishuReplaceAppWarningWithGroups', {
+                  name: req.existingApp.botName ?? req.existingApp.appId,
+                  appId: req.existingApp.appId,
+                  count: String(req.existingApp.connectedGroupCount),
+                })
             }
           />
         )}
@@ -232,13 +244,13 @@ export function FeishuSetupApprovalCard({
         {isPending && (
           <div className="admin-signin-field">
             <label className="admin-signin-label" htmlFor={secretId}>
-              App Secret
+              {t('settings.feishuAppSecretLabel')}
             </label>
             <Input
               id={secretId}
               type="password"
               value={appSecret}
-              placeholder="Paste the App Secret from the Feishu or Lark console"
+              placeholder={t('settings.feishuApproveSecretPlaceholder')}
               autoComplete="new-password"
               spellCheck={false}
               onChange={(e) => {
@@ -247,7 +259,7 @@ export function FeishuSetupApprovalCard({
               }}
             />
             <div className="admin-signin-hint">
-              Orbit verifies this App Secret with Feishu, stores it encrypted, and never shows it to the agent or again here.
+              {t('settings.feishuApproveSecretHint')}
             </div>
           </div>
         )}
@@ -260,25 +272,25 @@ export function FeishuSetupApprovalCard({
               checked={confirmReplace}
               onChange={(e) => setConfirmReplace(e.target.checked)}
             />
-            <span>I understand this replaces my current Feishu app and deletes its connected group settings.</span>
+            <span>{t('settings.feishuReplaceConfirmCheck')}</span>
           </label>
         )}
 
-        {approve.isError && <Alert type="error" title="Couldn't approve the app" description={approve.error.message} />}
-        {deny.isError && <Alert type="error" title="Couldn't decline the request" description={deny.error.message} />}
+        {approve.isError && <Alert type="error" title={t('settings.feishuApproveFailed')} description={approve.error.message} />}
+        {deny.isError && <Alert type="error" title={t('settings.feishuDeclineFailed')} description={deny.error.message} />}
 
         <div className="feishu-actions">
           {isPending ? (
             <>
               <Button onClick={() => deny.mutate()} disabled={approve.isPending} loading={deny.isPending}>
-                Decline
+                {t('settings.feishuDecline')}
               </Button>
               <Button variant="primary" type="submit" disabled={!canApprove} loading={approve.isPending}>
-                Approve &amp; connect
+                {t('settings.feishuApproveAndConnect')}
               </Button>
             </>
           ) : (
-            <Button onClick={onCancel}>Dismiss</Button>
+            <Button onClick={onCancel}>{t('common.dismiss')}</Button>
           )}
         </div>
       </div>
@@ -290,6 +302,7 @@ export function FeishuSetupApprovalCard({
  * Top blue hero card (`Set up with an agent`, mirrors `Add a machine`), shown when no app is connected yet.
  */
 export function FeishuAgentSetupHero({ agentSetupReady }: { agentSetupReady: boolean }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const message = useToast();
   const { copied, copy } = useCopiedState();
@@ -302,33 +315,32 @@ export function FeishuAgentSetupHero({ agentSetupReady }: { agentSetupReady: boo
       navigate(`/sessions/${routeId(res.sessionId)}`);
     },
     onError: (err) => {
-      message.error("Couldn't start Orbit setup agent", (err as Error).message);
+      message.error(t('settings.feishuStartAgentFailed'), (err as Error).message);
     },
   });
 
   return (
     <div className="feishu-agent-setup">
-      <div className="runner-way runner-way-agent" aria-label="Set up with an agent">
+      <div className="runner-way runner-way-agent" aria-label={t('settings.feishuSetUpWithAgent')}>
         <div className="runner-way-title">
           <span className="runner-way-spark" aria-hidden>✦</span>
-          Set up with an agent
+          {t('settings.feishuSetUpWithAgent')}
         </div>
         <p className="runner-way-help">
-          Paste this into Claude Code, Codex, or Kimi — it walks through or configures the Feishu or Lark Developer
-          Console, stages your App ID here, and pauses only when it needs your approval and App Secret.
+          {t('settings.feishuSetUpWithAgentHelp')}
         </p>
         {agentSetupReady && (
           <div className="feishu-agent-launch">
             <Button variant="primary" loading={launch.isPending} onClick={() => launch.mutate()}>
-              Set up with Orbit agent
+              {t('settings.feishuSetUpWithOrbitAgent')}
             </Button>
-            <span className="feishu-hint">Opens a session with Orbit Cloud Browser</span>
+            <span className="feishu-hint">{t('settings.feishuOpensCloudBrowser')}</span>
           </div>
         )}
         <AgentPromptBox text={prompt} copied={copied === 'setup'} onCopy={() => copy('setup', prompt)} />
       </div>
       <div className="runner-ways-or" aria-hidden>
-        <span>or</span>
+        <span>{t('settings.feishuOr')}</span>
       </div>
     </div>
   );
@@ -350,6 +362,7 @@ export function FeishuAgentManageCard({
   activeCode: string | null;
   onSelectCode: (code: string) => void;
 }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const message = useToast();
   const { copied, copy } = useCopiedState();
@@ -364,7 +377,7 @@ export function FeishuAgentManageCard({
       navigate(`/sessions/${routeId(res.sessionId)}`);
     },
     onError: (err) => {
-      message.error("Couldn't start Orbit setup agent", (err as Error).message);
+      message.error(t('settings.feishuStartAgentFailed'), (err as Error).message);
     },
   });
 
@@ -379,28 +392,27 @@ export function FeishuAgentManageCard({
 
   return (
     <div className="feishu-agent-setup">
-      <div className="runner-way runner-way-agent" aria-label="Configure with an agent">
+      <div className="runner-way runner-way-agent" aria-label={t('settings.feishuConfigureWithAgentAria')}>
         <div className="runner-way-title">
           <span className="runner-way-spark" aria-hidden>✦</span>
-          Configure or troubleshoot with an agent
+          {t('settings.feishuConfigureWithAgentTitle')}
         </div>
         <p className="runner-way-help">
-          Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this
-          app — Orbit pauses whenever it needs your approval or App Secret.
+          {t('settings.feishuConfigureWithAgentHelp')}
         </p>
         {agentSetupReady && (
           <div className="feishu-agent-launch">
             <Button variant="primary" loading={launch.isPending} onClick={() => launch.mutate()}>
-              Configure with Orbit agent
+              {t('settings.feishuConfigureWithOrbitAgent')}
             </Button>
-            <span className="feishu-hint">Opens a session with Orbit Cloud Browser</span>
+            <span className="feishu-hint">{t('settings.feishuOpensCloudBrowser')}</span>
           </div>
         )}
         <AgentPromptBox text={prompt} copied={copied === 'manage'} onCopy={() => copy('manage', prompt)} />
         {!activeCode && (
           <div className="feishu-agent-code-entry">
             <button type="button" className="runner-link" onClick={() => setCodeOpen((v) => !v)}>
-              Have a setup code from an agent? Enter it here
+              {t('settings.feishuHaveSetupCodeLink')}
             </button>
             {codeOpen && (
               <form className="runner-code-row" onSubmit={submitCode}>
@@ -408,11 +420,11 @@ export function FeishuAgentManageCard({
                   className="runner-code-input"
                   value={codeInput}
                   placeholder="XXXXX-XXXXX"
-                  aria-label="Feishu setup code"
+                  aria-label={t('settings.feishuSetupCodeAria')}
                   onChange={(e) => setCodeInput(e.target.value)}
                 />
                 <Button type="submit" variant="primary" size="small" disabled={!codeInput.trim()}>
-                  Check code
+                  {t('settings.feishuCheckCode')}
                 </Button>
               </form>
             )}
@@ -438,6 +450,7 @@ export function FeishuSetupStepper({
   onSelectCode: (code: string | null) => void;
   onApproved: (integration: FeishuIntegration) => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const { copied, copy } = useCopiedState();
@@ -448,6 +461,9 @@ export function FeishuSetupStepper({
   const [codeInput, setCodeInput] = useState('');
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [ownerCode, setOwnerCode] = useState<FeishuConnectCode | null>(null);
+
+  const platformName = (platform: FeishuPlatform) =>
+    platform === 'LARK' ? t('settings.feishuPlatformLark') : t('settings.feishuPlatformFeishu');
 
   // Clear any generated owner code once the owner binds.
   useEffect(() => {
@@ -461,13 +477,13 @@ export function FeishuSetupStepper({
       void qc.invalidateQueries({ queryKey: ['integrations', 'feishu'] });
     },
     onError: (err) => {
-      message.error("Couldn't generate owner code", (err as Error).message);
+      message.error(t('settings.feishuGenerateOwnerCodeFailed'), (err as Error).message);
     },
   });
 
   const copyOwnerCode = async (value: string) => {
-    if (await copyText(value)) message.success('Copied code');
-    else message.error("Couldn't copy code", 'Select it and copy it by hand.');
+    if (await copyText(value)) message.success(t('settings.feishuCopiedCode'));
+    else message.error(t('settings.feishuCopyCodeShortFailed'), t('settings.feishuCopyByHand'));
   };
 
   const step1State: SetupStepState = app || activeCode ? 'done' : 'waiting';
@@ -504,27 +520,27 @@ export function FeishuSetupStepper({
         />
       )}
 
-      <div className="runner-steps feishu-card" aria-label="Feishu setup progress">
-        <SetupStep n={1} state={step1State} title="Create & configure app">
+      <div className="runner-steps feishu-card" aria-label={t('settings.feishuSetupProgressAria')}>
+        <SetupStep n={1} state={step1State} title={t('settings.feishuTrackerStep1Title')}>
           <div className="runner-step-sub">
             {app
-              ? `${PLATFORM_NAMES[app.platform]} app ${app.appId} is saved.`
+              ? t('settings.feishuTrackerStep1Saved', { platform: platformName(app.platform), appId: app.appId })
               : activeCode
-                ? 'Your agent staged a Feishu app and is waiting for your approval.'
-                : 'Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.'}
+                ? t('settings.feishuTrackerStep1Staged')
+                : t('settings.feishuTrackerStep1Default')}
           </div>
         </SetupStep>
 
-        <SetupStep n={2} state={step2State} title="Approve in Orbit">
+        <SetupStep n={2} state={step2State} title={t('settings.feishuTrackerStep2Title')}>
           <div className="runner-step-sub">
             {app
-              ? 'Approved and saved with your encrypted App Secret.'
-              : 'Confirm the verification code and paste App Secret in the approval card or browser tab that opens.'}
+              ? t('settings.feishuTrackerStep2Done')
+              : t('settings.feishuTrackerStep2Pending')}
           </div>
           {!app && !activeCode && (
             <>
               <button type="button" className="runner-link" onClick={() => setCodeOpen((v) => !v)}>
-                No browser on that machine? Enter its setup code
+                {t('settings.feishuNoBrowserCodeLink')}
               </button>
               {codeOpen && (
                 <form className="runner-code-row" onSubmit={submitCode}>
@@ -532,11 +548,11 @@ export function FeishuSetupStepper({
                     className="runner-code-input"
                     value={codeInput}
                     placeholder="XXXXX-XXXXX"
-                    aria-label="Feishu setup code"
+                    aria-label={t('settings.feishuSetupCodeAria')}
                     onChange={(e) => setCodeInput(e.target.value)}
                   />
                   <Button type="submit" variant="primary" size="small" disabled={!codeInput.trim()}>
-                    Check code
+                    {t('settings.feishuCheckCode')}
                   </Button>
                 </form>
               )}
@@ -544,37 +560,39 @@ export function FeishuSetupStepper({
           )}
         </SetupStep>
 
-        <SetupStep n={3} state={step3State} title="Connected & events active">
+        <SetupStep n={3} state={step3State} title={t('settings.feishuTrackerStep3Title')}>
           <div className="runner-step-sub">
             {!app
-              ? 'Once approved, Orbit opens the long connection so your agent can enable events and publish.'
+              ? t('settings.feishuTrackerStep3WaitApproval')
               : app.connectedReplicas >= 1
-                ? `Connected on ${app.connectedReplicas} Orbit server${app.connectedReplicas === 1 ? '' : 's'}${app.botName ? ` as ${app.botName}` : ''}. Your agent can now finish Long Connection & publish.`
-                : 'Connecting to Feishu over a long connection…'}
+                ? app.botName
+                  ? t('settings.feishuTrackerStep3ConnectedAs', { count: app.connectedReplicas, botName: app.botName })
+                  : t('settings.feishuTrackerStep3Connected', { count: app.connectedReplicas })
+                : t('settings.feishuTrackerStep3Connecting')}
           </div>
         </SetupStep>
 
-        <SetupStep n={4} state={step4State} title="Account linked & verified">
+        <SetupStep n={4} state={step4State} title={t('settings.feishuTrackerStep4Title')}>
           <div className="runner-step-sub">
             {!app || app.connectedReplicas === 0
-              ? 'After publishing, generate a one-time code here and DM it to the bot (never shared with the agent).'
+              ? t('settings.feishuTrackerStep4WaitPublish')
               : !app.ownerOpenId
-                ? 'Once your app is published, generate a one-time code here and send it to the bot in a direct message.'
+                ? t('settings.feishuTrackerStep4Ready')
                 : app.ownerName
-                  ? `Connected as ${app.ownerName}.`
-                  : 'Connected, but Orbit could not read your name — check that contact:user.base:readonly is granted and published.'}
+                  ? t('settings.feishuTrackerStep4ConnectedAs', { name: app.ownerName })
+                  : t('settings.feishuTrackerStep4NameMissing')}
           </div>
           {app && app.connectedReplicas >= 1 && !app.ownerOpenId && (
             <div className="feishu-step-owner-actions">
               {ownerCode && (
-                <div className="feishu-code" aria-label="Your one-time owner code">
+                <div className="feishu-code" aria-label={t('settings.feishuOneTimeOwnerCodeAria')}>
                   <div className="feishu-code-row">
                     <code className="feishu-code-value">{ownerCode.code}</code>
                     <Button size="small" onClick={() => void copyOwnerCode(ownerCode.code)}>
-                      Copy
+                      {t('settings.accessTokensCopy')}
                     </Button>
                     <LinkButton size="small" variant="primary" href={ownerCode.applink} target="_blank" rel="noreferrer">
-                      Open bot in Feishu
+                      {t('settings.feishuOpenBotShort')}
                     </LinkButton>
                   </div>
                 </div>
@@ -585,7 +603,7 @@ export function FeishuSetupStepper({
                 loading={generateOwnerCode.isPending}
                 onClick={() => generateOwnerCode.mutate()}
               >
-                {ownerCode ? 'Generate another code' : 'Generate owner code'}
+                {ownerCode ? t('settings.feishuGenerateAnotherCode') : t('settings.feishuGenerateOwnerCode')}
               </Button>
             </div>
           )}
@@ -594,11 +612,11 @@ export function FeishuSetupStepper({
 
       <div className="feishu-trouble-wrap">
         <button type="button" className="runner-link" onClick={() => setTroubleOpen((v) => !v)}>
-          Having trouble?
+          {t('settings.feishuHavingTrouble')}
         </button>
         {troubleOpen && (
           <div className="runner-trouble">
-            <p className="feishu-hint">Paste this into your coding agent to diagnose and fix Feishu setup issues:</p>
+            <p className="feishu-hint">{t('settings.feishuTroublePromptHint')}</p>
             <AgentPromptBox
               text={troublePrompt}
               copied={copied === 'trouble'}
