@@ -15,26 +15,26 @@ export class SessionTagsController {
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.tags.list(user.userId);
+    return this.tags.list(user.ownerId);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionTagDto) {
-    return this.tags.create(user.userId, dto);
+    return this.tags.create(user.ownerId, dto);
   }
 
   /** Rename or recolor a custom tag (system tags are rejected). */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateSessionTagDto) {
-    return this.tags.update(user.userId, id, dto);
+    return this.tags.update(user.ownerId, id, dto);
   }
 
   /** Delete a custom tag (system tags are rejected); its links cascade away. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.tags.remove(user.userId, id);
+    return this.tags.remove(user.ownerId, id);
   }
 }
