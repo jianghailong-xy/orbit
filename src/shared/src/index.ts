@@ -100,3 +100,10 @@ export * from './ownerRequestProjectReopen';
 export * from './ownerRequestLandingPolicy';
 export * from './ownerRequestGitIdentity';
 export * from './taskStatusReason';
+
+// The Chinese catalog is available only via @orbit/shared/i18n/zh-Hans.
+export * from './i18n/locales.js';
+export * from './i18n/localeFormat.js';
+export * from './i18n/generated/keys.js';
+export { messages as englishMessages, t, segments } from './i18n/generated/en.js';
+export type { Segment } from './i18n/format.js';

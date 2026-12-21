@@ -1,0 +1,10 @@
+{
+  "title": "Settings",
+  "appearance": "Appearance",
+  "theme": "Theme",
+  "language": "Language",
+  "languageDescription": "Language used by Orbit.",
+  "system": "System",
+  "light": "Light",
+  "dark": "Dark"
+}
