@@ -157,6 +157,16 @@ func proofNode(t *testing.T, f *fixture) (host, func(string) error) {
 	}
 	root := "/var/lib/" + client
 	c.keyPath = "/etc/" + client + "/ceph-key"
+	c.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+		out, err := command(ctx, bin, args...)
+		switch {
+		case bin == "rbd" && slices.Contains(args, "lock"):
+			t.Logf("RBD lock %s: %s (error %v)", args[slices.Index(args, "lock")+1], strings.TrimSpace(string(out)), err)
+		case bin == "ceph" && slices.Contains(args, "add"):
+			t.Logf("blocklisting %s for %s seconds (error %v)", args[len(args)-2], args[len(args)-1], err)
+		}
+		return out, err
+	}
 	if err = os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +245,10 @@ func proofNode(t *testing.T, f *fixture) (host, func(string) error) {
 			_, err := command(ctx, "systemctl", action, s.unit())
 			return err
 		case "kill":
+			locks, err := c.cli(ctx, "rbd", "lock", "ls", s.Image.String(), "--format", "json")
+			if err != nil || !strings.Contains(string(locks), addresses[len(addresses)-1]) {
+				return fmt.Errorf("expected the guest's recorded daemon to hold the image lock before kill (error %v)", err)
+			}
 			if _, err := command(ctx, "systemctl", "kill", "-s", "KILL", s.unit()); err != nil {
 				return err
 			}
@@ -387,12 +401,14 @@ func TestStopProof28(t *testing.T) {
 	r = f.read(t, 2)
 	step("inspect")
 	step("guest")
+	killed := time.Now()
 	step("kill")
 	err = judge()
 	expect(status.Code(err) == codes.Unavailable && r.Stop.Verdict == notStopped, "killed daemon is NOT_STOPPED")
 	expect(named(err, "ceph watcher") && len(r.Stop.Holders) == 1, "only the dead client's watch remains")
 	step("expire")
 	expect(retire(), "STOPPED after Ceph drops the dead watch")
+	t.Logf("from kill request to STOPPED with no watcher or lock: %s", time.Since(killed))
 	expect(gate(r), "gate accepts generation 2")
 	if *scratch != "" {
 		t.Log(f.cm[r.Start.name()].Data["daemon.json"])
