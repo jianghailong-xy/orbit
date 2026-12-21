@@ -32,11 +32,11 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.13.0"
+const operationCatalogVersion = "1.14.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
-const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
+const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. `failureReason` says why its last turn failed (null when it did not): `class` is who acts next (HARNESS: Orbit broke, not the work; PROVIDER_LIMIT; PROVIDER_UNAVAILABLE; AUTH; SETUP; REQUEST: the provider refused the message; TASK_CHECK: the task's command disagreed; POLICY_GATE: a project rule stopped it before it started, a wait and not a failed attempt; null: unclassified), `code` is the fact behind it, `said` the provider's own words, and `canRetry` false means the same run would be refused again. Read the class, not the text of `error`. A server that does not send them leaves them out: then read `status`."
 
 const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
 	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
@@ -845,8 +845,10 @@ func buildOperationCatalog() []*operation {
 		"Omit for the one-hour default, which holds an ordinary test suite — declare a number to " +
 		"bound the command more tightly than that, or to buy a suite that needs longer than an hour. " +
 		"Applies only to this task's acceptance command; an interactive `!`-shell " +
-		"is unaffected. Exceeding it kills the command and reports -1, which derives FAILED like any " +
-		"other disagreeing exit code — a budget is not a second chance, so size it above a passing run."
+		"is unaffected. An expired budget leaves the task pending and asks for a longer limit or a faster command."
+	acceptanceExitDescription := "Only a command that exits normally is compared. A match derives DONE and a mismatch derives FAILED. " +
+		"Orbit retries a killed check or a failed start after 30 seconds, 2 minutes and 5 minutes. " +
+		"Exhausted retries, an expired budget or a missing tool leave the task pending for attention. "
 	acceptanceTimeoutSecondsProp := map[string]interface{}{
 		"type": "integer", "minimum": 1, "maximum": 86400,
 		"description": acceptanceTimeoutSecondsDescription,
@@ -991,13 +993,11 @@ func buildOperationCatalog() []*operation {
 			"acceptanceCommand": map[string]interface{}{
 				"type":        "string",
 				"minLength":   1,
-				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server derives DONE/FAILED from the exit code without an LLM judgement. If one command is not enough, split the task.",
+				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server compares the code if the command finishes. A machine interruption leaves the task pending. If one command is not enough, split the task.",
 			},
 			"acceptanceExpectedExitCode": map[string]interface{}{
-				"type": "integer",
-				"description": "The exit code that derives DONE for acceptanceCommand. The command runs once and its exit code is compared with this one: equal derives DONE, anything else derives FAILED. " +
-					"The comparison is literal and covers every way the command can end: a command killed at its budget, cancelled, signalled, or that failed to start is reported as -1 and derives FAILED too, indistinguishably from a run that returned the wrong code. " +
-					"Size acceptanceTimeoutSeconds so a passing suite fits inside it. Set both fields together.",
+				"type":        "integer",
+				"description": acceptanceExitDescription + "Set both fields together.",
 			},
 			"acceptanceTimeoutSeconds": acceptanceTimeoutSecondsProp,
 			"dueDate":                  str,
@@ -2589,10 +2589,8 @@ func buildOperationCatalog() []*operation {
 					"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; null/null clears executable acceptance. Omit both to preserve them. One command only — split the task if that is insufficient.",
 				},
 				"acceptanceExpectedExitCode": map[string]interface{}{
-					"type": []string{"integer", "null"},
-					"description": "The exit code that mechanically derives DONE. The recorded exit code is compared with this one; anything else derives FAILED. " +
-						"The comparison is literal and covers every way the command can end: killed at its budget, cancelled, signalled, or failed to start is reported as -1 and derives FAILED too. " +
-						"Set or clear it together with acceptanceCommand.",
+					"type":        []string{"integer", "null"},
+					"description": acceptanceExitDescription + "Set or clear it together with acceptanceCommand.",
 				},
 				"acceptanceTimeoutSeconds": map[string]interface{}{
 					"type":        []string{"integer", "null"},

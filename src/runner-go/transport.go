@@ -1865,6 +1865,22 @@ func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWak
 	return receipt, err
 }
 
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
+	return receipt, err
+}
+
 // replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
 // it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
 type replyFileWakeReceipt struct {

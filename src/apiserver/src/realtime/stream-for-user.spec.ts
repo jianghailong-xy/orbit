@@ -454,6 +454,8 @@ test('publishSessionLifecycleChanged preserves run outcome and exposes Completed
     waitingOn: null,
     holdReason: null,
     workFinished: false,
+    // No failure on the row (sessionFailureReason).
+    failureReason: null,
   });
 });
 
@@ -487,6 +489,8 @@ test('completing an already-ended session preserves its actual runState', async 
     waitingOn: null,
     holdReason: null,
     workFinished: false,
+    // No failure on the row (sessionFailureReason).
+    failureReason: null,
   });
 });
 

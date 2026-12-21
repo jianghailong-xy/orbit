@@ -6,10 +6,10 @@ routes: [/settings/providers/routing, /admin/model-tiers]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-12-04
+updated: 2026-12-19
 ---
 
-Tiers are task sizes: **S**, **M**, **L** and **XL**. With **Route by tier** on, Orbit picks a model for that size. The run after a failed task run goes one tier up.
+Tiers are task sizes: **S**, **M**, **L** and **XL**. With **Route by tier** on, Orbit picks a model for that size. The run after a failed task run goes one tier up, unless the run failed for a reason that is not the model's: a usage limit, the account, a fault of Orbit's own, a machine that cannot run the task (an engine not installed, a repository it cannot reach), or a project rule that refused the start. Those runs don't raise the tier or count toward the task's retry limit. After three of Orbit's faults, setup failures or rule refusals in a row, Orbit stops starting the task by itself and tells you; start it by hand once the cause is fixed.
 
 [Model routing](orbit:/settings/providers/routing) has **Route by tier**, **Optimize For** and each model's tier. A tier you set there beats the server's table; Orbit never moves it.
 

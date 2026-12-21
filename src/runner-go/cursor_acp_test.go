@@ -1273,7 +1273,7 @@ func TestCursorACPImageAttachments(t *testing.T) {
 		defer server.Close()
 		job := &ClaimedSession{SessionID: cursorTestSessionID}
 		blocks, refs := prepareCursorPrompt(context.Background(), NewTransport(server.URL, "synthetic-runner-token"), job,
-			&RunInboxResponse{Content: "look", Attachments: []TurnAttachment{{ID: "att-image", MimeType: "image/png", FileName: "shot.png"}}}, false, nil, "")
+			&RunInboxResponse{Content: "look", Attachments: []TurnAttachment{{ID: "att-image", MimeType: "image/png", FileName: "shot.png"}}}, false, nil, "", nil)
 		shot := filepath.Join(uploadsDir(cursorTestSessionID), "shot.png")
 		want := []map[string]interface{}{{"type": "text", "text": "[The user uploaded 1 file(s), saved at: " + shot +
 			" - read or process them with your tools as needed.]\n\nlook"}}
