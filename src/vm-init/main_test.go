@@ -247,3 +247,31 @@ func TestSplitStep(t *testing.T) {
 		}
 	}
 }
+
+// The Drive's parent is told the runner's server and instance, and never a credential: it reads its own from /run.
+func TestDriveArgs(t *testing.T) {
+	cfg, err := parseConfig(configDisk(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(driveArgs(cfg), " ")
+	if got != "guest --server=https://orbit.example/a?b=c --generation=7 --pod-uid=9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" {
+		t.Fatalf("got %s", got)
+	}
+	if strings.Contains(got, "secret") {
+		t.Fatal("a credential in the arguments")
+	}
+}
+
+// A later mount at the point hides the earlier one: a daemon's dead mount below a new one is not what counts.
+func TestLastMountType(t *testing.T) {
+	info := "30 25 0:27 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n" +
+		"41 30 0:40 / /run/orbit-drive/drive rw,nosuid,nodev,noexec - fuse.orbit-drive orbit-drive rw,user_id=0\n" +
+		"42 41 0:41 / /run/orbit-drive/drive rw,nosuid,nodev,noexec - fuse.orbit-drive orbit-drive rw,user_id=0\n"
+	if got := lastMountType(info, "/run/orbit-drive/drive"); got != "fuse.orbit-drive" {
+		t.Fatalf("got %q", got)
+	}
+	if got := lastMountType(info, "/run/orbit-drive"); got != "" {
+		t.Fatalf("the parent directory is no mount: %q", got)
+	}
+}
