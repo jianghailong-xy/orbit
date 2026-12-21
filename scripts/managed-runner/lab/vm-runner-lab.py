@@ -769,15 +769,31 @@ def to_uuid(public_id):
               REPO / "src/shared/dist/index.js", public_id).strip()
 
 
-def token(state):
-    """The pilot's sign-in, refreshed by signing in again when it has lapsed."""
-    status, _ = http("GET", "/managed-runner", token=state.get("accessToken"))
-    if status == 401 or not state.get("accessToken"):
-        status, answer = http("POST", "/auth/login", {"email": state["email"], "password": state["password"]})
+def token(state, who=None):
+    """The pilot's sign-in, or the administrator's (who="admin"), refreshed by signing in again when it has lapsed."""
+    account = state[who] if who else state
+    status, _ = http("GET", "/managed-runner", token=account.get("accessToken"))
+    if status == 401 or not account.get("accessToken"):
+        status, answer = http("POST", "/auth/login", {"email": account["email"], "password": account["password"]})
         assert status in (200, 201), (status, answer)
-        state["accessToken"] = answer["accessToken"]
+        account["accessToken"] = answer["accessToken"]
         save_walk(state)
-    return state["accessToken"]
+    return account["accessToken"]
+
+
+def fake_key(t):
+    """The stand-in model's key, without which a runner waits in STARTING (MODEL_UNAVAILABLE). Answers its slug."""
+    status, key = http("POST", "/providers/mine", {"label": "FAKE model (lab, not a model)", "presetSlug": "deepseek",
+                                                    "baseUrl": f"http://{HOST}:{FAKE_PORT}/anthropic", "apiKey": FAKE_KEY}, token=t)
+    assert status in (200, 201), (status, key)
+    return key["slug"]
+
+
+def sign_in(account):
+    """A sign-in, which also gives an eligible account its runner (managed-runner.service.ts signedIn)."""
+    status, answer = http("POST", "/auth/login", {"email": account["email"], "password": account["password"]})
+    assert status in (200, 201), (status, answer)
+    account.update(accessToken=answer["accessToken"], userId=answer["user"]["id"], userUuid=to_uuid(answer["user"]["id"]))
 
 
 def mapping(state):
@@ -840,7 +856,7 @@ def facts(state, label):
     found = {"label": label, "at": now(), "state": m["management_state"], "generation": gen, "vmShape": m["vm_shape"],
              "podUid": m["pod_uid"], "pvcUid": m["pvc_uid"], "volumeHandle": m["volume_handle"],
              "volumeInitializedAt": m["volume_initialized_at"], "lastError": m["last_error"],
-             "record": rec and {"stop": rec.get("stop"), "rbdOpen": (rec.get("start") or {}).get("rbdOpen"),
+             "record": rec and {"stop": rec.get("stop"), "rbdOpen": ((rec.get("start") or {}).get("daemon") or {}).get("rbdOpen"),
                                 "daemon": (rec.get("start") or {}).get("daemon"), "immutable": rec["immutable"]},
              "unit": unit_state(m["runner_id"]), "watchers": watchers(state),
              "records": sorted(c["metadata"]["name"] for c in (kget("-n", SYSTEM, "configmaps", "-l", f"blk.orbit.dev/runner={m['runner_id']}") or {"items": []})["items"])}
@@ -888,62 +904,56 @@ def said(result, key):
 def walk_first_wake():
     """A new account's runner, VM from its first start: its volume empty, formatted in the guest."""
     state = walk_state()
-    if not state.get("email"):
-        state.update(email="pilot@vmlab.invalid", password=secrets.token_hex(12))
-        # A storage pool with room for one volume (6 GiB less 2 GiB headroom), which a second account's runner takes
-        # first: the pilot's runner then waits for capacity with no compute held and no Pod, the only state but REQUESTED
-        # in which a runner that never started may be switched (section 4 asks for ready or asleep).
+    # A storage pool with room for one volume (6 GiB less 2 GiB headroom), which the administrator's own runner takes
+    # first: the pilot's runner then waits for capacity with no compute held and no Pod, the only state but REQUESTED in
+    # which a runner that never started may be switched (section 4 asks for ready or asleep). A sign-in gives an account
+    # its runner, so the pilot is made only once the pool is taken.
+    if not state.get("admin"):
+        admin = {"email": "admin@vmlab.invalid", "password": secrets.token_hex(12)}
         sh("systemctl", "stop", API_UNIT, ok=False)
         server_start("6Gi")
-        status, answer = http("POST", "/auth/bootstrap", {"email": state["email"], "password": state["password"], "name": "VM lab pilot"})
+        status, answer = http("POST", "/auth/bootstrap", {**admin, "name": "VM lab administrator"})
         assert status in (200, 201), (status, answer)
-        state.update(accessToken=answer["accessToken"], userId=answer["user"]["id"], userUuid=to_uuid(answer["user"]["id"]))
+        sign_in(admin)
+        admin["provider"] = fake_key(admin["accessToken"])
+        state["admin"] = admin
         save_walk(state)
-        status, answer = http("POST", "/auth/login", {"email": state["email"], "password": state["password"]})
+    admin = state["admin"]
+    a = token(state, "admin")
+    if not state.get("email"):
+        held = until("the administrator's runner holding the pool's storage",
+                     lambda: (r := mapping(admin)) and r["management_state"] in ("PROVISIONING", "STARTING", "READY") and r, 180)
+        say(f"the administrator's runner: {held['management_state']}, the pool's one volume held")
+        pilot = {"email": "vm-pilot@vmlab.invalid", "password": secrets.token_hex(12)}
+        status, answer = http("POST", "/admin/users", {**pilot, "name": "VM lab pilot"}, token=a)
         assert status in (200, 201), (status, answer)
-        state["accessToken"] = answer["accessToken"]
+        sign_in(pilot)
+        state.update(pilot)
         save_walk(state)
     t = token(state)
     status, prefs = http("PATCH", "/users/me/preferences", {"defaultPermissionMode": "bypassPermissions"}, token=t)
-    if not state.get("filler"):
-        filler = {"email": "filler@vmlab.invalid", "password": secrets.token_hex(12)}
-        status, answer = http("POST", "/admin/users", {**filler, "name": "VM lab pool filler"}, token=t)
-        assert status in (200, 201), (status, answer)
-        status, answer = http("POST", "/auth/login", filler)
-        assert status in (200, 201), (status, answer)
-        filler.update(accessToken=answer["accessToken"], userUuid=to_uuid(answer["user"]["id"]))
-        state["filler"] = filler
-        save_walk(state)
-    filler = state["filler"]
-    if not mapping(filler):
-        status, answer = http("POST", "/managed-runner/ensure", {"idempotencyKey": str(uuid.uuid4())}, token=filler["accessToken"])
-        assert status in (200, 202), (status, answer)
-    held = until("the filler's runner holding the pool's storage",
-                 lambda: (r := mapping(filler)) and r["management_state"] in ("PROVISIONING", "STARTING", "READY") and r, 180)
-    say(f"the filler's runner: {held['management_state']}")
-    if not mapping(state):
-        # What a client asks for an account's runner with.
+    if not mapping(state):  # a sign-in that could not record it leaves it to an explicit ensure
         status, answer = http("POST", "/managed-runner/ensure", {"idempotencyKey": str(uuid.uuid4())}, token=t)
         assert status in (200, 202), (status, answer)
     m = until("a mapping", lambda: mapping(state), 60)
     say(f"the mapping: {m['management_state']} {m['last_error']}")
     if not state.get("provider"):
-        status, key = http("POST", "/providers/mine", {"label": "FAKE model (lab, not a model)", "presetSlug": "deepseek",
-                                                        "baseUrl": f"http://{HOST}:{FAKE_PORT}/anthropic", "apiKey": FAKE_KEY}, token=t)
-        assert status in (200, 201), (status, key)
-        state["provider"] = key["slug"]
+        state["provider"] = fake_key(t)
         save_walk(state)
     m = until("waiting for capacity", lambda: (r := mapping(state))["management_state"] in ("WAITING_CAPACITY", "READY", "STARTING", "PROVISIONING") and r, 120)
     check("the new runner waits for storage, nothing created", m["management_state"] == "WAITING_CAPACITY" and not m["pvc_uid"] and not m["pod_uid"],
           f"{m['management_state']} {m['last_error']}")
     # The runbook's section 4, as written: an administrator's own sign-in.
-    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=t)
+    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=a)
     check(f"PUT cloud-runner-vm-shape {{\"enabled\": true}} answers {status} {answer}", status == 200 and answer == {"vmShape": True})
     sh("systemctl", "stop", API_UNIT)
     server_start("40Gi")
-    status, answer = http("POST", "/managed-runner/delete", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(filler)["revision"]},
-                          token=filler["accessToken"])
-    say(f"the filler's runner deleted, its part done: {status} {answer.get('state') if isinstance(answer, dict) else answer}")
+    # Its part done: asleep, its compute free (a managed runner cannot be deleted yet: 409 MANAGED_RUNNER_TRANSITION_REFUSED),
+    # once it is ready (a STARTING one is not put to sleep).
+    until("the administrator's runner READY", lambda: mapping(admin)["management_state"] == "READY", 600, 5)
+    status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(admin)["revision"]},
+                          token=token(state, "admin"))
+    say(f"the administrator's runner put to sleep: {status} {answer.get('state') if isinstance(answer, dict) else answer}")
     m = wait_ready(state)
     pod = kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}")
     env = {e["name"]: e.get("value") for e in pod["spec"]["containers"][0]["env"]}
@@ -1121,7 +1131,7 @@ def walk_grow():
     t = token(state)
     before = mapping(state)
     pvc = kget("-n", RUNNERS, "pvc", before["pvc_name"])
-    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-size", {"cpu": "4", "memory": "4Gi"}, token=t)
+    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-size", {"cpu": "4", "memory": "4Gi"}, token=token(state, "admin"))
     print(status, json.dumps(answer)[:800])
     check("the administrator's resize to 4 cores is accepted", status == 200, answer)
     m = wait_ready(state, before["generation"], 1200)
@@ -1187,7 +1197,7 @@ def walk_shape(enabled):
     state = walk_state()
     t = token(state)
     before = mapping(state)
-    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": enabled}, token=t)
+    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": enabled}, token=token(state, "admin"))
     check(f"PUT cloud-runner-vm-shape {{\"enabled\": {str(enabled).lower()}}}: {status} {answer}", status == 200 and answer == {"vmShape": enabled})
     m = wait_ready(state, before["generation"], 1200, vm=enabled)
     check("the same claim and volume", m["pvc_uid"] == before["pvc_uid"] and m["volume_handle"] == before["volume_handle"])
@@ -1313,7 +1323,7 @@ def remove_profile():
        "/usr/local/bin/node", "--require", REPO / "src/android/scripts/a11-stack/loopback-only.cjs", REPO / "src/apiserver/dist/main.js")
     until("the apiserver", lambda: urllib.request.urlopen(f"{API}/health", timeout=5).status == 200, 300, 3)
     state = walk_state()
-    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=token(state))
+    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=token(state, "admin"))
     check(f"6.2 with VM runners off, a switch is refused: {status} {answer}", status == 409)
 
 
