@@ -19,6 +19,6 @@ export class ConditionsController {
   @Get('conditions/:id')
   @PatScope('sessions:read', { workspaceConfinable: false })
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ConditionView> {
-    return this.conditions.get(user.userId, id);
+    return this.conditions.get(user.ownerId, id);
   }
 }
