@@ -134,11 +134,12 @@ public struct UserPreferences: Codable, Equatable, Sendable {
 public enum OptimizeFor: String, CaseIterable, Identifiable, Sendable {
     case cost, balance, intelligence
     public var id: String { rawValue }
-    public var label: String {
+    public var label: String { label(l10n: OrbitL10n(.en)) }
+    public func label(l10n: OrbitL10n) -> String {
         switch self {
-        case .cost: return "Cost"
-        case .balance: return "Balance"
-        case .intelligence: return "Intelligence"
+        case .cost: return l10n.t(OrbitL10n.Settings.optimizeCost)
+        case .balance: return l10n.t(OrbitL10n.Settings.optimizeBalance)
+        case .intelligence: return l10n.t(OrbitL10n.Settings.optimizeIntelligence)
         }
     }
     /// An absent or unknown value reads as Balance, the server's default.

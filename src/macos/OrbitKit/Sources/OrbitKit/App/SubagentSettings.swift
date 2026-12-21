@@ -237,43 +237,43 @@ public struct ProviderModelTierUpdate: Encodable, Sendable {
 }
 
 public enum SubagentSettings {
+    private static let en = OrbitL10n(.en)
+
     // MARK: words
 
-    public static let groupTitle = "SubAgents"
-    public static let enabledTitle = "SubAgents"
-    public static let enabledDetail = "Let this agent hand work to other providers in the same folder."
+    public static var groupTitle: String { en.t(OrbitL10n.Settings.subagentsGroup) }
+    public static var enabledTitle: String { en.t(OrbitL10n.Settings.subagentsGroup) }
+    public static var enabledDetail: String { en.t(OrbitL10n.Settings.subagentsEnabledDetail) }
     /// Board docs/mocks/subagent-workflow part 5 (docs/subagent-workflow-design.md §6).
-    public static let workflowsTitle = "Workflows"
-    public static let workflowsDetail = "Let this agent run a script that starts many SubAgents and wakes it once."
+    public static var workflowsTitle: String { en.t(OrbitL10n.Settings.subagentsWorkflows) }
+    public static var workflowsDetail: String { en.t(OrbitL10n.Settings.subagentsWorkflowsDetail) }
     /// Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign).
-    public static let workflowsNeedsSubagents = "Needs SubAgents."
-    public static let providers = "Providers"
-    public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it."
-    public static let edit = "Edit"
-    public static let providersLoadFailed = "Couldn't load providers"
-    public static let saveBlockedFailed = "Couldn't save blocked providers"
+    public static var workflowsNeedsSubagents: String { en.t(OrbitL10n.Settings.subagentsWorkflowsNeedsSubagents) }
+    public static var providers: String { en.t(OrbitL10n.Settings.subagentsProviders) }
+    public static var providersDetail: String { en.t(OrbitL10n.Settings.subagentsProvidersDetail) }
+    public static var edit: String { en.t(OrbitL10n.Common.edit) }
+    public static var providersLoadFailed: String { en.t(OrbitL10n.Settings.subagentsProvidersLoadFailed) }
+    public static var saveBlockedFailed: String { en.t(OrbitL10n.Settings.subagentsSaveBlockedFailed) }
 
-    public static let columnModel = "Model"
-    public static let columnTier = "Tier"
-    public static let columnPrice = "Price / M out"
-    public static let notSet = "Not set"
-    public static let allLevels = "S–XL by effort"
-    public static let subscription = "Subscription"
+    public static var columnModel: String { en.t(OrbitL10n.Settings.modelRoutingColModel) }
+    public static var columnTier: String { en.t(OrbitL10n.Settings.modelRoutingColTier) }
+    public static var columnPrice: String { en.t(OrbitL10n.Settings.modelRoutingColPrice) }
+    public static var notSet: String { en.t(OrbitL10n.Settings.subagentsNotSet) }
+    public static var allLevels: String { en.t(OrbitL10n.Settings.subagentsAllLevels) }
+    public static var subscription: String { en.t(OrbitL10n.Settings.subagentsSubscription) }
     public static let noPrice = "—"
-    public static let clear = "Clear"
+    public static var clear: String { en.t(OrbitL10n.Common.clear) }
     /// The tag after a tier the owner set (board 2026-11-20).
-    public static let yours = "Yours"
-    public static let tierSaveFailed = "Couldn't save the tier"
-    public static let columnQuality = "Quality"
-    public static let notEnoughRatings = "Not enough ratings"
-    public static let notEnoughTasks = "Not enough tasks"
-    public static let noRunsYet = "No runs yet"
-    public static let notEnoughData = "Not enough data"
+    public static var yours: String { en.t(OrbitL10n.Settings.subagentsYours) }
+    public static var tierSaveFailed: String { en.t(OrbitL10n.Settings.subagentsTierSaveFailed) }
+    public static var columnQuality: String { en.t(OrbitL10n.Settings.modelRoutingColQuality) }
+    public static var notEnoughRatings: String { en.t(OrbitL10n.Settings.subagentsNotEnoughRatings) }
+    public static var notEnoughTasks: String { en.t(OrbitL10n.Settings.subagentsNotEnoughTasks) }
+    public static var noRunsYet: String { en.t(OrbitL10n.Settings.subagentsNoRunsYet) }
+    public static var notEnoughData: String { en.t(OrbitL10n.Settings.subagentsNotEnoughData) }
     /// A model's Tier or Price when its accounts differ.
-    public static let varies = "Varies"
-    public static let qualityFooter = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating "
-        + "of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their "
-        + "first run; runs that hit a usage limit or a model at capacity are left out."
+    public static var varies: String { en.t(OrbitL10n.Settings.subagentsVaries) }
+    public static var qualityFooter: String { en.t(OrbitL10n.Settings.subagentsQualityFoot) }
 
     /// The tiers a model can be given, lowest first.
     public static let tiers = ["S", "M", "L", "XL"]
@@ -296,9 +296,12 @@ public enum SubagentSettings {
 
     /// The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to
     /// keep SubAgents off it.", or the general line until the providers are read. Its button says Edit.
-    public static func providersLine(_ providers: [ProviderTierRow]?, blocked: [String]) -> String {
-        guard let providers else { return providersDetail }
-        return "\(allowedCount(providers, blocked: blocked)) of \(providers.count) enabled providers. Block one to keep SubAgents off it."
+    public static func providersLine(_ providers: [ProviderTierRow]?, blocked: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let providers else { return l10n.t(OrbitL10n.Settings.subagentsProvidersDetail) }
+        return l10n.t(OrbitL10n.Settings.subagentsProvidersLine, [
+            "allowed": .number(allowedCount(providers, blocked: blocked)),
+            "total": .number(providers.count),
+        ])
     }
 
     /// The blocked list after one provider's switch moves: on removes it, off adds it (once).
@@ -311,33 +314,56 @@ public enum SubagentSettings {
 
     /// A model's Quality on one line (web's qualitySummary).
     public static func qualitySummary(_ quality: ModelQuality) -> QualitySummary {
-        let lines = qualityLines(quality)
-        if lines.empty { return QualitySummary(text: noRunsYet, muted: true, detail: nil) }
+        qualitySummary(quality, l10n: en)
+    }
+
+    public static func qualitySummary(_ quality: ModelQuality, l10n: OrbitL10n) -> QualitySummary {
+        let lines = qualityLines(quality, l10n: l10n)
+        if lines.empty { return QualitySummary(text: l10n.t(OrbitL10n.Settings.subagentsNoRunsYet), muted: true, detail: nil) }
         var parts: [String] = []
         if let rating = quality.subagent.averageRating {
-            parts.append("Rated " + String(format: "%.1f", rating) + " (\(quality.subagent.ratedCount))")
+            parts.append(l10n.t(OrbitL10n.Settings.subagentsQualityRatedShort, [
+                "rating": .text(String(format: "%.1f", rating)),
+                "count": .number(quality.subagent.ratedCount),
+            ]))
         }
         if let rate = quality.tasks.firstPassRate {
-            parts.append("\(Int((rate * 100).rounded()))% first pass · \(quality.tasks.completedTaskCount) tasks")
+            parts.append(l10n.t(OrbitL10n.Settings.subagentsQualityTasksLine, [
+                "percent": .number(Int((rate * 100).rounded())),
+                "count": .number(quality.tasks.completedTaskCount),
+            ]))
         }
-        let detail = (["SubAgents: " + lines.subagents.text, "Tasks: " + lines.tasks.text] + (lines.raters.map { [$0] } ?? []))
-            .joined(separator: "\n")
-        return parts.isEmpty ? QualitySummary(text: notEnoughData, muted: true, detail: detail)
+        let detail = ([
+            l10n.t(OrbitL10n.Settings.subagentsQualityDetailSubagents, ["text": .text(lines.subagents.text)]),
+            l10n.t(OrbitL10n.Settings.subagentsQualityDetailTasks, ["text": .text(lines.tasks.text)]),
+        ] + (lines.raters.map { [$0] } ?? [])).joined(separator: "\n")
+        return parts.isEmpty
+            ? QualitySummary(text: l10n.t(OrbitL10n.Settings.subagentsNotEnoughData), muted: true, detail: detail)
             : QualitySummary(text: parts.joined(separator: " · "), muted: false, detail: detail)
     }
 
     /// A model's Tier cell: "Not set", "S–XL by effort", or the levels joined ("L · XL").
     public static func tierText(_ levels: [String]) -> String {
-        if levels.isEmpty { return notSet }
-        if Set(levels) == Set(tiers) { return allLevels }
+        tierText(levels, l10n: en)
+    }
+
+    public static func tierText(_ levels: [String], l10n: OrbitL10n) -> String {
+        if levels.isEmpty { return l10n.t(OrbitL10n.Settings.subagentsNotSet) }
+        if Set(levels) == Set(tiers) { return l10n.t(OrbitL10n.Settings.subagentsAllLevels) }
         return levels.joined(separator: " · ")
     }
 
     /// A model's Tier cell: `tierText`, and for a later version that inherits its row's tiers
     /// "<tiers> · Inherits <row> · Unmeasured" (docs/model-tier-table-design.md §6).
     public static func modelTierText(_ model: ProviderModelTier) -> String {
-        let text = tierText(model.levels)
-        if tierIsInherited(model), let row = model.inheritedFrom { return "\(text) · Inherits \(row) · Unmeasured" }
+        modelTierText(model, l10n: en)
+    }
+
+    public static func modelTierText(_ model: ProviderModelTier, l10n: OrbitL10n) -> String {
+        let text = tierText(model.levels, l10n: l10n)
+        if tierIsInherited(model), let row = model.inheritedFrom {
+            return l10n.t(OrbitL10n.Settings.subagentsInheritsUnmeasured, ["tiers": .text(text), "row": .text(row)])
+        }
         return text
     }
 
@@ -348,9 +374,9 @@ public enum SubagentSettings {
     public static func tierIsInherited(_ model: ProviderModelTier) -> Bool { !model.levels.isEmpty && model.inheritedFrom != nil }
 
     /// A model's Price / M out cell.
-    public static func priceText(_ model: ProviderModelTier, billing: String) -> String {
+    public static func priceText(_ model: ProviderModelTier, billing: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let price = model.outputPricePerMTok { return "$" + String(format: "%.2f", price) }
-        return billing == "subscription" ? subscription : noPrice
+        return billing == "subscription" ? l10n.t(OrbitL10n.Settings.subagentsSubscription) : noPrice
     }
 
     /// Whether the tier menu offers Clear: a key's model with a tier, or a built-in engine's model the owner tiered
@@ -373,27 +399,53 @@ public enum SubagentSettings {
     /// The mark of each tier performance set on a model (web learnedTexts): "L · learned from 32 runs", or
     /// "XL removed · learned from 16 runs".
     public static func learnedTexts(_ model: ProviderModelTier) -> [String] {
+        learnedTexts(model, l10n: en)
+    }
+
+    public static func learnedTexts(_ model: ProviderModelTier, l10n: OrbitL10n) -> [String] {
         model.learned.map { mark in
-            "\(mark.tier)\(mark.removed == true ? " removed" : "") · learned from \(mark.runs) run\(mark.runs == 1 ? "" : "s")"
+            l10n.t(
+                mark.removed == true ? OrbitL10n.Settings.subagentsLearnedRemoved : OrbitL10n.Settings.subagentsLearnedAdded,
+                ["tier": .text(mark.tier), "count": .number(mark.runs)]
+            )
         }
     }
 
     /// A model's Quality cell, as web's qualityLines reads it: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks",
     /// each "Not enough …" below its minimum, and "Rated by Opus 5.5 (18)" for the tooltip where there is an average.
     public static func qualityLines(_ quality: ModelQuality) -> QualityLines {
+        qualityLines(quality, l10n: en)
+    }
+
+    public static func qualityLines(_ quality: ModelQuality, l10n: OrbitL10n) -> QualityLines {
         let subagent = quality.subagent
         let tasks = quality.tasks
         let raters = subagent.raters.map { "\($0.label ?? $0.provider) (\($0.count))" }.joined(separator: " · ")
         let subagents: QualityLine = subagent.averageRating.map {
-            QualityLine(text: String(format: "%.1f", $0) + " · \(subagent.ratedCount) rated of \(subagent.runCount)", muted: false)
-        } ?? QualityLine(text: notEnoughRatings, muted: true)
+            QualityLine(
+                text: l10n.t(OrbitL10n.Settings.subagentsQualitySubagentsLine, [
+                    "rating": .text(String(format: "%.1f", $0)),
+                    "rated": .number(subagent.ratedCount),
+                    "runs": .number(subagent.runCount),
+                ]),
+                muted: false
+            )
+        } ?? QualityLine(text: l10n.t(OrbitL10n.Settings.subagentsNotEnoughRatings), muted: true)
         let taskLine: QualityLine = tasks.firstPassRate.map {
-            QualityLine(text: "\(Int(($0 * 100).rounded()))% first pass · \(tasks.completedTaskCount) tasks", muted: false)
-        } ?? QualityLine(text: notEnoughTasks, muted: true)
+            QualityLine(
+                text: l10n.t(OrbitL10n.Settings.subagentsQualityTasksLine, [
+                    "percent": .number(Int(($0 * 100).rounded())),
+                    "count": .number(tasks.completedTaskCount),
+                ]),
+                muted: false
+            )
+        } ?? QualityLine(text: l10n.t(OrbitL10n.Settings.subagentsNotEnoughTasks), muted: true)
         return QualityLines(
             empty: subagent.runCount == 0 && tasks.completedTaskCount == 0,
             subagents: subagents,
-            raters: subagent.averageRating != nil && !raters.isEmpty ? "Rated by " + raters : nil,
+            raters: subagent.averageRating != nil && !raters.isEmpty
+                ? l10n.t(OrbitL10n.Settings.subagentsQualityRatedBy, ["raters": .text(raters)])
+                : nil,
             tasks: taskLine)
     }
 }

@@ -168,7 +168,7 @@ internal const val SETTINGS_RESOURCES = "Resources"
 internal const val SETTINGS_PROFILE = "Profile"
 internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
-internal const val SETTINGS_PROVIDERS = "Providers"
+internal val SETTINGS_PROVIDERS: String get() = OrbitL10n(UiLanguage.EN).t(Settings.groupProviders)
 /** SettingsHome.header(.workspaces): every workspace, most recently used first, and New workspace (docs/mocks/mobile-workspace-settings). */
 internal const val SETTINGS_WORKSPACES = "Workspaces"
 /** SettingsHome.openWorkspace: link at the top of a workspace's Settings page when opened from Settings Home. */
@@ -219,8 +219,8 @@ internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty 
 
 /** The smart model selection switch, on Providers › Model routing as the web's ModelRoutingPage has it: its name doesn't say what it
  * does, so the web's hint is under it. */
-internal const val SMART_MODEL_SELECTION = "Route by tier"
-internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
+internal val SMART_MODEL_SELECTION: String get() = OrbitL10n(UiLanguage.EN).t(Settings.routeByTier)
+internal val SMART_MODEL_SELECTION_HINT: String get() = OrbitL10n(UiLanguage.EN).t(Settings.routeByTierFull)
 
 /** UserPreferences.smartModelSelection: off only for an explicit boolean false; absent, or anything else, reads as on. */
 internal fun smartModelSelection(preferences: JsonObject?): Boolean =
@@ -228,8 +228,8 @@ internal fun smartModelSelection(preferences: JsonObject?): Boolean =
 
 /** The Optimize For row, directly below Route by tier on Model routing (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
  * the account-wide preference `preferences.optimizeFor`, one segmented control for every Agent at once. */
-internal const val OPTIMIZE_FOR = "Optimize For"
-internal const val OPTIMIZE_FOR_DETAIL = "What to favour when a model is picked at a tier."
+internal val OPTIMIZE_FOR: String get() = OrbitL10n(UiLanguage.EN).t(Settings.optimizeFor)
+internal val OPTIMIZE_FOR_DETAIL: String get() = OrbitL10n(UiLanguage.EN).t(Settings.optimizeForDescription)
 internal val OPTIMIZE_FOR_VALUES = listOf("cost", "balance", "intelligence")
 
 /** UserPreferences.optimizeFor: one of cost, balance, intelligence; absent — or a value this build cannot read — means balance. */

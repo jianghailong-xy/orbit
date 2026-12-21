@@ -29,7 +29,9 @@ class MachinesAndModelsCopyParityTest {
             .joinToString("\n") { read(it) }
         val words = constants(MachinesAndModels)
         assertTrue("MachinesAndModels holds no words", words.size >= 14)
-        assertEquals("MachinesAndModels strings not in the Swift sources", emptyMap<String, String>(), words.filterValues { !source.contains("\"$it\"") })
+        assertTrue("AppSection.swift uses OrbitL10n.Settings.pageMachinesAndModels", source.contains("OrbitL10n.Settings.pageMachinesAndModels"))
+        assertEquals("MachinesAndModels strings not in the Swift sources", emptyMap<String, String>(),
+            words.filterKeys { it != "TITLE" }.filterValues { !source.contains("\"$it\"") })
         // The sentences built around a name keep iOS's words around it.
         listOf("\"\\(machine) is offline\"", "\"\\(machine) has no coding CLI signed in\"",
             "\"Last seen \\(", "\"Never checked in\"", "\" · its subscriptions are unavailable until it’s back\"", "\"\\(pool) is unavailable\"",
@@ -38,9 +40,9 @@ class MachinesAndModelsCopyParityTest {
             "\"Engines not reported\"", "\"1 engine not updating\"", "\"All signed in\"", " of \\(engines.count) signed in\"",
             "\"Install \\(RunnerPageFormat.engineName(engine))\"").forEach { assertTrue("$it is not in the Swift sources", source.contains(it)) }
         val settings = read("${kit}SettingsHome.swift")
-        listOf("\"1 needs you\"", " need you\"").forEach { assertTrue("$it is not in SettingsHome.swift", settings.contains(it)) }
+        assertTrue("OrbitL10n.Common.needsYouCount is not in SettingsHome.swift", settings.contains("OrbitL10n.Common.needsYouCount"))
         // Settings' Machines group is headed "Machines", as on iOS, over the machines themselves; Providers' one row says its name.
-        assertTrue("iOS heads Machines", Regex("case \\.machines: +return MachinesAndModels\\.machines").containsMatchIn(settings))
+        assertTrue("iOS heads Machines", Regex("case \\.machines: +return l10n\\.t\\(OrbitL10n\\.Settings\\.groupMachines\\)").containsMatchIn(settings))
         assertTrue("iOS heads Providers", Regex("case \\.providers: +return nil").containsMatchIn(settings))
         assertTrue(read("${views}SkillsRunnersView.swift").contains("failedTitle: \"Machines couldn't be loaded\""))
     }
@@ -59,10 +61,10 @@ class MachinesAndModelsCopyParityTest {
                     .flatMap { (index, line) -> literal.findAll(line).filter { "Providers" in it.value }.map { "${file.name}:${index + 1} ${it.value}" }.toList() }
             }
         }
-        // `subagentBlockedProviders` is the preferences field's wire name, never shown.
-        assertEquals(emptyList<String>(), found.filterNot { it.endsWith(" \"subagentBlockedProviders\"") } -
-            setOf("Subagents.kt:${row("Subagents.kt", "const val PROVIDERS = \"Providers\"")} \"Providers\"",
-                "SettingsScreen.kt:${row("SettingsScreen.kt", "const val SETTINGS_PROVIDERS = \"Providers\"")} \"Providers\""))
+        // `subagentBlockedProviders` is the preferences field's wire name, never shown; generated i18n catalogs hold localized copy.
+        assertEquals(emptyList<String>(), found.filterNot {
+            it.endsWith(" \"subagentBlockedProviders\"") || it.startsWith("Settings.kt:") || it.startsWith("Common.kt:")
+        })
     }
 
     private fun row(file: String, line: String) = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/management/$file").readLines()

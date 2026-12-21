@@ -1,8 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { ModelQuality, ProviderModelTier, ProviderTierRow, SubagentSize, SubagentTiersResponse } from '@orbit/shared';
 import { api } from '../api';
+import { englishTranslator, type Translator } from './locale';
 
 export type { ProviderModelTier, ProviderTierRow };
+
+const enTranslator = englishTranslator;
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : enTranslator.t);
 
 /** Every provider SubAgents may be routed onto, each with its models' tiers (docs/subagent-design.md §7). */
 export const subagentTiersQuery = () =>
@@ -15,9 +19,10 @@ export const subagentTiersQuery = () =>
 export const TIER_LEVELS: readonly SubagentSize[] = ['S', 'M', 'L', 'XL'];
 
 /** A model's Tier cell: "Not set" with none, "S–XL by effort" when one model spans every tier, else the tiers. */
-export function tierText(levels: readonly SubagentSize[]): string {
-  if (levels.length === 0) return 'Not set';
-  if (levels.length === TIER_LEVELS.length) return 'S–XL by effort';
+export function tierText(levels: readonly SubagentSize[], t?: Translator['t']): string {
+  const tr = resolveT(t);
+  if (levels.length === 0) return tr('settings.subagentsNotSet');
+  if (levels.length === TIER_LEVELS.length) return tr('settings.subagentsAllLevels');
   return levels.join(' · ');
 }
 
@@ -28,22 +33,26 @@ export function inheritsTiers(model: ProviderModelTier): boolean {
 
 /** A model's Tier cell text: `tierText`, and for a later version that inherits its row's tiers,
  *  "<tiers> · Inherits <row> · Unmeasured". */
-export function modelTierText(model: ProviderModelTier): string {
-  const text = tierText(model.levels);
-  return inheritsTiers(model) ? `${text} · Inherits ${model.inheritedFrom} · Unmeasured` : text;
+export function modelTierText(model: ProviderModelTier, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  const text = tierText(model.levels, tr);
+  return inheritsTiers(model) ? tr('settings.subagentsInheritsUnmeasured', { tiers: text, row: model.inheritedFrom! }) : text;
 }
 
 /** The mark of a tier performance set (docs/model-tier-adaptive-design.md §7.6, board model-tier-adaptive part 6):
  *  "L · learned from 32 runs", or "XL removed · learned from 16 runs". None for a model without `learned`. */
-export function learnedTexts(model: ProviderModelTier): string[] {
+export function learnedTexts(model: ProviderModelTier, t?: Translator['t']): string[] {
+  const tr = resolveT(t);
   return (model.learned ?? []).map(({ tier, removed, runs }) =>
-    `${tier}${removed ? ' removed' : ''} · learned from ${runs} run${runs === 1 ? '' : 's'}`);
+    tr(removed ? 'settings.subagentsLearnedRemoved' : 'settings.subagentsLearnedAdded', { tier, count: runs }),
+  );
 }
 
 /** A model's Price / M out cell. */
-export function priceText(model: ProviderModelTier, billing: ProviderTierRow['billing']): string {
+export function priceText(model: ProviderModelTier, billing: ProviderTierRow['billing'], t?: Translator['t']): string {
+  const tr = resolveT(t);
   if (model.outputPricePerMTok != null) return `$${model.outputPricePerMTok.toFixed(2)}`;
-  return billing === 'subscription' ? 'Subscription' : '—';
+  return billing === 'subscription' ? tr('settings.subagentsSubscription') : '—';
 }
 
 /**
@@ -57,7 +66,8 @@ export interface QualityLines {
   tasks: { text: string; muted: boolean };
 }
 
-export function qualityLines(quality: ModelQuality): QualityLines {
+export function qualityLines(quality: ModelQuality, t?: Translator['t']): QualityLines {
+  const tr = resolveT(t);
   const { subagent, tasks } = quality;
   const rated = subagent.averageRating !== null;
   const passed = tasks.firstPassRate !== null;
@@ -66,15 +76,22 @@ export function qualityLines(quality: ModelQuality): QualityLines {
     empty: subagent.runCount === 0 && tasks.completedTaskCount === 0,
     subagents: {
       text: rated
-        ? `${subagent.averageRating!.toFixed(1)} · ${subagent.ratedCount} rated of ${subagent.runCount}`
-        : 'Not enough ratings',
+        ? tr('settings.subagentsQualitySubagentsLine', {
+            rating: subagent.averageRating!.toFixed(1),
+            rated: subagent.ratedCount,
+            runs: subagent.runCount,
+          })
+        : tr('settings.subagentsNotEnoughRatings'),
       muted: !rated,
-      raters: rated && raters ? `Rated by ${raters}` : null,
+      raters: rated && raters ? tr('settings.subagentsQualityRatedBy', { raters }) : null,
     },
     tasks: {
       text: passed
-        ? `${Math.round(tasks.firstPassRate! * 100)}% first pass · ${tasks.completedTaskCount} tasks`
-        : 'Not enough tasks',
+        ? tr('settings.subagentsQualityTasksLine', {
+            percent: Math.round(tasks.firstPassRate! * 100),
+            count: tasks.completedTaskCount,
+          })
+        : tr('settings.subagentsNotEnoughTasks'),
       muted: !passed,
     },
   };
@@ -85,26 +102,33 @@ export function qualityLines(quality: ModelQuality): QualityLines {
  * 91 tasks"), "Not enough data" with neither, "No runs yet" with no run at all. `detail` is its tooltip: both lines in
  * full, and who rated.
  */
-export function qualitySummary(quality: ModelQuality): { text: string; muted: boolean; detail: string | null } {
-  const lines = qualityLines(quality);
-  if (lines.empty) return { text: 'No runs yet', muted: true, detail: null };
+export function qualitySummary(quality: ModelQuality, t?: Translator['t']): { text: string; muted: boolean; detail: string | null } {
+  const tr = resolveT(t);
+  const lines = qualityLines(quality, tr);
+  if (lines.empty) return { text: tr('settings.subagentsNoRunsYet'), muted: true, detail: null };
   const { subagent, tasks } = quality;
   const parts = [
-    ...(subagent.averageRating !== null ? [`Rated ${subagent.averageRating.toFixed(1)} (${subagent.ratedCount})`] : []),
-    ...(tasks.firstPassRate !== null ? [`${Math.round(tasks.firstPassRate * 100)}% first pass · ${tasks.completedTaskCount} tasks`] : []),
+    ...(subagent.averageRating !== null
+      ? [tr('settings.subagentsQualityRatedShort', { rating: subagent.averageRating.toFixed(1), count: subagent.ratedCount })]
+      : []),
+    ...(tasks.firstPassRate !== null
+      ? [tr('settings.subagentsQualityTasksLine', { percent: Math.round(tasks.firstPassRate * 100), count: tasks.completedTaskCount })]
+      : []),
   ];
-  const detail = [`SubAgents: ${lines.subagents.text}`, `Tasks: ${lines.tasks.text}`, ...(lines.subagents.raters ? [lines.subagents.raters] : [])]
-    .join('\n');
-  return parts.length > 0 ? { text: parts.join(' · '), muted: false, detail } : { text: 'Not enough data', muted: true, detail };
+  const detail = [
+    tr('settings.subagentsQualityDetailSubagents', { text: lines.subagents.text }),
+    tr('settings.subagentsQualityDetailTasks', { text: lines.tasks.text }),
+    ...(lines.subagents.raters ? [lines.subagents.raters] : []),
+  ].join('\n');
+  return parts.length > 0 ? { text: parts.join(' · '), muted: false, detail } : { text: tr('settings.subagentsNotEnoughData'), muted: true, detail };
 }
 
 /** What the Quality column means, under the table. */
-export const QUALITY_FOOT = 'Quality is shown, not used for routing. SubAgents: the parent session\'s 1–5 rating of each ' +
-  'result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs ' +
-  'that hit a usage limit or a model at capacity are left out.';
+export const QUALITY_FOOT = enTranslator.t('settings.subagentsQualityFoot');
 
 /** The SubAgents Providers row's line: how many of the listed providers SubAgents may use. */
-export function providersCountText(providers: readonly { slug: string }[], blocked: readonly string[]): string {
+export function providersCountText(providers: readonly { slug: string }[], blocked: readonly string[], t?: Translator['t']): string {
+  const tr = resolveT(t);
   const allowed = providers.filter((provider) => !blocked.includes(provider.slug)).length;
-  return `${allowed} of ${providers.length}`;
+  return tr('settings.subagentsProvidersAllowedCount', { allowed, total: providers.length });
 }

@@ -80,14 +80,15 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
 /// The one-line row descriptions the web's Settings pages draw (`PERSONAL_SETTINGS` in shared/src/settingsIndex.ts),
 /// where OrbitKit's `SettingsCopy` holds the longer hint the web keeps for the tooltip. Mac only.
 enum SettingsMacCopy {
-    static let defaultPermissionModeLine = "The mode a new session starts in, unless the composer picks another."
-    static let suggestedRepliesLine = "When a Claude turn ends, the empty message box offers what you'd probably type next."
-    static let sessionRecapsLine = "Session lists show a one-line summary of each conversation instead of its raw last reply."
-    static let letSessionsOrchestrateLine = "Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools."
-    static let defaultPermissionModeFull = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
-    static let routeByTierLine = "Task runs and SubAgents run on a model of the tier their work needs."
-    static let runPinnedElsewhere = "Run pinned tasks elsewhere"
-    static let runPinnedElsewhereLine = "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."
+    private static let en = OrbitL10n(.en)
+    static var defaultPermissionModeLine: String { en.t(OrbitL10n.Settings.defaultPermissionModeShort) }
+    static var suggestedRepliesLine: String { en.t(OrbitL10n.Settings.suggestedRepliesShort) }
+    static var sessionRecapsLine: String { en.t(OrbitL10n.Settings.sessionRecapsShort) }
+    static var letSessionsOrchestrateLine: String { en.t(OrbitL10n.Settings.letSessionsOrchestrateShort) }
+    static var defaultPermissionModeFull: String { en.t(OrbitL10n.Settings.defaultPermissionModeFull) }
+    static var routeByTierLine: String { en.t(OrbitL10n.Settings.routeByTierShort) }
+    static var runPinnedElsewhere: String { en.t(OrbitL10n.Settings.runPinnedElsewhere) }
+    static var runPinnedElsewhereLine: String { en.t(OrbitL10n.Settings.runPinnedElsewhereDescription) }
 }
 
 extension View {

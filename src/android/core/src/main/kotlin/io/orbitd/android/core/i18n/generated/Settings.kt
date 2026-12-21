@@ -710,6 +710,105 @@ object Settings {
     const val secretsSpanHour = "settings.secretsSpanHour"
     const val secretsSpanDay = "settings.secretsSpanDay"
     const val secretsSpanAgo = "settings.secretsSpanAgo"
+    const val modelRoutingDescription = "settings.modelRoutingDescription"
+    const val modelRoutingSectionRouting = "settings.modelRoutingSectionRouting"
+    const val modelRoutingSectionModels = "settings.modelRoutingSectionModels"
+    const val optimizeForFull = "settings.optimizeForFull"
+    const val modelRoutingPeriod = "settings.modelRoutingPeriod"
+    const val modelRoutingPeriod7d = "settings.modelRoutingPeriod7d"
+    const val modelRoutingPeriod30d = "settings.modelRoutingPeriod30d"
+    const val modelRoutingPeriodAll = "settings.modelRoutingPeriodAll"
+    const val modelRoutingAgent = "settings.modelRoutingAgent"
+    const val modelRoutingAllAgents = "settings.modelRoutingAllAgents"
+    const val modelRoutingTabSubagents = "settings.modelRoutingTabSubagents"
+    const val modelRoutingTabWorkflows = "settings.modelRoutingTabWorkflows"
+    const val modelRoutingLoadFailed = "settings.modelRoutingLoadFailed"
+    const val modelRoutingQuotaPace7d = "settings.modelRoutingQuotaPace7d"
+    const val modelRoutingQuotaPace30d = "settings.modelRoutingQuotaPace30d"
+    const val modelRoutingQuotaPaceAll = "settings.modelRoutingQuotaPaceAll"
+    const val modelRoutingNoSubagents7d = "settings.modelRoutingNoSubagents7d"
+    const val modelRoutingNoSubagents30d = "settings.modelRoutingNoSubagents30d"
+    const val modelRoutingNoSubagentsAll = "settings.modelRoutingNoSubagentsAll"
+    const val modelRoutingNoWorkflows7d = "settings.modelRoutingNoWorkflows7d"
+    const val modelRoutingNoWorkflows30d = "settings.modelRoutingNoWorkflows30d"
+    const val modelRoutingNoWorkflowsAll = "settings.modelRoutingNoWorkflowsAll"
+    const val modelRoutingRunsCount = "settings.modelRoutingRunsCount"
+    const val modelRoutingWorkflowCallsOfThem = "settings.modelRoutingWorkflowCallsOfThem"
+    const val modelRoutingDonePercent = "settings.modelRoutingDonePercent"
+    const val modelRoutingDonePercentRich = "settings.modelRoutingDonePercentRich"
+    const val modelRoutingMovedOnCount = "settings.modelRoutingMovedOnCount"
+    const val modelRoutingWithoutSizePercent = "settings.modelRoutingWithoutSizePercent"
+    const val modelRoutingModelsOutsideTier = "settings.modelRoutingModelsOutsideTier"
+    const val modelRoutingColModel = "settings.modelRoutingColModel"
+    const val modelRoutingColTier = "settings.modelRoutingColTier"
+    const val modelRoutingColQuality = "settings.modelRoutingColQuality"
+    const val modelRoutingColPrice = "settings.modelRoutingColPrice"
+    const val modelRoutingColRanAt = "settings.modelRoutingColRanAt"
+    const val modelRoutingColRuns = "settings.modelRoutingColRuns"
+    const val modelRoutingColDone = "settings.modelRoutingColDone"
+    const val modelRoutingColCost = "settings.modelRoutingColCost"
+    const val modelRoutingColWorkflow = "settings.modelRoutingColWorkflow"
+    const val modelRoutingColCalls = "settings.modelRoutingColCalls"
+    const val modelRoutingColFailed = "settings.modelRoutingColFailed"
+    const val modelRoutingColDuration = "settings.modelRoutingColDuration"
+    const val modelRoutingRoutedByTier = "settings.modelRoutingRoutedByTier"
+    const val modelRoutingCalledByName = "settings.modelRoutingCalledByName"
+    const val modelRoutingCalledByNameNote = "settings.modelRoutingCalledByNameNote"
+    const val modelRoutingNotRouted = "settings.modelRoutingNotRouted"
+    const val modelRoutingNamed = "settings.modelRoutingNamed"
+    const val modelRoutingNoRuns = "settings.modelRoutingNoRuns"
+    const val modelRoutingNoModel = "settings.modelRoutingNoModel"
+    const val modelRoutingNoTierNoRuns = "settings.modelRoutingNoTierNoRuns"
+    const val modelRoutingAccountsCount = "settings.modelRoutingAccountsCount"
+    const val modelRoutingOutsideItsTier = "settings.modelRoutingOutsideItsTier"
+    const val modelRoutingRunsOutsideTier = "settings.modelRoutingRunsOutsideTier"
+    const val modelRoutingNoTierRoutedTimes = "settings.modelRoutingNoTierRoutedTimes"
+    const val modelRoutingRunsAtOutside = "settings.modelRoutingRunsAtOutside"
+    const val modelRoutingBarAriaLabel = "settings.modelRoutingBarAriaLabel"
+    const val modelRoutingBarSegmentOutside = "settings.modelRoutingBarSegmentOutside"
+    const val modelRoutingBarTooltip = "settings.modelRoutingBarTooltip"
+    const val modelRoutingBarTooltipDone = "settings.modelRoutingBarTooltipDone"
+    const val modelRoutingFiguresDone = "settings.modelRoutingFiguresDone"
+    const val modelRoutingFiguresA11y = "settings.modelRoutingFiguresA11y"
+    const val modelRoutingSubagentsFoot = "settings.modelRoutingSubagentsFoot"
+    const val modelRoutingWorkflowsTotals = "settings.modelRoutingWorkflowsTotals"
+    const val modelRoutingWorkflowsCount = "settings.modelRoutingWorkflowsCount"
+    const val modelRoutingCallsCount = "settings.modelRoutingCallsCount"
+    const val modelRoutingRunningCount = "settings.modelRoutingRunningCount"
+    const val modelRoutingWorkflowsFoot = "settings.modelRoutingWorkflowsFoot"
+    const val subagentsGroup = "settings.subagentsGroup"
+    const val subagentsEnabledDetail = "settings.subagentsEnabledDetail"
+    const val subagentsWorkflows = "settings.subagentsWorkflows"
+    const val subagentsWorkflowsDetail = "settings.subagentsWorkflowsDetail"
+    const val subagentsWorkflowsNeedsSubagents = "settings.subagentsWorkflowsNeedsSubagents"
+    const val subagentsProviders = "settings.subagentsProviders"
+    const val subagentsProvidersDetail = "settings.subagentsProvidersDetail"
+    const val subagentsProvidersAllowedCount = "settings.subagentsProvidersAllowedCount"
+    const val subagentsProvidersLine = "settings.subagentsProvidersLine"
+    const val subagentsProvidersLoadFailed = "settings.subagentsProvidersLoadFailed"
+    const val subagentsSaveBlockedFailed = "settings.subagentsSaveBlockedFailed"
+    const val subagentsTierSaveFailed = "settings.subagentsTierSaveFailed"
+    const val subagentsNotSet = "settings.subagentsNotSet"
+    const val subagentsAllLevels = "settings.subagentsAllLevels"
+    const val subagentsInheritsUnmeasured = "settings.subagentsInheritsUnmeasured"
+    const val subagentsLearnedAdded = "settings.subagentsLearnedAdded"
+    const val subagentsLearnedRemoved = "settings.subagentsLearnedRemoved"
+    const val subagentsSubscription = "settings.subagentsSubscription"
+    const val subagentsYours = "settings.subagentsYours"
+    const val subagentsVaries = "settings.subagentsVaries"
+    const val subagentsTierOfAria = "settings.subagentsTierOfAria"
+    const val subagentsTierOfHelp = "settings.subagentsTierOfHelp"
+    const val subagentsNotEnoughRatings = "settings.subagentsNotEnoughRatings"
+    const val subagentsNotEnoughTasks = "settings.subagentsNotEnoughTasks"
+    const val subagentsNoRunsYet = "settings.subagentsNoRunsYet"
+    const val subagentsNotEnoughData = "settings.subagentsNotEnoughData"
+    const val subagentsQualitySubagentsLine = "settings.subagentsQualitySubagentsLine"
+    const val subagentsQualityRatedBy = "settings.subagentsQualityRatedBy"
+    const val subagentsQualityTasksLine = "settings.subagentsQualityTasksLine"
+    const val subagentsQualityRatedShort = "settings.subagentsQualityRatedShort"
+    const val subagentsQualityDetailSubagents = "settings.subagentsQualityDetailSubagents"
+    const val subagentsQualityDetailTasks = "settings.subagentsQualityDetailTasks"
+    const val subagentsQualityFoot = "settings.subagentsQualityFoot"
 }
 
 internal val settingsEn: Map<String, List<Node>> = mapOf(
@@ -1419,6 +1518,105 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" h")),
     "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" d")),
     "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text(" ago")),
+    "settings.modelRoutingDescription" to listOf(Node.Text("Which tier each model takes SubAgent work at, and how that work went.")),
+    "settings.modelRoutingSectionRouting" to listOf(Node.Text("Routing")),
+    "settings.modelRoutingSectionModels" to listOf(Node.Text("Models")),
+    "settings.optimizeForFull" to listOf(Node.Text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")),
+    "settings.modelRoutingPeriod" to listOf(Node.Text("Period")),
+    "settings.modelRoutingPeriod7d" to listOf(Node.Text("Last 7 days")),
+    "settings.modelRoutingPeriod30d" to listOf(Node.Text("Last 30 days")),
+    "settings.modelRoutingPeriodAll" to listOf(Node.Text("All time")),
+    "settings.modelRoutingAgent" to listOf(Node.Text("Agent")),
+    "settings.modelRoutingAllAgents" to listOf(Node.Text("All agents")),
+    "settings.modelRoutingTabSubagents" to listOf(Node.Text("SubAgents")),
+    "settings.modelRoutingTabWorkflows" to listOf(Node.Text("Workflows")),
+    "settings.modelRoutingLoadFailed" to listOf(Node.Text("Couldn’t load the report: "), Node.Arg("reason")),
+    "settings.modelRoutingQuotaPace7d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused."))))),
+    "settings.modelRoutingQuotaPace30d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused."))))),
+    "settings.modelRoutingQuotaPaceAll" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")), "other" to listOf(Node.Arg("count"), Node.Text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused."))))),
+    "settings.modelRoutingNoSubagents7d" to listOf(Node.Text("No SubAgents ran in the last 7 days.")),
+    "settings.modelRoutingNoSubagents30d" to listOf(Node.Text("No SubAgents ran in the last 30 days.")),
+    "settings.modelRoutingNoSubagentsAll" to listOf(Node.Text("No SubAgents ran yet.")),
+    "settings.modelRoutingNoWorkflows7d" to listOf(Node.Text("No workflows ran in the last 7 days.")),
+    "settings.modelRoutingNoWorkflows30d" to listOf(Node.Text("No workflows ran in the last 30 days.")),
+    "settings.modelRoutingNoWorkflowsAll" to listOf(Node.Text("No workflows ran yet.")),
+    "settings.modelRoutingRunsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs"))))),
+    "settings.modelRoutingWorkflowCallsOfThem" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" of them workflow call")), "other" to listOf(Node.Arg("count"), Node.Text(" of them workflow calls"))))),
+    "settings.modelRoutingDonePercent" to listOf(Node.Arg("percent"), Node.Text("% done")),
+    "settings.modelRoutingDonePercentRich" to listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" done")),
+    "settings.modelRoutingMovedOnCount" to listOf(Node.Arg("count"), Node.Text(" moved on")),
+    "settings.modelRoutingWithoutSizePercent" to listOf(Node.Arg("percent"), Node.Text("% without a size")),
+    "settings.modelRoutingModelsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 model ran outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" models ran outside their tiers"))))),
+    "settings.modelRoutingColModel" to listOf(Node.Text("Model")),
+    "settings.modelRoutingColTier" to listOf(Node.Text("Tier")),
+    "settings.modelRoutingColQuality" to listOf(Node.Text("Quality")),
+    "settings.modelRoutingColPrice" to listOf(Node.Text("Price / M out")),
+    "settings.modelRoutingColRanAt" to listOf(Node.Text("Ran at")),
+    "settings.modelRoutingColRuns" to listOf(Node.Text("Runs")),
+    "settings.modelRoutingColDone" to listOf(Node.Text("Done")),
+    "settings.modelRoutingColCost" to listOf(Node.Text("Cost")),
+    "settings.modelRoutingColWorkflow" to listOf(Node.Text("Workflow")),
+    "settings.modelRoutingColCalls" to listOf(Node.Text("Calls")),
+    "settings.modelRoutingColFailed" to listOf(Node.Text("Failed")),
+    "settings.modelRoutingColDuration" to listOf(Node.Text("Duration")),
+    "settings.modelRoutingRoutedByTier" to listOf(Node.Text("Routed by tier")),
+    "settings.modelRoutingCalledByName" to listOf(Node.Text("Called by name")),
+    "settings.modelRoutingCalledByNameNote" to listOf(Node.Text("The SubAgent named its model, so no tier was picked.")),
+    "settings.modelRoutingNotRouted" to listOf(Node.Text("Not routed")),
+    "settings.modelRoutingNamed" to listOf(Node.Text("Named")),
+    "settings.modelRoutingNoRuns" to listOf(Node.Text("No runs")),
+    "settings.modelRoutingNoModel" to listOf(Node.Text("No model")),
+    "settings.modelRoutingNoTierNoRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" model")), "other" to listOf(Node.Text("No tier, no runs · "), Node.Arg("count"), Node.Text(" models"))))),
+    "settings.modelRoutingAccountsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" account")), "other" to listOf(Node.Arg("count"), Node.Text(" accounts"))))),
+    "settings.modelRoutingOutsideItsTier" to listOf(Node.Text("outside its tier")),
+    "settings.modelRoutingRunsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run outside its tier")), "other" to listOf(Node.Arg("count"), Node.Text(" runs outside its tier"))))),
+    "settings.modelRoutingNoTierRoutedTimes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" time")), "other" to listOf(Node.Text("No tier set, but routed "), Node.Arg("count"), Node.Text(" times"))))),
+    "settings.modelRoutingRunsAtOutside" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" runs at "), Node.Arg("at"), Node.Text(", outside "), Node.Arg("tiers"))))),
+    "settings.modelRoutingBarAriaLabel" to listOf(Node.Text("Ran at "), Node.Arg("label")),
+    "settings.modelRoutingBarSegmentOutside" to listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text(" (outside its tier)")),
+    "settings.modelRoutingBarTooltip" to listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs")),
+    "settings.modelRoutingBarTooltipDone" to listOf(Node.Arg("tier"), Node.Text(": "), Node.Arg("runs"), Node.Text(", "), Node.Arg("percent"), Node.Text("% done")),
+    "settings.modelRoutingFiguresDone" to listOf(Node.Arg("done"), Node.Text(" done")),
+    "settings.modelRoutingFiguresA11y" to listOf(Node.Arg("ranAt"), Node.Text(", Runs "), Node.Arg("runs"), Node.Text(", Done "), Node.Arg("done"), Node.Text(", Cost "), Node.Arg("cost")),
+    "settings.modelRoutingSubagentsFoot" to listOf(Node.Text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits.")),
+    "settings.modelRoutingWorkflowsTotals" to listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text(" of "), Node.Arg("workflows"), Node.Text(" · "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text(", "), Node.Arg("failed"), Node.Text(" failed · "), Node.Tag(2, listOf(Node.Arg("cost")))),
+    "settings.modelRoutingWorkflowsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" workflow")), "other" to listOf(Node.Arg("count"), Node.Text(" workflows"))))),
+    "settings.modelRoutingCallsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls"))))),
+    "settings.modelRoutingRunningCount" to listOf(Node.Arg("count"), Node.Text(" running")),
+    "settings.modelRoutingWorkflowsFoot" to listOf(Node.Text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")),
+    "settings.subagentsGroup" to listOf(Node.Text("SubAgents")),
+    "settings.subagentsEnabledDetail" to listOf(Node.Text("Let this agent hand work to other providers in the same folder.")),
+    "settings.subagentsWorkflows" to listOf(Node.Text("Workflows")),
+    "settings.subagentsWorkflowsDetail" to listOf(Node.Text("Let this agent run a script that starts many SubAgents and wakes it once.")),
+    "settings.subagentsWorkflowsNeedsSubagents" to listOf(Node.Text("Needs SubAgents.")),
+    "settings.subagentsProviders" to listOf(Node.Text("Providers")),
+    "settings.subagentsProvidersDetail" to listOf(Node.Text("All enabled providers. Block one to keep SubAgents off it.")),
+    "settings.subagentsProvidersAllowedCount" to listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total")),
+    "settings.subagentsProvidersLine" to listOf(Node.Arg("allowed"), Node.Text(" of "), Node.Arg("total"), Node.Text(" enabled providers. Block one to keep SubAgents off it.")),
+    "settings.subagentsProvidersLoadFailed" to listOf(Node.Text("Couldn't load providers")),
+    "settings.subagentsSaveBlockedFailed" to listOf(Node.Text("Couldn't save blocked providers")),
+    "settings.subagentsTierSaveFailed" to listOf(Node.Text("Couldn't save the tier")),
+    "settings.subagentsNotSet" to listOf(Node.Text("Not set")),
+    "settings.subagentsAllLevels" to listOf(Node.Text("S–XL by effort")),
+    "settings.subagentsInheritsUnmeasured" to listOf(Node.Arg("tiers"), Node.Text(" · Inherits "), Node.Arg("row"), Node.Text(" · Unmeasured")),
+    "settings.subagentsLearnedAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" · learned from "), Node.Arg("count"), Node.Text(" runs"))))),
+    "settings.subagentsLearnedRemoved" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("tier"), Node.Text(" removed · learned from "), Node.Arg("count"), Node.Text(" runs"))))),
+    "settings.subagentsSubscription" to listOf(Node.Text("Subscription")),
+    "settings.subagentsYours" to listOf(Node.Text("Yours")),
+    "settings.subagentsVaries" to listOf(Node.Text("Varies")),
+    "settings.subagentsTierOfAria" to listOf(Node.Text("Tier of "), Node.Arg("model"), Node.Text(": "), Node.Arg("text")),
+    "settings.subagentsTierOfHelp" to listOf(Node.Text("Tier of "), Node.Arg("model")),
+    "settings.subagentsNotEnoughRatings" to listOf(Node.Text("Not enough ratings")),
+    "settings.subagentsNotEnoughTasks" to listOf(Node.Text("Not enough tasks")),
+    "settings.subagentsNoRunsYet" to listOf(Node.Text("No runs yet")),
+    "settings.subagentsNotEnoughData" to listOf(Node.Text("Not enough data")),
+    "settings.subagentsQualitySubagentsLine" to listOf(Node.Arg("rating"), Node.Text(" · "), Node.Arg("rated"), Node.Text(" rated of "), Node.Arg("runs")),
+    "settings.subagentsQualityRatedBy" to listOf(Node.Text("Rated by "), Node.Arg("raters")),
+    "settings.subagentsQualityTasksLine" to listOf(Node.Arg("percent"), Node.Text("% first pass · "), Node.Arg("count"), Node.Text(" tasks")),
+    "settings.subagentsQualityRatedShort" to listOf(Node.Text("Rated "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")")),
+    "settings.subagentsQualityDetailSubagents" to listOf(Node.Text("SubAgents: "), Node.Arg("text")),
+    "settings.subagentsQualityDetailTasks" to listOf(Node.Text("Tasks: "), Node.Arg("text")),
+    "settings.subagentsQualityFoot" to listOf(Node.Text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")),
 )
 
 internal val settingsZhHans: Map<String, List<Node>> = mapOf(
@@ -1749,7 +1947,7 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.defaultPermission" to listOf(Node.Text("默认权限")),
     "settings.defaultPermissionModeShort" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。")),
     "settings.defaultPermissionModeFull" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")),
-    "settings.routeByTier" to listOf(Node.Text("按级别路由")),
+    "settings.routeByTier" to listOf(Node.Text("按层级路由")),
     "settings.routeByTierShort" to listOf(Node.Text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")),
     "settings.routeByTierFull" to listOf(Node.Text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")),
     "settings.optimizeFor" to listOf(Node.Text("优化目标")),
@@ -2128,4 +2326,103 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.secretsSpanHour" to listOf(Node.Arg("count"), Node.Text(" 小时")),
     "settings.secretsSpanDay" to listOf(Node.Arg("count"), Node.Text(" 天")),
     "settings.secretsSpanAgo" to listOf(Node.Arg("span"), Node.Text("前")),
+    "settings.modelRoutingDescription" to listOf(Node.Text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")),
+    "settings.modelRoutingSectionRouting" to listOf(Node.Text("路由")),
+    "settings.modelRoutingSectionModels" to listOf(Node.Text("模型")),
+    "settings.optimizeForFull" to listOf(Node.Text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")),
+    "settings.modelRoutingPeriod" to listOf(Node.Text("时间范围")),
+    "settings.modelRoutingPeriod7d" to listOf(Node.Text("最近 7 天")),
+    "settings.modelRoutingPeriod30d" to listOf(Node.Text("最近 30 天")),
+    "settings.modelRoutingPeriodAll" to listOf(Node.Text("全部时间")),
+    "settings.modelRoutingAgent" to listOf(Node.Text("Agent")),
+    "settings.modelRoutingAllAgents" to listOf(Node.Text("所有 Agent")),
+    "settings.modelRoutingTabSubagents" to listOf(Node.Text("SubAgents")),
+    "settings.modelRoutingTabWorkflows" to listOf(Node.Text("工作流")),
+    "settings.modelRoutingLoadFailed" to listOf(Node.Text("无法加载报告："), Node.Arg("reason")),
+    "settings.modelRoutingQuotaPace7d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 7 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
+    "settings.modelRoutingQuotaPace30d" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("最近 30 天有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
+    "settings.modelRoutingQuotaPaceAll" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")), "other" to listOf(Node.Text("共有 "), Node.Arg("count"), Node.Text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。"))))),
+    "settings.modelRoutingNoSubagents7d" to listOf(Node.Text("最近 7 天没有 SubAgent 运行。")),
+    "settings.modelRoutingNoSubagents30d" to listOf(Node.Text("最近 30 天没有 SubAgent 运行。")),
+    "settings.modelRoutingNoSubagentsAll" to listOf(Node.Text("尚未有 SubAgent 运行。")),
+    "settings.modelRoutingNoWorkflows7d" to listOf(Node.Text("最近 7 天没有工作流运行。")),
+    "settings.modelRoutingNoWorkflows30d" to listOf(Node.Text("最近 30 天没有工作流运行。")),
+    "settings.modelRoutingNoWorkflowsAll" to listOf(Node.Text("尚未有工作流运行。")),
+    "settings.modelRoutingRunsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行"))))),
+    "settings.modelRoutingWorkflowCallsOfThem" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用")), "other" to listOf(Node.Text("其中 "), Node.Arg("count"), Node.Text(" 次为工作流调用"))))),
+    "settings.modelRoutingDonePercent" to listOf(Node.Arg("percent"), Node.Text("% 完成")),
+    "settings.modelRoutingDonePercentRich" to listOf(Node.Tag(0, listOf(Node.Arg("percent"), Node.Text("%"))), Node.Text(" 完成")),
+    "settings.modelRoutingMovedOnCount" to listOf(Node.Arg("count"), Node.Text(" 次切换")),
+    "settings.modelRoutingWithoutSizePercent" to listOf(Node.Arg("percent"), Node.Text("% 未指定规模")),
+    "settings.modelRoutingModelsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个模型超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 个模型超出其层级运行"))))),
+    "settings.modelRoutingColModel" to listOf(Node.Text("模型")),
+    "settings.modelRoutingColTier" to listOf(Node.Text("层级")),
+    "settings.modelRoutingColQuality" to listOf(Node.Text("质量")),
+    "settings.modelRoutingColPrice" to listOf(Node.Text("价格 / 百万输出")),
+    "settings.modelRoutingColRanAt" to listOf(Node.Text("运行层级")),
+    "settings.modelRoutingColRuns" to listOf(Node.Text("运行次数")),
+    "settings.modelRoutingColDone" to listOf(Node.Text("完成率")),
+    "settings.modelRoutingColCost" to listOf(Node.Text("费用")),
+    "settings.modelRoutingColWorkflow" to listOf(Node.Text("工作流")),
+    "settings.modelRoutingColCalls" to listOf(Node.Text("调用次数")),
+    "settings.modelRoutingColFailed" to listOf(Node.Text("失败")),
+    "settings.modelRoutingColDuration" to listOf(Node.Text("耗时")),
+    "settings.modelRoutingRoutedByTier" to listOf(Node.Text("按层级路由")),
+    "settings.modelRoutingCalledByName" to listOf(Node.Text("按名称调用")),
+    "settings.modelRoutingCalledByNameNote" to listOf(Node.Text("该 SubAgent 指定了模型名称，因此未按层级选择。")),
+    "settings.modelRoutingNotRouted" to listOf(Node.Text("未路由")),
+    "settings.modelRoutingNamed" to listOf(Node.Text("已指定")),
+    "settings.modelRoutingNoRuns" to listOf(Node.Text("无运行")),
+    "settings.modelRoutingNoModel" to listOf(Node.Text("无模型")),
+    "settings.modelRoutingNoTierNoRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型")), "other" to listOf(Node.Text("未设层级且无运行 · "), Node.Arg("count"), Node.Text(" 个模型"))))),
+    "settings.modelRoutingAccountsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个账号")), "other" to listOf(Node.Arg("count"), Node.Text(" 个账号"))))),
+    "settings.modelRoutingOutsideItsTier" to listOf(Node.Text("超出其层级")),
+    "settings.modelRoutingRunsOutsideTier" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次超出其层级运行"))))),
+    "settings.modelRoutingNoTierRoutedTimes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次")), "other" to listOf(Node.Text("未设置层级，但被路由了 "), Node.Arg("count"), Node.Text(" 次"))))),
+    "settings.modelRoutingRunsAtOutside" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行于 "), Node.Arg("at"), Node.Text("，超出 "), Node.Arg("tiers"))))),
+    "settings.modelRoutingBarAriaLabel" to listOf(Node.Text("运行层级 "), Node.Arg("label")),
+    "settings.modelRoutingBarSegmentOutside" to listOf(Node.Arg("tier"), Node.Text(" "), Node.Arg("runs"), Node.Text("（超出其层级）")),
+    "settings.modelRoutingBarTooltip" to listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs")),
+    "settings.modelRoutingBarTooltipDone" to listOf(Node.Arg("tier"), Node.Text("："), Node.Arg("runs"), Node.Text("，"), Node.Arg("percent"), Node.Text("% 完成")),
+    "settings.modelRoutingFiguresDone" to listOf(Node.Arg("done"), Node.Text(" 完成")),
+    "settings.modelRoutingFiguresA11y" to listOf(Node.Arg("ranAt"), Node.Text("，运行 "), Node.Arg("runs"), Node.Text("，完成率 "), Node.Arg("done"), Node.Text("，费用 "), Node.Arg("cost")),
+    "settings.modelRoutingSubagentsFoot" to listOf(Node.Text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。")),
+    "settings.modelRoutingWorkflowsTotals" to listOf(Node.Tag(0, listOf(Node.Arg("runs"))), Node.Text("（共 "), Node.Arg("workflows"), Node.Text("）· "), Node.Tag(1, listOf(Node.Arg("calls"))), Node.Text("，"), Node.Arg("failed"), Node.Text(" 次失败 · "), Node.Tag(2, listOf(Node.Arg("cost")))),
+    "settings.modelRoutingWorkflowsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个工作流")), "other" to listOf(Node.Arg("count"), Node.Text(" 个工作流"))))),
+    "settings.modelRoutingCallsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用"))))),
+    "settings.modelRoutingRunningCount" to listOf(Node.Arg("count"), Node.Text(" 个运行中")),
+    "settings.modelRoutingWorkflowsFoot" to listOf(Node.Text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。")),
+    "settings.subagentsGroup" to listOf(Node.Text("SubAgents")),
+    "settings.subagentsEnabledDetail" to listOf(Node.Text("允许此 Agent 在同一目录下将工作委派给其他提供商。")),
+    "settings.subagentsWorkflows" to listOf(Node.Text("工作流")),
+    "settings.subagentsWorkflowsDetail" to listOf(Node.Text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。")),
+    "settings.subagentsWorkflowsNeedsSubagents" to listOf(Node.Text("需要先开启 SubAgents。")),
+    "settings.subagentsProviders" to listOf(Node.Text("提供商")),
+    "settings.subagentsProvidersDetail" to listOf(Node.Text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")),
+    "settings.subagentsProvidersAllowedCount" to listOf(Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total")),
+    "settings.subagentsProvidersLine" to listOf(Node.Text("已允许 "), Node.Arg("allowed"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")),
+    "settings.subagentsProvidersLoadFailed" to listOf(Node.Text("无法加载提供商")),
+    "settings.subagentsSaveBlockedFailed" to listOf(Node.Text("无法保存屏蔽的提供商")),
+    "settings.subagentsTierSaveFailed" to listOf(Node.Text("无法保存层级")),
+    "settings.subagentsNotSet" to listOf(Node.Text("未设置")),
+    "settings.subagentsAllLevels" to listOf(Node.Text("S–XL（按推理强度）")),
+    "settings.subagentsInheritsUnmeasured" to listOf(Node.Arg("tiers"), Node.Text(" · 继承自 "), Node.Arg("row"), Node.Text(" · 未实测")),
+    "settings.subagentsLearnedAdded" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习"))))),
+    "settings.subagentsLearnedRemoved" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习")), "other" to listOf(Node.Text("已移除 "), Node.Arg("tier"), Node.Text(" · 基于 "), Node.Arg("count"), Node.Text(" 次运行学习"))))),
+    "settings.subagentsSubscription" to listOf(Node.Text("订阅")),
+    "settings.subagentsYours" to listOf(Node.Text("自定义")),
+    "settings.subagentsVaries" to listOf(Node.Text("各有不同")),
+    "settings.subagentsTierOfAria" to listOf(Node.Arg("model"), Node.Text(" 的层级："), Node.Arg("text")),
+    "settings.subagentsTierOfHelp" to listOf(Node.Arg("model"), Node.Text(" 的层级")),
+    "settings.subagentsNotEnoughRatings" to listOf(Node.Text("评分不足")),
+    "settings.subagentsNotEnoughTasks" to listOf(Node.Text("任务不足")),
+    "settings.subagentsNoRunsYet" to listOf(Node.Text("暂无运行")),
+    "settings.subagentsNotEnoughData" to listOf(Node.Text("数据不足")),
+    "settings.subagentsQualitySubagentsLine" to listOf(Node.Arg("rating"), Node.Text(" · 已评 "), Node.Arg("rated"), Node.Text(" / "), Node.Arg("runs"), Node.Text(" 次")),
+    "settings.subagentsQualityRatedBy" to listOf(Node.Text("评分来源："), Node.Arg("raters")),
+    "settings.subagentsQualityTasksLine" to listOf(Node.Text("首次通过率 "), Node.Arg("percent"), Node.Text("% · "), Node.Arg("count"), Node.Text(" 个任务")),
+    "settings.subagentsQualityRatedShort" to listOf(Node.Text("评分 "), Node.Arg("rating"), Node.Text(" ("), Node.Arg("count"), Node.Text(")")),
+    "settings.subagentsQualityDetailSubagents" to listOf(Node.Text("SubAgents："), Node.Arg("text")),
+    "settings.subagentsQualityDetailTasks" to listOf(Node.Text("任务："), Node.Arg("text")),
+    "settings.subagentsQualityFoot" to listOf(Node.Text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")),
 )

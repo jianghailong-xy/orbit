@@ -1,9 +1,13 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { SubagentReportGroup, SubagentReportTier, SubagentSize, WorkflowReportGroup } from '@orbit/shared';
+import type { MessageKey, SubagentReportGroup, SubagentReportTier, SubagentSize, WorkflowReportGroup } from '@orbit/shared';
 import { getSubagentRoutingReport, getTaskRoutingReport } from '../api';
+import { englishTranslator, type Translator } from './locale';
 import type { ProviderModelTier, ProviderTierRow } from './subagentTiers';
 import { TIER_LEVELS } from './subagentTiers';
 import { wikiDuration } from './wikiRuns';
+
+const enTranslator = englishTranslator;
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : enTranslator.t);
 
 /**
  * Settings → Providers → Model routing (docs/subagent-design.md §7, docs/subagent-workflow-design.md §8 P4): the words
@@ -14,10 +18,10 @@ import { wikiDuration } from './wikiRuns';
 export type ReportView = 'subagents' | 'workflows';
 export type ReportPeriod = '7d' | '30d' | 'all';
 
-export const REPORT_PERIODS: Array<{ value: ReportPeriod; label: string }> = [
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: 'all', label: 'All time' },
+export const REPORT_PERIODS: Array<{ value: ReportPeriod; label: string; labelKey: MessageKey }> = [
+  { value: '7d', label: enTranslator.t('settings.modelRoutingPeriod7d'), labelKey: 'settings.modelRoutingPeriod7d' },
+  { value: '30d', label: enTranslator.t('settings.modelRoutingPeriod30d'), labelKey: 'settings.modelRoutingPeriod30d' },
+  { value: 'all', label: enTranslator.t('settings.modelRoutingPeriodAll'), labelKey: 'settings.modelRoutingPeriodAll' },
 ];
 export const DEFAULT_REPORT_PERIOD: ReportPeriod = '30d';
 
@@ -58,17 +62,33 @@ export const taskRoutingReportQuery = (period: ReportPeriod, agentId: string | n
  * How many task runs went to a subscription behind pace instead of their Agent's own engine in the period
  * (docs/model-routing-design.md §6.1, owner 2026-12-04): quota that would otherwise have reset unused.
  */
-export function quotaPaceSentence(runs: number, period: ReportPeriod): string {
-  const when = period === 'all' ? '' : ` ${periodPhrase(period)}`;
-  return `${plural(runs, 'task run')} went to a subscription behind pace for its week or month, ahead of ` +
-    `${runs === 1 ? 'its' : 'their'} agent's own engine${when}, to spend quota that would otherwise reset unused.`;
+export function quotaPaceSentence(runs: number, period: ReportPeriod, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  const key: MessageKey =
+    period === '7d' ? 'settings.modelRoutingQuotaPace7d' : period === '30d' ? 'settings.modelRoutingQuotaPace30d' : 'settings.modelRoutingQuotaPaceAll';
+  return tr(key, { count: runs });
+}
+
+export function noSubagentsSentence(period: ReportPeriod, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  return tr(
+    period === '7d' ? 'settings.modelRoutingNoSubagents7d' : period === '30d' ? 'settings.modelRoutingNoSubagents30d' : 'settings.modelRoutingNoSubagentsAll',
+  );
+}
+
+export function noWorkflowsSentence(period: ReportPeriod, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  return tr(
+    period === '7d' ? 'settings.modelRoutingNoWorkflows7d' : period === '30d' ? 'settings.modelRoutingNoWorkflows30d' : 'settings.modelRoutingNoWorkflowsAll',
+  );
 }
 
 export const isRoutedTier = (tier: SubagentReportTier): boolean => tier !== 'named' && tier !== 'not-routed';
 
-export function tierLabel(tier: SubagentReportTier): string {
-  if (tier === 'named') return 'Named';
-  if (tier === 'not-routed') return 'Not routed';
+export function tierLabel(tier: SubagentReportTier, t?: Translator['t']): string {
+  const tr = resolveT(t);
+  if (tier === 'named') return tr('settings.modelRoutingNamed');
+  if (tier === 'not-routed') return tr('settings.modelRoutingNotRouted');
   return tier;
 }
 
@@ -132,16 +152,9 @@ export function workflowTotals(groups: readonly WorkflowReportGroup[]): Workflow
   );
 }
 
-export const SUBAGENTS_FOOT =
-  'Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they ' +
-  'were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the ' +
-  "next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens " +
-  'to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every ' +
-  'model whose tier fits.';
+export const SUBAGENTS_FOOT = enTranslator.t('settings.modelRoutingSubagentsFoot');
 
-export const WORKFLOWS_FOOT =
-  "A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. " +
-  'Duration: the median of its ended runs.';
+export const WORKFLOWS_FOOT = enTranslator.t('settings.modelRoutingWorkflowsFoot');
 
 /** How one model's runs went, summed over the report rows that picked it. */
 export interface RunFigures {
@@ -243,7 +256,12 @@ const sum = (groups: readonly RunFigures[]): RunFigures =>
  * The tier list and the report, joined on provider slug and model id: a report row names the provider and model
  * routing picked, which are the tier list's slug and model.
  */
-export function routingSections(providers: readonly ProviderTierRow[], groups: readonly SubagentReportGroup[]): RoutingSections {
+export function routingSections(
+  providers: readonly ProviderTierRow[],
+  groups: readonly SubagentReportGroup[],
+  t?: Translator['t'],
+): RoutingSections {
+  const tr = resolveT(t);
   const listed = new Map<string, { provider: ProviderTierRow; model: ProviderModelTier; order: number }>();
   for (const provider of providers)
     for (const model of provider.models) {
@@ -275,7 +293,7 @@ export function routingSections(providers: readonly ProviderTierRow[], groups: r
       key,
       provider: entry?.provider ?? null,
       model: entry?.model ?? null,
-      modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? 'No model',
+      modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? tr('settings.modelRoutingNoModel'),
       providerLabel: entry?.provider.label ?? first?.providerLabel ?? null,
       ...sum(picked),
       tiers,

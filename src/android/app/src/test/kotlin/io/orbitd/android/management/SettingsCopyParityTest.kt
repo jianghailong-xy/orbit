@@ -88,18 +88,28 @@ class SettingsCopyParityTest {
         }
     }
 
-    /** Route by tier and Optimize For are on the web's Model routing page (ModelRoutingPage.tsx), their titles and one-line words
-     * in the shared settings index it draws them from: each Android word is a literal there. */
+    /** Route by tier and Optimize For share the same `Settings.*` catalog keys on Web and Android (en + zh-Hans). */
     @Test fun theRoutingSwitchesSayWhatTheWebsModelRoutingPageSays() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val page = File(root, "src/web/src/pages/settings/ModelRoutingPage.tsx").readText()
         val index = File(root, "src/shared/src/settingsIndex.ts").readText()
-        listOf(SMART_MODEL_SELECTION, OPTIMIZE_FOR).forEach {
-            assertTrue("aria-label=\"$it\" is not in ModelRoutingPage.tsx", page.contains("aria-label=\"$it\""))
+        listOf(
+            Settings.routeByTier to SMART_MODEL_SELECTION,
+            Settings.routeByTierFull to SMART_MODEL_SELECTION_HINT,
+            Settings.optimizeFor to OPTIMIZE_FOR,
+            Settings.optimizeForDescription to OPTIMIZE_FOR_DETAIL,
+            Settings.optimizeCost to "Cost",
+            Settings.optimizeBalance to "Balance",
+            Settings.optimizeIntelligence to "Intelligence",
+        ).forEach { (key, expected) ->
+            assertTrue("'$key' is not in ModelRoutingPage.tsx", page.contains("'$key'"))
+            assertEquals(expected, en.t(key))
+            assertTrue("zh-Hans $key is blank", zh.t(key).isNotBlank())
+        }
+        listOf(SMART_MODEL_SELECTION, OPTIMIZE_FOR, OPTIMIZE_FOR_DETAIL).forEach {
             assertTrue("'$it' is not in settingsIndex.ts", index.contains("'$it'"))
         }
-        assertTrue("the Route by tier hint is not in ModelRoutingPage.tsx", page.contains("full: \"$SMART_MODEL_SELECTION_HINT\""))
-        assertTrue("the Optimize For line is not in settingsIndex.ts", index.contains("'$OPTIMIZE_FOR_DETAIL'"))
-        listOf("Cost", "Balance", "Intelligence").forEach { assertTrue(page.contains("label: '$it'")) }
         assertEquals(listOf("Cost", "Balance", "Intelligence"), OPTIMIZE_FOR_VALUES.map { v -> v.replaceFirstChar { it.uppercase() } })
     }
 

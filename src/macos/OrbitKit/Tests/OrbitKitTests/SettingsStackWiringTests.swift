@@ -378,20 +378,20 @@ final class SettingsStackWiringTests: XCTestCase {
         let page = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                   from: "struct ModelRoutingPage: View {", to: "private enum ModelRoutingColumns {"))
         for line in [
-            "Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)", ".settingRow(\"modelRouting\")",
-            "SettingChangedLineView(key: \"modelRouting\")", "Text(SettingsCopy.smartModelSelectionHint)",
-            "if modelRouting {", "Picker(SettingsCopy.optimizeFor, selection: $optimizeFor)", ".settingRow(\"optimizeFor\")",
-            "SettingChangedLineView(key: \"optimizeFor\")", "Text(SettingsCopy.optimizeForHint)",
+            "Toggle(l10n.t(OrbitL10n.Settings.routeByTier), isOn: $modelRouting)", ".settingRow(\"modelRouting\")",
+            "SettingChangedLineView(key: \"modelRouting\")", "Text(l10n.t(OrbitL10n.Settings.routeByTierFull))",
+            "if modelRouting {", "Picker(l10n.t(OrbitL10n.Settings.optimizeFor), selection: $optimizeFor)", ".settingRow(\"optimizeFor\")",
+            "SettingChangedLineView(key: \"optimizeFor\")", "Text(l10n.t(OrbitL10n.Settings.optimizeForDescription))",
             "guard (model.user?.preferences?.smartModelSelection ?? true) != value else { return }",
             "UpdatePreferencesRequest(modelRouting: value)",
             "guard OptimizeFor(stored: model.user?.preferences?.optimizeFor) != value else { return }",
             "UpdatePreferencesRequest(optimizeFor: value.rawValue)",
             "modelRouting = p?.smartModelSelection ?? true", "optimizeFor = OptimizeFor(stored: p?.optimizeFor)",
-            ".navigationTitle(ModelRouting.title)", ".settingsAnchorScroll()",
+            ".navigationTitle(l10n.t(OrbitL10n.Settings.pageModelRouting))", ".settingsAnchorScroll()",
             "ModelRouting.sections(model.agents?.subagentTiers?.providers ?? [], report?.subagents ?? [])",
             ".task(id: period) { await loadReport() }",
-            "RunnerSectionHeader(ModelRouting.routedByTier)", "RunnerSectionHeader(ModelRouting.calledByName)",
-            "RunnerSectionHeader(ModelRouting.notRouted)", "ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle)",
+            "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingRoutedByTier))", "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingCalledByName))",
+            "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted))", "ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle, l10n: l10n)",
             // One row per model, as Model tiers drew it (a12d59ff51); several accounts open, closed at first, to a row each.
             "ModelRoutingBlockRow(agents: agents, block: block, kind: kind, isOpen: isOpen)",
             "if block.single == nil, isOpen {", "ForEach(block.accounts) { ModelRoutingAccountRow(",
@@ -400,11 +400,11 @@ final class SettingsStackWiringTests: XCTestCase {
         }
         let row = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                  from: "struct ModelRoutingBlockRow: View {", to: "struct ModelTierCell: View {"))
-        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(block) {"), "a run outside its tier is flagged")
-        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(account) {"), "and on each account")
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(block, l10n: l10n) {"), "a run outside its tier is flagged")
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(account, l10n: l10n) {"), "and on each account")
         XCTAssertTrue(row.contains("ModelRoutingFigures(runs: block, kind: kind)"), "a model's runs, summed over its accounts")
         XCTAssertTrue(row.contains("ModelRoutingFigures(runs: account, kind: kind)"), "an account's own runs")
-        for cell in ["Text(ModelRouting.accountsText(block))", "ModelRouting.blockTierText(block)", "ModelRouting.blockPriceText(block)",
+        for cell in ["Text(ModelRouting.accountsText(block, l10n: l10n))", "ModelRouting.blockTierText(block, l10n: l10n)", "ModelRouting.blockPriceText(block, l10n: l10n)",
                      "ModelQualityCell(quality: quality)"] {
             XCTAssertTrue(row.contains(cell), "a model's row lost \(cell)")
         }
@@ -416,7 +416,7 @@ final class SettingsStackWiringTests: XCTestCase {
         let cell = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                   from: "struct ModelTierCell: View {", to: "struct ModelLearnedMarks: View {"))
         XCTAssertTrue(cell.contains("#if !os(iOS)\n            ModelLearnedMarks(model: model)\n            #endif"))
-        XCTAssertTrue(code(try appSource("Views/ModelRoutingViews.swift")).contains("let texts = SubagentSettings.learnedTexts(model)"))
+        XCTAssertTrue(code(try appSource("Views/ModelRoutingViews.swift")).contains("let texts = SubagentSettings.learnedTexts(model, l10n: l10n)"))
 
         let pages = code(try slice(try appSource("Views/SettingsSheet.swift"),
                                    from: "private struct SettingsPageView: View {", to: "// MARK: - The list"))

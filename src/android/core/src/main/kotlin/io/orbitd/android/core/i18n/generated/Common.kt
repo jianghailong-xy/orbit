@@ -189,6 +189,8 @@ object Common {
     const val statusFailed = "common.statusFailed"
     const val statusCancelled = "common.statusCancelled"
     const val statusTrash = "common.statusTrash"
+    const val edit = "common.edit"
+    const val clear = "common.clear"
 }
 
 internal val commonEn: Map<String, List<Node>> = mapOf(
@@ -377,6 +379,8 @@ internal val commonEn: Map<String, List<Node>> = mapOf(
     "common.statusFailed" to listOf(Node.Text("Failed")),
     "common.statusCancelled" to listOf(Node.Text("Cancelled")),
     "common.statusTrash" to listOf(Node.Text("Trash")),
+    "common.edit" to listOf(Node.Text("Edit")),
+    "common.clear" to listOf(Node.Text("Clear")),
 )
 
 internal val commonZhHans: Map<String, List<Node>> = mapOf(
@@ -565,4 +569,6 @@ internal val commonZhHans: Map<String, List<Node>> = mapOf(
     "common.statusFailed" to listOf(Node.Text("失败")),
     "common.statusCancelled" to listOf(Node.Text("已取消")),
     "common.statusTrash" to listOf(Node.Text("废纸篓")),
+    "common.edit" to listOf(Node.Text("编辑")),
+    "common.clear" to listOf(Node.Text("清除")),
 )

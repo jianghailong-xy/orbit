@@ -159,13 +159,18 @@ final class SettingsCopyParityTests: XCTestCase {
 
     /// Route by tier: the web Model routing page's switch, with its title and full hint.
     func testSmartModelSelectionSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.modelRouting)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.modelRouting.title}", in: Self.modelRouting)
+        assertSays(page, "title={t('settings.routeByTier')}", in: Self.modelRouting)
+        assertSays(page, "tooltip={t('settings.routeByTierFull')}", in: Self.modelRouting)
         assertSays(try web(Self.settingsRows), "'modelRouting', '/settings/providers/routing', '\(SettingsCopy.smartModelSelection)',", in: Self.settingsRows)
-        assertSays(page, "full: \"\(SettingsCopy.smartModelSelectionHint)\",", in: Self.modelRouting)
         assertSays(page, "checked={prefs.modelRouting !== false}", in: Self.modelRouting)
         assertSays(page, "save.mutate({ modelRouting: v })", in: Self.modelRouting)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.routeByTier), SettingsCopy.smartModelSelection)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.routeByTierFull), SettingsCopy.smartModelSelectionHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.routeByTier).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.routeByTierFull).isEmpty)
     }
 
     /// Session recaps (0418): the web General page's switch, with its title and full hint — the same

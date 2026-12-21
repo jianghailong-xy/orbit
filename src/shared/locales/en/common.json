@@ -183,5 +183,7 @@
   "statusCompleted": "Completed",
   "statusFailed": "Failed",
   "statusCancelled": "Cancelled",
-  "statusTrash": "Trash"
+  "statusTrash": "Trash",
+  "edit": "Edit",
+  "clear": "Clear"
 }

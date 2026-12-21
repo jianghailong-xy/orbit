@@ -707,6 +707,105 @@ extension OrbitL10n {
         public static let secretsSpanHour = "settings.secretsSpanHour"
         public static let secretsSpanDay = "settings.secretsSpanDay"
         public static let secretsSpanAgo = "settings.secretsSpanAgo"
+        public static let modelRoutingDescription = "settings.modelRoutingDescription"
+        public static let modelRoutingSectionRouting = "settings.modelRoutingSectionRouting"
+        public static let modelRoutingSectionModels = "settings.modelRoutingSectionModels"
+        public static let optimizeForFull = "settings.optimizeForFull"
+        public static let modelRoutingPeriod = "settings.modelRoutingPeriod"
+        public static let modelRoutingPeriod7d = "settings.modelRoutingPeriod7d"
+        public static let modelRoutingPeriod30d = "settings.modelRoutingPeriod30d"
+        public static let modelRoutingPeriodAll = "settings.modelRoutingPeriodAll"
+        public static let modelRoutingAgent = "settings.modelRoutingAgent"
+        public static let modelRoutingAllAgents = "settings.modelRoutingAllAgents"
+        public static let modelRoutingTabSubagents = "settings.modelRoutingTabSubagents"
+        public static let modelRoutingTabWorkflows = "settings.modelRoutingTabWorkflows"
+        public static let modelRoutingLoadFailed = "settings.modelRoutingLoadFailed"
+        public static let modelRoutingQuotaPace7d = "settings.modelRoutingQuotaPace7d"
+        public static let modelRoutingQuotaPace30d = "settings.modelRoutingQuotaPace30d"
+        public static let modelRoutingQuotaPaceAll = "settings.modelRoutingQuotaPaceAll"
+        public static let modelRoutingNoSubagents7d = "settings.modelRoutingNoSubagents7d"
+        public static let modelRoutingNoSubagents30d = "settings.modelRoutingNoSubagents30d"
+        public static let modelRoutingNoSubagentsAll = "settings.modelRoutingNoSubagentsAll"
+        public static let modelRoutingNoWorkflows7d = "settings.modelRoutingNoWorkflows7d"
+        public static let modelRoutingNoWorkflows30d = "settings.modelRoutingNoWorkflows30d"
+        public static let modelRoutingNoWorkflowsAll = "settings.modelRoutingNoWorkflowsAll"
+        public static let modelRoutingRunsCount = "settings.modelRoutingRunsCount"
+        public static let modelRoutingWorkflowCallsOfThem = "settings.modelRoutingWorkflowCallsOfThem"
+        public static let modelRoutingDonePercent = "settings.modelRoutingDonePercent"
+        public static let modelRoutingDonePercentRich = "settings.modelRoutingDonePercentRich"
+        public static let modelRoutingMovedOnCount = "settings.modelRoutingMovedOnCount"
+        public static let modelRoutingWithoutSizePercent = "settings.modelRoutingWithoutSizePercent"
+        public static let modelRoutingModelsOutsideTier = "settings.modelRoutingModelsOutsideTier"
+        public static let modelRoutingColModel = "settings.modelRoutingColModel"
+        public static let modelRoutingColTier = "settings.modelRoutingColTier"
+        public static let modelRoutingColQuality = "settings.modelRoutingColQuality"
+        public static let modelRoutingColPrice = "settings.modelRoutingColPrice"
+        public static let modelRoutingColRanAt = "settings.modelRoutingColRanAt"
+        public static let modelRoutingColRuns = "settings.modelRoutingColRuns"
+        public static let modelRoutingColDone = "settings.modelRoutingColDone"
+        public static let modelRoutingColCost = "settings.modelRoutingColCost"
+        public static let modelRoutingColWorkflow = "settings.modelRoutingColWorkflow"
+        public static let modelRoutingColCalls = "settings.modelRoutingColCalls"
+        public static let modelRoutingColFailed = "settings.modelRoutingColFailed"
+        public static let modelRoutingColDuration = "settings.modelRoutingColDuration"
+        public static let modelRoutingRoutedByTier = "settings.modelRoutingRoutedByTier"
+        public static let modelRoutingCalledByName = "settings.modelRoutingCalledByName"
+        public static let modelRoutingCalledByNameNote = "settings.modelRoutingCalledByNameNote"
+        public static let modelRoutingNotRouted = "settings.modelRoutingNotRouted"
+        public static let modelRoutingNamed = "settings.modelRoutingNamed"
+        public static let modelRoutingNoRuns = "settings.modelRoutingNoRuns"
+        public static let modelRoutingNoModel = "settings.modelRoutingNoModel"
+        public static let modelRoutingNoTierNoRuns = "settings.modelRoutingNoTierNoRuns"
+        public static let modelRoutingAccountsCount = "settings.modelRoutingAccountsCount"
+        public static let modelRoutingOutsideItsTier = "settings.modelRoutingOutsideItsTier"
+        public static let modelRoutingRunsOutsideTier = "settings.modelRoutingRunsOutsideTier"
+        public static let modelRoutingNoTierRoutedTimes = "settings.modelRoutingNoTierRoutedTimes"
+        public static let modelRoutingRunsAtOutside = "settings.modelRoutingRunsAtOutside"
+        public static let modelRoutingBarAriaLabel = "settings.modelRoutingBarAriaLabel"
+        public static let modelRoutingBarSegmentOutside = "settings.modelRoutingBarSegmentOutside"
+        public static let modelRoutingBarTooltip = "settings.modelRoutingBarTooltip"
+        public static let modelRoutingBarTooltipDone = "settings.modelRoutingBarTooltipDone"
+        public static let modelRoutingFiguresDone = "settings.modelRoutingFiguresDone"
+        public static let modelRoutingFiguresA11y = "settings.modelRoutingFiguresA11y"
+        public static let modelRoutingSubagentsFoot = "settings.modelRoutingSubagentsFoot"
+        public static let modelRoutingWorkflowsTotals = "settings.modelRoutingWorkflowsTotals"
+        public static let modelRoutingWorkflowsCount = "settings.modelRoutingWorkflowsCount"
+        public static let modelRoutingCallsCount = "settings.modelRoutingCallsCount"
+        public static let modelRoutingRunningCount = "settings.modelRoutingRunningCount"
+        public static let modelRoutingWorkflowsFoot = "settings.modelRoutingWorkflowsFoot"
+        public static let subagentsGroup = "settings.subagentsGroup"
+        public static let subagentsEnabledDetail = "settings.subagentsEnabledDetail"
+        public static let subagentsWorkflows = "settings.subagentsWorkflows"
+        public static let subagentsWorkflowsDetail = "settings.subagentsWorkflowsDetail"
+        public static let subagentsWorkflowsNeedsSubagents = "settings.subagentsWorkflowsNeedsSubagents"
+        public static let subagentsProviders = "settings.subagentsProviders"
+        public static let subagentsProvidersDetail = "settings.subagentsProvidersDetail"
+        public static let subagentsProvidersAllowedCount = "settings.subagentsProvidersAllowedCount"
+        public static let subagentsProvidersLine = "settings.subagentsProvidersLine"
+        public static let subagentsProvidersLoadFailed = "settings.subagentsProvidersLoadFailed"
+        public static let subagentsSaveBlockedFailed = "settings.subagentsSaveBlockedFailed"
+        public static let subagentsTierSaveFailed = "settings.subagentsTierSaveFailed"
+        public static let subagentsNotSet = "settings.subagentsNotSet"
+        public static let subagentsAllLevels = "settings.subagentsAllLevels"
+        public static let subagentsInheritsUnmeasured = "settings.subagentsInheritsUnmeasured"
+        public static let subagentsLearnedAdded = "settings.subagentsLearnedAdded"
+        public static let subagentsLearnedRemoved = "settings.subagentsLearnedRemoved"
+        public static let subagentsSubscription = "settings.subagentsSubscription"
+        public static let subagentsYours = "settings.subagentsYours"
+        public static let subagentsVaries = "settings.subagentsVaries"
+        public static let subagentsTierOfAria = "settings.subagentsTierOfAria"
+        public static let subagentsTierOfHelp = "settings.subagentsTierOfHelp"
+        public static let subagentsNotEnoughRatings = "settings.subagentsNotEnoughRatings"
+        public static let subagentsNotEnoughTasks = "settings.subagentsNotEnoughTasks"
+        public static let subagentsNoRunsYet = "settings.subagentsNoRunsYet"
+        public static let subagentsNotEnoughData = "settings.subagentsNotEnoughData"
+        public static let subagentsQualitySubagentsLine = "settings.subagentsQualitySubagentsLine"
+        public static let subagentsQualityRatedBy = "settings.subagentsQualityRatedBy"
+        public static let subagentsQualityTasksLine = "settings.subagentsQualityTasksLine"
+        public static let subagentsQualityRatedShort = "settings.subagentsQualityRatedShort"
+        public static let subagentsQualityDetailSubagents = "settings.subagentsQualityDetailSubagents"
+        public static let subagentsQualityDetailTasks = "settings.subagentsQualityDetailTasks"
+        public static let subagentsQualityFoot = "settings.subagentsQualityFoot"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -1416,6 +1515,105 @@ extension OrbitL10n {
         "settings.secretsSpanHour": [.arg("count"), .text(" h")],
         "settings.secretsSpanDay": [.arg("count"), .text(" d")],
         "settings.secretsSpanAgo": [.arg("span"), .text(" ago")],
+        "settings.modelRoutingDescription": [.text("Which tier each model takes SubAgent work at, and how that work went.")],
+        "settings.modelRoutingSectionRouting": [.text("Routing")],
+        "settings.modelRoutingSectionModels": [.text("Models")],
+        "settings.optimizeForFull": [.text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")],
+        "settings.modelRoutingPeriod": [.text("Period")],
+        "settings.modelRoutingPeriod7d": [.text("Last 7 days")],
+        "settings.modelRoutingPeriod30d": [.text("Last 30 days")],
+        "settings.modelRoutingPeriodAll": [.text("All time")],
+        "settings.modelRoutingAgent": [.text("Agent")],
+        "settings.modelRoutingAllAgents": [.text("All agents")],
+        "settings.modelRoutingTabSubagents": [.text("SubAgents")],
+        "settings.modelRoutingTabWorkflows": [.text("Workflows")],
+        "settings.modelRoutingLoadFailed": [.text("Couldn’t load the report: "), .arg("reason")],
+        "settings.modelRoutingQuotaPace7d": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")]])],
+        "settings.modelRoutingQuotaPace30d": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine in the last 30 days, to spend quota that would otherwise reset unused.")]])],
+        "settings.modelRoutingQuotaPaceAll": [.plural("count", ["one": [.arg("count"), .text(" task run went to a subscription behind pace for its week or month, ahead of its agent's own engine, to spend quota that would otherwise reset unused.")], "other": [.arg("count"), .text(" task runs went to a subscription behind pace for its week or month, ahead of their agent's own engine, to spend quota that would otherwise reset unused.")]])],
+        "settings.modelRoutingNoSubagents7d": [.text("No SubAgents ran in the last 7 days.")],
+        "settings.modelRoutingNoSubagents30d": [.text("No SubAgents ran in the last 30 days.")],
+        "settings.modelRoutingNoSubagentsAll": [.text("No SubAgents ran yet.")],
+        "settings.modelRoutingNoWorkflows7d": [.text("No workflows ran in the last 7 days.")],
+        "settings.modelRoutingNoWorkflows30d": [.text("No workflows ran in the last 30 days.")],
+        "settings.modelRoutingNoWorkflowsAll": [.text("No workflows ran yet.")],
+        "settings.modelRoutingRunsCount": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])],
+        "settings.modelRoutingWorkflowCallsOfThem": [.plural("count", ["one": [.arg("count"), .text(" of them workflow call")], "other": [.arg("count"), .text(" of them workflow calls")]])],
+        "settings.modelRoutingDonePercent": [.arg("percent"), .text("% done")],
+        "settings.modelRoutingDonePercentRich": [.tag(0, [.arg("percent"), .text("%")]), .text(" done")],
+        "settings.modelRoutingMovedOnCount": [.arg("count"), .text(" moved on")],
+        "settings.modelRoutingWithoutSizePercent": [.arg("percent"), .text("% without a size")],
+        "settings.modelRoutingModelsOutsideTier": [.plural("count", ["one": [.text("1 model ran outside its tier")], "other": [.arg("count"), .text(" models ran outside their tiers")]])],
+        "settings.modelRoutingColModel": [.text("Model")],
+        "settings.modelRoutingColTier": [.text("Tier")],
+        "settings.modelRoutingColQuality": [.text("Quality")],
+        "settings.modelRoutingColPrice": [.text("Price / M out")],
+        "settings.modelRoutingColRanAt": [.text("Ran at")],
+        "settings.modelRoutingColRuns": [.text("Runs")],
+        "settings.modelRoutingColDone": [.text("Done")],
+        "settings.modelRoutingColCost": [.text("Cost")],
+        "settings.modelRoutingColWorkflow": [.text("Workflow")],
+        "settings.modelRoutingColCalls": [.text("Calls")],
+        "settings.modelRoutingColFailed": [.text("Failed")],
+        "settings.modelRoutingColDuration": [.text("Duration")],
+        "settings.modelRoutingRoutedByTier": [.text("Routed by tier")],
+        "settings.modelRoutingCalledByName": [.text("Called by name")],
+        "settings.modelRoutingCalledByNameNote": [.text("The SubAgent named its model, so no tier was picked.")],
+        "settings.modelRoutingNotRouted": [.text("Not routed")],
+        "settings.modelRoutingNamed": [.text("Named")],
+        "settings.modelRoutingNoRuns": [.text("No runs")],
+        "settings.modelRoutingNoModel": [.text("No model")],
+        "settings.modelRoutingNoTierNoRuns": [.plural("count", ["one": [.text("No tier, no runs · "), .arg("count"), .text(" model")], "other": [.text("No tier, no runs · "), .arg("count"), .text(" models")]])],
+        "settings.modelRoutingAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" account")], "other": [.arg("count"), .text(" accounts")]])],
+        "settings.modelRoutingOutsideItsTier": [.text("outside its tier")],
+        "settings.modelRoutingRunsOutsideTier": [.plural("count", ["one": [.arg("count"), .text(" run outside its tier")], "other": [.arg("count"), .text(" runs outside its tier")]])],
+        "settings.modelRoutingNoTierRoutedTimes": [.plural("count", ["one": [.text("No tier set, but routed "), .arg("count"), .text(" time")], "other": [.text("No tier set, but routed "), .arg("count"), .text(" times")]])],
+        "settings.modelRoutingRunsAtOutside": [.plural("count", ["one": [.arg("count"), .text(" run at "), .arg("at"), .text(", outside "), .arg("tiers")], "other": [.arg("count"), .text(" runs at "), .arg("at"), .text(", outside "), .arg("tiers")]])],
+        "settings.modelRoutingBarAriaLabel": [.text("Ran at "), .arg("label")],
+        "settings.modelRoutingBarSegmentOutside": [.arg("tier"), .text(" "), .arg("runs"), .text(" (outside its tier)")],
+        "settings.modelRoutingBarTooltip": [.arg("tier"), .text(": "), .arg("runs")],
+        "settings.modelRoutingBarTooltipDone": [.arg("tier"), .text(": "), .arg("runs"), .text(", "), .arg("percent"), .text("% done")],
+        "settings.modelRoutingFiguresDone": [.arg("done"), .text(" done")],
+        "settings.modelRoutingFiguresA11y": [.arg("ranAt"), .text(", Runs "), .arg("runs"), .text(", Done "), .arg("done"), .text(", Cost "), .arg("cost")],
+        "settings.modelRoutingSubagentsFoot": [.text("Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits.")],
+        "settings.modelRoutingWorkflowsTotals": [.tag(0, [.arg("runs")]), .text(" of "), .arg("workflows"), .text(" · "), .tag(1, [.arg("calls")]), .text(", "), .arg("failed"), .text(" failed · "), .tag(2, [.arg("cost")])],
+        "settings.modelRoutingWorkflowsCount": [.plural("count", ["one": [.arg("count"), .text(" workflow")], "other": [.arg("count"), .text(" workflows")]])],
+        "settings.modelRoutingCallsCount": [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])],
+        "settings.modelRoutingRunningCount": [.arg("count"), .text(" running")],
+        "settings.modelRoutingWorkflowsFoot": [.text("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")],
+        "settings.subagentsGroup": [.text("SubAgents")],
+        "settings.subagentsEnabledDetail": [.text("Let this agent hand work to other providers in the same folder.")],
+        "settings.subagentsWorkflows": [.text("Workflows")],
+        "settings.subagentsWorkflowsDetail": [.text("Let this agent run a script that starts many SubAgents and wakes it once.")],
+        "settings.subagentsWorkflowsNeedsSubagents": [.text("Needs SubAgents.")],
+        "settings.subagentsProviders": [.text("Providers")],
+        "settings.subagentsProvidersDetail": [.text("All enabled providers. Block one to keep SubAgents off it.")],
+        "settings.subagentsProvidersAllowedCount": [.arg("allowed"), .text(" of "), .arg("total")],
+        "settings.subagentsProvidersLine": [.arg("allowed"), .text(" of "), .arg("total"), .text(" enabled providers. Block one to keep SubAgents off it.")],
+        "settings.subagentsProvidersLoadFailed": [.text("Couldn't load providers")],
+        "settings.subagentsSaveBlockedFailed": [.text("Couldn't save blocked providers")],
+        "settings.subagentsTierSaveFailed": [.text("Couldn't save the tier")],
+        "settings.subagentsNotSet": [.text("Not set")],
+        "settings.subagentsAllLevels": [.text("S–XL by effort")],
+        "settings.subagentsInheritsUnmeasured": [.arg("tiers"), .text(" · Inherits "), .arg("row"), .text(" · Unmeasured")],
+        "settings.subagentsLearnedAdded": [.plural("count", ["one": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" · learned from "), .arg("count"), .text(" runs")]])],
+        "settings.subagentsLearnedRemoved": [.plural("count", ["one": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" run")], "other": [.arg("tier"), .text(" removed · learned from "), .arg("count"), .text(" runs")]])],
+        "settings.subagentsSubscription": [.text("Subscription")],
+        "settings.subagentsYours": [.text("Yours")],
+        "settings.subagentsVaries": [.text("Varies")],
+        "settings.subagentsTierOfAria": [.text("Tier of "), .arg("model"), .text(": "), .arg("text")],
+        "settings.subagentsTierOfHelp": [.text("Tier of "), .arg("model")],
+        "settings.subagentsNotEnoughRatings": [.text("Not enough ratings")],
+        "settings.subagentsNotEnoughTasks": [.text("Not enough tasks")],
+        "settings.subagentsNoRunsYet": [.text("No runs yet")],
+        "settings.subagentsNotEnoughData": [.text("Not enough data")],
+        "settings.subagentsQualitySubagentsLine": [.arg("rating"), .text(" · "), .arg("rated"), .text(" rated of "), .arg("runs")],
+        "settings.subagentsQualityRatedBy": [.text("Rated by "), .arg("raters")],
+        "settings.subagentsQualityTasksLine": [.arg("percent"), .text("% first pass · "), .arg("count"), .text(" tasks")],
+        "settings.subagentsQualityRatedShort": [.text("Rated "), .arg("rating"), .text(" ("), .arg("count"), .text(")")],
+        "settings.subagentsQualityDetailSubagents": [.text("SubAgents: "), .arg("text")],
+        "settings.subagentsQualityDetailTasks": [.text("Tasks: "), .arg("text")],
+        "settings.subagentsQualityFoot": [.text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -1746,7 +1944,7 @@ extension OrbitL10n {
         "settings.defaultPermission": [.text("默认权限")],
         "settings.defaultPermissionModeShort": [.text("新建会话默认使用的模式，除非在输入框中另行选择。")],
         "settings.defaultPermissionModeFull": [.text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")],
-        "settings.routeByTier": [.text("按级别路由")],
+        "settings.routeByTier": [.text("按层级路由")],
         "settings.routeByTierShort": [.text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")],
         "settings.routeByTierFull": [.text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")],
         "settings.optimizeFor": [.text("优化目标")],
@@ -2125,5 +2323,104 @@ extension OrbitL10n {
         "settings.secretsSpanHour": [.arg("count"), .text(" 小时")],
         "settings.secretsSpanDay": [.arg("count"), .text(" 天")],
         "settings.secretsSpanAgo": [.arg("span"), .text("前")],
+        "settings.modelRoutingDescription": [.text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")],
+        "settings.modelRoutingSectionRouting": [.text("路由")],
+        "settings.modelRoutingSectionModels": [.text("模型")],
+        "settings.optimizeForFull": [.text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")],
+        "settings.modelRoutingPeriod": [.text("时间范围")],
+        "settings.modelRoutingPeriod7d": [.text("最近 7 天")],
+        "settings.modelRoutingPeriod30d": [.text("最近 30 天")],
+        "settings.modelRoutingPeriodAll": [.text("全部时间")],
+        "settings.modelRoutingAgent": [.text("Agent")],
+        "settings.modelRoutingAllAgents": [.text("所有 Agent")],
+        "settings.modelRoutingTabSubagents": [.text("SubAgents")],
+        "settings.modelRoutingTabWorkflows": [.text("工作流")],
+        "settings.modelRoutingLoadFailed": [.text("无法加载报告："), .arg("reason")],
+        "settings.modelRoutingQuotaPace7d": [.plural("count", ["one": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 7 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
+        "settings.modelRoutingQuotaPace30d": [.plural("count", ["one": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("最近 30 天有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
+        "settings.modelRoutingQuotaPaceAll": [.plural("count", ["one": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于该 Agent 自身引擎），以用尽即将重置的配额。")], "other": [.text("共有 "), .arg("count"), .text(" 次任务运行优先分配给了周或月配额消耗滞后的订阅（早于各 Agent 自身引擎），以用尽即将重置的配额。")]])],
+        "settings.modelRoutingNoSubagents7d": [.text("最近 7 天没有 SubAgent 运行。")],
+        "settings.modelRoutingNoSubagents30d": [.text("最近 30 天没有 SubAgent 运行。")],
+        "settings.modelRoutingNoSubagentsAll": [.text("尚未有 SubAgent 运行。")],
+        "settings.modelRoutingNoWorkflows7d": [.text("最近 7 天没有工作流运行。")],
+        "settings.modelRoutingNoWorkflows30d": [.text("最近 30 天没有工作流运行。")],
+        "settings.modelRoutingNoWorkflowsAll": [.text("尚未有工作流运行。")],
+        "settings.modelRoutingRunsCount": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])],
+        "settings.modelRoutingWorkflowCallsOfThem": [.plural("count", ["one": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")], "other": [.text("其中 "), .arg("count"), .text(" 次为工作流调用")]])],
+        "settings.modelRoutingDonePercent": [.arg("percent"), .text("% 完成")],
+        "settings.modelRoutingDonePercentRich": [.tag(0, [.arg("percent"), .text("%")]), .text(" 完成")],
+        "settings.modelRoutingMovedOnCount": [.arg("count"), .text(" 次切换")],
+        "settings.modelRoutingWithoutSizePercent": [.arg("percent"), .text("% 未指定规模")],
+        "settings.modelRoutingModelsOutsideTier": [.plural("count", ["one": [.text("1 个模型超出其层级运行")], "other": [.arg("count"), .text(" 个模型超出其层级运行")]])],
+        "settings.modelRoutingColModel": [.text("模型")],
+        "settings.modelRoutingColTier": [.text("层级")],
+        "settings.modelRoutingColQuality": [.text("质量")],
+        "settings.modelRoutingColPrice": [.text("价格 / 百万输出")],
+        "settings.modelRoutingColRanAt": [.text("运行层级")],
+        "settings.modelRoutingColRuns": [.text("运行次数")],
+        "settings.modelRoutingColDone": [.text("完成率")],
+        "settings.modelRoutingColCost": [.text("费用")],
+        "settings.modelRoutingColWorkflow": [.text("工作流")],
+        "settings.modelRoutingColCalls": [.text("调用次数")],
+        "settings.modelRoutingColFailed": [.text("失败")],
+        "settings.modelRoutingColDuration": [.text("耗时")],
+        "settings.modelRoutingRoutedByTier": [.text("按层级路由")],
+        "settings.modelRoutingCalledByName": [.text("按名称调用")],
+        "settings.modelRoutingCalledByNameNote": [.text("该 SubAgent 指定了模型名称，因此未按层级选择。")],
+        "settings.modelRoutingNotRouted": [.text("未路由")],
+        "settings.modelRoutingNamed": [.text("已指定")],
+        "settings.modelRoutingNoRuns": [.text("无运行")],
+        "settings.modelRoutingNoModel": [.text("无模型")],
+        "settings.modelRoutingNoTierNoRuns": [.plural("count", ["one": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")], "other": [.text("未设层级且无运行 · "), .arg("count"), .text(" 个模型")]])],
+        "settings.modelRoutingAccountsCount": [.plural("count", ["one": [.arg("count"), .text(" 个账号")], "other": [.arg("count"), .text(" 个账号")]])],
+        "settings.modelRoutingOutsideItsTier": [.text("超出其层级")],
+        "settings.modelRoutingRunsOutsideTier": [.plural("count", ["one": [.arg("count"), .text(" 次超出其层级运行")], "other": [.arg("count"), .text(" 次超出其层级运行")]])],
+        "settings.modelRoutingNoTierRoutedTimes": [.plural("count", ["one": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")], "other": [.text("未设置层级，但被路由了 "), .arg("count"), .text(" 次")]])],
+        "settings.modelRoutingRunsAtOutside": [.plural("count", ["one": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")], "other": [.arg("count"), .text(" 次运行于 "), .arg("at"), .text("，超出 "), .arg("tiers")]])],
+        "settings.modelRoutingBarAriaLabel": [.text("运行层级 "), .arg("label")],
+        "settings.modelRoutingBarSegmentOutside": [.arg("tier"), .text(" "), .arg("runs"), .text("（超出其层级）")],
+        "settings.modelRoutingBarTooltip": [.arg("tier"), .text("："), .arg("runs")],
+        "settings.modelRoutingBarTooltipDone": [.arg("tier"), .text("："), .arg("runs"), .text("，"), .arg("percent"), .text("% 完成")],
+        "settings.modelRoutingFiguresDone": [.arg("done"), .text(" 完成")],
+        "settings.modelRoutingFiguresA11y": [.arg("ranAt"), .text("，运行 "), .arg("runs"), .text("，完成率 "), .arg("done"), .text("，费用 "), .arg("cost")],
+        "settings.modelRoutingSubagentsFoot": [.text("每次运行均计入 Orbit 为其选择的模型（包括工作流调用）；“运行层级”按实际路由层级拆分运行次数。“完成率”：已结束且完成的运行占比。“切换”：所选模型触发用量上限后转由下一模型继续。“未指定规模”：调用未提供规模，因而沿用该类型的默认层级。多账号下的模型可展开查看各账号。预设层级与价格遵循目录配置。未设层级的模型仍可运行 SubAgent，优先级低于所有层级匹配的模型。")],
+        "settings.modelRoutingWorkflowsTotals": [.tag(0, [.arg("runs")]), .text("（共 "), .arg("workflows"), .text("）· "), .tag(1, [.arg("calls")]), .text("，"), .arg("failed"), .text(" 次失败 · "), .tag(2, [.arg("cost")])],
+        "settings.modelRoutingWorkflowsCount": [.plural("count", ["one": [.arg("count"), .text(" 个工作流")], "other": [.arg("count"), .text(" 个工作流")]])],
+        "settings.modelRoutingCallsCount": [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])],
+        "settings.modelRoutingRunningCount": [.arg("count"), .text(" 个运行中")],
+        "settings.modelRoutingWorkflowsFoot": [.text("工作流的调用属于 SubAgent 运行，因此也会计入 SubAgents 统计。“失败”：未完成即结束的调用。“耗时”：已结束运行的中位耗时。")],
+        "settings.subagentsGroup": [.text("SubAgents")],
+        "settings.subagentsEnabledDetail": [.text("允许此 Agent 在同一目录下将工作委派给其他提供商。")],
+        "settings.subagentsWorkflows": [.text("工作流")],
+        "settings.subagentsWorkflowsDetail": [.text("允许此 Agent 运行脚本以启动多个 SubAgent 并在完成时统一唤醒。")],
+        "settings.subagentsWorkflowsNeedsSubagents": [.text("需要先开启 SubAgents。")],
+        "settings.subagentsProviders": [.text("提供商")],
+        "settings.subagentsProvidersDetail": [.text("所有已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")],
+        "settings.subagentsProvidersAllowedCount": [.arg("allowed"), .text(" / "), .arg("total")],
+        "settings.subagentsProvidersLine": [.text("已允许 "), .arg("allowed"), .text(" / "), .arg("total"), .text(" 个已启用的提供商。屏蔽某一项即可阻止 SubAgent 使用它。")],
+        "settings.subagentsProvidersLoadFailed": [.text("无法加载提供商")],
+        "settings.subagentsSaveBlockedFailed": [.text("无法保存屏蔽的提供商")],
+        "settings.subagentsTierSaveFailed": [.text("无法保存层级")],
+        "settings.subagentsNotSet": [.text("未设置")],
+        "settings.subagentsAllLevels": [.text("S–XL（按推理强度）")],
+        "settings.subagentsInheritsUnmeasured": [.arg("tiers"), .text(" · 继承自 "), .arg("row"), .text(" · 未实测")],
+        "settings.subagentsLearnedAdded": [.plural("count", ["one": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])],
+        "settings.subagentsLearnedRemoved": [.plural("count", ["one": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")], "other": [.text("已移除 "), .arg("tier"), .text(" · 基于 "), .arg("count"), .text(" 次运行学习")]])],
+        "settings.subagentsSubscription": [.text("订阅")],
+        "settings.subagentsYours": [.text("自定义")],
+        "settings.subagentsVaries": [.text("各有不同")],
+        "settings.subagentsTierOfAria": [.arg("model"), .text(" 的层级："), .arg("text")],
+        "settings.subagentsTierOfHelp": [.arg("model"), .text(" 的层级")],
+        "settings.subagentsNotEnoughRatings": [.text("评分不足")],
+        "settings.subagentsNotEnoughTasks": [.text("任务不足")],
+        "settings.subagentsNoRunsYet": [.text("暂无运行")],
+        "settings.subagentsNotEnoughData": [.text("数据不足")],
+        "settings.subagentsQualitySubagentsLine": [.arg("rating"), .text(" · 已评 "), .arg("rated"), .text(" / "), .arg("runs"), .text(" 次")],
+        "settings.subagentsQualityRatedBy": [.text("评分来源："), .arg("raters")],
+        "settings.subagentsQualityTasksLine": [.text("首次通过率 "), .arg("percent"), .text("% · "), .arg("count"), .text(" 个任务")],
+        "settings.subagentsQualityRatedShort": [.text("评分 "), .arg("rating"), .text(" ("), .arg("count"), .text(")")],
+        "settings.subagentsQualityDetailSubagents": [.text("SubAgents："), .arg("text")],
+        "settings.subagentsQualityDetailTasks": [.text("任务："), .arg("text")],
+        "settings.subagentsQualityFoot": [.text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")],
     ]
 }

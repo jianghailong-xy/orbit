@@ -183,5 +183,7 @@
   "statusCompleted": "已完成",
   "statusFailed": "失败",
   "statusCancelled": "已取消",
-  "statusTrash": "废纸篓"
+  "statusTrash": "废纸篓",
+  "edit": "编辑",
+  "clear": "清除"
 }

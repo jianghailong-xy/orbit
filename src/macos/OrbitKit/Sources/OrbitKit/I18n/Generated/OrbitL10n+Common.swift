@@ -186,6 +186,8 @@ extension OrbitL10n {
         public static let statusFailed = "common.statusFailed"
         public static let statusCancelled = "common.statusCancelled"
         public static let statusTrash = "common.statusTrash"
+        public static let edit = "common.edit"
+        public static let clear = "common.clear"
     }
 
     static let commonEn: [String: [Node]] = [
@@ -374,6 +376,8 @@ extension OrbitL10n {
         "common.statusFailed": [.text("Failed")],
         "common.statusCancelled": [.text("Cancelled")],
         "common.statusTrash": [.text("Trash")],
+        "common.edit": [.text("Edit")],
+        "common.clear": [.text("Clear")],
     ]
 
     static let commonZhHans: [String: [Node]] = [
@@ -562,5 +566,7 @@ extension OrbitL10n {
         "common.statusFailed": [.text("失败")],
         "common.statusCancelled": [.text("已取消")],
         "common.statusTrash": [.text("废纸篓")],
+        "common.edit": [.text("编辑")],
+        "common.clear": [.text("清除")],
     ]
 }

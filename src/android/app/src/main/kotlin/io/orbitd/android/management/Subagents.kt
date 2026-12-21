@@ -19,6 +19,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Locale
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
@@ -88,34 +93,34 @@ internal data class SubagentSettings(val enabled: Boolean, val workflowsEnabled:
 
 /** The SubAgents settings and the models' tiers Model routing lists (docs/subagent-design.md §7, docs/mocks/subagent/05.png). */
 internal object Subagents {
-    const val GROUP = "SubAgents"
-    const val SWITCH = "SubAgents"
-    const val SWITCH_DETAIL = "Let this agent hand work to other providers in the same folder."
-    const val WORKFLOWS = "Workflows"
-    const val WORKFLOWS_DETAIL = "Let this agent run a script that starts many SubAgents and wakes it once."
+    private val EN = OrbitL10n(UiLanguage.EN)
+
+    val GROUP: String get() = EN.t(Settings.subagentsGroup)
+    val SWITCH: String get() = EN.t(Settings.subagentsGroup)
+    val SWITCH_DETAIL: String get() = EN.t(Settings.subagentsEnabledDetail)
+    val WORKFLOWS: String get() = EN.t(Settings.subagentsWorkflows)
+    val WORKFLOWS_DETAIL: String get() = EN.t(Settings.subagentsWorkflowsDetail)
     /** Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign). */
-    const val WORKFLOWS_NEEDS_SUBAGENTS = "Needs SubAgents."
-    const val PROVIDERS = "Providers"
-    const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
-    const val NOT_SET = "Not set"
-    const val SUBSCRIPTION = "Subscription"
-    const val CLEAR = "Clear"
+    val WORKFLOWS_NEEDS_SUBAGENTS: String get() = EN.t(Settings.subagentsWorkflowsNeedsSubagents)
+    val PROVIDERS: String get() = EN.t(Settings.subagentsProviders)
+    val PROVIDERS_DETAIL: String get() = EN.t(Settings.subagentsProvidersDetail)
+    val NOT_SET: String get() = EN.t(Settings.subagentsNotSet)
+    val SUBSCRIPTION: String get() = EN.t(Settings.subagentsSubscription)
+    val CLEAR: String get() = EN.t(Common.clear)
     /** The tag after a tier the owner set (board 2026-11-20). */
-    const val YOURS = "Yours"
-    const val EDIT = "Edit"
-    const val PROVIDERS_LOAD_FAILED = "Couldn't load providers"
-    const val SAVE_BLOCKED_FAILED = "Couldn't save blocked providers"
-    const val TIER_SAVE_FAILED = "Couldn't save the tier"
-    const val QUALITY = "Quality"
-    const val NOT_ENOUGH_RATINGS = "Not enough ratings"
-    const val NOT_ENOUGH_TASKS = "Not enough tasks"
-    const val NO_RUNS_YET = "No runs yet"
-    const val NOT_ENOUGH_DATA = "Not enough data"
+    val YOURS: String get() = EN.t(Settings.subagentsYours)
+    val EDIT: String get() = EN.t(Common.edit)
+    val PROVIDERS_LOAD_FAILED: String get() = EN.t(Settings.subagentsProvidersLoadFailed)
+    val SAVE_BLOCKED_FAILED: String get() = EN.t(Settings.subagentsSaveBlockedFailed)
+    val TIER_SAVE_FAILED: String get() = EN.t(Settings.subagentsTierSaveFailed)
+    val QUALITY: String get() = EN.t(Settings.modelRoutingColQuality)
+    val NOT_ENOUGH_RATINGS: String get() = EN.t(Settings.subagentsNotEnoughRatings)
+    val NOT_ENOUGH_TASKS: String get() = EN.t(Settings.subagentsNotEnoughTasks)
+    val NO_RUNS_YET: String get() = EN.t(Settings.subagentsNoRunsYet)
+    val NOT_ENOUGH_DATA: String get() = EN.t(Settings.subagentsNotEnoughData)
     /** A model's Tier or Price when its accounts differ. */
-    const val VARIES = "Varies"
-    const val QUALITY_FOOTER = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, " +
-        "recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at " +
-        "capacity are left out."
+    val VARIES: String get() = EN.t(Settings.subagentsVaries)
+    val QUALITY_FOOTER: String get() = EN.t(Settings.subagentsQualityFoot)
     val LEVELS = listOf("S", "M", "L", "XL")
 
     fun decode(body: JsonElement): List<SubagentProvider> = ((body as? JsonObject)?.list("providers")).orEmpty().mapNotNull { row ->
@@ -136,16 +141,17 @@ internal object Subagents {
     /** users/me's preferences.subagentBlockedProviders; absent is none blocked. */
     fun blocked(user: JsonElement): List<String> = (user as? JsonObject)?.obj("preferences")?.strings("subagentBlockedProviders").orEmpty()
 
-    fun tierText(levels: List<String>) = when {
-        levels.isEmpty() -> NOT_SET
-        levels.containsAll(LEVELS) -> "S–XL by effort"
+    fun tierText(levels: List<String>, l10n: OrbitL10n = EN) = when {
+        levels.isEmpty() -> l10n.t(Settings.subagentsNotSet)
+        levels.containsAll(LEVELS) -> l10n.t(Settings.subagentsAllLevels)
         else -> levels.joinToString(" · ")
     }
 
     /** A model's Tier cell: [tierText], and for a later version that inherits its row's tiers "<tiers> · Inherits <row> · Unmeasured"
      *  (docs/model-tier-table-design.md §6). */
-    fun modelTierText(model: SubagentTierModel) =
-        if (inherits(model)) "${tierText(model.levels)} · Inherits ${model.inheritedFrom} · Unmeasured" else tierText(model.levels)
+    fun modelTierText(model: SubagentTierModel, l10n: OrbitL10n = EN) =
+        if (inherits(model)) l10n.t(Settings.subagentsInheritsUnmeasured, mapOf("tiers" to tierText(model.levels, l10n), "row" to model.inheritedFrom.orEmpty()))
+        else tierText(model.levels, l10n)
 
     /** Whether the model takes its tiers from a model tier table row as a later version: its Tier cell reads as a warning. */
     fun inherits(model: SubagentTierModel) = model.levels.isNotEmpty() && model.inheritedFrom != null
@@ -166,23 +172,35 @@ internal object Subagents {
 
     /** The mark of a tier performance set (board model-tier-adaptive part 6): "L · learned from 32 runs", or
      *  "XL removed · learned from 16 runs". */
-    fun learnedTexts(model: SubagentTierModel) = model.learned.map {
-        "${it.tier}${if (it.removed) " removed" else ""} · learned from ${it.runs} run${if (it.runs == 1) "" else "s"}"
+    fun learnedTexts(model: SubagentTierModel, l10n: OrbitL10n = EN) = model.learned.map {
+        l10n.t(
+            if (it.removed) Settings.subagentsLearnedRemoved else Settings.subagentsLearnedAdded,
+            mapOf("tier" to it.tier, "count" to it.runs),
+        )
     }
 
     /** A model's Quality cell: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks", each "Not enough …" below its minimum, and
      *  "Rated by Opus 5.5 (18)" for the SubAgents line where there is an average. */
-    fun qualityLines(quality: SubagentQuality): QualityLines {
+    fun qualityLines(quality: SubagentQuality, l10n: OrbitL10n = EN): QualityLines {
         val raters = quality.raters.joinToString(" · ") { "${it.label ?: it.provider} (${it.count})" }
         return QualityLines(
             empty = quality.runCount == 0 && quality.completedTaskCount == 0,
             subagents = quality.averageRating?.let {
-                QualityLine(String.format(Locale.US, "%.1f · %d rated of %d", it, quality.ratedCount, quality.runCount), false)
-            } ?: QualityLine(NOT_ENOUGH_RATINGS, true),
-            raters = if (quality.averageRating != null && raters.isNotEmpty()) "Rated by $raters" else null,
+                QualityLine(
+                    l10n.t(
+                        Settings.subagentsQualitySubagentsLine,
+                        mapOf("rating" to String.format(Locale.US, "%.1f", it), "rated" to quality.ratedCount, "runs" to quality.runCount),
+                    ),
+                    false,
+                )
+            } ?: QualityLine(l10n.t(Settings.subagentsNotEnoughRatings), true),
+            raters = if (quality.averageRating != null && raters.isNotEmpty()) l10n.t(Settings.subagentsQualityRatedBy, mapOf("raters" to raters)) else null,
             tasks = quality.firstPassRate?.let {
-                QualityLine("${Math.round(it * 100)}% first pass · ${quality.completedTaskCount} tasks", false)
-            } ?: QualityLine(NOT_ENOUGH_TASKS, true),
+                QualityLine(
+                    l10n.t(Settings.subagentsQualityTasksLine, mapOf("percent" to Math.round(it * 100), "count" to quality.completedTaskCount)),
+                    false,
+                )
+            } ?: QualityLine(l10n.t(Settings.subagentsNotEnoughTasks), true),
         )
     }
 
@@ -200,31 +218,42 @@ internal object Subagents {
     }
 
     /** A model's Quality on one line (web's qualitySummary). */
-    fun qualitySummary(quality: SubagentQuality): QualitySummary {
-        val lines = qualityLines(quality)
-        if (lines.empty) return QualitySummary(NO_RUNS_YET, true, null)
+    fun qualitySummary(quality: SubagentQuality, l10n: OrbitL10n = EN): QualitySummary {
+        val lines = qualityLines(quality, l10n)
+        if (lines.empty) return QualitySummary(l10n.t(Settings.subagentsNoRunsYet), true, null)
         val parts = listOfNotNull(
-            quality.averageRating?.let { String.format(Locale.US, "Rated %.1f (%d)", it, quality.ratedCount) },
-            quality.firstPassRate?.let { "${Math.round(it * 100)}% first pass · ${quality.completedTaskCount} tasks" },
+            quality.averageRating?.let {
+                l10n.t(Settings.subagentsQualityRatedShort, mapOf("rating" to String.format(Locale.US, "%.1f", it), "count" to quality.ratedCount))
+            },
+            quality.firstPassRate?.let {
+                l10n.t(Settings.subagentsQualityTasksLine, mapOf("percent" to Math.round(it * 100), "count" to quality.completedTaskCount))
+            },
         )
-        val detail = listOfNotNull("SubAgents: ${lines.subagents.text}", "Tasks: ${lines.tasks.text}", lines.raters).joinToString("\n")
-        return if (parts.isEmpty()) QualitySummary(NOT_ENOUGH_DATA, true, detail) else QualitySummary(parts.joinToString(" · "), false, detail)
+        val detail = listOfNotNull(
+            l10n.t(Settings.subagentsQualityDetailSubagents, mapOf("text" to lines.subagents.text)),
+            l10n.t(Settings.subagentsQualityDetailTasks, mapOf("text" to lines.tasks.text)),
+            lines.raters,
+        ).joinToString("\n")
+        return if (parts.isEmpty()) QualitySummary(l10n.t(Settings.subagentsNotEnoughData), true, detail)
+        else QualitySummary(parts.joinToString(" · "), false, detail)
     }
 
-    fun priceText(model: SubagentTierModel, billing: String) = when {
+    fun priceText(model: SubagentTierModel, billing: String, l10n: OrbitL10n = EN) = when {
         model.outputPricePerMTok != null -> String.format(Locale.US, "$%.2f", model.outputPricePerMTok)
-        billing == "subscription" -> SUBSCRIPTION
+        billing == "subscription" -> l10n.t(Settings.subagentsSubscription)
         else -> "—"
     }
 
     /** "N of M": the providers SubAgents may use of all of them. */
-    fun allowedLine(providers: List<SubagentProvider>, blocked: Collection<String>) =
-        "${providers.count { it.slug !in blocked }} of ${providers.size}"
+    fun allowedLine(providers: List<SubagentProvider>, blocked: Collection<String>, l10n: OrbitL10n = EN) =
+        l10n.t(Settings.subagentsProvidersAllowedCount, mapOf("allowed" to providers.count { it.slug !in blocked }, "total" to providers.size))
 
     /** The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to keep SubAgents
      *  off it.", or the general line until the providers are read. Its button says Edit. */
-    fun providersLine(providers: List<SubagentProvider>?, blocked: Collection<String>) =
-        providers?.let { "${allowedLine(it, blocked)} enabled providers. Block one to keep SubAgents off it." } ?: PROVIDERS_DETAIL
+    fun providersLine(providers: List<SubagentProvider>?, blocked: Collection<String>, l10n: OrbitL10n = EN) =
+        providers?.let {
+            l10n.t(Settings.subagentsProvidersLine, mapOf("allowed" to it.count { p -> p.slug !in blocked }, "total" to it.size))
+        } ?: l10n.t(Settings.subagentsProvidersDetail)
 
     /** The blocked list after one provider's switch moves: on removes it, off adds it (once), at the end (iOS SubagentSettings.blocked). */
     fun blocked(blocked: List<String>, slug: String, allowed: Boolean): List<String> =
@@ -241,6 +270,7 @@ internal object Subagents {
 @Composable
 internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: (Boolean) -> Unit,
                               workflowsEnabled: Boolean, setWorkflowsEnabled: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
     var blocked by remember(api) { mutableStateOf<List<String>>(emptyList()) }
     var failure by remember(api) { mutableStateOf<String?>(null) }
@@ -250,14 +280,14 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
             blocked = Subagents.blocked(api.get("users/me"))
             providers = Subagents.decode(api.get("providers/subagent-tiers"))
             failure = null
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = Subagents.PROVIDERS_LOAD_FAILED }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = l10n.t(Settings.subagentsProvidersLoadFailed) }
     }
-    FormSection(Subagents.GROUP) {
+    FormSection(l10n.t(Settings.subagentsGroup)) {
         Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) { setEnabled(it) }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(Subagents.SWITCH)
-                Text(Subagents.SWITCH_DETAIL, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(l10n.t(Settings.subagentsGroup))
+                Text(l10n.t(Settings.subagentsEnabledDetail), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             }
             Switch(checked = enabled, onCheckedChange = null)
         }
@@ -267,8 +297,8 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
         Row(Modifier.fillMaxWidth().toggleable(workflows, enabled = enabled, role = Role.Switch) { setWorkflowsEnabled(it) }
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("↳ ${Subagents.WORKFLOWS}", color = if (enabled) Color.Unspecified else Ink.muted)
-                Text(if (enabled) Subagents.WORKFLOWS_DETAIL else Subagents.WORKFLOWS_NEEDS_SUBAGENTS,
+                Text("↳ ${l10n.t(Settings.subagentsWorkflows)}", color = if (enabled) Color.Unspecified else Ink.muted)
+                Text(l10n.t(if (enabled) Settings.subagentsWorkflowsDetail else Settings.subagentsWorkflowsNeedsSubagents),
                     style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             }
             Switch(checked = workflows, onCheckedChange = null, enabled = enabled)
@@ -277,13 +307,13 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(Subagents.PROVIDERS)
-                Text(Subagents.providersLine(providers, blocked), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(l10n.t(Settings.subagentsProviders))
+                Text(Subagents.providersLine(providers, blocked, l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
             }
             val listed = providers
             OutlinedButton(onClick = { editing = true }, enabled = listed != null, modifier = Modifier.testTag("subagent-providers")) {
-                Text(Subagents.EDIT, maxLines = 1)
+                Text(l10n.t(Common.edit), maxLines = 1)
             }
         }
     }
@@ -299,6 +329,7 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
 @Composable
 internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked: List<String>, onDismiss: () -> Unit,
                                      save: suspend (List<String>) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var list by remember { mutableStateOf(blocked) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -309,11 +340,11 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
         list = after; saving = true; failure = null
         scope.launch {
             try { save(after) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { list = before; failure = Subagents.SAVE_BLOCKED_FAILED }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { list = before; failure = l10n.t(Settings.subagentsSaveBlockedFailed) }
             finally { saving = false }
         }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(Subagents.PROVIDERS) }, text = {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(l10n.t(Settings.subagentsProviders)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             providers.forEach { provider ->
                 val allowed = provider.slug !in list
@@ -327,15 +358,16 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
                 }
             }
             failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
-            Text(Subagents.PROVIDERS_DETAIL, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text(l10n.t(Settings.subagentsProvidersDetail), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text(l10n.t(Common.done)) } })
 }
 
 @Composable
 internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
                      set: (String, String?) -> Unit) {
-    val text = Subagents.modelTierText(model)
+    val l10n = LocalOrbitL10n.current
+    val text = Subagents.modelTierText(model, l10n)
     val color = if (Subagents.inherits(model) || model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface
     val path = Subagents.tierPath(provider, model)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -353,13 +385,13 @@ internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, styl
                             onClick = { open = false; set(path, level) })
                     }
                     if (Subagents.offersClear(provider, model)) {
-                        DropdownMenuItem(text = { Text(Subagents.CLEAR) }, onClick = { open = false; set(path, null) })
+                        DropdownMenuItem(text = { Text(l10n.t(Common.clear)) }, onClick = { open = false; set(path, null) })
                     }
                 }
             }
         }
         // A tier the owner set (board 2026-11-20), as iOS draws it.
-        if (Subagents.showsYours(model)) Text(Subagents.YOURS,
+        if (Subagents.showsYours(model)) Text(l10n.t(Settings.subagentsYours),
             Modifier.border(1.dp, Ink.muted.copy(alpha = 0.35f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp)
                 .testTag("tier-yours:${provider.slug}:${model.model}"),
             style = MaterialTheme.typography.labelSmall, color = Ink.muted, maxLines = 1)
