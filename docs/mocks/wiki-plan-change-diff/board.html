@@ -24,7 +24,7 @@
   .grid .l { color: #8f959e; } .grid .v { color: #1f2329; }
   .clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .acts { display: flex; gap: 8px; margin-top: 10px; }
-  .btn { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; }
+  .btn { flex-shrink: 0; white-space: nowrap; font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; }
   .btn.pri { background: #3370ff; border-color: #3370ff; color: #fff; }
   .btn.lk { border-color: transparent; color: #3370ff; padding: 3px 4px; }
   .wall { color: #1f2329; font-size: 12px; line-height: 1.55; }
@@ -56,6 +56,12 @@
   .crumb { font-size: 12px; color: #8f959e; }
   .ptitle { font-size: 22px; font-weight: 700; margin: 2px 0 10px; }
   .banner { display: flex; align-items: center; gap: 10px; background: #fff4e6; border: 1px solid #ffd591; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 14px; }
+  .step { flex-shrink: 0; display: inline-flex; align-items: center; border: 1px solid #dee0e3; border-radius: 6px; background: #fff; font-size: 12.5px; overflow: hidden; }
+  .step span { padding: 3px 9px; white-space: nowrap; } .step .pv, .step .nx { color: #3370ff; } .step .pv { border-right: 1px solid #dee0e3; } .step .nx { border-left: 1px solid #dee0e3; font-weight: 600; }
+  .step .at { color: #1f2329; font-variant-numeric: tabular-nums; } .step .at b { color: #1f2329; }
+  .kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #dee0e3; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: #646a73; background: #fff; }
+  .cur { box-shadow: inset 3px 0 0 #3370ff, 0 0 0 2px #c9dafe; position: relative; z-index: 1; }
+  .curtag { font-size: 11px; font-weight: 600; color: #3370ff; margin-left: 6px; }
   .banner b { color: #c2710c; } .banner .sp { flex: 1; } .banner .sub { color: #646a73; }
   .doc { border: 1px solid #dee0e3; border-radius: 10px; padding: 12px 16px 6px; }
   .doc .dh { display: flex; align-items: baseline; gap: 8px; }
@@ -140,6 +146,7 @@
           <span class="l">Why</span><span class="v clip">The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4 (migrations 1611/1671/1711). The wiki doesn't cover it, and 3.1 §2 still describes the old seven-value runState…</span>
         </div>
         <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Preview in wiki</span><span class="btn">Discard</span><span class="btn lk">Show all changes</span></div>
+        <p class="note" style="margin:8px 0 0">Clicking a row opens the preview at that change, with Next counting from there.</p>
       </div>
       <p class="note">The outline is the whole document in its new order: every added, removed and changed section is a row, and runs of unchanged sections fold into one grey line that says where they moved from. Covers text is left off the card. <b>Show all changes</b> unfolds each row's before and after in place, for the phone and the session page; <b>Preview in wiki</b> (replacing Open in Plan) is ③.</p>
       <div class="keys">
@@ -154,7 +161,7 @@
     <div class="pg">
       <div class="crumb">Wiki › Plan</div>
       <div class="ptitle">Plan</div>
-      <div class="banner"><b>Previewing a chat draft</b><span class="sub">over plan v14 · 1 document changes, nothing is written until you apply</span><span class="sp"></span><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="btn lk">Close preview</span></div>
+      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="sub">over plan v14 · nothing is written until you apply</span><span class="sp"></span><span class="step"><span class="pv">‹ Previous</span><span class="at">Change <b>3</b> of 6</span><span class="nx">Next ›</span></span><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="btn lk">Close preview</span></div>
 
       <div class="doc">
         <div class="dh"><span class="no">3.1</span><span class="tt">Session 运行与恢复</span><span class="chip chg">changed</span><span class="sp"></span><span class="crumb">15 sections (was 8) · ~18,000 chars (was 9,000)</span></div>
@@ -185,7 +192,7 @@
             </div>
           </div>
 
-          <div class="sec rem">
+          <div class="sec rem cur">
             <span class="m">−</span><span class="n">2</span>
             <span class="t">Session 状态机：runState 七态<span class="cov">七个状态词 PENDING/RUNNING/AWAITING_INPUT/… 及 endReason 的转换规则</span></span>
             <span class="ty">Concept</span><span class="len">1,500</span><span class="was">removed</span>
@@ -217,7 +224,8 @@
           </div>
         </div>
       </div>
-      <p class="note" style="margin-top:12px">Other documents of the plan stay collapsed and unmarked. Covers and the document's text fields diff sentence by sentence, the way See changes already draws a section's write (the shared <code>wikiDocSentenceDiff</code>); a short edit inside one sentence marks just the words. Lists (Audience, Leaves out) mark the items added and removed.</p>
+      <p class="note" style="margin-top:12px"><b>Next</b> steps through the changes in reading order and scrolls each to the middle of the page, outlined in blue: ① Document fields · ② §1 · ③ §2 removed · ④ §2–9 added (one stop for a run, unfolding it) · ⑤ §13 · ⑥ §15. Renumbering alone is not a stop. In a draft that touches several documents, Next goes on into the next document and the counter counts them all; at "6 of 6" Next is disabled and Apply &amp; rebuild is the next thing to press. Keys: <span class="kbd">N</span> next, <span class="kbd">P</span> previous, <span class="kbd">Esc</span> close preview. The banner stays pinned at the top while the page scrolls, so Next is always in reach.</p>
+      <p class="note">Other documents of the plan stay collapsed and unmarked. Covers and the document's text fields diff sentence by sentence, the way See changes already draws a section's write (the shared <code>wikiDocSentenceDiff</code>); a short edit inside one sentence marks just the words. Lists (Audience, Leaves out) mark the items added and removed.</p>
     </div>
 
     <div class="chat">
@@ -228,9 +236,9 @@
         <div class="hd">3.1 Session 运行与恢复</div>
         <div class="counts"><span class="chip add">+8</span><span class="chip rem">−1</span><span class="chip chg">~3</span><span class="chip mv">6 renumbered</span></div>
         <div class="grid"><span class="l">Why</span><span class="v clip">The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4…</span></div>
-        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span></div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="step" style="margin-left:auto"><span class="pv">‹</span><span class="at">3 / 6</span><span class="nx">›</span></span></div>
       </div>
-      <p class="note" style="margin:0">While the page previews a card, the card says so and drops its outline; the page shows it. Apply, Discard or a newer card ends the preview.</p>
+      <p class="note" style="margin:0">While the page previews a card, the card says so and drops its outline; the page shows it. Its ‹ 3 / 6 › stepper is the same as the banner's, so the owner can read the reasons in the chat and step through the page beside it. Apply, Discard or a newer card ends the preview.</p>
     </div>
   </div>
 
