@@ -1059,7 +1059,7 @@ export class SessionNotSendable extends ConflictException {
   static trashed(sessionId: string): SessionNotSendable {
     return new SessionNotSendable(sessionRecoveryBody('SESSION_TRASHED', 'the session is in Trash; restore it before sending a message', {
       resources: [{ type: 'SESSION', id: sessionId }],
-      extra: { sessionId, resumeBlockedReason: 'TRASHED' },
+      extra: { sessionId, resumeBlockedReason: 'TRASHED', errorKey: 'server.errSessionInTrash' },
     }));
   }
 
@@ -1067,7 +1067,7 @@ export class SessionNotSendable extends ConflictException {
   static ended(sessionId: string): SessionNotSendable {
     return new SessionNotSendable(sessionRecoveryBody('SESSION_ENDED', 'the session has ended', {
       resources: [{ type: 'SESSION', id: sessionId }],
-      extra: { sessionId },
+      extra: { sessionId, errorKey: 'server.errSessionEnded' },
     }));
   }
 }

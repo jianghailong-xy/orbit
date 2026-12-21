@@ -236,6 +236,211 @@ object Server {
     const val emailSessionInviteCtaText = "server.emailSessionInviteCtaText"
     const val emailSessionInviteOrOpen = "server.emailSessionInviteOrOpen"
     const val emailSessionInviteSignIn = "server.emailSessionInviteSignIn"
+    const val ownerRequestTitleSettingsChange = "server.ownerRequestTitleSettingsChange"
+    const val ownerRequestTitleBrowserSignIn = "server.ownerRequestTitleBrowserSignIn"
+    const val ownerRequestTitleWikiCreate = "server.ownerRequestTitleWikiCreate"
+    const val ownerRequestTitleGitIdentity = "server.ownerRequestTitleGitIdentity"
+    const val ownerRequestTitleProjectReopen = "server.ownerRequestTitleProjectReopen"
+    const val ownerRequestTitleLandingPolicyChange = "server.ownerRequestTitleLandingPolicyChange"
+    const val helpCategoryGetStarted = "server.helpCategoryGetStarted"
+    const val helpCategoryWorkspacesAndSessions = "server.helpCategoryWorkspacesAndSessions"
+    const val helpCategoryProjectsAndTasks = "server.helpCategoryProjectsAndTasks"
+    const val helpCategoryWiki = "server.helpCategoryWiki"
+    const val helpCategoryMachinesAndEngines = "server.helpCategoryMachinesAndEngines"
+    const val helpCategoryModelsKeysAndAccounts = "server.helpCategoryModelsKeysAndAccounts"
+    const val helpCategoryPhoneAndDesktopApps = "server.helpCategoryPhoneAndDesktopApps"
+    const val helpCategoryIntegrationsAndApi = "server.helpCategoryIntegrationsAndApi"
+    const val helpCategoryAdminAndSelfHosting = "server.helpCategoryAdminAndSelfHosting"
+    const val helpAskSourcesHeader = "server.helpAskSourcesHeader"
+    const val helpAskNoKey = "server.helpAskNoKey"
+    const val helpAskUnreachable = "server.helpAskUnreachable"
+    const val helpAskBadStatus = "server.helpAskBadStatus"
+    const val helpAskEmptyAnswer = "server.helpAskEmptyAnswer"
+    const val helpAskGenericFailed = "server.helpAskGenericFailed"
+    const val helpAskStaleError = "server.helpAskStaleError"
+    const val errHelpUnknownLanguage = "server.errHelpUnknownLanguage"
+    const val errHelpArticleNotFound = "server.errHelpArticleNotFound"
+    const val errHelpAskContentEmpty = "server.errHelpAskContentEmpty"
+    const val errHelpAskContentTooLong = "server.errHelpAskContentTooLong"
+    const val errHelpAskNoKey = "server.errHelpAskNoKey"
+    const val errHelpAskFull = "server.errHelpAskFull"
+    const val errHelpAskWorking = "server.errHelpAskWorking"
+    const val errHelpAskNotFound = "server.errHelpAskNotFound"
+    const val errHelpAskNoAdmin = "server.errHelpAskNoAdmin"
+    const val errFeishuOpenWorkspaceRequired = "server.errFeishuOpenWorkspaceRequired"
+    const val errFeishuAppTaken = "server.errFeishuAppTaken"
+    const val errFeishuNotAllowed = "server.errFeishuNotAllowed"
+    const val errFeishuNoApp = "server.errFeishuNoApp"
+    const val errFeishuNoOwner = "server.errFeishuNoOwner"
+    const val errFeishuAppOff = "server.errFeishuAppOff"
+    const val errFeishuSecretUnreadable = "server.errFeishuSecretUnreadable"
+    const val errFeishuSendFailed = "server.errFeishuSendFailed"
+    const val errFeishuCredentialsEmpty = "server.errFeishuCredentialsEmpty"
+    const val errFeishuCredentialsRejected = "server.errFeishuCredentialsRejected"
+    const val errFeishuUnreachable = "server.errFeishuUnreachable"
+    const val errFeishuChatTicketInvalid = "server.errFeishuChatTicketInvalid"
+    const val errFeishuChatBotRemoved = "server.errFeishuChatBotRemoved"
+    const val errFeishuChatUsesAppSettings = "server.errFeishuChatUsesAppSettings"
+    const val errFeishuChatNotFound = "server.errFeishuChatNotFound"
+    const val errWorkspaceNotFound = "server.errWorkspaceNotFound"
+    const val errSessionEnded = "server.errSessionEnded"
+    const val errSessionInTrash = "server.errSessionInTrash"
+    const val errSessionNoRunner = "server.errSessionNoRunner"
+    const val errWorkspaceDisabled = "server.errWorkspaceDisabled"
+    const val errTranslationFailed = "server.errTranslationFailed"
+    const val feishuOpenInOrbit = "server.feishuOpenInOrbit"
+    const val feishuDetailsHidden = "server.feishuDetailsHidden"
+    const val feishuCutNote = "server.feishuCutNote"
+    const val feishuTooLongNote = "server.feishuTooLongNote"
+    const val feishuReplyHint = "server.feishuReplyHint"
+    const val feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
+    const val feishuUntitledSession = "server.feishuUntitledSession"
+    const val feishuStartedBySomeone = "server.feishuStartedBySomeone"
+    const val feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
+    const val feishuStartedByDirect = "server.feishuStartedByDirect"
+    const val feishuStartedByGroup = "server.feishuStartedByGroup"
+    const val feishuApprovalsNeedReply = "server.feishuApprovalsNeedReply"
+    const val feishuApprovalsCount = "server.feishuApprovalsCount"
+    const val feishuStatusFinished = "server.feishuStatusFinished"
+    const val feishuStatusFailed = "server.feishuStatusFailed"
+    const val feishuAgentSentMessage = "server.feishuAgentSentMessage"
+    const val feishuNeedsYourReplyTool = "server.feishuNeedsYourReplyTool"
+    const val feishuAgentAskedQuestion = "server.feishuAgentAskedQuestion"
+    const val feishuConfirmPrefix = "server.feishuConfirmPrefix"
+    const val feishuAllowOnce = "server.feishuAllowOnce"
+    const val feishuDeny = "server.feishuDeny"
+    const val feishuSubmit = "server.feishuSubmit"
+    const val feishuChooseOne = "server.feishuChooseOne"
+    const val feishuChooseOneOrMore = "server.feishuChooseOneOrMore"
+    const val feishuOrTypeOwnAnswer = "server.feishuOrTypeOwnAnswer"
+    const val feishuProjectCreateBind = "server.feishuProjectCreateBind"
+    const val feishuProjectCreateNew = "server.feishuProjectCreateNew"
+    const val feishuProjectCreateNewInWorkspace = "server.feishuProjectCreateNewInWorkspace"
+    const val feishuProjectCreateNewWithCurrent = "server.feishuProjectCreateNewWithCurrent"
+    const val feishuProjectCreateNewWithCurrentInWorkspace = "server.feishuProjectCreateNewWithCurrentInWorkspace"
+    const val feishuOwnerItemApproveMerge = "server.feishuOwnerItemApproveMerge"
+    const val feishuOwnerItemCoordinatorQuestion = "server.feishuOwnerItemCoordinatorQuestion"
+    const val feishuOwnerItemEscalated = "server.feishuOwnerItemEscalated"
+    const val feishuOwnerItemFusePaused = "server.feishuOwnerItemFusePaused"
+    const val feishuOwnerItemLandedWithoutConfirmation = "server.feishuOwnerItemLandedWithoutConfirmation"
+    const val feishuOrbitCardTaskCreate = "server.feishuOrbitCardTaskCreate"
+    const val feishuOrbitCardTaskBatch = "server.feishuOrbitCardTaskBatch"
+    const val feishuOrbitCardProjectCreate = "server.feishuOrbitCardProjectCreate"
+    const val feishuOrbitCardAgentCreate = "server.feishuOrbitCardAgentCreate"
+    const val feishuOrbitCardAgentUpdate = "server.feishuOrbitCardAgentUpdate"
+    const val feishuOrbitCardAgentDelete = "server.feishuOrbitCardAgentDelete"
+    const val feishuOrbitCardRunnerDelete = "server.feishuOrbitCardRunnerDelete"
+    const val feishuOrbitCardBrowserClearLogins = "server.feishuOrbitCardBrowserClearLogins"
+    const val feishuOrbitCardDagChange = "server.feishuOrbitCardDagChange"
+    const val feishuOrbitCardBlockerResolve = "server.feishuOrbitCardBlockerResolve"
+    const val feishuOrbitCardSkipMergeCheck = "server.feishuOrbitCardSkipMergeCheck"
+    const val feishuOrbitCardUpdateIntegration = "server.feishuOrbitCardUpdateIntegration"
+    const val feishuOrbitCardProviderCreate = "server.feishuOrbitCardProviderCreate"
+    const val feishuOrbitCardProviderUpdate = "server.feishuOrbitCardProviderUpdate"
+    const val feishuOrbitCardProviderDelete = "server.feishuOrbitCardProviderDelete"
+    const val feishuOrbitCardFallback = "server.feishuOrbitCardFallback"
+    const val feishuConnectGroupTitle = "server.feishuConnectGroupTitle"
+    const val feishuConnectGroupNamedTitle = "server.feishuConnectGroupNamedTitle"
+    const val feishuConnectGroupButton = "server.feishuConnectGroupButton"
+    const val feishuConnectGroupBody = "server.feishuConnectGroupBody"
+    const val feishuConnectGroupExpiry = "server.feishuConnectGroupExpiry"
+    const val feishuPickerTitle = "server.feishuPickerTitle"
+    const val feishuPickerBody = "server.feishuPickerBody"
+    const val feishuPickerChosenTitle = "server.feishuPickerChosenTitle"
+    const val feishuPickerChosenBody = "server.feishuPickerChosenBody"
+    const val feishuStatusEmptyTitle = "server.feishuStatusEmptyTitle"
+    const val feishuStatusEmptyBody = "server.feishuStatusEmptyBody"
+    const val feishuStatusWaitingTitle = "server.feishuStatusWaitingTitle"
+    const val feishuStatusMore = "server.feishuStatusMore"
+    const val feishuReplyCutNote = "server.feishuReplyCutNote"
+    const val feishuReplyCutNoteGroup = "server.feishuReplyCutNoteGroup"
+    const val feishuOutcomeNoLongerWaiting = "server.feishuOutcomeNoLongerWaiting"
+    const val feishuOutcomeAllowedInFeishu = "server.feishuOutcomeAllowedInFeishu"
+    const val feishuOutcomeAllowedInOrbit = "server.feishuOutcomeAllowedInOrbit"
+    const val feishuOutcomeAllowed = "server.feishuOutcomeAllowed"
+    const val feishuOutcomeDeniedInFeishu = "server.feishuOutcomeDeniedInFeishu"
+    const val feishuOutcomeDeniedInOrbit = "server.feishuOutcomeDeniedInOrbit"
+    const val feishuOutcomeDenied = "server.feishuOutcomeDenied"
+    const val feishuOutcomeAnsweredInFeishu = "server.feishuOutcomeAnsweredInFeishu"
+    const val feishuOutcomeAnsweredInOrbit = "server.feishuOutcomeAnsweredInOrbit"
+    const val feishuOutcomeAnswered = "server.feishuOutcomeAnswered"
+    const val feishuOutcomeResolvedInOrbit = "server.feishuOutcomeResolvedInOrbit"
+    const val feishuCoordinatorFallbackPrefix = "server.feishuCoordinatorFallbackPrefix"
+    const val feishuCardWorking = "server.feishuCardWorking"
+    const val feishuCardAllowed = "server.feishuCardAllowed"
+    const val feishuCardDenied = "server.feishuCardDenied"
+    const val feishuCardAnswered = "server.feishuCardAnswered"
+    const val feishuCardIncomplete = "server.feishuCardIncomplete"
+    const val feishuCardQuestionHidden = "server.feishuCardQuestionHidden"
+    const val feishuCardStale = "server.feishuCardStale"
+    const val feishuCardOff = "server.feishuCardOff"
+    const val feishuCardRemember = "server.feishuCardRemember"
+    const val feishuCardOpenInOrbit = "server.feishuCardOpenInOrbit"
+    const val feishuOwnerConnected = "server.feishuOwnerConnected"
+    const val feishuOwnerExpired = "server.feishuOwnerExpired"
+    const val feishuOwnerInvalid = "server.feishuOwnerInvalid"
+    const val feishuOwnerGroup = "server.feishuOwnerGroup"
+    const val feishuOwnerDisconnected = "server.feishuOwnerDisconnected"
+    const val feishuOwnerTest = "server.feishuOwnerTest"
+    const val feishuOwnerStranger = "server.feishuOwnerStranger"
+    const val feishuOwnerNoOwner = "server.feishuOwnerNoOwner"
+    const val feishuOwnerStrangerCard = "server.feishuOwnerStrangerCard"
+    const val feishuDirectNonText = "server.feishuDirectNonText"
+    const val feishuDirectHelp = "server.feishuDirectHelp"
+    const val feishuDirectNotLinked = "server.feishuDirectNotLinked"
+    const val feishuDirectNoWorkspace = "server.feishuDirectNoWorkspace"
+    const val feishuDirectStarted = "server.feishuDirectStarted"
+    const val feishuDirectNotStarted = "server.feishuDirectNotStarted"
+    const val feishuDirectNotSent = "server.feishuDirectNotSent"
+    const val feishuDirectWorkspaceGone = "server.feishuDirectWorkspaceGone"
+    const val feishuDirectWorkspaceChosen = "server.feishuDirectWorkspaceChosen"
+    const val feishuOpenDirectStarted = "server.feishuOpenDirectStarted"
+    const val feishuOpenDirectNotLinked = "server.feishuOpenDirectNotLinked"
+    const val feishuOpenDirectNotStarted = "server.feishuOpenDirectNotStarted"
+    const val feishuOpenDirectNotSent = "server.feishuOpenDirectNotSent"
+    const val feishuOpenNotAvailable = "server.feishuOpenNotAvailable"
+    const val feishuOpenPersonRunning = "server.feishuOpenPersonRunning"
+    const val feishuOpenPersonDaily = "server.feishuOpenPersonDaily"
+    const val feishuOpenTotalRunning = "server.feishuOpenTotalRunning"
+    const val feishuOpenTotalDaily = "server.feishuOpenTotalDaily"
+    const val feishuOpenSwitchedOff = "server.feishuOpenSwitchedOff"
+    const val feishuGroupConnectSent = "server.feishuGroupConnectSent"
+    const val feishuGroupStrangerConnect = "server.feishuGroupStrangerConnect"
+    const val feishuGroupExternal = "server.feishuGroupExternal"
+    const val feishuGroupUnreadable = "server.feishuGroupUnreadable"
+    const val feishuGroupNotConnected = "server.feishuGroupNotConnected"
+    const val feishuGroupSwitchedOff = "server.feishuGroupSwitchedOff"
+    const val feishuGroupNotAllowed = "server.feishuGroupNotAllowed"
+    const val feishuGroupEmpty = "server.feishuGroupEmpty"
+    const val feishuGroupNotLinked = "server.feishuGroupNotLinked"
+    const val feishuGroupRequestWord = "server.feishuGroupRequestWord"
+    const val feishuGroupBusy = "server.feishuGroupBusy"
+    const val feishuGroupDailyLimit = "server.feishuGroupDailyLimit"
+    const val feishuGroupGone = "server.feishuGroupGone"
+    const val feishuGroupNeutralReason = "server.feishuGroupNeutralReason"
+    const val feishuEventEngineSignedOut = "server.feishuEventEngineSignedOut"
+    const val feishuEventAccountNeedsAction = "server.feishuEventAccountNeedsAction"
+    const val feishuEventClaudeRegionBlocked = "server.feishuEventClaudeRegionBlocked"
+    const val feishuEventRunnerUpdating = "server.feishuEventRunnerUpdating"
+    const val feishuEventRunnerOffline = "server.feishuEventRunnerOffline"
+    const val feishuEventRunnerOnline = "server.feishuEventRunnerOnline"
+    const val feishuEventConfirmationRaised = "server.feishuEventConfirmationRaised"
+    const val feishuEventConfirmationProblems = "server.feishuEventConfirmationProblems"
+    const val feishuEventOwnerRequest = "server.feishuEventOwnerRequest"
+    const val feishuEventCrossingRequest = "server.feishuEventCrossingRequest"
+    const val feishuEventDecisionCard = "server.feishuEventDecisionCard"
+    const val feishuEventWatchMatched = "server.feishuEventWatchMatched"
+    const val feishuEventLoopMissed = "server.feishuEventLoopMissed"
+    const val feishuEventWakeupDropped = "server.feishuEventWakeupDropped"
+    const val feishuEventWikiManual = "server.feishuEventWikiManual"
+    const val feishuEventWikiTiered = "server.feishuEventWikiTiered"
+    const val feishuEventWikiMaintenance = "server.feishuEventWikiMaintenance"
+    const val feishuEventProjectOrphan = "server.feishuEventProjectOrphan"
+    const val feishuEventHeldMessage = "server.feishuEventHeldMessage"
+    const val feishuEventLandingAwaitingOwner = "server.feishuEventLandingAwaitingOwner"
+    const val feishuEventSchedule = "server.feishuEventSchedule"
+    const val feishuEventCondition = "server.feishuEventCondition"
+    const val feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
 }
 
 internal val serverEn: Map<String, List<Node>> = mapOf(
@@ -471,6 +676,211 @@ internal val serverEn: Map<String, List<Node>> = mapOf(
     "server.emailSessionInviteCtaText" to listOf(Node.Text("Open conversation: "), Node.Arg("link")),
     "server.emailSessionInviteOrOpen" to listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
     "server.emailSessionInviteSignIn" to listOf(Node.Text("Sign in as "), Node.Arg("email"), Node.Text(" to open it.")),
+    "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" setting?")), "other" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" settings?"))))),
+    "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("Sign in to "), Node.Arg("site")),
+    "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("Create a wiki for "), Node.Arg("repository"), Node.Text("?")),
+    "server.ownerRequestTitleGitIdentity" to listOf(Node.Text("Git on "), Node.Arg("runner"), Node.Text(" needs a name and email for "), Node.Arg("repository")),
+    "server.ownerRequestTitleProjectReopen" to listOf(Node.Text("Reopen project “"), Node.Arg("project"), Node.Text("”?")),
+    "server.ownerRequestTitleLandingPolicyChange" to listOf(Node.Text("Update landing policy for “"), Node.Arg("project"), Node.Text("”?")),
+    "server.helpCategoryGetStarted" to listOf(Node.Text("Get started")),
+    "server.helpCategoryWorkspacesAndSessions" to listOf(Node.Text("Workspaces & sessions")),
+    "server.helpCategoryProjectsAndTasks" to listOf(Node.Text("Projects & tasks")),
+    "server.helpCategoryWiki" to listOf(Node.Text("Wiki")),
+    "server.helpCategoryMachinesAndEngines" to listOf(Node.Text("Machines & engines")),
+    "server.helpCategoryModelsKeysAndAccounts" to listOf(Node.Text("Models, keys & accounts")),
+    "server.helpCategoryPhoneAndDesktopApps" to listOf(Node.Text("Phone & desktop apps")),
+    "server.helpCategoryIntegrationsAndApi" to listOf(Node.Text("Integrations & API")),
+    "server.helpCategoryAdminAndSelfHosting" to listOf(Node.Text("Admin & self-hosting")),
+    "server.helpAskSourcesHeader" to listOf(Node.Text("Sources:")),
+    "server.helpAskNoKey" to listOf(Node.Text("This Orbit server has no DeepSeek key, so Ask cannot answer.")),
+    "server.helpAskUnreachable" to listOf(Node.Text("DeepSeek could not be reached, or took too long. Ask again.")),
+    "server.helpAskBadStatus" to listOf(Node.Text("DeepSeek answered "), Node.Arg("status"), Node.Text(". Ask again in a moment.")),
+    "server.helpAskEmptyAnswer" to listOf(Node.Text("DeepSeek returned no answer. Ask again.")),
+    "server.helpAskGenericFailed" to listOf(Node.Text("Orbit could not answer this one. Ask again.")),
+    "server.helpAskStaleError" to listOf(Node.Text("The answer did not arrive. Ask again.")),
+    "server.errHelpUnknownLanguage" to listOf(Node.Text("unknown help language: "), Node.Arg("language")),
+    "server.errHelpArticleNotFound" to listOf(Node.Text("no such help article")),
+    "server.errHelpAskContentEmpty" to listOf(Node.Text("content is the question, and it has to say something")),
+    "server.errHelpAskContentTooLong" to listOf(Node.Text("content must be at most "), Node.Arg("max"), Node.Text(" characters")),
+    "server.errHelpAskNoKey" to listOf(Node.Text("Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.")),
+    "server.errHelpAskFull" to listOf(Node.Text("This Ask is as long as one can be. Start a new question.")),
+    "server.errHelpAskWorking" to listOf(Node.Text("The last question is still being answered.")),
+    "server.errHelpAskNotFound" to listOf(Node.Text("no such question")),
+    "server.errHelpAskNoAdmin" to listOf(Node.Text("There is no other admin on this Orbit to send the question to.")),
+    "server.errFeishuOpenWorkspaceRequired" to listOf(Node.Text("Choose the workspace that sessions other people start open in before opening the bot to them.")),
+    "server.errFeishuAppTaken" to listOf(Node.Text("This Feishu app is already connected to another Orbit account.")),
+    "server.errFeishuNotAllowed" to listOf(Node.Text("An administrator has turned off Feishu bots on this Orbit server.")),
+    "server.errFeishuNoApp" to listOf(Node.Text("No Feishu app is connected to this account.")),
+    "server.errFeishuNoOwner" to listOf(Node.Text("Nobody is connected as the owner of this Feishu app yet, so there is no one to send a test message to. Connect your Feishu account first.")),
+    "server.errFeishuAppOff" to listOf(Node.Text("This Feishu app is switched off. Switch it on to send a test message.")),
+    "server.errFeishuSecretUnreadable" to listOf(Node.Text("The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.")),
+    "server.errFeishuSendFailed" to listOf(Node.Text("Feishu did not deliver the test message ("), Node.Arg("reason"), Node.Text(").")),
+    "server.errFeishuCredentialsEmpty" to listOf(Node.Text("Enter both the App ID and the App Secret.")),
+    "server.errFeishuCredentialsRejected" to listOf(Node.Text("Feishu did not accept this App ID and App Secret: "), Node.Arg("reason"), Node.Text(" (code "), Node.Arg("code"), Node.Text("). Nothing was saved.")),
+    "server.errFeishuUnreachable" to listOf(Node.Text("Orbit could not check these credentials with "), Node.Arg("host"), Node.Text(" ("), Node.Arg("reason"), Node.Text("). Nothing was saved; try again.")),
+    "server.errFeishuChatTicketInvalid" to listOf(Node.Text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")),
+    "server.errFeishuChatBotRemoved" to listOf(Node.Text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")),
+    "server.errFeishuChatUsesAppSettings" to listOf(Node.Text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")),
+    "server.errFeishuChatNotFound" to listOf(Node.Text("No such connected group.")),
+    "server.errWorkspaceNotFound" to listOf(Node.Text("No such workspace.")),
+    "server.errSessionEnded" to listOf(Node.Text("the session has ended")),
+    "server.errSessionInTrash" to listOf(Node.Text("the session is in Trash")),
+    "server.errSessionNoRunner" to listOf(Node.Text("This workspace has no runner attached yet.")),
+    "server.errWorkspaceDisabled" to listOf(Node.Text("This workspace is disabled.")),
+    "server.errTranslationFailed" to listOf(Node.Text("Your message couldn't be translated.")),
+    "server.feishuOpenInOrbit" to listOf(Node.Text("Open in Orbit")),
+    "server.feishuDetailsHidden" to listOf(Node.Text("Details hidden by your settings")),
+    "server.feishuCutNote" to listOf(Node.Text("(Cut to fit a Feishu card. The rest is in Orbit.)")),
+    "server.feishuTooLongNote" to listOf(Node.Text("This alert is too long for a Feishu card. Open it in Orbit to see it.")),
+    "server.feishuReplyHint" to listOf(Node.Text("Reply to this message to reply to the session.")),
+    "server.feishuAnswerInOrbit" to listOf(Node.Text("Answer this in Orbit.")),
+    "server.feishuUntitledSession" to listOf(Node.Text("Untitled session")),
+    "server.feishuStartedBySomeone" to listOf(Node.Text("a Feishu user")),
+    "server.feishuStartedBySomeGroup" to listOf(Node.Text("a group")),
+    "server.feishuStartedByDirect" to listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in a direct message")),
+    "server.feishuStartedByGroup" to listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in "), Node.Arg("group")),
+    "server.feishuApprovalsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval needs your reply")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals need your reply"))))),
+    "server.feishuApprovalsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" approval")), "other" to listOf(Node.Arg("count"), Node.Text(" approvals"))))),
+    "server.feishuStatusFinished" to listOf(Node.Text("Finished")),
+    "server.feishuStatusFailed" to listOf(Node.Text("Failed")),
+    "server.feishuAgentSentMessage" to listOf(Node.Text("The agent sent you a message")),
+    "server.feishuNeedsYourReplyTool" to listOf(Node.Text("Needs your reply · "), Node.Arg("tool")),
+    "server.feishuAgentAskedQuestion" to listOf(Node.Text("The agent asked you a question")),
+    "server.feishuConfirmPrefix" to listOf(Node.Text("Confirm: "), Node.Arg("kind")),
+    "server.feishuAllowOnce" to listOf(Node.Text("Allow once")),
+    "server.feishuDeny" to listOf(Node.Text("Deny")),
+    "server.feishuSubmit" to listOf(Node.Text("Submit")),
+    "server.feishuChooseOne" to listOf(Node.Text("Choose one")),
+    "server.feishuChooseOneOrMore" to listOf(Node.Text("Choose one or more")),
+    "server.feishuOrTypeOwnAnswer" to listOf(Node.Text("Or type your own answer")),
+    "server.feishuProjectCreateBind" to listOf(Node.Text("This session becomes this project's coordinator.")),
+    "server.feishuProjectCreateNew" to listOf(Node.Text("A new coordinator session opens.")),
+    "server.feishuProjectCreateNewInWorkspace" to listOf(Node.Text("A new coordinator session opens in "), Node.Arg("workspace"), Node.Text(".")),
+    "server.feishuProjectCreateNewWithCurrent" to listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens.")),
+    "server.feishuProjectCreateNewWithCurrentInWorkspace" to listOf(Node.Text("This session coordinates "), Node.Arg("current"), Node.Text(" and stays with it. A new coordinator session opens in "), Node.Arg("workspace"), Node.Text(".")),
+    "server.feishuOwnerItemApproveMerge" to listOf(Node.Text("Merge to main needs your approval")),
+    "server.feishuOwnerItemCoordinatorQuestion" to listOf(Node.Text("The coordinator has a question")),
+    "server.feishuOwnerItemEscalated" to listOf(Node.Text("Escalated to you")),
+    "server.feishuOwnerItemFusePaused" to listOf(Node.Text("The coordinator paused itself")),
+    "server.feishuOwnerItemLandedWithoutConfirmation" to listOf(Node.Text("Landed without your confirmation")),
+    "server.feishuOrbitCardTaskCreate" to listOf(Node.Text("Create a task")),
+    "server.feishuOrbitCardTaskBatch" to listOf(Node.Text("Create tasks")),
+    "server.feishuOrbitCardProjectCreate" to listOf(Node.Text("Create a project")),
+    "server.feishuOrbitCardAgentCreate" to listOf(Node.Text("Create a workspace")),
+    "server.feishuOrbitCardAgentUpdate" to listOf(Node.Text("Change a workspace")),
+    "server.feishuOrbitCardAgentDelete" to listOf(Node.Text("Delete a workspace")),
+    "server.feishuOrbitCardRunnerDelete" to listOf(Node.Text("Delete a runner")),
+    "server.feishuOrbitCardBrowserClearLogins" to listOf(Node.Text("Clear saved logins")),
+    "server.feishuOrbitCardDagChange" to listOf(Node.Text("Restructure dependencies")),
+    "server.feishuOrbitCardBlockerResolve" to listOf(Node.Text("Resolve a blocker")),
+    "server.feishuOrbitCardSkipMergeCheck" to listOf(Node.Text("Land without the merge check")),
+    "server.feishuOrbitCardUpdateIntegration" to listOf(Node.Text("Change the merge check")),
+    "server.feishuOrbitCardProviderCreate" to listOf(Node.Text("Add a provider")),
+    "server.feishuOrbitCardProviderUpdate" to listOf(Node.Text("Change a provider")),
+    "server.feishuOrbitCardProviderDelete" to listOf(Node.Text("Remove a provider")),
+    "server.feishuOrbitCardFallback" to listOf(Node.Text("Orbit confirmation")),
+    "server.feishuConnectGroupTitle" to listOf(Node.Text("Connect this group")),
+    "server.feishuConnectGroupNamedTitle" to listOf(Node.Text("Connect "), Node.Arg("chatName")),
+    "server.feishuConnectGroupButton" to listOf(Node.Text("Choose settings")),
+    "server.feishuConnectGroupBody" to listOf(Node.Text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")),
+    "server.feishuConnectGroupExpiry" to listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minute.")), "other" to listOf(Node.Text("Only you can use this link, once, within "), Node.Arg("minutes"), Node.Text(" minutes."))))),
+    "server.feishuPickerTitle" to listOf(Node.Text("Choose a default workspace")),
+    "server.feishuPickerBody" to listOf(Node.Text("New messages here start a session in your default workspace. Choose one, then send your message again.")),
+    "server.feishuPickerChosenTitle" to listOf(Node.Text("Default workspace set")),
+    "server.feishuPickerChosenBody" to listOf(Node.Text("New messages here start a session in "), Node.Arg("name"), Node.Text(". Send your message again to start one.")),
+    "server.feishuStatusEmptyTitle" to listOf(Node.Text("Nothing is waiting on you")),
+    "server.feishuStatusEmptyBody" to listOf(Node.Text("Nothing in Orbit is waiting on you right now.")),
+    "server.feishuStatusWaitingTitle" to listOf(Node.Text("Waiting on you · "), Node.Arg("count")),
+    "server.feishuStatusMore" to listOf(Node.Text("And "), Node.Arg("count"), Node.Text(" more in Orbit.")),
+    "server.feishuReplyCutNote" to listOf(Node.Text("(Cut to fit a Feishu message. The rest is in Orbit.)")),
+    "server.feishuReplyCutNoteGroup" to listOf(Node.Text("(Cut to fit a Feishu message.)")),
+    "server.feishuOutcomeNoLongerWaiting" to listOf(Node.Text("No longer waiting in Orbit · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowedInFeishu" to listOf(Node.Text("Allowed in Feishu · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowedInOrbit" to listOf(Node.Text("Allowed in Orbit · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowed" to listOf(Node.Text("Allowed · "), Node.Arg("time")),
+    "server.feishuOutcomeDeniedInFeishu" to listOf(Node.Text("Denied in Feishu · "), Node.Arg("time")),
+    "server.feishuOutcomeDeniedInOrbit" to listOf(Node.Text("Denied in Orbit · "), Node.Arg("time")),
+    "server.feishuOutcomeDenied" to listOf(Node.Text("Denied · "), Node.Arg("time")),
+    "server.feishuOutcomeAnsweredInFeishu" to listOf(Node.Text("Answered in Feishu · "), Node.Arg("time")),
+    "server.feishuOutcomeAnsweredInOrbit" to listOf(Node.Text("Answered in Orbit · "), Node.Arg("time")),
+    "server.feishuOutcomeAnswered" to listOf(Node.Text("Answered · "), Node.Arg("time")),
+    "server.feishuOutcomeResolvedInOrbit" to listOf(Node.Text("Resolved in Orbit · "), Node.Arg("time")),
+    "server.feishuCoordinatorFallbackPrefix" to listOf(Node.Text("Not reviewed by the coordinator · ")),
+    "server.feishuCardWorking" to listOf(Node.Text("Working…")),
+    "server.feishuCardAllowed" to listOf(Node.Text("Allowed.")),
+    "server.feishuCardDenied" to listOf(Node.Text("Denied.")),
+    "server.feishuCardAnswered" to listOf(Node.Text("Answer sent.")),
+    "server.feishuCardIncomplete" to listOf(Node.Text("Answer every question, then submit.")),
+    "server.feishuCardQuestionHidden" to listOf(Node.Text("This question is answered in Orbit. Open it in Orbit to answer.")),
+    "server.feishuCardStale" to listOf(Node.Text("Already answered in Orbit.")),
+    "server.feishuCardOff" to listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")),
+    "server.feishuCardRemember" to listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")),
+    "server.feishuCardOpenInOrbit" to listOf(Node.Text("Answer this in Orbit.")),
+    "server.feishuOwnerConnected" to listOf(Node.Text("You're connected as the owner of this Orbit bot.")),
+    "server.feishuOwnerExpired" to listOf(Node.Text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.")),
+    "server.feishuOwnerInvalid" to listOf(Node.Text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).")),
+    "server.feishuOwnerGroup" to listOf(Node.Text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.")),
+    "server.feishuOwnerDisconnected" to listOf(Node.Text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.")),
+    "server.feishuOwnerTest" to listOf(Node.Text("This is a test message from Orbit. Your alerts will arrive here.")),
+    "server.feishuOwnerStranger" to listOf(Node.Text("This bot only takes direct messages from its owner.")),
+    "server.feishuOwnerNoOwner" to listOf(Node.Text("This bot isn't set up yet.")),
+    "server.feishuOwnerStrangerCard" to listOf(Node.Text("Only the owner of this bot can answer this card.")),
+    "server.feishuDirectNonText" to listOf(Node.Text("Only text messages are supported for now.")),
+    "server.feishuDirectHelp" to listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")),
+    "server.feishuDirectNotLinked" to listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")),
+    "server.feishuDirectNoWorkspace" to listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")),
+    "server.feishuDirectStarted" to listOf(Node.Text("Started · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace")),
+    "server.feishuDirectNotStarted" to listOf(Node.Text("Orbit didn't start a session: "), Node.Arg("reason"), Node.Text(".")),
+    "server.feishuDirectNotSent" to listOf(Node.Text("Orbit didn't send this to the session: "), Node.Arg("reason"), Node.Text(".")),
+    "server.feishuDirectWorkspaceGone" to listOf(Node.Text("That workspace is no longer in Orbit. Send a new message to choose another.")),
+    "server.feishuDirectWorkspaceChosen" to listOf(Node.Text("Default workspace: "), Node.Arg("name")),
+    "server.feishuOpenDirectStarted" to listOf(Node.Text("Started · "), Node.Arg("title")),
+    "server.feishuOpenDirectNotLinked" to listOf(Node.Text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")),
+    "server.feishuOpenDirectNotStarted" to listOf(Node.Text("Nothing was started: "), Node.Arg("reason"), Node.Text(".")),
+    "server.feishuOpenDirectNotSent" to listOf(Node.Text("This wasn't sent to the session: "), Node.Arg("reason"), Node.Text(".")),
+    "server.feishuOpenNotAvailable" to listOf(Node.Text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")),
+    "server.feishuOpenPersonRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You already have a session running. Wait for it to finish, then send this again.")), "other" to listOf(Node.Text("You already have "), Node.Arg("count"), Node.Text(" sessions running. Wait for one to finish, then send this again."))))),
+    "server.feishuOpenPersonDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" session today, the most this bot allows one person. Try again after midnight UTC.")), "other" to listOf(Node.Text("You've started "), Node.Arg("count"), Node.Text(" sessions today, the most this bot allows one person. Try again after midnight UTC."))))),
+    "server.feishuOpenTotalRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" session, the most it allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("This bot is already running "), Node.Arg("count"), Node.Text(" sessions, the most it allows at a time. Try again when one finishes."))))),
+    "server.feishuOpenTotalDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC."))))),
+    "server.feishuOpenSwitchedOff" to listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started.")),
+    "server.feishuGroupConnectSent" to listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group.")),
+    "server.feishuGroupStrangerConnect" to listOf(Node.Text("Only the owner of this bot can connect this group.")),
+    "server.feishuGroupExternal" to listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations.")),
+    "server.feishuGroupUnreadable" to listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")),
+    "server.feishuGroupNotConnected" to listOf(Node.Text("This group isn't connected, so nothing was started. The bot's owner can connect it by sending \"@"), Node.Arg("bot"), Node.Text(" connect\" here.")),
+    "server.feishuGroupSwitchedOff" to listOf(Node.Text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")),
+    "server.feishuGroupNotAllowed" to listOf(Node.Text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")),
+    "server.feishuGroupEmpty" to listOf(Node.Text("Say what you want done after @"), Node.Arg("bot"), Node.Text(", for example: @"), Node.Arg("bot"), Node.Text(" fix the failing test.")),
+    "server.feishuGroupNotLinked" to listOf(Node.Text("This topic isn't linked to a session. To start one, send \"@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("\" in the group, not in a topic.")),
+    "server.feishuGroupRequestWord" to listOf(Node.Text("request")),
+    "server.feishuGroupBusy" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" session running, the most its connection allows at a time. Try again when one finishes.")), "other" to listOf(Node.Text("Nothing was started: this group already has "), Node.Arg("limit"), Node.Text(" sessions running, the most its connection allows at a time. Try again when one finishes."))))),
+    "server.feishuGroupDailyLimit" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" session today, the most its connection allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" sessions today, the most its connection allows in a day. Try again after midnight UTC."))))),
+    "server.feishuGroupGone" to listOf(Node.Text("Nothing was started: this group is no longer connected.")),
+    "server.feishuGroupNeutralReason" to listOf(Node.Text("the bot's owner needs to look into it")),
+    "server.feishuEventEngineSignedOut" to listOf(Node.Text("Engine signed out")),
+    "server.feishuEventAccountNeedsAction" to listOf(Node.Text("Account needs action")),
+    "server.feishuEventClaudeRegionBlocked" to listOf(Node.Text("Claude is not available on this runner")),
+    "server.feishuEventRunnerUpdating" to listOf(Node.Text("Runner updating")),
+    "server.feishuEventRunnerOffline" to listOf(Node.Text("Runner offline")),
+    "server.feishuEventRunnerOnline" to listOf(Node.Text("Runner back online")),
+    "server.feishuEventConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your decision")),
+    "server.feishuEventConfirmationProblems" to listOf(Node.Text("Problems found after you confirmed")),
+    "server.feishuEventOwnerRequest" to listOf(Node.Text("Request for you")),
+    "server.feishuEventCrossingRequest" to listOf(Node.Text("Cross-project request")),
+    "server.feishuEventDecisionCard" to listOf(Node.Text("Decision for you")),
+    "server.feishuEventWatchMatched" to listOf(Node.Text("Watch matched")),
+    "server.feishuEventLoopMissed" to listOf(Node.Text("Wakeup loop missed")),
+    "server.feishuEventWakeupDropped" to listOf(Node.Text("Scheduled wakeup dropped")),
+    "server.feishuEventWikiManual" to listOf(Node.Text("Wiki switched to Manual")),
+    "server.feishuEventWikiTiered" to listOf(Node.Text("Wiki extraction paused for cooldown")),
+    "server.feishuEventWikiMaintenance" to listOf(Node.Text("Wiki maintenance needs attention")),
+    "server.feishuEventProjectOrphan" to listOf(Node.Text("Nobody has this")),
+    "server.feishuEventHeldMessage" to listOf(Node.Text("Message not sent")),
+    "server.feishuEventLandingAwaitingOwner" to listOf(Node.Text("Merge approval needed")),
+    "server.feishuEventSchedule" to listOf(Node.Text("Scheduled task")),
+    "server.feishuEventCondition" to listOf(Node.Text("Condition")),
+    "server.feishuEventOrbitAlert" to listOf(Node.Text("Orbit alert")),
 )
 
 internal val serverZhHans: Map<String, List<Node>> = mapOf(
@@ -706,4 +1116,209 @@ internal val serverZhHans: Map<String, List<Node>> = mapOf(
     "server.emailSessionInviteCtaText" to listOf(Node.Text("打开对话："), Node.Arg("link")),
     "server.emailSessionInviteOrOpen" to listOf(Node.Text("或者打开 "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
     "server.emailSessionInviteSignIn" to listOf(Node.Text("使用 "), Node.Arg("email"), Node.Text(" 登录即可打开。")),
+    "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")), "other" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？"))))),
+    "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("登录 "), Node.Arg("site")),
+    "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("要为 "), Node.Arg("repository"), Node.Text(" 创建 Wiki 吗？")),
+    "server.ownerRequestTitleGitIdentity" to listOf(Node.Arg("runner"), Node.Text(" 上的 Git 需要为 "), Node.Arg("repository"), Node.Text(" 设置姓名和邮箱")),
+    "server.ownerRequestTitleProjectReopen" to listOf(Node.Text("要重新打开项目“"), Node.Arg("project"), Node.Text("”吗？")),
+    "server.ownerRequestTitleLandingPolicyChange" to listOf(Node.Text("要更新“"), Node.Arg("project"), Node.Text("”的合入策略吗？")),
+    "server.helpCategoryGetStarted" to listOf(Node.Text("快速开始")),
+    "server.helpCategoryWorkspacesAndSessions" to listOf(Node.Text("工作区与会话")),
+    "server.helpCategoryProjectsAndTasks" to listOf(Node.Text("项目与任务")),
+    "server.helpCategoryWiki" to listOf(Node.Text("Wiki")),
+    "server.helpCategoryMachinesAndEngines" to listOf(Node.Text("机器与引擎")),
+    "server.helpCategoryModelsKeysAndAccounts" to listOf(Node.Text("模型、密钥与账号")),
+    "server.helpCategoryPhoneAndDesktopApps" to listOf(Node.Text("手机与桌面应用")),
+    "server.helpCategoryIntegrationsAndApi" to listOf(Node.Text("集成与 API")),
+    "server.helpCategoryAdminAndSelfHosting" to listOf(Node.Text("管理与自托管")),
+    "server.helpAskSourcesHeader" to listOf(Node.Text("参考来源：")),
+    "server.helpAskNoKey" to listOf(Node.Text("此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。")),
+    "server.helpAskUnreachable" to listOf(Node.Text("无法连接 DeepSeek 或请求超时，请重试。")),
+    "server.helpAskBadStatus" to listOf(Node.Text("DeepSeek 返回状态码 "), Node.Arg("status"), Node.Text("，请稍后重试。")),
+    "server.helpAskEmptyAnswer" to listOf(Node.Text("DeepSeek 未返回回答，请重试。")),
+    "server.helpAskGenericFailed" to listOf(Node.Text("Orbit 暂时无法回答此问题，请重试。")),
+    "server.helpAskStaleError" to listOf(Node.Text("未收到回答，请重试。")),
+    "server.errHelpUnknownLanguage" to listOf(Node.Text("未知的帮助语言："), Node.Arg("language")),
+    "server.errHelpArticleNotFound" to listOf(Node.Text("未找到该帮助文章")),
+    "server.errHelpAskContentEmpty" to listOf(Node.Text("请输入问题内容。")),
+    "server.errHelpAskContentTooLong" to listOf(Node.Text("问题内容不能超过 "), Node.Arg("max"), Node.Text(" 个字符。")),
+    "server.errHelpAskNoKey" to listOf(Node.Text("提问功能不可用：此 Orbit 服务器未配置 DeepSeek 密钥。请联系管理员在服务器上设置 DEEPSEEK_API_KEY。")),
+    "server.errHelpAskFull" to listOf(Node.Text("此提问已达到消息上限，请发起新问题。")),
+    "server.errHelpAskWorking" to listOf(Node.Text("上一个问题仍在回答中，请稍候。")),
+    "server.errHelpAskNotFound" to listOf(Node.Text("未找到该提问")),
+    "server.errHelpAskNoAdmin" to listOf(Node.Text("此 Orbit 实例上没有其他管理员可接收该问题。")),
+    "server.errFeishuOpenWorkspaceRequired" to listOf(Node.Text("在向其他人开放机器人前，请先选择他人发起会话时使用的工作区。")),
+    "server.errFeishuAppTaken" to listOf(Node.Text("此飞书应用已连接到另一个 Orbit 账号。")),
+    "server.errFeishuNotAllowed" to listOf(Node.Text("管理员已在此 Orbit 服务器上关闭飞书机器人功能。")),
+    "server.errFeishuNoApp" to listOf(Node.Text("此账号尚未连接飞书应用。")),
+    "server.errFeishuNoOwner" to listOf(Node.Text("此飞书应用尚未绑定所有者，无法发送测试消息。请先连接你的飞书账号。")),
+    "server.errFeishuAppOff" to listOf(Node.Text("此飞书应用已关闭，请先开启后再发送测试消息。")),
+    "server.errFeishuSecretUnreadable" to listOf(Node.Text("已保存的 App Secret 无法解密，请重新输入 App Secret 后再发送测试消息。")),
+    "server.errFeishuSendFailed" to listOf(Node.Text("飞书未能送达测试消息（"), Node.Arg("reason"), Node.Text("）。")),
+    "server.errFeishuCredentialsEmpty" to listOf(Node.Text("请同时填写 App ID 和 App Secret。")),
+    "server.errFeishuCredentialsRejected" to listOf(Node.Text("飞书拒绝了此 App ID 和 App Secret："), Node.Arg("reason"), Node.Text("（错误码 "), Node.Arg("code"), Node.Text("）。未保存任何更改。")),
+    "server.errFeishuUnreachable" to listOf(Node.Text("Orbit 无法向 "), Node.Arg("host"), Node.Text(" 验证这些凭据（"), Node.Arg("reason"), Node.Text("）。未保存任何更改，请重试。")),
+    "server.errFeishuChatTicketInvalid" to listOf(Node.Text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")),
+    "server.errFeishuChatBotRemoved" to listOf(Node.Text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")),
+    "server.errFeishuChatUsesAppSettings" to listOf(Node.Text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")),
+    "server.errFeishuChatNotFound" to listOf(Node.Text("未找到该已连接的群聊。")),
+    "server.errWorkspaceNotFound" to listOf(Node.Text("未找到该工作区。")),
+    "server.errSessionEnded" to listOf(Node.Text("会话已结束")),
+    "server.errSessionInTrash" to listOf(Node.Text("会话已在回收站中")),
+    "server.errSessionNoRunner" to listOf(Node.Text("此工作区尚未绑定运行节点。")),
+    "server.errWorkspaceDisabled" to listOf(Node.Text("此工作区已禁用。")),
+    "server.errTranslationFailed" to listOf(Node.Text("消息翻译失败。")),
+    "server.feishuOpenInOrbit" to listOf(Node.Text("在 Orbit 中打开")),
+    "server.feishuDetailsHidden" to listOf(Node.Text("已根据你的设置隐藏详情")),
+    "server.feishuCutNote" to listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）")),
+    "server.feishuTooLongNote" to listOf(Node.Text("此提醒内容超出飞书卡片长度限制，请在 Orbit 中打开查看。")),
+    "server.feishuReplyHint" to listOf(Node.Text("直接回复此消息即可向会话发送回复。")),
+    "server.feishuAnswerInOrbit" to listOf(Node.Text("请在 Orbit 中处理。")),
+    "server.feishuUntitledSession" to listOf(Node.Text("未命名会话")),
+    "server.feishuStartedBySomeone" to listOf(Node.Text("一位飞书用户")),
+    "server.feishuStartedBySomeGroup" to listOf(Node.Text("某个群聊")),
+    "server.feishuStartedByDirect" to listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在私聊中发起")),
+    "server.feishuStartedByGroup" to listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在群聊 "), Node.Arg("group"), Node.Text(" 中发起")),
+    "server.feishuApprovalsNeedReply" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批等待你的回复"))))),
+    "server.feishuApprovalsCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项审批")), "other" to listOf(Node.Arg("count"), Node.Text(" 项审批"))))),
+    "server.feishuStatusFinished" to listOf(Node.Text("已完成")),
+    "server.feishuStatusFailed" to listOf(Node.Text("已失败")),
+    "server.feishuAgentSentMessage" to listOf(Node.Text("智能体给你发来一条消息")),
+    "server.feishuNeedsYourReplyTool" to listOf(Node.Text("等待你的回复 · "), Node.Arg("tool")),
+    "server.feishuAgentAskedQuestion" to listOf(Node.Text("智能体向你提出了一个问题")),
+    "server.feishuConfirmPrefix" to listOf(Node.Text("待确认："), Node.Arg("kind")),
+    "server.feishuAllowOnce" to listOf(Node.Text("允许一次")),
+    "server.feishuDeny" to listOf(Node.Text("拒绝")),
+    "server.feishuSubmit" to listOf(Node.Text("提交")),
+    "server.feishuChooseOne" to listOf(Node.Text("选择一项")),
+    "server.feishuChooseOneOrMore" to listOf(Node.Text("选择一项或多项")),
+    "server.feishuOrTypeOwnAnswer" to listOf(Node.Text("或输入你的回答")),
+    "server.feishuProjectCreateBind" to listOf(Node.Text("此会话将成为该项目的协调者。")),
+    "server.feishuProjectCreateNew" to listOf(Node.Text("将开启新的协调者会话。")),
+    "server.feishuProjectCreateNewInWorkspace" to listOf(Node.Text("将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。")),
+    "server.feishuProjectCreateNewWithCurrent" to listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将开启新的协调者会话。")),
+    "server.feishuProjectCreateNewWithCurrentInWorkspace" to listOf(Node.Text("此会话正在协调“"), Node.Arg("current"), Node.Text("”并保持不变。将在 "), Node.Arg("workspace"), Node.Text(" 中开启新的协调者会话。")),
+    "server.feishuOwnerItemApproveMerge" to listOf(Node.Text("合并到主分支需要你的批准")),
+    "server.feishuOwnerItemCoordinatorQuestion" to listOf(Node.Text("协调者有一个问题")),
+    "server.feishuOwnerItemEscalated" to listOf(Node.Text("已升级交由你处理")),
+    "server.feishuOwnerItemFusePaused" to listOf(Node.Text("协调者已自动暂停")),
+    "server.feishuOwnerItemLandedWithoutConfirmation" to listOf(Node.Text("未经你确认已合入")),
+    "server.feishuOrbitCardTaskCreate" to listOf(Node.Text("创建任务")),
+    "server.feishuOrbitCardTaskBatch" to listOf(Node.Text("批量创建任务")),
+    "server.feishuOrbitCardProjectCreate" to listOf(Node.Text("创建项目")),
+    "server.feishuOrbitCardAgentCreate" to listOf(Node.Text("创建工作区")),
+    "server.feishuOrbitCardAgentUpdate" to listOf(Node.Text("修改工作区")),
+    "server.feishuOrbitCardAgentDelete" to listOf(Node.Text("删除工作区")),
+    "server.feishuOrbitCardRunnerDelete" to listOf(Node.Text("删除运行节点")),
+    "server.feishuOrbitCardBrowserClearLogins" to listOf(Node.Text("清除已保存的登录状态")),
+    "server.feishuOrbitCardDagChange" to listOf(Node.Text("调整依赖关系")),
+    "server.feishuOrbitCardBlockerResolve" to listOf(Node.Text("解决阻塞项")),
+    "server.feishuOrbitCardSkipMergeCheck" to listOf(Node.Text("跳过合并检查直接合入")),
+    "server.feishuOrbitCardUpdateIntegration" to listOf(Node.Text("修改合并检查")),
+    "server.feishuOrbitCardProviderCreate" to listOf(Node.Text("添加提供商")),
+    "server.feishuOrbitCardProviderUpdate" to listOf(Node.Text("修改提供商")),
+    "server.feishuOrbitCardProviderDelete" to listOf(Node.Text("移除提供商")),
+    "server.feishuOrbitCardFallback" to listOf(Node.Text("Orbit 确认")),
+    "server.feishuConnectGroupTitle" to listOf(Node.Text("连接此群聊")),
+    "server.feishuConnectGroupNamedTitle" to listOf(Node.Text("连接群聊 "), Node.Arg("chatName")),
+    "server.feishuConnectGroupButton" to listOf(Node.Text("选择设置")),
+    "server.feishuConnectGroupBody" to listOf(Node.Text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")),
+    "server.feishuConnectGroupExpiry" to listOf(Node.Plural("minutes", mapOf("one" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。")), "other" to listOf(Node.Text("仅你本人可使用此链接一次，有效期 "), Node.Arg("minutes"), Node.Text(" 分钟。"))))),
+    "server.feishuPickerTitle" to listOf(Node.Text("选择默认工作区")),
+    "server.feishuPickerBody" to listOf(Node.Text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")),
+    "server.feishuPickerChosenTitle" to listOf(Node.Text("已设置默认工作区")),
+    "server.feishuPickerChosenBody" to listOf(Node.Text("在此发送新消息将在 "), Node.Arg("name"), Node.Text(" 中开启会话。重新发送消息即可开始。")),
+    "server.feishuStatusEmptyTitle" to listOf(Node.Text("暂无待办事项")),
+    "server.feishuStatusEmptyBody" to listOf(Node.Text("Orbit 中目前没有等待你处理的事项。")),
+    "server.feishuStatusWaitingTitle" to listOf(Node.Text("等待你处理 · "), Node.Arg("count")),
+    "server.feishuStatusMore" to listOf(Node.Text("Orbit 中还有 "), Node.Arg("count"), Node.Text(" 项。")),
+    "server.feishuReplyCutNote" to listOf(Node.Text("（内容过长已截断，完整内容请在 Orbit 中查看。）")),
+    "server.feishuReplyCutNoteGroup" to listOf(Node.Text("（内容过长已截断。）")),
+    "server.feishuOutcomeNoLongerWaiting" to listOf(Node.Text("Orbit 中已无需等待 · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowedInFeishu" to listOf(Node.Text("已在飞书中允许 · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowedInOrbit" to listOf(Node.Text("已在 Orbit 中允许 · "), Node.Arg("time")),
+    "server.feishuOutcomeAllowed" to listOf(Node.Text("已允许 · "), Node.Arg("time")),
+    "server.feishuOutcomeDeniedInFeishu" to listOf(Node.Text("已在飞书中拒绝 · "), Node.Arg("time")),
+    "server.feishuOutcomeDeniedInOrbit" to listOf(Node.Text("已在 Orbit 中拒绝 · "), Node.Arg("time")),
+    "server.feishuOutcomeDenied" to listOf(Node.Text("已拒绝 · "), Node.Arg("time")),
+    "server.feishuOutcomeAnsweredInFeishu" to listOf(Node.Text("已在飞书中回复 · "), Node.Arg("time")),
+    "server.feishuOutcomeAnsweredInOrbit" to listOf(Node.Text("已在 Orbit 中回复 · "), Node.Arg("time")),
+    "server.feishuOutcomeAnswered" to listOf(Node.Text("已回复 · "), Node.Arg("time")),
+    "server.feishuOutcomeResolvedInOrbit" to listOf(Node.Text("已在 Orbit 中解决 · "), Node.Arg("time")),
+    "server.feishuCoordinatorFallbackPrefix" to listOf(Node.Text("未经协调者审核 · ")),
+    "server.feishuCardWorking" to listOf(Node.Text("处理中…")),
+    "server.feishuCardAllowed" to listOf(Node.Text("已允许。")),
+    "server.feishuCardDenied" to listOf(Node.Text("已拒绝。")),
+    "server.feishuCardAnswered" to listOf(Node.Text("回答已发送。")),
+    "server.feishuCardIncomplete" to listOf(Node.Text("请回答所有问题后再提交。")),
+    "server.feishuCardQuestionHidden" to listOf(Node.Text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")),
+    "server.feishuCardStale" to listOf(Node.Text("已在 Orbit 中处理。")),
+    "server.feishuCardOff" to listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")),
+    "server.feishuCardRemember" to listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")),
+    "server.feishuCardOpenInOrbit" to listOf(Node.Text("请在 Orbit 中处理。")),
+    "server.feishuOwnerConnected" to listOf(Node.Text("你已绑定为此 Orbit 机器人的所有者。")),
+    "server.feishuOwnerExpired" to listOf(Node.Text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。")),
+    "server.feishuOwnerInvalid" to listOf(Node.Text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。")),
+    "server.feishuOwnerGroup" to listOf(Node.Text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。")),
+    "server.feishuOwnerDisconnected" to listOf(Node.Text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。")),
+    "server.feishuOwnerTest" to listOf(Node.Text("这是来自 Orbit 的测试消息，你的提醒将发送到此处。")),
+    "server.feishuOwnerStranger" to listOf(Node.Text("此机器人仅接收所有者的私聊消息。")),
+    "server.feishuOwnerNoOwner" to listOf(Node.Text("此机器人尚未完成设置。")),
+    "server.feishuOwnerStrangerCard" to listOf(Node.Text("只有此机器人的所有者才能操作此卡片。")),
+    "server.feishuDirectNonText" to listOf(Node.Text("目前仅支持文本消息。")),
+    "server.feishuDirectHelp" to listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")),
+    "server.feishuDirectNotLinked" to listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")),
+    "server.feishuDirectNoWorkspace" to listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")),
+    "server.feishuDirectStarted" to listOf(Node.Text("已启动 · "), Node.Arg("title"), Node.Text(" · "), Node.Arg("workspace")),
+    "server.feishuDirectNotStarted" to listOf(Node.Text("Orbit 未能启动会话："), Node.Arg("reason"), Node.Text("。")),
+    "server.feishuDirectNotSent" to listOf(Node.Text("Orbit 未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。")),
+    "server.feishuDirectWorkspaceGone" to listOf(Node.Text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")),
+    "server.feishuDirectWorkspaceChosen" to listOf(Node.Text("默认工作区："), Node.Arg("name")),
+    "server.feishuOpenDirectStarted" to listOf(Node.Text("已启动 · "), Node.Arg("title")),
+    "server.feishuOpenDirectNotLinked" to listOf(Node.Text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")),
+    "server.feishuOpenDirectNotStarted" to listOf(Node.Text("未能启动会话："), Node.Arg("reason"), Node.Text("。")),
+    "server.feishuOpenDirectNotSent" to listOf(Node.Text("未能将此消息发送到会话："), Node.Arg("reason"), Node.Text("。")),
+    "server.feishuOpenNotAvailable" to listOf(Node.Text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")),
+    "server.feishuOpenPersonRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你已有 1 个会话正在运行，请等待其完成后再试。")), "other" to listOf(Node.Text("你已有 "), Node.Arg("count"), Node.Text(" 个会话正在运行，请等待其中一个完成后再试。"))))),
+    "server.feishuOpenPersonDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("你今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。"))))),
+    "server.feishuOpenTotalRunning" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("此机器人正在运行 "), Node.Arg("count"), Node.Text(" 个会话，已达并发上限，请等待其中一个完成后再试。"))))),
+    "server.feishuOpenTotalDaily" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。"))))),
+    "server.feishuOpenSwitchedOff" to listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。")),
+    "server.feishuGroupConnectSent" to listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。")),
+    "server.feishuGroupStrangerConnect" to listOf(Node.Text("只有此机器人的所有者才能连接此群聊。")),
+    "server.feishuGroupExternal" to listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")),
+    "server.feishuGroupUnreadable" to listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")),
+    "server.feishuGroupNotConnected" to listOf(Node.Text("此群聊尚未连接，未启动任何会话。机器人所有者可在此发送“@"), Node.Arg("bot"), Node.Text(" connect”进行连接。")),
+    "server.feishuGroupSwitchedOff" to listOf(Node.Text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")),
+    "server.feishuGroupNotAllowed" to listOf(Node.Text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")),
+    "server.feishuGroupEmpty" to listOf(Node.Text("请在 @"), Node.Arg("bot"), Node.Text(" 后说明你的需求，例如：@"), Node.Arg("bot"), Node.Text(" 修复失败的测试。")),
+    "server.feishuGroupNotLinked" to listOf(Node.Text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), Node.Arg("bot"), Node.Text(" "), Node.Arg("example"), Node.Text("”，而非在话题内发送。")),
+    "server.feishuGroupRequestWord" to listOf(Node.Text("需求")),
+    "server.feishuGroupBusy" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊已有 "), Node.Arg("limit"), Node.Text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。"))))),
+    "server.feishuGroupDailyLimit" to listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。"))))),
+    "server.feishuGroupGone" to listOf(Node.Text("未能启动会话：此群聊已断开连接。")),
+    "server.feishuGroupNeutralReason" to listOf(Node.Text("需要由机器人所有者处理")),
+    "server.feishuEventEngineSignedOut" to listOf(Node.Text("引擎已退出登录")),
+    "server.feishuEventAccountNeedsAction" to listOf(Node.Text("账号需要处理")),
+    "server.feishuEventClaudeRegionBlocked" to listOf(Node.Text("此运行节点不可用 Claude")),
+    "server.feishuEventRunnerUpdating" to listOf(Node.Text("运行节点正在更新")),
+    "server.feishuEventRunnerOffline" to listOf(Node.Text("运行节点已离线")),
+    "server.feishuEventRunnerOnline" to listOf(Node.Text("运行节点已恢复在线")),
+    "server.feishuEventConfirmationRaised" to listOf(Node.Text("协调者提交此项待你决策")),
+    "server.feishuEventConfirmationProblems" to listOf(Node.Text("确认后发现问题")),
+    "server.feishuEventOwnerRequest" to listOf(Node.Text("待你处理的请求")),
+    "server.feishuEventCrossingRequest" to listOf(Node.Text("跨项目请求")),
+    "server.feishuEventDecisionCard" to listOf(Node.Text("待你决策")),
+    "server.feishuEventWatchMatched" to listOf(Node.Text("监控条件已触发")),
+    "server.feishuEventLoopMissed" to listOf(Node.Text("定时唤醒已错过")),
+    "server.feishuEventWakeupDropped" to listOf(Node.Text("计划唤醒已丢弃")),
+    "server.feishuEventWikiManual" to listOf(Node.Text("Wiki 已切换为手动模式")),
+    "server.feishuEventWikiTiered" to listOf(Node.Text("Wiki 提取已暂停冷却")),
+    "server.feishuEventWikiMaintenance" to listOf(Node.Text("Wiki 维护需要关注")),
+    "server.feishuEventProjectOrphan" to listOf(Node.Text("当前无人负责")),
+    "server.feishuEventHeldMessage" to listOf(Node.Text("消息未发送")),
+    "server.feishuEventLandingAwaitingOwner" to listOf(Node.Text("需要批准合入")),
+    "server.feishuEventSchedule" to listOf(Node.Text("定时任务")),
+    "server.feishuEventCondition" to listOf(Node.Text("条件触发")),
+    "server.feishuEventOrbitAlert" to listOf(Node.Text("Orbit 提醒")),
 )

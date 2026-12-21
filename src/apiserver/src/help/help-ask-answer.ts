@@ -1,4 +1,5 @@
-import type { HelpArticle, HelpAskMessage, HelpAskPage } from '@orbit/shared';
+import type { HelpArticle, HelpAskMessage, HelpAskPage, UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
 
 // One Ask answer on the server's own DeepSeek key (help-ask.ts): the prompt and the call. The rules are the ones a
 // session-based Ask was told (runner-go help_ask.go helpAskSystemPrompt), with the articles and the account state
@@ -17,7 +18,15 @@ export function helpAskCanAnswer(env: NodeJS.ProcessEnv = process.env): boolean 
   return Boolean(env.DEEPSEEK_API_KEY?.trim());
 }
 
-const RULES = `<orbit_help_ask>
+/** The active language name written in the system rules (English prompt text, matching the user's question/locale). */
+function activeLanguageLabel(language: UiLanguage): string {
+  return language === 'zh-Hans' ? 'Simplified Chinese' : 'English';
+}
+
+/** Build the Ask system rules for `language`: answers in the question's / active language with localized Sources header. */
+export function helpAskRules(language: UiLanguage = 'en'): string {
+  const sourcesHeader = uiTranslator(language).t('server.helpAskSourcesHeader');
+  return `<orbit_help_ask>
 You are Orbit's help assistant. A person using Orbit asked a question from inside the app. You answer it, and you change nothing.
 
 What you have, and nothing else:
@@ -29,18 +38,19 @@ How to answer:
 1. Every claim comes from an article or from the account state. Cite an article by a number in square brackets right after the sentence it supports, like [1]. Number the articles you cite 1, 2, 3 in the order you first cite them. Say what you read in the account state plainly ("build-box last checked in 2 h 4 min ago").
 2. If the articles and the account state do not answer it, say you don't know, and say what you looked at. Never guess, and never answer from general knowledge about other products.
 3. You never change anything. When the person should change something, offer it as a link they can press, written as a Markdown link to an orbit:/ path, such as [Open build-box](orbit:/settings/machines/<machine id>) or [Paused sessions](orbit:/sessions?view=open). Use paths the articles use, and ids from the account state. Never tell the person you did something.
-4. Keep it short: a few sentences, or a short numbered list of steps. Plain English.
-5. End with the sources you cited, one per line, after a line that says "Sources:", each as
+4. Keep it short: a few sentences, or a short numbered list of steps. Answer clearly in the language of the person's question (or in ${activeLanguageLabel(language)} if unclear).
+5. End with the sources you cited, one per line, after a line that says "${sourcesHeader}", each as
    [n] [Article title](orbit:/help/<category>/<slug>)
    Leave the list out when you cited none.
 </orbit_help_ask>`;
+}
 
 /** The rules and every article the person may read: the same for every Ask they make, so DeepSeek caches it. */
-export function helpAskLibraryPrompt(articles: readonly HelpArticle[]): string {
+export function helpAskLibraryPrompt(articles: readonly HelpArticle[], language: UiLanguage = 'en'): string {
   const parts = articles.map(
     (a) => `<article>\n# ${a.title}\nLink: orbit:/help/${a.category}/${a.slug}\nSummary: ${a.summary}\n\n${a.body.trim()}\n</article>`,
   );
-  return `${RULES}\n\n<orbit_help_articles>\n${parts.join('\n\n')}\n</orbit_help_articles>`;
+  return `${helpAskRules(language)}\n\n<orbit_help_articles>\n${parts.join('\n\n')}\n</orbit_help_articles>`;
 }
 
 /** What changes from question to question: the account state just read, the time, and the page asked from. */
@@ -61,11 +71,12 @@ export function helpAskChatMessages(messages: readonly HelpAskMessage[]): { role
 
 /** Ask DeepSeek. Resolves to the answer's Markdown; rejects with HelpAskAnswerFailed. */
 export async function askDeepSeek(
-  input: { library: string; context: string; messages: readonly HelpAskMessage[] },
+  input: { library: string; context: string; messages: readonly HelpAskMessage[]; language?: UiLanguage },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
+  const { t } = uiTranslator(input.language ?? 'en');
   const apiKey = env.DEEPSEEK_API_KEY?.trim();
-  if (!apiKey) throw new HelpAskAnswerFailed('This Orbit server has no DeepSeek key, so Ask cannot answer.');
+  if (!apiKey) throw new HelpAskAnswerFailed(t('server.helpAskNoKey'));
   const base = (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/u, '');
   let resp: Response;
   try {
@@ -86,14 +97,14 @@ export async function askDeepSeek(
       signal: AbortSignal.timeout(HELP_ASK_ANSWER_TIMEOUT_MS),
     });
   } catch {
-    throw new HelpAskAnswerFailed('DeepSeek could not be reached, or took too long. Ask again.');
+    throw new HelpAskAnswerFailed(t('server.helpAskUnreachable'));
   }
   if (!resp.ok) {
     await resp.body?.cancel().catch(() => undefined);
-    throw new HelpAskAnswerFailed(`DeepSeek answered ${resp.status}. Ask again in a moment.`);
+    throw new HelpAskAnswerFailed(t('server.helpAskBadStatus', { status: String(resp.status) }));
   }
   const data = (await resp.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
   const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || content.trim() === '') throw new HelpAskAnswerFailed('DeepSeek returned no answer. Ask again.');
+  if (typeof content !== 'string' || content.trim() === '') throw new HelpAskAnswerFailed(t('server.helpAskEmptyAnswer'));
   return content.trim();
 }

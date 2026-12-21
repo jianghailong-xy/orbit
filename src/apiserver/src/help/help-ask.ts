@@ -10,7 +10,10 @@ import {
   type HelpAskRow,
   type HelpAskStatus,
   type HelpAskStuck,
+  type UiLanguage,
 } from '@orbit/shared';
+import { humanErrorBody, withErrorKey } from '../common/human-error';
+import { resolveUserUiLanguage, uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -48,8 +51,6 @@ export const HELP_ASK_MAX_MESSAGES = 40;
 /** A working Ask not written to for this long lost its answer: the process that was waiting on it ended. */
 export const HELP_ASK_STALE_MS = HELP_ASK_ANSWER_TIMEOUT_MS + 30_000;
 
-const STALE_ERROR = 'The answer did not arrive. Ask again.';
-
 const CONVERSATION_SELECT = {
   id: true,
   title: true,
@@ -78,19 +79,32 @@ function statusOf(row: Pick<ConversationRow, 'status' | 'updatedAt'>, now: numbe
 function readQuestion(body: unknown): string {
   const content = body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as { content?: unknown }).content : undefined;
   if (typeof content !== 'string' || content.trim() === '') {
-    throw new BadRequestException('content is the question, and it has to say something');
+    throw new BadRequestException(
+      humanErrorBody('content is the question, and it has to say something', 'server.errHelpAskContentEmpty'),
+    );
   }
   if (content.length > HELP_ASK_QUESTION_CHARS) {
-    throw new BadRequestException(`content must be at most ${HELP_ASK_QUESTION_CHARS} characters`);
+    throw new BadRequestException(
+      humanErrorBody(
+        `content must be at most ${HELP_ASK_QUESTION_CHARS} characters`,
+        'server.errHelpAskContentTooLong',
+        { max: String(HELP_ASK_QUESTION_CHARS) },
+      ),
+    );
   }
   return content.trim();
 }
 
 function noKey(): ServiceUnavailableException {
-  return new ServiceUnavailableException({
-    code: 'HELP_ASK_NO_KEY',
-    message: 'Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.',
-  });
+  return new ServiceUnavailableException(
+    withErrorKey(
+      {
+        code: 'HELP_ASK_NO_KEY',
+        message: 'Ask is not available: this Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.',
+      },
+      'server.errHelpAskNoKey',
+    ),
+  );
 }
 
 @Injectable()
@@ -106,7 +120,7 @@ export class HelpAsk {
   ) {}
 
   /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
-  async create(ownerId: string, body: unknown): Promise<{ id: string }> {
+  async create(ownerId: string, body: unknown, locale?: UiLanguage): Promise<{ id: string }> {
     const content = readQuestion(body);
     const page = readHelpAskPage((body as { page?: unknown }).page);
     if (!helpAskCanAnswer()) throw noKey();
@@ -121,7 +135,7 @@ export class HelpAsk {
       },
       select: { id: true },
     });
-    this.answerLater(row.id, ownerId);
+    this.answerLater(row.id, ownerId, locale);
     return { id: row.id };
   }
 
@@ -129,7 +143,7 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, locale?: UiLanguage): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
@@ -145,22 +159,33 @@ export class HelpAsk {
     if (written === 0) {
       const row = await this.own(ownerId, id);
       if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
-        throw new ConflictException({ code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' });
+        throw new ConflictException(
+          withErrorKey(
+            { code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' },
+            'server.errHelpAskFull',
+          ),
+        );
       }
-      throw new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
+      throw new ConflictException(
+        withErrorKey(
+          { code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' },
+          'server.errHelpAskWorking',
+        ),
+      );
     }
-    this.answerLater(id, ownerId);
-    return this.get(ownerId, id);
+    this.answerLater(id, ownerId, locale);
+    return this.get(ownerId, id, locale);
   }
 
   /** GET /api/help/ask/:id: one of the caller's Asks. */
-  async get(ownerId: string, id: string): Promise<HelpAskConversation> {
+  async get(ownerId: string, id: string, locale?: UiLanguage): Promise<HelpAskConversation> {
     const row = await this.own(ownerId, id);
     const status = statusOf(row, Date.now());
     const messages = messagesOf(row.messages);
     // The wait went stale with the question last: say so where the answer would be.
     if (status === 'failed' && row.status === 'working') {
-      messages.push({ role: 'assistant', text: '', at: row.updatedAt.toISOString(), error: STALE_ERROR });
+      const language = locale ?? (await resolveUserUiLanguage(this.prisma, ownerId));
+      messages.push({ role: 'assistant', text: '', at: row.updatedAt.toISOString(), error: uiTranslator(language).t('server.helpAskStaleError') });
     }
     return {
       id: row.id,
@@ -202,8 +227,8 @@ export class HelpAsk {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
 
-  private answerLater(id: string, ownerId: string): void {
-    const run = this.answer(id, ownerId).catch((error: unknown) => {
+  private answerLater(id: string, ownerId: string, locale?: UiLanguage): void {
+    const run = this.answer(id, ownerId, locale).catch((error: unknown) => {
       this.logger.error(`Ask ${id}: the answer could not be written: ${(error as Error).message}`);
     });
     this.pending.add(run);
@@ -211,18 +236,19 @@ export class HelpAsk {
   }
 
   /** Answer the Ask's last question, and append the answer or why there is none. */
-  private async answer(id: string, ownerId: string): Promise<void> {
-    const [row, user] = await Promise.all([
+  private async answer(id: string, ownerId: string, locale?: UiLanguage): Promise<void> {
+    const [row, user, language] = await Promise.all([
       this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true } }),
       this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } }),
+      locale ? Promise.resolve(locale) : resolveUserUiLanguage(this.prisma, ownerId),
     ]);
     if (!row) return;
     let reply: HelpAskMessage;
     try {
       const admin = user?.role === 'ADMIN';
       const articles = this.library
-        .index(admin)
-        .articles.map((meta) => this.library.article(meta.slug, admin))
+        .index(admin, language)
+        .articles.map((meta) => this.library.article(meta.slug, admin, language))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const [machines, sessions, tasks, quota] = await Promise.all([
         readMachines(this.prisma, ownerId),
@@ -231,18 +257,19 @@ export class HelpAsk {
         readQuota(this.prisma, ownerId),
       ]);
       const text = await askDeepSeek({
-        library: helpAskLibraryPrompt(articles),
+        library: helpAskLibraryPrompt(articles, language),
         context: helpAskContextPrompt({
           account: { machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
           page: readPageOrNull(row.page),
           now: new Date(),
         }),
         messages: messagesOf(row.messages),
+        language,
       });
       reply = { role: 'assistant', text, at: new Date().toISOString() };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
-      const words = error instanceof HelpAskAnswerFailed ? error.message : 'Orbit could not answer this one. Ask again.';
+      const words = error instanceof HelpAskAnswerFailed ? error.message : uiTranslator(language).t('server.helpAskGenericFailed');
       reply = { role: 'assistant', text: '', at: new Date().toISOString(), error: words };
     }
     await this.prisma.$executeRaw`
@@ -258,7 +285,7 @@ export class HelpAsk {
   /** One of the caller's Asks, or the 404 of an Ask that is not there. */
   private async own(ownerId: string, id: string): Promise<ConversationRow> {
     const row = await this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: CONVERSATION_SELECT });
-    if (!row) throw new NotFoundException('no such question');
+    if (!row) throw new NotFoundException(humanErrorBody('no such question', 'server.errHelpAskNotFound'));
     return row;
   }
 
@@ -303,10 +330,15 @@ export class HelpAsk {
     }
     const admin = await this.adminFor(ownerId);
     if (!admin) {
-      throw new ForbiddenException({
-        code: 'HELP_ASK_NO_ADMIN',
-        message: 'There is no other admin on this Orbit to send the question to.',
-      });
+      throw new ForbiddenException(
+        withErrorKey(
+          {
+            code: 'HELP_ASK_NO_ADMIN',
+            message: 'There is no other admin on this Orbit to send the question to.',
+          },
+          'server.errHelpAskNoAdmin',
+        ),
+      );
     }
     const asker = await this.prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { name: true, email: true } });
     const dto = {

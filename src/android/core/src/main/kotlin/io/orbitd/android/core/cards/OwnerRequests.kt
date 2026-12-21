@@ -1,11 +1,11 @@
 package io.orbitd.android.core.cards
 
-import io.orbitd.android.core.i18n.generated.Notifications
-import io.orbitd.android.core.i18n.OrbitL10n
-import io.orbitd.android.core.i18n.UiLanguage
-
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Notifications
+import io.orbitd.android.core.i18n.generated.Server
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -146,6 +146,86 @@ object OwnerRequests {
     fun browserTabUrl(server: String, runnerId: String) = "${server.trimEnd('/')}/runners/$runnerId/browser?control=1"
 
     const val waitingOnYou = "Waiting on you"
+
+    /**
+     * Derives a localized display title for system-generated OwnerRequest kinds from `(kind, payload)`
+     * (plus [OwnerRequest.browserSite] / [OwnerRequest.repoUrlNorm]) while keeping stored `owner_request.title`
+     * canonical English. Falls back to [OwnerRequest.title] for agent-authored kinds or incomplete payloads.
+     */
+    fun displayTitle(request: OwnerRequest, l10n: OrbitL10n, projectTitle: String? = null): String =
+        displayTitle(
+            kind = request.kind,
+            title = request.title,
+            payload = request.payload,
+            browserSite = request.browserSite,
+            repoUrlNorm = request.repoUrlNorm,
+            projectTitle = projectTitle,
+            l10n = l10n,
+        )
+
+    fun displayTitle(
+        kind: String,
+        title: String,
+        payload: JsonElement? = null,
+        browserSite: String? = null,
+        repoUrlNorm: String? = null,
+        projectTitle: String? = null,
+        l10n: OrbitL10n,
+    ): String {
+        val obj = payload as? JsonObject
+        fun nonEmpty(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
+        fun payloadString(key: String): String? =
+            nonEmpty((obj?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        fun lastSegment(pathOrRepo: String): String =
+            pathOrRepo.split('/').lastOrNull { it.isNotEmpty() } ?: pathOrRepo
+        fun extractQuotedTitle(prefix: String, suffix: String): String? =
+            if (title.startsWith(prefix) && title.endsWith(suffix) && title.length > prefix.length + suffix.length) {
+                nonEmpty(title.substring(prefix.length, title.length - suffix.length))
+            } else {
+                null
+            }
+
+        return when (kind) {
+            SETTINGS_CHANGE -> {
+                val changes = obj?.get("changes") as? JsonArray
+                if (changes != null && changes.isNotEmpty()) {
+                    l10n.t(Server.ownerRequestTitleSettingsChange, mapOf("count" to changes.size))
+                } else {
+                    title
+                }
+            }
+            BROWSER_SIGN_IN -> {
+                val site = nonEmpty(browserSite) ?: payloadString("browserSite") ?: payloadString("site")
+                if (site != null) l10n.t(Server.ownerRequestTitleBrowserSignIn, mapOf("site" to site)) else title
+            }
+            WIKI_CREATE -> {
+                val repo = nonEmpty(repoUrlNorm) ?: payloadString("repoUrlNorm") ?: payloadString("repository")
+                if (repo != null) l10n.t(Server.ownerRequestTitleWikiCreate, mapOf("repository" to lastSegment(repo))) else title
+            }
+            GIT_IDENTITY -> {
+                val runner = payloadString("runnerName")
+                val root = payloadString("root")
+                if (runner != null && root != null) {
+                    l10n.t(Server.ownerRequestTitleGitIdentity, mapOf("runner" to runner, "repository" to lastSegment(root)))
+                } else {
+                    title
+                }
+            }
+            PROJECT_REOPEN -> {
+                val project = nonEmpty(projectTitle)
+                    ?: payloadString("projectTitle")
+                    ?: extractQuotedTitle("Reopen project “", "”?")
+                if (project != null) l10n.t(Server.ownerRequestTitleProjectReopen, mapOf("project" to project)) else title
+            }
+            LANDING_POLICY_CHANGE -> {
+                val project = nonEmpty(projectTitle)
+                    ?: payloadString("projectTitle")
+                    ?: extractQuotedTitle("Update landing policy for “", "”?")
+                if (project != null) l10n.t(Server.ownerRequestTitleLandingPolicyChange, mapOf("project" to project)) else title
+            }
+            else -> title
+        }
+    }
     const val holdingUp = "Holding up"
     const val deliveredTo = "Delivered to"
     const val removed = "Removed"

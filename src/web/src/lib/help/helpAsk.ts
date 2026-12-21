@@ -113,7 +113,7 @@ export interface ParsedAnswer {
   buttons: AskLinkButton[];
 }
 
-const SOURCES_HEADING = /^\s*(?:#+\s*)?\**sources:?\**\s*$/iu;
+const SOURCES_HEADING = /^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$/iu;
 const SOURCE_LINE = /^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:\/help\/[^)\s]+)\)/u;
 const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/)[^)\s]*)\)/gu;
 

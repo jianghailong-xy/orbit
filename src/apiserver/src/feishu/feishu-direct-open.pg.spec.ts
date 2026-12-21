@@ -115,7 +115,7 @@ test('Feishu open access: someone in the availability scope direct-messages the 
 
   const ownerId = randomUUID();
   await db.user.create({
-    data: { id: ownerId, email: `feishu-direct-open-${RUN}@feishu-direct-open.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' },
+    data: { id: ownerId, email: `feishu-direct-open-${RUN}@feishu-direct-open.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } },
   });
   const runnerId = randomUUID();
   await db.runner.create({

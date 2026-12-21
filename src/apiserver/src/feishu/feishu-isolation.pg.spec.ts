@@ -118,7 +118,7 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
   const account = async (who: 'a' | 'b', app: typeof APP_A, ownerOpenId: string) => {
     const id = randomUUID();
     const email = `feishu-isolation-${who}-${RUN}@feishu-isolation.invalid`;
-    await db.user.create({ data: { id, email, name: `Feishu isolation ${who}`, passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+    await db.user.create({ data: { id, email, name: `Feishu isolation ${who}`, passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } } });
     const runnerId = randomUUID();
     await db.runner.create({
       data: {

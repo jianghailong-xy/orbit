@@ -32,6 +32,7 @@ export function landingPolicyChangeText(
 
 export function newLandingPolicyChangePayload(input: {
   projectId: string;
+  projectTitle?: string;
   basePolicyRevision: number;
   previousPolicyText: string;
   proposedPolicyText: string;
@@ -41,6 +42,7 @@ export function newLandingPolicyChangePayload(input: {
 }): LandingPolicyChangePayload {
   return {
     projectId: input.projectId,
+    ...(input.projectTitle ? { projectTitle: input.projectTitle } : {}),
     basePolicyRevision: input.basePolicyRevision,
     previousPolicyText: input.previousPolicyText,
     proposedPolicyText: input.proposedPolicyText,

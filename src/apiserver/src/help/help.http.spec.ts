@@ -102,12 +102,27 @@ test('GET /api/help/articles/:slug: an article\'s front matter and Markdown, to 
   assert.equal(missing.status, 404);
 });
 
-test('GET /api/help?lang=zh-Hans: the same articles, with translated titles and summaries', async (t) => {
+test('GET /api/help?lang=zh-Hans: localized category titles and translated article titles and summaries', async (t) => {
   const get = await boot(t);
   const { status, json } = await get('/api/help?lang=zh-Hans');
   assert.equal(status, 200);
-  // The categories are the help center's own chrome and stay English.
-  assert.equal(json.categories[0].title, 'Get started');
+  assert.deepEqual(
+    json.categories.map((c: { slug: string; title: string }) => [c.slug, c.title]),
+    [
+      ['get-started', '快速开始'],
+      ['workspaces-and-sessions', '工作区与会话'],
+      ['projects-and-tasks', '项目与任务'],
+      ['wiki', 'Wiki'],
+      ['machines-and-engines', '机器与引擎'],
+      ['models-keys-and-accounts', '模型、密钥与账号'],
+      ['phone-and-desktop-apps', '手机与桌面应用'],
+      ['integrations-and-api', '集成与 API'],
+    ],
+  );
+  const adminIndex = await get('/api/help?lang=zh-Hans', 'admin');
+  assert.equal(adminIndex.status, 200);
+  assert.equal(adminIndex.json.categories.at(-1).slug, HELP_ADMIN_CATEGORY);
+  assert.equal(adminIndex.json.categories.at(-1).title, '管理与自托管');
   assert.equal(json.articles.length, (await get('/api/help')).json.articles.length);
   assert.deepEqual(json.articles.find((a: { slug: string }) => a.slug === 'machine-offline'), {
     slug: 'machine-offline',

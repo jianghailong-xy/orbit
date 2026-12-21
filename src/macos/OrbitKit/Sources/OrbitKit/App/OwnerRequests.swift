@@ -6,6 +6,90 @@ import Foundation
 public enum OwnerRequests {
     public static let waitingOnYou = "Waiting on you"
 
+    // MARK: localized display titles for system kinds
+
+    /// Derives a localized display title for system-generated OwnerRequest kinds from `(kind, payload)`
+    /// (plus `browserSite` / `repoUrlNorm`) while keeping the stored `owner_request.title` canonical English.
+    /// Falls back to `request.title` for agent-authored kinds or incomplete payloads.
+    public static func displayTitle(_ request: OwnerRequest, l10n: OrbitL10n, projectTitle: String? = nil) -> String {
+        displayTitle(
+            kind: request.kind,
+            title: request.title,
+            payload: request.payload,
+            browserSite: request.browserSite,
+            repoUrlNorm: request.repoUrlNorm,
+            projectTitle: projectTitle,
+            l10n: l10n
+        )
+    }
+
+    public static func displayTitle(
+        kind: OwnerRequestKind,
+        title: String,
+        payload: JSONValue? = nil,
+        browserSite: String? = nil,
+        repoUrlNorm: String? = nil,
+        projectTitle: String? = nil,
+        l10n: OrbitL10n
+    ) -> String {
+        let obj: [String: JSONValue]? = {
+            if case .object(let dict)? = payload { return dict }
+            return nil
+        }()
+        func nonEmpty(_ value: String?) -> String? {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+            return trimmed
+        }
+        func payloadString(_ key: String) -> String? {
+            guard case .string(let s)? = obj?[key] else { return nil }
+            return nonEmpty(s)
+        }
+        func lastSegment(_ pathOrRepo: String) -> String {
+            pathOrRepo.split(separator: "/").last.map(String.init) ?? pathOrRepo
+        }
+        func extractQuotedTitle(prefix: String, suffix: String) -> String? {
+            guard title.hasPrefix(prefix), title.hasSuffix(suffix),
+                  title.count > prefix.count + suffix.count else { return nil }
+            let start = title.index(title.startIndex, offsetBy: prefix.count)
+            let end = title.index(title.endIndex, offsetBy: -suffix.count)
+            return nonEmpty(String(title[start..<end]))
+        }
+
+        switch kind {
+        case .settingsChange:
+            if case .array(let changes)? = obj?["changes"], !changes.isEmpty {
+                return l10n.t(OrbitL10n.Server.ownerRequestTitleSettingsChange, ["count": .number(changes.count)])
+            }
+            return title
+        case .browserSignIn:
+            guard let site = nonEmpty(browserSite) ?? payloadString("browserSite") ?? payloadString("site") else {
+                return title
+            }
+            return l10n.t(OrbitL10n.Server.ownerRequestTitleBrowserSignIn, ["site": .text(site)])
+        case .wikiCreate:
+            guard let repo = nonEmpty(repoUrlNorm) ?? payloadString("repoUrlNorm") ?? payloadString("repository") else {
+                return title
+            }
+            return l10n.t(OrbitL10n.Server.ownerRequestTitleWikiCreate, ["repository": .text(lastSegment(repo))])
+        case .gitIdentity:
+            guard let runner = payloadString("runnerName"), let root = payloadString("root") else { return title }
+            return l10n.t(
+                OrbitL10n.Server.ownerRequestTitleGitIdentity,
+                ["runner": .text(runner), "repository": .text(lastSegment(root))]
+            )
+        case .projectReopen:
+            guard let project = nonEmpty(projectTitle) ?? payloadString("projectTitle")
+                ?? extractQuotedTitle(prefix: "Reopen project “", suffix: "”?") else { return title }
+            return l10n.t(OrbitL10n.Server.ownerRequestTitleProjectReopen, ["project": .text(project)])
+        case .landingPolicyChange:
+            guard let project = nonEmpty(projectTitle) ?? payloadString("projectTitle")
+                ?? extractQuotedTitle(prefix: "Update landing policy for “", suffix: "”?") else { return title }
+            return l10n.t(OrbitL10n.Server.ownerRequestTitleLandingPolicyChange, ["project": .text(project)])
+        case .decision, .secret, .manualStep, .confirm, .change:
+            return title
+        }
+    }
+
     // MARK: per kind
 
     /// The tag beside the title.
