@@ -497,6 +497,24 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  # The VM runner Pod's launcher (src/vm-launcher), likewise; on a KVM host:
+  # deploy/managed-runner/vm-image/test/test-launcher.py.
+  go-vm-launcher:
+    name: Go VM runner launcher
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/vm-launcher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+
   go-win-init:
     name: Go Windows sandbox supervisor
     runs-on: ubuntu-latest
