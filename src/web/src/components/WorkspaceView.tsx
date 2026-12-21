@@ -440,20 +440,16 @@ import {
   updateSessionConfig,
   switchSessionAccount,
   uploadAttachment,
-  retryTurnTranslation,
-  sendTurnAsWritten,
-  retryReplyTranslation,
   stopSubagentRun,
 } from '../api';
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
   answerRefusedUntranslated,
-  bilingualOn,
   heldForTranslation,
   translationLanguageOf,
   translationOn,
@@ -461,8 +457,8 @@ import {
   unavailableTranslationTag,
   useTranslationUnavailable,
 } from '../lib/translation';
-import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
-import { useQuestionTranslations } from '../lib/questionTranslations';
+import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx } from './TranslationParts';
+import { useSessionTranslation } from '../lib/useSessionTranslation';
 import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
@@ -6491,49 +6487,16 @@ export function WorkspaceView({
   // retry a held message's translation or send it as written (1A), retry a reply's (2A) — and whether
   // the account translates now, which greys a streaming reply. The queue is refetched on the stream's
   // `queued_turns_changed` either way; the answer is written into the row so the chip moves at once.
-  const translationIsOn = translationOn(me.data);
-  const translationBilingual = bilingualOn(me.data);
-  const translationAgentLanguage = agentLanguageOf(me.data);
-  const questionTranslations = useQuestionTranslations(selectedId ?? null, approvals, translationIsOn);
   // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
   const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
-  const translationActions = useMemo<TranslationActions>(() => {
-    const settle = (res: TranslationActionResponse) =>
-      setQueued((current) =>
-        current.map((turn) => (turn.turnId === res.turnId ? { ...turn, translation: res.translation } : turn)),
-      );
-    const failed = (what: string) => (e: unknown) =>
-      message.error(what, e instanceof Error ? e.message : undefined);
-    return {
-      on: translationIsOn,
-      bilingual: translationBilingual,
-      agentLanguage: translationAgentLanguage,
-      retryTurn: (turnId) =>
-        selectedId
-          ? retryTurnTranslation(selectedId, turnId).then(settle, failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-      sendAsWritten: (turnId) =>
-        selectedId
-          ? sendTurnAsWritten(selectedId, turnId).then(settle, failed("Couldn't send the message"))
-          : Promise.resolve(),
-      // Withdraw a message held because its translation failed: gone from the conversation, and what
-      // the owner wrote (not a translation) goes back into the composer, as a withdrawn queued message does.
-      cancelTurn: (turnId) => {
-        if (!selectedId) return Promise.resolve();
-        const held = queued.find((turn) => turn.turnId === turnId);
-        return cancelQueuedTurn(selectedId, turnId).then(() => {
-          setQueued((current) => current.filter((turn) => turn.turnId !== turnId));
-          const body = held ? (held.translation?.original ?? held.content) : '';
-          restoreUndeliveredRef.current?.(held?.shell ? `!${body}` : body, held?.attachments);
-        }, failed("Couldn't cancel the message"));
-      },
-      canCancelTurn: (turnId) => queued.some((turn) => turn.turnId === turnId && !turn.opening),
-      retryReply: (seq) =>
-        selectedId
-          ? retryReplyTranslation(selectedId, seq).catch(failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-    };
-  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, queued, setQueued, message]);
+  const { translationActions, questionTranslations } = useSessionTranslation({
+    sessionId: selectedId ?? null,
+    me: me.data,
+    approvals,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndeliveredRef.current?.(text, files),
+  });
   // Walk the pages back until the session's first message is loaded, then sit at the top.
   //
   // Scrolling up alone can't get there: each page lands with the reader's position anchored

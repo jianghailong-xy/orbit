@@ -68,7 +68,8 @@ import { modeChangeInserts } from './PermissionModeLine';
 import { SessionConversation } from './SessionConversation';
 import { useRunNowInserts } from './ScheduleChatExtras';
 import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
-import type { TurnImage } from './Transcript';
+import { QueuedUserTurn, type TurnImage } from './Transcript';
+import { QuestionTranslationsCtx, TranslationCtx } from './TranslationParts';
 import {
   composerModelMenuItems,
   composerSlashItems,
@@ -111,8 +112,11 @@ import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
 import { sharedPoolAsProviderPool, sharedPoolsQuery } from '../lib/sharedPools';
 import { isLocalSlashCommand, localStatusRows, slashCommandName, supportsRunnerSlashAssets } from '../lib/slashCommands';
 import { useToast } from '../lib/toast';
+import { queuedTurnEvent } from '../lib/acceptedUserTurn';
+import { heldForTranslation } from '../lib/translation';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { useSessionStream } from '../lib/useSessionStream';
+import { useSessionTranslation } from '../lib/useSessionTranslation';
 import {
   WIKI_CHAT_CLOSE,
   WIKI_CHAT_ENDED,
@@ -1699,6 +1703,21 @@ export function WikiChatSession({
     shownEngine: engine,
     steerOffered,
   });
+  const { translationActions, questionTranslations } = useSessionTranslation({
+    sessionId,
+    me: me.data,
+    approvals,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndelivered?.(text, files),
+  });
+  const heldTranslationTurns = useMemo(
+    () =>
+      visibleQueuedTurns
+        .filter((turn) => heldForTranslation(turn.translation))
+        .map((turn) => ({ turn, event: queuedTurnEvent(turn) })),
+    [visibleQueuedTurns],
+  );
 
   // ── Sending, by the session page's rules: into the running turn unless held or ⌥Enter, Stop with nothing typed ──
   const defaultSendIntent = defaultSessionTurnIntent({
@@ -1712,9 +1731,12 @@ export function WikiChatSession({
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(engine);
 
   /** Where a message landed: the next turn now (a bubble), or the tray — waiting for the next turn, or into this one. */
-  const placed = (res: Pick<Awaited<ReturnType<typeof sendChatTurn>>, 'turnId' | 'placement' | 'targetTurnId'>, vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>) => {
+  const placed = (
+    res: Pick<Awaited<ReturnType<typeof sendChatTurn>>, 'turnId' | 'placement' | 'targetTurnId' | 'translation'>,
+    vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>,
+  ) => {
     const placement = turnPlacementOf(res);
-    if (placement === 'accepted') {
+    if (placement === 'accepted' && !res.translation) {
       setIdle(false);
       if (!vars.shell) {
         setAcceptedUserTurns((current) =>
@@ -1741,9 +1763,10 @@ export function WikiChatSession({
       turnId: res.turnId,
       content: vars.content,
       shell: vars.shell,
-      placement,
+      placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
       ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
       ...(files.length ? { attachments: files } : {}),
+      ...(res.translation ? { translation: res.translation } : {}),
     };
     setQueued((current) =>
       current.some((turn) => turn.turnId === item.turnId)
@@ -2004,7 +2027,7 @@ export function WikiChatSession({
       return;
     }
     body.scrollTop = body.scrollHeight;
-  }, [shown, approvals.length, focusCard, statusCards.length]);
+  }, [shown, approvals.length, heldTranslationTurns.length, focusCard, statusCards.length]);
 
   // A chat that takes no more messages says so, and offers a new one (C8 review); one the server retries by itself does not.
   const resumable = resumes && !!session && !live && !session.deletedAt
@@ -2025,6 +2048,8 @@ export function WikiChatSession({
         runner && runner.online === false && <div className="wk-chat-note">{wikiChatOffline(machineNameOf(runner))}</div>
       )}
       <div className="wk-chat-body" ref={bodyRef}>
+        <TranslationCtx.Provider value={translationActions}>
+        <QuestionTranslationsCtx.Provider value={questionTranslations}>
         <ScheduleChatHostContext.Provider value={schedules?.host ?? null}>
         <SessionConversation
           sessionId={sessionId}
@@ -2053,9 +2078,20 @@ export function WikiChatSession({
               rememberable={approvalRememberOffered(engine ?? '')}
             />
           ))}
+        {!session?.deletedAt &&
+          heldTranslationTurns.map(({ turn, event }) => (
+            <QueuedUserTurn
+              key={turn.turnId}
+              event={event}
+              turnImages={turnImages}
+              queued={null}
+            />
+          ))}
         {statusCards.map((card) => (
           <SessionStatusCard card={card} key={card.id} />
         ))}
+        </QuestionTranslationsCtx.Provider>
+        </TranslationCtx.Provider>
       </div>
       {hasNoWorkspaceMachine(workspaceRow) ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : ended ? (
         <div className="wk-chat-ended" role="status">

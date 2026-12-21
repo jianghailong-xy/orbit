@@ -15,6 +15,7 @@ import { PANEL_BREAKPOINT } from './panelLayout';
  */
 import {
   type DriveChatCloud,
+  type TurnTranslation,
   WIKI_CHAT_COPY,
   WIKI_CHAT_RULES,
   wikiChatAppliedInReview,
@@ -753,7 +754,15 @@ export const sendChatTurn = (
   options: { intent?: SessionTurnIntent | null; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
   clientTurnId: string = compatibleUuid(),
 ) =>
-  api<{ turnId: string; seq: number; kind: string; placement: SessionTurnPlacement; targetTurnId?: string }>(
+  api<{
+    turnId: string;
+    seq: number;
+    kind: string;
+    placement: SessionTurnPlacement;
+    targetTurnId?: string;
+    /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
+    translation?: TurnTranslation;
+  }>(
     `/sessions/${encodeURIComponent(sessionId)}/turns/current-work-routing`,
     {
       method: 'POST',
