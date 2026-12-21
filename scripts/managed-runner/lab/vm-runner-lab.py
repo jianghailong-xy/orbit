@@ -1147,11 +1147,26 @@ def walk_daemon_kill():
     said_unit = on("vm", f"systemctl show -p MainPID -p InvocationID {unit}")
     say(f"SIGKILL to the storage daemon: {said_unit.split()}")
     on("vm", f"systemctl kill -s KILL {unit}")
-    rec = until("the record of the generation whose daemon died", lambda: (r := record(before["runner_id"], before["generation"])) and r.get("stop") and r, 400, 3)
-    print(json.dumps(rec["stop"], indent=1))
-    check("its record ends STOPPED", rec["stop"].get("verdict") == "STOPPED", rec["stop"])
+    # The first verdict may be NOT_STOPPED: Ceph keeps a killed client's watch until it times out, and the plugin
+    # judges again. Every verdict is kept, each second, until STOPPED; the record goes once the next generation is up.
+    seen = []
+    def stopped():
+        r = record(before["runner_id"], before["generation"])
+        stop = (r or {}).get("stop")
+        if stop and (not seen or seen[-1]["judgedAt"] != stop.get("judgedAt")):
+            seen.append({"verdict": stop.get("verdict"), "judgedAt": stop.get("judgedAt"), "proof": stop.get("proof"),
+                         "holders": stop.get("holders"), "immutable": r["immutable"]})
+            say(f"generation {before['generation']}: {json.dumps(seen[-1])}")
+        return stop if stop and stop.get("verdict") == "STOPPED" else None
+    stop = until("the record of the generation whose daemon died, STOPPED", stopped, 400, 1)
+    print(json.dumps(stop, indent=1))
+    check("its record ends STOPPED", stop.get("verdict") == "STOPPED", seen)
     m = wait_ready(state, before)
     print(json.dumps(m["last_error"], indent=1))
+    nxt = record(m["runner_id"], m["generation"]) or {}
+    started = ((nxt.get("start") or {}).get("daemon") or {}).get("startedAt", "")
+    check(f"generation {m['generation']}'s storage daemon started at {started}, after generation {before['generation']} was judged "
+          f"STOPPED at {stop.get('judgedAt')}: never beside it", bool(started) and started > stop.get("judgedAt", "~"), {"seen": seen, "next": started})
     row = sql(f"select last_error::text as e from managed_runner where id = '{m['id']}'")
     word = "afterkill"
     result = run_in_session(state, sh_marked(word, f"git log --format=%H -1 | sed 's/^/COMMIT=/'; wc -l < {state['writesLog']} | sed 's/^/LINES=/'"), word, 600)
