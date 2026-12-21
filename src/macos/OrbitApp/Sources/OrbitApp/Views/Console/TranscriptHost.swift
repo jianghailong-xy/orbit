@@ -18,10 +18,21 @@ private struct TranscriptReviewingCardKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// The pixel size of every image attachment the transcript's events state, by id (`ConsoleModel.imageSizes`): what a
+/// picture's placeholder takes while its bytes load. Empty outside a console, where placeholders keep their fixed size.
+private struct AttachmentImageSizesKey: EnvironmentKey {
+    static let defaultValue: [String: ImageSize] = [:]
+}
+
 extension EnvironmentValues {
     var transcriptReviewingCard: Bool {
         get { self[TranscriptReviewingCardKey.self] }
         set { self[TranscriptReviewingCardKey.self] = newValue }
+    }
+
+    var attachmentImageSizes: [String: ImageSize] {
+        get { self[AttachmentImageSizesKey.self] }
+        set { self[AttachmentImageSizesKey.self] = newValue }
     }
 }
 
@@ -80,6 +91,8 @@ private struct TranscriptHost: ViewModifier {
         view
             // Image cache for user-turn attachments, read by `UserBubbleView` down the tree.
             .environment(console.attachments)
+            // The sizes its events state for those images, so a picture's placeholder is its final box.
+            .environment(\.attachmentImageSizes, console.imageSizes)
             // The tasks this conversation filed, which a watch's wake line names its targets by.
             .environment(console.createdTasks)
             // One full-screen viewer for the whole transcript: a thumbnail anywhere in it opens here

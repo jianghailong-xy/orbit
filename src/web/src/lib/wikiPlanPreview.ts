@@ -286,16 +286,38 @@ export function wikiPlanListDiff(before: readonly string[], after: readonly stri
   return wikiDocSentenceDiff(before, after).rows;
 }
 
-/** The counts the card wears (board ②): "+8 sections", "−1 section", "~3 changed", "6 renumbered", "Document: 5 fields". */
-export function wikiPlanPreviewChips(counts: WikiPlanPreview['counts']): Array<{ tone: 'add' | 'rem' | 'chg' | 'mv'; text: string }> {
-  const chips: Array<{ tone: 'add' | 'rem' | 'chg' | 'mv'; text: string }> = [];
+/**
+ * The counts the card wears (board wiki-plan-change-diff 02 ②): "+1 document", "+8 sections", "−1 section", "~3 changed",
+ * "5 fields". Renumbering is left off: it follows from the others, and the preview says each section's "was §N".
+ */
+export function wikiPlanPreviewChips(preview: Pick<WikiPlanPreview, 'docs' | 'counts'>): Array<{ tone: 'add' | 'rem' | 'chg'; text: string }> {
+  const { counts } = preview;
+  const chips: Array<{ tone: 'add' | 'rem' | 'chg'; text: string }> = [];
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const docs = preview.docs.filter((doc) => doc.added).length;
+  if (docs > 0) chips.push({ tone: 'add', text: `+${plural(docs, 'document')}` });
   if (counts.added > 0) chips.push({ tone: 'add', text: `+${plural(counts.added, 'section')}` });
   if (counts.removed > 0) chips.push({ tone: 'rem', text: `−${plural(counts.removed, 'section')}` });
   if (counts.changed > 0) chips.push({ tone: 'chg', text: `~${counts.changed} changed` });
-  if (counts.renumbered > 0) chips.push({ tone: 'mv', text: `${counts.renumbered} renumbered` });
-  if (counts.fields > 0) chips.push({ tone: 'chg', text: `Document: ${plural(counts.fields, 'field')}` });
+  if (counts.fields > 0) chips.push({ tone: 'chg', text: plural(counts.fields, 'field') });
   return chips;
+}
+
+/** The most ticks a document's change map draws; a longer document's sections share ticks. */
+export const WIKI_PLAN_MAP_TICKS = 40;
+
+/**
+ * A document's change map on the card (board wiki-plan-change-diff 02 ② c): a tick per section in the change's order,
+ * removed ones where they stood. Past `max` sections, runs of them share a tick, which wears the most telling kind of
+ * its sections: added, then changed, then removed.
+ */
+export function wikiPlanMapTicks(rows: readonly WikiPlanPreviewRow[], max = WIKI_PLAN_MAP_TICKS): WikiPlanPreviewRowKind[] {
+  if (rows.length <= max) return rows.map((row) => row.kind);
+  const rank: WikiPlanPreviewRowKind[] = ['added', 'changed', 'removed', 'same'];
+  return Array.from({ length: max }, (_, i) => {
+    const run = rows.slice(Math.floor((i * rows.length) / max), Math.floor(((i + 1) * rows.length) / max));
+    return rank.find((kind) => run.some((row) => row.kind === kind)) ?? 'same';
+  });
 }
 
 /** The decision of each stop in a preview: kept, dropped, or not yet decided (which an Apply keeps). */
