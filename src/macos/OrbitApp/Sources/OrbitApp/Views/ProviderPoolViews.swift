@@ -1807,7 +1807,7 @@ struct DeepSeekKeyPageView: View {
                     }
                     .disabled(deleting)
                 } header: {
-                    Text(SettingsCopy.dangerZone(l10n)).foregroundStyle(.red)
+                    Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
                 } footer: {
                     if let deleteFailure {
                         Text(deleteFailure).foregroundStyle(.red)

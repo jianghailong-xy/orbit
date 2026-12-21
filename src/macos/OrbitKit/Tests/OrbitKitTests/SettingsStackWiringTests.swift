@@ -286,8 +286,8 @@ final class SettingsStackWiringTests: XCTestCase {
         // and their people included.
         XCTAssertTrue(rows.contains(".foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)"))
         // The Machines header counts a machine's own lines; a pool's are Providers'.
-        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count"))
-        XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners)"))
+        XCTAssertTrue(list.contains("let needsYou = lists.attention(l10n: l10n).filter(\\.isMachine).count"))
+        XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners, l10n: l10n)"))
         XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count, l10n: l10n)"))
         for read in [".task { await model.runners?.load() }", ".task { await model.agents?.reloadPools() }",
                      ".task { await model.agents?.loadOwnKeys() }",
