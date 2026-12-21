@@ -1882,7 +1882,7 @@ export class ManagedRunnerManager {
     }
     const now = this.now();
     const { recorded, interruptSessions } = this.observedStopRecord(mapping, instance);
-    const detail = `${this.backend.terms.instance} ${instance.uid} is ${instance.phase}`;
+    const detail = `${this.backend.terms.instance} ${instance.uid} is ${instance.phase}${instance.exit?.message ? `: ${instance.exit.message}` : ''}`;
     const outOfMemory = instance.exit?.outOfMemory === true;
     const storageFull = !outOfMemory && instance.exit?.storageFull === true;
     // Self-healing fallback: when an instance created without init-volume fails during startup

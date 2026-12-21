@@ -99,10 +99,11 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   assert.equal(changed.pvcUid, other.mapping.pvcUid);
   assert.equal(isManagedVmPod((await client.pods.get(managedPodName(changed.runnerId)))!), true);
   assert.equal(await client.driveSecrets!.get('mrf-' + changed.runnerId), null);
-  w.cluster.stopPod(managedPodName(changed.runnerId), 71);
+  w.cluster.stopPod(managedPodName(changed.runnerId), 71, 'Error', undefined, 'volume-empty: no file system');
   assert.equal(await w.primary.reconcile(changed.id), 'FAILED');
   const refused = await w.mappingOf(other.ownerId);
   assert.equal((refused.lastError as { code: string }).code, 'VM_VOLUME_SIGNATURE');
+  assert.match((refused.lastError as { detail: string }).detail, /is Failed: volume-empty: no file system, launcher exit 71$/);
   assert.equal((refused.lastError as { retryable: boolean }).retryable, false);
   assert.equal(refused.nextAttemptAt, null);
   assert.equal(refused.volumeInitializedAt?.getTime(), changed.volumeInitializedAt?.getTime());

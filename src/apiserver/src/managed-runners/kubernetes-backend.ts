@@ -169,6 +169,7 @@ function exitOf(pod: Pod): ManagedInstance['exit'] {
     code: (isManagedVmPod(pod) ? runner[0]?.exitCode : (runner[0] ?? all[0]).exitCode) ?? null,
     outOfMemory: all.some((t) => t.reason === 'OOMKilled' && t.exitCode === 137),
     ...(storageFull ? { storageFull } : {}),
+    ...(isManagedVmPod(pod) && runner[0]?.message ? { message: runner[0].message.slice(0, DETAIL_MAX) } : {}),
   };
 }
 
