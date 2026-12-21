@@ -30,16 +30,25 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
     private var center: UNUserNotificationCenter? { available ? .current() : nil }
 
-    func configure() {
+    private var l10n = OrbitL10n(.en)
+
+    func configure(l10n: OrbitL10n = OrbitL10n(.en)) {
         guard let center else { return }
         center.delegate = self
-        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: "Allow",
+        updateLocale(l10n)
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func updateLocale(_ l10n: OrbitL10n) {
+        self.l10n = l10n
+        guard let center else { return }
+        let allow = UNNotificationAction(identifier: Notifications.actionAllow, title: l10n.t("notifications.allow"),
                                          options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: "Deny",
+        let deny = UNNotificationAction(identifier: Notifications.actionDeny, title: l10n.t("notifications.deny"),
                                         options: [.destructive])
-        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: "Reply",
-                                                  options: [], textInputButtonTitle: "Send",
-                                                  textInputPlaceholder: "Message")
+        let reply = UNTextInputNotificationAction(identifier: Notifications.actionReply, title: l10n.t("notifications.reply"),
+                                                  options: [], textInputButtonTitle: l10n.t("notifications.send"),
+                                                  textInputPlaceholder: l10n.t("notifications.message"))
         let approval = UNNotificationCategory(identifier: Notifications.approvalCategory,
                                               actions: [allow, deny, reply], intentIdentifiers: [], options: [])
         let session = UNNotificationCategory(identifier: Notifications.sessionCategory,
@@ -48,18 +57,17 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         // (foreground, so the app comes up on it), Later puts it off without opening anything. Neither
         // answers the request, and a secret has no reply path outside its card (secrets design §7.2).
         let later = UNNotificationAction(identifier: Notifications.actionOwnerRequestLater,
-                                         title: Notifications.ownerRequestLaterTitle, options: [])
+                                         title: l10n.t("notifications.later"), options: [])
         let ownerRequests = OwnerRequestKind.allCases.map { kind in
             UNNotificationCategory(
                 identifier: Notifications.ownerRequestCategory(kind),
                 actions: [UNNotificationAction(identifier: Notifications.actionOwnerRequestOpen,
-                                               title: Notifications.ownerRequestActionTitle(kind),
+                                               title: Notifications.ownerRequestActionTitle(kind, l10n: l10n),
                                                options: [.foreground, .authenticationRequired]),
                           later],
                 intentIdentifiers: [], options: [])
         }
         center.setNotificationCategories(Set([approval, session] + ownerRequests))
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
     func post(_ content: NotificationContent) {
@@ -172,7 +180,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                let kind = strings["ownerRequestKind"].flatMap(OwnerRequestKind.init(rawValue:)) {
                 let reminder = Notifications.ownerRequestReminder(
                     requestID: request, kind: kind, title: body,
-                    sessionID: session)
+                    sessionID: session, l10n: self.l10n)
                 self.schedule(reminder, after: OwnerRequests.laterSeconds)
             }
             if let intent = Notifications.intent(actionId: actionID,

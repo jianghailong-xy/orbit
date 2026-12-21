@@ -107,3 +107,47 @@ public struct OrbitL10n: Sendable {
         }
     }
 }
+
+/// Synchronous account-scoped preference, available before a launch snapshot is decoded.
+public enum UiLanguageCache {
+    private static func activeKey(_ server: URL) -> String { "orbit.uiLanguage.account.\(server.absoluteString)" }
+    private static func preferenceKey(_ server: URL, _ userID: String) -> String {
+        "orbit.uiLanguage.\(server.absoluteString)|\(userID)"
+    }
+
+    public static func preference(for server: URL, defaults: UserDefaults = .standard) -> UiLanguagePreference? {
+        guard let userID = defaults.string(forKey: activeKey(server)),
+              let value = defaults.string(forKey: preferenceKey(server, userID)) else { return nil }
+        return UiLanguagePreference(stored: value)
+    }
+
+    public static func save(_ preference: UiLanguagePreference, server: URL, userID: String,
+                            defaults: UserDefaults = .standard) {
+        defaults.set(preference.rawValue, forKey: preferenceKey(server, userID))
+        defaults.set(userID, forKey: activeKey(server))
+    }
+
+    public static func clearActive(server: URL, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: activeKey(server))
+    }
+
+    public static func resolved(for server: URL) -> UiLanguage {
+        let preference = preference(for: server) ?? .system
+        return UiLanguage(rawValue: preference.rawValue) ?? matchUiLanguage(Locale.preferredLanguages)
+    }
+}
+
+#if canImport(SwiftUI)
+import SwiftUI
+
+private struct OrbitL10nKey: EnvironmentKey {
+    static let defaultValue = OrbitL10n(.en)
+}
+
+public extension EnvironmentValues {
+    var l10n: OrbitL10n {
+        get { self[OrbitL10nKey.self] }
+        set { self[OrbitL10nKey.self] = newValue }
+    }
+}
+#endif

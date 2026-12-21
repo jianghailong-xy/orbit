@@ -67,7 +67,10 @@ final class AppModel {
 
     // data
     var user: User? {
-        didSet { refreshAvatar() }
+        didSet {
+            refreshAvatar()
+            if !adoptingCachedAccount || cachedUiLanguage == nil { rememberUiLanguage() }
+        }
     }
     /// The account's profile photo, once fetched — drawn wherever the account's avatar is
     /// (`AccountAvatar`). Nil while the account has none, or before it has arrived; the name's first
@@ -833,6 +836,7 @@ final class AppModel {
         apiGeneration &+= 1
         sessionDetails.removeAll()
         baseURL = url
+        cachedUiLanguage = UiLanguageCache.preference(for: url)
         let client = APIClient(baseURL: url, tokenStore: tokenStore)
         api = client
         openListReader = OpenListReader(api: client)
@@ -883,7 +887,7 @@ final class AppModel {
         // macOS has no APNs path, so a NOTIFY_USER watch that matched is announced from the refetch;
         // iOS already gets the server's push for it (PushService.notifyWatchMatched).
         watchesModel.onMatched = { [weak self] event in
-            self?.notifications.post(Notifications.content(for: event))
+            if let self { self.notifications.post(Notifications.content(for: event, l10n: self.l10n)) }
         }
         #endif
         watches = watchesModel
@@ -992,23 +996,55 @@ final class AppModel {
     /// A UI language picked but not yet answered by the server. The UI follows it at once rather
     /// than waiting a round trip for `updatePreferences` to return.
     private var pendingUiLanguage: String?
+    private var cachedUiLanguage: UiLanguagePreference?
+    private var systemUiLanguage = matchUiLanguage(Locale.preferredLanguages)
+    @ObservationIgnored private var adoptingCachedAccount = false
+
+    private func rememberUiLanguage() {
+        guard let user, let baseURL else { return }
+        let preference = UiLanguagePreference(stored: user.preferences?.uiLanguage)
+        cachedUiLanguage = preference
+        UiLanguageCache.save(preference, server: baseURL, userID: user.id)
+    }
+
+    func systemLocaleChanged() {
+        systemUiLanguage = matchUiLanguage(Locale.preferredLanguages)
+    }
+
+    var l10n: OrbitL10n { OrbitL10n(resolvedUiLanguage) }
+
+    func refreshLocaleHooks() {
+        notifications.updateLocale(l10n)
+        if signedIn {
+            writeShareSnapshot()
+            #if os(iOS)
+            updatePushLocale()
+            #endif
+        }
+    }
 
     /// The UI language preference on screen ("system" | "en" | "zh-Hans"): the pick in flight, else the account's.
-    var uiLanguage: String { pendingUiLanguage ?? user?.preferences?.uiLanguage ?? "system" }
+    var uiLanguage: String { pendingUiLanguage ?? cachedUiLanguage?.rawValue ?? "system" }
 
     /// Resolved UI language (`en` | `zh-Hans`) for the active preference.
     var resolvedUiLanguage: UiLanguage {
         if let explicit = UiLanguage(rawValue: uiLanguage) { return explicit }
-        return matchUiLanguage(Locale.preferredLanguages)
+        return systemUiLanguage
     }
 
     /// Show `value` now and save it to the account; a failed save puts the account's UI language back.
     func saveUiLanguage(_ value: String) {
         guard value != uiLanguage else { return }
         pendingUiLanguage = value
+        if let baseURL, let user {
+            UiLanguageCache.save(UiLanguagePreference(stored: value), server: baseURL, userID: user.id)
+        }
         Task {
             await savePreferences(UpdatePreferencesRequest(uiLanguage: value))
-            if pendingUiLanguage == value { pendingUiLanguage = nil }
+            if pendingUiLanguage == value {
+                pendingUiLanguage = nil
+                rememberUiLanguage()
+            }
         }
     }
 
@@ -1364,7 +1400,11 @@ final class AppModel {
         if let baseURL {
             tokenStore.setToken(nil, for: baseURL)
             tokenStore.setRefreshToken(nil, for: baseURL)
+            UiLanguageCache.clearActive(server: baseURL)
         }
+        cachedUiLanguage = nil
+        pendingUiLanguage = nil
+        user = nil
         UserDefaults.standard.set(false, forKey: Self.signedInKey)
         signedIn = false
         machineSetups = [:]
@@ -1423,7 +1463,7 @@ final class AppModel {
 
     /// Wire up notifications. Call once at launch.
     func bootstrap() {
-        notifications.configure()
+        notifications.configure(l10n: l10n)
         notifications.onIntent = { [weak self] intent in self?.handle(intent) }
         #if os(macOS)
         // A Mac an older app enrolled runs a LaunchAgent that keeps its runner from updating
@@ -1524,7 +1564,7 @@ final class AppModel {
             // A restored-token launch sets `signedIn` in `init` without going through `login()`, so
             // `user` is nil or the launch snapshot's copy — read it once so the account footer shows
             // the real name and the preferences are this run's. A failed read keeps what is there.
-            if let self, let me = try? await self.api?.me() { self.assignIfChanged(\.user, me) }
+            if let self, let me = try? await self.api?.me() { self.assignIfChanged(\.user, me); self.rememberUiLanguage() }
             while !Task.isCancelled {
                 guard let self else { return }
                 await poll.tick(at: Date(), visible: self.appVisible, live: self.controlPlaneLive)
@@ -2061,7 +2101,7 @@ final class AppModel {
         case .account:
             whenSeen("account") { app in
                 Task { @MainActor [weak app] in
-                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
+                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me); app.rememberUiLanguage() }
                 }
             }
         // One of the account's owner requests was filed, answered, declined, withdrawn or expired
@@ -2512,7 +2552,7 @@ final class AppModel {
             // worded alert for the same run.
             if case .finished = event { continue }
             #endif
-            notifications.post(Notifications.content(for: event))
+            notifications.post(Notifications.content(for: event, l10n: l10n))
         }
     }
 
@@ -2951,7 +2991,7 @@ final class AppModel {
 
     /// The account read again, for the marks a just-applied card wrote.
     func reloadUser() async {
-        if let me = try? await api?.me() { assignIfChanged(\.user, me) }
+        if let me = try? await api?.me() { assignIfChanged(\.user, me); rememberUiLanguage() }
     }
 
     /// Where a held task's account row is, and its Check again: Machines & models (contract §3 Open account).
@@ -6146,7 +6186,11 @@ final class AppModel {
                                      workspacesAnswered: agents.loadState.hasLoaded,
                                      openListAnswered: openListAnswered)
         guard !fillIn.isEmpty else { return }
-        if let account = fillIn.user { user = account }
+        if let account = fillIn.user {
+            adoptingCachedAccount = true
+            user = account
+            adoptingCachedAccount = false
+        }
         if let workspaces = fillIn.workspaces {
             let landing = snapshot.landingAgentID(
                 lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey))

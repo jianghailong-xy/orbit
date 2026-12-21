@@ -58,6 +58,7 @@ final class ShareModel {
     var items: [SharePickerItem] { loaded.map(\.item) }
     /// Nil: no snapshot, so signed out.
     let snapshot: RecentSessionsSnapshot?
+    var l10n: OrbitL10n { OrbitL10n(snapshot?.uiLanguage ?? matchUiLanguage(Locale.preferredLanguages)) }
     /// The workspace the sheet is in: the one the person is using in the app until they pick
     /// another. New session starts here and the session rows are its sessions.
     var workspace: RecentSessionsSnapshot.Workspace?

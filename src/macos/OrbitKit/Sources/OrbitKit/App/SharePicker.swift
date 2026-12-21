@@ -281,7 +281,7 @@ extension RecentSessionsSnapshot {
     /// The snapshot the app writes from its Open list: in the sheet's order (`SharePicker.ownerFirst`), so
     /// the cap keeps the sessions the person sent in, titled as the lists title them. `workspaces` is the
     /// app's default first.
-    public static func from(sessions: [Session], workspaces: [Workspace]) -> RecentSessionsSnapshot {
+    public static func from(sessions: [Session], workspaces: [Workspace], uiLanguage: UiLanguage? = nil) -> RecentSessionsSnapshot {
         let rows: [Row] = sessions.compactMap { s in
             guard s.deletedAt == nil, let workspaceId = s.agent?.id ?? s.agentId else { return nil }
             let title = (s.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -292,6 +292,6 @@ extension RecentSessionsSnapshot {
                        ownerLastSentAt: s.ownerLastSentAt.flatMap(RelativeTime.parse))
         }
         let newest = rows.sorted(by: SharePicker.ownerFirst).prefix(maxSessions)
-        return RecentSessionsSnapshot(sessions: Array(newest), workspaces: workspaces)
+        return RecentSessionsSnapshot(sessions: Array(newest), workspaces: workspaces, uiLanguage: uiLanguage)
     }
 }

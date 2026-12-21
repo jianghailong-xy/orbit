@@ -495,22 +495,23 @@ extension FocusedValues {
 
 /// The View menu's file and diff-view commands, enabled while a Worktree changes window is in front.
 struct WorktreeReviewMenuCommands: Commands {
+    let l10n: OrbitL10n
     @FocusedValue(\.worktreeReview) private var review
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
             Divider()
-            Button("Previous File") { review?.previous?() }
+            Button(l10n.t("macos.previousFile")) { review?.previous?() }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(review?.previous == nil)
-            Button("Next File") { review?.next?() }
+            Button(l10n.t("macos.nextFile")) { review?.next?() }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 .disabled(review?.next == nil)
             Divider()
-            Button("Unified Diff") { review?.setMode(.unified) }
+            Button(l10n.t("macos.unifiedDiff")) { review?.setMode(.unified) }
                 .keyboardShortcut("1", modifiers: [.command, .option])
                 .disabled(review == nil)
-            Button("Split Diff") { review?.setMode(.split) }
+            Button(l10n.t("macos.splitDiff")) { review?.setMode(.split) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 .disabled(review == nil)
         }

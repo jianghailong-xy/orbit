@@ -191,19 +191,19 @@ public enum Notifications {
     }
 
     /// The first action's title on an owner request's alert. Each opens the card on its input.
-    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind) -> String {
+    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .secret:     return "Provide key"
-        case .decision:   return "Answer"
-        case .manualStep: return "Mark done"
-        case .confirm:    return "Review"
-        case .wikiCreate: return "Review"
-        case .settingsChange: return "Review"
-        case .browserSignIn: return BrowserSignInCopy.action
-        case .change: return "Review"
-        case .projectReopen: return "Review"
-        case .gitIdentity: return "Review"
-        case .landingPolicyChange: return "Review"
+        case .secret:     return l10n.t("notifications.provideKey")
+        case .decision:   return l10n.t("notifications.answer")
+        case .manualStep: return l10n.t("notifications.markDone")
+        case .confirm:    return l10n.t("notifications.review")
+        case .wikiCreate: return l10n.t("notifications.review")
+        case .settingsChange: return l10n.t("notifications.review")
+        case .browserSignIn: return l10n.t("notifications.signIn")
+        case .change: return l10n.t("notifications.review")
+        case .projectReopen: return l10n.t("notifications.review")
+        case .gitIdentity: return l10n.t("notifications.review")
+        case .landingPolicyChange: return l10n.t("notifications.review")
         }
     }
 
@@ -211,12 +211,12 @@ public enum Notifications {
 
     /// The reminder a push's Later brings back an hour on: the request's own words, its card one tap away.
     public static func ownerRequestReminder(requestID: String, kind: OwnerRequestKind, title: String,
-                                            sessionID: String) -> NotificationContent {
+                                            sessionID: String, l10n: OrbitL10n = OrbitL10n(.en)) -> NotificationContent {
         let key = PublicID.storageKey(requestID)
         return NotificationContent(
             identifier: "owner-request-\(key)",
-            title: "\(OwnerRequests.waitingOnYou): \(title)",
-            body: "You asked to be reminded.",
+            title: l10n.t("notifications.reminderTitle", ["title": .text(title)]),
+            body: l10n.t("notifications.reminded"),
             categoryIdentifier: ownerRequestCategory(kind),
             threadIdentifier: "owner-request-\(sessionID)",
             route: .session(sessionID),
@@ -256,13 +256,13 @@ public enum Notifications {
     /// the conversation the card is drawn in, and naming none it opens nothing.
     public static let decisionCardKind = "decision-card"
 
-    public static func content(for event: NotificationEvent) -> NotificationContent {
+    public static func content(for event: NotificationEvent, l10n: OrbitL10n = OrbitL10n(.en)) -> NotificationContent {
         switch event {
         case let .needsApproval(sid, title, count):
             return NotificationContent(
                 identifier: "approval-\(sid)",
-                title: "Needs your approval",
-                body: count > 1 ? "\(title) — \(count) pending" : title,
+                title: l10n.t("notifications.needsApproval"),
+                body: count > 1 ? l10n.t("notifications.pending", ["title": .text(title), "count": .number(count)]) : title,
                 categoryIdentifier: approvalCategory,
                 threadIdentifier: sid,
                 route: .session(sid),
@@ -271,7 +271,7 @@ public enum Notifications {
             let failed = status == .failed
             return NotificationContent(
                 identifier: "finished-\(sid)",
-                title: failed ? "Session failed" : "Session finished",
+                title: l10n.t(failed ? "notifications.sessionFailed" : "notifications.sessionFinished"),
                 body: title,
                 categoryIdentifier: sessionCategory,
                 threadIdentifier: sid,
@@ -284,7 +284,7 @@ public enum Notifications {
             let key = PublicID.storageKey(wid)
             return NotificationContent(
                 identifier: "watch-\(key)-\(generation)",
-                title: "Watch matched",
+                title: l10n.t("notifications.watchMatched"),
                 body: condition,
                 categoryIdentifier: "",
                 threadIdentifier: "watch-\(key)",

@@ -88,12 +88,20 @@ extension AppModel {
         guard let baseURL else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
         let bundleId = Bundle.main.bundleIdentifier ?? "io.orbitd.app"
-        PushRegistrar.shared.setReporter { tokenData in
+        PushRegistrar.shared.setReporter { [weak self] tokenData in
+            guard let self, self.signedIn, self.baseURL == baseURL else { return }
             let hex = PushRegistrar.hex(tokenData)
             try? await api.registerDeviceToken(
-                DeviceTokenRequest(token: hex, environment: PushRegistrar.environment, bundleId: bundleId))
+                DeviceTokenRequest(token: hex, environment: PushRegistrar.environment, bundleId: bundleId, locale: self.resolvedUiLanguage))
         }
         PushRegistrar.shared.start()
+    }
+
+    func updatePushLocale() {
+        guard let baseURL, let token = PushRegistrar.shared.tokenHex else { return }
+        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        let language = resolvedUiLanguage
+        Task { try? await api.updateDeviceLocale(token: token, locale: language) }
     }
 
     /// Take this device off the account's pushes. Call from `logout` before it clears the tokens: iOS
