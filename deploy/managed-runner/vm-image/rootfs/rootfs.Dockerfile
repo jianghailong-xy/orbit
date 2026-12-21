@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.7.1@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+# The production guest's root: the released runner image plus what the VM shape adds
+# (build-rootfs.sh flattens it into an erofs image). Added, each with its reason:
+# - xfsprogs: trusted guest init formats and grows the volume (mkfs.xfs, xfs_growfs; the
+#   contract §5, §7; the volume is never formatted on the host, owner rule 1);
+# - bubblewrap: Codex's sandbox needs a system bwrap (finding 6);
+# - iproute2: the guest link's address comes from the kernel command line (ip=);
+# - fuse3: the Drive client runs in the guest (finding 7, the contract §8).
+# apt is pinned to the snapshot date of pins.env.
+ARG RUNNER_IMAGE
+FROM ${RUNNER_IMAGE}
+ARG DEBIAN_SNAPSHOT
+USER root
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
+ && printf '%s\n' \
+      "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/ trixie main" \
+      "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/ trixie-updates main" \
+      "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}/ trixie-security main" \
+      > /etc/apt/sources.list \
+ && apt-get -qq update \
+ && apt-get -qq install -y --no-install-recommends xfsprogs bubblewrap iproute2 fuse3 \
+ && rm -rf /var/lib/apt/lists/*
