@@ -23,7 +23,7 @@ export class ManagedRunnerController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
   status(@CurrentUser() user: AuthUser): Promise<ManagedRunnerStatus> {
-    return this.managed.status(user.userId);
+    return this.managed.status(user.ownerId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -31,7 +31,7 @@ export class ManagedRunnerController {
   @Post('ensure')
   @HttpCode(202)
   ensure(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerWriteDto): Promise<ManagedRunnerStatus> {
-    return this.managed.ensure(user.userId, dto.idempotencyKey);
+    return this.managed.ensure(user.ownerId, dto.idempotencyKey);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -39,7 +39,7 @@ export class ManagedRunnerController {
   @Post('retry')
   @HttpCode(202)
   retry(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerWriteDto): Promise<ManagedRunnerStatus> {
-    return this.managed.retry(user.userId, dto.idempotencyKey, dto.revision);
+    return this.managed.retry(user.ownerId, dto.idempotencyKey, dto.revision);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -47,7 +47,7 @@ export class ManagedRunnerController {
   @Post('wake')
   @HttpCode(202)
   wake(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerWriteDto): Promise<ManagedRunnerStatus> {
-    return this.managed.wake(user.userId, dto.idempotencyKey);
+    return this.managed.wake(user.ownerId, dto.idempotencyKey);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -55,7 +55,7 @@ export class ManagedRunnerController {
   @Post('sleep')
   @HttpCode(202)
   sleep(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerWriteDto): Promise<ManagedRunnerStatus> {
-    return this.managed.sleep(user.userId, dto.idempotencyKey, dto.revision);
+    return this.managed.sleep(user.ownerId, dto.idempotencyKey, dto.revision);
   }
 
   /** The owner's Update Now: the runner is moved onto the current image — an idle one at once, a busy one only with
@@ -65,7 +65,7 @@ export class ManagedRunnerController {
   @Post('update-now')
   @HttpCode(202)
   updateNow(@CurrentUser() user: AuthUser, @Body() dto: ManagedRunnerUpdateNowDto): Promise<ManagedRunnerStatus> {
-    return this.managed.updateNow(user.userId, dto.interruptTurns === true);
+    return this.managed.updateNow(user.ownerId, dto.interruptTurns === true);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -73,6 +73,6 @@ export class ManagedRunnerController {
   @Post('delete')
   @HttpCode(202)
   delete(@CurrentUser() user: AuthUser, @Body() _dto: ManagedRunnerWriteDto): Promise<never> {
-    return this.managed.refuseUnsupported(user.userId, 'delete');
+    return this.managed.refuseUnsupported(user.ownerId, 'delete');
   }
 }

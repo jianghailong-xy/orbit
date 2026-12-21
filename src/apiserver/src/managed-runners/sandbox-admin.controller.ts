@@ -39,7 +39,7 @@ export class SandboxAdminController {
 
   @Put()
   setLargest(@CurrentUser() admin: AuthUser, @Body() dto: SetSandboxAdminDto): Promise<SandboxAdminSettings> {
-    return this.settingsService.setLargest(admin.userId, dto.largestCpu);
+    return this.settingsService.setLargest(admin.actorId, dto.largestCpu);
   }
 
   @Get('usage')

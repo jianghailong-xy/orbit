@@ -322,21 +322,21 @@ export class ManagedRunnerBrowserController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
   state(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserState> {
-    return this.browser.state(user.userId, id);
+    return this.browser.state(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post('sign-in')
   @HttpCode(202)
   signIn(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerLoginState> {
-    return this.browser.signIn(user.userId, id);
+    return this.browser.signIn(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post('clear')
   @HttpCode(202)
   clear(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserClearResponse> {
-    return this.browser.clear(user.userId, id);
+    return this.browser.clear(user.ownerId, id);
   }
 }
 

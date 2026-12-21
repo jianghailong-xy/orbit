@@ -107,12 +107,12 @@ export class ManagedRunnerSizeAdminController {
     const profile = this.profile();
     const checked = checkManagedRunnerSize(dto, profileMinimumSize(profile));
     if ('problems' in checked) throw new BadRequestException(checked.problems.join(' '));
-    return this.write(admin.userId, userId, checked.size, profile);
+    return this.write(admin.actorId, userId, checked.size, profile);
   }
 
   @Delete(':id/cloud-runner-size')
   clear(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
-    return this.write(admin.userId, userId, null, this.profile());
+    return this.write(admin.actorId, userId, null, this.profile());
   }
 
   private async write(adminId: string, userId: string, size: ManagedRunnerSizeAmounts | null, profile: AnyManagedRunnerProfile) {

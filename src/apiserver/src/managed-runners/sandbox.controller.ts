@@ -172,7 +172,7 @@ export class OwnerSandboxController {
   constructor(private readonly control: SandboxControl) {}
 
   private caller(user: AuthUser): SandboxCaller {
-    return { accountId: user.userId, runnerId: null };
+    return { accountId: user.ownerId, runnerId: null };
   }
 
   @Post()

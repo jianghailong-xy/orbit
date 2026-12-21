@@ -35,6 +35,6 @@ export class ManagedRunnerAdminController {
     @Param('id', PublicIdPipe) runnerId: string,
     @Body() dto: ManagedRunnerVolumeSwitchDto,
   ): Promise<ManagedRunnerVolumeSwitchAnswer> {
-    return this.managed.switchVolume(admin.userId, runnerId, dto);
+    return this.managed.switchVolume(admin.actorId, runnerId, dto);
   }
 }
