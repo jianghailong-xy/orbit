@@ -60,6 +60,22 @@ Needed: Kubernetes 1.32 or later, and a cluster whose network plugin enforces Ne
 amd64 with KVM, already joined to the cluster, and its CPU has one thread per core
 ([why](../../../docs/cloud-runner-microvm-smt.md)). Nothing here changes the container runtime or k3s, or restarts it.
 
+**The runc Cloud runners must already be set up**, as
+[Deploy a test environment](../../../docs/managed-runner-kubernetes-operations.md#deploy-a-test-environment) does: the
+runner namespace and the sandbox namespace, the manager's ServiceAccount, its Role (step 3 there) and its kubeconfig, and
+the admission guard. This runbook adds the VM shape to that and makes none of it. Check before step 1, all from `$C`:
+
+```bash
+$K get ns "$MANAGED_RUNNER_NAMESPACE" "$SANDBOX_NAMESPACE"                              # both exist
+$K -n "$MANAGER_SERVICE_ACCOUNT_NAMESPACE" get serviceaccount "$MANAGER_SERVICE_ACCOUNT"
+$K auth can-i get configmaps -n "$MANAGED_RUNNER_NAMESPACE" \
+  --as "system:serviceaccount:$MANAGER_SERVICE_ACCOUNT_NAMESPACE:$MANAGER_SERVICE_ACCOUNT"  # yes: the manager's Role
+$K get validatingwebhookconfigurations,mutatingwebhookconfigurations | grep -i orbit       # the admission guard
+```
+
+A missing namespace fails step 5's apply (the KVM quota goes into the sandbox namespace, the manager's events Role into
+the runner namespace), and a missing Role fails step 6's check of the manager's own namespace.
+
 ### 1. Install
 
 1. **Images.** Build the plugin from a clean checkout and the VM image from
@@ -81,6 +97,17 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
    Keep `namespace=""`: without it the key also opens every named namespace of the pool. Whoever steals this key can read
    and write every image in the pool.
 
+   **Runners in a RADOS namespace** (their PVs' `radosNamespace` is set): name that namespace in the caps instead, and set
+   `RADOS_NAMESPACE` to it in `$C`. `render.sh` passes it to the plugin (`--rados-namespace`) and `node-setup.sh check`
+   opens its test image there:
+
+   ```bash
+   ceph auth get-or-create client.orbit-blk mon 'profile rbd' osd 'profile rbd pool=<RBD_POOL> namespace=<RADOS_NAMESPACE>' >/dev/null
+   ```
+
+   The key then opens that namespace of the pool and nothing else. An existing key's caps are changed with
+   `ceph auth caps client.orbit-blk mon 'profile rbd' osd '…'`, which replaces all of them.
+
 3. **The node**, as root on it, from the same checkout:
 
    ```bash
@@ -94,11 +121,11 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
    the daemons load, and it ends by opening a connection to Ceph with this key exactly as a storage daemon does. `Invalid
    argument` there means the old librbd was loaded, `Operation not permitted` means the wrong key or caps.
 
-4. **The node in the cluster.** The taint keeps every other Pod off it:
+4. **The node in the cluster.** The taint keeps every other Pod off it. Both commands are safe to run again:
 
    ```bash
-   $K label node "$NODE" orbit.dev/vm-runner=true
-   $K taint node "$NODE" orbit.dev/vm-runner=true:NoSchedule
+   $K label node "$NODE" orbit.dev/vm-runner=true --overwrite
+   $K taint node "$NODE" orbit.dev/vm-runner=true:NoSchedule --overwrite
    ```
 
    A VM runner needs neither the Drive plugin nor Ceph-CSI's node plugin, so they may stay off this node. **The Android
@@ -111,12 +138,13 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
    exist, as the KVM quota goes there.
 
    ```bash
-   ./render.sh "$C" namespace.yaml | $K apply -f -
+   ./render.sh "$C" namespace.yaml | $K apply -f -                                       # needs the precondition's namespaces
    ./render.sh "$C" | $K apply --dry-run=server -f -
    ./render.sh "$C" | $K diff -f -
    ./render.sh "$C" | $K apply -f -
    $K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
    $K -n orbit-blk-system rollout status daemonset/orbit-vm-image-pin --timeout=15m    # the first pull
+   $K -n kube-system rollout status daemonset/orbit-vm-kvm-device-plugin                # else the count below is empty
    $K get csinode "$NODE" -o jsonpath='{.spec.drivers[*].name}'                         # blk.orbit.dev
    $K get node "$NODE" -o jsonpath='{.status.allocatable.devices\.kubevirt\.io/kvm}'    # both kinds of slots together
    ```
@@ -133,15 +161,26 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
    ```
 
    Of the plugin it may print only `orbit-blk-system` with `get list create update delete`. Of the manager only `get`,
-   there and in its own namespace.
+   there and in its own namespace. The `get` in `orbit-blk-system` is `rbac.yaml`'s. The one in its own namespace (fencing
+   receipts) is not made here: it is the manager's Role of the runc setup, step 3 of
+   [Deploy a test environment](../../../docs/managed-runner-kubernetes-operations.md#deploy-a-test-environment). If it is
+   missing, the [precondition](#runbook) was not met: make that Role, do not widen `rbac.yaml`.
 
    `$K auth can-i list events -n "$MANAGED_RUNNER_NAMESPACE" --as $MANAGER` must print `yes`. Without it VM runners start
    and recover all the same, but `lastError` does not say why a volume does not mount.
 
+   `KUBE_APISERVER_ADDRESS` and `KUBE_APISERVER_PORT` come from the `kubernetes` Service's EndpointSlice, with the
+   command in `config.example.env`. `kubectl get endpoints` gives the same but reads the deprecated v1 Endpoints API.
+
 7. **The runners' NetworkPolicy covers VM Pods as it is**: it selects every Pod of the namespace, and a guest's traffic
    leaves as its Pod's. What changes is the blocked list. Add the new node's public addresses to it, render and apply
    it again ([network](../network/README.md#render)), and prove enforcement **on this node**, since each node enforces for
-   its own Pods. List the monitors, the OSDs' hosts and the API server beside what `.3` is checked with:
+   its own Pods. List the monitors, the OSDs' hosts and the API server beside what `.3` is checked with.
+
+   `verify.sh` runs its canary from the **sandbox base image** (`orbit-sandbox-base`,
+   [sandbox-base](../sandbox-base/Dockerfile)), by digest, on this node. The node must already have it or be able to pull
+   it: check with `ssh "$NODE" crictl images --digests | grep orbit-sandbox-base`, and import it there as the other nodes
+   got it if it is missing. Otherwise the canary never starts and the check fails on a timeout, not on the policy.
 
    ```bash
    KUBECTL="$K" ../network/verify.sh --namespace "$MANAGED_RUNNER_NAMESPACE" --node "$NODE" \
@@ -166,6 +205,22 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
    `kvmGid` is the group of the node's `/dev/kvm` (`stat -c %g /dev/kvm`), and `kvmSlots` is `VM_RUNNER_KVM_SLOTS`.
    Every runner is still runc. Move [one](#4-move-one-runner-to-the-vm-shape-and-back) and look at it before any other.
 
+   **A profile that fails validation stops every runner, runc ones too.** The apiserver then starts without a managed
+   environment and logs `managed runners are enabled but unavailable: <problem>` once per problem, for example
+   `capacity.storage.usable less capacity.storage.headroom is below one data volume …`,
+   `capacity.compute.memory is below one runner Pod's memory request`, or
+   `capacity.compute.kvmSlots is required when runner.vm is enabled`. Its admission webhook answers 503 from then on, and
+   with `failurePolicy: Fail` the API server refuses **every** Pod create in `$MANAGED_RUNNER_NAMESPACE`. After each
+   restart, look before anything else:
+
+   ```bash
+   docker logs orbit-apiserver 2>&1 | grep 'enabled but unavailable'        # nothing; or the apiserver's own log
+   $K -n "$MANAGED_RUNNER_NAMESPACE" get events --field-selector reason=FailedCreate | grep -i webhook   # nothing new
+   ```
+
+   An owner's status says `MANAGED_RUNNER_UNAVAILABLE` meanwhile. Fix the named value, or put the previous profile back,
+   and restart again.
+
 ### 2. Upgrade
 
 **The VM image** (launcher, guest root, Cloud Hypervisor, passt, kernel). The pin goes first, because it also pulls:
@@ -183,15 +238,24 @@ To go back, do the same with the old digest.
 **The plugin.** Replacing its Pod stops no storage daemon, as those are the node's units. While it is replaced, runners
 that start or stop on that node wait and are retried by the kubelet.
 
+A new plugin can come with changed manifests beside its DaemonSet: a Role in `rbac.yaml`, the record's fields in
+`admission-policy.yaml`. Apply the whole render from the same commit, as [step 1.5](#1-install) does, so none is left
+behind. Look at what changes first:
+
 ```bash
 # BLK_CSI_IMAGE=<new digest> in $C, then:
-./render.sh "$C" daemonset.yaml | $K apply -f -
+git diff <old commit> -- .                     # which manifests changed besides daemonset.yaml
+./render.sh "$C" | $K diff -f -
+./render.sh "$C" | $K apply --dry-run=server -f -
+./render.sh "$C" | $K apply -f -
 $K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
 $K -n orbit-blk-system logs daemonset/orbit-blk-csi -c plugin --tail=50
 ```
 
-If the record's fields changed (`src/blk-csi/record.go`), apply `admission-policy.yaml` from the same commit first. While
-the two disagree every write is refused and no VM runner starts.
+The render puts `admission-policy.yaml` before the DaemonSet. If the record's fields changed (`src/blk-csi/record.go`),
+that order matters: while the two disagree every write is refused and no VM runner starts. Then run
+[step 1.6](#1-install)'s checks again: a Role the upgrade added shows there (since `e1d1170572`, the manager's
+`list events` in the runner namespace).
 
 **The Ceph client.** Change the version in `node-setup.sh`, `node/ceph-client.conf` and the `Dockerfile` together, run
 `test/test-manifests.py`, then `node-setup.sh install` and `check` on the node. A running daemon keeps the library it
@@ -235,6 +299,19 @@ token. The runner must be ready or asleep.
 curl -fsS -X PUT "$ORBIT/api/admin/users/<user id>/cloud-runner-vm-shape" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"enabled": true}'     # {"vmShape":true}
 ```
+
+**A new account whose first start is a VM start.** An account gets a runc runner at its first sign-in, and that one can
+only be switched once it is ready. To start it as a VM from the first, give it its runner before it signs in:
+
+1. Create the account as an administrator (Admin → Users, or `POST /api/admin/users`). That makes no runner.
+2. Send the call above for it, with `{"enabled": true}`, before its first sign-in. An account without a runner gets one
+   now, made VM-shaped, and the manager starts it at once on the VM node. The answer is `{"vmShape":true}`, and the
+   Activity row `managed_runner.vm_shape` has `before: null`.
+3. Then the owner signs in, and finds the runner there.
+
+It needs room as any start does: with no KVM slot or memory free, the runner waits for capacity as a VM. An account the
+eligibility rule refuses is answered `403`, and a disabled one too. If the owner signed in first after all, the call
+switches the runc runner like any other, and is refused with `409` until that runner is ready.
 
 - A `409` names its reason: VM runners are off in the profile, the runner is starting or stopping, or there is no room
   (memory or a KVM slot).
