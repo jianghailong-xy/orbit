@@ -11685,7 +11685,18 @@ export function WorkspaceView({
       );
     }
   };
-  const folderMenuItems = (folder: SessionFolder, returnFocus?: RefObject<HTMLElement | null>): MenuItem[] => [
+  // `openPage` only on a folder's row, whose click opens the folder in place: the page head is the page.
+  const folderMenuItems = (folder: SessionFolder, returnFocus?: RefObject<HTMLElement | null>,
+    openPage?: () => void): MenuItem[] => [
+    ...(openPage ? [{
+      key: 'open-page',
+      icon: <FolderOpenOutlined />,
+      label: FOLDER_COPY.openPage,
+      onSelect: () => {
+        setFolderMenuOpenId(null);
+        openPage();
+      },
+    }] : []),
     {
       key: 'pin',
       icon: folder.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
@@ -11973,9 +11984,11 @@ export function WorkspaceView({
   // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
-    // The triangle opens the folder in place; the rest of the row still opens its page. An empty folder has none.
+    // A click anywhere on the row opens the folder in place, as the triangle does (Finder, VS Code); its page is
+    // behind Show all and the ⋯'s Open Folder Page. An empty folder has nothing to open in place: its row opens its page.
     const expandable = row.sessionCount > 0;
     const expanded = expandable && openFolders.ids.has(row.folder.id);
+    const activate = (): void => (expandable ? setFolderOpen(row.folder.id, !expanded) : enter());
     // One number on the row: who waits on you takes the total's place, which moves into its label.
     const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
     const folderRow = (
@@ -11986,7 +11999,8 @@ export function WorkspaceView({
           !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
         role="button"
         tabIndex={0}
-        onClick={enter}
+        aria-expanded={expandable ? expanded : undefined}
+        onClick={activate}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -11996,7 +12010,7 @@ export function WorkspaceView({
           }
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
-          enter();
+          activate();
         }}
       >
         {expandable ? (
@@ -12054,7 +12068,7 @@ export function WorkspaceView({
             nativeButton={false}
             open={folderMenuOpenId === row.folder.id}
             onOpenChange={(open) => setFolderMenuOpenId(open ? row.folder.id : null)}
-            items={folderMenuItems(row.folder)}
+            items={folderMenuItems(row.folder, undefined, enter)}
             tooltip={FOLDER_COPY.more}
             trigger={
               <span

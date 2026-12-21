@@ -240,6 +240,12 @@ const menuItem = (label: string): HTMLElement | undefined =>
   [...(openMenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((el) =>
     (el.textContent ?? '').trim().startsWith(label),
   );
+/** A folder's page, from its row's ⋯ (a click on the row opens the folder in place). */
+async function openFolderPage(name: string): Promise<void> {
+  await click(folderRow(name).querySelector('.session-folder-more'), `the ${name} ⋯`);
+  await until(() => expect(menuItem('Open Folder Page')).toBeTruthy());
+  await click(menuItem('Open Folder Page'), 'Open Folder Page');
+}
 /** The folder name field New Folder… or Rename… opens in place: it opens once the menu has closed. */
 const nameField = async (): Promise<HTMLInputElement> => {
   const field = () => mounted().querySelector<HTMLInputElement>('.session-folder-row.editing input');
@@ -476,7 +482,7 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
   it('opens a folder’s page in place, and its back button returns to the list', async () => {
     await mountOnLoose();
 
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
     expect(mounted().querySelector('.session-folder-workspace')?.textContent).toBe('orbit');
     expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']);
@@ -492,7 +498,7 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
 
   it('opens a session from a folder’s page without leaving the page', async () => {
     await mountOnLoose();
-    await click(folderRow('Wiki'), 'the Wiki folder row');
+    await openFolderPage('Wiki');
     await until(() => expect(sessionTitles()).toEqual(['Wiki cursor']));
 
     await click(listRow('Wiki cursor'), 'the Wiki cursor row');
@@ -533,7 +539,7 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
   const childTitles = (): string[] =>
     [...mounted().querySelectorAll('.session-folder-preview .session-row .session-title')].map((el) => el.textContent ?? '');
 
-  it('opens under its row from the triangle, drawing the list’s own rows, and the rest of the row still opens the page', async () => {
+  it('opens under its row from the triangle or the row, drawing the list’s own rows; the ⋯ opens the page', async () => {
     await mountOnLoose();
     expect(toggle('Release')?.getAttribute('aria-expanded')).toBe('false');
 
@@ -563,7 +569,16 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await press(folderRow('Release'), 'ArrowRight');
     await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
 
+    // A click on the row itself closes and opens it in place, as the triangle does; the list stays the list.
     await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(childTitles()).toEqual([]));
+    expect(folderRow('Release').getAttribute('aria-expanded')).toBe('false');
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+
+    // Its page is the ⋯'s Open Folder Page.
+    await openFolderPage('Release');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
   });
 
@@ -691,7 +706,7 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
 describe('scoping a folder’s page', { timeout: 60_000 }, () => {
   it('keeps the scope menu at the page’s head, without New Folder…', async () => {
     await mountOnLoose();
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
 
     const head = mounted().querySelector('.session-folder-head')!;
@@ -706,7 +721,7 @@ describe('scoping a folder’s page', { timeout: 60_000 }, () => {
 
   it('narrows the folder by a tag, and Back gives the list its folders again without it', async () => {
     await mountOnLoose();
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']));
 
     await filterByTag('frontend');
@@ -733,7 +748,7 @@ describe('scoping a folder’s page', { timeout: 60_000 }, () => {
 
   it('says what narrowed the page when nothing is left, and clears it from there', async () => {
     await mountOnLoose();
-    await click(folderRow('Wiki'), 'the Wiki folder row');
+    await openFolderPage('Wiki');
     await until(() => expect(sessionTitles()).toEqual(['Wiki cursor']));
 
     await filterByTag('frontend');
@@ -1029,7 +1044,7 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
 
   it('takes a row out of the open folder when it is dropped on the page’s head', async () => {
     await mountOnLoose();
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']));
 
     await startPointerDrag(listRow('Release notes'));
@@ -1048,7 +1063,7 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
 
   it('dragging one of the picked rows files them all, with one toast', async () => {
     await mountOnLoose();
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']));
     for (const title of ['Release notes', 'Tag the build']) {
       await act(async () => { listRow(title).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
@@ -1111,7 +1126,7 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
       row(926, 'A task of a project', { folderId: RELEASE.id, projectMembership: { projectId: pid(960), role: 'TASK' } }),
     ];
     await mount(`/sessions/${LOOSE.id}`, () => expect(folderRow('Release')).toBeTruthy());
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(mounted().querySelector('.session-project-row'), 'the project row').toBeTruthy());
     const project = mounted().querySelector('.session-project-row')!;
     expect(project.getAttribute('data-session-draggable')).toBe('true');
@@ -1209,14 +1224,14 @@ describe('a folder across a workspace switch', { timeout: 60_000 }, () => {
 
   it('comes back to the folder page each workspace was left on', async () => {
     await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await click(listRow('Release notes'), 'the Release notes row');
     await until(() => expect(location).toBe(`/sessions/${NOTES.id}`));
 
     await click(workspaceRow('wikova-develop'), 'the wikova-develop row');
     await until(() => expect(folderNames()).toEqual(['Elsewhere']));
     expect(folderTitle()).toBeNull();
-    await click(folderRow('Elsewhere'), 'the Elsewhere folder row');
+    await openFolderPage('Elsewhere');
     await until(() => expect(folderTitle()).toBe('Elsewhere'));
 
     // Back in orbit: its folder's page, and the conversation the page was left on.
@@ -1234,7 +1249,7 @@ describe('a folder across a workspace switch', { timeout: 60_000 }, () => {
 
   it('comes back to the list when the folder was left before the switch', async () => {
     await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await click(mounted().querySelector('.session-folder-back'), 'the back button');
     await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
 
@@ -1248,7 +1263,7 @@ describe('a folder across a workspace switch', { timeout: 60_000 }, () => {
 
   it('comes back to the list when the folder was deleted while away', async () => {
     await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
-    await click(folderRow('Release'), 'the Release folder row');
+    await openFolderPage('Release');
     await until(() => expect(folderTitle()).toBe('Release'));
 
     await click(workspaceRow('wikova-develop'), 'the wikova-develop row');

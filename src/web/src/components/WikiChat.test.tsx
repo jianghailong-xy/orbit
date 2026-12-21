@@ -867,7 +867,7 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       'Remove 3.1 §1', `Remove ${DOC.sections[0]!.blocks[0]!.sentences[0]!.text}`, 'Remove file',
     ]);
     // The rest is the session page's: its field, and its toolbar of +, mode, model and effort, the context gauge and Send.
-    expect(field().getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
+    expect(field().getAttribute('placeholder')).toBe('Ask or suggest a change');
     const toolbar = box.querySelector('.composer-toolbar')!;
     expect(toolbar.querySelector('[aria-label="Add attachment"]')).toBeTruthy();
     expect(toolbar.querySelectorAll('.orbit-select')).toHaveLength(1);

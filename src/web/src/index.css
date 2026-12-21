@@ -6840,7 +6840,9 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--bg-hover);
+  /* No line between folders: stacked folder rows read as one block. An open folder ends in space, not a line
+     (`.session-folder-preview`). */
+  border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
 }
@@ -6976,10 +6978,13 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
+/* Medium, open or closed: a folder reads as a header over its regular-weight sessions, and its name keeps
+   its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
   font-size: 14px;
+  font-weight: 500;
   color: var(--text-1);
   white-space: nowrap;
   overflow: hidden;
@@ -6996,7 +7001,7 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
+   icon opens it, and so does a click anywhere on the row; its page is behind Show all and the row's ⋯. Its rows are the list's own session and project
    rows, moved in so their icon sits under the folder's and their title under its name. */
 .session-folder-toggle {
   display: inline-flex;
@@ -7034,9 +7039,10 @@ body.dragging-session-global {
    The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
    child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
    item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
-   takes over. */
+   takes over. Space, not a line, ends an open folder: the next folder's row already stands apart by its
+   triangle and icon, and the loose sessions by their section's heading. */
 .session-folder-preview {
-  border-bottom: 1px solid var(--bg-hover);
+  padding-bottom: 8px;
 }
 .session-folder-preview .session-row {
   margin-left: 28px;
@@ -7049,7 +7055,6 @@ body.dragging-session-global {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: transparent;
 }
 /* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
    the list's colour, as the sticky section heads do. */
@@ -7063,9 +7068,6 @@ body.dragging-session-global {
 }
 :root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
   background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
-}
-.session-folder-group.open > .session-folder-row .session-folder-name {
-  font-weight: 600;
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
