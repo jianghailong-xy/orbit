@@ -1,4 +1,4 @@
--- 2332 — the seed-from-record flag of a session moved by handoff (docs/session-folders-move-design.md §5).
+-- 2337 — the seed-from-record flag of a session moved by handoff (docs/session-folders-move-design.md §5).
 --
 -- WHAT IT ADDS
 -- ============
@@ -33,7 +33,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 45 THEN
-        RAISE EXCEPTION '2332: "session" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2332_session_seed_from_record) and deploy again: it is safe to run twice.'
+        RAISE EXCEPTION '2337: "session" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2337_session_seed_from_record) and deploy again: it is safe to run twice.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

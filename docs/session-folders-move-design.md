@@ -152,7 +152,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 **交接标记和能力。** 光是“没有运行时会话 id”分不清新会话和搬来的会话，所以另有标记：
 
-1. 交接式的搬家在同一条 UPDATE 里清空 `session.runtime_session_id`，把 `session.seed_from_record`（迁移 2332）写成 `{workspace, branch}`，即从哪里搬来。标记还没被用掉时又搬一次，标记保持不变：之前的工作还在最初那个地方。
+1. 交接式的搬家在同一条 UPDATE 里清空 `session.runtime_session_id`，把 `session.seed_from_record`（迁移 2337）写成 `{workspace, branch}`，即从哪里搬来。标记还没被用掉时又搬一次，标记保持不变：之前的工作还在最初那个地方。
 2. 认领会话时把标记作为 `seedFromRecord` 交给 runner。runner 看到它，不管手里有没有旧 id，都新开对话并带上交接。
 3. 引擎收下那条消息后，runner 发系统事件 `session_handoff`（带新对话的 id）。服务端据此清掉标记、存下新 id，以后照常续接。
 4. 会做这件事的 runner 声明 `session-handoff/v1`。交接式的搬家要求目标 runner 同时有 `session-move/v1` 和 `session-handoff/v1`；原样接上和 Claude 的重建只要前者。
