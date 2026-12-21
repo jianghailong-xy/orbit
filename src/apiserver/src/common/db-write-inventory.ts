@@ -140,6 +140,16 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. Called by TasksService.execute after an automatic start was refused by SessionsService.create; a failure here is logged and the start\'s own 409 is what the caller sees.',
     answer: 'Typed 503 after retry exhaustion, logged by the caller; the next automatic pass meets the same refusal and records it then.',
   },
+  // The hold after three failures in a row that were not the task's (tasks/harness-fault-hold.ts): its record on the task, once.
+  {
+    at: 'tasks/harness-fault-hold.ts#recordHarnessFaultHold', shape: 'TX_RETRIED',
+    locks: 'task FOR UPDATE (rank 50), then plain reads of the newest runs of its work (session, no lock) and of its own task_comment rows, then at most one task_comment INSERT whose task foreign key re-checks the row this unit already holds.',
+    identity: 'The task and the row of faults that holds it (the oldest of its newest three runs): a re-run, or the next pass of the sweep, finds a hold comment newer than that run and writes nothing.',
+    isolation: '', attempts: 4,
+    replay: 'Every attempt re-locks the task and re-reads the hold and the comment inside the closure; a rolled-back attempt leaves no comment.',
+    effects: 'None inside. Called by TasksService.tellHarnessFaultHold from the ready sweep; the owner\'s alert (PushService.notifyOwner) and the task-row publish follow the commit, only when this unit wrote the comment.',
+    answer: 'Typed 503 after retry exhaustion, logged by the caller; the hold itself is derived from the runs and stands, and the next pass of the sweep records it then.',
+  },
   {
     at: 'projects/project-open-item.service.ts#returnLandingFix', shape: 'TX_RETRIED',
     locks: 'Revision 42 (§12.5 W7): plain reads of the item, its task segment\'s job count and its landing-fix turn, then one compare-and-set UPDATE of the project_open_item row (rank 60) on OPEN and still in its work session\'s hands (handBackLandingFix). No other row is locked.',
@@ -4304,6 +4314,16 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None; the token is answered to the caller after commit.',
     answer: 'Typed 503 after retry exhaustion, with nothing written; the caller (the manager) issues again.',
   },
+  // A runner's acceptance-tool preflight (runnerApi.acceptancePreflight): one warning comment per run.
+  {
+    at: 'tasks/acceptance-preflight.ts#recordAcceptancePreflight', shape: 'TX_RETRIED',
+    locks: 'task FOR UPDATE (rank 50) by id, a plain read of that task\'s task_comment rows for this run\'s marker, then at most one task_comment INSERT (rank 60) whose task foreign key re-checks the row this unit already holds. No trigger.',
+    identity: 'The session id in the path: the comment\'s first line is that run\'s marker, so a second report of the same run, or a re-run of the closure, finds it and writes nothing.',
+    isolation: '', attempts: 4,
+    replay: 'Every attempt re-takes the task lock and re-reads the marker under it before inserting; a rolled-back attempt leaves no comment. The session and task are read before the transaction and only name what is locked and written.',
+    effects: 'After commit, and only when this call wrote the comment: one owed turn to the project coordinator or the filing session (deliverOwedTaskTurn), keyed by the run so a repeat delivery is one turn.',
+    answer: 'Typed 503 after retry exhaustion, with nothing written; the runner logs the failed report and the run goes ahead unwarned (runner-go/acceptance_preflight.go), as the warning is advisory.',
+  },
 ];
 
 export interface TransactionParticipant {
@@ -4700,6 +4720,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'tasks/refused-run-replacement.ts#postReplacementComment', under: "TasksService.replaceRefusedRun, handing it the root client after execute answered with the replacement's Session (docs/routing-account-health-design.md §7.3): one task_comment child row on a task that does not auto-run, in its own implicit transaction, whose task foreign key is FOR KEY SHARE on the task. Idempotent per refused run by a read of the same body first (both ends that report one refusal get the same replacement answered), not retried: a failure is logged and leaves the run started" },
   { at: 'tasks/reclaim-stalled-task.ts#postWorkNotOnBranchComment', under: "runnerApi.finalize — inside the same rank-30 Session transaction that settles the run, beside postRunFailureComment and taking the same locks: one task_comment child row whose task foreign key is FOR KEY SHARE on the rank-50 task. It says on the task's own timeline that the run's work never reached its branch, which is the only place that fact can be read once the acceptance command has already derived DONE" },
   { at: 'tasks/reclaim-stalled-task.ts#postExecutableAcceptanceUnavailableComment', under: 'runnerApi.turnComplete — after the reserved shell turn is ACKed and the rank-50 task is locked; it is the durable needs-human branch mutually exclusive with a comparable result and status derivation' },
+  { at: 'tasks/acceptance-retry.ts#clearUnavailableCheck', under: "runnerApi.turnComplete — the first ACK's transaction, under the rank-50 task row it holds FOR UPDATE, for a reserved acceptance round of that task's current declaration or an environment end of one edited while it ran; and Re-run the check's onTurnWritten hook (taskRerunCheck.rerun), after the reserved shell turn is written under the rank-30 Session lock sessions.resume holds. One UPDATE of the task's task_acceptance_round rows still needing action (a partial unique index allows one) to needs_action = false, then, only when one moved, one UPDATE of the task's OPEN CHECK_UNAVAILABLE project_open_item rows to RESOLVED / RETRIED by PLATFORM (rank 60). No foreign key column moves; the item's open_list_epoch statement trigger bumps the owner's counter as any write to it does" },
+  { at: 'tasks/acceptance-retry.ts#openUnavailableCheck', under: "runnerApi.turnComplete — the first ACK's transaction, right after clearUnavailableCheck and under the same rank-30 Session, rank-40 project and rank-50 task locks, when a check could not run and is not retried. For a project task, one project_open_item INSERT … ON CONFLICT DO NOTHING on its OPEN dedupe key CU:<taskId> (rank 60), whose project, task and session foreign keys take FOR KEY SHARE on rows this transaction already holds; its open_list_epoch statement trigger bumps the owner's counter" },
   { at: 'tasks/task-dispatch-refusal.ts#raiseSourceUnresolvedBlocker', under: "two doors, each inside the transaction that records the refusal it is about, and each BEFORE `recordDispatchRefusal` in the same closure so the ranks ascend (the blocker's project foreign key at 40, the task at 50). runnerApi.pinSessionSource — the refusal decided at RESOLUTION, frozen onto the session's `source_state`. runnerApi.finalize — the refusal the runner decided at its CHECKOUT, on the run it is settling (SR50's other half: §10.3 is a claim about the code, so the gate that produced it does not decide whether the project is told). One `project_blocker` row per (project, ref, code): the insert computes the generation from the key's own history and conflicts with the partial unique index on open rows, so a second task refused on the same line — or a retried request — writes nothing and the winner's row stands. A task in no project returns without writing, because there is no project for the row to hang on" },
   { at: 'tasks/task-dispatch-refusal.ts#recordDispatchRefusal', under: "two doors, holding the same rank-30 Session row and taking the same locks in the same order. runnerApi.finalize — inside the transaction that settles a run the runner refused at its CHECKOUT, in place of postRunFailureComment. runnerApi.pinSessionSource — inside the transaction that freezes a refusal at RESOLUTION onto the session's `source_state`, which is the only attempt that won that compare-and-set. One UPDATE of the rank-50 task's `dispatch_refusal` (a column no trigger's column list names, so the statement-level AFTER UPDATE triggers find no status or run_at change and write nothing) and one task_comment child row whose task foreign key is FOR KEY SHARE on that same row, after two plain reads (the task's prerequisite edges and their landing receipts) that name the prerequisite behind each missing commit" },
   { at: 'tasks/tasks.service.ts#linkSupersededBy', under: 'tasks.create, tasks.update' },
@@ -5468,6 +5490,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "share-links/share-links.service.ts#recordView", class: "ONE_ROW_BY_KEY", statements: 1, note: "`view_count + 1` in the statement itself, so concurrent visitors each count; `updated_at` is deliberately not touched — it records the owner's changes, not visits." },
   { at: "task-lists/task-lists.service.ts#console", class: "ONE_ROW_CAS", statements: 1 },
   { at: "task-lists/task-lists.service.ts#create", class: "INSERT", statements: 1 },
+  { at: "tasks/acceptance-retry.ts#queueDueAcceptanceRetries", class: "ONE_ROW_CAS", statements: 1, note: "The leader's 1 s acceptance retry sweep (tasks/acceptance-after-wait.ts): for each due task_acceptance_round (retry_at <= now, oldest first, at most 100), the claim runs inside sessions.createTurn's retried transaction through its coalesce hook, after the rank-30 Session lock: one UPDATE of that round by id while retry_at <= now to retry_at = NULL (rank 60), beside the reserved shell turn it queues; scanned as AUTOCOMMIT because the closure sits directly in this function. Only a retry the task or session has moved past (not pending on the same declaration, a later message or shell turn, or a session that cannot be sent to) issues the same compare-and-set as one autocommit statement. No foreign key column moves and no trigger names the table; a conflict leaves the round due for the next tick." },
   { at: "tasks/tasks.service.ts#addComment", class: "INSERT", statements: 1 },
   { at: "tasks/tasks.service.ts#bindMentionTarget", class: "RAW_FENCE", statements: 1 },
   { at: "tasks/tasks.service.ts#clearFailedForRetry", class: "ONE_ROW_CAS", statements: 1, note: "The documented residual (docs/postgres-lock-order.md §6): it writes `status`, so an AFTER trigger takes the project FOR NO KEY UPDATE while the task row is held — the project/task inversion. Left as one statement deliberately: the inversion is not resolvable from this side, and wrapping four of the fifteen single-statement status writers in transactions would buy the appearance of coverage rather than the property." },
@@ -5946,6 +5969,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'managed-runners/managed-runner-update-now.it.ts',
     why: 'The real-Docker run of an owner\'s Update Now on a busy runner, run only by scripts/managed-runner/docker-backend-it.py (--spec managed-runner-update-now.it.js) against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner and the workspace a session needs, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
+  },
+  {
+    path: 'managed-runners/managed-runner-silence.it.ts',
+    why: 'The real-Docker run of a managed runner paused 35 minutes mid-turn (owner decision, 2026-12-17: a silent managed runner\'s session is held for 60 minutes), run only by scripts/managed-runner/docker-backend-it.py (--spec managed-runner-silence.it.js) against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the workspace and the task whose run is paused, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
   },
   {
     path: 'drive/drive-mount.pg.e2e.ts',

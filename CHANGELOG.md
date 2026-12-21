@@ -40,6 +40,12 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Changed
 
+- Runners follow OpenCode 2 (npm's `@opencode/cli`). They used to ask npm for `opencode-ai`, OpenCode 1's package,
+  which stopped at 1.19.6, so OpenCode 1.19 counted as up to date for good and OpenCode 2 was never updated. The Orbit
+  Cloud image moves from OpenCode 2.6.3 to 2.6.4. **Upgrade impact:** a runner on OpenCode 1 moves to OpenCode 2 by
+  itself (`opencode upgrade --major`) once no OpenCode session is running on it, and conversations started on
+  OpenCode 1 go on there. To keep a runner on OpenCode 1, set `ORBIT_NO_ENGINE_UPDATE=1` on it, which also stops the
+  updates of its other engines.
 - The public roadmap now separates current work, recently shipped work, and later direction, and no longer
   lists the onboarding, configuration-reference, API-reference, or release-verification work as upcoming.
 - The community guide states a sustainable maintainer response and community update cadence, including the
