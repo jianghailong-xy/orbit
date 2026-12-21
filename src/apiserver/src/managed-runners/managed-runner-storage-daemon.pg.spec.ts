@@ -1,0 +1,393 @@
+/**
+ * The single-writer gate for a direct-attached volume (docs/managed-runner-design.md, "Direct-attached
+ * volumes: proof that the old storage daemon is gone"): a VM-shaped runner's generation is retired only once
+ * the record of the storage daemon that served it says that daemon stopped, or an operator's receipt covers it.
+ * The manager runs against the in-memory cluster of `test-support/fake-kube-client.ts` and a real PostgreSQL;
+ * the `blk.orbit.dev` node plugin's records are written by the test. No cluster or Ceph is involved.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/managed-runner-storage-daemon.pg.spec.ts
+ *
+ *   (1) after an observed stop, on a restart and on the way to sleep: every record but the STOPPED one of that
+ *       daemon, bound to that predecessor, holds the gate with its cause shown. Each differs from the record that
+ *       passes at the end in the one thing it names;
+ *   (2) a Pod that ended unobserved is not proven stopped by the record: it takes a receipt, which has to cover
+ *       the daemon the record's start part names;
+ *   (3) the same receipts stand in for a record that stays NOT_STOPPED after an observed stop;
+ *   (4) the shape that counts is the retired generation's, whatever is selected for the next one;
+ *   (5) an operator's switch to a restored volume waits for that daemon too;
+ *   and nowhere does the manager write a record or a receipt.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test, type TestContext } from 'node:test';
+
+import type { ManagedRunner } from '@prisma/client';
+import { Client } from 'pg';
+
+import { prismaClientFor } from '../prisma/prisma-client';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { TEST_VM_CONFIG } from '../test-support/managed-runner-profile.fixture';
+import { IDLE, managedRunnerWorld } from '../test-support/managed-runner-world';
+import type { ConfigMap, PersistentVolumeClaim, Pod, Secret } from './kube-client';
+import { FENCING_RECEIPT_KIND } from './managed-runner-fencing';
+import {
+  GENERATION_ANNOTATION,
+  isManagedVmPod,
+  managedFencingReceiptName,
+  managedPodName,
+  managedSecretName,
+  storageDaemonRecordName,
+} from './managed-runner-resources';
+import { managedRunnerHeartbeat } from './managed-runner-sleep';
+import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const WAIT = 'STORAGE_DAEMON_NOT_STOPPED';
+type Change = (value: any) => void;
+
+/** Every way a record falls short, as a change to the one that passes, and the cause the mapping then shows. */
+const HELD: Array<[label: string, change: Change, cause: RegExp]> = [
+  ['the daemon still running', (r) => void (r.stop = null), /not judged stopped yet/],
+  ['NOT_STOPPED', (r) => void (r.stop = { verdict: 'NOT_STOPPED', judgedAt: r.stop.judgedAt, daemon: r.stop.daemon, holders: ['unit orbit-blk-x.service is active', 'ceph watcher 192.0.2.10:0/7'] }),
+    /NOT_STOPPED: unit orbit-blk-x\.service is active, ceph watcher 192\.0\.2\.10:0\/7/],
+  // Unbound, each bound field in turn.
+  ['another runner', (r) => void (r.start.runner = randomUUID()), /start\.runner is /],
+  ['another generation', (r) => void (r.start.generation = 2), /start\.generation is 2, not the recorded 1/],
+  ['the generation as a string', (r) => void (r.start.generation = '1'), /start\.generation is "1"/],
+  ['another Pod name', (r) => void (r.start.pod.name = 'mr-pool-init-x'), /start\.pod\.name is /],
+  ['another Pod UID', (r) => void (r.start.pod.uid = randomUUID()), /start\.pod\.uid is /],
+  ['another node', (r) => void (r.start.node.name = 'node-b'), /start\.node\.name is "node-b"/],
+  ['no node UID', (r) => void delete r.start.node.uid, /start\.node\.uid must be/],
+  ['another PVC UID', (r) => void (r.start.pvcUid = randomUUID()), /start\.pvcUid is /],
+  ['another volume handle', (r) => void (r.start.volumeHandle = 'other'), /start\.volumeHandle is "other"/],
+  ['another RBD pool', (r) => void (r.start.image.pool = 'other'), /start\.image\.pool is "other", not the PV's/],
+  ['another RBD namespace', (r) => void (r.start.image.namespace = 'other'), /start\.image\.namespace is "other", not the PV's/],
+  ['another RBD image', (r) => void (r.start.image.name = 'csi-vol-other'), /start\.image\.name is "csi-vol-other", not the PV's/],
+  // Its stop part judged another daemon.
+  ['another invocation judged', (r) => void (r.stop.daemon.invocationId = 'f'.repeat(32)), /stop\.daemon\.invocationId is "f+", not the start part's/],
+  ['another client address judged', (r) => void (r.stop.daemon.watcher.address = '192.0.2.99:0/1'), /stop\.daemon\.watcher\.address is "192\.0\.2\.99:0\/1"/],
+  ['another client nonce judged', (r) => void (r.stop.daemon.watcher.nonce = '1'), /stop\.daemon\.watcher\.nonce is "1"/],
+  ['no daemon judged', (r) => void delete r.stop.daemon, /stop\.daemon\.invocationId is undefined/],
+  ['no daemon started', (r) => { delete r.start.daemon; delete r.stop.daemon; }, /its start part names no daemon/],
+  // Malformed.
+  ['another version', (r) => void (r.version = 2), /version must be 1/],
+  ['no start part', (r) => void delete r.start, /start\.runner is undefined/],
+  ['an unknown verdict', (r) => void (r.stop.verdict = 'stopped'), /stop\.verdict must be/],
+  ['a nonce as a number', (r) => void (r.start.daemon.watcher.nonce = r.stop.daemon.watcher.nonce = 18446744069414584321), /start\.daemon\.watcher\.nonce must be a non-empty string/],
+  ['no time of judgement', (r) => void delete r.stop.judgedAt, /stop\.judgedAt must be/],
+  ['STOPPED and still naming a holder', (r) => void (r.stop.holders = ['pid 4242']), /STOPPED, yet stop\.holders is \["pid 4242"\]/],
+];
+
+test('storage daemon stop record: a direct-attached generation is retired only once its own daemon is proven stopped', {
+  skip: !URL, timeout: 600_000,
+}, async (t) => {
+  assertCoordinatorPgUrlIsIsolated(URL);
+  const sql = new Client({ connectionString: URL });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const db = prismaClientFor(URL!);
+  t.after(async () => { await db.$disconnect(); await sql.end(); });
+
+  /** A READY runner on a cluster of its own, VM-shaped unless said; from here on the test plays the node plugin. */
+  async function pilot(vm = true) {
+    const w = managedRunnerWorld(db, { files: true });
+    w.profile.runner.vm = { ...TEST_VM_CONFIG };
+    w.profile.capacity.compute.kvmSlots = 4;
+    await w.runtime.worker.stop();
+    const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime);
+    const adminId = await w.makeUser('admin');
+    const ownerId = await w.makeUser('pilot');
+    const select = (enabled: boolean) => controller.setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled });
+    await w.service.ensure(ownerId, `ensure-${ownerId}`);
+    if (vm) await select(true);
+    assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+    w.cluster.blkPlugin = false;
+    const mapping = await w.mappingOf(ownerId);
+    const podName = managedPodName(mapping.runnerId);
+    const recordName = storageDaemonRecordName(mapping.runnerId, mapping.generation);
+    const started = w.cluster.object<ConfigMap>('daemonrecords', recordName)?.data!['daemon.json'];
+    assert.equal(started !== undefined, vm, 'the node plugin records a daemon for the VM shape alone');
+
+    /** The generation's record as the plugin ends it, STOPPED, with `change` made to it. */
+    const stoppedRecord = (change: Change = () => undefined) => {
+      const record = JSON.parse(started!);
+      record.stop = { verdict: 'STOPPED', judgedAt: w.now().toISOString(), daemon: structuredClone(record.start.daemon), checks: ['unit', 'pid', 'process', 'watcher'] };
+      change(record);
+      return record;
+    };
+    const plant = (kind: 'daemonrecords' | 'configmaps', name: string, data?: Record<string, string>) => {
+      w.cluster.remove(kind, name);
+      if (data) w.cluster.plant<ConfigMap>(kind, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name }, data });
+    };
+    const writeRecord = (record: unknown) => plant('daemonrecords', recordName, { 'daemon.json': JSON.stringify(record) });
+    const removeRecord = () => plant('daemonrecords', recordName);
+    const leaveReceipt = (receipt: unknown) => plant('configmaps', managedFencingReceiptName(mapping.runnerId), { 'receipt.json': JSON.stringify(receipt) });
+
+    /** The kubelet reports the Pod stopped, and the manager goes as far as the gate lets it. */
+    const crash = async () => {
+      w.cluster.stopPod(podName, 1);
+      assert.equal(await w.primary.reconcile(mapping.id), 'BACKOFF');
+      w.clock.ms = (await w.mappingOf(ownerId)).nextAttemptAt!.getTime() + 1;
+      await w.primary.reconcile(mapping.id);
+      assert.equal(w.cluster.object('pods', podName), undefined, 'the stopped Pod is removed');
+    };
+
+    /** The gate is still shut: passes, another replica, an hour and the owner's retry change nothing. */
+    const held = async (outcome: string, code: string, cause: RegExp, label: string) => {
+      for (const replica of [w.primary, w.manager('replica-b'), w.primary]) {
+        assert.equal(await replica.reconcile(mapping.id), outcome, label);
+        w.advance(3600_000);
+      }
+      const now = await w.mappingOf(ownerId);
+      const said = now.lastError as { code: string; detail: string };
+      assert.equal(said.code, code, `${label}: ${JSON.stringify(said)}`);
+      assert.match(said.detail, cause, label);
+      assert.deepEqual([now.generation, now.podUid, now.pvcUid], [mapping.generation, mapping.podUid, mapping.pvcUid], `${label}: the predecessor stays recorded`);
+      assert.equal(w.cluster.calls.filter((c) => c.op === 'create' && c.kind === 'pods').length, 1, `${label}: no other Pod`);
+      const secret = w.cluster.object<Secret>('secrets', managedSecretName(mapping.runnerId))!;
+      assert.equal(secret.metadata.annotations![GENERATION_ANNOTATION], String(mapping.generation), `${label}: no credential for another generation`);
+      assert.equal((await w.service.status(ownerId)).actions.canRetry, false, `${label}: nothing for the owner to retry`);
+      await assert.rejects(w.service.retry(ownerId, randomUUID(), now.revision), (e: any) => e.getStatus() === 409, label);
+      return now;
+    };
+
+    /** The gate opened: the next generation runs on the same volume, retired on `now`'s proof. */
+    const replaced = async () => {
+      w.cluster.blkPlugin = true;
+      assert.equal((await w.drive(ownerId)).at(-1), 'READY');
+      const now = await w.mappingOf(ownerId);
+      assert.deepEqual([now.generation, now.pvcUid], [mapping.generation + 1, mapping.pvcUid]);
+      assert.equal(w.cluster.calls.filter((c) => c.op === 'create' && c.kind === 'pods').length, 2);
+      return now;
+    };
+    const readOnly = () => {
+      const ops = new Set(w.cluster.calls.filter((c) => c.kind === 'daemonrecords' || c.kind === 'configmaps').map((c) => c.op));
+      assert.deepEqual([...ops].filter((op) => op !== 'get'), [], 'the manager only reads records and receipts');
+    };
+    return { w, ownerId, mapping, podName, select, stoppedRecord, writeRecord, removeRecord, plantRaw: (data: Record<string, string>) => plant('daemonrecords', recordName, data), leaveReceipt, crash, held, replaced, readOnly };
+  }
+  type Pilot = Awaited<ReturnType<typeof pilot>>;
+  const run = (name: string, body: (t: TestContext) => Promise<void>) => t.test(name, body);
+
+  /** Every record that does not pass, against one waiting runner, and last the one that does. */
+  async function everyRecord(p: Pilot, outcome: string) {
+    p.removeRecord();
+    await p.held(outcome, WAIT, /^daemon record blk-\S+-1: missing$/, 'missing');
+    for (const [label, change, cause] of HELD) {
+      p.writeRecord(p.stoppedRecord(change));
+      await p.held(outcome, WAIT, cause, label);
+    }
+    for (const [label, data] of [
+      ['not JSON', { 'daemon.json': '{"version":1,' }], ['no daemon.json', { 'other.json': '{}' }],
+      ['null', { 'daemon.json': 'null' }], ['a list', { 'daemon.json': '[]' }],
+    ] as Array<[string, Record<string, string>]>) {
+      p.plantRaw(data);
+      await p.held(outcome, WAIT, /missing or not JSON|start\.runner is undefined/, label);
+    }
+    p.writeRecord(p.stoppedRecord());
+  }
+
+  /** An operator's receipt for the pilot's predecessor, on `method`'s terms, with `change` made to it. */
+  function receipt(p: Pilot, method: 'NODE_POWER_OFF' | 'STORAGE_FENCE', change: Change = () => undefined) {
+    const { mapping: m, w } = p;
+    const { start } = p.stoppedRecord();
+    const at = (seconds: number) => new Date(w.clock.ms - seconds * 1000).toISOString();
+    const r: any = {
+      schemaVersion: 1,
+      kind: FENCING_RECEIPT_KIND,
+      method,
+      predecessor: {
+        runnerId: m.runnerId, generation: m.generation, podName: m.podName, podUid: m.podUid, nodeName: m.nodeName, nodeUid: start.node.uid,
+        pvcUid: m.pvcUid, volumeHandle: m.volumeHandle, rbdImage: { pool: start.image.pool, image: start.image.name },
+      },
+      action: { performedBy: 'operator@example.invalid', performedAt: at(180), description: 'fenced', reference: 'CHG-1' },
+      verification: {
+        observedBy: 'on-call@example.invalid', observedAt: at(60), evidenceReference: 'REC-1',
+        result: method === 'NODE_POWER_OFF' ? 'POWERED_OFF' : 'CLIENTS_BLOCKLISTED',
+      },
+      ...(method === 'NODE_POWER_OFF'
+        ? { nodePowerOff: { mechanism: 'BMC', quarantined: true, quarantineReference: 'node-a tainted out-of-service' } }
+        : {
+          storageFence: {
+            procedureReference: 'client-fence-v1',
+            blocklistedClients: [{ address: '192.0.2.10:0/5', nonce: '5' }, { ...start.daemon.watcher }],
+            osdMapEpoch: 7, propagationVerifiedAt: at(90), persistent: true, expiresAt: null, rejoinPolicy: 'after a reinstall',
+          },
+        }),
+    };
+    change(r);
+    return r;
+  }
+
+  const WRONG_RECEIPTS: Array<[method: 'NODE_POWER_OFF' | 'STORAGE_FENCE', label: string, change: Change, cause: RegExp]> = [
+    ['NODE_POWER_OFF', "another node of that name", (r) => void (r.predecessor.nodeUid = 'node-a-before-its-reinstall'), /predecessor\.nodeUid is .*, not the daemon record's "node-a-uid"/],
+    ['NODE_POWER_OFF', 'another node', (r) => void (r.predecessor.nodeName = 'node-b'), /predecessor\.nodeName is "node-b"/],
+    ['NODE_POWER_OFF', 'another image', (r) => void (r.predecessor.rbdImage.image = 'csi-vol-other'), /predecessor\.rbdImage\.image is "csi-vol-other"/],
+    ['NODE_POWER_OFF', 'a node not kept out', (r) => void (r.nodePowerOff.quarantined = false), /quarantined must be true/],
+    ['STORAGE_FENCE', 'other clients only', (r) => void r.storageFence.blocklistedClients.pop(), /blocklistedClients does not list the storage daemon's client/],
+    ['STORAGE_FENCE', "the daemon's address with another nonce", (r) => void (r.storageFence.blocklistedClients[1].nonce = '6'), /does not list the storage daemon's client/],
+    ['STORAGE_FENCE', "the daemon's nonce at another address", (r) => void (r.storageFence.blocklistedClients[1].address = '192.0.2.11:0/6'), /does not list the storage daemon's client/],
+    ['STORAGE_FENCE', 'a blocklist that expires', (r) => void (r.storageFence.expiresAt = '2099-01-01T00:00:00Z'), /expiresAt must be null/],
+    ['STORAGE_FENCE', 'a temporary blocklist', (r) => void (r.storageFence.persistent = false), /persistent must be true/],
+    ['STORAGE_FENCE', 'another node of that name', (r) => void (r.predecessor.nodeUid = 'other'), /predecessor\.nodeUid is "other"/],
+  ];
+  const notStopped: Change = HELD.find(([label]) => label === 'NOT_STOPPED')![1];
+
+  await run('(1a) a restart waits on every record but the STOPPED one of its own daemon', async () => {
+    const p = await pilot();
+    await p.crash();
+    await everyRecord(p, 'WAITING');
+    const status = await p.w.service.status(p.ownerId);
+    assert.equal(status.reason?.code, WAIT);
+    assert.equal('detail' in status.reason!, false, 'the owner is not shown the infrastructure');
+    const now = await p.replaced();
+    const proof = now.fencingReceipt as { kind: string; directAttached?: boolean; storageReceipt?: unknown };
+    assert.deepEqual([proof.kind, proof.directAttached, proof.storageReceipt], ['OBSERVED_STOP', true, undefined]);
+    assert.equal(p.w.cluster.count('listVolumeAttachments') > 0, true, 'a create still looks for an attachment of the volume');
+    p.readOnly();
+  });
+
+  await run('(1b) so does going to sleep: neither the generation nor its compute is let go before', async () => {
+    const p = await pilot();
+    const { w, ownerId, mapping } = p;
+    w.advance(w.profile.lifecycle.idleSeconds * 1000 + 1_000);
+    await w.heartbeat(mapping.runnerId, { idleSeconds: w.profile.lifecycle.idleSeconds + 1 });
+    assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING');
+    const draining = await w.mappingOf(ownerId);
+    await managedRunnerHeartbeat(w.prisma, { mappingId: mapping.id, generation: mapping.generation, podUid: mapping.podUid! },
+      { ...IDLE, sleepReady: draining.stopRequestedAt!.toISOString() }, w.now());
+    w.cluster.stopPod(p.podName);
+    await w.primary.reconcile(mapping.id);
+    await everyRecord(p, 'DRAINING');
+    assert.equal((await w.ledger()).pool.pods, 1, 'its compute is held while it waits');
+    assert.equal(await w.primary.reconcile(mapping.id), 'SLEEPING');
+    const asleep = await w.mappingOf(ownerId);
+    assert.deepEqual([asleep.generation, asleep.podUid, asleep.lastError], [mapping.generation + 1, null, null]);
+    assert.equal((await w.ledger()).pool.pods, 0);
+    p.readOnly();
+  });
+
+  await run('(2) a Pod gone unobserved needs a receipt that covers the daemon its record names', async () => {
+    for (const method of ['NODE_POWER_OFF', 'STORAGE_FENCE'] as const) {
+      const p = await pilot();
+      p.w.cluster.remove('pods', p.podName);
+      // The record is no report of the Pod: even STOPPED, the mapping fences and waits for an operator.
+      p.writeRecord(p.stoppedRecord());
+      assert.equal(await p.w.primary.reconcile(p.mapping.id), 'FENCING');
+      await p.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', /gone without a stop proof/, `${method}: the record alone`);
+
+      // The unreachable node's plugin never judged its daemon.
+      const live = p.stoppedRecord((r) => void (r.stop = null));
+      p.writeRecord(live);
+      for (const [of, label, change, cause] of WRONG_RECEIPTS.filter(([of]) => of === method)) {
+        p.leaveReceipt(receipt(p, of, change));
+        await p.held('FENCING', 'FENCING_RECEIPT_INVALID', cause, `${of}: ${label}`);
+      }
+      // A right receipt with no start part to say what it has to cover.
+      p.leaveReceipt(receipt(p, method));
+      p.removeRecord();
+      await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover: daemon record \S+: missing/, `${method}: no record`);
+      p.writeRecord(p.stoppedRecord((r) => { r.start.pod.uid = randomUUID(); r.stop = null; }));
+      await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover: .*start\.pod\.uid/, `${method}: another Pod's record`);
+      if (method === 'STORAGE_FENCE') {
+        p.writeRecord(p.stoppedRecord((r) => { delete r.start.daemon; r.stop = null; }));
+        await p.held('FENCING', 'FENCING_RECEIPT_INVALID', /names no client a storage fence could cover/, 'a daemon whose client was never recorded');
+      }
+
+      p.writeRecord(live);
+      p.leaveReceipt(receipt(p, method));
+      const now = await p.replaced();
+      const proof = now.fencingReceipt as { kind: string; receipt: { method: string }; daemon: { node: unknown; daemon: { watcher: unknown } } };
+      assert.deepEqual([proof.kind, proof.receipt.method, proof.daemon.node, proof.daemon.daemon.watcher],
+        ['FENCING_RECEIPT', method, live.start.node, live.start.daemon.watcher], 'the daemon it covered is recorded with it');
+      p.readOnly();
+    }
+  });
+
+  await run('(2b) a power-off covers a daemon whose identity its node never got to record', async () => {
+    const p = await pilot();
+    p.w.cluster.remove('pods', p.podName);
+    p.writeRecord(p.stoppedRecord((r) => { delete r.start.daemon; r.stop = null; }));
+    assert.equal(await p.w.primary.reconcile(p.mapping.id), 'FENCING');
+    p.leaveReceipt(receipt(p, 'NODE_POWER_OFF'));
+    await p.replaced();
+  });
+
+  await run('(3) after an observed stop, the same receipts stand in for a record that stays NOT_STOPPED', async () => {
+    for (const method of ['NODE_POWER_OFF', 'STORAGE_FENCE'] as const) {
+      const p = await pilot();
+      await p.crash();
+      p.writeRecord(p.stoppedRecord(notStopped));
+      await p.held('WAITING', WAIT, /NOT_STOPPED: unit/, method);
+      for (const [of, label, change, cause] of WRONG_RECEIPTS.filter(([of]) => of === method)) {
+        p.leaveReceipt(receipt(p, of, change));
+        const waiting = await p.held('WAITING', WAIT, cause, `${of}: ${label}`);
+        assert.match((waiting.lastError as { detail: string }).detail, /^daemon record \S+: NOT_STOPPED: unit/, 'the holder is still named first');
+      }
+      p.leaveReceipt(receipt(p, method));
+      const proof = (await p.replaced()).fencingReceipt as { kind: string; storageReceipt: { receipt: { method: string } } };
+      assert.deepEqual([proof.kind, proof.storageReceipt.receipt.method], ['OBSERVED_STOP', method], 'both proofs are kept');
+      p.readOnly();
+    }
+  });
+
+  await run('(4) what counts is the shape of the generation being retired, not the one selected next', async () => {
+    // A live VM generation, its runner already selected back to runc and the VM shape since turned off in the profile.
+    const vm = await pilot();
+    await vm.select(false);
+    vm.w.profile.runner.vm = { enabled: false };
+    vm.writeRecord(vm.stoppedRecord(notStopped));
+    await vm.crash();
+    await vm.held('WAITING', WAIT, /NOT_STOPPED/, 'rolled back to runc while its daemon runs');
+    vm.writeRecord(vm.stoppedRecord());
+    await vm.replaced();
+    assert.equal(isManagedVmPod(vm.w.cluster.object<Pod>('pods', vm.podName)!), false);
+
+    // The same with nothing observed of its Pod.
+    const lost = await pilot();
+    await lost.select(false);
+    lost.w.cluster.remove('pods', lost.podName);
+    assert.equal(await lost.w.primary.reconcile(lost.mapping.id), 'FENCING');
+    lost.writeRecord(lost.stoppedRecord((r) => void (r.stop = null)));
+    lost.leaveReceipt(receipt(lost, 'STORAGE_FENCE', (r) => void r.storageFence.blocklistedClients.pop()));
+    await lost.held('FENCING', 'FENCING_RECEIPT_INVALID', /does not list the storage daemon's client/, 'fenced after the selection changed');
+
+    // A live runc generation selected for the VM shape: its attachment holds the volume, and no record is looked for.
+    const runc = await pilot(false);
+    await runc.select(true);
+    runc.w.cluster.autoDetach = false;
+    await runc.crash();
+    await runc.held('WAITING', 'VOLUME_STILL_ATTACHED', /^csi-pvc-/, 'runc still attached');
+    assert.equal(runc.w.cluster.count('get', 'daemonrecords'), 0, 'no record is read for a volume its host attaches');
+    runc.w.cluster.volumeAttachments.clear();
+    await runc.replaced();
+    assert.equal(isManagedVmPod(runc.w.cluster.object<Pod>('pods', runc.podName)!), true);
+  });
+
+  await run('(5) a switch to a restored volume retires a stopped VM generation only once its daemon is', async () => {
+    const p = await pilot();
+    const { w, ownerId, mapping } = p;
+    const recorded = w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', mapping.pvcName)!;
+    p.writeRecord(p.stoppedRecord(notStopped));
+    w.cluster.stopPod(p.podName, 1);
+    assert.equal(await w.primary.reconcile(mapping.id), 'BACKOFF');
+    w.cluster.remove('persistentvolumeclaims', mapping.pvcName);
+    w.clock.ms = (await w.mappingOf(ownerId)).nextAttemptAt!.getTime() + 1;
+    assert.equal(await w.primary.reconcile(mapping.id), 'FAILED');
+    const failed: ManagedRunner = await w.mappingOf(ownerId);
+    assert.equal((failed.lastError as { code: string }).code, 'PVC_MISSING');
+    // The operator's restored claim, as the runbook makes it: the recorded one's marks, its own UID and PV.
+    const { name, namespace, labels, annotations } = recorded.metadata;
+    const { volumeName: _bound, ...spec } = recorded.spec;
+    const restored = w.cluster.plant<PersistentVolumeClaim>('persistentvolumeclaims', { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name, namespace, labels, annotations }, spec });
+    const request = () => w.primary.switchVolume({
+      mappingId: mapping.id, actorId: ownerId, revision: failed.revision, volumeUid: restored.metadata.uid!, confirmReplacement: false, reason: 'restored', idempotencyKey: randomUUID(),
+    });
+    await assert.rejects(request(), (e: any) => e.check === 'RECORDED_VOLUME_IN_USE' && /NOT_STOPPED/.test(e.detail ?? e.message));
+    assert.equal((await w.mappingOf(ownerId)).generation, mapping.generation);
+    p.writeRecord(p.stoppedRecord());
+    const { mapping: switched } = await request();
+    assert.deepEqual([switched.generation, switched.pvcUid], [mapping.generation + 1, restored.metadata.uid]);
+    p.readOnly();
+  });
+});

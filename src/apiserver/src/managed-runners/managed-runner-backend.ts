@@ -63,6 +63,9 @@ import type { VolumeFigures } from './managed-runner-storage';
  *     Kubernetes: no VolumeAttachment names its PV). The gate needs that before the next generation
  *     starts or compute goes back to the pool, and no instance is created on a volume something
  *     still holds: a host that refuses an instance for that is answered with ManagedVolumeHeld.
+ *     A volume its host never attaches (Kubernetes: the VM shape's, served by a storage daemon outside
+ *     the Pod) shows no such holder, so for a generation that ran on one the gate asks
+ *     `storageDaemonHolders` instead.
  *   - Capacity. The backend names its pool (`location`, which is also where a new mapping's volume
  *     lives) and where its budget comes from (`capacityBudget`): configuration, never usage the
  *     infrastructure reports. A runner's share (`computeShare`, `storageShare`) is what one instance
@@ -385,6 +388,13 @@ export interface ManagedRunnerBackend {
   /** What still holds a verified volume on a machine (Kubernetes: its VolumeAttachments). Empty: released. */
   volumeHolders(volume: VerifiedVolume): Promise<string[]>;
   /**
+   * For a recorded instance whose volume is direct-attached: why the storage daemon that served it is not proven
+   * stopped, empty once it is (Kubernetes: the `blk.orbit.dev` daemon record of that generation). Null when the
+   * instance's volume is attached by its host, and `volumeHolders` says what holds it. `backing` is null when the
+   * recorded storage can no longer be found (an operator's switch to a restored volume). Absent: no such volumes.
+   */
+  storageDaemonHolders?(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, backing: ManagedVolumeBacking | null): Promise<string[] | null>;
+  /**
    * What the backend last measured of a volume it read: the most it may hold and what it held, which the manager
    * keeps for the runner's heartbeat to relay as its storage budget (managed-runner-storage.ts); null while it has
    * measured nothing. Absent where statfs inside the instance already reports the volume (Kubernetes: the PVC is
@@ -461,7 +471,7 @@ export interface ManagedRunnerBackend {
   readFencingReceipt(
     mapping: ManagedRunner,
     predecessor: ManagedRunnerPredecessor,
-    backing: ManagedVolumeBacking,
+    backing: ManagedVolumeBacking | null,
     now: Date,
   ): Promise<ManagedFencingReceipt | null>;
 

@@ -46,7 +46,7 @@ import {
   type StorageAmounts,
 } from './managed-runner-capacity';
 import { ownerAccountDisabled } from './managed-runner-eligibility';
-import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
+import { fencedStorageDaemon, stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { freshInstanceReport, noUserWork, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
@@ -104,7 +104,8 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  * the recorded instance of generation N is proven stopped. Proof is its host's report that every
  * process of that instance UID stopped, or an operator's fencing receipt bound to that instance and
  * volume (managed-runner-fencing.ts); either way the instance object must be gone and nothing may
- * still hold the volume. An instance that vanished or was replaced unobserved, a stale heartbeat or
+ * still hold the volume — for a direct-attached one, the record of its storage daemon says that daemon
+ * stopped, or the receipt covers it (`storageDaemonStop`). An instance that vanished or was replaced unobserved, a stale heartbeat or
  * an expired lease is not proof: the mapping goes FENCING, its predecessor's credential stops working
  * at once, its disk is kept, and it waits for the proof. No instance is created at all until the
  * backend shows its single-instance guard in force.
@@ -353,6 +354,10 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
   },
   VOLUME_STILL_ATTACHED: {
     message: 'The previous instance has stopped and its data volume is still detaching. The next instance starts once it is detached.',
+    retryable: false,
+  },
+  STORAGE_DAEMON_NOT_STOPPED: {
+    message: 'The previous instance has stopped, but its data volume is not confirmed released yet. The next instance starts once it is.',
     retryable: false,
   },
   VOLUME_IN_USE: {
@@ -1566,7 +1571,14 @@ export class ManagedRunnerManager {
     if (!instance) {
       const proof = stopProofFor(mapping.fencingReceipt, predecessor);
       if (!proof) return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
-      const holders = await this.backend.volumeHolders(await this.verifyStorage(mapping));
+      const storage = await this.verifyStorage(mapping);
+      const daemon = await this.storageDaemonStop(mapping, proof, storage.backing);
+      if (daemon) {
+        if (daemon.holders.length === 0) return { next: await this.fallAsleep(mapping, daemon.proof) };
+        await this.waitForStorageDaemon(mapping, daemon.holders);
+        return { done: 'DRAINING' };
+      }
+      const holders = await this.backend.volumeHolders(storage);
       if (holders.length > 0) return { done: 'DRAINING' };
       return { next: await this.fallAsleep(mapping, proof) };
     }
@@ -1939,7 +1951,10 @@ export class ManagedRunnerManager {
 
   /** The stop history rides the proof through READY, where the display reason is cleared. */
   private observedStopRecord(mapping: ManagedRunner, instance: ManagedInstance) {
-    const predecessor = this.predecessorOf(mapping);
+    // The node a direct-attached volume's daemon record is compared with: a Pod may have been placed since the last
+    // pass that recorded it.
+    const node = instance.vmShape && instance.node ? { nodeName: instance.node } : {};
+    const predecessor = { ...this.predecessorOf(mapping), ...node };
     const proof = stopProofFor(mapping.fencingReceipt, predecessor);
     const outOfMemory = instance.exit?.outOfMemory === true;
     const stoodUp = this.stoodUp(mapping);
@@ -1951,6 +1966,7 @@ export class ManagedRunnerManager {
           ...stop, ...(stop.kind === 'OBSERVED_STOP' && outOfMemory ? { outOfMemory: true } : {}),
         } as unknown as Prisma.InputJsonValue,
         ...(outOfMemory ? { concurrencyCap: 1 } : stoodUp ? { concurrencyCap: null } : {}),
+        ...node,
       },
       interruptSessions: !proof && outOfMemory && !stoodUp && mapping.concurrencyCap !== null
         && wasOutOfMemoryStop(previous) && previous.predecessor.generation === mapping.generation - 1,
@@ -2049,6 +2065,12 @@ export class ManagedRunnerManager {
       proof = received.proof;
       mapping = received.mapping;
     }
+    const daemon = await this.storageDaemonStop(mapping, proof, storage.backing);
+    if (daemon) {
+      if (daemon.holders.length === 0) return { next: await this.advance(mapping, daemon.proof) };
+      await this.waitForStorageDaemon(mapping, daemon.holders);
+      return { done: mapping.managementState === 'FENCING' ? 'FENCING' : 'WAITING' };
+    }
     const holders = await this.backend.volumeHolders(storage);
     if (holders.length > 0) {
       if ((mapping.lastError as { code?: unknown } | null)?.code !== 'VOLUME_STILL_ATTACHED') {
@@ -2057,6 +2079,40 @@ export class ManagedRunnerManager {
       return { done: mapping.managementState === 'FENCING' ? 'FENCING' : 'WAITING' };
     }
     return { next: await this.advance(mapping, proof) };
+  }
+
+  /**
+   * The gate's storage condition for a predecessor whose volume was direct-attached: nothing attached it, so the
+   * record of the storage daemon that served it has to say that daemon stopped. Null for any other predecessor
+   * (`volumeHolders` decides). In the record's place an operator's receipt that covers that daemon is taken: the one
+   * `proof` already is, or one left while the gate waits on the record of an instance whose stop was observed, which
+   * joins that proof. Nothing is written here: the proof answered is stored by whoever retires the generation on it.
+   */
+  private async storageDaemonStop(
+    mapping: ManagedRunner,
+    proof: ManagedRunnerStopProof,
+    backing: ManagedVolumeBacking | null,
+  ): Promise<{ proof: ManagedRunnerStopProof; holders: string[] } | null> {
+    if (!this.backend.storageDaemonHolders) return null;
+    if (fencedStorageDaemon(proof)) return { proof, holders: [] };
+    const predecessor = this.predecessorOf(mapping);
+    const holders = await this.backend.storageDaemonHolders(mapping, predecessor, backing);
+    if (!holders?.length) return holders && { proof, holders };
+    const receipt = await this.backend.readFencingReceipt(mapping, predecessor, backing, this.now());
+    if (!receipt) return { proof, holders };
+    const { source, verdict } = receipt;
+    if (!verdict.ok) return { proof, holders: [...holders, `fencing receipt ${source} not accepted: ${verdict.problems.join('; ')}`] };
+    this.log.warn(`managed runner ${mapping.id}: fencing receipt ${source} accepted in place of ${holders.join(', ')}`);
+    return { proof: proof.kind === 'OBSERVED_STOP' ? { ...proof, storageReceipt: verdict.proof } : verdict.proof, holders: [] };
+  }
+
+  /** The wait for that daemon, its cause kept current. A drain that waited for a login keeps saying so: asleep, it still needs one. */
+  private async waitForStorageDaemon(mapping: ManagedRunner, holders: string[]): Promise<void> {
+    const detail = holders.join(', ');
+    const stored = mapping.lastError as { code?: unknown; detail?: unknown } | null;
+    if (stored?.code === MODEL_UNAVAILABLE || (stored?.code === 'STORAGE_DAEMON_NOT_STOPPED' && stored.detail === detail)) return;
+    this.log.warn(`managed runner ${mapping.id}: generation ${mapping.generation} is not retired: ${detail}`);
+    await this.commit(mapping, { lastError: this.waitReason(mapping, 'STORAGE_DAEMON_NOT_STOPPED', detail) });
   }
 
   /**
@@ -2259,7 +2315,7 @@ export class ManagedRunnerManager {
     if (state) throw refuse(state.check, state.detail);
     const { terms } = this.backend;
     // A stopped instance still recorded (FAILED after it stopped): only on the proof the gate would need.
-    const proof = mapping.podUid ? stopProofFor(mapping.fencingReceipt, this.predecessorOf(mapping)) : null;
+    let proof = mapping.podUid ? stopProofFor(mapping.fencingReceipt, this.predecessorOf(mapping)) : null;
     if (mapping.podUid && !proof) {
       throw refuse('RECORDED_VOLUME_IN_USE', `nothing proves ${terms.instance} ${mapping.podUid} of generation ${mapping.generation} stopped`);
     }
@@ -2290,6 +2346,13 @@ export class ManagedRunnerManager {
     const recordedHolders = await this.backend.recordedVolumeHolders!(mapping, found);
     if (recordedHolders.length > 0) {
       throw refuse('RECORDED_VOLUME_IN_USE', `the recorded ${terms.backing} ${mapping.pvUid} (${mapping.volumeHandle}) is held by ${recordedHolders.join(', ')}`);
+    }
+    const daemon = proof && (await this.storageDaemonStop(mapping, proof, null));
+    if (daemon) {
+      if (daemon.holders.length > 0) {
+        throw refuse('RECORDED_VOLUME_IN_USE', `the recorded ${terms.backing} ${mapping.pvUid} (${mapping.volumeHandle}) is not proven released: ${daemon.holders.join(', ')}`);
+      }
+      proof = daemon.proof;
     }
     try {
       await this.backend.requireInstanceGuard({ ...mapping, pvcUid: volume.uid, volumeInitializedAt: null });

@@ -15,6 +15,11 @@ import type { ConfigMap, PersistentVolume, Pod } from './kube-client';
  * the volume before the generation advances. A heartbeat that stopped, a lease that expired, a Pod
  * object that disappeared without the kubelet's report, a cordon or a lock break prove nothing.
  *
+ * A direct-attached volume (the VM shape) is never attached: a storage daemon on the node, outside the
+ * Pod, holds it. The other half is then that daemon's record (`readStorageDaemonRecord`; the design's
+ * "Direct-attached volumes"), written by the node plugin `blk.orbit.dev` alone and only read here. In
+ * its place the gate takes a fencing receipt that covers the daemon the record's start part names.
+ *
  * The manager has no power over nodes or Ceph and never performs a fencing action. The receipt is
  * the operator's record of one, delivered as ConfigMap `mr-fence-<runner-uuid>` in the managed
  * namespace, key `receipt.json` — a kind of object the manager may read and may not write. The
@@ -98,12 +103,25 @@ export interface DockerFencingReceiptV1 {
   verification: { observedBy: string; observedAt: string; result: 'NO_PROCESS_OF_THE_INSTANCE'; evidenceReference: string };
 }
 
+/** The daemon that served a generation's direct-attached volume, as its record's start part names it. */
+export interface StorageDaemonStart {
+  record: string;
+  node: { name: string; uid: string };
+  image: { pool: string; namespace: string; name: string };
+  /** Null while the plugin reserved the generation and had not yet recorded the daemon it started. */
+  daemon: { invocationId: string; watcher: { address: string; nonce: string } } | null;
+}
+
 export interface ObservedStopProof {
   kind: 'OBSERVED_STOP';
   predecessor: ManagedRunnerPredecessor;
   recordedAt: string;
   /** The host reported this instance stopped because it ran out of memory. */
   outOfMemory?: true;
+  /** The stopped instance's volume was direct-attached: a storage daemon outside it held the volume. */
+  directAttached?: true;
+  /** The operator's receipt accepted in place of that daemon's STOPPED record. */
+  storageReceipt?: FencingReceiptProof;
   observation: {
     phase: string;
     containers: Array<{ name: string; state: 'terminated' | 'waiting'; exitCode?: number; finishedAt?: string }>;
@@ -119,6 +137,8 @@ export interface FencingReceiptProof {
   /** Where it was read: the ConfigMap (Kubernetes), or the channel's receipt file (Docker). */
   source: { configMap: string; uid: string | null; resourceVersion: string | null } | { file: string };
   receipt: FencingReceiptV1 | DockerFencingReceiptV1;
+  /** Direct-attached volumes only: the storage daemon the receipt was found to cover. */
+  daemon?: StorageDaemonStart;
   retiredAt?: string;
 }
 
@@ -166,6 +186,109 @@ export function observedStop(predecessor: ManagedRunnerPredecessor, pod: Pod, no
   };
 }
 
+/** The key of a daemon record's ConfigMap (docs/cloud-runner-microvm-contract.md §3). */
+const DAEMON_RECORD_KEY = 'daemon.json';
+
+/** A daemon record, judged against one predecessor. */
+export interface StorageDaemonVerdict {
+  /** Why the storage condition is not met; empty only for a bound record whose own daemon is STOPPED. */
+  holders: string[];
+  /** The start part, when it is complete and bound: what an operator's receipt has to cover. */
+  start: StorageDaemonStart | null;
+}
+
+/**
+ * Judge the daemon record `name` (`configMap`, or null when it is not there). It meets the storage
+ * condition only when its stop part says STOPPED, it is bound field by field to `predecessor` and to
+ * the RBD image of `pv`, and the stop part judged the daemon the start part names. Anything else is a
+ * holder, and every problem is reported. `pv` is null only for an operator's volume switch, when the
+ * recorded PV can no longer be found: the volume handle still binds the image.
+ */
+export function readStorageDaemonRecord(
+  name: string,
+  configMap: ConfigMap | null,
+  predecessor: ManagedRunnerPredecessor,
+  pv: PersistentVolume | null,
+): StorageDaemonVerdict {
+  const held = (problems: string[], start: StorageDaemonStart | null = null): StorageDaemonVerdict => ({
+    holders: problems.length ? [`daemon record ${name}: ${problems.join('; ')}`] : [],
+    start,
+  });
+  if (!configMap) return held(['missing']);
+  let value: unknown;
+  try {
+    value = JSON.parse(configMap.data?.[DAEMON_RECORD_KEY] ?? '');
+  } catch {
+    return held([`${DAEMON_RECORD_KEY} is missing or not JSON`]);
+  }
+
+  const problems: string[] = [];
+  const at = (path: string): unknown =>
+    path.split('.').reduce<unknown>((node, key) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[key] : undefined), value);
+  const text = (path: string): string => {
+    const v = at(path);
+    if (typeof v === 'string' && v.trim()) return v;
+    problems.push(`${path} must be a non-empty string`);
+    return '';
+  };
+  const same = (path: string, expected: string | number, whose = 'the recorded') => {
+    const v = at(path);
+    if (v !== expected) problems.push(`${path} is ${JSON.stringify(v)}, not ${whose} ${JSON.stringify(expected)}`);
+  };
+
+  if (at('version') !== 1) problems.push('version must be 1');
+  same('start.runner', predecessor.runnerId);
+  same('start.generation', predecessor.generation);
+  same('start.pod.name', predecessor.podName);
+  same('start.pod.uid', predecessor.podUid);
+  same('start.pvcUid', predecessor.pvcUid);
+  same('start.volumeHandle', predecessor.volumeHandle);
+  const node = { name: text('start.node.name'), uid: text('start.node.uid') };
+  if (predecessor.nodeName) same('start.node.name', predecessor.nodeName);
+  const image = { pool: text('start.image.pool'), namespace: at('start.image.namespace') as string, name: text('start.image.name') };
+  if (typeof image.namespace !== 'string') problems.push('start.image.namespace must be a string');
+  if (pv) {
+    const { pool, imageName, radosNamespace } = pv.spec.csi?.volumeAttributes ?? {};
+    if (!pool || !imageName) problems.push(`PV ${pv.metadata.name} does not state its RBD image`);
+    else {
+      same('start.image.pool', pool, "the PV's");
+      same('start.image.name', imageName, "the PV's");
+      same('start.image.namespace', radosNamespace ?? '', "the PV's");
+    }
+  }
+  let daemon: StorageDaemonStart['daemon'] = null;
+  if (at('start.daemon') != null) {
+    daemon = { invocationId: text('start.daemon.invocationId'), watcher: { address: text('start.daemon.watcher.address'), nonce: text('start.daemon.watcher.nonce') } };
+    // An unsigned 64-bit integer, which a JSON number would round.
+    if (daemon.watcher.nonce && !/^\d+$/.test(daemon.watcher.nonce)) problems.push('start.daemon.watcher.nonce must be decimal digits');
+  }
+  const start = problems.length ? null : { record: name, node, image, daemon };
+
+  if (!predecessor.nodeName) problems.push(`the mapping recorded no node to compare with ${node.name || 'its node'}`);
+  const verdict = at('stop.verdict');
+  const named = at('stop.holders');
+  const holders = Array.isArray(named) ? named.map(String) : [];
+  if (at('stop') == null) problems.push('its daemon is not judged stopped yet');
+  else if (verdict === 'NOT_STOPPED') problems.push(`NOT_STOPPED: ${holders.join(', ') || 'no holder named'}`);
+  else if (verdict !== 'STOPPED') problems.push('stop.verdict must be STOPPED or NOT_STOPPED');
+  else {
+    if (Number.isNaN(Date.parse(text('stop.judgedAt')))) problems.push('stop.judgedAt must be an ISO 8601 time');
+    if (named != null && (!Array.isArray(named) || named.length > 0)) problems.push(`STOPPED, yet stop.holders is ${JSON.stringify(named)}`);
+    if (!daemon) problems.push('STOPPED, yet its start part names no daemon');
+    else {
+      same('stop.daemon.invocationId', daemon.invocationId, "the start part's");
+      same('stop.daemon.watcher.address', daemon.watcher.address, "the start part's");
+      same('stop.daemon.watcher.nonce', daemon.watcher.nonce, "the start part's");
+    }
+  }
+  return held(problems, start);
+}
+
+/** The storage daemon `proof` covers by an operator's receipt, or null: then only its record says it stopped. */
+export function fencedStorageDaemon(proof: ManagedRunnerStopProof): StorageDaemonStart | null {
+  return (proof.kind === 'FENCING_RECEIPT' ? proof : proof.storageReceipt)?.daemon ?? null;
+}
+
 export type FencingReceiptVerdict =
   | { ok: true; proof: FencingReceiptProof }
   | { ok: false; problems: string[] };
@@ -174,12 +297,18 @@ export type FencingReceiptVerdict =
  * Read the receipt in `configMap` and accept it only if it is complete and bound to `predecessor`:
  * the same runner, generation, Pod name and UID, node, PVC UID and volume handle, and the RBD image
  * the PV names, when it names one. Every problem is reported, not just the first.
+ *
+ * `storage`, for a direct-attached volume, is that generation's daemon record as judged. The receipt then
+ * stands in for the record, so it must also cover the daemon the record's start part names: be of that
+ * node, by name and UID, and of that image; and as a STORAGE_FENCE list the daemon's own client address
+ * and nonce. With no such start part nothing says what to cover, and no receipt is accepted.
  */
 export function readFencingReceipt(
   configMap: ConfigMap,
   predecessor: ManagedRunnerPredecessor,
   pv: PersistentVolume | null,
   now: Date,
+  storage?: StorageDaemonVerdict,
 ): FencingReceiptVerdict {
   const problems: string[] = [];
   const raw = configMap.data?.[FENCING_RECEIPT_KEY];
@@ -209,9 +338,9 @@ export function readFencingReceipt(
     else if (v && ms > now.getTime() + CLOCK_SKEW_MS) problems.push(`${path} is in the future`);
     return ms;
   };
-  const same = (path: string, expected: string | number) => {
+  const same = (path: string, expected: string | number, whose = 'the recorded') => {
     const v = at(path);
-    if (v !== expected) problems.push(`${path} is ${JSON.stringify(v)}, not the recorded ${JSON.stringify(expected)}`);
+    if (v !== expected) problems.push(`${path} is ${JSON.stringify(v)}, not ${whose} ${JSON.stringify(expected)}`);
   };
 
   if (at('schemaVersion') !== 1) problems.push('schemaVersion must be 1');
@@ -239,6 +368,15 @@ export function readFencingReceipt(
     problems.push(`predecessor.rbdImage.image is ${JSON.stringify(image)}, not the PV's ${JSON.stringify(attributes.imageName)}`);
   }
 
+  const daemon = storage?.start;
+  if (storage && !daemon) problems.push(`no storage daemon is known for it to cover: ${storage.holders.join('; ')}`);
+  if (daemon) {
+    same('predecessor.nodeName', daemon.node.name, "the daemon record's");
+    same('predecessor.nodeUid', daemon.node.uid, "the daemon record's");
+    same('predecessor.rbdImage.pool', daemon.image.pool, "the daemon record's");
+    same('predecessor.rbdImage.image', daemon.image.name, "the daemon record's");
+  }
+
   text('action.performedBy');
   text('action.description');
   text('action.reference');
@@ -262,6 +400,12 @@ export function readFencingReceipt(
     if (!Array.isArray(clients) || clients.length === 0) problems.push('storageFence.blocklistedClients must list every blocklisted client');
     else if (clients.some((c) => !c || typeof c.address !== 'string' || !c.address || typeof c.nonce !== 'string' || !c.nonce)) {
       problems.push('storageFence.blocklistedClients entries need an address and a nonce');
+    } else if (daemon) {
+      const watcher = daemon.daemon?.watcher;
+      if (!watcher) problems.push(`daemon record ${daemon.record} names no client a storage fence could cover`);
+      else if (!clients.some((c) => c.address === watcher.address && c.nonce === watcher.nonce)) {
+        problems.push(`storageFence.blocklistedClients does not list the storage daemon's client ${watcher.address} with nonce ${watcher.nonce}`);
+      }
     }
     const epoch = at('storageFence.osdMapEpoch');
     if (typeof epoch !== 'number' || !Number.isInteger(epoch) || epoch < 1) problems.push('storageFence.osdMapEpoch must be a positive integer');
@@ -285,6 +429,7 @@ export function readFencingReceipt(
         resourceVersion: configMap.metadata.resourceVersion ?? null,
       },
       receipt: value as FencingReceiptV1,
+      ...(daemon ? { daemon } : {}),
     },
   };
 }

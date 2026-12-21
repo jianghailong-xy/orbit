@@ -482,6 +482,10 @@ export function buildManagedPod(
 }
 
 export const BLK_CSI_DRIVER = 'blk.orbit.dev';
+/** The node plugin's own namespace, where it alone writes its daemon records. */
+export const BLK_NAMESPACE = 'orbit-blk-system';
+/** The record of the storage daemon that serves one generation's direct-attached volume (managed-runner-fencing.ts). */
+export const storageDaemonRecordName = (runnerId: string, generation: number): string => `blk-${canonical(runnerId)}-${generation}`;
 
 export function managedBlockAttributes(identity: ManagedRunnerIdentity, pvcUid: string) {
   return { runner: identity.runnerId, generation: String(identity.generation), pvcUid, claim: managedPvcName(identity.runnerId) };

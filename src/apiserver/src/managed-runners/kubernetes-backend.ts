@@ -39,7 +39,14 @@ import {
   type ComputeAmounts,
   type StorageAmounts,
 } from './managed-runner-capacity';
-import { observedStop, readFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
+import {
+  observedStop,
+  readFencingReceipt,
+  readStorageDaemonRecord,
+  type ManagedRunnerPredecessor,
+  type ObservedStopProof,
+  type StorageDaemonVerdict,
+} from './managed-runner-fencing';
 import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
 import {
   MANAGED_POD_TERMINATION_GRACE_SECONDS,
@@ -62,6 +69,7 @@ import {
   podIdentityProblem,
   podStopConfirmed,
   stopReportAbandoned,
+  storageDaemonRecordName,
   podTerminated,
   pvIdentityProblem,
   pvcIdentityProblem,
@@ -83,7 +91,8 @@ import { schedulerMessage, unschedulableSince } from './sandbox-queue';
  *                 manager's finalizer until the manager has recorded them, whoever deleted it
  *   stop          the Pod deleted by UID with its termination grace (`stopInstance`), for the owner's
  *                 Update Now alone (`ownerStopsOnly`)
- *   released      no VolumeAttachment names the volume's PV
+ *   released      no VolumeAttachment names the volume's PV; for a VM-shaped generation, whose volume is never
+ *                 attached, its storage daemon's record says STOPPED (`storageDaemonHolders`)
  *   fencing       an operator's receipt in ConfigMap `mr-fence-<runner uuid>`
  *   capacity      the profile's budget, pooled by cluster key and namespace
  *   a switch      an operator's restored claim under the runner's name, judged as its replacement, and the
@@ -364,6 +373,28 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return attachments.filter((va) => va.spec.source.persistentVolumeName === volume.boundTo).map((va) => va.metadata.name);
   }
 
+  async storageDaemonHolders(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, backing: KubeBacking | null): Promise<string[] | null> {
+    if (!this.directAttached(mapping)) return null;
+    return (await this.storageDaemon(predecessor, backing)).holders.map((holder) => holder.slice(0, DETAIL_MAX));
+  }
+
+  /**
+   * Whether the recorded instance is VM-shaped. `mapping.vmShape` is what the next one will be, and may change while
+   * this one runs; what this one is, its compute share records for as long as it is recorded, and its own Pod said
+   * when its stop was observed.
+   */
+  private directAttached(mapping: ManagedRunner): boolean {
+    const stop = mapping.fencingReceipt as Partial<ObservedStopProof> | null;
+    if (stop?.directAttached && stop.predecessor?.podUid === mapping.podUid) return true;
+    const compute = readReservation(mapping.reservation)?.compute;
+    return compute ? (compute.vmShape ?? !!compute.kvmSlots) : mapping.vmShape;
+  }
+
+  private async storageDaemon(predecessor: ManagedRunnerPredecessor, backing: KubeBacking | null): Promise<StorageDaemonVerdict> {
+    const name = storageDaemonRecordName(predecessor.runnerId, predecessor.generation);
+    return readStorageDaemonRecord(name, await this.kube.daemonRecords.get(name), predecessor, backing?.pv ?? null);
+  }
+
   // ── an operator's switch to a restored volume ──────────────────────────────────────────────
 
   /**
@@ -510,18 +541,19 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   // ── stop proof ─────────────────────────────────────────────────────────────────────────────
 
   observedStop(predecessor: ManagedRunnerPredecessor, instance: KubeInstance, now: Date): ObservedStopProof {
-    return observedStop(predecessor, instance.pod, now);
+    return { ...observedStop(predecessor, instance.pod, now), ...(instance.vmShape ? { directAttached: true as const } : {}) };
   }
 
   async readFencingReceipt(
     mapping: ManagedRunner,
     predecessor: ManagedRunnerPredecessor,
-    backing: KubeBacking,
+    backing: KubeBacking | null,
     now: Date,
   ): Promise<ManagedFencingReceipt | null> {
     const configMap = await this.kube.configMaps.get(managedFencingReceiptName(mapping.runnerId));
     if (!configMap) return null;
-    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing.pv, now) };
+    const storage = this.directAttached(mapping) ? await this.storageDaemon(predecessor, backing) : undefined;
+    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing?.pv ?? null, now, storage) };
   }
 
   failure(error: unknown): ManagedRunnerBackendFailure | null {

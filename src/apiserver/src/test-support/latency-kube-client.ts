@@ -70,6 +70,7 @@ export function latencyKubeClient(client: ManagedKubeClient, model: KubeLatencyM
     ...(client.driveSecrets ? { driveSecrets: resource('driveSecrets', client.driveSecrets) } : {}),
     pods: resource('pods', client.pods),
     configMaps: resource('configMaps', client.configMaps),
+    daemonRecords: resource('daemonRecords', client.daemonRecords),
     getPersistentVolume: (name) => timed('getPersistentVolume', 'persistentvolumes', name, () => client.getPersistentVolume(name)),
     listVolumeAttachments: () => timed('listVolumeAttachments', 'volumeattachments', undefined, () => client.listVolumeAttachments()),
     growPersistentVolumeClaim: (name, uid, storage) => timed('patch', 'persistentvolumeclaims', name, () => client.growPersistentVolumeClaim(name, uid, storage)),

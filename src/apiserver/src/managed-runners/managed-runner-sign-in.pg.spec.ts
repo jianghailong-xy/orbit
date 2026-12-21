@@ -263,6 +263,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
       secrets: resource(inner.secrets),
       pods: resource(inner.pods),
       configMaps: resource(inner.configMaps),
+      daemonRecords: resource(inner.daemonRecords),
       getPersistentVolume: wrap(inner.getPersistentVolume),
       listVolumeAttachments: wrap(inner.listVolumeAttachments),
       growPersistentVolumeClaim: wrap(inner.growPersistentVolumeClaim),

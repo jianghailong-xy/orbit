@@ -275,18 +275,22 @@ test('the single-writer reads and the admission probe: receipts read-only, attac
   const { sent, kube } = client(
     json(200, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'mr-fence-x', uid: 'cm-1' }, data: { 'receipt.json': '{}' } }),
     json(404, { kind: 'Status', reason: 'NotFound' }),
+    json(200, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'blk-x-1', uid: 'cm-2' }, data: { 'daemon.json': '{}' } }),
     json(200, { items: [{ apiVersion: 'storage.k8s.io/v1', kind: 'VolumeAttachment', metadata: { name: 'csi-1' }, spec: { source: { persistentVolumeName: 'pv-1' }, nodeName: 'node-a' } }] }),
     json(400, { kind: 'Status', reason: 'BadRequest', message: 'admission webhook "pods.managed-runner.orbit.dev" denied the request: orbit-cloud-runner-admission: NOT_THE_FIXED_NAME: no' }),
   );
   assert.equal((await kube.configMaps.get('mr-fence-x'))?.data?.['receipt.json'], '{}');
   assert.equal(await kube.configMaps.get('mr-fence-y'), null);
   assert.deepEqual(Object.keys(kube.configMaps), ['get'], 'a receipt can be read, never written');
+  assert.equal((await kube.daemonRecords.get('blk-x-1'))?.data?.['daemon.json'], '{}');
+  assert.deepEqual(Object.keys(kube.daemonRecords), ['get'], 'a storage daemon record too');
   const attachments = await kube.listVolumeAttachments();
   assert.equal(attachments[0].spec.source.persistentVolumeName, 'pv-1');
   await assert.rejects(kube.pods.create(pod, { dryRun: true }), (e: KubeApiError) => e.status === 400 && /orbit-cloud-runner-admission/.test(e.message));
   assert.deepEqual(sent.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`), [
     'GET /api/v1/namespaces/orbit-cloud-test/configmaps/mr-fence-x',
     'GET /api/v1/namespaces/orbit-cloud-test/configmaps/mr-fence-y',
+    'GET /api/v1/namespaces/orbit-blk-system/configmaps/blk-x-1',
     'GET /apis/storage.k8s.io/v1/volumeattachments',
     'POST /api/v1/namespaces/orbit-cloud-test/pods?dryRun=All',
   ]);
