@@ -6999,20 +6999,23 @@ body.dragging-session-global {
   font-weight: 600;
   line-height: 18px;
 }
-/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
-   rows, moved in so their icon sits under the folder's and their title under its name. */
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
+   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
+   under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-right: -8px;
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
+  margin-right: -12px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   background: none;
   color: var(--text-4);
   font-size: 9px;
@@ -7162,7 +7165,9 @@ body.dragging-session-global {
   color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-row:hover {
+  /* Not while the pointer is on the triangle: only its box lights there, so the row's click (the page) reads apart
+     from the triangle's (open in place). Under :where(), so a drop target's tint still wins over the hover. */
+  .session-folder-row:hover:where(:not(:has(.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
   }
