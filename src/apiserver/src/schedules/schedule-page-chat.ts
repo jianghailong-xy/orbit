@@ -69,14 +69,14 @@ export class SchedulePageChats {
   async open(user: AuthUser, workspaceId: string, text: string, senderClient?: TurnSenderClient): Promise<SchedulePageChatOpenAnswer> {
     const words = text.trim();
     if (words === '') throw new BadRequestException("text is the person's first message, and it has to say something");
-    const open = await openPageChat(this.prisma, user.userId, workspaceId);
+    const open = await openPageChat(this.prisma, user.ownerId, workspaceId);
     if (open) {
       // The person's message, from the app it came from: it goes first in the runner's queue (personWaitingSql).
-      await this.sessions.createTurn(user.userId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient });
+      await this.sessions.createTurn(user.ownerId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient });
       return { sessionId: open, created: false };
     }
     const session = await this.sessions.create(
-      user.userId,
+      user.ownerId,
       { workspaceId, prompt: words },
       { credential: user.credential, scheduleChat: true, translate: true, openingSenderClient: senderClient },
     );
