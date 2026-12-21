@@ -920,7 +920,7 @@ test('the owner channel refuses a personal access token door by door and field b
   await t.test("PATCH /wiki/spaces/:id: a token's review mode, maintenance and spot checks are refused whole; its other settings are written; a login writes all three", async () => {
     const id = toUuid(ok(await api('POST', '/wiki/spaces', login, { title: `settings ${RUN}` }), 'creating a space').json.id);
     const original = await settingsOf(id);
-    const mode = original.settings.reviewMode === 'automatic' ? 'review' : 'automatic';
+    const mode = original.settings.reviewMode === 'automatic' ? 'manual' : 'automatic';
     const owners: Array<[Record<string, unknown>, string[]]> = [
       [{ reviewMode: mode }, ['reviewMode']],
       [{ maintenance: { dailyRunLimit: 2 } }, ['maintenance']],
