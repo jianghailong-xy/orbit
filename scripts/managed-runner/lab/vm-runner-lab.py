@@ -1322,9 +1322,13 @@ def failed_start(label, break_it, mend_it, refused_before_start=False):
     state = walk_state()
     t = token(state)
     until("READY before the fault", lambda: mapping(state)["management_state"] == "READY", 900, 3)
-    before = mapping(state)
-    status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": before["revision"]}, token=t)
+    # Sleep never interrupts work: a turn still ending from the step before is MANAGED_RUNNER_BUSY, so ask again.
+    def slept():
+        status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(state)["revision"]}, token=t)
+        return (status, answer) if status != 409 or (answer or {}).get("code") != "MANAGED_RUNNER_BUSY" else None
+    status, answer = until("sleep accepted once the runner is idle", slept, 300, 10)
     check(f"{label}: sleep accepted: {status}", status in (200, 202), answer)
+    before = mapping(state)
     until("SLEEPING", lambda: mapping(state)["management_state"] == "SLEEPING", 600, 3)
     asleep = mapping(state)
     break_it()
