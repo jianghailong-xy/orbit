@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -186,9 +185,16 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 		if defaultModel == "" {
 			t.Fatal("the probe did not record OpenCode's default model")
 		}
-		out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
-		if len(bytes.TrimSpace(out)) > 0 {
-			t.Fatalf("opencode serve left running: %s", out)
+		// Only a server of this probe has this test's HOME: the host may run others, of a runner or a person.
+		out, err := exec.Command("ps", "axeww", "-o", "pid=,command=").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.Contains(line, " serve ") && strings.Contains(line, " HOME="+home+" ") {
+				pid, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+				t.Errorf("opencode serve left running: pid %s", pid)
+			}
 		}
 	}
 }
