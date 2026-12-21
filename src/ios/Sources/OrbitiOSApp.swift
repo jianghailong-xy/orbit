@@ -33,10 +33,6 @@ struct OrbitiOSApp: App {
                 .environment(model)
                 .environment(\.l10n, model.l10n)
                 .environment(\.locale, Locale(identifier: model.resolvedUiLanguage.rawValue))
-                .onChange(of: model.resolvedUiLanguage, initial: true) { _, _ in model.refreshLocaleHooks() }
-                .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
-                    model.systemLocaleChanged()
-                }
                 // Honor the saved Theme preference (System/Light/Dark) app-wide. Without this the
                 // dynamic color tokens follow the device appearance only, so the picker did nothing.
                 .preferredColorScheme(model.preferredColorScheme)

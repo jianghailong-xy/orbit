@@ -1002,13 +1002,17 @@ final class AppModel {
 
     private func rememberUiLanguage() {
         guard let user, let baseURL else { return }
+        let previous = resolvedUiLanguage
         let preference = UiLanguagePreference(stored: user.preferences?.uiLanguage)
         cachedUiLanguage = preference
-        UiLanguageCache.save(preference, server: baseURL, userID: user.id)
+        UiLanguageCache.save(UiLanguagePreference(stored: uiLanguage), server: baseURL, userID: user.id)
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
     }
 
     func systemLocaleChanged() {
+        let previous = resolvedUiLanguage
         systemUiLanguage = matchUiLanguage(Locale.preferredLanguages)
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
     }
 
     var l10n: OrbitL10n { OrbitL10n(resolvedUiLanguage) }
@@ -1035,15 +1039,19 @@ final class AppModel {
     /// Show `value` now and save it to the account; a failed save puts the account's UI language back.
     func saveUiLanguage(_ value: String) {
         guard value != uiLanguage else { return }
+        let previous = resolvedUiLanguage
         pendingUiLanguage = value
         if let baseURL, let user {
             UiLanguageCache.save(UiLanguagePreference(stored: value), server: baseURL, userID: user.id)
         }
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
         Task {
             await savePreferences(UpdatePreferencesRequest(uiLanguage: value))
             if pendingUiLanguage == value {
+                let previous = resolvedUiLanguage
                 pendingUiLanguage = nil
                 rememberUiLanguage()
+                if previous != resolvedUiLanguage { refreshLocaleHooks() }
             }
         }
     }
@@ -1407,6 +1415,7 @@ final class AppModel {
         user = nil
         UserDefaults.standard.set(false, forKey: Self.signedInKey)
         signedIn = false
+        refreshLocaleHooks()
         machineSetups = [:]
         newWorkspaceRunners = []
         sharedWithMe = []
@@ -1462,8 +1471,17 @@ final class AppModel {
     }
 
     /// Wire up notifications. Call once at launch.
+    @ObservationIgnored private var localeObserver: NSObjectProtocol?
+
     func bootstrap() {
         notifications.configure(l10n: l10n)
+        if localeObserver == nil {
+            localeObserver = NotificationCenter.default.addObserver(
+                forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.systemLocaleChanged() }
+            }
+        }
         notifications.onIntent = { [weak self] intent in self?.handle(intent) }
         #if os(macOS)
         // A Mac an older app enrolled runs a LaunchAgent that keeps its runner from updating

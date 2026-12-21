@@ -136,7 +136,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(tag.contains("TimelineView(.explicit([until])) { context in"))
         let appModel = try appSource("AppModel.swift")
         XCTAssertTrue(appModel.contains("case .account:\n            whenSeen(\"account\") { app in\n                Task { @MainActor [weak app] in\n"
-                                        + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me) }"))
+                                        + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me); app.rememberUiLanguage() }"))
         // A refused card answer draws the reason its 422 gave.
         XCTAssertTrue(cards.contains("if let refusedFoot = console.answersRefusedUntranslated[row.itemId] {"))
         XCTAssertTrue(tag.contains("TranslationFootView(parts: held.foot) { action in"))

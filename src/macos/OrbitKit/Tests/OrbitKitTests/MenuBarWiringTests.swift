@@ -57,7 +57,7 @@ final class MenuBarWiringTests: XCTestCase {
     func testOrbitAppHonorsThemeAndShowsMenuBarBadgeTitle() throws {
         let app = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
 
-        XCTAssertTrue(app.contains("MenuBarContent()\n                .environment(model)\n                .preferredColorScheme(model.preferredColorScheme)"),
+        XCTAssertTrue(app.contains("MenuBarContent()\n                .environment(model)\n                .environment(\\.l10n, model.l10n)\n                .environment(\\.locale, Locale(identifier: model.resolvedUiLanguage.rawValue))\n                .preferredColorScheme(model.preferredColorScheme)"),
                       "MenuBarExtra content must honor model.preferredColorScheme")
         XCTAssertTrue(app.contains(".labelStyle(.titleAndIcon)"),
                       "MenuBarBadgeLabel must render the numeric count beside the menu-bar icon")

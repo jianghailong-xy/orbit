@@ -78,10 +78,6 @@ struct OrbitApp: App {
                         model.persistLaunchSnapshot()
                     }
                 }
-                .onChange(of: model.resolvedUiLanguage, initial: true) { _, _ in model.refreshLocaleHooks() }
-                .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
-                    model.systemLocaleChanged()
-                }
                 .task {
                     model.bootstrap()
                     // A share left in the App Group inbox: sweep a day-old one, open a fresh one.
