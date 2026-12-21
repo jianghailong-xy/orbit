@@ -303,6 +303,17 @@ export class FakeKubeCluster {
         if (!this.resizerHeld) this.resize(name);
         return clone(this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim);
       },
+      listEvents: async (fieldSelector) => {
+        this.calls.push({ op: 'listEvents' });
+        this.fault('listEvents');
+        if (this.eventsRefused) {
+          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
+        }
+        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
+        const field = (event: KubeEvent, path: string): string | undefined =>
+          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
+        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
+      },
       listVolumeAttachments: async () => {
         await pause();
         this.calls.push({ op: 'listVolumeAttachments' });
@@ -335,17 +346,7 @@ export class FakeKubeCluster {
         this.fault('getClusterClass');
         return this.storageClasses.has(name);
       },
-      listEvents: async (fieldSelector) => {
-        this.calls.push({ op: 'listEvents' });
-        this.fault('listEvents');
-        if (this.eventsRefused) {
-          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
-        }
-        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
-        const field = (event: KubeEvent, path: string): string | undefined =>
-          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
-        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
-      },
+      listEvents: base.listEvents,
     };
   }
 
@@ -1154,6 +1155,7 @@ export function tripwireKubeClient(record: string[]): ManagedKubeClient {
     configMaps: { get: trap('configMaps.get') },
     daemonRecords: { get: trap('daemonRecords.get') },
     getPersistentVolume: trap('getPersistentVolume'),
+    listEvents: trap('listEvents'),
     listVolumeAttachments: trap('listVolumeAttachments'),
     growPersistentVolumeClaim: trap('growPersistentVolumeClaim'),
   };

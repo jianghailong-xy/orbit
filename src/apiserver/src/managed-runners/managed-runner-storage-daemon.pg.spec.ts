@@ -17,6 +17,8 @@
  *   (5) an operator's switch to a restored volume waits for that daemon too;
  *   (6) a generation with no usable record — missing, malformed, or bound to something else — waits too, saying which
  *       receipt releases it: the power-off of the node its Pod ran on, and no other receipt;
+ *   (7) a VM Pod whose volume does not mount: the reason is on the mapping while it waits; once its daemon's record is
+ *       sealed STOPPED the Pod is deleted and the next generation starts, within the attempts and the backoff;
  *   and nowhere does the manager write a record or a receipt.
  */
 import assert from 'node:assert/strict';
@@ -571,5 +573,219 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     await unplaced.held('FENCING', 'PREDECESSOR_STOP_UNPROVEN', /missing; no receipt releases it: the mapping recorded no node$/, 'no node');
     unplaced.leaveReceipt(receipt(unplaced, 'NODE_POWER_OFF', (r) => void (r.predecessor.nodeName = 'node-a')));
     await unplaced.held('FENCING', 'FENCING_RECEIPT_INVALID', /no storage daemon is known for it to cover/, 'no node, a receipt for some node');
+  });
+
+  /** What the kubelet says of a mount the storage plugin refused, and the plugin's answer once the record is sealed. */
+  const mountEvent = (code: string, said: string) => `MountVolume.SetUp failed for volume "blk" : rpc error: code = ${code} desc = ${said}`;
+  const UNREACHABLE = 'QMP blockdev-add: read unix @->/run/orbit-blk-qmp/x/qmp.sock: i/o timeout';
+  const WRONG_KEY = 'cannot read Ceph watchers: rbd: exit status 13';
+
+  /** A VM-shaped runner whose first Pod is on its node with nothing mounted; the test plays the plugin and the kubelet. */
+  async function mounting(log?: { warn: (m: string) => void; error: (m: string) => void }) {
+    const w = managedRunnerWorld(db, { files: true, log });
+    w.profile.runner.vm = { ...TEST_VM_CONFIG };
+    w.profile.capacity.compute.kvmSlots = 4;
+    await w.runtime.worker.stop();
+    const adminId = await w.makeUser('admin');
+    const ownerId = await w.makeUser('pilot');
+    await w.service.ensure(ownerId, `ensure-${ownerId}`);
+    await new ManagedRunnerSizeAdminController(w.prisma, w.runtime).setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled: true });
+    w.cluster.blkPlugin = false;
+    w.cluster.podPhase = 'Pending';
+    w.cluster.kubeletReportsDeletions = false;
+    const now = () => w.mappingOf(ownerId);
+    const id = (await now()).id;
+    const podName = managedPodName((await now()).runnerId);
+    const pass = () => w.primary.reconcile(id);
+    const pod = () => w.cluster.object<Pod>('pods', podName);
+    const said = async () => (await now()).lastError as { code: string; message: string; detail?: string; restart?: { code: string } } | null;
+    const event = (message: string) => w.cluster.addEvent(podName, { type: 'Warning', reason: 'FailedMount', message, at: w.now(), host: 'node-a' });
+    /** The record of the Pod's generation, as a failed open leaves it (bgj_0d6e0c7b4b34): the intent, no watcher, sealed. */
+    const seal = (change: Change = () => undefined) => {
+      const made = w.cluster.daemonRecord(pod()!);
+      const r = JSON.parse(made.data!['daemon.json']);
+      r.start.daemon.rbdOpen = true;
+      delete r.start.daemon.watcher;
+      r.stop = { verdict: 'STOPPED', judgedAt: w.now().toISOString(), daemon: structuredClone(r.start.daemon), proof: 'NODE_AND_CEPH' };
+      r.stop.checks = stagedChecks(r);
+      change(r);
+      w.cluster.remove('daemonrecords', made.metadata.name);
+      return w.cluster.plant<ConfigMap>('daemonrecords', { ...made, data: { 'daemon.json': JSON.stringify(r) } });
+    };
+    /** What a kubelet (k3s v1.37.2) reports of a deleted Pod it never made a sandbox for. */
+    const neverRan = () => w.cluster.mutate<Pod>('pods', podName, (p) => {
+      p.status = {
+        phase: 'Failed',
+        conditions: [{ type: 'PodReadyToStartContainers', status: 'False' }],
+        initContainerStatuses: [{ name: 'net', state: { terminated: { exitCode: 137, reason: 'ContainerStatusUnknown' } } }],
+        containerStatuses: [{ name: 'vmm', state: { waiting: { reason: 'PodInitializing' } } }],
+      };
+    });
+    const pastBackoff = async () => void (w.clock.ms = (await now()).nextAttemptAt!.getTime() + 1);
+    /** Passes until the generation's Pod is recorded with the node it is on. */
+    const placed = async (generation: number) => {
+      for (let i = 0; i < 6 && !((await now()).podUid && (await now()).generation === generation); i += 1) await pass();
+      const m = await now();
+      assert.deepEqual([m.generation, m.managementState, m.podUid, m.nodeName], [generation, 'STARTING', pod()!.metadata.uid, 'node-a']);
+      return m;
+    };
+    /** The kubelet mounts the volume, and the VM comes up and reports in. */
+    const comesUp = async () => {
+      w.cluster.mutate<Pod>('pods', podName, (p) => void (p.status = { phase: 'Running', conditions: [{ type: 'PodReadyToStartContainers', status: 'True' }] }));
+      w.advance(1_000);
+      await w.heartbeat((await now()).runnerId);
+    };
+    const deletes = () => w.cluster.calls.filter((c) => c.op === 'delete' && c.kind === 'pods');
+    await placed(1);
+    return { w, ownerId, now, pass, pod, podName, said, event, seal, neverRan, pastBackoff, placed, comesUp, deletes };
+  }
+
+  await run('(7a) a sealed failed start is retired by itself, and the next generation starts', async () => {
+    const m = await mounting();
+    m.event(mountEvent('Unavailable', UNREACHABLE));
+    // The failed publish is still being taken back: the reason shows, and the Pod is left alone.
+    m.seal((r) => void (r.stop = null));
+    assert.equal(await m.pass(), 'WAITING');
+    assert.equal((await m.said())!.code, 'VOLUME_NOT_MOUNTED');
+    assert.match((await m.said())!.detail!, /^QMP blockdev-add: read unix .*: i\/o timeout$/);
+    assert.equal(m.deletes().length, 0);
+
+    const first = await m.now();
+    const record = m.seal();
+    m.w.advance(60_000);
+    m.event(mountEvent('FailedPrecondition', "generation 1's record is sealed; a new generation is needed"));
+    assert.equal(await m.pass(), 'WAITING');
+    assert.deepEqual(m.deletes().map((c) => [c.name, c.gracePeriodSeconds! > 0]), [[m.podName, true]], 'the Pod is asked to stop, with its grace');
+    assert.equal((await m.now()).generation, 1, 'asking is no proof');
+    assert.equal(await m.pass(), 'WAITING', 'its kubelet has not reported it stopped');
+    assert.equal(m.deletes().length, 1);
+    m.neverRan();
+    assert.equal(await m.pass(), 'BACKOFF');
+    const waiting = await m.now();
+    assert.deepEqual([waiting.managementState, waiting.attempt, waiting.generation], ['REQUESTED', 1, 1]);
+    assert.ok(waiting.nextAttemptAt! > m.w.now(), 'the ordinary backoff');
+    const said = (await m.said())!;
+    assert.equal(said.code, 'POD_RESTARTING_VOLUME_FAILED');
+    assert.match(said.message, /could not be opened.*Cause: QMP blockdev-add: .*i\/o timeout$/, 'why the start failed, not that its record is sealed');
+    assert.equal((await m.w.service.status(m.ownerId)).reason?.message, said.message, 'its owner reads it');
+
+    await m.pastBackoff();
+    const second = await m.placed(2);
+    assert.notEqual(second.podUid, first.podUid);
+    assert.equal(second.pvcUid, first.pvcUid);
+    const proof = second.fencingReceipt as { kind: string; directAttached?: boolean; storageReceipt?: unknown; predecessor: { podUid: string } };
+    assert.deepEqual([proof.kind, proof.directAttached, proof.storageReceipt, proof.predecessor.podUid], ['OBSERVED_STOP', true, undefined, first.podUid]);
+    assert.deepEqual(m.w.cluster.object('daemonrecords', record.metadata.name), record, 'the sealed record is as the plugin left it');
+    await m.comesUp();
+    assert.equal(await m.pass(), 'READY');
+    assert.equal(await m.said(), null);
+    assert.deepEqual([...new Set(m.w.cluster.calls.filter((c) => c.kind === 'daemonrecords' || c.kind === 'configmaps').map((c) => c.op))], ['get']);
+  });
+
+  await run('(7b) a fault that stays ends FAILED with its reason, and is tried again on the slow retry', async () => {
+    const m = await mounting();
+    const { maxAttempts } = m.w.profile.lifecycle;
+    for (let generation = 1; generation <= maxAttempts; generation += 1) {
+      await m.placed(generation);
+      m.event(mountEvent('Unavailable', UNREACHABLE));
+      m.seal();
+      assert.equal(await m.pass(), 'WAITING');
+      m.neverRan();
+      assert.equal(await m.pass(), generation < maxAttempts ? 'BACKOFF' : 'FAILED', `generation ${generation}`);
+      assert.equal((await m.now()).attempt, generation);
+      if (generation < maxAttempts) await m.pastBackoff();
+    }
+    const failed = await m.now();
+    assert.equal(failed.managementState, 'FAILED');
+    assert.equal((await m.said())!.code, 'POD_VOLUME_FAILED');
+    const status = await m.w.service.status(m.ownerId);
+    assert.match(status.reason!.message, /kept failing to open.*Cause: QMP blockdev-add: .*i\/o timeout$/);
+    assert.equal(status.actions.canRetry, true);
+    assert.ok(failed.nextAttemptAt! > m.w.now(), 'its slow retry is scheduled');
+    // The fault is gone: the owner's retry goes through the same gate.
+    await m.w.service.retry(m.ownerId, randomUUID(), failed.revision);
+    await m.placed(maxAttempts + 1);
+    await m.comesUp();
+    assert.equal(await m.pass(), 'READY');
+  });
+
+  await run('(7c) a wrong key shows while the Pod waits, and past the deadline fails the runner under that reason', async () => {
+    const m = await mounting();
+    // No record and no daemon: the plugin's check before the start failed.
+    m.event(mountEvent('Unavailable', WRONG_KEY));
+    assert.equal(await m.pass(), 'WAITING');
+    const said = (await m.said())!;
+    assert.deepEqual([said.code, said.detail], ['VOLUME_NOT_MOUNTED', WRONG_KEY]);
+    const status = await m.w.service.status(m.ownerId);
+    assert.deepEqual([status.managementState, status.reason?.message.endsWith(`Cause: ${WRONG_KEY}`)], ['STARTING', true]);
+    const { revision } = await m.now();
+    m.w.advance(60_000);
+    m.event(mountEvent('Unavailable', WRONG_KEY));
+    assert.equal(await m.pass(), 'WAITING');
+    assert.equal((await m.now()).revision, revision, 'the same reason is written once');
+
+    // Fixed within the deadline: the reason goes, and the deadline runs from then.
+    const fixed = await mounting();
+    fixed.event(mountEvent('Unavailable', WRONG_KEY));
+    await fixed.pass();
+    const before = (await fixed.now()).startupDeadlineAt!;
+    fixed.w.advance(60_000);
+    fixed.w.cluster.mutate<Pod>('pods', fixed.podName, (p) => void (p.status!.conditions = [{ type: 'PodReadyToStartContainers', status: 'True' }]));
+    assert.equal(await fixed.pass(), 'WAITING');
+    assert.equal(await fixed.said(), null);
+    assert.ok((await fixed.now()).startupDeadlineAt! > before);
+    await fixed.comesUp();
+    assert.equal(await fixed.pass(), 'READY');
+
+    m.w.clock.ms = (await m.now()).startupDeadlineAt!.getTime() + 1;
+    assert.equal(await m.pass(), 'FAILED');
+    const failed = (await m.said())!;
+    assert.deepEqual([failed.code, failed.detail, failed.message.endsWith(`Cause: ${WRONG_KEY}`)], ['STARTUP_TIMEOUT', WRONG_KEY, true]);
+    assert.equal(m.deletes().length, 0, 'no record says its daemon stopped, so the Pod stays');
+    // The key is fixed: the same Pod starts, and its runner is taken up again.
+    await m.comesUp();
+    let outcome = '';
+    for (let i = 0; i < 4 && outcome !== 'READY'; i += 1) outcome = await m.pass();
+    assert.equal(outcome, 'READY');
+    assert.equal((await m.now()).generation, 1);
+  });
+
+  await run('(7d) only a sealed record of that very generation, and a volume not mounted, ends the wait', async () => {
+    const m = await mounting();
+    for (const [label, change] of [
+      ['no judgement yet', (r) => void (r.stop = null)],
+      ['NOT_STOPPED', (r) => void (r.stop = { verdict: 'NOT_STOPPED', judgedAt: r.stop.judgedAt, daemon: r.stop.daemon, holders: ['cannot read Ceph watchers'] })],
+      ["another Pod's", (r) => void (r.start.pod.uid = randomUUID())],
+      ['another generation', (r) => void (r.start.generation = 2)],
+      ['another proof', (r) => void (r.stop.proof = 'BEFORE_RBD_OPEN')],
+    ] as Array<[string, Change]>) {
+      m.seal(change);
+      assert.equal(await m.pass(), 'WAITING', label);
+      assert.equal(m.deletes().length, 0, label);
+    }
+    // Mounted, its image being pulled: a slow pull is waited for as before, whatever the events still say.
+    m.seal((r) => void (r.stop = null));
+    m.event(mountEvent('Unavailable', UNREACHABLE));
+    m.w.cluster.mutate<Pod>('pods', m.podName, (p) => void (p.status!.conditions = [{ type: 'PodReadyToStartContainers', status: 'True' }]));
+    m.w.clock.ms = (await m.now()).startupDeadlineAt!.getTime() + 1;
+    assert.equal(await m.pass(), 'WAITING');
+    assert.equal(await m.said(), null);
+    assert.ok((await m.now()).startupDeadlineAt! > m.w.now(), 'the deadline moved on');
+  });
+
+  await run('(7e) a manager that may not list events starts the next generation all the same', async () => {
+    const warned: string[] = [];
+    const m = await mounting({ warn: (line) => void warned.push(line), error: () => undefined });
+    m.w.cluster.eventsRefused = true;
+    for (let i = 0; i < 3; i += 1) assert.equal(await m.pass(), 'WAITING');
+    assert.equal(await m.said(), null);
+    assert.equal(warned.filter((line) => /cannot be read: .*events is forbidden/.test(line)).length, 1, 'said once');
+    m.seal();
+    assert.equal(await m.pass(), 'WAITING');
+    m.neverRan();
+    assert.equal(await m.pass(), 'BACKOFF');
+    assert.match((await m.said())!.message, /Cause: its storage daemon did not start$/);
+    await m.pastBackoff();
+    await m.placed(2);
   });
 });

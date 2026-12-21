@@ -4,7 +4,8 @@
  * which takes the manager's own stop-report finalizer off once the Pod's stop is recorded; a read of
  * a PV, whose CSI volume handle is part of a data volume's identity; a list of VolumeAttachments,
  * which says whether that volume is still attached to a node; and a read of a ConfigMap, the only
- * way a fencing receipt or a storage daemon's record reaches the manager (it can read one, never write one). With the pool of blank volumes on
+ * way a fencing receipt or a storage daemon's record reaches the manager (it can read one, never write one); and a list
+ * of the namespace's events, in which the kubelet says why a VM-shaped Pod's volume does not mount. With the pool of blank volumes on
  * (docs/managed-runner-volume-pool.md), one cluster-scoped write besides: a JSON Patch of a pool PV's claimRef, which
  * reserves it for one mapping's fixed-name claim and which the admission guard admits for nothing else. Nothing more —
  * no exec, no node or storage administration.
@@ -254,6 +255,8 @@ export interface ManagedKubeClient {
   readonly configMaps: Pick<KubeResource<ConfigMap>, 'get'>;
   /** Read-only, in the `blk.orbit.dev` node plugin's namespace: its storage daemon records (managed-runner-fencing.ts). */
   readonly daemonRecords: Pick<KubeResource<ConfigMap>, 'get'>;
+  /** Read-only: the namespace's events that `fieldSelector` selects, e.g. `involvedObject.uid=<a Pod's uid>`. */
+  listEvents(fieldSelector: string): Promise<KubeEvent[]>;
   /** Read-only and cluster-scoped: the PV a bound claim names, or null on 404. */
   getPersistentVolume(name: string): Promise<PersistentVolume | null>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */

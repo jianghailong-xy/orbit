@@ -146,8 +146,12 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  *     and an eviction for full temporary storage have reasons of their own for the owner. The commit
  *     that records the stop also marks the runner row OFFLINE (`commit`'s `runnerOffline`), so its
  *     machine reads offline at once rather than by its heartbeat's age.
+ *   - An instance that never ran because the storage daemon of its direct-attached volume failed to start is stopped
+ *     and started again the same way: that daemon's record is sealed STOPPED, a generation's daemon starts at most
+ *     once, and so no wait on the instance can end (`whileMounting`). While such a volume does not mount, the reason
+ *     its host gives is on the mapping (VOLUME_NOT_MOUNTED).
  *   - The owner is told it is restarting (POD_RESTARTING, POD_RESTARTING_OUT_OF_MEMORY,
- *     POD_RESTARTING_STORAGE_FULL) until it is READY. A wait on the way — its predecessor's volume detaching, a volume held, the environment's
+ *     POD_RESTARTING_STORAGE_FULL, POD_RESTARTING_VOLUME_FAILED) until it is READY. A wait on the way — its predecessor's volume detaching, a volume held, the environment's
  *     cap, a transient error — is said while it lasts and carries that reason, which comes back once
  *     the wait is over (`waitReason`).
  *   - No instance is created on a volume something else holds, a backup's helper container say: it
@@ -303,6 +307,10 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
     message: 'The runner filled its temporary storage and was stopped, so it is being started again on the same data volume. Messages sent meanwhile wait for it.',
     retryable: true,
   },
+  POD_RESTARTING_VOLUME_FAILED: {
+    message: "The runner's data volume could not be opened, so the runner is being started again on the same volume. Messages sent meanwhile wait for it.",
+    retryable: true,
+  },
   VM_LAUNCH_CONFIG: {
     message: 'The VM runner could not start because its launcher configuration is invalid. An operator needs to fix the configuration.',
     retryable: false,
@@ -321,6 +329,10 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
   },
   POD_STORAGE_FULL: {
     message: 'The runner kept filling its temporary storage and being stopped, so it is not started again at once. It is started again by itself later while work is waiting for it, and a retry starts it now; the data volume is kept.',
+    retryable: true,
+  },
+  POD_VOLUME_FAILED: {
+    message: "The runner's data volume kept failing to open, so the runner is not started again at once. It is started again by itself later while work is waiting for it, and a retry starts it now; the data volume is kept.",
     retryable: true,
   },
   KUBERNETES_FORBIDDEN: { message: 'The cluster refused the manager. An operator has to check its permissions; then it can be retried.', retryable: true },
@@ -358,6 +370,10 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
   },
   STORAGE_DAEMON_NOT_STOPPED: {
     message: 'The previous instance has stopped, but its data volume is not confirmed released yet. The next instance starts once it is.',
+    retryable: false,
+  },
+  VOLUME_NOT_MOUNTED: {
+    message: "The runner's data volume cannot be opened yet, so the runner has not started. It is tried again by itself.",
     retryable: false,
   },
   VOLUME_IN_USE: {
@@ -439,7 +455,8 @@ export const ATTEMPT_RESET_MS = 3_600_000;
 /** A reason an automatic restart stands under (`terminated`). */
 function restartingReason(reason: unknown): boolean {
   const code = (reason as { code?: unknown } | null | undefined)?.code;
-  return code === 'POD_RESTARTING' || code === 'POD_RESTARTING_OUT_OF_MEMORY' || code === 'POD_RESTARTING_STORAGE_FULL';
+  return code === 'POD_RESTARTING' || code === 'POD_RESTARTING_OUT_OF_MEMORY' || code === 'POD_RESTARTING_STORAGE_FULL'
+    || code === 'POD_RESTARTING_VOLUME_FAILED';
 }
 
 /** How a step's commit is written: `runnerOffline`, it records a proven stop, so the runner row is marked OFFLINE with it. */
@@ -451,6 +468,12 @@ interface CommitOptions {
 export function managedRunnerReason(code: string): ManagedRunnerReason {
   const known = REASONS[code];
   return { code, message: known?.message ?? 'The managed runner could not be provisioned.', retryable: known?.retryable ?? false };
+}
+
+/** The reason `code` with why the volume did not open (`mountFailure`, already fit to show) in its sentence. */
+function volumeReason(code: string, cause: string): ManagedRunnerReason {
+  const reason = managedRunnerReason(code);
+  return { ...reason, message: `${reason.message} Cause: ${cause}` };
 }
 
 /** Transient provisioning/starting wait reasons eligible for bounded fast re-kick in ManagedRunnerWorker. */
@@ -525,6 +548,8 @@ export class ManagedRunnerManager {
   /** Since when this process's reads, at any gate, have found the processes disagreeing, and when `noteSkew` last logged it. */
   private skewSince: Date | null = null;
   private skewErrorAt: Date | null = null;
+  /** Why the mount failures could not be read, as last logged (`mountFailure`). */
+  private mountFailureUnread: string | null = null;
   /** This environment's capacity pool, created or brought to the backend's totals once per process. */
   private pool?: Promise<string>;
   /** When `releaseAbandonedStopReports` last read them. */
@@ -1181,6 +1206,14 @@ export class ManagedRunnerManager {
     if ((mapping.lastError as { code?: unknown } | null)?.code === MANAGED_RUNNER_UNSCHEDULABLE && !unschedulable) {
       this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.instance} ${instance.uid} was placed after waiting for room`);
       mapping = await this.commit(mapping, this.roomMade(mapping));
+    }
+    if (instance.mounting) return this.whileMounting(mapping, instance, storage.backing);
+    // Mounted after all: that wait's reason goes, and the startup deadline runs from now.
+    if ((mapping.lastError as { code?: unknown } | null)?.code === 'VOLUME_NOT_MOUNTED') {
+      mapping = await this.commit(mapping, {
+        lastError: this.restartReason(mapping),
+        startupDeadlineAt: new Date(this.now().getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000),
+      });
     }
     if (!instance.running && instance.preparing) return this.whilePreparing(mapping, instance);
     const report = instance.running ? await this.reportSince(mapping, mapping.stateEnteredAt) : null;
@@ -1897,7 +1930,9 @@ export class ManagedRunnerManager {
     if (resetVolumeInit) {
       this.log.warn(`managed runner ${mapping.id}: startup failed without init-volume; clearing volumeInitializedAt so the next start runs init-volume`);
     }
-    const cause = outOfMemory ? 'out of memory' : storageFull ? 'evicted for full temporary storage' : 'not out of memory';
+    const volumeFailure = this.volumeStartFailure(mapping, instance);
+    const cause = outOfMemory ? 'out of memory' : storageFull ? 'evicted for full temporary storage'
+      : volumeFailure ? `its data volume not opened: ${volumeFailure}` : 'not out of memory';
     const stopped = `managed runner ${mapping.id}: POD_TERMINATED: ${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation} `
       + `stopped in ${mapping.managementState} with exit code ${instance.exit?.code ?? 'unknown'}, ${cause}`;
     const stoppedOptions = { runnerOffline: true, interruptSessions };
@@ -1932,7 +1967,8 @@ export class ManagedRunnerManager {
     const attempt = (this.stoodUp(mapping) || this.ranSinceRestart(mapping) ? 0 : mapping.attempt) + 1;
     if (attempt >= maxAttempts) {
       this.log.warn(`${stopped}; FAILED: attempt ${attempt} of ${maxAttempts} in a row; tried again in ${Math.round(slowRetryDelayMs(attempt - maxAttempts) / 60_000)} min while work is waiting`);
-      return this.fail(mapping, outOfMemory ? 'POD_OUT_OF_MEMORY' : storageFull ? 'POD_STORAGE_FULL' : 'POD_TERMINATED', detail, { ...recorded, ...volumeInitUpdate, attempt }, stoppedOptions);
+      const code = outOfMemory ? 'POD_OUT_OF_MEMORY' : storageFull ? 'POD_STORAGE_FULL' : 'POD_TERMINATED';
+      return this.fail(mapping, volumeFailure ? volumeReason('POD_VOLUME_FAILED', volumeFailure) : code, volumeFailure ? `${detail}: ${volumeFailure}` : detail, { ...recorded, ...volumeInitUpdate, attempt }, stoppedOptions);
     }
     const delayMs = this.backoffDelay(attempt);
     this.log.warn(`${stopped}; starting generation ${mapping.generation + 1} on the same volume in ${Math.ceil(delayMs / 1000)} s (attempt ${attempt} of ${maxAttempts})`);
@@ -1944,9 +1980,27 @@ export class ManagedRunnerManager {
       attempt,
       nextAttemptAt: new Date(now.getTime() + delayMs),
       startupDeadlineAt: null,
-      lastError: { ...managedRunnerReason(outOfMemory ? 'POD_RESTARTING_OUT_OF_MEMORY' : storageFull ? 'POD_RESTARTING_STORAGE_FULL' : 'POD_RESTARTING'), detail },
+      lastError: volumeFailure
+        ? { ...volumeReason('POD_RESTARTING_VOLUME_FAILED', volumeFailure), detail: `${detail}: ${volumeFailure}` }
+        : { ...managedRunnerReason(outOfMemory ? 'POD_RESTARTING_OUT_OF_MEMORY' : storageFull ? 'POD_RESTARTING_STORAGE_FULL' : 'POD_RESTARTING'), detail },
     }, stoppedOptions);
     return { done: 'BACKOFF' };
+  }
+
+  /**
+   * Why `instance`'s volume did not open, when that is what the manager stopped it for: the reason `whileMounting`
+   * recorded for this very instance, kept through a wait since (`restartReason`). Null for any other stop.
+   */
+  private volumeStartFailure(mapping: ManagedRunner, instance: ManagedInstance): string | null {
+    const said = this.restartReason(mapping) as { code?: unknown; detail?: unknown };
+    const about = this.volumeFailureOf(instance);
+    return said.code === 'POD_RESTARTING_VOLUME_FAILED' && typeof said.detail === 'string' && said.detail.startsWith(about)
+      ? said.detail.slice(about.length)
+      : null;
+  }
+
+  private volumeFailureOf(instance: ManagedInstance): string {
+    return `${this.backend.terms.instance} ${instance.uid} never ran: `;
   }
 
   /** The stop history rides the proof through READY, where the display reason is cleared. */
@@ -3028,6 +3082,64 @@ export class ManagedRunnerManager {
   }
 
   /**
+   * The instance is on its machine and its direct-attached volume is not mounted (`mounting`), so nothing of it runs.
+   *
+   *   - The record of this generation's storage daemon is sealed STOPPED, bound to it as the gate requires: its start
+   *     failed and was taken back. A generation's daemon starts at most once, so this instance can never run, however
+   *     long its host tries again. It is asked to stop; its host's report of that stop then retires the generation
+   *     through the gate and starts the next, with an attempt spent and the backoff, as for a crash (`terminated`).
+   *   - Otherwise the mount is still being tried, and why it fails is kept on the mapping. A failure its host reports is
+   *     no slow image pull (`whilePreparing`): one that outlasts the startup deadline fails the runner under that
+   *     reason. The instance stays, and once the cause is gone it starts and is taken up again (`startupResumed`).
+   */
+  private async whileMounting(mapping: ManagedRunner, instance: ManagedInstance, backing: ManagedVolumeBacking): Promise<Step> {
+    const stored = mapping.lastError as { code?: unknown; detail?: unknown } | null;
+    const known = stored?.code === 'VOLUME_NOT_MOUNTED' && typeof stored.detail === 'string' ? stored.detail : null;
+    const failure = (await this.mountFailure(mapping, instance)) ?? known;
+    const holders = await this.backend.storageDaemonHolders?.(mapping, this.predecessorOf(mapping), backing);
+    if (holders?.length === 0 && this.backend.stopInstance) {
+      const cause = failure ?? 'its storage daemon did not start';
+      this.log.warn(
+        `managed runner ${mapping.id}: the storage daemon of generation ${mapping.generation} failed to start and its record is sealed: ${cause}; `
+          + `stopping its ${this.backend.terms.instance} ${instance.uid}, which can never run`,
+      );
+      await this.commit(mapping, {
+        lastError: { ...volumeReason('POD_RESTARTING_VOLUME_FAILED', cause), detail: `${this.volumeFailureOf(instance)}${cause}` },
+      });
+      await this.backend.stopInstance(mapping);
+      return { done: 'WAITING', transientWait: 'INSTANCE_REMOVING' };
+    }
+    if (!failure) return this.whilePreparing(mapping, instance);
+    if (mapping.startupDeadlineAt && mapping.startupDeadlineAt <= this.now()) {
+      const reason = managedRunnerReason('STARTUP_TIMEOUT');
+      return this.fail(mapping, { ...reason, message: `The runner did not start before its startup deadline, because its data volume could not be opened. It can be retried. Cause: ${failure}` }, failure);
+    }
+    if (failure !== known) {
+      this.log.warn(`managed runner ${mapping.id}: the data volume of its ${this.backend.terms.instance} ${instance.uid} does not mount: ${failure}`);
+      const wait = this.waitReason(mapping, 'VOLUME_NOT_MOUNTED', failure) as Prisma.InputJsonObject;
+      await this.commit(mapping, { lastError: { ...wait, ...volumeReason('VOLUME_NOT_MOUNTED', failure) } });
+    }
+    return { done: 'WAITING', transientWait: 'AWAITING_RUNNING' };
+  }
+
+  /**
+   * `mountFailure`, or null when it cannot be read: the reason is for people alone, so a manager whose Role does not let
+   * it list events goes on without one. Logged once for as long as the error stays the same.
+   */
+  private async mountFailure(mapping: ManagedRunner, instance: ManagedInstance): Promise<string | null> {
+    try {
+      const failure = (await this.backend.mountFailure?.(instance)) ?? null;
+      this.mountFailureUnread = null;
+      return failure;
+    } catch (error) {
+      const said = (error as Error).message;
+      if (said !== this.mountFailureUnread) this.log.warn(`managed runner ${mapping.id}: why its data volume does not mount cannot be read: ${said}`);
+      this.mountFailureUnread = said;
+      return null;
+    }
+  }
+
+  /**
    * No machine has had room for the instance for SANDBOX_UNSCHEDULABLE_AFTER_MS (Kubernetes: its Pod Pending and
    * `Unschedulable`, as a sandbox's is queued for, sandbox-queue.ts): its size does not fit the cluster now. It is not
    * a silent runner, so the startup deadline does not fail it; nor is its Pod deleted: the scheduler places it the
@@ -3159,7 +3271,7 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * FAILED with `code`. A cause that needs an operator (not retryable) waits for one, with no next try. A retryable
+   * FAILED with `cause`, a code or a reason whose sentence says more. A cause that needs an operator (not retryable) waits for one, with no next try. A retryable
    * one — a crash loop (POD_TERMINATED, POD_OUT_OF_MEMORY), transient errors (RETRY_EXHAUSTED), a startup timeout,
    * anything an owner's retry may cure — has spent its fast attempts and gets its slow retry: `attempt` is at least
    * `maxAttempts` (a failure that spent none of its own spends one here once it is past them), and the next try is
@@ -3168,12 +3280,12 @@ export class ManagedRunnerManager {
    */
   private async fail(
     mapping: ManagedRunner,
-    code: string,
+    cause: string | ManagedRunnerReason,
     detail: string,
     also: Prisma.ManagedRunnerUpdateManyMutationInput = {},
     opts: CommitOptions = {},
   ): Promise<Step> {
-    const reason = managedRunnerReason(code);
+    const reason = typeof cause === 'string' ? managedRunnerReason(cause) : cause;
     const now = this.now();
     const { maxAttempts } = this.profile.lifecycle;
     const spent = typeof also.attempt === 'number' ? also.attempt : (mapping.attempt >= maxAttempts ? mapping.attempt + 1 : maxAttempts);
