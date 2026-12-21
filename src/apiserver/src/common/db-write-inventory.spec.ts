@@ -587,20 +587,65 @@ function liveTriggers(files: ReadonlyArray<{ dir: string; sql: string }>): Map<s
 }
 
 /**
- * The last body each function was given, so the effects describe what runs today. A body is
- * dollar-quoted with any tag (`$$`, `$function$`, `$q$`) and ends only at the same tag: reading
+ * Every statement that defines, removes or renames a function, in the order the file runs them. A body
+ * is dollar-quoted with any tag (`$$`, `$function$`, `$q$`) and ends only at the same tag: reading
  * `$$` alone skipped every body restated under another tag and kept the superseded one.
  */
+const FUNCTION_STATEMENTS = new RegExp([
+  String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${FUNCTION_NAME}[\s\S]*?\$([a-z_]*)\$([\s\S]*?)\$\3\$`,
+  String.raw`(DROP|ALTER)\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?${FUNCTION_NAME}`,
+].join('|'), 'gi');
+
+/** How many arguments a parenthesised list has. */
+function argumentCount(list: string): number {
+  const inner = list.slice(1, -1);
+  if (!inner.trim()) return 0;
+  let count = 1;
+  for (let at = 0; at < inner.length; at += 1) {
+    if (inner[at] === '(') at += balanced(inner, at)!.length - 1;
+    else if (inner[at] === "'") at = inner.indexOf("'", at + 1);
+    else if (inner[at] === ',') count += 1;
+  }
+  return count;
+}
+
+/**
+ * The body followed for each live function name, so the effects describe what runs today: of a name
+ * with several live overloads, the last one written. The argument count tells the overloads apart,
+ * because DROP FUNCTION names a signature: 1711 dropped the nine-argument session_legacy_status, and
+ * a replay by name alone kept that body in place of the live eight-argument one.
+ */
 function functionBodies(files: ReadonlyArray<{ dir: string; sql: string }>): Map<string, string> {
-  const bodies = new Map<string, string>();
+  const live = new Map<string, Map<number, string>>();
   for (const { sql } of files) {
-    for (const match of sql.matchAll(new RegExp(
-      String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${FUNCTION_NAME}[\s\S]*?\$([a-z_]*)\$([\s\S]*?)\$\3\$`, 'gi',
-    ))) {
-      bodies.set(functionName(match[1], match[2]), match[4]);
+    for (const match of sql.matchAll(FUNCTION_STATEMENTS)) {
+      const statement = match[5]?.toUpperCase();
+      const name = statement ? functionName(match[6], match[7]) : functionName(match[1], match[2]);
+      const rest = statement ? match.index! + match[0].length : sql.indexOf('(', match.index!);
+      const args = /^\s*\(/.test(sql.slice(rest, rest + 100)) ? balanced(sql, sql.indexOf('(', rest)) : null;
+      const overloads = live.get(name) ?? new Map<number, string>();
+      // Without a list, DROP and ALTER name the only function of that name.
+      const count = args === null ? [...overloads.keys()].at(-1)! : argumentCount(args);
+      if (!statement) {
+        overloads.delete(count);
+        overloads.set(count, match[4]);
+        live.set(name, overloads);
+        continue;
+      }
+      const target = statement === 'ALTER'
+        ? /^\s*RENAME\s+TO\s+"?([a-z_0-9]+)"?/i.exec(sql.slice(args === null ? rest : sql.indexOf('(', rest) + args.length))
+        : null;
+      if (statement === 'ALTER' && !target) continue;
+      const body = overloads.get(count);
+      overloads.delete(count);
+      if (overloads.size === 0) live.delete(name);
+      if (target && body !== undefined) {
+        const renamed = functionName(match[6], target[1]);
+        live.set(renamed, (live.get(renamed) ?? new Map<number, string>()).set(count, body));
+      }
     }
   }
-  return bodies;
+  return new Map([...live].map(([name, overloads]) => [name, [...overloads.values()].at(-1)!]));
 }
 
 interface Effects {
@@ -615,9 +660,12 @@ interface Effects {
  * `INSERT INTO t (` or a CTE, so only a name the migrations define as a function is followed
  * (functionEffects finds no body for the rest), never one right after INTO, TABLE or REFERENCES, and
  * never a CTE. A function is known by its name alone: of the names defined with more than one argument
- * list, the last body written under the name is the one followed. Dynamic SQL (`EXECUTE format(...)`,
- * as the open_list_bump_* functions run) is read only as far as its text spells a name: a function or
- * table chosen at run time (`%I`, TG_ARGV, a variable) cannot be followed by reading text.
+ * list, the last body written under the name is the one followed. Dynamic SQL (`EXECUTE` of a string) is
+ * read only as far as its text spells a name: a function or table chosen at run time (`%I`, TG_ARGV, a
+ * variable) cannot be followed by reading text. No migration today meets the rule's other limits. Not
+ * followed: a call in another letter case than its CREATE FUNCTION, a three-part name, `CALL` on a
+ * procedure, a body that is not dollar-quoted. Read as a call when a function shares the name:
+ * `CREATE TABLE IF NOT EXISTS name (`, `ON name (`, `AS name (a, b)`, `WITH name (a) AS MATERIALIZED (`.
  */
 const FUNCTION_CALL = new RegExp(String.raw`(?<![a-z_0-9."$])(?<!\b(?:INTO|TABLE|REFERENCES)\s+)${FUNCTION_NAME}\s*\(`, 'gi');
 
@@ -758,8 +806,8 @@ test('the four advisory-lock triggers record their locks', () => {
 });
 
 test('a helper reached through an assignment or a condition is followed, and only defined functions are', () => {
-  // No migration today calls a writing helper outside `PERFORM f(` or `SELECT f(`, so this text is
-  // its own. The trigger reaches one helper through `x := public.f(...)` and another through
+  // No function a trigger reaches today calls a writing helper outside `PERFORM f(` or `SELECT f(`, so
+  // this text is its own. The trigger reaches one helper through `x := public.f(...)` and another through
   // `IF "g"(...) THEN`; each writes a relation of its own. `INSERT INTO probe_log (` names a table
   // that is also a function, and `coalesce(` is a built-in: neither is a call to follow.
   const sql = withoutSqlComments(`

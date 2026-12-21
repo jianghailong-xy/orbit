@@ -5646,10 +5646,15 @@ export interface TriggerWriteSource {
  * What each trigger is for is not derived: `db-trigger-purposes.ts` gives every `function` here a
  * hand-written class and purpose, and `db-trigger-purposes.spec.ts` fails when one is missing or left over.
  *
- * `takes` is the deadlock-relevant field for edges into other relations; the entries that list one
- * are the ones `docs/postgres-lock-order.md` derives the canonical order from. An empty `takes` can
- * still lock other rows of the trigger's own table (see TriggerWriteSource.takes). Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
+ * `takes` is the deadlock-relevant field for edges into other relations: each lock or write it names
+ * has to fit the canonical order in `docs/postgres-lock-order.md`. That document discusses some of
+ * these triggers; it is not derived from this list and does not name every entry with a `takes`. An
+ * empty `takes` can still lock other rows of the trigger's own table (see TriggerWriteSource.takes).
+ * Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
  * acceptance fact and a plain task-status write no longer reaches a project through that path.
+ *
+ * `node scripts/sync-db-trigger-inventory.mjs --show <table>` prints a table's entries with their
+ * purpose and their functions' current code.
  */
 export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"approval","trigger":"approval_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","level":"STATEMENT","when":null,"function":"open_list_bump_via_session","takes":["open_list_epoch LOCK","open_list_epoch WRITE"],"notifies":[],"advisoryLocks":[]},
