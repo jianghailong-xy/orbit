@@ -28,6 +28,19 @@ daemon that stops cleanly leaves nothing there). Every other flag is the daemon'
 --help`): `--spool-limit` (4 GiB), `--cache-limit` (1 GiB), `--unsent-limit` (1 GiB), `--idle-commit` (30 s),
 `--max-commit-interval` (5 min), `--close-wait` (30 s), `--feed-wait` (15 s).
 
+In a VM runner's guest (`docs/cloud-runner-microvm-contract.md` §8), the guest's init (`src/vm-init`) runs, as guest
+root, after it has formatted and mounted the scratch disk at `/var/lib/orbit-drive`:
+
+```
+orbit-drive-mount guest --server https://<orbit> --generation <n> --pod-uid <VM runner Pod UID>
+```
+
+The paths are fixed: the credential at `/run/orbit-drive/token` (from the config disk), the drive at
+`/run/orbit-drive/drive`, the spool and chunk cache at `/var/lib/orbit-drive/spool`, `unsent/` at
+`/var/lib/orbit-drive/unsent`, bound at `/run/orbit-drive/unsent`. Every process in the guest is the runner's, so
+attribution checks no Pod cgroup (`parent.EveryProcess`). Init starts it again when it dies; the parent itself replaces
+a daemon that dies or freezes, as on a node.
+
 The daemon exits 3 when the door fences its instance (superseded generation, fenced mapping, revoked credential); the
 parent does not mount again then. On a node serving several accounts, give each runner's daemon its own uid
 (`--daemon-uid`): the daemons are undumpable, but one uid shared by all can read every spool on the node.
