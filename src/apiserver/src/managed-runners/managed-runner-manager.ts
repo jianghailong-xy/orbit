@@ -302,6 +302,14 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
     message: 'The runner filled its temporary storage and was stopped, so it is being started again on the same data volume. Messages sent meanwhile wait for it.',
     retryable: true,
   },
+  VM_LAUNCH_CONFIG: {
+    message: 'The VM runner could not start because its launcher configuration is invalid. An operator needs to fix the configuration.',
+    retryable: false,
+  },
+  VM_VOLUME_SIGNATURE: {
+    message: 'The VM runner refused the data volume because its filesystem signature was unexpected. An operator needs to inspect the volume.',
+    retryable: false,
+  },
   POD_TERMINATED: {
     message: 'The runner instance stopped too often to be started again at once. It is started again by itself later while work is waiting for it, and a retry starts it now; the data volume is kept.',
     retryable: true,
@@ -1276,7 +1284,10 @@ export class ManagedRunnerManager {
   /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
   private resizeTo(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
     const standard = this.backend.standardSize?.();
-    return standard ? pendingResize(standard, mapping) : null;
+    if (!standard) return null;
+    const held = readReservation(mapping.reservation)?.compute;
+    if (held && (held.vmShape ?? !!held.kvmSlots) !== !!this.backend.computeShare(mapping).kvmSlots) return this.builtSize(mapping) ?? standard;
+    return pendingResize(standard, mapping);
   }
 
   /** The size the mapping's next instance is built at, as its compute share records it: its own, or null for the profile's. */
@@ -1878,6 +1889,10 @@ export class ManagedRunnerManager {
     const stopped = `managed runner ${mapping.id}: POD_TERMINATED: ${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation} `
       + `stopped in ${mapping.managementState} with exit code ${instance.exit?.code ?? 'unknown'}, ${cause}`;
     const stoppedOptions = { runnerOffline: true, interruptSessions };
+    if (instance.vmShape && (instance.exit?.code === 64 || instance.exit?.code === 71)) {
+      const code = instance.exit.code === 64 ? 'VM_LAUNCH_CONFIG' : 'VM_VOLUME_SIGNATURE';
+      return this.fail(mapping, code, `${detail}, launcher exit ${instance.exit.code}`, { ...recorded, attempt: mapping.attempt + 1 }, stoppedOptions);
+    }
     if (mapping.desiredState !== 'RUNNING') {
       this.log.warn(`${stopped}; its owner asked it to sleep, so it goes to sleep`);
       return {
@@ -2612,7 +2627,11 @@ export class ManagedRunnerManager {
         );
       }
       current = await this.beginOperation(mapping, 'CREATE_SECRET');
-      credential = await this.backend.issueCredential(current, generateToken(32));
+      // A VM's immutable bootstrap Secret carries both tokens, for the launcher's config disk.
+      const driveToken = this.backend.computeShare(current).kvmSlots
+        ? (await issueDriveMountCredential(this.prisma, { ownerId: current.ownerId, runnerId: current.runnerId, generation: current.generation })).token
+        : undefined;
+      credential = await this.backend.issueCredential(current, generateToken(32), driveToken);
     }
     const problem = this.backend.credentialProblem(credential, current);
     if (problem) throw new ManagedRunnerConflict('SECRET_CONFLICT', problem);
@@ -2633,6 +2652,14 @@ export class ManagedRunnerManager {
     if (!drive) return 'IN_PLACE';
     const mine = (read: ManagedCredential) => read.ownerId === mapping.ownerId && read.runnerId === mapping.runnerId;
     const current = (read: ManagedCredential) => mine(read) && read.generation === mapping.generation && !!read.token && !read.removing;
+    if (this.backend.computeShare(mapping).kvmSlots) {
+      // The VM's token lives in the bootstrap Secret. Remove the retired runc delivery if present.
+      if (!found) return 'IN_PLACE';
+      if (!mine(found)) throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
+      if (found.removing) return 'PENDING';
+      await drive.remove(mapping, found);
+      return 'PENDING';
+    }
     if (found && current(found)) return 'IN_PLACE';
     if (found && !mine(found)) {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);

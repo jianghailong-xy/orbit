@@ -113,10 +113,13 @@ RuntimeClass is added or changed.
 the VMM's threads). Memory: request the runc shape's request; **limit = the guest's RAM (size + 1 GiB)
 plus a 512 MiB Pod overhead** for the VMM, passt, the launcher and the tmpfs volumes — finding 13 measured
 the host holding 4.9 GiB for a 4.5 GiB guest, and the limit must never let the cgroup OOM killer reach the
-VMM because the guest filled its own memory. The KVM slot is requested and limited 1. The capacity
-reservation the manager holds during the Pod is unchanged in kind (requests-based); the raised limit is
-the "reservation overhead" §8 assigns to the manager, priced by the operator's `capacity.compute.memory`
-budget.
+VMM because the guest filled its own memory. The KVM slot is requested and limited 1.
+The manager reserves the entire VM Pod memory limit, including overhead, against
+`capacity.compute.memory`, 8 GiB against ephemeral storage, and one slot against
+`capacity.compute.kvmSlots` (zero by default). The sidecar's CPU and memory requests and limits come
+out of the Pod's total. The image's entrypoint runs the launcher; the manager supplies `VCPUS`
+(rounded up from the size's CPU limit), `MEM` (guest RAM in bytes) and `ORBIT_RUNNER=1` alongside the
+bootstrap environment and `ORBIT_FORMAT`.
 
 **NetworkPolicy**: none new. The guest's traffic exits through passt as the Pod's IP, so the namespace's
 `runner-egress` policy covers the VM Pod exactly as it covers the runc Pod — gate 6 proved every Ceph
@@ -412,7 +415,7 @@ shape exists in the environment and every runner is bit-for-bit runc — the lan
 
 ```json
 {
-  "vm": {
+  "runner": { "vm": {
     "enabled": true,
     "image": "registry.example/orbit-vm-runner@sha256:REPLACE_ME",
     "nodeSelector": { "orbit.dev/vm-runner": "true" },
@@ -421,7 +424,8 @@ shape exists in the environment and every runner is bit-for-bit runc — the lan
     "kvmGid": 105,
     "guestMemoryExtra": "1Gi",
     "podMemoryExtra": "512Mi"
-  }
+  } },
+  "capacity": { "compute": { "kvmSlots": 1 } }
 }
 ```
 
@@ -437,13 +441,16 @@ shape exists in the environment and every runner is bit-for-bit runc — the lan
 - `podMemoryExtra` (default `512Mi`): added to the guest's RAM for the Pod's memory limit (§1).
 
 **The runner layer**, a per-runner switch beside its size: a `vmShape` flag on the runner's mapping row,
-default `false`, set or cleared by an administrator through the same admin path and the same
-transaction-with-re-reservation as a resize (`managed-runner-size-admin.controller.ts`): the memory the
+default `false`, set or cleared by an administrator via
+`PUT /api/admin/users/:id/cloud-runner-vm-shape` with `{"enabled": true}` or `{"enabled": false}`, in
+the same kind of transaction-with-re-reservation as a resize (`managed-runner-size-admin.controller.ts`): the memory the
 runner reserves changes by §1, so the switch is refused with a 409 when the pool has no room, exactly as a
 resize is. It takes effect at the next generation: a running runner is recreated into the new shape the
 way a resized one is (`resizeWhenIdle` — after its sessions drain, never mid-session), and the way back to
-runc is clearing the flag and letting it wake (§8 Manager: "Rollback is a wake under the old shape, on the
-same PVC").
+runc is clearing the flag and letting it wake. A live generation's reservation holds the larger of
+the old and new amounts until it stops; a sleeping runner checks capacity and reserves again on
+wake. Cancelling a pending change releases its extra capacity. A change during Pod or credential
+provisioning is refused (§8 Manager: "Rollback is a wake under the old shape, on the same PVC").
 
 **Admission** (`managed-runner-admission.ts`): the guard learns the VM template as a second allowed shape
 — it resolves `blk.orbit.dev` inline volumes to their mapping by the `runner` attribute and applies the
@@ -558,8 +565,8 @@ Marked by the task; no product code is written here. New components are named fo
 - `storage/README.md`: the VM attach path (the kubelet never stages a VM runner's PVC) and that the
   reflink patch is not needed for VM-attached volumes (mkfs runs in the guest; §8). `network/`: unchanged
   (§1).
-- `admission/pod-admission-webhook.template.json`: unchanged rules — the same webhook on the same
-  namespace now also judges the VM template (§6).
+- `admission/pod-admission-webhook.template.json`: the same webhook on the same
+  namespace now also judges the VM template (§6), including `pods/resize` updates.
 
 ## 10. The owner rules, where each holds
 

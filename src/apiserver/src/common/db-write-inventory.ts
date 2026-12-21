@@ -3420,6 +3420,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary after transient retry exhaustion; the owner asks again, which finds the request recorded (answered with the status as it stands) or answers the revision it is at.',
   },
   {
+    at: 'managed-runners/managed-runner-size-admin.controller.ts#setVmShape',
+    shape: 'TX_RETRIED',
+    locks: 'Lock the live managed_runner row by owner, then the capacity pool by cluster and namespace. Reserve any additional compute for the requested VM shape before writing the mapping flag, reservation and revision. The activity insert has no foreign key or trigger.',
+    identity: 'The account and the requested boolean. A repeated request with the same flag writes nothing; an in-progress generation or insufficient capacity is refused.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The mapping, capacity and activity changes roll back together; the next attempt rereads the mapping and pool.',
+    effects: 'None inside the transaction. The worker is kicked after commit to drain an idle runner or wake it on demand.',
+    answer: '409 on an unavailable shape or capacity, or typed 503 after transient retry exhaustion.',
+  },
+  {
     at: 'managed-runners/managed-runner-size-admin.controller.ts#write',
     shape: 'TX_RETRIED',
     locks: "One plain read of the account's live managed_runner row, then a conditional UPDATE of that row by id while not deleted (its four size columns, and the revision bumped so a manager pass that read the older one is Superseded), then one INSERT of an `activity` row with the size before and after, which has no foreign key and no trigger. The mapping row is the only row locked; the account's user row is read before the closure. Neither statement changes a key.",

@@ -34,6 +34,17 @@ export interface ManagedRunnerResourceAmounts {
   limits: { cpu: string; memory: string };
 }
 
+export interface ManagedRunnerVmConfig {
+  enabled: true;
+  image: string;
+  nodeSelector: Record<string, string>;
+  tolerations: Array<{ key: string; operator: 'Equal'; value: string; effect: 'NoSchedule' }>;
+  kvmResourceName: string;
+  kvmGid: number;
+  guestMemoryExtra: string;
+  podMemoryExtra: string;
+}
+
 export interface ManagedRunnerProfile {
   schemaVersion: 1;
   valueKind: 'actual';
@@ -82,6 +93,7 @@ export interface ManagedRunnerProfile {
    */
   sandbox?: ManagedRunnerSandboxProfile;
   runner: {
+    vm?: ManagedRunnerVmConfig | { enabled: false };
     /** Pinned by digest: `<repository>@sha256:<64 hex>`. */
     image: string;
     /** The image `image` replaced, pinned the same way: the admission guard also admits a Pod wholly on it, so an
@@ -150,6 +162,7 @@ export interface ManagedRunnerProfile {
       pods: number;
       /** Data volumes attached at once: one per admitted Pod. */
       attachments: number;
+      kvmSlots?: number;
     };
     storage: {
       /** The pool's safe usable capacity: after replication and near-full thresholds, not raw disk. */
@@ -478,6 +491,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     ...(at('volumePool') === undefined ? {} : { volumePool: { size: count('volumePool.size', 0, MANAGED_VOLUME_POOL_MAX) } }),
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
     runner: {
+      ...(at('runner.vm') === undefined ? {} : { vm: parseVm(at('runner.vm'), problems) }),
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
       ...(at('runner.previousImage') !== undefined
         ? { previousImage: text('runner.previousImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)') }
@@ -520,6 +534,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
         ephemeralStorage: text('capacity.compute.ephemeralStorage', QUANTITY, 'is not a quantity'),
         pods: count('capacity.compute.pods', 1, 100_000),
         attachments: count('capacity.compute.attachments', 1, 100_000),
+        ...(at('capacity.compute.kvmSlots') === undefined ? {} : { kvmSlots: count('capacity.compute.kvmSlots', 0, 100_000) }),
       },
       storage: {
         usable: text('capacity.storage.usable', QUANTITY, 'is not a quantity'),
@@ -546,6 +561,57 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
   }
   if (!problems.length) problems.push(...capacityProblems(profile));
   return problems.length ? { ok: false, problems } : { ok: true, profile };
+}
+
+function parseVm(raw: unknown, problems: string[]): ManagedRunnerProfile['runner']['vm'] {
+  const invalid = (message: string) => {
+    problems.push(`runner.vm.${message}`);
+    return { enabled: false } as const;
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('configuration must be an object');
+  const vm = raw as Record<string, unknown>;
+  if (vm.enabled === false) return { enabled: false };
+  if (vm.enabled !== true) return invalid('enabled must be boolean');
+  if (typeof vm.image !== 'string' || PLACEHOLDER.test(vm.image) || !PINNED_IMAGE.test(vm.image)) return invalid('image must be pinned by digest');
+  const label = /^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/;
+  const labelKey = (key: string) => {
+    const parts = key.split('/');
+    const name = parts.pop()!;
+    return parts.length <= 1 && (!parts.length || (parts[0].length <= 253 && DNS_SUBDOMAIN.test(parts[0])))
+      && name.length <= 63 && label.test(name);
+  };
+  const selector = vm.nodeSelector;
+  if (!selector || typeof selector !== 'object' || Array.isArray(selector)
+      || !Object.keys(selector).length || Object.entries(selector).some(([key, v]) => !labelKey(key) || typeof v !== 'string' || v.length > 63 || !label.test(v))) {
+    return invalid('nodeSelector must select the dedicated VM node');
+  }
+  const tolerations = vm.tolerations ?? [];
+  if (!Array.isArray(tolerations) || tolerations.some(t => !t || typeof t !== 'object'
+      || typeof t.key !== 'string' || !t.key || t.operator !== 'Equal' || typeof t.value !== 'string'
+      || t.effect !== 'NoSchedule' || Object.keys(t).length !== 4)) return invalid('tolerations must be Equal NoSchedule tolerations');
+  if (typeof vm.kvmResourceName !== 'string' || !/^[a-z0-9.-]+\/[a-zA-Z0-9_.-]+$/.test(vm.kvmResourceName)
+      || /(^|\.)(kubernetes|k8s)\.io\//.test(vm.kvmResourceName)) return invalid('kvmResourceName must be a qualified extended resource');
+  if (typeof vm.kvmGid !== 'number' || !Number.isSafeInteger(vm.kvmGid) || vm.kvmGid < 1 || vm.kvmGid > 2147483647) {
+    return invalid('kvmGid must be a positive group ID');
+  }
+  const guestMemoryExtra = vm.guestMemoryExtra ?? '1Gi';
+  const podMemoryExtra = vm.podMemoryExtra ?? '512Mi';
+  for (const [name, value] of Object.entries({ guestMemoryExtra, podMemoryExtra })) {
+    const bytes = typeof value === 'string' ? quantityUnits(value) : null;
+    if (bytes === null || bytes < (name === 'podMemoryExtra' ? 256 : 1) * 2 ** 20 || bytes % 2 ** 20 !== 0) {
+      return invalid(`${name} must be a positive whole MiB quantity with room for the VM overhead`);
+    }
+  }
+  return {
+    enabled: true, image: vm.image, nodeSelector: selector as Record<string, string>,
+    tolerations, kvmResourceName: vm.kvmResourceName, kvmGid: vm.kvmGid,
+    guestMemoryExtra: guestMemoryExtra as string, podMemoryExtra: podMemoryExtra as string,
+  };
+}
+
+/** The deployment and the individual runner must both opt in. */
+export function selectsVm(profile: AnyManagedRunnerProfile, mapping?: { vmShape?: boolean } | null): boolean {
+  return profile.backend !== 'docker' && profile.runner.vm?.enabled === true && mapping?.vmShape === true;
 }
 
 type Count = (path: string, min: number, max: number) => number;
@@ -980,6 +1046,7 @@ function capacityProblems(profile: ManagedRunnerProfile): string[] {
   }
   if (problems.length) return problems;
   const budget = capacityBudget(profile);
+  if (profile.runner.vm?.enabled && !budget.kvmSlots) problems.push('capacity.compute.kvmSlots is required when runner.vm is enabled');
   const compute = computeShare(profile);
   // One volume of the profile's default size: what a runner with no size of its own reserves.
   const storage = storageShare(profile);

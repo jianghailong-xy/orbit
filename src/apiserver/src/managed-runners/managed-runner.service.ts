@@ -50,6 +50,7 @@ import type { ManagedRunnerSignIn } from './managed-runner-sign-in';
 import { SIGNED_IN_PAGE, SIGNED_IN_PASS_SECONDS, SignedInPassTimer, signedInWithoutMapping } from './managed-runner-signed-in';
 import { managedRunnerWork, recordManagedDemand } from './managed-runner-work';
 import { pendingResize } from './managed-runner-size';
+import { selectsVm } from './managed-runner-profile';
 import { freshInstanceReport, managedRunnerResizeHold, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
 import { ownerModels } from '../free-model-trial/free-model-trial';
@@ -304,7 +305,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
         attempt: 0,
         nextAttemptAt: null,
         startupDeadlineAt: null,
-        volumeInitializedAt: null,
+        ...(selectsVm(runtime.profile, mapping) ? {} : { volumeInitializedAt: null }),
         lastError: Prisma.DbNull,
         lastRequestKey: idempotencyKey,
         revision: { increment: 1 },

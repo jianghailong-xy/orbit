@@ -1854,10 +1854,12 @@ model ManagedRunner {
   pvcUid             String?                      @unique @map("pvc_uid")
   pvUid              String?                      @map("pv_uid")
   volumeHandle       String?                      @unique @map("volume_handle")
+  /// Whether the owner's runner selects the VM shape when the environment enables it.
+  vmShape             Boolean                     @default(false) @map("vm_shape")
   /// When this mapping's current data volume was confirmed initialized (at least one generation
   /// reached READY on it). While set and `attempt === 0`, Kubernetes Pods omit the root
   /// `private-volume-directories` (`init-volume`) initContainer; cleared on `switchVolume`,
-  /// `PVC_RESTORED`, explicit retry, or a startup failure of a Pod created without `init-volume`
+  /// `PVC_RESTORED`, explicit runc retry, or a startup failure of a Pod created without `init-volume`
   /// so the next Pod re-runs `init-volume`.
   volumeInitializedAt DateTime?                   @map("volume_initialized_at") @db.Timestamptz(3)
   /// The one Pod (`mr-<runner uuid>`) of the current generation, as observed.
@@ -2039,6 +2041,8 @@ model ManagedRunnerCapacity {
   ephemeralBytes         BigInt   @map("ephemeral_bytes")
   pods                   Int
   attachments            Int
+  kvmSlots               Int      @default(0) @map("kvm_slots")
+  kvmSlotsReserved       Int      @default(0) @map("kvm_slots_reserved")
   activeUsers            Int      @map("active_users")
   storageUsableBytes     BigInt   @map("storage_usable_bytes")
   storageHeadroomBytes   BigInt   @map("storage_headroom_bytes")

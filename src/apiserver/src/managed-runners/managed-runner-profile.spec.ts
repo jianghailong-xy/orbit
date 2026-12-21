@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
+import { TEST_VM_CONFIG, testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
 import { storageShare } from './managed-runner-capacity';
 import {
   MANAGED_RUNNER_DISK_GIB_PER_CORE,
@@ -229,7 +229,10 @@ test('the shipped example is refused as it stands, and validates once an operato
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.entries(value).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))
       : [prefix.slice(0, -1)];
-  assert.deepEqual(keys(example).sort(), keys(testManagedRunnerProfile({ files: true })).sort());
+  const fixture = testManagedRunnerProfile({ files: true });
+  fixture.runner.vm = TEST_VM_CONFIG;
+  fixture.capacity.compute.kvmSlots = 1;
+  assert.deepEqual(keys(example).sort(), keys(fixture).sort());
 });
 
 test('the loader reads only the explicit path, and refuses none, a relative one, or an unreadable one', () => {

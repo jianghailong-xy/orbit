@@ -172,6 +172,8 @@ export type ManagedImageChannel = 'latest' | 'stable';
 
 /** A runner's instance, as found under its name. */
 export interface ManagedInstance {
+  /** The instance itself uses the VM runner Pod shape. */
+  readonly vmShape?: true;
   /** Its fixed name. Recorded as `podName`. */
   readonly name: string;
   /** Its own identity, never reused (Kubernetes: the Pod UID). Recorded as `podUid`. */
@@ -406,7 +408,7 @@ export interface ManagedRunnerBackend {
   // ── the instance credential ──
   readCredential(mapping: ManagedRunner): Promise<ManagedCredential | null>;
   /** Deliver `token`, the credential of the mapping's generation, where its instance reads it (create once). */
-  issueCredential(mapping: ManagedRunner, token: string): Promise<ManagedCredential>;
+  issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<ManagedCredential>;
   /** Why the credential found under the mapping's name is not its generation's, or null when it is. */
   credentialProblem(credential: ManagedCredential, mapping: ManagedRunner): string | null;
   /** Remove a retired generation's credential, by the identity it was read with. */

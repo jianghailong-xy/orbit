@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 48 |
 | `user` | 630 |
-| `admin` | 50 |
+| `admin` | 51 |
 | `runner` | 290 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1022** |
+| **Total** | **1023** |
 
 ## Public routes
 
@@ -827,6 +827,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.clear` |
 | `GET` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.read` |
 | `PUT` | `/api/admin/users/:id/cloud-runner-size` | body `ManagedRunnerSizeDto`; path `id` | `ManagedRunnerSizeAdminController.set` |
+| `PUT` | `/api/admin/users/:id/cloud-runner-vm-shape` | body `ManagedRunnerVmShapeDto`; path `id` | `ManagedRunnerSizeAdminController.setVmShape` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
 | `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |
 | `DELETE` | `/api/admin/users/:id/feishu` | path `id` | `FeishuAdminController.removeApp` |

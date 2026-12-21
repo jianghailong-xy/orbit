@@ -31,6 +31,7 @@ export interface ComputeAmounts {
   ephemeralBytes: number;
   pods: number;
   attachments: number;
+  kvmSlots?: number;
   activeUsers: number;
 }
 
@@ -49,11 +50,11 @@ export interface ManagedRunnerReservation {
   /** `size`: the Cloud Runner size the share was taken for, and its instance is built at — the mapping's own
    *  (managed-runner-size.ts `ownSize`), or null for the profile's; absent from a share taken before sizes, which was
    *  the profile's. */
-  compute: (ComputeAmounts & { reservedAt: string; generation: number; size?: ManagedRunnerSizeAmounts | null }) | null;
+  compute: (ComputeAmounts & { reservedAt: string; generation: number; size?: ManagedRunnerSizeAmounts | null; vmShape?: boolean; shapeExtra?: ComputeAmounts }) | null;
 }
 
 /** The dimensions a refusal names, in the order a reason lists them. */
-export const CAPACITY_DIMENSIONS = ['cpu', 'memory', 'ephemeralStorage', 'pods', 'attachments', 'activeUsers', 'storage'] as const;
+export const CAPACITY_DIMENSIONS = ['cpu', 'memory', 'ephemeralStorage', 'pods', 'attachments', 'activeUsers', 'kvmSlots', 'storage'] as const;
 export type CapacityDimension = (typeof CAPACITY_DIMENSIONS)[number];
 
 const DECIMAL = /^([0-9]+)(?:\.([0-9]+))?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
@@ -122,8 +123,23 @@ function units(quantity: string, scale: 'unit' | 'milli' = 'unit'): number {
  * reserves the larger of the two), `runner.tmpSizeLimit` as its ephemeral storage (a reservation: its /tmp is a
  * directory of its data volume, counted in its storage share), one Pod, one volume attachment and one active user.
  */
-export function computeShare(profile: Pick<ManagedRunnerProfile, 'runner'>): ComputeAmounts {
+export const VM_SCRATCH_BYTES = 8 * 2 ** 30;
+
+export function vmMemory(profile: Pick<ManagedRunnerProfile, 'runner'>): { guestBytes: number; podBytes: number } {
+  const vm = profile.runner.vm;
+  if (!vm?.enabled) throw new Error('VM runner profile is disabled');
+  const guestBytes = units(profile.runner.resources.runner.limits.memory) + units(vm.guestMemoryExtra);
+  return { guestBytes, podBytes: guestBytes + units(vm.podMemoryExtra) };
+}
+
+export function computeShare(profile: Pick<ManagedRunnerProfile, 'runner'>, vmShape = false): ComputeAmounts {
   const { runner, init } = profile.runner.resources;
+  if (vmShape) return {
+    cpuMillis: units(runner.requests.cpu, 'milli'),
+    memoryBytes: vmMemory(profile).podBytes,
+    ephemeralBytes: VM_SCRATCH_BYTES,
+    pods: 1, attachments: 1, activeUsers: 1, kvmSlots: 1,
+  };
   return {
     cpuMillis: Math.max(units(runner.requests.cpu, 'milli'), units(init.requests.cpu, 'milli')),
     memoryBytes: Math.max(units(runner.requests.memory), units(init.requests.memory)),
@@ -166,6 +182,7 @@ export interface CapacityBudget {
   ephemeralBytes: number;
   pods: number;
   attachments: number;
+  kvmSlots?: number;
   activeUsers: number;
   storageUsableBytes: number;
   storageHeadroomBytes: number;
@@ -179,6 +196,7 @@ export function capacityBudget(profile: Pick<ManagedRunnerProfile, 'capacity'>):
     ephemeralBytes: units(compute.ephemeralStorage),
     pods: compute.pods,
     attachments: compute.attachments,
+    ...(compute.kvmSlots === undefined ? {} : { kvmSlots: compute.kvmSlots }),
     activeUsers: maxActiveUsers,
     storageUsableBytes: units(storage.usable),
     storageHeadroomBytes: units(storage.headroom),
@@ -209,6 +227,8 @@ interface PoolRow {
   ephemeral_bytes: bigint;
   pods: number;
   attachments: number;
+  kvm_slots: number;
+  kvm_slots_reserved: number;
   active_users: number;
   storage_usable_bytes: bigint;
   storage_headroom_bytes: bigint;
@@ -221,9 +241,9 @@ interface PoolRow {
   durable_bytes_reserved: bigint;
 }
 
-const POOL_COLUMNS = Prisma.sql`id::text AS id, revision, cpu_millis, memory_bytes, ephemeral_bytes, pods, attachments, active_users,
+const POOL_COLUMNS = Prisma.sql`id::text AS id, revision, cpu_millis, memory_bytes, ephemeral_bytes, pods, attachments, kvm_slots, active_users,
   storage_usable_bytes, storage_headroom_bytes, cpu_millis_reserved, memory_bytes_reserved, ephemeral_bytes_reserved,
-  pods_reserved, attachments_reserved, active_users_reserved, durable_bytes_reserved`;
+  pods_reserved, attachments_reserved, kvm_slots_reserved, active_users_reserved, durable_bytes_reserved`;
 
 function poolOf(row: PoolRow): CapacityPool {
   return {
@@ -235,6 +255,7 @@ function poolOf(row: PoolRow): CapacityPool {
       ephemeralBytes: Number(row.ephemeral_bytes),
       pods: row.pods,
       attachments: row.attachments,
+      ...(row.kvm_slots ? { kvmSlots: row.kvm_slots } : {}),
       activeUsers: row.active_users,
       storageUsableBytes: Number(row.storage_usable_bytes),
       storageHeadroomBytes: Number(row.storage_headroom_bytes),
@@ -245,6 +266,7 @@ function poolOf(row: PoolRow): CapacityPool {
       ephemeralBytes: Number(row.ephemeral_bytes_reserved),
       pods: row.pods_reserved,
       attachments: row.attachments_reserved,
+      ...(row.kvm_slots || row.kvm_slots_reserved ? { kvmSlots: row.kvm_slots_reserved } : {}),
       activeUsers: row.active_users_reserved,
       durableBytes: Number(row.durable_bytes_reserved),
     },
@@ -261,6 +283,7 @@ export function shortDimensions(pool: CapacityPool, compute: ComputeAmounts | nu
     if (reserved.ephemeralBytes + compute.ephemeralBytes > budget.ephemeralBytes) short.push('ephemeralStorage');
     if (reserved.pods + compute.pods > budget.pods) short.push('pods');
     if (reserved.attachments + compute.attachments > budget.attachments) short.push('attachments');
+    if ((reserved.kvmSlots ?? 0) + (compute.kvmSlots ?? 0) > (budget.kvmSlots ?? 0) && compute.kvmSlots) short.push('kvmSlots');
     if (reserved.activeUsers + compute.activeUsers > budget.activeUsers) short.push('activeUsers');
   }
   if (storage && reserved.durableBytes + storage.durableBytes > budget.storageUsableBytes - budget.storageHeadroomBytes) {
@@ -285,19 +308,19 @@ export async function syncCapacityPool(
 ): Promise<CapacityPool> {
   const [row] = await client.$queryRaw<PoolRow[]>`
     INSERT INTO managed_runner_capacity AS c (
-      id, cluster_key, namespace, cpu_millis, memory_bytes, ephemeral_bytes, pods, attachments, active_users,
+      id, cluster_key, namespace, cpu_millis, memory_bytes, ephemeral_bytes, pods, attachments, kvm_slots, active_users,
       storage_usable_bytes, storage_headroom_bytes, updated_at)
     VALUES (gen_random_uuid(), ${location.clusterKey}, ${location.namespace}, ${b.cpuMillis}, ${b.memoryBytes},
-      ${b.ephemeralBytes}, ${b.pods}, ${b.attachments}, ${b.activeUsers}, ${b.storageUsableBytes}, ${b.storageHeadroomBytes}, now())
+      ${b.ephemeralBytes}, ${b.pods}, ${b.attachments}, ${b.kvmSlots ?? 0}, ${b.activeUsers}, ${b.storageUsableBytes}, ${b.storageHeadroomBytes}, now())
     ON CONFLICT (cluster_key, namespace) DO UPDATE SET
       cpu_millis = EXCLUDED.cpu_millis, memory_bytes = EXCLUDED.memory_bytes, ephemeral_bytes = EXCLUDED.ephemeral_bytes,
-      pods = EXCLUDED.pods, attachments = EXCLUDED.attachments, active_users = EXCLUDED.active_users,
+      pods = EXCLUDED.pods, attachments = EXCLUDED.attachments, kvm_slots = EXCLUDED.kvm_slots, active_users = EXCLUDED.active_users,
       storage_usable_bytes = EXCLUDED.storage_usable_bytes, storage_headroom_bytes = EXCLUDED.storage_headroom_bytes,
       revision = c.revision + 1, updated_at = now()
-    WHERE (c.cpu_millis, c.memory_bytes, c.ephemeral_bytes, c.pods, c.attachments, c.active_users,
+    WHERE (c.cpu_millis, c.memory_bytes, c.ephemeral_bytes, c.pods, c.attachments, c.kvm_slots, c.active_users,
            c.storage_usable_bytes, c.storage_headroom_bytes)
       IS DISTINCT FROM (EXCLUDED.cpu_millis, EXCLUDED.memory_bytes, EXCLUDED.ephemeral_bytes, EXCLUDED.pods,
-           EXCLUDED.attachments, EXCLUDED.active_users, EXCLUDED.storage_usable_bytes, EXCLUDED.storage_headroom_bytes)
+           EXCLUDED.attachments, EXCLUDED.kvm_slots, EXCLUDED.active_users, EXCLUDED.storage_usable_bytes, EXCLUDED.storage_headroom_bytes)
     RETURNING ${POOL_COLUMNS}`;
   if (row) return poolOf(row);
   // Unchanged totals: the conflict updated nothing and returned nothing.
@@ -327,6 +350,7 @@ export async function reserveCapacity(db: Db, poolId: string, compute: ComputeAm
       ephemeral_bytes_reserved = ephemeral_bytes_reserved + ${c.ephemeralBytes},
       pods_reserved = pods_reserved + ${c.pods},
       attachments_reserved = attachments_reserved + ${c.attachments},
+      kvm_slots_reserved = kvm_slots_reserved + ${c.kvmSlots ?? 0},
       active_users_reserved = active_users_reserved + ${c.activeUsers},
       durable_bytes_reserved = durable_bytes_reserved + ${s},
       revision = revision + 1,
@@ -337,6 +361,7 @@ export async function reserveCapacity(db: Db, poolId: string, compute: ComputeAm
       AND ephemeral_bytes_reserved + ${c.ephemeralBytes} <= ephemeral_bytes
       AND pods_reserved + ${c.pods} <= pods
       AND attachments_reserved + ${c.attachments} <= attachments
+      AND (${c.kvmSlots ?? 0} = 0 OR kvm_slots_reserved + ${c.kvmSlots ?? 0} <= kvm_slots)
       AND active_users_reserved + ${c.activeUsers} <= active_users
       AND durable_bytes_reserved + ${s} <= storage_usable_bytes - storage_headroom_bytes`;
   return taken === 1;
@@ -357,6 +382,7 @@ export async function releaseCapacity(db: Db, poolId: string, compute: ComputeAm
       ephemeral_bytes_reserved = ephemeral_bytes_reserved - ${c.ephemeralBytes},
       pods_reserved = pods_reserved - ${c.pods},
       attachments_reserved = attachments_reserved - ${c.attachments},
+      kvm_slots_reserved = kvm_slots_reserved - ${c.kvmSlots ?? 0},
       active_users_reserved = active_users_reserved - ${c.activeUsers},
       durable_bytes_reserved = durable_bytes_reserved - ${s},
       revision = revision + 1,
@@ -390,7 +416,59 @@ export async function growStorageShare(
 export function computeOf(reservation: ManagedRunnerReservation | null): ComputeAmounts | null {
   const c = reservation?.compute;
   if (!c) return null;
-  return { cpuMillis: c.cpuMillis, memoryBytes: c.memoryBytes, ephemeralBytes: c.ephemeralBytes, pods: c.pods, attachments: c.attachments, activeUsers: c.activeUsers };
+  return { cpuMillis: c.cpuMillis, memoryBytes: c.memoryBytes, ephemeralBytes: c.ephemeralBytes, pods: c.pods, attachments: c.attachments, activeUsers: c.activeUsers, ...(c.kvmSlots ? { kvmSlots: c.kvmSlots } : {}) };
+}
+
+/**
+ * While a selected shape waits for an idle restart, hold enough for either shape. The recorded shape
+ * still describes the live generation. The ordinary stop releases this share before the next admission.
+ */
+export async function reserveShapeChange(
+  db: Db, poolId: string, reservation: ManagedRunnerReservation | null, wanted: ComputeAmounts,
+): Promise<{ reservation: ManagedRunnerReservation | null } | null> {
+  const held = reservation?.compute;
+  if (!held) {
+    if (!(await reserveCapacity(db, poolId, wanted, null))) return null;
+    await releaseCapacity(db, poolId, wanted, null);
+    return { reservation };
+  }
+  const currentVm = held.vmShape ?? !!held.kvmSlots;
+  // A change cancelled before the old instance drains gives its pending overhead back immediately.
+  if (currentVm === !!wanted.kvmSlots && held.shapeExtra) {
+    const { shapeExtra, vmShape, ...current } = held;
+    await releaseCapacity(db, poolId, shapeExtra, null);
+    return { reservation: {
+      ...reservation!,
+      compute: {
+        ...current,
+        cpuMillis: current.cpuMillis - shapeExtra.cpuMillis,
+        memoryBytes: current.memoryBytes - shapeExtra.memoryBytes,
+        ephemeralBytes: current.ephemeralBytes - shapeExtra.ephemeralBytes,
+        kvmSlots: (current.kvmSlots ?? 0) - (shapeExtra.kvmSlots ?? 0),
+      },
+    } };
+  }
+  if (currentVm === !!wanted.kvmSlots) return { reservation };
+  const extra: ComputeAmounts = {
+    cpuMillis: Math.max(0, wanted.cpuMillis - held.cpuMillis),
+    memoryBytes: Math.max(0, wanted.memoryBytes - held.memoryBytes),
+    ephemeralBytes: Math.max(0, wanted.ephemeralBytes - held.ephemeralBytes),
+    pods: 0, attachments: 0, activeUsers: 0,
+    kvmSlots: Math.max(0, (wanted.kvmSlots ?? 0) - (held.kvmSlots ?? 0)),
+  };
+  if (Object.values(extra).some(v => v > 0) && !(await reserveCapacity(db, poolId, extra, null))) return null;
+  return { reservation: {
+    ...reservation!,
+    compute: {
+      ...held,
+      vmShape: currentVm,
+      shapeExtra: extra,
+      cpuMillis: held.cpuMillis + extra.cpuMillis,
+      memoryBytes: held.memoryBytes + extra.memoryBytes,
+      ephemeralBytes: held.ephemeralBytes + extra.ephemeralBytes,
+      kvmSlots: (held.kvmSlots ?? 0) + (extra.kvmSlots ?? 0),
+    },
+  } };
 }
 
 /** Whether a mapping holds a compute share. */
@@ -425,6 +503,7 @@ const DIMENSION_NAMES: Record<CapacityDimension, string> = {
   pods: 'runner slots',
   attachments: 'volume attachments',
   activeUsers: 'active managed users',
+  kvmSlots: 'KVM slots',
   storage: 'storage pool space',
 };
 
@@ -434,5 +513,5 @@ function shortNames(short: readonly CapacityDimension[]): string {
 
 /** Whether `compute` alone is more CPU or memory than the pool's whole budget: it cannot be admitted until that changes. */
 export function exceedsBudget(pool: CapacityPool, compute: ComputeAmounts | null): boolean {
-  return !!compute && (compute.cpuMillis > pool.budget.cpuMillis || compute.memoryBytes > pool.budget.memoryBytes);
+  return !!compute && (compute.cpuMillis > pool.budget.cpuMillis || compute.memoryBytes > pool.budget.memoryBytes || (compute.kvmSlots ?? 0) > (pool.budget.kvmSlots ?? 0));
 }

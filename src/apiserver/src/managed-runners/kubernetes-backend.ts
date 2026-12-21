@@ -40,7 +40,7 @@ import {
   type StorageAmounts,
 } from './managed-runner-capacity';
 import { observedStop, readFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
 import {
   MANAGED_POD_TERMINATION_GRACE_SECONDS,
   MANAGED_STOP_REPORT_FINALIZER,
@@ -48,7 +48,8 @@ import {
   RUNNER_ANNOTATION,
   bootstrapCredentialOf,
   buildDriveMountSecret,
-  buildManagedPod,
+  buildManagedRunnerPod,
+  isManagedVmPod,
   driveMountSecretName,
   buildManagedPvc,
   buildManagedSecret,
@@ -156,7 +157,7 @@ function exitOf(pod: Pod): ManagedInstance['exit'] {
   const all = [...ended(pod.status?.initContainerStatuses), ...runner];
   if (all.length === 0) return storageFull ? { code: null, outOfMemory: false, storageFull } : null;
   return {
-    code: (runner[0] ?? all[0]).exitCode ?? null,
+    code: (isManagedVmPod(pod) ? runner[0]?.exitCode : (runner[0] ?? all[0]).exitCode) ?? null,
     outOfMemory: all.some((t) => t.reason === 'OOMKilled' && t.exitCode === 137),
     ...(storageFull ? { storageFull } : {}),
   };
@@ -218,9 +219,10 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
   const terminated = podTerminated(pod);
   const previous = podImages(pod).find((made) => made !== image);
   const initContainers = Array.isArray(pod.spec.initContainers) ? pod.spec.initContainers : [];
-  const omittedVolumeInit = !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
+  const omittedVolumeInit = !isManagedVmPod(pod) && !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
   return {
     name: pod.metadata.name,
+    ...(isManagedVmPod(pod) ? { vmShape: true as const } : {}),
     uid: pod.metadata.uid!,
     node: pod.spec.nodeName ?? null,
     phase: pod.status?.phase,
@@ -287,7 +289,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   }
 
   computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
-    return computeShare(sizedProfile(this.profile, mapping));
+    return computeShare(sizedProfile(this.profile, mapping), selectsVm(this.profile, mapping));
   }
 
   standardSize(): ManagedRunnerSizeAmounts {
@@ -411,12 +413,15 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return secret ? credentialOf(secret) : null;
   }
 
-  async issueCredential(mapping: ManagedRunner, token: string): Promise<KubeCredential> {
-    return credentialOf(await this.createOrReadBack(this.kube.secrets, buildManagedSecret(this.identity(mapping), token)));
+  async issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<KubeCredential> {
+    return credentialOf(await this.createOrReadBack(this.kube.secrets, buildManagedSecret(this.identity(mapping), token, driveToken)));
   }
 
   credentialProblem(credential: KubeCredential, mapping: ManagedRunner): string | null {
-    return secretIdentityProblem(credential.secret, this.identity(mapping));
+    const problem = secretIdentityProblem(credential.secret, this.identity(mapping));
+    if (problem) return problem;
+    if (selectsVm(this.profile, mapping) && !credential.secret.data?.['drive-token']) return 'the VM bootstrap Secret carries no drive credential';
+    return null;
   }
 
   async removeCredential(mapping: ManagedRunner, credential: KubeCredential): Promise<void> {
@@ -428,6 +433,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   async readInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance | null> {
     const pod = await this.kube.pods.get(managedPodName(mapping.runnerId));
     if (!pod) return null;
+    if (isManagedVmPod(pod)) {
+      const vm = this.profile.runner.vm;
+      return instanceOf(pod, vm?.enabled ? vm.image : podImages(pod)[0]);
+    }
     const { image, revision, version } = this.pinned(channel);
     return instanceOf(pod, image, revision, version);
   }
@@ -438,7 +447,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
   async requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+    const probe = buildManagedRunnerPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+      vmShape: mapping.vmShape, volumeInitializedAt: mapping.volumeInitializedAt,
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image: this.pinned(channel).image,
     });
@@ -456,11 +466,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   async createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance> {
     const { image } = this.pinned(channel);
-    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+    const pod = buildManagedRunnerPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+      vmShape: mapping.vmShape, volumeInitializedAt: mapping.volumeInitializedAt,
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image,
     });
-    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), image);
+    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), isManagedVmPod(pod) ? podImages(pod)[0] : image);
   }
 
   /** A Pod under the fixed name that is not this generation's template. (One that replaced the
