@@ -88,7 +88,7 @@ class Case:
 class VM:
     """One boot. script is what runs in the runner's place; None is the image's own runner, with no initramfs."""
 
-    def __init__(self, case, number, script=None, args="", cpus=2, memory=2048, asked=None):
+    def __init__(self, case, number, script=None, args="", cpus=2, memory=2048, asked=None, before_init=""):
         self.case, self.lines, self.changed = case, [], threading.Condition()
         self.dir = case.work / f"boot{number}"
         self.dir.mkdir()
@@ -106,7 +106,7 @@ class VM:
         if script is None:
             line += "root=/dev/pmem0 ro rootfstype=erofs rootflags=dax=always init=/usr/sbin/orbit-vm-init"
         else:
-            command += ["--initramfs", self.initramfs(script)]
+            command += ["--initramfs", self.initramfs(script, before_init)]
         disks = [f"vhost_user=on,socket={blk},num_queues={cpus},queue_size=256"]
         if (case.work / "config.img").exists():
             disks.append(f"path={case.work}/config.img,readonly=on,image_type=raw")
@@ -118,7 +118,7 @@ class VM:
         self.reader = threading.Thread(target=self.read)
         self.reader.start()
 
-    def initramfs(self, script):
+    def initramfs(self, script, before_init):
         tree = self.dir / "initramfs"
         for name in ("bin", "proc", "dev", "root"):
             (tree / name).mkdir(parents=True)
@@ -136,8 +136,7 @@ mkdir /root/mnt/real && mount --bind /root/usr/local/bin /root/mnt/real
 cp /orbit /runner /root/mnt/ && chmod 0755 /root/mnt/orbit
 mount --bind /root/mnt/orbit /root/usr/local/bin/orbit
 umount /proc
-exec switch_root /root /usr/sbin/orbit-vm-init
-""")
+""" + before_init + "\nexec switch_root /root /usr/sbin/orbit-vm-init\n")
         for name in ("init", "orbit", "bin/busybox"):
             (tree / name).chmod(0o755)
         archive = self.dir / "initramfs.cpio"
@@ -480,32 +479,45 @@ echo IDLE; exec sleep infinity""", args="orbit.format=1")
         vm.kill()
 
 
+CLOCK_READINGS = "exec {never}<> <(:); while :; do echo \"%s $EPOCHREALTIME\"; read -t 0.25 -u $never; done"
+
+
+def clock_offsets(vm, mark):
+    """[(time, host minus guest in ms)], one for every 5 s of the script's 'MARK TIME' lines. A line takes some time to
+    reach the host, up to a second when the host is busy and never less than none, so the quickest of a window's twenty
+    is the closest. A clock that is really off stays off through a window: it is slewed by 0.5 ms a second."""
+    windows = {}
+    for came, line in vm.lines:
+        if re.fullmatch(mark + r" \d+\.\d+", line):
+            late = (came - float(line[2:])) * 1000
+            window = int(came // 5)
+            windows[window] = min(windows.get(window, late), late)
+    return [(window * 5, late) for window, late in sorted(windows.items())]
+
+
 def case_clock(case):
     """The guest's clock against the host's: the runner prints its time, and the host notes when it came."""
     case.make_volume(1024)
     case.config_disk()
-    vm = case.boot(script="while :; do for i in {1..20}; do echo \"C $EPOCHREALTIME\"; done; sleep 30; done", args="orbit.format=1")
+    vm = case.boot(script=CLOCK_READINGS % "C", args="orbit.format=1",
+                   before_init="chroot /root timeout 3 bash -c '" + CLOCK_READINGS % "B" + "'")
     try:
         time.sleep(CLOCK_MINUTES * 60 + 20)
         vm.press_power_button()
         vm.end()
     finally:
         vm.kill()
-    # A line takes some time to reach the host, never less than none. The quickest of 20 is the closest reading.
-    bursts = []
-    for came, line in vm.lines:
-        if re.fullmatch(r"C \d+\.\d+", line):
-            late = (came - float(line[2:])) * 1000
-            if bursts and came - bursts[-1][0] < 10:
-                bursts[-1][1] = min(bursts[-1][1], late)
-            else:
-                bursts.append([came, late])
-    case.say(next((line for _, line in vm.lines if "clock: was" in line), "no word of the clock at boot"))
-    minutes = (bursts[-1][0] - bursts[0][0]) / 60
-    offsets = [late for _, late in bursts]
+    before = min(late for _, late in clock_offsets(vm, "B"))
+    case.say(f"before init set the clock, the same reading says it was {before:.2f} ms behind the host's")
+    for _, line in vm.lines:
+        if "clock: " in line:
+            case.say(line)
+    readings = clock_offsets(vm, "C")
+    minutes = (readings[-1][0] - readings[0][0]) / 60
+    offsets = [late for _, late in readings]
     case.say(f"{len(offsets)} readings over {minutes:.1f} min, host minus guest in ms: " + " ".join(f"{late:.2f}" for late in offsets))
     case.check(f"over {CLOCK_MINUTES} minutes the clock stayed within 10 ms of the host's (furthest {max(offsets, key=abs):.2f} ms)",
-               minutes >= CLOCK_MINUTES - 0.5 and len(offsets) >= 2 * CLOCK_MINUTES - 2 and max(map(abs, offsets)) < 10)
+               minutes >= CLOCK_MINUTES and len(offsets) >= 12 * CLOCK_MINUTES and max(map(abs, offsets)) < 10)
 
 
 CASES = {name[5:].replace("_", "-"): run for name, run in list(globals().items()) if name.startswith("case_")}
