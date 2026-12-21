@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 
 import { RUNNER_DISK_BELOW_FLOOR, sessionDiskHoldSql } from '../common/runner-disk-gate';
+import { RUNNER_DISK_BUSY, sessionDiskPressureHoldSql } from '../common/runner-disk-pressure-gate';
 import { RUNNER_MEMORY_LOW, runnerMemoryLowSql } from '../common/runner-memory-gate';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import {
@@ -48,6 +49,10 @@ export function queuedReasonSql(): Prisma.Sql {
               -- capacity: a free slot would not start this session, and Run now does not lift it on a Cloud Runner.
               WHEN ${runnerMemoryLowSql('r')}
                 THEN ${RUNNER_MEMORY_LOW}::text
+              -- Saturated disk (runner-disk-pressure-gate.ts): holds never-run sessions on a busy runner while
+              -- I/O full avg60 is above the hold threshold, releasing on recovery, at 15 minutes, or on Start anyway.
+              WHEN ${sessionDiskPressureHoldSql('s')}
+                THEN ${RUNNER_DISK_BUSY}::text
               -- Turns plus the slots other sessions' background jobs hold: what the runner itself
               -- admits against, and the claim's own gate (runnerBackgroundHeldSessions). Turns alone read
               -- 10 of 16 on a machine whose other 6 slots were held by bg_run jobs, and this row said

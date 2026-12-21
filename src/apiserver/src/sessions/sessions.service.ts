@@ -66,7 +66,7 @@ import {
 } from './session-turn-state';
 import { deriveSessionPhase, readOneSessionPhaseFields, readSessionPhaseFields } from './session-phase';
 import { CLEARED_RUNNING_WORK, KEEP_BACKGROUND_WORK_END_CONTENT } from './running-work';
-import { releaseLostRun } from './lost-runner-run';
+import { isHeldForLostRunner, releaseLostRun } from './lost-runner-run';
 import { resolveLegacyArtifactPath, runEventPayloadMentions } from './legacy-artifact-path';
 import { isWorktreeArtifactPath, readWorktreeArtifactRequest, worktreeFileAnswerKey } from './worktree-artifact';
 import { isOrbitAuthoredTurn, isOrbitAuthoredTurnOf, openingTurnId, openingTurnKey } from './orbit-authored-turn';
@@ -3495,9 +3495,15 @@ export class SessionsService {
       orderBy: [{ lastTurnAt: 'desc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    const engines = await sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId })));
-    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) =>
-      withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })));
+    const [engines, phases] = await Promise.all([
+      sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId }))),
+      readSessionPhaseFields(this.prisma, sessions.map((session) => session.id)),
+    ]);
+    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) => ({
+      ...withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })),
+      // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+      ...phases.get(session.id),
+    }));
   }
 
   /**
@@ -3640,7 +3646,8 @@ export class SessionsService {
       wakeups: await readSessionWakeups(this.prisma, id),
       ...(landing ? { landing } : {}),
     }, landing);
-    return worded;
+    // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+    return { ...worded, ...(await readOneSessionPhaseFields(this.prisma, id)) };
   }
 
   /**
@@ -6750,6 +6757,8 @@ export class SessionsService {
       lifecycleState: stateful.lifecycleState,
       filingState: stateful.filingState,
       ...phase,
+      // The class and code only: the provider's own words can name the owner's account, as the error can.
+      ...(phase?.failureReason ? { failureReason: { ...phase.failureReason, said: null } } : {}),
       createdAt: session.createdAt,
     };
   }
@@ -9111,6 +9120,9 @@ export class SessionsService {
           // promised, so the session stops reading as on its way to one.
           retryAt: null,
           retryClaimedAt: null,
+          // A run held for its lost runner goes on with this turn: losing the runner is no failure of it any more, as a
+          // revive clears it (sessions/lost-runner-run.ts).
+          ...(isHeldForLostRunner(session) ? { error: null, ...CLEARED_RUN_FAILURE } : {}),
           ...(accountMove ?? {}),
           ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting
             ? {

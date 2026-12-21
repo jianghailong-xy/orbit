@@ -409,6 +409,7 @@ export const ENGINE_SESSION_DOORS: Readonly<Record<string, string>> = {
   'POST /runner/sessions/:id/artifacts/result': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/approvals': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/background-wake': 'RunnerApiController.assertSessionOwnership',
+  'POST /runner/sessions/:id/acceptance-preflight': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/notify': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/reply-file-wake': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/scheduled-wakeup': 'RunnerApiController.assertSessionOwnership',

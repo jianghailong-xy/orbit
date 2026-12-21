@@ -4,6 +4,7 @@
  */
 
 import type { SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionFailureReason } from './sessionFailureReason';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionActivity } from './task-run-reason';
 import type { TurnTranslation } from './translation';
@@ -62,6 +63,9 @@ export interface GuestSessionSummary {
   holdReason?: SessionHoldReason | null;
   endReason?: string | null;
   workFinished?: boolean;
+  /** The failure the session's row carries (sessionFailureReason): its class, code, the provider's words and whether
+   *  a retry is offered; null when it carries none. Absent from an older control plane. */
+  failureReason?: SessionFailureReason | null;
   /** Runner-hosted jobs and shells still running, the other input of the Background mark (SessionBackgroundFields);
    *  absent from an older server. */
   runningBgCount?: number;

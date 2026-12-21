@@ -17,6 +17,8 @@ export interface MachinePlacement {
   assignedRunnerId?: string;
   forkRunnerId?: string;
   taskId?: string;
+  /** The silent runner a lost run is being replaced from: never a candidate for its replacement. */
+  silentRunnerId?: string;
   /** Only an explicit pick at the owner's create door can use a manual machine. */
   ownerPick: boolean;
 }
@@ -31,6 +33,15 @@ export function forkRunnerNotAttached() {
 
 export function machineManualOnly(name: string) {
   return new ConflictException({ code: 'MACHINE_MANUAL_ONLY', message: `${name} is set to manual-only and cannot be scheduled by an agent.` });
+}
+
+/** A lost run is not replaced on the runner that went silent: with nowhere else to start, it waits for that runner. */
+export function lostRunnerStillSilent() {
+  return new ConflictException({
+    code: 'LOST_RUNNER_STILL_SILENT',
+    message: 'The runner this run was on is still not answering, and no other machine of this workspace can start it now. '
+      + 'The same session resumes when the runner is back.',
+  });
 }
 
 function priority(a: Machine, b: Machine): number {
@@ -60,7 +71,9 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
     }
     return [target];
   }
-  const candidates = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId));
+  const automatic = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId));
+  const candidates = automatic.filter(m => m.runnerId !== placement.silentRunnerId);
+  if (automatic.length && !candidates.length) throw lostRunnerStillSilent();
   if (!candidates.length) {
     throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no machine available for automatic selection.' });
   }

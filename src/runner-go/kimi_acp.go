@@ -1113,6 +1113,7 @@ func kimiPromptText(agent AgentExecConfig, shape SessionShape, text string) stri
 type kimiPreparedPrompt struct {
 	blocks []map[string]interface{}
 	refs   []map[string]interface{}
+	failed []string
 }
 
 // prepareKimiPrompt builds the prompt for one turn. It carries Orbit's instructions when instructions says the
@@ -1121,10 +1122,12 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 	blocks := []map[string]interface{}{}
 	refs := []map[string]interface{}{}
 	writtenPaths := []string{}
+	var failed []string
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		if att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
@@ -1138,6 +1141,7 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 			path, writeErr := writeUpload(job.SessionID, att.FileName, att.ID, data)
 			if writeErr != nil {
 				logln("attachment write failed for", job.SessionID, att.ID+":", writeErr)
+				failed = append(failed, attachmentFailureName(att))
 				continue
 			}
 			writtenPaths = append(writtenPaths, path)
@@ -1152,19 +1156,16 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 	if len(writtenPaths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(writtenPaths), strings.Join(writtenPaths, ", "))
-		if feedText != "" {
-			feedText = note + "\n\n" + feedText
-		} else {
-			feedText = note
-		}
+		feedText = prependPromptNote(note, feedText)
 	}
+	feedText = prependPromptNote(attachmentFailurePromptNote(failed), feedText)
 	if instructions.due() {
 		feedText = kimiPromptText(job.instructionAgent(), job.sessionShape(orbitCLIExecutable()), feedText)
 	}
 	if feedText != "" || len(blocks) == 0 {
 		blocks = append(blocks, map[string]interface{}{"type": "text", "text": feedText})
 	}
-	return kimiPreparedPrompt{blocks: blocks, refs: refs}
+	return kimiPreparedPrompt{blocks: blocks, refs: refs, failed: failed}
 }
 
 type kimiActiveTurn struct {
@@ -1491,6 +1492,11 @@ const kimiQuotaExhaustedError = "APIProviderQuotaExhaustedError"
 // same way. Reported failed with no engine turn behind it (numTurns 0), which is the shape the
 // control plane re-sends on its own retry ladder instead of redelivering at once.
 const kimiNoTurn = "Kimi Code did not run this turn: the prompt was accepted without a turn starting"
+
+// kimiRefused is the reason of a turn Kimi ended as refused, which comes with no words of its own: a prompt the ACP
+// answered with the refusal stop reason, or a Kimi Server turn that ended filtered or blocked (with that word added).
+// Without it the control plane took the agent's last reply for the failure's reason.
+const kimiRefused = "Kimi Code refused this turn"
 
 // kimiTurnOutcomeWait bounds how long a turn's end is looked for in its wire once the prompt is
 // answered: Kimi writes that record a moment after it answers — within 70 ms on kimi 2.1.1.
@@ -1987,15 +1993,16 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 		numTurns := 1
 		var errorText string
 		if done.err != nil {
+			// Sent as the error too: a reply the record recovers below takes the result's place.
 			status, subtype = stFailed, "error"
 			resultText = done.err.Error()
-			emit(evError, map[string]interface{}{"message": resultText})
+			errorText = resultText
 		} else {
 			switch strings.ToLower(firstString(done.result, "stopReason", "stop_reason")) {
 			case "cancelled":
 				status, subtype = stInterrupted, "interrupted"
 			case "refusal":
-				status, subtype = stFailed, "refusal"
+				status, subtype, errorText = stFailed, "refusal", kimiRefused
 			default:
 				switch {
 				case done.outcome.failure != "":
@@ -2157,6 +2164,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				inbox.markInflight(resp.TurnID)
 				prepared := prepareKimiPrompt(ctx, t, job, resp, pendingShellCtx, instructions)
 				pendingShellCtx = nil
+				emitAttachmentFailureNotice(emit, prepared.failed)
 				userEvent := map[string]interface{}{"text": resp.Content}
 				if len(prepared.refs) > 0 {
 					userEvent["attachments"] = prepared.refs
