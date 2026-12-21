@@ -241,7 +241,11 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 					"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
 				})
 			}
-			emit(evTurnEnd, codexTurnEndPayload(result, 1, 0, job))
+			numTurns := 1
+			if result.Status == stFailed && !result.PromptAcknowledged && currentRuntimeSessionID(job) == "" {
+				numTurns = 0
+			}
+			emit(evTurnEnd, codexTurnEndPayload(result, numTurns, 0, job))
 			liveFiles, livePatches := liveDiff(job.WT)
 			liveBaseSha := job.WT.baseSha()
 			if err := completeTurn(TurnCompleteRequest{
@@ -250,7 +254,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 				Result:           result.Result,
 				Error:            codexTurnError(result),
 				Subtype:          result.Subtype,
-				NumTurns:         1,
+				NumTurns:         numTurns,
 				CostUsd:          0,
 				Usage:            result.Usage,
 				RuntimeSessionID: currentRuntimeSessionID(job),

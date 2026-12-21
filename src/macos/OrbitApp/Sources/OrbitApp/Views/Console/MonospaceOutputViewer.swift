@@ -21,13 +21,16 @@ import UIKit
 /// Width of the iOS scrub rail, and the right text inset that keeps output from running under it.
 private let outputRailWidth: CGFloat = 24
 
-/// A fetched file opened in `MonospaceOutputViewer` from a surface (such as an inline prose link)
-/// whose own view lives inside a recycled list cell and cannot host a presentation itself.
+/// A fetched file opened in `MonospaceOutputViewer` (see `textFilePreview`). A surface inside a recycled
+/// list cell (an inline prose link, an attachment chip) hands it to `openTextFilePreview` instead of
+/// hosting the presentation itself.
 struct TextFilePreviewTarget: Identifiable {
     let id = UUID()
     let preview: TextFilePreview
     let data: Data
     let title: String
+    /// The session the file belongs to, set by a presenter outside the transcript's environment.
+    var sessionPreview: SessionImagePreview? = nil
 }
 
 private struct OpenTextFilePreviewKey: EnvironmentKey {
@@ -42,6 +45,28 @@ extension EnvironmentValues {
 }
 
 extension View {
+    /// The one text-file viewer: a transcript's host presents it for every row, and a chip or file link
+    /// outside a transcript presents its own.
+    func textFilePreview(_ target: Binding<TextFilePreviewTarget?>, app: AppModel?) -> some View {
+        let file = target.wrappedValue
+        return monospaceOutputViewer(
+            isPresented: Binding(
+                get: { target.wrappedValue != nil },
+                set: { if !$0 { target.wrappedValue = nil } }
+            ),
+            text: file?.preview.text ?? "",
+            lineCount: file?.preview.lineCount ?? 0,
+            title: file?.title ?? "File",
+            previewKind: file?.preview.kind ?? .plain,
+            sessionPreview: file?.sessionPreview,
+            onOpenFile: {
+                if let file, !FileHandoff.deliver(file.data, named: file.title, app: app) {
+                    app?.showToast("Couldn't open that file", detail: file.title, tone: .error)
+                }
+            }
+        )
+    }
+
     @ViewBuilder
     func monospaceOutputViewer(
         isPresented: Binding<Bool>,
@@ -50,18 +75,21 @@ extension View {
         title: String = "Tool output",
         isMarkdown: Bool = false,
         previewKind: TextFilePreview.Kind? = nil,
+        sessionPreview: SessionImagePreview? = nil,
         onOpenFile: (() -> Void)? = nil
     ) -> some View {
         let resolvedKind = previewKind ?? (isMarkdown ? .markdown : .plain)
         #if os(iOS)
         fullScreenCover(isPresented: isPresented) {
             MonospaceOutputViewer(text: text, lineCount: lineCount, title: title,
-                                  previewKind: resolvedKind, onOpenFile: onOpenFile)
+                                  previewKind: resolvedKind, sessionPreview: sessionPreview,
+                                  onOpenFile: onOpenFile)
         }
         #else
         sheet(isPresented: isPresented) {
             MonospaceOutputViewer(text: text, lineCount: lineCount, title: title,
-                                  previewKind: resolvedKind, onOpenFile: onOpenFile)
+                                  previewKind: resolvedKind, sessionPreview: sessionPreview,
+                                  onOpenFile: onOpenFile)
         }
         #endif
     }
@@ -72,9 +100,10 @@ private struct MonospaceOutputViewer: View {
     let lineCount: Int
     let title: String
     let previewKind: TextFilePreview.Kind
+    let sessionPreview: SessionImagePreview?
     let onOpenFile: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.sessionImagePreview) private var sessionPreview
+    @Environment(\.sessionImagePreview) private var envSessionPreview
     @State private var copied = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var showingSource = false
@@ -258,7 +287,7 @@ private struct MonospaceOutputViewer: View {
     /// Images in a file open above this reader, which already covers the console's own presenter.
     /// Keep the session identity so images named by artifact path remain fetchable.
     private var fileImagePreview: SessionImagePreview? {
-        guard let sessionPreview else { return nil }
+        guard let sessionPreview = sessionPreview ?? envSessionPreview else { return nil }
         return SessionImagePreview(
             consoleID: sessionPreview.consoleID, sessionID: sessionPreview.sessionID, ns: previewNS,
             open: { key, images, index in

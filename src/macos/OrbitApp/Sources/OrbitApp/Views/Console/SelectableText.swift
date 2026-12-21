@@ -146,6 +146,7 @@ struct SelectableText: UIViewRepresentable {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
     @Environment(\.sessionFindHighlight) private var findHighlight
+    @Environment(\.colorScheme) private var colorScheme
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -161,6 +162,7 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
         hasher.combine(findHighlight)
+        hasher.combine(colorScheme)
         return hasher.finalize()
     }
 
@@ -356,9 +358,7 @@ struct SelectableText: UIViewRepresentable {
             let isFileRef = run.link.map { AttachmentLink.isFileReference($0) } == true
 
             var font = base
-            if isFileRef {
-                font = fileChipFont(matching: base)
-            } else if isCode {
+            if isCode && !isFileRef {
                 font = monoFont(matching: base, scale: 0.88, weight: isStrong ? .medium : .regular)
             } else if isStrong && isItalic {
                 font = base.withWeight(.semibold).withTraits(.traitItalic)
@@ -380,20 +380,21 @@ struct SelectableText: UIViewRepresentable {
             let runStart = result.length
             if let link = run.link {
                 if isFileRef {
-                    // A source or attachment link is a compact paperclip chip on the baseline,
-                    // keeping taps active when the session can serve the bytes without loud blue
-                    // underlined link styling overpowering surrounding prose.
+                    // An inline source or attachment link reads like a task citation: a paperclip
+                    // icon joined with a narrow no-break space (`U+202F`) and link-tinted text,
+                    // with no pill or border. Unreachable paths stay muted secondary ink.
                     let servesAttachment = AttachmentLink.attachmentID(link) != nil
                     let servesArtifact: Bool
                     if let sessionID = sessionPreview?.sessionID,
-                       AttachmentLink.runnerArtifactPath(link, sessionID: sessionID) != nil {
+                       AttachmentLink.runnerArtifactPath(link, sessionID: sessionID) != nil
+                           || AttachmentLink.checkoutRelativeFilePath(link.absoluteString) != nil {
                         servesArtifact = true
                     } else {
                         servesArtifact = false
                     }
                     let tappable = servesAttachment || servesArtifact
-                    attrs[.orbitInlineChip] = InlineChipKind.file.rawValue
-                    attrs[.foregroundColor] = tappable ? UIColor.transcriptInk : ProseInk.secondary.uiColor
+                    let fileTint = tappable ? UIColor.tintColor : ProseInk.secondary.uiColor
+                    attrs[.foregroundColor] = fileTint
                     attrs[.underlineStyle] = 0
                     if tappable {
                         attrs[.link] = link
@@ -402,14 +403,29 @@ struct SelectableText: UIViewRepresentable {
                         let clip = paperclip(
                             font: font,
                             para: para,
-                            tint: tappable ? UIColor.tintColor.withAlphaComponent(0.75) : ProseInk.secondary.uiColor,
-                            chipKind: .file
+                            tint: fileTint,
+                            link: tappable ? link : nil
                         )
                         result.append(clip)
                     }
                 } else if ReferenceLink.isInert(link) || ExternalLink.isDead(link) {
                     // A project or task list this app has no screen for, or a link that may not
                     // leave the app: its words read as prose.
+                } else if let refKind = ComposerReferenceKind.from(url: link) {
+                    // An inline Orbit reference reads as the composer's chip does: its kind's icon,
+                    // then the title in the link colour, with no pill (web `.md-reference` parity).
+                    attrs[.link] = link
+                    attrs[.foregroundColor] = UIColor.tintColor
+                    attrs[.underlineStyle] = 0
+                    if link != previousLink {
+                        result.append(referenceIcon(
+                            kind: refKind,
+                            font: font,
+                            para: para,
+                            tint: UIColor.tintColor,
+                            link: link
+                        ))
+                    }
                 } else {
                     attrs[.link] = link
                     attrs[.foregroundColor] = UIColor.tintColor
@@ -417,17 +433,7 @@ struct SelectableText: UIViewRepresentable {
             }
             previousLink = run.link
             result.append(NSAttributedString(string: piece, attributes: attrs))
-            if isFileRef {
-                if let last = chipSpans.last, last.kind == .file,
-                   last.range.location + last.range.length == runStart {
-                    chipSpans[chipSpans.count - 1].range = NSRange(
-                        location: last.range.location,
-                        length: result.length - last.range.location
-                    )
-                } else {
-                    chipSpans.append((NSRange(location: runStart, length: result.length - runStart), .file))
-                }
-            } else if isCode, seg.codeBackground, result.length > runStart {
+            if isCode, seg.codeBackground, !isFileRef, result.length > runStart {
                 chipSpans.append((NSRange(location: runStart, length: result.length - runStart), .code))
             }
         }
@@ -488,11 +494,12 @@ struct SelectableText: UIViewRepresentable {
         return run
     }
 
-    /// The paperclip that opens an inline file reference chip, sized to the surrounding type and
+    /// The paperclip that opens an inline file reference, sized to the surrounding type and
     /// sitting on the baseline (a symbol image otherwise lays out from its own origin and rides high).
+    /// Joined with a narrow no-break space (`U+202F`) so the glyph never orphans across a line break.
     private func paperclip(font: UIFont, para: NSParagraphStyle,
                            tint: UIColor = ProseInk.secondary.uiColor,
-                           chipKind: InlineChipKind? = nil) -> NSAttributedString {
+                           link: URL? = nil) -> NSAttributedString {
         let attachment = NSTextAttachment()
         let symbolFont = UIFont.systemFont(ofSize: max(11, font.pointSize * 0.86), weight: .regular)
         if let glyph = UIImage(systemName: "paperclip", withConfiguration: UIImage.SymbolConfiguration(font: symbolFont))?
@@ -502,11 +509,36 @@ struct SelectableText: UIViewRepresentable {
             attachment.bounds = CGRect(x: 0, y: yOffset, width: glyph.size.width, height: glyph.size.height)
         }
         let clip = NSMutableAttributedString(attachment: attachment)
-        clip.append(NSAttributedString(string: "\u{2009}"))   // thin space between clip and label
+        clip.append(NSAttributedString(string: "\u{202F}"))   // narrow no-break space keeps clip glued to label
         var attrs: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: para]
-        if let chipKind { attrs[.orbitInlineChip] = chipKind.rawValue }
+        if let link { attrs[.link] = link }
         clip.addAttributes(attrs, range: NSRange(location: 0, length: clip.length))
         return clip
+    }
+
+    /// Leading SF Symbol for an inline Orbit reference (`orbit-session:`, `orbit-task:`, …),
+    /// matching web's `.md-reference-icon`: sized to the surrounding type, tinted in the link
+    /// colour, and followed by a thin space stripped with U+FFFC on Copy.
+    private func referenceIcon(kind: ComposerReferenceKind, font: UIFont, para: NSParagraphStyle,
+                               tint: UIColor, link: URL) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        let symbolFont = UIFont.systemFont(ofSize: max(11, round(font.pointSize * 0.86)), weight: .regular)
+        if let glyph = UIImage(systemName: kind.symbolName, withConfiguration: UIImage.SymbolConfiguration(font: symbolFont))?
+            .withTintColor(tint, renderingMode: .alwaysOriginal) {
+            attachment.image = glyph
+            let yOffset = (font.capHeight - glyph.size.height) / 2
+            attachment.bounds = CGRect(x: 0, y: yOffset, width: glyph.size.width, height: glyph.size.height)
+        }
+        let icon = NSMutableAttributedString(attachment: attachment)
+        icon.append(NSAttributedString(string: "\u{2009}"))
+        icon.addAttributes([
+            .font: font,
+            .paragraphStyle: para,
+            .link: link,
+            .foregroundColor: tint,
+            .underlineStyle: 0,
+        ], range: NSRange(location: 0, length: icon.length))
+        return icon
     }
 
     private func baseFont(for role: ProseRole) -> UIFont {
@@ -526,11 +558,6 @@ struct SelectableText: UIViewRepresentable {
     private func monoFont(matching f: UIFont, scale: CGFloat = 0.88, weight: UIFont.Weight = .regular) -> UIFont {
         let scaled = round(f.pointSize * scale * 2) / 2
         return UIFont.monospacedSystemFont(ofSize: scaled, weight: weight)
-    }
-
-    private func fileChipFont(matching f: UIFont) -> UIFont {
-        let scaled = round(f.pointSize * 0.88 * 2) / 2
-        return UIFont.systemFont(ofSize: scaled, weight: .medium)
     }
 }
 
@@ -591,7 +618,9 @@ extension SelectableText {
                     self?.download(id, label: label, from: textView)
                 }
             }
-            if let sessionID, let path = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID) {
+            if let sessionID,
+               let path = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID)
+                   ?? AttachmentLink.checkoutRelativeFilePath(url.absoluteString) {
                 return UIAction(title: "Download") { [weak self] _ in
                     self?.downloadArtifact(path)
                 }
@@ -603,6 +632,7 @@ extension SelectableText {
             guard range.location != NSNotFound,
                   range.location + range.length <= textView.attributedText.length else { return nil }
             let raw = textView.attributedText.attributedSubstring(from: range).string
+                .replacingOccurrences(of: "\u{FFFC}\u{202F}", with: "")
                 .replacingOccurrences(of: "\u{FFFC}\u{2009}", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return raw.isEmpty ? nil : raw
@@ -702,6 +732,7 @@ final class SelectableTextView: UITextView {
         guard let copied = UIPasteboard.general.string else { return }
         let clean = copied
             .replacingOccurrences(of: "\u{2028}", with: "\n")
+            .replacingOccurrences(of: "\u{FFFC}\u{202F}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\u{2009}", with: "")
             .replacingOccurrences(of: "\u{FFFC}\t", with: "")
         if clean != copied { UIPasteboard.general.string = clean }
@@ -724,35 +755,30 @@ private extension NSAttributedString.Key {
 
 private enum InlineChipKind: Int {
     case code = 1
-    case file = 2
 
     static let outerGap: CGFloat = 1.5
 
     var padding: CGFloat {
         switch self {
         case .code: return 4.5
-        case .file: return 5.5
         }
     }
 
     var cornerRadius: CGFloat {
         switch self {
         case .code: return 4
-        case .file: return 6
         }
     }
 
     var fillColor: UIColor {
         switch self {
         case .code: return .orbitCodeChipFill
-        case .file: return .orbitFileChipFill
         }
     }
 
     var borderColor: UIColor {
         switch self {
         case .code: return .orbitCodeChipBorder
-        case .file: return .orbitFileChipBorder
         }
     }
 }
@@ -845,18 +871,6 @@ private extension UIColor {
     static let orbitCodeChipBorder = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0x34 / 255, green: 0x34 / 255, blue: 0x38 / 255, alpha: 1)
-            : UIColor(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1)
-    }
-
-    static let orbitFileChipFill = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.055)
-            : UIColor.white
-    }
-
-    static let orbitFileChipBorder = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0x3C / 255, green: 0x3C / 255, blue: 0x42 / 255, alpha: 1)
             : UIColor(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1)
     }
 }
@@ -1323,7 +1337,7 @@ final class ProseChipLayoutManager: NSLayoutManager {
                 }
                 idx = max(NSMaxRange(effective), idx + 1)
             }
-            let verticalPad: CGFloat = chip.kind == .reference ? 1.0 : 2.0
+            let verticalPad: CGFloat = 2.0
             for (sliceIdx, slice) in slices.enumerated() {
                 let isFirst = sliceIdx == 0
                 let isLast = sliceIdx == slices.count - 1
@@ -2134,7 +2148,6 @@ struct SelectableText: NSViewRepresentable {
         var chips: [EmittedChip] = []
         var activeFileURL: URL?
         var activeCodeChipIndex: Int?
-        var activeRefChipIndex: Int?
         var activeRefURL: URL?
 
         for run in attributed.runs {
@@ -2144,38 +2157,30 @@ struct SelectableText: NSViewRepresentable {
 
             if seg.markdown, let fileURL = run.link, AttachmentLink.isFileReference(fileURL) {
                 activeCodeChipIndex = nil
-                activeRefChipIndex = nil
                 activeRefURL = nil
-                let fFont = fileFont(for: seg.role)
+                let fFont = font(for: seg.role, intent: intent?.subtracting(.code))
                 let clickable = isClickableFileReference(fileURL, sessionID: sessionID)
-                let chipAttr: MacProseChipAttr
-                if activeFileURL == fileURL, let last = chips.last {
-                    chipAttr = last.attr
-                } else {
+                let fileInk: NSColor = muted ? color : (clickable ? .orbitBrand : .orbitText2)
+                let iconTint: NSColor = muted ? .orbitText3 : (clickable ? .orbitBrand : .orbitText3)
+                if activeFileURL != fileURL {
                     activeFileURL = fileURL
-                    chipAttr = MacProseChipAttr(id: nextChipID, kind: .file, font: fFont, muted: muted)
-                    nextChipID += 1
-                    let clipStart = result.length
-                    let clip = paperclipAttachment(font: fFont, para: para, chip: chipAttr,
+                    let clip = paperclipAttachment(font: fFont, para: para, tint: iconTint,
                                                    link: clickable ? fileURL : nil,
                                                    quoteBarX: seg.isQuote ? indentBase : nil,
                                                    dark: dark)
                     result.append(clip)
-                    chips.append(EmittedChip(range: NSRange(location: clipStart, length: clip.length), attr: chipAttr))
                 }
                 var attrs: [NSAttributedString.Key: Any] = [
                     .font: fFont,
-                    .foregroundColor: color,
+                    .foregroundColor: fileInk,
                     .paragraphStyle: para,
-                    .orbitProseChip: chipAttr,
                 ]
+                if intent?.contains(.strikethrough) == true {
+                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
                 if clickable { attrs[.link] = fileURL }
                 if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
-                let runStart = result.length
                 result.append(NSAttributedString(string: piece, attributes: attrs))
-                let lastIdx = chips.count - 1
-                chips[lastIdx].range = NSRange(location: chips[lastIdx].range.location,
-                                               length: (runStart + (piece as NSString).length) - chips[lastIdx].range.location)
                 continue
             }
 
@@ -2184,7 +2189,7 @@ struct SelectableText: NSViewRepresentable {
                 (ReferenceLink.isInert(url) || ExternalLink.isDead(url)) ? nil : url
             }
             let isCode = seg.markdown && seg.codeBackground && intent?.contains(.code) == true
-            let isRef = !isCode && (liveLink.map { ProseChips.isReference($0) } == true)
+            let refKind = !isCode ? liveLink.flatMap(ComposerReferenceKind.from(url:)) : nil
 
             let runFont = font(for: seg.role, intent: intent)
             var attrs: [NSAttributedString.Key: Any] = [
@@ -2204,7 +2209,6 @@ struct SelectableText: NSViewRepresentable {
             let runStart = result.length
             let runLen = (piece as NSString).length
             if isCode {
-                activeRefChipIndex = nil
                 activeRefURL = nil
                 if let idx = activeCodeChipIndex {
                     attrs[.orbitProseChip] = chips[idx].attr
@@ -2218,24 +2222,25 @@ struct SelectableText: NSViewRepresentable {
                     chips.append(EmittedChip(range: NSRange(location: runStart, length: runLen), attr: chipAttr))
                     activeCodeChipIndex = chips.count - 1
                 }
-            } else if isRef, let url = liveLink {
+            } else if let refKind, let url = liveLink {
+                // An inline Orbit reference reads as the composer's chip does: its kind's icon,
+                // then the title in the link colour, with no pill (web `.md-reference` parity).
                 activeCodeChipIndex = nil
-                if let idx = activeRefChipIndex, activeRefURL == url {
-                    attrs[.orbitProseChip] = chips[idx].attr
-                    result.append(NSAttributedString(string: piece, attributes: attrs))
-                    chips[idx].range.length = result.length - chips[idx].range.location
-                } else {
-                    let chipAttr = MacProseChipAttr(id: nextChipID, kind: .reference, font: runFont, muted: muted)
-                    nextChipID += 1
-                    attrs[.orbitProseChip] = chipAttr
-                    result.append(NSAttributedString(string: piece, attributes: attrs))
-                    chips.append(EmittedChip(range: NSRange(location: runStart, length: runLen), attr: chipAttr))
-                    activeRefChipIndex = chips.count - 1
+                if activeRefURL != url {
+                    let icon = referenceIconAttachment(
+                        kind: refKind,
+                        font: runFont,
+                        para: para,
+                        link: url,
+                        quoteBarX: seg.isQuote ? indentBase : nil,
+                        dark: dark
+                    )
+                    result.append(icon)
                     activeRefURL = url
                 }
+                result.append(NSAttributedString(string: piece, attributes: attrs))
             } else {
                 activeCodeChipIndex = nil
-                activeRefChipIndex = nil
                 activeRefURL = nil
                 result.append(NSAttributedString(string: piece, attributes: attrs))
             }
@@ -2309,24 +2314,48 @@ struct SelectableText: NSViewRepresentable {
     private static func paperclipAttachment(
         font: NSFont,
         para: NSParagraphStyle,
-        chip: MacProseChipAttr,
+        tint: NSColor,
         link: URL?,
         quoteBarX: CGFloat?,
         dark: Bool
     ) -> NSAttributedString {
-        let attachment = symbolAttachment(name: "paperclip", font: font, tint: .orbitText3, dark: dark)
+        let symbolFont = NSFont.systemFont(ofSize: max(10, round(font.pointSize * 0.86)), weight: .regular)
+        let attachment = symbolAttachment(name: "paperclip", font: symbolFont, tint: tint, dark: dark)
         let clip = NSMutableAttributedString(attachment: attachment)
-        clip.append(NSAttributedString(string: "\u{2009}"))
+        clip.append(NSAttributedString(string: "\u{202F}"))   // narrow no-break space keeps clip glued to label
         var attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .paragraphStyle: para,
-            .orbitProseChip: chip,
             .orbitDropOnCopy: true,
         ]
         if let link { attrs[.link] = link }
         if let quoteBarX { attrs[.orbitQuoteBar] = quoteBarX }
         clip.addAttributes(attrs, range: NSRange(location: 0, length: clip.length))
         return clip
+    }
+
+    private static func referenceIconAttachment(
+        kind: ComposerReferenceKind,
+        font: NSFont,
+        para: NSParagraphStyle,
+        link: URL,
+        quoteBarX: CGFloat?,
+        dark: Bool
+    ) -> NSAttributedString {
+        let iconSize = max(11, round(font.pointSize * 0.87 * 2) / 2)
+        let attachment = symbolAttachment(name: kind.symbolName, font: font, pointSize: iconSize, tint: .orbitBrand, dark: dark)
+        let run = NSMutableAttributedString(attachment: attachment)
+        run.append(NSAttributedString(string: "\u{2009}"))
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.orbitBrand,
+            .paragraphStyle: para,
+            .link: link,
+            .orbitDropOnCopy: true,
+        ]
+        if let quoteBarX { attrs[.orbitQuoteBar] = quoteBarX }
+        run.addAttributes(attrs, range: NSRange(location: 0, length: run.length))
+        return run
     }
 
     /// Thread-safe cache of configured SF Symbol `NSImage` glyphs keyed by resolved sRGB color,
@@ -2384,7 +2413,7 @@ struct SelectableText: NSViewRepresentable {
         }
     }
 
-    private static func symbolAttachment(name: String, font: NSFont, tint: NSColor, dark: Bool) -> NSTextAttachment {
+    private static func symbolAttachment(name: String, font: NSFont, pointSize: CGFloat? = nil, tint: NSColor, dark: Bool) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         var resolved = tint
@@ -2393,7 +2422,7 @@ struct SelectableText: NSViewRepresentable {
         }
         if let glyph = MacSymbolGlyphCache.shared.glyph(
             name: name,
-            pointSize: font.pointSize,
+            pointSize: pointSize ?? font.pointSize,
             resolved: resolved,
             dark: dark
         ) {
@@ -2463,10 +2492,6 @@ struct SelectableText: NSViewRepresentable {
             f = baseFont(for: role)
         }
         return italic ? f.withItalic() : f
-    }
-
-    private static func fileFont(for role: ProseRole) -> NSFont {
-        role == .bilingual ? .orbitBilingualFileChip : .orbitFileChip
     }
 
     private static func lineSpacing(for role: ProseRole) -> CGFloat {

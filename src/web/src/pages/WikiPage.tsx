@@ -11,7 +11,7 @@ import { WikiArticleRoute } from '../components/WikiArticlePage';
 import { WikiBrowsePage } from '../components/WikiBrowsePage';
 import { WikiDocRoute } from '../components/WikiDocPage';
 import { WikiCard, WikiEmpty } from '../components/WikiCards';
-import { WikiChatHost } from '../components/WikiChat';
+import { WikiChatHost, WikiChatTrigger, useWikiChat } from '../components/WikiChat';
 import { WikiContentsButton, WikiContentsProvider, WikiDirectory, type WikiDirectoryAt } from '../components/WikiDirectory';
 import { WikiEntryDrawer } from '../components/WikiEntryDrawer';
 import { WikiHome, WikiHomeState } from '../components/WikiHome';
@@ -62,7 +62,6 @@ import {
   wikiDefaultSpace,
   wikiSpaceNames,
   wikiSpaceOption,
-  wikiWaiting,
   wikiWaitingIn,
   writeWikiLastSpace,
 } from '../lib/wikiSpace';
@@ -335,7 +334,14 @@ function WikiFrame({
   const rows = spaces.data ?? (space ? [space] : []);
   const activity = at?.view === 'activity';
   const home = at?.view === 'home';
+  const reading = Boolean(at && !home && !activity);
+  const railed = Boolean(space && at);
   const column = useWikiDirectoryWidth();
+  const wikiChat = useWikiChat();
+  const isMobile = (wikiChat?.windowWidth ?? 1440) <= 960;
+  // Mount exactly one `<PageChatButton />`: inside `.wk-actions` whenever `.wk-title-row` is shown, or in the sticky
+  // top-right `.wk-chat-corner` slot when `.wk-title-row` is hidden (railed desktop, or phone reading/activity/review).
+  const titleRowHidden = isMobile ? reading || activity || (!at && Boolean(space)) : railed && !(wikiChat?.folds ?? false);
   // A desktop draws the space's name and the directory as one column (boards docs/mocks/wiki-rail ③, wiki-rail-name); the
   // head row and the search line above stay for a phone and for a docked chat that folds the column away.
   const search = (
@@ -364,9 +370,10 @@ function WikiFrame({
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}
-          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaiting(rows)} on={activity} />}
+          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaitingIn(space)} on={activity} />}
           {space && <WikiSettingsButton spaceSlug={space.slug} />}
           {space && <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />}
+          {space && !titleRowHidden && <WikiChatTrigger />}
         </div>
       </div>
 
@@ -391,7 +398,7 @@ function WikiFrame({
               spaceId={space.id}
               spaceSlug={space.slug}
               at={at}
-              activity={<WikiActivityRow space={space} waiting={wikiWaiting(rows)} on={activity} />}
+              activity={<WikiActivityRow space={space} waiting={wikiWaitingIn(space)} on={activity} />}
             />
             <div className="wk-rail-foot">
               <WikiSettingsButton spaceSlug={space.slug} />
@@ -403,6 +410,12 @@ function WikiFrame({
         </div>
       ) : (
         <div className="wk-body">{children}</div>
+      )}
+
+      {space && titleRowHidden && (
+        <div className="wk-chat-corner">
+          <WikiChatTrigger />
+        </div>
       )}
     </div>
   );

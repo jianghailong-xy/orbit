@@ -2414,19 +2414,31 @@ extension LandingCandidateReceiptView {
     }
 
     /// The tree seal only once every check is done (design §3.4); E2 counts the checks that never ran instead.
-    @ViewBuilder private var verifiedSeal: some View {
+    @ViewBuilder private func verifiedSeal(compact: Bool = false) -> some View {
         let unrun = OwnerReviewLanding.unfinishedInjectionCount(candidate, mode: reviewMode)
         if unrun > 0 {
             Text(OwnerReviewLandingCopy.checksDidntRun(unrun))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(compact ? nil : 1)
+                .fixedSize(horizontal: false, vertical: compact)
                 .accessibilityIdentifier("landing-unrun-checks")
         } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
-            Label(seal, systemImage: "checkmark")
-                .font(.orbitMono)
-                .foregroundStyle(.green)
-                .lineLimit(1)
+            if compact {
+                // A wrapped Label puts its continuation line under the icon; this style keeps the Label's own icon
+                // and hangs the text, so the one-line look is unchanged.
+                Label(seal, systemImage: "checkmark")
+                    .labelStyle(HangingSealLabelStyle())
+                    .font(.orbitMono)
+                    .foregroundStyle(.green)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(seal)
+            } else {
+                Label(seal, systemImage: "checkmark")
+                    .font(.orbitMono)
+                    .foregroundStyle(.green)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -2452,7 +2464,7 @@ extension LandingCandidateReceiptView {
                 // (seal and Decline… truncated, Merge into main wrapped onto two lines), the seal takes its own line.
                 if compact {
                     VStack(alignment: .trailing, spacing: 8) {
-                        verifiedSeal
+                        verifiedSeal(compact: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if mode != .question {
                             ViewThatFits(in: .horizontal) {
@@ -2462,7 +2474,7 @@ extension LandingCandidateReceiptView {
                         }
                     }
                 } else {
-                    verifiedSeal
+                    verifiedSeal()
                     Spacer(minLength: 8)
                     if mode != .question { ownerButtons() }
                 }
@@ -2734,5 +2746,17 @@ struct LandingDeclineSheet: View {
 
     private func submit() {
         onDecline(kind, OwnerReviewLanding.declineReason(kind: kind, note: note))
+    }
+}
+
+/// The compact checks line: the Label's icon, then text that may wrap with its continuation lines under its first
+/// character. An icon-only Label draws the icon at the size and in the box the stock style gives it, and the stock
+/// style puts its title 16pt after that box at every text size, so one line looks exactly as the stock Label did.
+private struct HangingSealLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Label { EmptyView() } icon: { configuration.icon }
+            configuration.title.fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

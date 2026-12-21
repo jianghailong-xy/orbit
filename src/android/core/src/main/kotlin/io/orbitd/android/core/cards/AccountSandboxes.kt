@@ -352,10 +352,10 @@ object AccountSandboxes {
     }
 
     /** "12:40" on the reader's today, "Dec 16, 21:05" on another day of this year, "Oct 15, 2025, 10:02" before it. */
-    private fun whenAt(at: Instant, now: Instant, zone: ZoneId, withDay: Boolean = false): String {
+    private fun whenAt(at: Instant, now: Instant, zone: ZoneId): String {
         val day = at.atZone(zone)
         val today = now.atZone(zone)
-        if (!withDay && day.toLocalDate() == today.toLocalDate()) return CLOCK.format(day)
+        if (day.toLocalDate() == today.toLocalDate()) return CLOCK.format(day)
         return (if (day.year == today.year) DAY_CLOCK else DAY_YEAR_CLOCK).format(day)
     }
 
@@ -363,10 +363,9 @@ object AccountSandboxes {
 
     /**
      * When a sandbox ran, as the first cell of its History row's strip (web `runWhen`,
-     * docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 while it runs, Since 14:03 while it starts,
-     * Ran 09:12–09:59 once its last run has stopped (Last ran … once deleted, Ran Dec 16, 22:40 – Dec 17, 01:10 across
-     * midnight), Made 11:30 for one that never ran. Null while it waits for room or stops, and from an apiserver that
-     * sends no times.
+     * docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 when its latest run started (Started Dec 16,
+     * 22:40 on another day), whether it runs, has stopped or is deleted; Since 14:03 while it starts, Made 11:30 for one
+     * that never ran. Null while it waits for room or stops, and from an apiserver that sends no times.
      */
     fun runWhen(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault()): Pair<String, String>? {
         if (row.state == "RUNNING" || row.state == "SEEDING") {
@@ -376,12 +375,7 @@ object AccountSandboxes {
         if (row.state !in setOf("STOPPED", "CANCELLED", "FAILED", "PURGED")) return null
         val start = row.runStartedAt?.let(::parseInstant)
             ?: return if (row.requestedAt == null) null else parseInstant(row.createdAt)?.let { "Made" to whenAt(it, now, zone) }
-        val label = if (row.state == "PURGED") "Last ran" else "Ran"
-        val stop = row.stoppedAt?.let(::parseInstant) ?: return "Started" to whenAt(start, now, zone)
-        if (start.atZone(zone).toLocalDate() == stop.atZone(zone).toLocalDate()) {
-            return label to "${whenAt(start, now, zone)}–${CLOCK.format(stop.atZone(zone))}"
-        }
-        return label to "${whenAt(start, now, zone, withDay = true)} – ${whenAt(stop, now, zone, withDay = true)}"
+        return "Started" to whenAt(start, now, zone)
     }
 
     /**

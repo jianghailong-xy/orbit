@@ -222,13 +222,13 @@ const showActivity = async (): Promise<void> => {
 };
 
 describe('Activity in the title menu (board drive-chat 03 ② ①, owner Q1 A)', () => {
-  it('counts beside the title what the Agents button counts: one held group and three failed syncs no agent is working on', async () => {
+  it('counts beside the title what the Chat button counts and exposes a one-click Activity icon in the panel head', async () => {
     await open();
-    const agents = document.querySelector('.files-head-actions .files-agents-count');
-    expect(agents?.textContent, 'anime-stage, scans and exports have agents on them; covers-stage asks the owner').toBe('4');
+    const chatCount = document.querySelector('.files-head-actions .page-chat-btn-count');
+    expect(chatCount?.textContent, 'anime-stage, scans and exports have agents on them; covers-stage asks the owner').toBe('4');
     expect(count()).toBe('4');
     expect(document.querySelector('.wk-chat-title .wk-chat-count')?.getAttribute('aria-label')).toBe('4 need you');
-    expect(document.querySelector('.wk-chat-head .files-activity'), 'no activity icon in the head').toBeNull();
+    expect(document.querySelector('.wk-chat-head [data-chat-activity]'), 'one-click Activity icon in the head').not.toBeNull();
     await press(titleButton());
     expect(activityRow()?.textContent).toBe('Activity4 need you');
     expect(activityRow()?.hasAttribute('aria-current')).toBe(false);

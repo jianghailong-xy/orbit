@@ -302,10 +302,9 @@ const SESSION_TITLE = '执行任务：会话运行模型与长连接';
 const TASK_TITLE = '阶段 2 runner 托管 agent 后台作业';
 
 /**
- * One owner's world: a runner, a bound workspace whose env holds LITERAL, a space (Tiered, a new space's
- * default) with maintenance on — its first draft made as the wiki-worker's job, which drafts its plan
- * here — the server's writer of its documents, an ordinary session of the same workspace, and the
- * records the footnotes cite.
+ * One owner's world: a runner, a bound workspace whose env holds LITERAL, a space with maintenance on —
+ * its first draft made as the wiki-worker's job, which drafts its plan here — the server's writer of
+ * its documents, an ordinary session of the same workspace, and the records the footnotes cite.
  */
 interface Scene {
   owner: Account;
@@ -1013,6 +1012,7 @@ test('an entry rejected, retired or whose anchor went missing withdraws the sent
   const s = await scene(h);
   const version = await confirmPlan(h, s);
   // A: the space's mode applied an agent's add (Tiered): the owner rejects it from the entry.
+  expectStatus(await call(h, { bearer: s.owner.bearer }, 'PATCH', `/wiki/spaces/${s.spaceId}`, { reviewMode: 'tiered' }), 200, 'the owner sets Tiered');
   const proposed = await call(h, { runner: s.runner.token, session: s.ordinary }, 'POST', '/runner/wiki/changesets', {
     rationale: 'what the session said about delivery',
     idempotencyKey: `docs-agent-${randomUUID()}`,

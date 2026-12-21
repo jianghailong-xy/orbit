@@ -221,6 +221,22 @@ class AuthSession(
         }
     }
 
+    /**
+     * Deletes the account signed in on [handle] (`DELETE /users/me`), then signs out here: the server has signed it out everywhere
+     * already, and its login page stops offering the email (iOS AppModel.deleteAccount). Throws what the server answered, still
+     * signed in, when it refuses, such as for the server's only administrator.
+     */
+    suspend fun deleteAccount(handle: SessionHandle) {
+        request(handle, ApiRequest(listOf("users", "me"), HttpMethod.DELETE))
+        withContext(NonCancellable) {
+            lock.withLock {
+                val current = epoch?.takeIf { it.handle === handle } ?: return@withLock
+                try { emails?.forget(current.server.value) } catch (_: SecureStorageException) {}
+                retireLocked(current.server, SignOutReason.USER)
+            }
+        }
+    }
+
     suspend fun logout() = withContext(NonCancellable) {
         lock.withLock {
             initialized = true

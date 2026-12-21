@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { OpenListSinceMiss } from './open-list-since-metrics';
 
 /**
  * The Open list as a delta against a list the caller already holds (`GET /sessions?view=open&since=`).
@@ -202,6 +203,19 @@ export class OpenListDeltaStore {
     base.usedAt = now;
     snapshots.set(since, base);
     return true;
+  }
+
+  /**
+   * Why a read from `since` would be answered with the whole list, or undefined when this process holds its
+   * snapshot (open-list-since-metrics.ts names each reason). Read-only, like `base`; no sweep, so a snapshot past
+   * its TTL that the sweep has not dropped yet still reads `full_expired`.
+   */
+  miss(ownerId: string, scope: string, since: string): OpenListSinceMiss | undefined {
+    if (!since) return 'full_no_cursor';
+    const snapshot = this.owners.get(ownerId)?.get(since);
+    if (!snapshot) return 'full';
+    if (snapshot.scope !== scope) return 'full_other_scope';
+    return this.now() - snapshot.usedAt <= this.ttlMs ? undefined : 'full_expired';
   }
 
   /** The snapshot `since` names, if it is this scope's and has not expired. */

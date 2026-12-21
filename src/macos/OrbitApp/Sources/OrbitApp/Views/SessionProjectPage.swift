@@ -585,6 +585,10 @@ struct SessionProjectPage: View {
     /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
     /// no ✕ (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
+    #if os(macOS)
+    /// Docked: the column's head stands on the window bar above its card; floating, it heads the card.
+    @Environment(\.macRightCardHeadOnBar) private var headOnBar
+    #endif
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
@@ -691,7 +695,10 @@ struct SessionProjectPage: View {
     @ViewBuilder private func projectTimeSection(_ section: ProjectTimelineSection) -> some View {
         #if os(macOS)
         TitledListSection {
-            ForEach(section.sessions) { session in sessionRow(session) }
+            ForEach(Array(section.sessions.enumerated()), id: \.element.id) { idx, session in
+                let nextID = idx + 1 < section.sessions.count ? section.sessions[idx + 1].id : nil
+                sessionRow(session, nextSessionID: nextID)
+            }
         } title: {
             Text(section.title).textCase(nil)
         }
@@ -759,9 +766,15 @@ struct SessionProjectPage: View {
         .orbitRevealSurface()
         .orbitListSelectionByRows()
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the docked column's head sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .safeAreaInset(edge: .top, spacing: 0) {
-            macColumnHeader
+            if !headOnBar { macColumnHeader }
+        }
+        // Docked, the head stands on the window bar above the card, outside the list's frame so no scrolled row
+        // shows through it.
+        .macWindowBarHeadAbove {
+            if headOnBar { macColumnHeader }
         }
         #endif
         #if os(iOS)
@@ -1229,20 +1242,18 @@ struct SessionProjectPage: View {
                     .padding(.trailing, -6)
             }
         }
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-        .background(OrbitTokens.Palette.bgBase)
+        .modifier(MacProjectColumnHeadPlacement(onBar: headOnBar))
     }
     #endif
 
-    @ViewBuilder private func sessionRow(_ session: Session) -> some View {
+    @ViewBuilder private func sessionRow(_ session: Session, nextSessionID: String? = nil) -> some View {
         let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
         // A column shell's selection opens the member; a pushed page's own press does.
         let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil
         SessionRow(session: session, navigation: rowNavigation, scope: scope,
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
-                   onOpen: open)
+                   onOpen: open, nextSessionID: nextSessionID)
     }
 
     /// Move: the Move panel for this row, on every platform.
@@ -1771,6 +1782,27 @@ private struct MacProjectColumnHeaderIconButton: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+#endif
+
+#if os(macOS)
+/// Where the project sessions column's head stands: docked, on the window bar above the column's card
+/// (`macWindowBarHead`); floating over a narrow conversation, as the card's own first row, as before the bar.
+private struct MacProjectColumnHeadPlacement: ViewModifier {
+    let onBar: Bool
+
+    func body(content: Content) -> some View {
+        if onBar {
+            content
+                .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+                .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter)
+        } else {
+            content
+                .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
+                .background(OrbitTokens.Palette.bgBase)
+        }
     }
 }
 #endif

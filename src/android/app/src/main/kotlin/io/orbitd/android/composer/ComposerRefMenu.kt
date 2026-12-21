@@ -184,19 +184,78 @@ private fun marked(title: String, query: String, brand: Color): AnnotatedString 
     append(title.substring(range.last + 1))
 }
 
-/** The chips painted in the box: the brand colour on a light wash of it. Colour only — every character stays where it is, so the caret
- * and the text the keyboard edits are the box's own. */
+/** Visual span of one composer chip's unpainted sigil slot in [ChipTransformation]'s transformed text. */
+internal data class VisualChip(val sigilStart: Int, val sigilEnd: Int, val kind: ReferenceKind)
+
+/**
+ * The chips painted in the box (web `.composer-chip` parity): blue text after the kind's icon,
+ * with no pill. Each chip's `@`/`#` sigil expands visually to `<sigil>\u00A0` in transparent ink so
+ * the composer can paint the kind's vector icon over that slot without shifting the backing text or
+ * breaking caret/selection offsets.
+ */
 internal class ChipTransformation(private val refs: Map<String, PickedReference>, private val brand: Color) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         if (refs.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val segs = ComposerRefs.segments(text.text, refs)
+        val sigilOrigOffsets = segs.filter { it.ref != null && it.end - it.start >= 2 }.map { it.start }.toIntArray()
+        if (sigilOrigOffsets.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
         val styled = buildAnnotatedString {
-            append(text)
-            ComposerRefs.segments(text.text, refs).filter { it.ref != null }.forEach {
-                addStyle(SpanStyle(color = brand, background = brand.copy(alpha = 0.12f)), it.start, it.end)
+            for (seg in segs) {
+                val ref = seg.ref
+                if (ref == null || seg.end - seg.start < 2) {
+                    append(text.text.substring(seg.start, seg.end))
+                } else {
+                    withStyle(SpanStyle(color = Color.Transparent)) {
+                        append(text.text[seg.start])
+                        append('\u00A0')
+                    }
+                    withStyle(SpanStyle(color = brand)) {
+                        append(text.text.substring(seg.start + 1, seg.end))
+                    }
+                }
             }
         }
-        return TransformedText(styled, OffsetMapping.Identity)
+        val origLen = text.length
+        val transLen = styled.length
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val o = offset.coerceIn(0, origLen)
+                var shift = 0
+                for (s in sigilOrigOffsets) {
+                    if (s < o) shift++ else break
+                }
+                return (o + shift).coerceIn(0, transLen)
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val t = offset.coerceIn(0, transLen)
+                var shift = 0
+                for (s in sigilOrigOffsets) {
+                    if (s + shift + 1 < t) shift++ else break
+                }
+                return (t - shift).coerceIn(0, origLen)
+            }
+        }
+        return TransformedText(styled, mapping)
     }
+
     override fun equals(other: Any?) = other is ChipTransformation && other.refs == refs && other.brand == brand
     override fun hashCode() = refs.hashCode() * 31 + brand.hashCode()
+
+    companion object {
+        /** Visual `[sigilStart, sigilEnd)` spans in transformed text coordinates for drawing each chip's kind icon. */
+        fun visualChips(text: String, refs: Map<String, PickedReference>): List<VisualChip> {
+            if (refs.isEmpty() || text.isEmpty()) return emptyList()
+            val out = mutableListOf<VisualChip>()
+            var shift = 0
+            for (seg in ComposerRefs.segments(text, refs)) {
+                val ref = seg.ref ?: continue
+                if (seg.end - seg.start < 2) continue
+                val start = seg.start + shift
+                out += VisualChip(sigilStart = start, sigilEnd = start + 2, kind = ref.kind)
+                shift++
+            }
+            return out
+        }
+    }
 }

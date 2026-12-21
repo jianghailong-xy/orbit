@@ -242,7 +242,7 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
 - **设置**（`settings` jsonb，缺省的键按默认值读）：
   - `push`，默认开（owner 2026-09-25 拍板：推送默认开，每个 space 可以关）；
   - `autoAcceptReinforce`，默认开：非 owner 的 reinforce 立即生效；关掉后进 Review；
-  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `tiered`**（判据 7 的默认）；**阶段 1 就有的
+  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `automatic`**（默认）；**阶段 1 就有的
     space 设置里没有这个键，读作 `manual`**，不回填——在客户端（判据 8）能显示和切换模式之前，已有的 space 若开始直接
     应用 agent 的提议，就是 owner 看不见、也撤不回的行为变化。只能经 owner 门（JWT）的 `PATCH /api/wiki/spaces/:id` 切换，
     带会话头的请求一律 `WIKI_OWNER_CHANNEL_ONLY`；

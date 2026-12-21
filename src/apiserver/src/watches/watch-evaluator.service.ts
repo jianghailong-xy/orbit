@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { NormalizedRunEvent, RunEventType } from '@orbit/shared';
 import { Subscription } from 'rxjs';
 
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -404,10 +405,15 @@ export class WatchEvaluatorService implements OnModuleInit, OnModuleDestroy {
    * is evaluated even when the loop is stopping — abandoning one would hold it for the rest of its
    * lease — and a stopping loop only claims no more. Returns how many evaluations landed.
    */
-  async drain(): Promise<number> {
+  drain(): Promise<number> {
+    return timeLoopTick('watch_evaluator', (tick) => this.evaluateDue(tick));
+  }
+
+  private async evaluateDue(tick: LoopTick): Promise<number> {
     let evaluated = 0;
     for (;;) {
       const claimed = await this.claimDueWithDelay();
+      tick.handled(claimed.length);
       for (const { id: watchId, dueSeconds } of claimed) {
         const startedAt = Date.now();
         try {

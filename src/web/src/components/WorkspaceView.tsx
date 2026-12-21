@@ -238,7 +238,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
-import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
+import { folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -6740,7 +6740,8 @@ export function WorkspaceView({
   };
   // Any other message accepted for the next turn whose echo has not come is as much the reader's to take
   // back (the server refuses once a runner has it): its bubble offers Cancel with its copy and time.
-  const acceptedTurnCancels = selectedTrashed
+  // Never on a terminal session (e.g. a failed un-echoed turn shown above RunNeverStartedCard).
+  const acceptedTurnCancels = selectedTrashed || runTerminal
     ? null
     : new Map(
         acceptedUserTurns.flatMap((turn) =>
@@ -8091,6 +8092,7 @@ export function WorkspaceView({
       turnId?: string;
       queuedItem?: QueuedTurn;
       created?: boolean;
+      revived?: boolean;
       assignedRunnerId?: string | null;
       /** Where the message actually landed, when the server routed it to the run that holds this
        *  session's task (`docs/session-message-routing-contract.md` §2.1). */
@@ -8291,7 +8293,13 @@ export function WorkspaceView({
                     ...(queuedAttachments.length ? { attachments: queuedAttachments } : {}),
                     ...(res.translation ? { translation: res.translation } : {}),
                   };
-            return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+            return {
+              id: selected.id,
+              turnId: res.turnId,
+              queuedItem,
+              revived: true,
+              clientTurnId: operation.clientTurnId,
+            };
           }
           // Try continues THIS conversation; a new session would not be that.
           if (vars.model) throw new Error(sessionSendBlockedMessage(freshReason));
@@ -8421,7 +8429,7 @@ export function WorkspaceView({
       }
     },
     onSuccess: (
-      { id, turnId, queuedItem, created, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
+      { id, turnId, queuedItem, created, revived, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
       vars,
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
@@ -8526,7 +8534,12 @@ export function WorkspaceView({
       }
       if (!vars.held && !pending) setImages([]);
       setView((current) => (current === 'all' ? current : 'open')); // a new/continued session lives in Open, which All lists too
-      if (queuedItem)
+      if (queuedItem) {
+        if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
+          );
+        }
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
             ? current.map((turn) => {
@@ -8540,7 +8553,7 @@ export function WorkspaceView({
               })
             : [...current, queuedItem],
         );
-      else {
+      } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
         // paint immediately and are replaced, by turn id (or the new session's first user event),
@@ -8549,7 +8562,9 @@ export function WorkspaceView({
           const key = turnId ?? `initial:${id}`;
           setAcceptedUserTurns((current) =>
             [
-              ...current.filter((turn) => turn.key !== key),
+              ...current.filter(
+                (turn) => turn.key !== key && !(revived && turn.sessionId === id && turn.source === 'activeSnapshot'),
+              ),
               {
                 key,
                 sessionId: id,
@@ -8560,6 +8575,10 @@ export function WorkspaceView({
                 attachments: pendingAttachmentsOf(vars),
               },
             ].slice(-32),
+          );
+        } else if (revived) {
+          setAcceptedUserTurns((current) =>
+            current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
       }
@@ -8817,20 +8836,84 @@ export function WorkspaceView({
       onUndo: () => restoreMut.mutate({ ...session, notify: false }),
     });
   };
+  const folderListingEntries = (folderId: string, pages: readonly SessionListingPage[]) =>
+    sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+      ...listingOptions,
+      view: listingView,
+      folderId,
+      motion: (s) => statusGlyphMotion(s),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+    }).entries;
+  // A row currently shown inside an inline-expanded folder on the workspace list.
+  const inOpenFolder = (id: string): SessionListItem | undefined => {
+    for (const [folderId, sessions] of folderSteps.current) {
+      if (!openFolders.ids.has(folderId)) continue;
+      const found = sessions.find((s) => s.id === id);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
+  // sessions in preview order (needs-you first, then listing order — including loaded rows past
+  // the preview cap so completing the last previewed row advances to the row sliding into view).
+  const openFolderSessionsOf = (id: string): SessionListItem[] | null => {
+    if (openFolder) return null;
+    const fromSteps = [...folderSteps.current.entries()]
+      .find(([folderId, sessions]) => openFolders.ids.has(folderId) && sessions.some((s) => s.id === id))?.[0];
+    const folderId = fromSteps ?? (
+      selectedSession?.id === id && selectedSession.folderId && openFolders.ids.has(selectedSession.folderId)
+        ? selectedSession.folderId
+        : null
+    );
+    if (!folderId) return null;
+    const cached = qc.getQueryData(
+      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+    );
+    if (cached?.pages.length) {
+      const ordered = folderPreviewOrder(
+        folderListingEntries(folderId, cached.pages),
+        (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)),
+      );
+      const sessions = ordered.flatMap((e): SessionListItem[] =>
+        e.kind === 'project' ? (e.coordinator ? [e.coordinator] : []) : [e],
+      );
+      if (sessions.some((s) => s.id === id)) return sessions;
+    }
+    return folderSteps.current.get(folderId) ?? null;
+  };
   // Completing/trashing the Open session drops it from the Open list. Keep the
   // selection at the same row: step to the next session down (or the previous one
   // when we just completed the last row) so the cursor stays put instead of jumping
-  // to the top of the list. With nothing left to land on, fall back to the workspace's
+  // to the top of the list. Inside an inline-expanded folder, stay inside that folder
+  // until no sessions remain there, then step to the nearest visible session in the list.
+  // With nothing left to land on, fall back to the workspace's
   // list (same move as the tab switcher) — that re-scopes the left column (a null
   // `selected` would collapse `scopeWorkspaceId` and leak every workspace's sessions) and
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
-    const idx = orderedSessions.findIndex((s) => s.id === id);
-    const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
-    if (next) {
-      navigate(sessionPath(next.id));
-      return;
+    const inFolder = openFolderSessionsOf(id);
+    if (inFolder) {
+      const fIdx = inFolder.findIndex((s) => s.id === id);
+      const nextInFolder = fIdx >= 0 ? (inFolder[fIdx + 1] ?? inFolder[fIdx - 1]) : null;
+      if (nextInFolder) {
+        navigate(sessionPath(nextInFolder.id));
+        return;
+      }
+      const visible = stepLines().flatMap((line) => ('session' in line ? [line.session] : []));
+      const vIdx = visible.findIndex((s) => s.id === id);
+      const nextVisible = vIdx >= 0 ? (visible[vIdx + 1] ?? visible[vIdx - 1]) : (orderedSessions[0] ?? null);
+      if (nextVisible) {
+        navigate(sessionPath(nextVisible.id));
+        return;
+      }
+    } else {
+      const idx = orderedSessions.findIndex((s) => s.id === id);
+      const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
+      if (next) {
+        navigate(sessionPath(next.id));
+        return;
+      }
     }
     const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
     navigate(a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
@@ -8999,7 +9082,7 @@ export function WorkspaceView({
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
         }
-        const row = orderedSessions.find((s) => s.id === menuOpenId);
+        const row = orderedSessions.find((s) => s.id === menuOpenId) ?? inOpenFolder(menuOpenId);
         const source = selectedSession?.id === menuOpenId ? selectedSession : row;
         const sourceView = source ? sessionRowView(source) : rowView;
         if (
@@ -9032,13 +9115,14 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
+  }, [menuOpenId, orderedSessions, openFolders, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
     folderListing.projects, effectiveView, completeProjectMut]);
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
+      !inOpenFolder(menuOpenId) &&
       !folderListing.projects.some((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
-  }, [menuOpenId, orderedSessions, folderListing.projects, projectColumnOpen, projectMembers]);
+  }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
     mutationFn: (session: SessionToastTarget) => deleteSession(session.id),
     onSuccess: (_d, session) => {
@@ -12049,13 +12133,7 @@ export function WorkspaceView({
             view={listingView}
             selectedId={selectedId}
             poll={(query) => listPollMs(controlLive, query)}
-            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
-              ...listingOptions,
-              view: listingView,
-              folderId: row.folder.id,
-              motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
-            }).entries}
+            entries={(pages) => folderListingEntries(row.folder.id, pages)}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
               if (sessions) folderSteps.current.set(folderId, sessions);

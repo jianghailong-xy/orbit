@@ -898,11 +898,11 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertOrder(activity, ["<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`}", "<WikiPlanBanners space={space} />",
                                "<div className=\"wk-act-cards\">", "<ReviewCard space={space}", "<WikiPlanCard space={space} />"],
                     "the web's Activity")
-        XCTAssertEqual(Array(WikiLogic.ActivityBand.allCases.prefix(4)), [.status, .reviewBanner, .planBanners, .otherPlanBanners],
+        XCTAssertEqual(Array(WikiLogic.ActivityBand.allCases.prefix(3)), [.status, .reviewBanner, .planBanners],
                        "the native Activity's banners: Review's, then the plan's")
         let view = try native("Views/WikiActivityView.swift")
         let page = try slice(view, from: "struct WikiActivityPage: View {", to: "private struct WikiActivityBannerRow: View {")
-        assertOrder(page, ["case .reviewBanner, .planBanners, .otherPlanBanners:", "ForEach(banners.filter { $0.band == band }) { banner in",
+        assertOrder(page, ["case .reviewBanner, .planBanners:", "ForEach(banners.filter { $0.band == band }) { banner in",
                            "WikiActivityBannerRow(banner: banner) { actions.openBanner(banner) }"], "the native Activity's banners")
         assertSays(view, "if case .settings = to { model.push(.wikiSettings) } else { model.push(.wikiPlan(version: nil)) }",
                    in: "WikiActivityView.swift")

@@ -61,7 +61,8 @@
       "RUN_LIMIT",
       "CANCELLED_BY_OWNER",
       "OVER_BUDGET",
-      "LANDING_FAILED"
+      "LANDING_FAILED",
+      "RAN_EARLY"
     ],
     "heldReasons": [
       "WORKSPACE_NOT_OWNED",
@@ -263,14 +264,20 @@
       "notNotified": "not notified",
       "runningShort": "running {minutes} min",
       "draftShort": "draft",
-      "lastRun": "Last run {when}"
+      "lastRun": "Last run {when}",
+      "inPlaceOf": "Run now, in place of {time}",
+      "inPlaceOfShort": "In place of {time}",
+      "ranEarly": "Ran early, in place of {time}",
+      "extraRun": "Extra run",
+      "waitingBehind": "waiting for the {time} run to end"
     },
     "tags": {
       "failedInARow": "Failed {count} in a row",
       "held": "Held",
       "failed": "Failed",
       "known": "Known",
-      "new": "New"
+      "new": "New",
+      "waiting": "Waiting"
     },
     "runStates": {
       "QUEUED": "Queued",
@@ -296,10 +303,12 @@
       "RUN_LIMIT": "ran past its run limit",
       "CANCELLED_BY_OWNER": "was stopped by you",
       "OVER_BUDGET": "was over what you allowed this week",
-      "LANDING_FAILED": "could not land on main"
+      "LANDING_FAILED": "could not land on main",
+      "RAN_EARLY": "ran early by Run now"
     },
     "runReasonTexts": {
-      "OVER_BUDGET": "Not started: it had already started as many scheduled runs in the past 7 days as you allowed."
+      "OVER_BUDGET": "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
+      "RAN_EARLY": "Ran early by Run now"
     },
     "failureReasonsWithSummary": {
       "REPORTED_FAILED": "reported a failure: {summary}",
@@ -391,6 +400,7 @@
     },
     "runPane": {
       "schedule": "Schedule ›",
+      "phoneSchedule": "Schedule",
       "openSession": "Open ↗",
       "took": "ran {minutes} min",
       "placeholder": "Ask about this run…",

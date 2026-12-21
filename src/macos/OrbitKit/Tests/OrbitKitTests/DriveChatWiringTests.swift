@@ -101,31 +101,31 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(column, ["if shown && chat.presented {", "panel(chat)",
                              ".frame(maxWidth: .infinity, maxHeight: .infinity)",
                              ".driveChatLive(chat, sheet: false, shown: shown)"], "the Mac's column")
-        let host = try slice(views, from: "private struct DriveChatPageHost: ViewModifier {", to: "struct DriveAgentsToolbarButton: View {")
+        let host = try slice(views, from: "private struct DriveChatPageHost: ViewModifier {", to: "struct DriveChatToolbarButton: View {")
         XCTAssertTrue(host.contains(".driveChatLive(chat, sheet: false, shown: shown)"), "the drive's stack keeps the chat live")
         let stack = try slice(views, from: "struct DriveStack: View {", to: "struct DriveChatDockedColumn: View {")
         assertOrder(stack, ["NavigationStack(path: Bindable(app).driveStack) {", ".modifier(DriveChatPageHost())"], "Drive's own stack")
         let docked = try slice(views, from: "struct DriveChatDockedColumn: View {", to: "private struct DriveChatPageHost")
         XCTAssertTrue(docked.contains("WikiChatSideCard(chat: chat, scope: DriveChatLogic.scope)"), "the Wiki's card")
-        XCTAssertFalse(views.contains("DriveChatButton(chat: chat, compact: false)"), "the iPad's Drive has no round button")
-        let agents = try slice(views, from: "struct DriveAgentsToolbarButton: View {", to: "#endif")
-        assertOrder(agents, ["if let chat = app.driveChat, !chat.asSheet, DriveChatDock.shown(app) {",
-                             "if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }",
-                             ".badge(look.count)"], "the Agents button")
+        XCTAssertFalse(views.contains("DriveChatButton("), "Drive uses the unified top-bar Chat button, never a floating FAB")
+        let toolbarBtn = try slice(views, from: "struct DriveChatToolbarButton: View {", to: "#endif")
+        assertOrder(toolbarBtn, ["if let chat = app.driveChat, shown {",
+                                 "PageChatButton(",
+                                 "if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }"],
+                    "the unified top-bar Chat button")
         let pages = code(try source("Views/DrivePhoneViews.swift"))
-        XCTAssertEqual(pages.components(separatedBy: "DriveAgentsToolbarButton()").count - 1, 2,
-                       "a folder's toolbar and a file's carry the Agents button")
+        XCTAssertEqual(pages.components(separatedBy: "DriveChatToolbarButton()").count - 1, 2,
+                       "a folder's toolbar and a file's carry the Chat button")
         let panel = code(try source("Views/WikiChatViews.swift"))
-        XCTAssertTrue(panel.contains("if chat.origin != .drive || chat.asSheet {\n                headButton(\"xmark\""),
-                      "Drive's docked panel has no ✕")
+        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close) { chat.closeByOwner() }"),
+                      "all docked and sheet panels include ✕")
         XCTAssertTrue(panel.contains("bare: drive,"), "Drive's composer is + and Send")
         let composer = code(try source("Views/ComposerView.swift"))
         let toolbar = try slice(composer, from: "private var toolbar: some View {", to: "private var fullControls: some View {")
         assertOrder(toolbar, ["addMenu", "if bare {", "Spacer(minLength: 8)", "} else {", "fullControls", "sendControls"],
                     "the bare toolbar")
         let sheet = try slice(views, from: "private struct DriveChatSheetHost: ViewModifier {", to: "extension View {")
-        assertOrder(sheet, [".overlay(alignment: .bottomTrailing) {", "if shown && !chat.presented { DriveChatButton(chat: chat, compact: true) }",
-                            ".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
+        assertOrder(sheet, [".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
                             "WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true,",
                             "expanded: detent == .large, onExpand: { detent = .large })",
                             ".presentationDetents([.medium, .large], selection: $detent)",
@@ -137,8 +137,8 @@ final class DriveChatWiringTests: XCTestCase {
     func testTrashAndStorageHaveNoChat() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
         XCTAssertTrue(views.contains("let shown = DriveChatLogic.shown(drive.place)"), "the Mac's sidebar place")
-        XCTAssertEqual(views.components(separatedBy: "case .driveTrash?, .driveStorage?: return false").count - 1, 2,
-                       "the iPad's docked panel and the iPhone's stack both leave Trash and Storage bare")
+        XCTAssertEqual(views.components(separatedBy: "case .driveTrash?, .driveStorage?: return false").count - 1, 3,
+                       "the iPad's docked panel, the top-bar Chat button and the iPhone's stack all leave Trash and Storage bare")
         XCTAssertTrue(DriveChatLogic.shown(.drive))
         XCTAssertFalse(DriveChatLogic.shown(.trash))
         XCTAssertFalse(DriveChatLogic.shown(.storage))
@@ -181,8 +181,8 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
                                "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
                                ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
-        XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),
-                      "Drive's head has no ↗")
+        XCTAssertTrue(panel.contains("headButton(\"arrow.right\", WikiChatCopy.openSession,"),
+                      "all chat panels include ↗ to open as a full session")
     }
 
     // MARK: the cards and the marks (frames 2, 3, 5, 7, 8)

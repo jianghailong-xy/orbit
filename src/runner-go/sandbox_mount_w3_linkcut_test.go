@@ -81,24 +81,20 @@ func TestMountW3LinkCut(t *testing.T) {
 
 	t.Run("standing/refusals-and-append-at-most-once", func(t *testing.T) {
 		h := startW3Harness(t, daemonBin, true)
-		var fsyncErr error // written by the command, read once it has exited
 		var wantLog strings.Builder
 		h.setWorkload(func(root string) (string, int) {
 			if err := os.WriteFile(filepath.Join(root, "allowed.txt"), []byte("ok\n"), 0o644); err != nil {
 				return err.Error(), 1
 			}
-			// The runner refuses .claude: the create is answered at once, its fsync takes the refusal.
-			f, err := os.OpenFile(filepath.Join(root, ".claude"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-			if err != nil {
-				return "create .claude: " + err.Error(), 1
-			}
-			_, _ = f.Write([]byte("blocked"))
-			fsyncErr = f.Sync()
-			_ = f.Close()
-			// .husky too, with no fsync: only the command's result can say so.
-			if f, err := os.OpenFile(filepath.Join(root, ".husky"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
-				_, _ = f.Write([]byte("blocked"))
-				_ = f.Close()
+			// The daemon refuses fixed denied names at the call, before creating a journal entry.
+			for _, name := range []string{".claude", ".husky"} {
+				f, err := os.OpenFile(filepath.Join(root, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+				if err == nil {
+					_ = f.Close()
+				}
+				if !errors.Is(err, syscall.EACCES) {
+					return fmt.Sprintf("create %s: %v, want EACCES", name, err), 1
+				}
 			}
 			// Appends sent again after a reattach are applied once.
 			af, err := os.OpenFile(filepath.Join(root, "append.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -124,18 +120,13 @@ func TestMountW3LinkCut(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
-		if !errors.Is(fsyncErr, syscall.EACCES) {
-			t.Fatalf("fsync of .claude = %v, want EACCES", fsyncErr)
-		}
-		named := w3Named(stderr)
-		if named[".claude"] != "refused" || named[".husky"] != "refused" {
-			t.Fatalf("the result does not name both refusals: %q", stderr)
-		}
 		if got, err := os.ReadFile(filepath.Join(h.wt.Path, "allowed.txt")); err != nil || string(got) != "ok\n" {
 			t.Fatalf("allowed.txt = %q, %v", got, err)
 		}
-		if _, err := os.Stat(filepath.Join(h.wt.Path, ".claude")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf(".claude is on the runner: %v", err)
+		for _, name := range []string{".claude", ".husky"} {
+			if _, err := os.Stat(filepath.Join(h.wt.Path, name)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s is on the runner: %v", name, err)
+			}
 		}
 		if got, err := os.ReadFile(filepath.Join(h.wt.Path, "append.log")); err != nil || string(got) != wantLog.String() {
 			t.Fatalf("append.log has %d bytes, want %d: an append was applied twice or not at all", len(got), wantLog.Len())
@@ -195,11 +186,25 @@ var w3Workloads = []w3Workload{
 		}
 		done := []w3Change{{path: "batch", dir: true}}
 		for i := 0; i < 5000; i++ {
-			if i == 800 {
-				cut()
-			}
 			name := fmt.Sprintf("batch/f%04d.txt", i)
-			if err := os.WriteFile(filepath.Join(root, name), w3FilePayload(i), 0o644); err != nil {
+			if i == 800 {
+				// Open before cutting so the write lands in the journal after the link is down:
+				// with W4 batching over a 25 MB/s relay, earlier files can otherwise all drain
+				// before f0800's LOOKUP blocks on freshness under host load.
+				f, err := os.OpenFile(filepath.Join(root, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+				if err != nil {
+					return done, fmt.Errorf("%s: %w", name, err)
+				}
+				cut()
+				_, werr := f.Write(w3FilePayload(i))
+				cerr := f.Close()
+				if werr != nil {
+					return done, fmt.Errorf("%s: %w", name, werr)
+				}
+				if cerr != nil {
+					return done, fmt.Errorf("%s: %w", name, cerr)
+				}
+			} else if err := os.WriteFile(filepath.Join(root, name), w3FilePayload(i), 0o644); err != nil {
 				return done, fmt.Errorf("%s: %w", name, err)
 			}
 			done = append(done, w3Change{path: name, whole: true, want: func() []byte { return w3FilePayload(i) }})
@@ -249,10 +254,16 @@ type w3Cut struct {
 }
 
 var w3Cuts = []w3Cut{
-	{"transient", func(h *w3Harness) { h.goCut(func() { h.cutFor(250 * time.Millisecond) }) }, true, false},
-	{"daemon-gives-up", func(h *w3Harness) {
+	{"transient", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
+			time.Sleep(250 * time.Millisecond)
+			h.linkUp()
+		})
+	}, true, false},
+	{"daemon-gives-up", func(h *w3Harness) {
+		h.cutLink()
+		h.goCut(func() {
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 			h.linkUp()
@@ -260,8 +271,8 @@ var w3Cuts = []w3Cut{
 	}, true, false},
 	{"both-give-up", func(h *w3Harness) {
 		live := h.slot().serving.Load()
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 			if live == nil {
@@ -279,30 +290,30 @@ var w3Cuts = []w3Cut{
 		})
 	}, true, false},
 	{"never-back", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 		})
 	}, false, false},
 	{"daemon-killed", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.killDaemon()
 			h.linkUp()
 		})
 	}, true, false},
 	{"sandbox-back-later", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.expireDaemon()
 		})
 	}, false, true},
 	{"killed-back-later", func(h *w3Harness) {
+		h.cutLink()
 		h.goCut(func() {
-			h.cutLink()
 			time.Sleep(150 * time.Millisecond)
 			h.killDaemon()
 		})
