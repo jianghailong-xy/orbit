@@ -327,7 +327,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_merge_receipt_immutable: {
     class: 'guard',
-    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except clearing its `task_id` with every other column unchanged but `checkpoint_id`, which the exception does not compare; clearing `checkpoint_id` alone is refused even when its own foreign key does it, so deleting a task whose checkpoint a receipt names is refused too.',
+    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except one that only clears `task_id`, `checkpoint_id` or both, which is what the receipt\'s own foreign keys do when a task is deleted with its checkpoints.',
   },
   session_phase_from_facts: {
     class: 'derived',
