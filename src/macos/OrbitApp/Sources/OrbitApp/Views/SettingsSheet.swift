@@ -248,6 +248,7 @@ struct SettingsHomeView: View {
             signOutSection
             deleteAccountSection
         }
+        .settingsAnchorScroll()
         .navigationTitle("Settings")
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
@@ -401,6 +402,7 @@ struct SettingsHomeView: View {
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
             } label: { label }
+            .settingRow("theme")
         case .providers:
             SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {

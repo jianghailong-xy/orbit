@@ -106,9 +106,10 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
             XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: key), "Settings › Model routing", key)
             XCTAssertEqual(SettingsFromConversation.place(key)?.page, .modelRouting, key)
         }
-        for key in ["defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"] {
+        for key in ["defaultModel", "defaultModels", "defaultEffort"] {
             assertSays(tiers, "'\(SettingsFromConversation.title(key))'", in: Self.tiers)
         }
+        assertSays(index, "'\(SettingsFromConversation.title("subagentBlockedProviders"))'", in: Self.index)
         // Settings → Sandboxes is now a page on iOS too: the card names it `Settings › Sandboxes`, and Open in Settings opens it.
         assertSays(index, "'sandboxesEnabled', '/settings/sandboxes', '\(SettingsFromConversation.title("sandboxesEnabled"))'", in: Self.index)
         XCTAssertEqual(SettingsFromConversation.place("sandboxesEnabled")?.page, .sandboxes)

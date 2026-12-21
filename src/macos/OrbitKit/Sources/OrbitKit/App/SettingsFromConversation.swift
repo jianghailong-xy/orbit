@@ -118,10 +118,21 @@ public enum SettingsFromConversation {
         "relaxBlockedPins": "Run pinned tasks elsewhere when their account can't run",
     ]
 
+    /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
+    public static let scheme = "orbit-settings"
+
     /// The row an `orbit-settings:` link or a key names, in either spelling the web takes (`agentLanguage` is the
     /// row's anchor, `translationAgentLanguage` its key). Nil for a name with no row in Settings.
     public static func place(_ name: String) -> SettingPlace? {
         rows[name == "agentLanguage" ? "translationAgentLanguage" : name]
+    }
+
+    /// The row an `orbit-settings:<name>` URL names (accepting both preference keys and the `agentLanguage`
+    /// anchor alias), or nil for any other scheme or an unmapped name.
+    public static func place(for url: URL) -> SettingPlace? {
+        guard url.scheme?.lowercased() == scheme else { return nil }
+        let name = String(url.absoluteString.dropFirst(scheme.count + 1))
+        return place(name)
     }
 
     /// A key's title as the card shows it, row or not.
