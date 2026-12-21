@@ -42,7 +42,7 @@ import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { ComponentProps, ContextType, ReactNode } from 'react';
+import type { ComponentProps, ContextType, CSSProperties, ReactNode } from 'react';
 import { trackPicture } from '../lib/picturesInFlight';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
@@ -167,6 +167,7 @@ import { TaskProgressBlock } from './TaskProgressBlock';
 import { parseWatchWake } from '../lib/watches';
 import { resolutionTurnLabel } from '../lib/ownerRequests';
 import { RUNNER_UPDATE_INTERRUPT_REASON, RUNNER_UPDATE_RESUME_NOTE } from '@orbit/shared';
+import { eventImageSizes, type ImageSize } from '@orbit/shared';
 import { isRunnerUpdateResume, runnerUpdateInterruptedLine } from '../lib/runnerUpdateNow';
 import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
@@ -809,6 +810,18 @@ type PreviewRegistry = {
   open: (key: string) => void;
 };
 const ImagePreviewContext = createContext<PreviewRegistry | null>(null);
+
+// The pixel size of each attachment image the loaded events state (a message's `attachments[]`, a reply's
+// `imageSizes`), by id: what lets a picture's placeholder take the picture's own size while its bytes load, so
+// nothing below it moves when they arrive. Empty outside a transcript, where every placeholder is the fixed one.
+export const ImageSizesContext = createContext<ReadonlyMap<string, ImageSize>>(new Map());
+
+/** Every image size `events` state, by attachment id. */
+export function imageSizesOf(events: readonly RunEvent[]): Map<string, ImageSize> {
+  const sizes = new Map<string, ImageSize>();
+  for (const event of events) for (const [id, size] of eventImageSizes(event.payload)) sizes.set(id, size);
+  return sizes;
+}
 
 // `Node` here is the transcript's own type, so the DOM's constant is read off the element.
 const drawnBefore = (a: Element, b: Element) => (a.compareDocumentPosition(b) & a.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -2364,6 +2377,7 @@ export const Transcript = memo(function Transcript({
   inserts?: readonly TranscriptInsert[];
 }) {
   const nodes = useMemo(() => transcriptOf(events, turnImages).nodes, [events, turnImages]);
+  const imageSizes = useMemo(() => imageSizesOf(events), [events]);
   // Each SubAgent end turn loaded, by run id: its card draws the end, so the turn itself draws nothing.
   const subagentWakes = useMemo(() => subagentWakesOf(nodes), [nodes]);
   // Each bg_run job's wake turns and its runner reports, by job id: its card draws them (JobCard).
@@ -2481,12 +2495,14 @@ export const Transcript = memo(function Transcript({
       <TaskLookupCtx.Provider value={taskLookup}>
         <ShownOriginalProvider>
         <ImagePreviewProvider>
+        <ImageSizesContext.Provider value={imageSizes}>
           {head.map((insert) => (
             <Fragment key={insert.key}>{insert.element}</Fragment>
           ))}
           <NodeList nodes={before} live={live} placed={placed} />
           <StreamingDrafts lastTurnEnd={lastTurnEnd} />
           {after.length > 0 && <NodeList nodes={after} live={live} placed={placed} />}
+        </ImageSizesContext.Provider>
         </ImagePreviewProvider>
         </ShownOriginalProvider>
       </TaskLookupCtx.Provider>
@@ -4486,7 +4502,8 @@ function TurnAttachments({ node }: { node: TextNode }) {
       {imgRefs.length > 0 && (
         <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
-            <AttachmentImage key={r.id} id={r.id} />
+            // A grid's tiles are fixed squares already; a lone image is drawn at its own size, so it reserves it.
+            <AttachmentImage key={r.id} id={r.id} reserve={imgRefs.length === 1} />
           ))}
         </div>
       )}
@@ -4606,9 +4623,12 @@ export function AttachmentImage({
   // message, and the tray above it as a row's thumbnail, so each says which it is asking for rather
   // than restyling a transcript image.
   variant = 'transcript',
+  reserve = false,
 }: {
   id: string;
   variant?: 'transcript' | 'chip' | 'tray';
+  /** Whether its placeholder takes the picture's stored size (ImageSizesContext) while the bytes load. */
+  reserve?: boolean;
 }) {
   const className = variant === 'chip' ? 'composer-attach-thumb' : variant === 'tray' ? 'pending-tray-thumb' : 'chat-image';
   return (
@@ -4619,6 +4639,7 @@ export function AttachmentImage({
       loadingClassName={`${className} chat-image-loading`}
       // A chip and a tray's row are too small to say it, and hold what a person just sent.
       saysExpired={variant === 'transcript'}
+      reserve={reserve && variant === 'transcript'}
     />
   );
 }
@@ -4720,15 +4741,19 @@ function ResolvedAttachmentImage({
   alt,
   loadingClassName,
   saysExpired = true,
+  reserve = false,
 }: {
   id: string;
   className: string;
   alt: string;
   loadingClassName: string;
   saysExpired?: boolean;
+  /** Whether the placeholder takes the picture's stored size (ImageSizesContext), when it is known. */
+  reserve?: boolean;
 }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
+  const size = useContext(ImageSizesContext).get(id);
   const [url, setUrl] = useState<string | null>(null);
   const [expired, setExpired] = useState<{ id: string; at: string | null } | null>(null);
   useEffect(() => {
@@ -4759,8 +4784,28 @@ function ResolvedAttachmentImage({
     return data ? <ChatImage src={data} className={className} alt={alt} /> : <span className={loadingClassName} />;
   }
   if (saysExpired && expired?.id === id) return <AttachmentExpiredTile at={expired.at} name={alt} />;
-  if (!url) return <span className={loadingClassName} />;
+  if (!url) return reserve && size ? <ReservedImagePlaceholder className={loadingClassName} size={size} /> : <span className={loadingClassName} />;
   return <ChatImage src={url} className={className} alt={alt} />;
+}
+
+/**
+ * A picture's placeholder at the size the picture will be drawn: its own width, capped as the picture is by its class's
+ * max-width and max-height (the max-height through `--image-max-h`, which `.chat-image` and `.md-image` set beside their
+ * own), at its aspect ratio. Sized as the `<img>` is under the border-box reset: the ratio holds the content box
+ * (`auto` before it) and the border (`--image-border`, both sides) is added around it. In a transcript it sits in the
+ * `.chat-image-btn` box the picture's button will be, so the box around it is the same too, and the row is as tall in its
+ * first frame as once the bytes arrive.
+ */
+export function ReservedImagePlaceholder({ className, size }: { className: string; size: ImageSize }) {
+  const registry = useContext(ImagePreviewContext);
+  const border = 'var(--image-border, 0px)';
+  const style: CSSProperties = {
+    width: `calc(min(${size.width}px, (var(--image-max-h) - ${border}) * ${size.width / size.height}) + ${border})`,
+    height: 'auto',
+    aspectRatio: `auto ${size.width} / ${size.height}`,
+  };
+  const box = <span className={className} style={style} data-reserved-size={`${size.width}x${size.height}`} />;
+  return registry ? <span className="chat-image-btn chat-image-reserved">{box}</span> : box;
 }
 
 // A video the user sent, in the browser's own player inside the bubble. Its bytes are fetched like an
@@ -5432,6 +5477,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
         className="md-image"
         alt={typeof alt === 'string' ? alt : 'Image'}
         loadingClassName="md-image md-image-loading"
+        reserve
       />
     );
   }
@@ -5691,6 +5737,7 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
           className="md-image"
           alt={nodeText(children).trim() || name}
           loadingClassName="md-image md-image-loading"
+          reserve
         />
       );
     }
