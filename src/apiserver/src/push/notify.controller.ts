@@ -31,8 +31,8 @@ export class NotifyController {
   @HttpCode(HttpStatus.OK)
   async send(@CurrentUser() user: AuthUser, @Body() dto: SendNotificationDto): Promise<OwnerNotificationResult> {
     const credential = user.credential;
-    this.limiter.take(credential?.kind === 'PAT' ? `pat:${credential.tokenId}` : `user:${user.userId}`);
-    return this.push.notifyOwner(user.userId, {
+    this.limiter.take(credential?.kind === 'PAT' ? `pat:${credential.tokenId}` : `user:${user.actorId}`);
+    return this.push.notifyOwner(user.actorId, {
       title: dto.title.trim(),
       message: dto.message.trim(),
       priority: dto.priority ?? 'normal',

@@ -71,14 +71,14 @@ export class PushController {
             },
           });
           const row = await tx.deviceToken.create({
-            data: { userId: user.userId, token: dto.token, ...data, installationId: dto.installationId },
+            data: { userId: user.actorId, token: dto.token, ...data, installationId: dto.installationId },
           });
           return { ok: true, registrationKey: row.id };
         }
         await tx.deviceToken.upsert({
           where: { token: dto.token },
-          create: { userId: user.userId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}) },
-          update: { userId: user.userId, ...data, ...(webKeys ? { webKeys } : {}) },
+          create: { userId: user.actorId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}) },
+          update: { userId: user.actorId, ...data, ...(webKeys ? { webKeys } : {}) },
         });
         return { ok: true };
       }, loggedRetry(this.log, 'push.register', {
@@ -102,7 +102,7 @@ export class PushController {
     }
     await this.prisma.deviceToken.deleteMany({
       where: {
-        token: dto.token, userId: user.userId, platform,
+        token: dto.token, userId: user.actorId, platform,
         ...(platform === 'android' ? { id: dto.registrationKey } : {}),
       },
     });
