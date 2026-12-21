@@ -69,7 +69,7 @@ import { SessionConversation } from './SessionConversation';
 import { useRunNowInserts } from './ScheduleChatExtras';
 import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
 import { QueuedUserTurn, type TurnImage } from './Transcript';
-import { QuestionTranslationsCtx, TranslationCtx } from './TranslationParts';
+import { TranslationCtx } from './TranslationParts';
 import {
   composerModelMenuItems,
   composerSlashItems,
@@ -116,7 +116,7 @@ import { queuedTurnEvent } from '../lib/acceptedUserTurn';
 import { heldForTranslation } from '../lib/translation';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { useSessionStream } from '../lib/useSessionStream';
-import { useSessionTranslation } from '../lib/useSessionTranslation';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import {
   WIKI_CHAT_CLOSE,
   WIKI_CHAT_ENDED,
@@ -1703,10 +1703,9 @@ export function WikiChatSession({
     shownEngine: engine,
     steerOffered,
   });
-  const { translationActions, questionTranslations } = useSessionTranslation({
+  const translationActions = useSessionTranslation({
     sessionId,
     me: me.data,
-    approvals,
     queued,
     setQueued,
     onRestoreUndelivered: (text, files) => restoreUndelivered?.(text, files),
@@ -1768,11 +1767,7 @@ export function WikiChatSession({
       ...(files.length ? { attachments: files } : {}),
       ...(res.translation ? { translation: res.translation } : {}),
     };
-    setQueued((current) =>
-      current.some((turn) => turn.turnId === item.turnId)
-        ? current.map((turn) => (turn.turnId === item.turnId ? { ...turn, ...item } : turn))
-        : [...current, item],
-    );
+    setQueued((current) => mergeQueuedTurn(current, item));
   };
 
   const send = useMutation({
@@ -2049,7 +2044,6 @@ export function WikiChatSession({
       )}
       <div className="wk-chat-body" ref={bodyRef}>
         <TranslationCtx.Provider value={translationActions}>
-        <QuestionTranslationsCtx.Provider value={questionTranslations}>
         <ScheduleChatHostContext.Provider value={schedules?.host ?? null}>
         <SessionConversation
           sessionId={sessionId}
@@ -2090,7 +2084,6 @@ export function WikiChatSession({
         {statusCards.map((card) => (
           <SessionStatusCard card={card} key={card.id} />
         ))}
-        </QuestionTranslationsCtx.Provider>
         </TranslationCtx.Provider>
       </div>
       {hasNoWorkspaceMachine(workspaceRow) ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : ended ? (

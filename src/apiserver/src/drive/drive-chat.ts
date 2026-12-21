@@ -242,7 +242,8 @@ export class DriveChat {
       credential,
       openedBy: 'DRIVE_CHAT',
       openingSenderClient: senderClient,
-      translate: true,
+      // DriveSyncFix opens a chat with Orbit's own English diagnostic prompt via `onWorkspace`; never translate it.
+      translate: !options.onWorkspace,
       driveChat: { clientTurnId: input.clientTurnId, driveContext },
     });
     const created = await this.prisma.session.findUniqueOrThrow({ where: { id: session.id }, select: CHAT_SELECT });

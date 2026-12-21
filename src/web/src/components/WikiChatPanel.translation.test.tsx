@@ -35,6 +35,8 @@ vi.mock('../lib/useSessionStream', () => ({
 }));
 
 const { SessionChat } = await import('./WikiChatPanel');
+const { EmptyMachineWorkspace } = await import('./EmptyMachineWorkspace');
+const { mergeQueuedTurn } = await import('../lib/useSessionTranslation');
 
 const reply = (status: number, body: unknown): Response =>
   ({ ok: status < 400, status, statusText: '', text: async () => JSON.stringify(body), json: async () => body }) as unknown as Response;
@@ -85,6 +87,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === '/api/sessions/R1run/approvals') return reply(200, []);
   if (path === '/api/sessions/R1run/subagent-runs') return reply(200, []);
   if (path === '/api/sessions/R1run/workflow-runs') return reply(200, []);
+  if (path === '/api/sessions/R1run/events/page') return reply(200, { events: streamEvents, hasMore: false });
   return reply(404, { message: `${url} is not in this fixture` });
 }
 
@@ -228,5 +231,42 @@ describe('SessionChat translation wiring', () => {
       'POST /api/sessions/R1run/turns/t-held/translation/retry',
       'POST /api/sessions/R1run/turns/t-held/translation/send-as-written',
     ]);
+  });
+
+  it('mergeQueuedTurn never reverts a settled translation back to TRANSLATING', () => {
+    const settled: QueuedTurn = {
+      turnId: 't-1',
+      content: '再查一下',
+      placement: 'queued',
+      translation: { state: 'FAILED', from: 'zh-Hans', original: '再查一下' },
+    };
+    const lateReceipt: QueuedTurn = {
+      turnId: 't-1',
+      content: '再查一下',
+      placement: 'queued',
+      translation: { state: 'TRANSLATING', from: 'zh-Hans', original: '再查一下' },
+    };
+    expect(mergeQueuedTurn([settled], lateReceipt)).toEqual([settled]);
+  });
+
+  it('EmptyMachineWorkspace displays read-only session history bilingually when translationBilingual is enabled', async () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <EmptyMachineWorkspace workspace={{ id: 'w1', name: 'orbit-ws01' }} session={{ id: 'R1run', title: 'Engine version bump' }} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    const reply = container.querySelector('.chat-translated-reply')!;
+    expect(reply.textContent).toContain(REPLY_ZH);
+    expect(reply.textContent).toContain(REPLY_EN);
+    expect(reply.querySelector('.chat-bilingual-original')).not.toBeNull();
   });
 });

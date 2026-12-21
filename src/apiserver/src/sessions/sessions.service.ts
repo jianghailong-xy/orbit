@@ -8232,6 +8232,15 @@ export class SessionsService {
     return chatFiledItsOpening(session) && turn.seq === 1;
   }
 
+  /** Whether `turn` is the session's opening prompt, either seeded (`initial-`) or filed with the session (`writeChat`). */
+  private static isOpeningTurn(
+    session: { id: string; wikiChatSpaceId: string | null; openedBy: string },
+    turn: { clientTurnId: string | null; seq: number },
+  ): boolean {
+    return turn.clientTurnId === SessionsService.initialTurnClientId(session.id)
+      || SessionsService.isChatOpeningTurn(session, turn);
+  }
+
   /** The fixed clientTurnId of the seeded first turn (the prompt) — see ensurePromptSeeded
    *  / queue.service.buildSession. It's a real PENDING message turn but isn't a withdrawable
    *  queued follow-up, so the queued-turn list/cancel paths exclude it. */
@@ -9377,9 +9386,7 @@ export class SessionsService {
       if (session.deletedAt || isReleased(session) || session.cancelRequestedAt) {
         return { ended: true as const };
       }
-      const isOpening =
-        turn.clientTurnId === SessionsService.initialTurnClientId(sessionId)
-        || SessionsService.isChatOpeningTurn(session, turn);
+      const isOpening = SessionsService.isOpeningTurn(session, turn);
       const steerTarget = turn.sendIntent == null && !isOpening
         ? await this.steerTargetIfLive(tx, sessionId, session)
         : null;
@@ -9900,9 +9907,8 @@ export class SessionsService {
       // reload (the local object-URL previews are gone by then) — e.g. an image-only turn.
       select: SessionsService.listedTurnSelect,
     });
-    const initialClientTurnId = SessionsService.initialTurnClientId(id);
     const isOpeningTurn = (turn: { clientTurnId: string | null; seq: number }) =>
-      turn.clientTurnId === initialClientTurnId || SessionsService.isChatOpeningTurn(session, turn);
+      SessionsService.isOpeningTurn(session, turn);
     const turns = view === 'active'
       ? [
           ...(await this.unseededOpening(session, listedTurns)),
@@ -10296,9 +10302,7 @@ export class SessionsService {
           where: { id: turnId, sessionId: id, status: HELD_TURN_STATUS },
           select: { status: true, clientTurnId: true, seq: true },
         });
-        if (held?.status === HELD_TURN_STATUS
-          && held.clientTurnId !== SessionsService.initialTurnClientId(id)
-          && !SessionsService.isChatOpeningTurn(session, held)) {
+        if (held?.status === HELD_TURN_STATUS && !SessionsService.isOpeningTurn(session, held)) {
           await deleteTurnsKeepingAttachments(tx, { id: turnId, sessionId: id, status: HELD_TURN_STATUS });
           return null;
         }
@@ -10491,7 +10495,7 @@ export class SessionsService {
         !turn
         || turn.kind !== 'message'
         || turn.status !== 'PENDING'
-        || turn.clientTurnId === SessionsService.initialTurnClientId(id)
+        || SessionsService.isOpeningTurn(session, turn)
       ) {
         throw new ConflictException('message already started or not found');
       }

@@ -1,55 +1,65 @@
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import type { ApprovalTranslation, TranslationActionResponse } from '@orbit/shared';
+import type { TranslationActionResponse } from '@orbit/shared';
 import {
   cancelQueuedTurn,
   retryReplyTranslation,
   retryTurnTranslation,
   sendTurnAsWritten,
-  type ApprovalInfo,
 } from '../api';
 import type { TranslationActions } from '../components/TranslationParts';
 import type { Me } from './queries';
-import { useQuestionTranslations } from './questionTranslations';
 import { useToast } from './toast';
 import { agentLanguageOf, bilingualOn, translationOn } from './translation';
 import type { QueuedTurn } from './useSessionStream';
 
 /**
+ * Merge an optimistic queued turn from a send/resume receipt into the live queue, without
+ * overwriting a row whose translation already settled via SSE before the POST returned.
+ */
+export function mergeQueuedTurn(current: readonly QueuedTurn[], item: QueuedTurn): QueuedTurn[] {
+  if (!current.some((turn) => turn.turnId === item.turnId)) return [...current, item];
+  return current.map((turn) => {
+    if (turn.turnId !== item.turnId) return turn;
+    if (
+      item.translation?.state === 'TRANSLATING' &&
+      turn.translation &&
+      turn.translation.state !== 'TRANSLATING'
+    ) {
+      return turn;
+    }
+    return { ...turn, ...item };
+  });
+}
+
+/**
  * Settings › Translation wiring for any live session conversation (the session page and the
- * embedded chat panel alike): account preferences (`on`, `bilingual`, `agentLanguage`), the
- * retry/send-as-written/cancel doors for held messages and failed replies, and the session's
- * answered-question translations.
+ * embedded chat panel alike): account preferences (`on`, `bilingual`, `agentLanguage`) and the
+ * retry/send-as-written/cancel doors for held messages and failed replies.
  */
 export function useSessionTranslation({
   sessionId,
   me,
-  approvals,
   queued,
   setQueued,
   onRestoreUndelivered,
 }: {
   sessionId: string | null;
   me: Me | undefined;
-  approvals: readonly ApprovalInfo[];
   queued: readonly QueuedTurn[];
   setQueued: Dispatch<SetStateAction<QueuedTurn[]>>;
   onRestoreUndelivered?: (
     text: string,
     attachments?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[],
   ) => void;
-}): {
-  translationActions: TranslationActions;
-  questionTranslations: ReadonlyMap<string, ApprovalTranslation>;
-} {
+}): TranslationActions {
   const message = useToast();
   const translationIsOn = translationOn(me);
   const translationBilingual = bilingualOn(me);
   const translationAgentLanguage = agentLanguageOf(me);
-  const questionTranslations = useQuestionTranslations(sessionId, approvals, translationIsOn);
   const restoreRef = useRef(onRestoreUndelivered);
   restoreRef.current = onRestoreUndelivered;
 
-  const translationActions = useMemo<TranslationActions>(() => {
+  return useMemo<TranslationActions>(() => {
     const settle = (res: TranslationActionResponse) =>
       setQueued((current) =>
         current.map((turn) => (turn.turnId === res.turnId ? { ...turn, translation: res.translation } : turn)),
@@ -86,6 +96,4 @@ export function useSessionTranslation({
           : Promise.resolve(),
     };
   }, [translationIsOn, translationBilingual, translationAgentLanguage, sessionId, queued, setQueued, message]);
-
-  return { translationActions, questionTranslations };
 }

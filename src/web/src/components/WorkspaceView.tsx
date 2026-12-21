@@ -457,8 +457,8 @@ import {
   unavailableTranslationTag,
   useTranslationUnavailable,
 } from '../lib/translation';
-import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx } from './TranslationParts';
-import { useSessionTranslation } from '../lib/useSessionTranslation';
+import { RefusedSendBack, TranslationCtx } from './TranslationParts';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
@@ -6489,10 +6489,9 @@ export function WorkspaceView({
   // `queued_turns_changed` either way; the answer is written into the row so the chip moves at once.
   // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
   const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
-  const { translationActions, questionTranslations } = useSessionTranslation({
+  const translationActions = useSessionTranslation({
     sessionId: selectedId ?? null,
     me: me.data,
-    approvals,
     queued,
     setQueued,
     onRestoreUndelivered: (text, files) => restoreUndeliveredRef.current?.(text, files),
@@ -8503,19 +8502,7 @@ export function WorkspaceView({
             current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
-        setQueued((current) =>
-          current.some((turn) => turn.turnId === queuedItem.turnId)
-            ? current.map((turn) => {
-                if (turn.turnId !== queuedItem.turnId) return turn;
-                // The active snapshot can see the translation settle before the send returns.
-                if (
-                  queuedItem.translation?.state === 'TRANSLATING' &&
-                  turn.translation && turn.translation.state !== 'TRANSLATING'
-                ) return turn;
-                return { ...turn, ...queuedItem };
-              })
-            : [...current, queuedItem],
-        );
+        setQueued((current) => mergeQueuedTurn(current, queuedItem));
       } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
@@ -14575,7 +14562,6 @@ export function WorkspaceView({
           ) : selectedId ? (
             <div className="workspace-sessions" ref={scrollRef}>
               <TranslationCtx.Provider value={translationActions}>
-              <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
               {/* The way back up and the way to the person's last message live in the header's
@@ -15033,7 +15019,6 @@ export function WorkspaceView({
               )}
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
-              </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
           ) : setupCardPage ? (

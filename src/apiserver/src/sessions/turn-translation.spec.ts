@@ -1260,5 +1260,12 @@ test('a Wiki or Drive chat held opening turn cannot be withdrawn, and Retry rele
     assert.equal(openingTurn.translationState, 'DONE', `${chat.label}: opening marked DONE`);
     assert.equal(openingTurn.content, ENGLISH_RESTORED, `${chat.label}: translated content delivered`);
     assert.equal(openingTurn.kind, 'message', `${chat.label}: opening never coerced to steer`);
+
+    // A released chat opening turn (PENDING, seq 1) cannot be steered into a running turn either.
+    await assert.rejects(
+      () => h.service.steerQueuedTurn(OWNER_ID, SESSION_ID, openingTurn.id),
+      /already started or not found/i,
+      `${chat.label}: opening turn must not be steerable`,
+    );
   }
 });

@@ -15,7 +15,6 @@ import { PANEL_BREAKPOINT } from './panelLayout';
  */
 import {
   type DriveChatCloud,
-  type TurnTranslation,
   WIKI_CHAT_COPY,
   WIKI_CHAT_RULES,
   wikiChatAppliedInReview,
@@ -41,9 +40,8 @@ import {
   type WikiChatRewriteLink,
   type WikiDocSectionVersionView,
   type SessionTurnIntent,
-  type SessionTurnPlacement,
 } from '@orbit/shared';
-import { api, ApiError } from '../api';
+import { api, ApiError, sendTurn } from '../api';
 import { routeId } from './idCodec';
 import { compatibleUuid } from './uuid';
 
@@ -754,27 +752,16 @@ export const sendChatTurn = (
   options: { intent?: SessionTurnIntent | null; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
   clientTurnId: string = compatibleUuid(),
 ) =>
-  api<{
-    turnId: string;
-    seq: number;
-    kind: string;
-    placement: SessionTurnPlacement;
-    targetTurnId?: string;
-    /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
-    translation?: TurnTranslation;
-  }>(
-    `/sessions/${encodeURIComponent(sessionId)}/turns/current-work-routing`,
-    {
-      method: 'POST',
-      body: {
-        clientTurnId,
-        content,
-        ...(options.intent === null ? {} : { intent: options.intent ?? 'NEXT_TURN' }),
-        ...(options.attachmentIds?.length ? { attachmentIds: options.attachmentIds } : {}),
-        ...(options.kind === 'shell' ? { kind: 'shell' } : {}),
-        ...(context ?? {}),
-      },
-    },
+  sendTurn(
+    sessionId,
+    content,
+    options.attachmentIds,
+    options.kind === 'shell' ? 'shell' : undefined,
+    options.intent === null ? undefined : (options.intent ?? 'NEXT_TURN'),
+    clientTurnId,
+    undefined,
+    undefined,
+    context,
   );
 
 // ── The cards (design §7–§8, contract `chat.drafts`, board 42 ② ③ ④) ───────────────────────────
