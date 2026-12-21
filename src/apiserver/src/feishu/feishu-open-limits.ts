@@ -1,32 +1,29 @@
 import type { Prisma } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { feishuDerivedUuid } from './feishu-direct.service';
 
 /**
- * What the bot says to other people while it is open (docs/feishu-bot-design.md §14.6). English, as every word the bot
- * sends (CLAUDE.md §5), and none of it names Orbit: the reader is not the account's owner.
+ * What the bot says to other people while it is open (docs/feishu-bot-design.md §14.6). None of it names Orbit:
+ * the reader is not the account's owner.
  */
-export const FEISHU_OPEN_REPLIES = {
-  /** The sender is not in the app's availability, or Feishu could not say (§14.3). */
-  notAvailable: "You can't use this bot. Ask its owner to make the app available to you in Feishu.",
-  personRunning: (n: number) =>
-    n === 1
-      ? 'You already have a session running. Wait for it to finish, then send this again.'
-      : `You already have ${n} sessions running. Wait for one to finish, then send this again.`,
-  personDaily: (n: number) =>
-    `You've started ${sessionsWord(n)} today, the most this bot allows one person. Try again after midnight UTC.`,
-  totalRunning: (n: number) =>
-    `This bot is already running ${sessionsWord(n)}, the most it allows at a time. Try again when one finishes.`,
-  totalDaily: (n: number) =>
-    `This bot has started ${sessionsWord(n)} today, the most it allows in a day. Try again after midnight UTC.`,
-  /** A mention in a group using the settings above that the owner switched off. */
-  switchedOff: 'The owner has switched this bot off in this group, so nothing was started.',
-} as const;
-
-function sessionsWord(n: number): string {
-  return n === 1 ? '1 session' : `${n} sessions`;
+export function feishuOpenReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    /** The sender is not in the app's availability, or Feishu could not say (§14.3). */
+    notAvailable: t('server.feishuOpenNotAvailable'),
+    personRunning: (n: number) => t('server.feishuOpenPersonRunning', { count: n }),
+    personDaily: (n: number) => t('server.feishuOpenPersonDaily', { count: n }),
+    totalRunning: (n: number) => t('server.feishuOpenTotalRunning', { count: n }),
+    totalDaily: (n: number) => t('server.feishuOpenTotalDaily', { count: n }),
+    /** A mention in a group using the settings above that the owner switched off. */
+    switchedOff: t('server.feishuOpenSwitchedOff'),
+  };
 }
+
+export const FEISHU_OPEN_REPLIES = feishuOpenReplies('en');
 
 /** Which of the four limits (§14.4) a request would pass. */
 export type FeishuOpenLimit = 'PERSON_RUNNING' | 'PERSON_DAILY' | 'TOTAL_RUNNING' | 'TOTAL_DAILY';
@@ -78,7 +75,11 @@ const RESERVATION_HOLD = '10 minutes';
  * One person's rows are checked first, then everyone's. Direct messages and groups count together. A reservation of
  * this very request (the same event handled again) passes as it is and counts once.
  */
-export async function reserveOpenSlot(tx: Prisma.TransactionClient, request: FeishuOpenRequest): Promise<FeishuOpenSlot> {
+export async function reserveOpenSlot(
+  tx: Prisma.TransactionClient,
+  request: FeishuOpenRequest,
+  locale: UiLanguage = 'en',
+): Promise<FeishuOpenSlot> {
   const { appId, ownerId, chatId, rootMessageId, sessionId, openId } = request;
   const [app] = await tx.$queryRaw<Array<{ open: boolean; perRun: number; perDay: number; allRun: number; allDay: number }>>`
     SELECT (a."access_mode" = 'AVAILABILITY_SCOPE' AND w."id" IS NOT NULL) AS "open",
@@ -109,10 +110,11 @@ export async function reserveOpenSlot(tx: Prisma.TransactionClient, request: Fei
            count(*) FILTER (WHERE "running")::int AS "allRun",
            count(*) FILTER (WHERE "today")::int AS "allDay"
     FROM counted`;
-  if (held!.perRun >= app.perRun) return refused('PERSON_RUNNING', app.perRun, FEISHU_OPEN_REPLIES.personRunning(app.perRun));
-  if (held!.perDay >= app.perDay) return refused('PERSON_DAILY', app.perDay, FEISHU_OPEN_REPLIES.personDaily(app.perDay));
-  if (held!.allRun >= app.allRun) return refused('TOTAL_RUNNING', app.allRun, FEISHU_OPEN_REPLIES.totalRunning(app.allRun));
-  if (held!.allDay >= app.allDay) return refused('TOTAL_DAILY', app.allDay, FEISHU_OPEN_REPLIES.totalDaily(app.allDay));
+  const replies = feishuOpenReplies(locale);
+  if (held!.perRun >= app.perRun) return refused('PERSON_RUNNING', app.perRun, replies.personRunning(app.perRun));
+  if (held!.perDay >= app.perDay) return refused('PERSON_DAILY', app.perDay, replies.personDaily(app.perDay));
+  if (held!.allRun >= app.allRun) return refused('TOTAL_RUNNING', app.allRun, replies.totalRunning(app.allRun));
+  if (held!.allDay >= app.allDay) return refused('TOTAL_DAILY', app.allDay, replies.totalDaily(app.allDay));
   await tx.$executeRaw`
     INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id", "last_spoken_at", "open_access_open_id")
     VALUES (${feishuDerivedUuid('feishu-thread', appId, chatId, rootMessageId)}::uuid, ${ownerId}::uuid, ${appId}, ${chatId}, ${rootMessageId},

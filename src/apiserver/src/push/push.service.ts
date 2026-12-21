@@ -44,6 +44,7 @@ import { CARD_SESSION_SELECT, crossingCardSessionId } from '../projects/project-
 import { FcmTransport } from './fcm-transport';
 import { WebPushTransport, webPushMessage, type WebPushKeys } from './web-push-transport';
 import { FeishuTransport, orbitUrl, type FeishuTarget } from './feishu-transport';
+import { feishuEventKindLabel } from '../feishu/cards/feishu-cards';
 import { fcmData } from './fcm-payload';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
 import { HELD_TURN_STATUS, translationLanguages } from '../sessions/turn-translation';
@@ -136,35 +137,6 @@ export interface AgentNotifyResult {
 export type OwnerNotificationResult =
   | { delivered: true; devices: number }
   | { delivered: false; reason: 'PUSH_NOT_CONFIGURED' | 'NO_DEVICES' | 'NOT_ACCEPTED' };
-
-/**
- * What the Feishu card of an alert that is neither an approval, a settlement, an agent's message nor an owner item says
- * its kind is (docs/feishu-bot-design.md §6.1, last row), by the push's `kind`.
- */
-const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
-  'engine-signed-out': 'Engine signed out',
-  'account-needs-action': 'Account needs action',
-  'claude-region-blocked': 'Claude is not available on this runner',
-  'runner-updating': 'Runner updating',
-  [RUNNER_OFFLINE_PUSH_KIND]: 'Runner offline',
-  [RUNNER_ONLINE_PUSH_KIND]: 'Runner back online',
-  'confirmation-raised': 'Coordinator raised this for your decision',
-  'confirmation-problems': 'Problems found after you confirmed',
-  'owner-request': 'Request for you',
-  'crossing-request': 'Cross-project request',
-  [DECISION_CARD_PUSH_KIND]: 'Decision for you',
-  'watch-matched': 'Watch matched',
-  'loop-missed': 'Wakeup loop missed',
-  'wakeup-dropped': 'Scheduled wakeup dropped',
-  'wiki-review-mode-manual': 'Wiki switched to Manual',
-  'wiki-review-mode-tiered': 'Wiki extraction paused for cooldown',
-  'wiki-maintenance-failing': 'Wiki maintenance needs attention',
-  'project-orphan': 'Nobody has this',
-  'held-message': 'Message not sent',
-  'landing-awaiting-owner': 'Merge approval needed',
-  schedule: 'Scheduled task',
-  condition: 'Condition',
-};
 
 /**
  * The sessions that can hold a card raised outside a dispatched turn, which that work leaves parked
@@ -294,7 +266,12 @@ export class PushService {
       kind: 'other',
       sessionId: input.sessionId ?? null,
       openUrl: orbitUrl(input),
-      render: async () => ({ kind: 'other', eventKind: FEISHU_EVENT_KINDS[input.kind] ?? 'Orbit alert', title: input.title, body: input.body }),
+      render: async () => ({
+        kind: 'other',
+        eventKind: feishuEventKindLabel(input.kind, feishu.locale ?? 'en'),
+        title: input.title,
+        body: input.body,
+      }),
     });
   }
 

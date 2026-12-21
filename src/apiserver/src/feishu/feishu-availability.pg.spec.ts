@@ -96,7 +96,7 @@ test('Feishu open access: every sender but the owner is checked against the app\
 
   const ownerId = randomUUID();
   await db.user.create({
-    data: { id: ownerId, email: `feishu-availability-${RUN}@feishu-availability.invalid`, name: 'Feishu availability', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' },
+    data: { id: ownerId, email: `feishu-availability-${RUN}@feishu-availability.invalid`, name: 'Feishu availability', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } },
   });
   await db.feishuApp.create({
     data: { ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), botName: X.botName, ownerOpenId: ALICE, ownerName: 'Alice', accessMode: 'AVAILABILITY_SCOPE' },

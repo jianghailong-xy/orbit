@@ -1,12 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { UiLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { directMessageOf, FeishuDirectService } from './feishu-direct.service';
 import { FeishuGroupService } from './feishu-group.service';
-import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
+import { resolveFeishuLocale } from './feishu-locale';
+import { feishuOpenReplies } from './feishu-open-limits';
 import { FeishuOutbound } from './feishu-outbound';
-import { credentialsOf, FEISHU_OWNER_REPLIES, FeishuOwnerService, type FeishuTextMessage } from './feishu-owner.service';
+import { credentialsOf, feishuOwnerReplies, FeishuOwnerService, type FeishuTextMessage } from './feishu-owner.service';
 
 /** Who a Feishu event acts as (docs/feishu-bot-design.md §7.2): always the account its app belongs to. */
 export interface FeishuActor {
@@ -33,7 +35,7 @@ export type FeishuRoute =
  * none is registered, a click that passes the owner check is recorded and answered with nothing.
  */
 export interface FeishuCardActionHandler {
-  answer(event: InboundEvent, actor: FeishuActor): Promise<unknown>;
+  answer(event: InboundEvent, actor: FeishuActor, locale?: UiLanguage): Promise<unknown>;
   deliverLate(event: InboundEvent, answer: unknown, clickedAt: number): Promise<void>;
 }
 
@@ -179,6 +181,8 @@ export class FeishuRouter {
       return null;
     }
     const { route, openId, messageId } = classify(event.eventType, event.payload);
+    const locale = await resolveFeishuLocale(this.prisma, app.ownerId, app.platform);
+    const ownerReplies = feishuOwnerReplies(locale);
     const actor: FeishuActor = {
       userId: app.ownerId,
       credential: { kind: 'FEISHU', appId: event.appId, openId, ...(messageId ? { messageId } : {}) },
@@ -187,11 +191,11 @@ export class FeishuRouter {
     if (route === 'CARD_ACTION') {
       if (!app.ownerOpenId || openId !== app.ownerOpenId) {
         this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a card click by someone other than the owner, refused`);
-        return { route, actor, answer: { toast: { type: 'error', content: FEISHU_OWNER_REPLIES.strangerCard } } };
+        return { route, actor, answer: { toast: { type: 'error', content: ownerReplies.strangerCard } } };
       }
-      const answer = await this.direct.handleCardAction(app, event.payload);
+      const answer = await this.direct.handleCardAction(app, event.payload, locale);
       if (answer) return { route, actor, answer };
-      if (this.cardActions) return { route, actor, answer: await this.cardActions.answer(event, actor) };
+      if (this.cardActions) return { route, actor, answer: await this.cardActions.answer(event, actor, locale) };
       return { route, actor };
     }
     if (route === 'DIRECT_MESSAGE' || route === 'GROUP_MENTION') {
@@ -203,31 +207,31 @@ export class FeishuRouter {
         const availability = credentials ? await this.outbound.availability(credentials, openId) : 'UNKNOWN';
         if (availability !== 'IN_SCOPE') {
           this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: the sender is not in the app's availability (${availability}), refused`);
-          await this.owner.replyTo(app, messageId, FEISHU_OPEN_REPLIES.notAvailable);
+          await this.owner.replyTo(app, messageId, feishuOpenReplies(locale).notAvailable);
           return { route, actor };
         }
       }
       const message = textMessageOf(event.payload);
       // An owner code is taken from anyone (§5.1): it is how someone becomes the owner.
-      if (message && (await this.owner.handleMessage(app, message))) return { route, actor };
+      if (message && (await this.owner.handleMessage(app, message, locale))) return { route, actor };
       if (route === 'DIRECT_MESSAGE' && messageId && (!app.ownerOpenId || openId !== app.ownerOpenId)) {
         // Open to the app's availability scope (§14.2, O3): someone in it, once the bot has an owner, is served by
         // FeishuDirectService; it answers false when the app is not open after all, and today's sentence follows.
         const served = app.accessMode === 'AVAILABILITY_SCOPE' && app.ownerOpenId !== null
-          && (await this.direct.handleOpenMessage(app, actor, event.eventId, event.payload));
+          && (await this.direct.handleOpenMessage(app, actor, event.eventId, event.payload, locale));
         if (!served) {
           this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a direct message from someone other than the owner, refused`);
-          await this.owner.replyTo(app, messageId, app.ownerOpenId ? FEISHU_OWNER_REPLIES.stranger : FEISHU_OWNER_REPLIES.noOwner);
+          await this.owner.replyTo(app, messageId, app.ownerOpenId ? ownerReplies.stranger : ownerReplies.noOwner);
         }
       } else if (route === 'DIRECT_MESSAGE') {
-        await this.direct.handleMessage(app, actor, event.eventId, event.payload);
+        await this.direct.handleMessage(app, actor, event.eventId, event.payload, locale);
       }
       // A group: `connect`, or a mention in a group that cannot run it (§8.1); in a connected group, a request (§8.2).
       const chatId = chatIdOf(event.payload);
       if (route === 'GROUP_MENTION' && messageId && openId && chatId) {
         const mention = { eventId: event.eventId, chatId, messageId, openId, text: message?.text ?? '' };
-        const connected = await this.chats.handleGroupMessage(app, mention);
-        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, rootId: directMessageOf(event.payload)?.rootId });
+        const connected = await this.chats.handleGroupMessage(app, mention, locale);
+        if (connected) await this.group.handleMention(app, actor, connected, { ...mention, rootId: directMessageOf(event.payload)?.rootId }, locale);
       }
     }
     if (route === 'BOT_REMOVED_FROM_CHAT') await this.chats.botRemoved(event.appId, chatIdOf(event.payload) ?? '');

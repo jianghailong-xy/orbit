@@ -111,7 +111,7 @@ test('Feishu: a connected group sends work, one topic per request', {
   await db.user.create({
     data: {
       id: ownerId, email: `feishu-group-${RUN}@feishu-group.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER',
-      preferences: { defaultPermissionMode: ACCOUNT_MODE },
+      preferences: { defaultPermissionMode: ACCOUNT_MODE, uiLanguage: 'en' },
     },
   });
   const runnerId = randomUUID();

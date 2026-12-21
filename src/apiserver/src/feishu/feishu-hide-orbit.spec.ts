@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { FEISHU_APP_TAKEN, FEISHU_APP_TAKEN_MESSAGE, FEISHU_NOT_ALLOWED, FEISHU_NOT_ALLOWED_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS } from '@orbit/shared';
+import { withErrorKey } from '../common/human-error';
 import { CONNECT_GROUP_BODY, CONNECT_GROUP_BUTTON, renderConnectGroupCard } from './cards/feishu-cards';
-import { REPLY_CUT_NOTE_GROUP } from './cards/feishu-reply-cards';
-import { FEISHU_GROUP_REPLIES } from './feishu-chat-route.service';
-import { FEISHU_GROUP_NEUTRAL_REASON, FEISHU_GROUP_WORK_REPLIES, groupReason } from './feishu-group.service';
-import { FEISHU_OWNER_REPLIES } from './feishu-owner.service';
+import { REPLY_CUT_NOTE_GROUP, renderSessionReply } from './cards/feishu-reply-cards';
+import { FEISHU_GROUP_REPLIES, feishuGroupReplies } from './feishu-chat-route.service';
+import { feishuOpenDirectReplies, refusalWords } from './feishu-direct.service';
+import { FEISHU_GROUP_NEUTRAL_REASON, FEISHU_GROUP_WORK_REPLIES, feishuGroupWorkReplies, groupReason } from './feishu-group.service';
+import { feishuOpenReplies } from './feishu-open-limits';
+import { FEISHU_OWNER_REPLIES, feishuOwnerReplies } from './feishu-owner.service';
 
 // docs/feishu-bot-design.md §15.1: what people other than the owner read — in a group, or in a direct message while the
 // bot has no owner — never names Orbit. The bot's own name is the one the owner gave it in Feishu, so it may; the
@@ -88,4 +93,84 @@ test('§15.1 the connect card the owner gets in a direct chat: Connect <group>, 
   const button = card.body.elements[2].columns[0].elements[0];
   assert.deepEqual(button, { tag: 'button', text: { tag: 'plain_text', content: 'Choose settings' }, type: 'primary', behaviors: [{ type: 'open_url', default_url: url }] });
   assert.equal(renderConnectGroupCard(null, url, 30).header.title.content, 'Connect this group');
+});
+
+test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit (except bot name)', () => {
+  const group = feishuGroupReplies('zh-Hans');
+  const work = feishuGroupWorkReplies('zh-Hans');
+  const open = feishuOpenReplies('zh-Hans');
+  const openDirect = feishuOpenDirectReplies('zh-Hans');
+  const owner = feishuOwnerReplies('zh-Hans');
+  const cutGroupReply = renderSessionReply('x'.repeat(200_000), null, false, 'zh-Hans');
+  const cutGroupText = (cutGroupReply.content as { text: string }).text;
+
+  const zhSentences = [
+    group.connectSent,
+    group.strangerConnect,
+    group.external,
+    group.unreadable,
+    group.notConnected(BOT),
+    group.switchedOff,
+    work.started('修复构建'),
+    work.notAllowed,
+    work.empty(BOT),
+    work.notLinked(BOT),
+    work.busy(2),
+    work.dailyLimit(1),
+    work.gone,
+    open.notAvailable,
+    open.personRunning(1),
+    open.personRunning(3),
+    open.personDaily(1),
+    open.totalRunning(2),
+    open.totalDaily(5),
+    open.switchedOff,
+    openDirect.started('修复构建'),
+    openDirect.notLinked,
+    owner.group,
+    owner.stranger,
+    owner.noOwner,
+    owner.strangerCard,
+    cutGroupText,
+  ];
+  for (const words of zhSentences) {
+    assert.doesNotMatch(withoutBot(words), /orbit/i, words);
+  }
+});
+
+test('§15.1 refusalWords(error, zh-Hans) translates before groupReason() so /orbit/i scrubs Chinese refusals naming Orbit', () => {
+  const orbitRefusals = [
+    new ConflictException(
+      withErrorKey({ code: FEISHU_APP_TAKEN, message: FEISHU_APP_TAKEN_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_APP_TAKEN]),
+    ),
+    new ForbiddenException(
+      withErrorKey({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_NOT_ALLOWED]),
+    ),
+  ];
+  const workZh = feishuGroupWorkReplies('zh-Hans');
+  const openDirectZh = feishuOpenDirectReplies('zh-Hans');
+
+  for (const err of orbitRefusals) {
+    const translated = refusalWords(err, 'zh-Hans');
+    assert.match(translated, /Orbit/i, 'translated Chinese refusal names Orbit before scrubbing');
+    assert.equal(groupReason(translated, 'zh-Hans'), '需要由机器人所有者处理');
+    const groupStarted = workZh.notStarted(translated);
+    const groupSent = workZh.notSent(translated);
+    const dmStarted = openDirectZh.notStarted(translated);
+    const dmSent = openDirectZh.notSent(translated);
+    assert.equal(groupStarted, '未能启动会话：需要由机器人所有者处理。');
+    assert.equal(groupSent, '未能将此消息发送到会话：需要由机器人所有者处理。');
+    assert.equal(dmStarted, '未能启动会话：需要由机器人所有者处理。');
+    assert.equal(dmSent, '未能将此消息发送到会话：需要由机器人所有者处理。');
+    for (const msg of [groupStarted, groupSent, dmStarted, dmSent]) {
+      assert.doesNotMatch(msg, /orbit/i);
+    }
+  }
+
+  // A Chinese refusal that does NOT name Orbit passes through translated verbatim.
+  const nonOrbit = new ConflictException(withErrorKey({ message: 'the session has ended' }, 'server.errSessionEnded'));
+  const translated = refusalWords(nonOrbit, 'zh-Hans');
+  assert.equal(translated, '会话已结束');
+  assert.equal(groupReason(translated, 'zh-Hans'), '会话已结束');
+  assert.equal(workZh.notSent(translated), '未能将此消息发送到会话：会话已结束。');
 });
