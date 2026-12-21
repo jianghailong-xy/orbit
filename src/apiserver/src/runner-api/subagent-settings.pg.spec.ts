@@ -107,7 +107,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
 
   const ownerId = randomUUID();
   const runnerId = randomUUID();
-  const user = { userId: ownerId } as never;
+  const user = { ownerId, actorId: ownerId } as never;
   await prisma.user.create({
     data: { id: ownerId, email: `subagent-settings-${ownerId}@settings.invalid`, name: 'The account owner', passwordHash: 'x' },
   });
