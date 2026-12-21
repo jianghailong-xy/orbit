@@ -1332,8 +1332,10 @@ def failed_start(label, break_it, mend_it, refused_before_start=False):
             rec = record(before["runner_id"], gen)
             print(json.dumps({"start": {k: (rec.get("start") or {}).get(k) for k in ("rbdOpen", "daemon")}, "stop": rec.get("stop")}, indent=1))
             stop = rec["stop"]
-            check(f"{label}: generation {gen}'s record sealed STOPPED with proof BEFORE_RBD_OPEN",
-                  stop.get("verdict") == "STOPPED" and stop.get("proof") == "BEFORE_RBD_OPEN" and rec["immutable"], stop)
+            # BEFORE_RBD_OPEN when the start failed before the open was attempted; once the open intent is recorded, the
+            # stop needs the usual proof from the node and from Ceph.
+            check(f"{label}: generation {gen}'s record sealed STOPPED, proof {stop.get('proof')}",
+                  stop.get("verdict") == "STOPPED" and stop.get("proof") in ("BEFORE_RBD_OPEN", "NODE_AND_CEPH") and rec["immutable"], stop)
             m = mapping(state)
             print(json.dumps({"state": m["management_state"], "generation": m["generation"], "lastError": m["last_error"]}, indent=1, default=str))
         receipts = kubectl("-n", RUNNERS, "get", "configmaps", "-o", "name", ok=False)
@@ -1372,9 +1374,29 @@ def walk_monitor_away():
     failed_start("monitor-away", break_it, lambda: on("vm", f"iptables -D OUTPUT -j {chain}; iptables -F {chain}; iptables -X {chain}"))
 
 
+def walk_unstick():
+    """The operator's way out of a Pod stuck on a sealed generation (task 35IhVpJCUswbMbjxBIrc1): delete the Pod,
+    as the runbook does, and see the next generation start and answer what is waiting."""
+    state = walk_state()
+    before = mapping(state)
+    say(f"stuck: {before['management_state']} generation {before['generation']} Pod {before['pod_uid']}")
+    code, out = runbook(f'$K -n "$MANAGED_RUNNER_NAMESPACE" delete pod mr-{before["runner_id"]} --wait=false')
+    check(f"the stuck Pod deleted: {out.strip()}", code == 0, out)
+    m = wait_ready(state, before, 900, above=before["generation"])
+    check(f"generation {m['generation']} starts past the stuck one ({before['generation']})", m["generation"] > before["generation"])
+    for word in ("monitoraway", "wrongkey"):
+        rows = sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
+                   f"and payload::text like '%VMLAB-{word.upper()}-END%' limit 1")
+        say(f"{word}: {'answered with ' + said(rows[0]['p'], 'COMMIT') if rows else 'not answered'}")
+    rows = until("the waiting message's answer", lambda: sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' "
+                 f"and type = 'tool_result' and payload::text like '%VMLAB-MONITORAWAY-END%' limit 1"), 300, 2)
+    check("the message that waited through the fault is answered with the data", said(rows[0]["p"], "COMMIT") == state["commit"], rows[0]["p"][-500:])
+
+
 WALK = {"first-wake": walk_first_wake, "session": walk_session, "drive": walk_drive, "sleep": walk_sleep, "wake": walk_wake,
         "stop-writes": walk_stop_writes, "daemon-kill": walk_daemon_kill, "grow": walk_grow, "old-daemon": walk_old_daemon,
-        "runc": walk_runc, "vm-again": walk_vm_again, "wrong-key": walk_wrong_key, "monitor-away": walk_monitor_away}
+        "runc": walk_runc, "vm-again": walk_vm_again, "wrong-key": walk_wrong_key, "monitor-away": walk_monitor_away,
+        "unstick": walk_unstick}
 
 
 def cmd_walk(args):
