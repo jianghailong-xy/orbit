@@ -175,7 +175,7 @@ export const WIKI_CHAT_COPY = {
     emptyHint: 'Ask about this page, or say what should change.',
     emptyNote: 'Nothing in the wiki changes until you apply it.',
     placeholder: 'Ask or suggest a change',
-    placeholderDraft: 'Reply, or say what to change in the draft',
+    placeholderDraft: 'Reply or edit the draft',
     noWorktree: 'Turn on worktrees for a workspace in this repository to chat here',
     chooseWorkspace: "Choose where this space's chats run",
     offline: '{machine} is offline. The chat waits for it to come back.',

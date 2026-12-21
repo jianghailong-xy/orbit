@@ -339,7 +339,7 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(marked()).toEqual(['s3']);
     expect(text(document.querySelector('section[data-section="s3"] .wk-dc-would-tag'))).toBe('Draft would rewrite this section');
     // The composer asks for a reply to the draft while it is open.
-    expect(field()!.getAttribute('placeholder')).toBe('Reply, or say what to change in the draft');
+    expect(field()!.getAttribute('placeholder')).toBe('Reply or edit the draft');
 
     // A Rewrites section opens on the left, the chat staying beside it.
     await press(buttonIn(drawn!, '3.1 §2'));
