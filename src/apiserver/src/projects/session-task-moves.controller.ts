@@ -27,7 +27,7 @@ export class SessionTaskMovesController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ) {
-    return this.handoffs.listMovesForSession(user.userId, id);
+    return this.handoffs.listMovesForSession(user.ownerId, id);
   }
 
   /**
@@ -44,7 +44,7 @@ export class SessionTaskMovesController {
     @Body() dto: DecideTaskMoveBatchDto,
   ) {
     return this.handoffs.decideBatch(
-      user.userId, user.userId, id, dto.decision, dto.moves, new Date(), user.credential,
+      user.ownerId, user.actorId, id, dto.decision, dto.moves, new Date(), user.credential,
     );
   }
 }

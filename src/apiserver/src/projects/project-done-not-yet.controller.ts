@@ -35,7 +35,7 @@ export class ProjectDoneNotYetController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineDoneRequestDto,
   ) {
-    return this.openItems.declineDoneRequest(user.userId, id, itemId, dto, actingSessionId);
+    return this.openItems.declineDoneRequest(user.ownerId, id, itemId, dto, actingSessionId);
   }
 
   /**
@@ -50,7 +50,7 @@ export class ProjectDoneNotYetController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
     @Body() dto: DeclineProjectDoneDto,
   ) {
-    return this.openItems.declineProjectDone(user.userId, id, dto, actingSessionId);
+    return this.openItems.declineProjectDone(user.ownerId, id, dto, actingSessionId);
   }
 }
 

@@ -29,7 +29,7 @@ export class CoordinatorHandoffController {
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/coordinator/pending-waits')
   pendingWaits(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<CoordinatorPendingWait[]> {
-    return this.projects.coordinatorPendingWaits(user.userId, id);
+    return this.projects.coordinatorPendingWaits(user.ownerId, id);
   }
 
   /** Hand over: the current coordinator writes its note (after a running turn), then the successor opens,
@@ -42,7 +42,7 @@ export class CoordinatorHandoffController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: CoordinatorHandoffRequest | undefined,
   ): Promise<CoordinatorHandoffView> {
-    return this.handoffs.start(user.userId, id, body);
+    return this.handoffs.start(user.ownerId, id, body);
   }
 
   /** Skip the note / Hand over without a note: the replacement now, with no note. */
@@ -54,7 +54,7 @@ export class CoordinatorHandoffController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: CoordinatorHandoffRequest | undefined,
   ): Promise<CoordinatorHandoffView> {
-    return this.handoffs.skip(user.userId, id, body);
+    return this.handoffs.skip(user.ownerId, id, body);
   }
 
   /** Cancel handover / Keep this coordinator: nothing changes. */
@@ -62,7 +62,7 @@ export class CoordinatorHandoffController {
   @Post(':id/coordinator/handoff/cancel')
   @HttpCode(200)
   cancel(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<CoordinatorHandoffView> {
-    return this.handoffs.cancel(user.userId, id);
+    return this.handoffs.cancel(user.ownerId, id);
   }
 
   /** Try again: after a failure, the note turn again. */
@@ -74,6 +74,6 @@ export class CoordinatorHandoffController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: CoordinatorHandoffRequest | undefined,
   ): Promise<CoordinatorHandoffView> {
-    return this.handoffs.retry(user.userId, id, body);
+    return this.handoffs.retry(user.ownerId, id, body);
   }
 }

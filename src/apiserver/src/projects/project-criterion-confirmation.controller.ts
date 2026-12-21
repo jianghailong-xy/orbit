@@ -25,7 +25,7 @@ export class ProjectCriterionConfirmationController {
     @Param('criterionId', PublicIdPipe) criterionId: string,
     @Body() dto: ConfirmCriterionDto,
   ) {
-    return this.confirmations.confirm(user.userId, id, criterionId, { kind: 'OWNER' }, dto);
+    return this.confirmations.confirm(user.ownerId, id, criterionId, { kind: 'OWNER' }, dto);
   }
 
   @PatScope('projects:write', { workspaceConfinable: false })
@@ -36,7 +36,7 @@ export class ProjectCriterionConfirmationController {
     @Param('id', PublicIdPipe) id: string,
     @Param('criterionId', PublicIdPipe) criterionId: string,
   ) {
-    return this.confirmations.withdraw(user.userId, id, criterionId, { kind: 'OWNER' });
+    return this.confirmations.withdraw(user.ownerId, id, criterionId, { kind: 'OWNER' });
   }
 
   @PatScope('projects:write', { workspaceConfinable: false })
@@ -47,6 +47,6 @@ export class ProjectCriterionConfirmationController {
     @Param('criterionId', PublicIdPipe) criterionId: string,
     @Body() dto: StartCriterionCheckDto,
   ) {
-    return this.confirmations.startCheck(user.userId, id, criterionId, { kind: 'OWNER' }, dto);
+    return this.confirmations.startCheck(user.ownerId, id, criterionId, { kind: 'OWNER' }, dto);
   }
 }

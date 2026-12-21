@@ -52,7 +52,7 @@ export class ProjectIntegrationRetryController {
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: RetryIntegrationDto,
   ) {
-    return this.openItems.retryIntegrationAsOwner(user.userId, projectId, taskId, dto);
+    return this.openItems.retryIntegrationAsOwner(user.ownerId, projectId, taskId, dto);
   }
 
   /**
@@ -71,7 +71,7 @@ export class ProjectIntegrationRetryController {
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: SkipMergeCheckAsOwnerDto,
   ) {
-    return this.openItems.skipIntegrationMergeCheckAsOwner(user.userId, projectId, taskId, dto);
+    return this.openItems.skipIntegrationMergeCheckAsOwner(user.ownerId, projectId, taskId, dto);
   }
 
   /**
@@ -87,7 +87,7 @@ export class ProjectIntegrationRetryController {
     @Param('id', PublicIdPipe) projectId: string,
     @Param('jobId', PublicIdPipe) jobId: string,
   ) {
-    return this.openItems.retryTimedOutJobAsOwner(user.userId, projectId, jobId);
+    return this.openItems.retryTimedOutJobAsOwner(user.ownerId, projectId, jobId);
   }
 
   /** Rerun a blocked candidate's failed check, leaving its merge decision untouched. */
@@ -100,7 +100,7 @@ export class ProjectIntegrationRetryController {
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Body() dto: RetryIntegrationDto,
   ) {
-    return this.openItems.retryPromotionCheckAsOwner(user.userId, projectId, promotionId, dto);
+    return this.openItems.retryPromotionCheckAsOwner(user.ownerId, projectId, promotionId, dto);
   }
 
   /**
@@ -138,7 +138,7 @@ export class ProjectIntegrationRetryController {
     }
     try {
       const applied = await this.integrationJobs.abandon({
-        jobId, projectId, ownerId: user.userId, by: 'owner',
+        jobId, projectId, ownerId: user.ownerId, by: 'owner',
       });
       if (applied.after) await this.openItems.deliverForItems(applied.after.openItemIds);
       return applied.abandoned;
@@ -174,7 +174,7 @@ export class ProjectIntegrationRetryController {
           + 'coordinator conversation.',
       });
     }
-    return this.openItems.observeIntegration(user.userId, projectId, dto, { kind: 'OWNER' });
+    return this.openItems.observeIntegration(user.ownerId, projectId, dto, { kind: 'OWNER' });
   }
 
   /**
@@ -193,7 +193,7 @@ export class ProjectIntegrationRetryController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.openItems.stopTaskIntegrationAsOwner(
-      user.userId, projectId, taskId, actingSessionId,
+      user.ownerId, projectId, taskId, actingSessionId,
     );
   }
 }

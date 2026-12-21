@@ -48,7 +48,7 @@ export class LandingCandidateController {
     @Query('followLineage') followLineage?: string,
   ) {
     return this.candidates.listLandings({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       state: state?.trim() || undefined,
@@ -67,7 +67,7 @@ export class LandingCandidateController {
     @Body(PublicIdPipe.forFields('taskIds')) body: SubmitLandingCandidateBody,
   ) {
     return this.candidates.submitCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       caller: { kind: 'OWNER', actingSessionId: actingSessionId?.trim() },
       taskIds: body?.taskIds,
@@ -88,7 +88,7 @@ export class LandingCandidateController {
     @Body() body: ApproveLandingCandidateBody,
   ) {
     return this.candidates.approveCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -109,7 +109,7 @@ export class LandingCandidateController {
     @Body() body?: DeclineOrCancelLandingCandidateBody,
   ) {
     return this.candidates.declineCandidate({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -132,7 +132,7 @@ export class LandingCandidateController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.candidates.clearInjection({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       actingSessionId,
@@ -151,7 +151,7 @@ export class LandingCandidateController {
     @Body() body?: DeclineOrCancelLandingCandidateBody,
   ) {
     return this.candidates.cancelCandidateForOwner({
-      ownerId: user.userId,
+      ownerId: user.ownerId,
       projectId: id,
       candidateId,
       actingSessionId,

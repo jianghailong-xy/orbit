@@ -29,7 +29,7 @@ export class ProjectPromotionController {
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('current')
   current(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
-    return this.promotions.readCurrent(user.userId, projectId);
+    return this.promotions.readCurrent(user.ownerId, projectId);
   }
 
   /**
@@ -43,7 +43,7 @@ export class ProjectPromotionController {
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('merged')
   merged(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
-    return this.promotions.readMerged(user.userId, projectId);
+    return this.promotions.readMerged(user.ownerId, projectId);
   }
 
   /** M-T4: merge it. 409 when the candidate is not READY, which includes "its checks did not pass". */
@@ -58,7 +58,7 @@ export class ProjectPromotionController {
     @Body() dto: ConfirmPromotionDto,
   ) {
     return this.promotions.confirm(
-      { userId: user.userId, actingSessionId },
+      { userId: user.ownerId, actingSessionId },
       projectId,
       promotionId,
       dto?.sourceSha ?? null,
@@ -75,7 +75,7 @@ export class ProjectPromotionController {
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.decline({ userId: user.userId, actingSessionId }, projectId, promotionId);
+    return this.promotions.decline({ userId: user.ownerId, actingSessionId }, projectId, promotionId);
   }
 
   /** M-T10: call back a confirmed merge, while its job has not reached the push. */
@@ -88,6 +88,6 @@ export class ProjectPromotionController {
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.cancel({ userId: user.userId, actingSessionId }, projectId, promotionId);
+    return this.promotions.cancel({ userId: user.ownerId, actingSessionId }, projectId, promotionId);
   }
 }
