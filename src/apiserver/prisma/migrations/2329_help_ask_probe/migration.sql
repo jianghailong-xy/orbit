@@ -1,4 +1,4 @@
--- 2320 — the guide's machine checks (docs/guide-in-ask-design.md §4.4, board docs/mocks/guide-in-ask 02 ③): a few
+-- 2329 — the guide's machine checks (docs/guide-in-ask-design.md §4.4, board docs/mocks/guide-in-ask 02 ③): a few
 -- named, read-only checks a machine collects for an Ask, shown to the person, and sent to the guide's model only when
 -- they agree (help/help-ask-probes.ts).
 --
@@ -67,7 +67,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 45 THEN
-        RAISE EXCEPTION '2320: "user" or "help_ask_conversation" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2320_help_ask_probe) and deploy again: it is safe to run twice.'
+        RAISE EXCEPTION '2329: "user" or "help_ask_conversation" was not free in 45 tries of 2 s each. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2329_help_ask_probe) and deploy again: it is safe to run twice.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

@@ -119,6 +119,7 @@ test('2276_workspace_machines: schema, constraints, composite FKs, backfill, and
       'created_at',
       'deleted_at',
       'env',
+      'git_remotes',
       'id',
       'owner_id',
       'position',

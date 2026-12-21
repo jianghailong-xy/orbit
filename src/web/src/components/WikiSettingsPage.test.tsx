@@ -236,7 +236,7 @@ function button(label: string, scope: ParentNode = document.body): HTMLButtonEle
 }
 
 describe('Wiki settings', () => {
-  it('draws Review mode, Workspaces, Maintenance, then Move to Trash, the three modes in order with Tiered the default', async () => {
+  it('draws Review mode, Workspaces, Maintenance, then Danger Zone, the three modes in order with Tiered the default', async () => {
     await mount(space({ reviewMode: 'tiered' }));
     const page = text();
     // A page of Settings → Wikis: the wiki's name and repository, and the way back to the wiki itself.
@@ -247,7 +247,7 @@ describe('Wiki settings', () => {
     expect(open?.getAttribute('href')).toBe('/wiki/orbit');
     expect(page).not.toContain('Wiki settings');
     const titles = [...container.querySelectorAll('.orbit-card-title')].map((node) => node.textContent);
-    expect(titles).toEqual(['Review mode', 'Workspaces', 'Maintenance', 'Move to Trash']);
+    expect(titles).toEqual(['Review mode', 'Workspaces', 'Maintenance', 'Danger Zone']);
     expect(page).toContain('Only you can switch it');
     const modes = [...container.querySelectorAll('.wk-mode .wk-mode-t')].map((node) => node.textContent);
     expect(modes).toEqual(['Manual', 'Tiered', 'Automatic']);

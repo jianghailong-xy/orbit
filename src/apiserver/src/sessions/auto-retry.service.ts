@@ -1,6 +1,7 @@
 import { isRunNotifyTurn } from './run-notify';
 import {
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -26,6 +27,7 @@ import {
   type TranslationLanguage,
 } from '@orbit/shared';
 import { createHash, randomUUID } from 'crypto';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { buildUpdateResumeContinuation } from '../runner-api/resume-continuation';
@@ -332,23 +334,31 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    */
   tick(): Promise<void> {
     if (this.leader && !this.leader.leads()) return Promise.resolve();
+    return timeLoopTick('auto_retry', (tick) => this.sweepOnce(tick));
+  }
+
+  private sweepOnce(tick: LoopTick): Promise<void> {
+    const failed = (what: string) => (e: unknown) => {
+      tick.failed();
+      this.log.error(`${what}: ` + (e as Error).message);
+    };
     // A claim whose re-send was never written — the process stopped between the two, or the
     // backoff after a failed resume could not be written — is given up once its lease has run out,
     // so that what was held for its turn is said by where the session stands then (§8 criterion
     // 24). First, and on its own: a failure there must not cost the due rows their pass.
-    return this.releaseExpiredClaims()
-      .catch((e) => this.log.error('expired retry claims were not given up: ' + (e as Error).message))
-      .then(() => this.releaseHeldRetriesWhenDue())
-      .catch((e) => this.log.error('held retries were not looked at: ' + (e as Error).message))
-      .then(() => this.sweep())
-      .catch((e) => this.log.error('sweep failed: ' + (e as Error).message));
+    return this.releaseExpiredClaims(undefined, tick)
+      .catch(failed('expired retry claims were not given up'))
+      .then(() => this.releaseHeldRetriesWhenDue(tick))
+      .catch(failed('held retries were not looked at'))
+      .then(() => this.sweep(undefined, tick))
+      .catch(failed('sweep failed'));
   }
 
-  private releaseHeldRetriesWhenDue(): Promise<void> {
+  private releaseHeldRetriesWhenDue(tick: LoopTick): Promise<void> {
     const now = new Date();
     if (now.getTime() - this.heldRetriesAt < HELD_RETRY_INTERVAL_MS) return Promise.resolve();
     this.heldRetriesAt = now.getTime();
-    return this.releaseHeldRetries(now);
+    return this.releaseHeldRetries(now, tick);
   }
 
   /**
@@ -362,7 +372,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * cannot see the one before it, and several released together would land on one free place. An arm under
    * that wait is left to its reset: it is, or may be, one that keeps its cache (waitsForWarmCache).
    */
-  async releaseHeldRetries(now = new Date()): Promise<void> {
+  async releaseHeldRetries(now = new Date(), tick?: LoopTick): Promise<void> {
     const held = await this.prisma.session.findMany({
       where: {
         retryAt: { gt: new Date(now.getTime() + ACCOUNT_RESET_WAIT_MS) },
@@ -414,6 +424,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    tick?.handled(held.length);
     const released = new Set<string>();
     for (const session of held) {
       const engine = session.provider;
@@ -453,7 +464,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  async sweep(now = new Date()): Promise<void> {
+  async sweep(now = new Date(), tick?: LoopTick): Promise<void> {
     // Parked waiting for someone to say something, and that someone is us. That state has two
     // spellings. AWAITING_INPUT is the session that simply idled, which is where a quota-killed
     // turn stops; FAILED is what a turn killed by a provider error settles as — turn-complete
@@ -552,6 +563,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    tick?.handled(due.length);
     if (due.length === 0) return;
 
     // §13.1 AG6's first clause, for this whole batch, in ONE query and in the canonical spelling.
@@ -652,6 +664,32 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // re-armed for the next sweep with the attempt count untouched, which is what turns
         // this into "waiting for the runner" instead of five backoffs and a give-up.
         const capabilities = deriveSessionCapabilities(session, now.getTime());
+        // Permanent resume blocks (retryPolicy: 'NEVER' in session-recovery.ts, plus TRASHED): no
+        // backoff will ever make this row resumable, so disarm immediately without waking a managed
+        // runner or burning all five retry slots. Claude rows with (numTurns > 0, !runtimeSessionId)
+        // are the one exception: SessionsService.resume repairs them inside its revive transaction.
+        const claudeNeedsRuntimeRepair =
+          capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+          && session.provider === 'claude'
+          && session.numTurns > 0
+          && !session.runtimeSessionId;
+        if (
+          !claudeNeedsRuntimeRepair
+          && (
+            capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+            || capabilities.resumeBlockedReason === 'NOT_STARTED'
+            || capabilities.resumeBlockedReason === 'NO_RUNNER'
+            || capabilities.resumeBlockedReason === 'TRASHED'
+          )
+        ) {
+          await this.disarm(
+            session.id,
+            session,
+            session.retryAt,
+            `session cannot be resumed (${capabilities.resumeBlockedReason})`,
+          );
+          continue;
+        }
         // A managed runner that is not READY — asleep, draining, starting, waiting for capacity — is
         // asked to wake, and waited for with nothing spent: no attempt (the run did not fail again),
         // and no give-up clock (it comes back by itself; the mapping's own state and reason say what it
@@ -1051,6 +1089,22 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         }
         this.log.log(`session ${session.id} resumed (retry ${attempts + 1})`);
       } catch (e) {
+        // A deterministic non-retryable refusal (e.g. SESSION_MISSING_CONTEXT / SESSION_NOT_STARTED
+        // / SESSION_NO_RUNNER raced in after the pre-claim read) will never succeed on a later sweep:
+        // drop the claim and settle the session instead of burning every backoff step.
+        const recoveryPolicy = e instanceof HttpException
+          ? (e.getResponse() as { recovery?: { retryPolicy?: unknown } } | null)?.recovery?.retryPolicy
+          : undefined;
+        if (recoveryPolicy === 'NEVER' && claimedAt) {
+          await this.giveUpClaim(
+            session.id,
+            session,
+            attempts,
+            claimedAt,
+            e instanceof Error ? e.message : String(e),
+          ).catch(() => {});
+          continue;
+        }
         // The resume failed (runner gone, session raced into another state). Back off and
         // try again rather than dropping the retry: the message is still unanswered.
         const spent = attempts + 1;
@@ -2141,7 +2195,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * §4.2's reply turn for one that is merely idle — and 0350's closes what was asked of a run that, with
    * no retry left, has ended. A session revived, re-armed or ended in the meantime matches nothing.
    */
-  async releaseExpiredClaims(now: Date = new Date()): Promise<string[]> {
+  async releaseExpiredClaims(now: Date = new Date(), tick?: LoopTick): Promise<string[]> {
     const lapsed = await this.prisma.session.findMany({
       where: {
         retryClaimedAt: { lte: new Date(now.getTime() - RETRY_CLAIM_WINDOW_MS) },
@@ -2157,6 +2211,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       take: MAX_PER_SWEEP,
       select: { id: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, retryAttempts: true, retryClaimedAt: true },
     });
+    tick?.handled(lapsed.length);
     const released: string[] = [];
     for (const session of lapsed) {
       const { count } = await this.prisma.session.updateMany({

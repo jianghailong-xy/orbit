@@ -449,6 +449,7 @@ private struct RunnerListEditing: ViewModifier {
     let runners: RunnersModel
     @Binding var addingRunner: Bool
     @Binding var pendingRemoval: Runner?
+    @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         content
@@ -475,6 +476,12 @@ private struct RunnerListEditing: ViewModifier {
     }
 
     private func remove(_ runner: Runner) async {
+        #if os(macOS)
+        if let control = model.runnerControl, control.matchesLocalRunner(runner.id) {
+            await control.unregister()
+            return
+        }
+        #endif
         if let failure = await runners.delete(runner.id) { runners.errorText = failure }
     }
 }
@@ -637,10 +644,10 @@ struct RunnerDetailView: View {
         switch runnerID == nil ? model.nav.path.last : nil {
         case .runnerEngine(let id, let engine)?:
             RunnerEnginePage(runnerID: id, engine: engine)
-                .modifier(RunnerSubpageBack())
+                .modifier(RunnerSubpageBack(runnerID: id))
         case .runnerName(let id)?:
             RunnerNamePage(runnerID: id)
-                .modifier(RunnerSubpageBack())
+                .modifier(RunnerSubpageBack(runnerID: id))
         case .settingsPage(.modelRouting)?:
             // Opened from the list's Model routing row, in place of a record.
             ModelRoutingPage()
@@ -664,11 +671,27 @@ struct RunnerDetailView: View {
 }
 
 /// The three-column pane's way back from a runner's own page to its record: the pane is no stack,
-/// so it has no back button of its own.
+/// so it has no back button of its own. On macOS, uses an in-column back bar so it remains visible
+/// in fullscreen when `WebWindowChromeModifier` hides the window toolbar.
 private struct RunnerSubpageBack: ViewModifier {
+    let runnerID: String
     @Environment(AppModel.self) private var model
 
+    private var backTitle: String {
+        if let runner = model.runners?.runner(runnerID) {
+            let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+            return RunnerPageFormat.displayName(runner, managedRunnerID: managedID)
+        }
+        return "Back"
+    }
+
     func body(content: Content) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            MacSettingsSubpageBackBar(title: backTitle) { model.nav.pop() }
+            content
+        }
+        #else
         content.toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { model.nav.pop() } label: {
@@ -676,6 +699,7 @@ private struct RunnerSubpageBack: ViewModifier {
                 }
             }
         }
+        #endif
     }
 }
 
@@ -689,6 +713,9 @@ struct RunnerDetailContent: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    #if os(macOS)
+    @Environment(LaunchAtLoginModel.self) private var launchAtLogin: LaunchAtLoginModel?
+    #endif
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -710,6 +737,10 @@ struct RunnerDetailContent: View {
     @State private var notice: String?
     /// The form's drawn width, so its grouped cards take the Settings pages' web column (A26).
     @State private var formWidth: CGFloat = 0
+    #if os(macOS)
+    /// The one sign-in / add-account card open inside the Engines table on this machine.
+    @State private var tableSignIn: String?
+    #endif
 
     var body: some View {
         let now = Date()
@@ -750,6 +781,11 @@ struct RunnerDetailContent: View {
                 attentionSection(items, now: now)
             }
             #if os(macOS)
+            if let control = model.runnerControl, control.matchesLocalRunner(runner.id) {
+                thisMacSection(control)
+            }
+            #endif
+            #if os(macOS)
             // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
@@ -772,11 +808,6 @@ struct RunnerDetailContent: View {
             }
             #endif
             workspacesSection(workspaces)
-            #if os(macOS)
-            if let control = model.runnerControl, control.matchesLocalRunner(runner.id) {
-                thisMacSection(control)
-            }
-            #endif
             aboutSection(now: now)
             rotateSection
             removeSection
@@ -1061,7 +1092,7 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func resourcesSection(_ workspaces: [Agent], now: Date) -> some View {
         let answer = runners.resources[runner.id]
         let section = MachineResources.section(runner: runner, answer: answer,
-                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces), now: now)
+                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)
         let draw = { (tile: MachineResources.Tile) in
             RunnerResourceTile(tile: tile, line: section.showsLines
                 ? MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs) : nil)
@@ -1189,11 +1220,30 @@ struct RunnerDetailContent: View {
                 // (docs/mocks/engine-update-fix-with-agent/03-mobile.png).
                 if let fix = RunnerAgentFixLogic.engineUpdateState(runner) {
                     VStack(alignment: .leading, spacing: 6) {
-                        RunnerAgentFixButton(state: fix, pressing: fixPressing) {
-                            fixWithAnAgent(RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))
+                        HStack(spacing: 12) {
+                            RunnerAgentFixButton(state: fix, pressing: fixPressing) {
+                                fixWithAnAgent(RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))
+                            }
+                            #if os(macOS)
+                            if runner.install?.mode == "update",
+                               runner.install?.status == "done" || runner.install?.status == "failed" {
+                                Button("Dismiss") { dismissEngineUpdate() }
+                                    .linkButtonStyle()
+                                    .font(.orbitLabel)
+                            }
+                            #endif
                         }
                         RunnerAgentFixLine(state: fix) { openSession($0) }
                     }
+                } else {
+                    #if os(macOS)
+                    if runner.install?.mode == "update",
+                       runner.install?.status == "done" || runner.install?.status == "failed" {
+                        Button("Dismiss") { dismissEngineUpdate() }
+                            .linkButtonStyle()
+                            .font(.orbitLabel)
+                    }
+                    #endif
                 }
                 Button(RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS) { refreshModels() }
             }
@@ -1229,6 +1279,7 @@ struct RunnerDetailContent: View {
             ForEach(workspaces) { workspace in
                 Button { openWorkspace(workspace.id) } label: {
                     RunnerWorkspaceRow(workspace: workspace,
+                                       runnerID: runner.id,
                                        running: RunnerPageFormat.runningCount(workspace,
                                                                               counts: runners.sessionCounts))
                         .foregroundStyle(Color.primary)
@@ -1259,20 +1310,90 @@ struct RunnerDetailContent: View {
     }
 
     #if os(macOS)
-    /// Cross-link to Settings → This Mac when this runner record belongs to the Mac running Orbit.
+    /// Inline local-Mac controls + drill-down to Settings → This Mac (At login, proxy, logs)
+    /// when this runner record belongs to the Mac running Orbit.
     @ViewBuilder private func thisMacSection(_ control: RunnerControl) -> some View {
+        let statusLine = LocalRunnerStatus.line(
+            hasConfig: control.hasLocalRunner,
+            installed: control.serviceInstalled,
+            status: control.status
+        )
+        let proxySummary = control.proxyConfig.isEnabled
+            ? "Proxy: \(control.proxyConfig.redactedDisplayURL)"
+            : "Proxy: Off"
+        let startupSummary: String = {
+            if let login = launchAtLogin {
+                return "Open at login: \(login.isEnabled ? "On" : "Off") · \(proxySummary)"
+            }
+            return proxySummary
+        }()
         Section {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Background runner")
+                    if control.installing {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text(control.enrollStage ?? "Setting up background service…")
+                                .font(.orbitListSubtitle)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    } else if let failure = control.installError {
+                        Text(failure)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(RunnerInk.amber)
+                    } else if let message = control.message {
+                        Text(message)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                    } else {
+                        Text("Runs agents in the background even when Orbitd is closed.")
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 7) {
+                    if control.installError != nil {
+                        Button("Try Again") { Task { await control.installService() } }
+                            .buttonStyle(MacWebButtonStyle(small: true))
+                            .disabled(control.isBusy)
+                    } else {
+                        Button { Task { await control.start() } } label: {
+                            Label("Start", systemImage: "play.fill")
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                        .disabled(control.status.running || control.isBusy)
+                    }
+                    Button { Task { await control.stop() } } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                    }
+                    .buttonStyle(MacWebButtonStyle(small: true))
+                    .disabled(!control.status.running || control.isBusy)
+
+                    Button { Task { await control.restart() } } label: {
+                        Label("Restart", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(MacWebButtonStyle(small: true))
+                    .disabled(!control.serviceInstalled || control.isBusy)
+                }
+            }
+            .task(id: runner.id) {
+                await control.refreshTrayStatus()
+                await launchAtLogin?.refresh()
+            }
+
             Button { model.openSettings(page: .thisMac) } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Local service & proxy")
-                        Text("Manage start/stop, network proxy, and local logs for this Mac.")
+                        Text("Startup, proxy & logs")
+                        Text("At login, LaunchAgent network proxy, and local runner log.")
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
                     }
                     Spacer(minLength: 8)
-                    Text(control.proxyConfig.isEnabled ? control.proxyConfig.redactedDisplayURL : "Proxy off")
-                        .font(control.proxyConfig.isEnabled ? .orbitMono : .orbitListSubtitle)
+                    Text(startupSummary)
+                        .font(.orbitListSubtitle)
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1283,7 +1404,7 @@ struct RunnerDetailContent: View {
             }
             .runnerRowButtonStyle()
         } header: {
-            RunnerSectionHeader("This Mac")
+            RunnerSectionHeader("This Mac", trailing: statusLine)
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
@@ -1330,6 +1451,23 @@ struct RunnerDetailContent: View {
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
+    private var isLocalMacRunner: Bool {
+        #if os(macOS)
+        return model.runnerControl?.matchesLocalRunner(runner.id) ?? false
+        #else
+        return false
+        #endif
+    }
+
+    private var rotateFooterText: String {
+        isLocalMacRunner
+            ? "Mints a new token, updates ~/.orbit/config.json, and restarts this Mac's runner automatically."
+            : RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER
+    }
+
+    private static let localDisconnectFooter =
+        "Stops the background service, removes ~/.orbit/config.json, removes this Mac from your account, and deletes its local-folder workspaces. GitHub workspaces stay on GitHub."
+
     /// A new credential for the machine — asked first, and shown here once.
     private var rotateSection: some View {
         Section {
@@ -1339,7 +1477,7 @@ struct RunnerDetailContent: View {
                     Button("Rotate Token", role: .destructive) { rotate() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER)
+                    Text(rotateFooterText)
                 }
             if let token = rotatedToken {
                 Text(token)
@@ -1348,27 +1486,48 @@ struct RunnerDetailContent: View {
                 Button(RunnerPageCopy.RUNNER_COPY) { copy(token) }
             }
         } footer: {
-            Text(runnerStyledText(RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER, code: ["~/.orbit/config.json"]))
+            Text(runnerStyledText(rotateFooterText, code: ["~/.orbit/config.json"]))
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
-    /// Off the account, with its workspaces — asked first.
+    /// Off the account, with its workspaces — asked first. For this Mac, disconnects the local
+    /// LaunchAgent and removes `~/.orbit/config.json` together with the server record.
     private var removeSection: some View {
         Section {
-            Button(role: .destructive) { confirmingRemove = true } label: {
-                Text(RunnerPageCopy.RUNNER_REMOVE)
-                    .frame(maxWidth: .infinity)
+            if isLocalMacRunner {
+                Button(role: .destructive) { confirmingRemove = true } label: {
+                    Text("Disconnect This Mac…")
+                        .frame(maxWidth: .infinity)
+                }
+                .orbitConfirmation("Disconnect “\(RunnerPageFormat.displayName(runner))”?",
+                                   isPresented: $confirmingRemove) {
+                    Button("Disconnect", role: .destructive) { remove() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(Self.localDisconnectFooter)
+                }
+            } else {
+                Button(role: .destructive) { confirmingRemove = true } label: {
+                    Text(RunnerPageCopy.RUNNER_REMOVE)
+                        .frame(maxWidth: .infinity)
+                }
+                .orbitConfirmation("Remove “\(RunnerPageFormat.displayName(runner))”?",
+                                   isPresented: $confirmingRemove) {
+                    Button(RunnerPageCopy.RUNNER_REMOVE, role: .destructive) { remove() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
+                }
             }
-            .orbitConfirmation("Remove “\(RunnerPageFormat.displayName(runner))”?",
-                               isPresented: $confirmingRemove) {
-                Button(RunnerPageCopy.RUNNER_REMOVE, role: .destructive) { remove() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
+        } header: {
+            Text(SettingsCopy.dangerZone).foregroundStyle(.red)
+        } footer: {
+            if isLocalMacRunner {
+                Text(runnerStyledText(Self.localDisconnectFooter, code: ["~/.orbit/config.json"]))
+            } else {
                 Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
             }
-        } footer: {
-            Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
@@ -1470,20 +1629,12 @@ struct RunnerDetailContent: View {
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 0) {
-            RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
-                                 // DeepSeek Harness's row carries its own Install and Add key, as the web's does.
-                                 open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
-                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
-                                 show: { show($0) })
-            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
-                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
-                    .buttonStyle(RunnerCapsuleButtonStyle())
-                    .disabled(offline || runners.regionChecking.contains(runner.id))
-                    .padding(.leading, RunnerEngineRow.textInset)
-                    .padding(.bottom, 4)
-            }
-        }
+        RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
+                             open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
+                                ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
+                             show: { show($0) },
+                             sharedSignIn: $tableSignIn,
+                             openSession: { openSession($0) })
         #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
@@ -1574,6 +1725,15 @@ struct RunnerDetailContent: View {
         }
     }
 
+    #if os(macOS)
+    private func dismissEngineUpdate() {
+        let id = runner.id
+        Task {
+            if let failure = await runners.cancelInstall(id) { show(failure) }
+        }
+    }
+    #endif
+
     private func dismissUpdateWarning(_ engine: String) {
         let id = runner.id
         Task {
@@ -1630,6 +1790,24 @@ struct RunnerDetailContent: View {
     private func rotate() {
         let id = runner.id
         Task {
+            #if os(macOS)
+            if let control = model.runnerControl, control.matchesLocalRunner(id) {
+                switch await control.rotateLocalToken(using: runners, runnerID: id) {
+                case .updatedAndRestarted:
+                    rotatedToken = nil
+                    show("Token rotated and runner restarted.")
+                case .updatedNotRunning:
+                    rotatedToken = nil
+                    show("Token rotated and saved to ~/.orbit/config.json.")
+                case .writeFailed(let token, let reason):
+                    rotatedToken = token
+                    show("Token rotated, but couldn't update ~/.orbit/config.json: \(reason)")
+                case .failed(let reason):
+                    show(reason)
+                }
+                return
+            }
+            #endif
             switch await runners.rotateToken(id) {
             case .success(let token): rotatedToken = token
             case .failure(let failure): show(failure.reason)
@@ -1640,10 +1818,25 @@ struct RunnerDetailContent: View {
     private func remove() {
         let id = runner.id
         Task {
+            #if os(macOS)
+            if let control = model.runnerControl, control.matchesLocalRunner(id) {
+                await control.unregister()
+                model.openSettings(page: .thisMac)
+                return
+            }
+            #endif
             if let failure = await runners.delete(id) {
                 show(failure)
             } else {
+                #if os(macOS)
+                if let next = runners.runners.first(where: { $0.id != id }) {
+                    model.selectedRunnerID = next.id
+                } else {
+                    model.openSettings(page: .general)
+                }
+                #else
                 dismiss()
+                #endif
             }
         }
     }

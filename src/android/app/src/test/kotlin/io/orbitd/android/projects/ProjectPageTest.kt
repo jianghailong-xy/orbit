@@ -30,8 +30,10 @@ class ProjectPageTest {
         assertEquals("1 waiting for a prerequisite to land", branch.first { it.key == "blocked" }.footnote)
         assertEquals("no landing receipt yet", branch.first { it.key == "integrating" }.footnote)
         assertFalse(ProjectPage.overviewCells(b, 35, "MAIN", null).any { it.key == "onIntegrationLine" })
-        assertEquals("34 tasks · 18 dependencies", ProjectPage.overviewSubtitle(j("""{"taskCount":34,"edgeCount":18}""")))
-        assertEquals("1 task · 1 dependency", ProjectPage.overviewSubtitle(j("""{"taskCount":1,"edgeCount":1}""")))
+        val line = ProjectPage.statusLine(branch, 35, started = true, paused = false)
+        assertEquals("35 tasks", line.total)
+        assertEquals(listOf("4 running", "2 waiting", "1 pending landing", "4 on project branch", "23 on main", "1 failed"), line.counts.map { it.text })
+        assertEquals(ProjectPage.StatusLine("No tasks yet", emptyList()), ProjectPage.statusLine(branch, 0, started = true, paused = false))
     }
 
     @Test fun readyWorkWaitsForTheStartThePauseOrAHand() {
@@ -472,7 +474,11 @@ class ProjectPageTest {
     }
 
     @Test fun coordinatorRowsReadTheWayTheWebCardDoes() {
-        assertEquals(listOf("1st", "2nd", "11th", "22nd").map { "$it coordinator of this project" }, listOf("0", "1", "10", "21").map(ProjectPage::coordinatorOrdinal))
+        assertTrue(ProjectPage.coordinatorRow(status("LIVE", """{"id":"s","title":"Coordinate","runState":"AWAITING_INPUT","lifecycleState":"OPEN"}""")))
+        assertTrue(ProjectPage.coordinatorRow(status("LIVE", """{"id":"s","title":"Coordinate","runState":"AWAITING_INPUT","lifecycleState":"COMPLETED"}""")))
+        assertFalse(ProjectPage.coordinatorRow(status("NEVER_OPENED")))
+        assertFalse(ProjectPage.coordinatorRow(status("TRASHED")))
+        assertFalse(ProjectPage.coordinatorRow(status("UNAVAILABLE")))
         assertEquals("delivered · last 4m ago", ProjectPage.wakeupsLine(j("""{"state":"DELIVERED","at":"${iso(240)}"}"""), now))
         assertEquals("none yet", ProjectPage.wakeupsLine(j("""{"state":"NONE"}"""), now))
         assertEquals("6 of 30", ProjectPage.selfStartedLine(j("""{"selfStartedToday":6,"limit":30}""")))
@@ -480,13 +486,6 @@ class ProjectPageTest {
         assertEquals("30 of 30 · paused", ProjectPage.selfStartedLine(j("""{"selfStartedToday":30,"limit":30,"paused":true}""")))
         assertEquals(1f, ProjectPage.selfStartedFraction(j("""{"selfStartedToday":31,"limit":30}""")))
         assertNull(ProjectPage.selfStartedFraction(j("""{"selfStartedToday":3}""")))
-        assertEquals("last active 12m ago", ProjectPage.lastActive(j("""{"id":"s","startedAt":"${iso(3600)}","finishedAt":"${iso(720)}"}"""), iso(0)))
-        assertEquals("last active 12m ago", ProjectPage.lastActive(j("""{"id":"s","startedAt":"${iso(2_592_000)}","lastTurnAt":"${iso(720)}"}"""), iso(0)))
-        assertEquals("Manual dispatch" to "7 open tasks are coordinated from this conversation.", ProjectPage.dispatchNote(7, false))
-        assertEquals("1 open task is coordinated from this conversation.", ProjectPage.dispatchNote(1, false).second)
-        assertEquals("Open tasks are coordinated from this conversation.", ProjectPage.dispatchNote(null, false).second)
-        assertEquals("No open tasks remain.", ProjectPage.dispatchNote(0, false).second)
-        assertEquals("Open work" to "A completed conversation is told nothing new — and 2 open tasks still point at it.", ProjectPage.dispatchNote(2, true))
         assertEquals("Review 1 request", ProjectPage.coordinatorPress(false, 1))
         assertEquals("Review 2 requests", ProjectPage.coordinatorPress(false, 2))
         assertEquals("Open coordinator", ProjectPage.coordinatorPress(false, 0))

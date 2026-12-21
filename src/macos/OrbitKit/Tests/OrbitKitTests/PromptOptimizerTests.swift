@@ -387,8 +387,14 @@ final class PromptOptimizerWiringTests: XCTestCase {
     func testTheCardOpensOnTheGlossAndSaysWhatTheAgentReceives() throws {
         let views = try source(app + "Views/PromptOptimizerViews.swift")
         XCTAssertTrue(views.contains("if !showingPrompt, let gloss = optimization.gloss { return Text(gloss) }"))
-        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))"))
-        XCTAssertTrue(views.contains("Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)"))
+        let chipsIdx = try XCTUnwrap(views.range(of: "if !optimization.chips.isEmpty {")?.lowerBound)
+        let agentIdx = try XCTUnwrap(views.range(of: "Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))")?.lowerBound)
+        XCTAssertLessThan(chipsIdx, agentIdx, "web order: Used chips appear before the agent-language note")
+        let headerIdx = try XCTUnwrap(views.range(of: "private var header: some View")?.lowerBound)
+        let flipIdx = try XCTUnwrap(views.range(of: "Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)")?.lowerBound)
+        let earlierIdx = try XCTUnwrap(views.range(of: "if basedOnEarlierDraft {")?.lowerBound)
+        XCTAssertLessThan(headerIdx, earlierIdx, "web parity: Based on an earlier draft lives in the header")
+        XCTAssertLessThan(earlierIdx, flipIdx, "web parity: Show in <language> sits after earlier-draft notice in the header")
     }
 
     func testAPhoneSheetLeadsWithTheOwnersLanguage() throws {
@@ -415,7 +421,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
         let suggestion = try XCTUnwrap(composer.range(of: "guard offeredSuggestion != nil else { return .ignored }"))
         XCTAssertLessThan(card.lowerBound, suggestion.lowerBound, "the card's Tab is read first")
         let views = try source(app + "Views/PromptOptimizerViews.swift")
-        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.useKey).font(.caption).opacity(0.75)"))
+        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.useKey).font(.orbitBadge).opacity(0.75)"))
         XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.keysHint)"))
     }
 
@@ -430,6 +436,38 @@ final class PromptOptimizerWiringTests: XCTestCase {
         XCTAssertLessThan(draft.lowerBound, suggestion.lowerBound)
         let console = try source(app + "ConsoleModel.swift")
         XCTAssertTrue(console.contains("promptOptimizer.dismiss(current: composerText)"), "Esc spends the draft for Tab")
+    }
+
+    func testTabWhileOptimizingKeepsFocusAndToolbarReplacesBlueFocusRingOnMac() throws {
+        let composer = try source(app + "Views/ComposerView.swift")
+        let card = try XCTUnwrap(composer.range(of: "if console.promptOptimizer.suggestion != nil, !showSlash {"))
+        let busy = try XCTUnwrap(composer.range(of: "if console.promptOptimizer.isOptimizing, !showSlash {\n                    return .handled\n                }"),
+                                 "a second Tab while optimizing stays in the box")
+        let draft = try XCTUnwrap(composer.range(of: "console.promptOptimizer.tabOptimizes(on: PromptOptimizer.isOn(app.user), text: console.composerText) {"))
+        XCTAssertLessThan(card.lowerBound, busy.lowerBound)
+        XCTAssertLessThan(busy.lowerBound, draft.lowerBound)
+
+        let toolbarRange = try XCTUnwrap(composer.range(of: "private var toolbar: some View {"))
+        let fullControlsRange = try XCTUnwrap(composer.range(of: "private var fullControls: some View {"))
+        let toolbarBody = String(composer[toolbarRange.lowerBound..<fullControlsRange.lowerBound])
+        XCTAssertTrue(toolbarBody.contains(".focusEffectDisabled()"),
+                      "composer toolbar disables the macOS blue focus ring")
+        XCTAssertTrue(composer.contains("focused: toolbarFocus == .add"),
+                      "+ button uses hover tint instead of the system focus ring")
+        XCTAssertTrue(composer.contains(".focused($toolbarFocus, equals: .add)"))
+
+        let menu = try source(app + "Views/OrbitMenu.swift")
+        XCTAssertTrue(menu.contains("var focused: Bool = false"))
+        XCTAssertTrue(menu.contains("((hovering || focused) ? OrbitTokens.Palette.bgHover : Color.clear)"))
+
+        let guest = try source(app + "Views/GuestSessionView.swift")
+        XCTAssertTrue(guest.contains("if conversation.promptOptimizer.isOptimizing {\n                    return .handled\n                }"),
+                      "guest composer also keeps focus in the box on Tab while optimizing")
+        let guestToolbarRange = try XCTUnwrap(guest.range(of: "private var composerToolbar: some View {"))
+        let guestShowsRange = try XCTUnwrap(guest.range(of: "private var showsOptimize: Bool {"))
+        let guestToolbarBody = String(guest[guestToolbarRange.lowerBound..<guestShowsRange.lowerBound])
+        XCTAssertTrue(guestToolbarBody.contains(".focusEffectDisabled()"),
+                      "guest composer toolbar disables the macOS blue focus ring")
     }
 
     func testSettingsDrawTheSwitchOnBothPlatforms() throws {

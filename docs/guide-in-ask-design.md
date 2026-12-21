@@ -7,12 +7,12 @@
 
 - **Stage 3, machine checks (§4.4).** The named checks are `runner-log`, `engine` and `workspace`
   (`@orbit/shared` `GUIDE_PROBES`). The server reads a request for them strictly and refuses anything else
-  (`help/help-ask-probes.ts`, migration 2320); the runner refuses the same, collects, and redacts before the result
+  (`help/help-ask-probes.ts`, migration 2329); the runner refuses the same, collects, and redacts before the result
   leaves the machine (`runner-go/guide_probe.go`, `guide_redact.go`). The person reads the result in the guide's
   panel, and only their **Send to the guide** puts it in a prompt. Specs: `help-ask-probes.pg.spec.ts`,
   `runner-go/guide_probe_test.go`, `guide_redact_test.go`.
 - **Stage 2, action cards (§4.3).** A card that changes something is an owner request with an Ask origin
-  (`asked_by_help_ask_id`, migration 2321; Q6), filed by `help/help-ask-actions.ts` with no session started. It is
+  (`asked_by_help_ask_id`, migration 2330; Q6), filed by `help/help-ask-actions.ts` with no session started. It is
   carried out only by `POST /help/ask/:id/actions/:actionId/approve`, which refuses an access token and an acting
   session (Q2); the session cards' doors do not find it. An Ask made with a token is told of no actions (Q3). The
   actions are a setting change, a re-send of a failed session's last message, and a command to copy. A setting

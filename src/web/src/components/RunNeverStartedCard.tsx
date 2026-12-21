@@ -265,7 +265,7 @@ const RESOLVED_SOURCE_STATES = new Set(['SELECTED', 'PINNED', 'REFUSED']);
  * says it. The Legacy gate is the server's: a session with no resolved SOURCE never had one to
  * refuse, so an error that merely looks like a code is not read as one.
  */
-function sourceRefused(session: NeverStartedSession, error: string): NeverStartedFacts | null {
+function sourceRefused(session: NeverStartedSession, error: string, runnerName?: string | null): NeverStartedFacts | null {
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error);
   const byCode =
     said && RESOLVED_SOURCE_STATES.has(session.sourceState ?? '') && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
@@ -285,10 +285,13 @@ function sourceRefused(session: NeverStartedSession, error: string): NeverStarte
     cause: 'SOURCE_REFUSED',
     subject: subjectLine(code, ref),
     detail: refusalDetailText(detail) ?? byCode?.reason ?? null,
-    why: sourceRefusalWhy(fixAction),
+    why: fixAction === 'CLONE_WORKSPACE_REPO'
+      ? `The work folder on ${runnerName || 'this runner'} is not a git checkout of the project’s repository.`
+      : sourceRefusalWhy(fixAction),
     body: null,
     next: fixAction ? dispatchRefusalNextStep({ fixAction, ref }) : null,
-    actions: session.taskId ? ['start-again', 'chat-about'] : ['send-again', 'chat-about'],
+    actions: fixAction === 'CLONE_WORKSPACE_REPO' ? ['chat-about']
+      : session.taskId ? ['start-again', 'chat-about'] : ['send-again', 'chat-about'],
     foot: sessionRunStateOf(session) === 'FAILED' ? MACHINE_COPY.endedFoot : MACHINE_COPY.waitingFoot,
   };
 }
@@ -496,7 +499,7 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
  */
 export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | null {
   const error = typeof input.session.error === 'string' ? input.session.error.trim() : '';
-  const refused = sourceRefused(input.session, error);
+  const refused = sourceRefused(input.session, error, input.runnerName);
   if (refused) return refused;
   if (!applies(input.session)) return null;
   // Held by its workspace's clone (docs/github-workspace-design.md §6). Still cloning is a wait that ends by itself, which

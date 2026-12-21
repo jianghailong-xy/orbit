@@ -1,6 +1,6 @@
 /**
  * The guide's action cards (docs/guide-in-ask-design.md §4.3, §8 Q2, Q3, Q6; help/help-ask-actions.ts, migration
- * 2321), held against the production apiserver — `build/main.js`, the whole AppModule — over a real PostgreSQL that
+ * 2330), held against the production apiserver — `build/main.js`, the whole AppModule — over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, with DeepSeek played by a stub on 127.0.0.1:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/help/help-ask-actions.pg.spec.ts

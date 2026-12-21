@@ -7,6 +7,7 @@ import OrbitKit
 /// the main window (`⌥Space`) rather than as a truncated list here.
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     var runnerSnapshotOverride: MenuBarRunnerSnapshot? = nil
 
@@ -278,9 +279,11 @@ struct MenuBarContent: View {
     private func summonOrbit() {
         dismiss()
         NSApp.activate(ignoringOtherApps: true)
-        if let main = NSApp.windows.first(where: OrbitApp.isMainWindow) {
+        if let main = NSApp.windows.first(where: { ($0.isVisible || $0.isMiniaturized) && OrbitApp.isMainWindow($0) }) {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: OrbitApp.mainWindowID)
         }
     }
 }
@@ -429,7 +432,7 @@ private struct RunnerTraySection: View {
         RunnerTrayCard(
             snapshot: MenuBarRunnerSnapshot(
                 hasLocalRunner: control.hasLocalRunner,
-                name: control.config?.name ?? control.defaultRunnerName,
+                name: control.resolvedDisplayName(in: model.runners?.runners ?? []),
                 serviceInstalled: control.serviceInstalled,
                 running: control.status.running,
                 installing: control.isStarting,
@@ -467,7 +470,7 @@ private struct RunnerTraySection: View {
         dismiss()
         model.openSettings(page: .thisMac)
         NSApp.activate(ignoringOtherApps: true)
-        if let main = NSApp.windows.first(where: OrbitApp.isMainWindow) {
+        if let main = NSApp.windows.first(where: { ($0.isVisible || $0.isMiniaturized) && OrbitApp.isMainWindow($0) }) {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
         } else {

@@ -243,4 +243,24 @@ final class ComposerReferencesTests: XCTestCase {
         XCTAssertEqual(replaced?.text, "Please check @Fix iOS composer today")
         XCTAssertEqual(replaced?.refs["Fix iOS composer"], ComposerPickedReference(kind: .session, id: pub))
     }
+
+    func testKindSymbolNamesAndURLSchemeParsing() {
+        XCTAssertEqual(ComposerReferenceKind.session.symbolName, "bubble.left")
+        XCTAssertEqual(ComposerReferenceKind.task.symbolName, "checkmark.square")
+        XCTAssertEqual(ComposerReferenceKind.project.symbolName, "square.stack.3d.up")
+        XCTAssertEqual(ComposerReferenceKind.list.symbolName, "list.bullet")
+        XCTAssertEqual(ComposerReferenceKind.drive.symbolName, "doc")
+        XCTAssertEqual(ComposerReferenceKind.workspace.symbolName, "folder")
+        XCTAssertEqual(ComposerReferenceKind.machine.symbolName, "display")
+
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-session:abc")!), .session)
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-task:abc")!), .task)
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-project:abc")!), .project)
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-list:abc")!), .list)
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-workspace:abc")!), .workspace)
+        XCTAssertEqual(ComposerReferenceKind.from(url: URL(string: "orbit-machine:abc")!), .machine)
+        XCTAssertNil(ComposerReferenceKind.from(url: URL(string: "orbit-drive:abc")!))
+        XCTAssertNil(ComposerReferenceKind.from(url: URL(string: "orbit-settings:translation")!))
+        XCTAssertNil(ComposerReferenceKind.from(url: URL(string: "https://orbit.example.com/sessions/abc")!))
+    }
 }

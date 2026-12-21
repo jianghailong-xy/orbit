@@ -177,8 +177,11 @@ Module._load = function (request) {
     ['WINDOWS', 'win11-dev', 'STOPPING', null, 0, null, null],
     ['WINDOWS', 'win11-dev', 'STOPPING', 'AGENT', 0, null, null],
   ]);
+  // All sandboxes is history: the queued one has not run yet in scene A, so it and its count wait for scene B.
+  assert.deepEqual([said(a.all.items as Row[]), a.all.total], [[...purged, ['WINDOWS', 'win11-dev', 'RUNNING', null, 0, null, null]], 3]);
+  assert.deepEqual([(a.active.items as Row[]).length, a.active.total], [2, 3]);
+  assert.deepEqual([(b.all.items as Row[]).length, b.all.total], [4, 4]);
   for (const scene of [a, b]) {
-    assert.equal((scene.all.items as Row[]).length, 4);
     assert.ok((scene.usage.sandboxes as Array<{ coreHours: number }>).length >= 3, 'every machine that ran is metered');
   }
   // Regenerate the committed web fixture with SANDBOX_WINDOWS_WIRE_OUT=/absolute/path/sandboxWindowsPayloads.json.

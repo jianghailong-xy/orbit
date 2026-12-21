@@ -337,7 +337,7 @@ model User {
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
-  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2320)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
@@ -1766,6 +1766,7 @@ model WorkspaceMachine {
   workDirProbedAt     DateTime?                      @map("work_dir_probed_at")
   workDirFreeBytes    BigInt?                        @map("work_dir_free_bytes")
   workDirTotalBytes   BigInt?                        @map("work_dir_total_bytes")
+  gitRemotes          Json?                          @map("git_remotes")
 
   createdAt           DateTime                       @default(now()) @map("created_at")
   deletedAt           DateTime?                      @map("deleted_at")
@@ -9221,7 +9222,7 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2321): exactly one of this
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2330): exactly one of this
   /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
   askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
   /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
@@ -9257,7 +9258,7 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
-  /// GUIDE_RESEND (migration 2321): `{ sessionId, sessionTitle, text }`, written by the server.
+  /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
   /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
   payload             Json?
@@ -11747,16 +11748,16 @@ model HelpAskConversation {
   sentToAdminAt DateTime? @map("sent_to_admin_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
-  /// The machine checks collected for this Ask (migration 2320).
+  /// The machine checks collected for this Ask (migration 2329).
   probes        HelpAskProbe[]
-  /// The action cards the guide filed from this Ask (migration 2321).
+  /// The action cards the guide filed from this Ask (migration 2330).
   actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
 }
 
-/// One collection of the guide's machine checks for an Ask (migration 2320, help/help-ask-probes.ts; design
+/// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design
 /// docs/guide-in-ask-design.md §4.4). `state`: PENDING → COLLECTING (handed to the machine on one heartbeat) →
 /// COLLECTED (the person can read `result`; nothing was sent) → SENT (the person sent it to the guide) or DISCARDED
 /// (`result` is NULL again). `probes` is `[{ name, engine?, workspaceId?, label }]`, names from @orbit/shared

@@ -295,7 +295,7 @@ class LandingPolicySettingsViewTest {
 
         compose.onNodeWithTag("owner-request:req-lp:kind").assertTextEquals(LandingPolicyCopy.changeTag)
         // The change first: a summary and the changed line only (no markers); the exact texts one switch away.
-        compose.onNodeWithTag("owner-request:req-lp:summary").assertTextEquals("1 insertion")
+        compose.onNodeWithTag("owner-request:req-lp:summary").assertTextEquals("1 insertion in line 2")
         compose.onNodeWithTag("owner-request:req-lp:changes")
             .assertTextEquals("• Run headless browser visual check.")
         compose.onNodeWithTag("owner-request:req-lp:previous").assertDoesNotExist()

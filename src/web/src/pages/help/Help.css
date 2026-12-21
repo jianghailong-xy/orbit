@@ -1,6 +1,6 @@
 /* ---- Help Center (/help…): public documentation and help pages, styled in the same visual
    language as HomePage, DownloadPage, PrivacyPage and LoginPage — flat theme canvas, matching
-   60px top navigation bar (sticky frosted on scroll) and split footer on the 1228px grid,
+   60px top navigation bar (sticky frosted on scroll) on the 1228px grid,
    tight-tracked editorial headings, hairline section dividers, crisp bordered cards, and
    monochrome pill CTAs. Signed in, <HelpDrawer /> docks as a 380px right column in .help-shell. ---- */
 .help-shell {
@@ -96,14 +96,12 @@
   font-size: 14px;
 }
 
-.help-top-links a[aria-current='page'],
-.help-footer a[aria-current='page'] {
+.help-top-links a[aria-current='page'] {
   color: var(--text-1);
   font-weight: 500;
 }
 
-.help-top-links a:hover,
-.help-footer a:hover {
+.help-top-links a:hover {
   color: var(--text-1);
 }
 
@@ -1091,26 +1089,6 @@
   overflow: hidden;
 }
 
-/* ---- Footer: mirrors .home-footer and .privacy-footer ---- */
-.help-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 26px;
-  padding: 24px 0 36px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.help-footer nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin-left: auto;
-  color: var(--text-2);
-}
-
 /* ---- Narrow & responsive viewports ---- */
 .help-menu-button {
   display: inline-flex;
@@ -1205,10 +1183,6 @@
 
   .help-faq-section h2 {
     font-size: 24px;
-  }
-
-  .help-footer nav {
-    margin-left: 0;
   }
 }
 

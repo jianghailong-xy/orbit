@@ -49,7 +49,7 @@ const RUNNER = {
 
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
-  cloneState: true, workDirFreeBytes: true, workDirIsGit: true, runner: { select: RUNNER },
+  cloneState: true, workDir: true, workDirExists: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
@@ -64,6 +64,8 @@ export interface SessionStartInput {
   freeTrial: FreeTrialRequest | null;
   newWorkspaceTrialSeed?: AgentProviderSeed | null;
   worktree?: 'wiki' | 'fork';
+  sourceRemote?: string;
+  sourceRepoUrl?: string;
   spawn?: boolean;
   taskRoute?: (machine: SeedMachine) => Promise<PlannedTaskRunRoute | null>;
 }
@@ -131,6 +133,25 @@ export async function resolveSessionMachineStart(
   if (input.worktree && machine?.workDirIsGit === false) {
     if (input.worktree === 'wiki') throw chatWorktreeRequired();
     throw new ConflictException({ code: 'WORKTREE_REQUIRED', message: 'A forked session needs a Git checkout on this machine.' });
+  }
+  if (input.sourceRepoUrl && machine?.workDirExists === true && machine.workDirIsGit === false) {
+    const name = machine.runner.displayName || machine.runner.name;
+    throw new ConflictException({
+      code: 'SOURCE_WORK_DIR_NOT_GIT',
+      message: `The work folder "${machine.workDir}" on ${name} is not a git checkout of the project's repository (${input.sourceRepoUrl}). `
+        + 'Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding.',
+      workDir: machine.workDir, repoUrl: input.sourceRepoUrl,
+    });
+  }
+  if (input.sourceRemote && machine?.workDirIsGit !== false && machine?.gitRemotes && typeof machine.gitRemotes === 'object' && !Array.isArray(machine.gitRemotes)) {
+    const remotes = machine.gitRemotes as Record<string, unknown>;
+    if (!(input.sourceRemote in remotes)) {
+      const name = machine.runner.displayName || machine.runner.name;
+      throw new ConflictException({
+        code: 'SOURCE_REMOTE_MISSING',
+        message: `This project's code comes from \`${input.sourceRemote}\`, but the checkout on ${name} has no \`${input.sourceRemote}\` remote. Add it there, choose another machine, or mark the task as not needing code.`,
+      });
+    }
   }
 
   // Interactive starts resolve their requested pair or anchor directly. For a fresh task run the planner

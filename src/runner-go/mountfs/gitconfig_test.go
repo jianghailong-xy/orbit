@@ -39,3 +39,50 @@ func TestGitConfigCheckedAtMostEveryWindow(t *testing.T) {
 	mustOK(t, os.WriteFile(file, []byte("x"), 0o644))
 	step(0, 4)
 }
+
+func TestGitConfigBareProgramAndDirMtime(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1000, 0)
+	reads := 0
+	// Bare program names like core.editor=vim are PATH lookups, not worktree paths;
+	// relative paths like core.hooksPath=hooks still protect hooks without re-reading
+	// git config on unrelated creates in the worktree root.
+	cfgOut := []byte("file:/etc/gitconfig\x00core.editor\nvim\x00file:/etc/gitconfig\x00core.hooksPath\nhooks\x00file:/etc/gitconfig\x00core.pager\n./scripts/pager\x00")
+	g := &gitConfig{root: dir, now: func() time.Time { return now },
+		list: func() ([]byte, error) { reads++; return cfgOut, nil }}
+
+	computed, err := g.current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Fatalf("reads = %d, want 1", reads)
+	}
+	if denied([]string{"vim"}, computed) {
+		t.Fatalf("bare core.editor=vim should not deny worktree path vim: %v", computed)
+	}
+	if !denied([]string{"hooks"}, computed) || !denied([]string{"scripts", "pager"}, computed) {
+		t.Fatalf("expected hooks and scripts/pager to be denied: %v", computed)
+	}
+
+	// Creating an unrelated directory in the worktree root bumps dir's mtime but must
+	// not trigger a git config re-read after gitCheckEvery.
+	mustOK(t, os.Mkdir(filepath.Join(dir, "out"), 0o755))
+	now = now.Add(time.Second)
+	if _, err := g.current(); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Fatalf("unrelated root mkdir triggered git config re-read: reads = %d, want 1", reads)
+	}
+
+	// Creating the absent watched path itself must still trigger a re-read.
+	mustOK(t, os.Mkdir(filepath.Join(dir, "hooks"), 0o755))
+	now = now.Add(time.Second)
+	if _, err := g.current(); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("creating watched path did not trigger re-read: reads = %d, want 2", reads)
+	}
+}

@@ -1,5 +1,8 @@
 package io.orbitd.android.watch
 
+import io.orbitd.android.directory.SessionDisplay
+import io.orbitd.android.directory.SessionDisplayState
+import io.orbitd.android.directory.SessionRowIcon
 import java.time.Instant
 
 // How a watch reads on a Following row, its detail and the session's Watching strip: who is being watched, for
@@ -288,9 +291,12 @@ internal object WatchProjection {
         return WatchTaskPill.overlay(standing.running, standing.queued) ?: WatchTaskPill.of(standing.status)
     }
 
-    /** A session target's standing: the glyph its own header draws for its run state — except a landing, whose run
-     * state reads AWAITING_INPUT for as long as it is open, and which says how its landing stands instead (board
-     * docs/mocks/watch-target-landing-word, option A). */
+    /** A session target's standing — a landing says how its landing stands, as its run state reads AWAITING_INPUT for as
+     * long as it is open (board docs/mocks/watch-target-landing-word, option A). Any other session is worded as its own row
+     * words it (board docs/mocks/session-display-three-states): its first mark (Needs you, Failed, Retrying, On hold…); a
+     * released one by how its run ended; a parked one a wake will resume as Will resume, never "Waiting for your reply";
+     * else its state, Queued, Running or Idle. From an older server, which sends no facts, the glyph its header draws for
+     * its run state. OrbitKit `WatchProjection.stripGlyph`, web `sessionTargetStanding`. */
     fun stripGlyph(target: WatchTarget): WatchSessionGlyph? {
         if (target.targetKind != WatchTargetKind.SESSION) return null
         target.targetLanding?.let { landing ->
@@ -300,6 +306,17 @@ internal object WatchProjection {
             else WatchSessionGlyph("checkmark.circle", WatchSessionGlyph.Tone.NEUTRAL, word)
         }
         val standing = target.targetStatus?.takeIf { target.targetKind == WatchTargetKind.SESSION } ?: return null
+        val facts = standing.facts
+        val state = SessionDisplay.state(facts)
+        if (state != null) {
+            SessionDisplay.marks(facts)?.firstOrNull()?.let { return WatchSessionGlyph.of(it) }
+            if (facts.released != true) {
+                if (state == SessionDisplayState.IDLE && facts.waitingOn == "WAKE") {
+                    return WatchSessionGlyph("eye", WatchSessionGlyph.Tone.NEUTRAL, SessionRowIcon.WILL_RESUME.tip)
+                }
+                return WatchSessionGlyph.of(state)
+            }
+        }
         return WatchSessionGlyph.of(standing.status)
     }
 

@@ -5,6 +5,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 
+import { resetBackgroundLoopMetrics, timeLoopTick } from '../common/background-loop-metrics';
 import {
   recordTransactionUnit,
   resetDbConflictMetrics,
@@ -85,8 +86,10 @@ test('the counters are served as Prometheus text, and only to a caller with a to
   });
 });
 
-test('the body carries the request histogram and the runner, session and task gauges', async () => {
+test('the body carries the request histogram, the background-loop ticks and the runner, session and task gauges', async () => {
   resetHttpRequestMetrics();
+  resetBackgroundLoopMetrics();
+  await timeLoopTick('watch_evaluator', async (tick) => tick.handled(3));
   resetFleetGauges();
   resetRunnerHintsMetrics();
   enableRunnerHintsMetrics(true);
@@ -109,8 +112,16 @@ test('the body carries the request histogram and the runner, session and task ga
   assert.match(body, /^orbit_runner_oldest_heartbeat_age_seconds 12$/m);
   assert.match(body, /^orbit_sessions\{state="running"\} 2$/m);
   assert.match(body, /^orbit_tasks\{state="running"\} 1$/m);
+  // The three background-loop families: a merge that drops their line from renderMetrics fails here.
+  assert.match(body, /^# TYPE orbit_background_loop_tick_duration_seconds histogram$/m);
+  assert.match(body, /^orbit_background_loop_tick_duration_seconds_count\{loop="watch_evaluator"\} 1$/m);
+  assert.match(body, /^# TYPE orbit_background_loop_items_total counter$/m);
+  assert.match(body, /^orbit_background_loop_items_total\{loop="watch_evaluator"\} 3$/m);
+  assert.match(body, /^# TYPE orbit_background_loop_failed_ticks_total counter$/m);
+  assert.match(body, /^orbit_background_loop_failed_ticks_total\{loop="watch_evaluator"\} 0$/m);
   // One HELP and one TYPE per family, whatever else the body holds: what promtool checks first.
   const types = body.split('\n').filter((line) => line.startsWith('# TYPE ')).map((line) => line.split(' ')[2]);
   assert.equal(new Set(types).size, types.length, `a family is declared twice: ${types.join(', ')}`);
   resetRunnerHintsMetrics();
+  resetBackgroundLoopMetrics();
 });
