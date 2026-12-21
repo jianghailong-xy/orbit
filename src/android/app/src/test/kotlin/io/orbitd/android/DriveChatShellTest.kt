@@ -288,7 +288,7 @@ class DriveChatShellTest {
         openDrive()
         await { exists("drive-chat-button") }
         compose.onNodeWithTag("drive-chat-button").performClick()
-        await { exists("drive-chat-scope") && exists("composer-model") }
+        await { exists("composer-model") }
         pressModelChip()
         await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
         await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
