@@ -13,4 +13,7 @@ RUN go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/orbit-blk-csi .
 # node's systemd. Keep its version the one node/node-setup.sh gives the storage daemons.
 FROM quay.io/ceph/ceph@sha256:4337ac8ac81d40df136e5eac92ca53bb52360a5e039f3d1f7935e729eb5ef42c
 COPY --from=build /out/orbit-blk-csi /usr/bin/orbit-blk-csi
+# systemd-run looks for the program in its own file system before it asks the node's systemd to start it there. This
+# only has to exist: the program that runs is the node's.
+RUN printf '#!/bin/sh\necho "a placeholder: the node runs its own" >&2\nexit 1\n' >/usr/bin/qemu-storage-daemon && chmod 0555 /usr/bin/qemu-storage-daemon
 ENTRYPOINT ["/usr/bin/orbit-blk-csi"]

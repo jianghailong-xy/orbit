@@ -20,6 +20,8 @@ guest network policy.
 
 ## Deployment interface
 
+The manifests and the runbook are in
+[deploy/managed-runner/blk-csi](../../deploy/managed-runner/blk-csi/README.md).
 The DaemonSet belongs in `orbit-blk-system`. Use the Drive CSI registrar pattern and the
 [CSIDriver settings in §2](../../docs/cloud-runner-microvm-contract.md#2-the-inline-csi-volume-blkorbitdev).
 Give the **plugin container only** the following access.
@@ -33,7 +35,10 @@ Give the **plugin container only** the following access.
   with bidirectional propagation, the registration socket directory at `/csi`, and a
   root-only host directory at `/var/lib/orbit-blk`. Use the default kubelet Pod path
   `/var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~csi/blk/mount`.
-* Include `systemctl`, `systemd-run`, `rbd` and `ceph` in the plugin image. Expose the host
+* Include `systemctl`, `systemd-run`, `rbd` and `ceph` in the plugin image. Set
+  `SYSTEMD_IGNORE_CHROOT=1`, as systemctl takes a container that sees the host's PIDs for a
+  chroot. Put a file at `/usr/bin/qemu-storage-daemon`, as systemd-run looks for the program in
+  the container before the host's systemd starts the host's. Expose the host
   system bus, `/run/systemd/private` and `/run/systemd/system` to these clients. Host systemd
   runs `/usr/bin/qemu-storage-daemon` with its RBD module. Use a librados version that
   supports the cluster's CephX key type. Verify a connection with the same libraries QSD
