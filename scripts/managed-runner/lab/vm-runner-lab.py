@@ -749,7 +749,7 @@ def http(method, path, body=None, token=None, raw=None, headers=None, timeout=60
 def sql(query):
     """Rows as JSON, from the lab's own database."""
     said = sh("docker", "exec", "-i", PG, "psql", "-U", "orbit", "-d", "orbit", "-At", "-v", "ON_ERROR_STOP=1",
-              input=f"select coalesce(json_agg(t), '[]') from ({query}) t;\n")
+              input=f"select coalesce(json_agg(lab_row), '[]') from ({query}) lab_row;\n")
     return json.loads(said.strip())
 
 
@@ -940,12 +940,13 @@ def walk_first_wake():
     if not state.get("provider"):
         state["provider"] = fake_key(t)
         save_walk(state)
-    m = until("waiting for capacity", lambda: (r := mapping(state))["management_state"] in ("WAITING_CAPACITY", "READY", "STARTING", "PROVISIONING") and r, 120)
-    check("the new runner waits for storage, nothing created", m["management_state"] == "WAITING_CAPACITY" and not m["pvc_uid"] and not m["pod_uid"],
-          f"{m['management_state']} {m['last_error']}")
-    # The runbook's section 4, as written: an administrator's own sign-in.
-    status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=a)
-    check(f"PUT cloud-runner-vm-shape {{\"enabled\": true}} answers {status} {answer}", status == 200 and answer == {"vmShape": True})
+    if not m["vm_shape"]:  # a run again after the switch has nothing of this left to see
+        m = until("waiting for capacity", lambda: (r := mapping(state))["management_state"] in ("WAITING_CAPACITY", "READY", "STARTING", "PROVISIONING") and r, 120)
+        check("the new runner waits for storage, nothing created", m["management_state"] == "WAITING_CAPACITY" and not m["pvc_uid"] and not m["pod_uid"],
+              f"{m['management_state']} {m['last_error']}")
+        # The runbook's section 4, as written: an administrator's own sign-in.
+        status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": True}, token=a)
+        check(f"PUT cloud-runner-vm-shape {{\"enabled\": true}} answers {status} {answer}", status == 200 and answer == {"vmShape": True})
     sh("systemctl", "stop", API_UNIT)
     server_start("40Gi")
     # Its part done: asleep, its compute free (a managed runner cannot be deleted yet: 409 MANAGED_RUNNER_TRANSITION_REFUSED),
@@ -983,21 +984,23 @@ def walk_session():
         status, runners = http("GET", "/runners", token=t)
         runner = next(r for r in runners if to_uuid(r["id"]) == state["runner"])
         status, ws = http("POST", "/workspaces", {"name": "vm lab", "runnerId": runner["id"], "workDir": "/home/orbit/orbit-repos/vmlab",
-                                                   "autoInitGit": True}, token=t)
+                                                   "enableWorktree": True, "autoInitGit": True}, token=t)
         assert status in (200, 201), (status, ws)
         state["workspaceId"] = ws["id"]
         save_walk(state)
     word = "session"
-    result = run_in_session(state, sh_marked(word, "set -e; uname -r; id -u; pwd; echo vm-lab-session > vmlab-session.txt; git add vmlab-session.txt; "
-                                                   "git -c user.email=lab@vmlab.invalid -c user.name=lab commit -qm 'vm lab session'; "
-                                                   "echo COMMIT=$(git rev-parse HEAD); echo SHA=$(sha256sum vmlab-session.txt | cut -c1-16); "
+    nonce = secrets.token_hex(8)
+    result = run_in_session(state, sh_marked(word, f"set -e; uname -r; id -u; pwd; echo vm-lab-session-{nonce} > vmlab-session.txt; git add vmlab-session.txt; "
+                                                   f"git -c user.email=lab@vmlab.invalid -c user.name=lab commit -qm 'vm lab session {nonce}'; "
+                                                   "echo COMMIT=$(git rev-parse HEAD); echo SUBJECT=$(git log -1 --format=%s | tr ' ' _); "
                                                    "echo ROOTDEV=$(findmnt -no SOURCE,FSTYPE /home/orbit | tr ' ' :)"), word, new_session=True)
     print(result[:3000])
     session = sql(f"select assigned_runner_id::text as r from session where id = '{state['sessionUuid']}'")[0]
     check("the session ran on the VM runner", session["r"] == state["runner"], session)
     state["commit"] = said(result, "COMMIT")
     save_walk(state)
-    check(f"the engine committed in the guest: {state['commit']}, on {said(result, 'ROOTDEV')}", bool(state["commit"]) and "xfs" in (said(result, "ROOTDEV") or ""), result[-1500:])
+    check(f"the engine committed in the guest: {state['commit']} 'vm lab session {nonce}', on {said(result, 'ROOTDEV')}",
+          bool(state["commit"]) and said(result, "SUBJECT") == f"vm_lab_session_{nonce}" and "xfs" in (said(result, "ROOTDEV") or ""), result[-1500:])
 
 
 def drive_upload(t, name, data):
