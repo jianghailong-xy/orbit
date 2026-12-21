@@ -164,6 +164,48 @@ Step 'restore-time tasks off' {
         '\Microsoft\Windows\PushToInstall\Registration'
         '\Microsoft\Windows\Work Folders\Work Folders Logon Synchronization'
         '\Microsoft\Windows\AppListBackup\BackupNonMaintenance'
+        # 2026-12-15 (W9/W11, task 35EzXwQ2TVuuHXSORmZcE): the next tier of the restore burst. These also fire on a
+        # restored clock jump (measured live: LastRunTime within minutes of ready), and they write and stage-delete
+        # gigabytes (Store/appx updates, model caches, NGEN) or churn the volume (chkdsk, cleanup, index maintenance).
+        # ScheduledDefrag is the burst itself (run A, 2026-12-16): started 1.5 min after ready with the maintenance
+        # batch, its 5-minute defragmentation of C: put 11 GiB into the overlay, because every moved cluster is a new
+        # allocation there and the pass's closing retrim never returned the old ones.
+        '\Microsoft\Windows\.NET Framework\.NET Framework NGEN v4.0.30319'
+        '\Microsoft\Windows\.NET Framework\.NET Framework NGEN v4.0.30319 64'
+        '\Microsoft\Windows\Application Experience\StartupAppTask'
+        '\Microsoft\Windows\ApplicationData\appuriverifierdaily'
+        '\Microsoft\Windows\ApplicationData\DsSvcCleanup'
+        '\Microsoft\Windows\AppListBackup\Backup'
+        '\Microsoft\Windows\AppxDeploymentClient\Pre-staged app cleanup'
+        '\Microsoft\Windows\AppxDeploymentClient\UCPD velocity'
+        '\Microsoft\Windows\capabilityaccessmanager\maintenancetasks'
+        '\Microsoft\Windows\Chkdsk\ProactiveScan'
+        '\Microsoft\Windows\Defrag\ScheduledDefrag'
+        '\Microsoft\Windows\Device Information\Device User'
+        '\Microsoft\Windows\DeviceDirectoryClient\RegisterDeviceProtectionStateChanged'
+        '\Microsoft\Windows\DiskCleanup\SilentCleanup'
+        '\Microsoft\Windows\DiskFootprint\Diagnostics'
+        '\Microsoft\Windows\DiskFootprint\StorageSense'
+        '\Microsoft\Windows\Feedback\Siuf\DmClient'
+        '\Microsoft\Windows\Flighting\FeatureConfig\SafeguardsReconciliation'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReceiver'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataFlushing'
+        '\Microsoft\Windows\Hotpatch\Monitoring'
+        '\Microsoft\Windows\InstallService\ScanForUpdatesAsUser'
+        '\Microsoft\Windows\InstallService\SmartRetry'
+        '\Microsoft\Windows\License Manager\TempSignedLicenseExchange'
+        '\Microsoft\Windows\MemoryDiagnostic\ProcessMemoryDiagnosticEvents'
+        '\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem'
+        '\Microsoft\Windows\Shell\IndexerAutomaticMaintenance'
+        '\Microsoft\Windows\Shell\ThemesSyncedImageDownload'
+        '\Microsoft\Windows\Speech\SpeechModelDownloadTask'
+        '\Microsoft\Windows\StateRepository\MaintenanceTasks'
+        '\Microsoft\Windows\Sysmain\WsSwapAssessmentTask'
+        '\Microsoft\Windows\WindowsAI\ClickToDo\ModelCachingIdle'
+        '\Microsoft\Windows\WindowsAI\ClickToDo\ModelCachingUpdate'
+        '\Microsoft\Windows\WOF\WIM-Hash-Validation'
+        '\Microsoft\Windows\Work Folders\Work Folders Maintenance Work'
     )
     $all = Get-ScheduledTask
     $tasks = @($all | Where-Object { ($_.TaskPath + $_.TaskName) -in $exact })
@@ -189,7 +231,52 @@ Step 'restore-time tasks off' {
     }
     $left = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $found -and $_.State -ne 'Disabled' })
     if ($left) { throw "Still enabled: $(($left | ForEach-Object { $_.TaskPath + $_.TaskName }) -join ', ')." }
-    "$($found.Count) tasks disabled ($($denied.Count) through SYSTEM)."
+    # Passing here is not enough: in the 2026-12-19 bake this check passed, yet a guest restored from the image had
+    # PcaPatchDbTask, RegisterDeviceAccountChange and RegisterUserDevice enabled. The capture reads this list and
+    # checks it again just before its snapshot (bake.go's tasksOffScript).
+    [IO.File]::WriteAllLines('C:\orbit\tasks-off.txt', [string[]]$found, (New-Object Text.UTF8Encoding $false))
+    "$($found.Count) tasks disabled ($($denied.Count) through SYSTEM), listed in C:\orbit\tasks-off.txt."
+}
+
+Step 'background services off' {
+    # 2026-12-15 (W9/W11): an ephemeral CI guest needs neither search indexing, nor prefetch, nor update delivery.
+    # All three write and churn the disk from the moment a restored machine goes idle (the restore burst).
+    # DoSvc refuses Set-Service Disabled without erroring (it stays Automatic): the registry value is the
+    # supported override for it; the check at the end reads the effective state either way.
+    foreach ($s in 'WSearch', 'SysMain') {
+        Stop-Service $s -Force -ErrorAction SilentlyContinue
+        Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+    }
+    Stop-Service DoSvc -Force -ErrorAction SilentlyContinue
+    Set-Service DoSvc -StartupType Disabled -ErrorAction SilentlyContinue
+    # DoSvc ignores Set-Service's Disabled startup (it stays Automatic; measured live 2026-12-15): the registry
+    # Start value is what it reads. Recheck this in a restored guest of each new image — Windows can re-arm it.
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\DoSvc' Start 4 -Type DWord
+    $stillOn = @()
+    foreach ($s in 'WSearch', 'SysMain', 'DoSvc') {
+        $st = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$s" -Name Start -ErrorAction SilentlyContinue).Start
+        if ($st -ne 4) { $stillOn += "$s (Start=$st)" }
+    }
+    if ($stillOn) { throw "Services not disabled: $($stillOn -join ', ')." }
+    'WSearch, SysMain and DoSvc disabled.'
+}
+
+Step 'NGEN queue drain' {
+    # 2026-12-15: on a restored guest, NGEN's tasks fire on the clock jump and regenerate native images. They are
+    # not the restore burst (run A of 35EzXwQ2TVuuHXSORmZcE had them off and the burst unchanged: the defrag pass
+    # is it), but they are disabled above, so drain the queue here: what the installers queued is compiled once, at
+    # bake. A single bad assembly must not fail the bake: log failures and verify what remains, don't throw on a
+    # nonzero exit.
+    $ngen = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\ngen.exe'
+    $ngen64 = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\ngen.exe'
+    foreach ($n in $ngen64, $ngen) {
+        if (Test-Path $n) {
+            "draining the queue with $n"
+            $out = & $n executeQueuedItems 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { "ngen executeQueuedItems exited $LASTEXITCODE; assemblies it could not compile:`n$out" }
+            & $n queue status 2>&1 | Out-String
+        }
+    }
 }
 
 Step 'record' {

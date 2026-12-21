@@ -45,7 +45,7 @@ import {
 } from './wiki-chat-cards';
 import { WikiDocs } from './wiki-docs';
 import { followWikiDocsPress, wikiDocsFollowDayStart, wikiDocsFollowFactsOf } from './wiki-docs-follow';
-import { wikiPlanCardBase, wikiPlanCardChangeOf, wikiPlanCardSections, WikiPlans } from './wiki-plan';
+import { wikiPlanCardBase, wikiPlanCardChangeKept, wikiPlanCardChangeOf, wikiPlanCardSections, WikiPlans } from './wiki-plan';
 import { assertWikiSpaceInUse } from './wiki-trash';
 import { WikiRefusalError, WikiService, type CheckedChatOps, type WikiPrincipal, type WikiProposeInput } from './wiki.service';
 
@@ -127,6 +127,17 @@ function notOpen(state: WikiChatDraftState, press: string): ConflictException {
 }
 
 const sectionKey = (doc: string, key: string): string => `${doc}\u0000${key}`;
+
+/** An Apply's or a check's `{ dropped }` (contract `chat.presses.apply`): the ids of a plan card's changes to leave out, none when absent. */
+function droppedOf(body: unknown): string[] {
+  const raw = body !== null && typeof body === 'object' ? (body as { dropped?: unknown }).dropped : undefined;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((one) => typeof one !== 'string')) {
+    throw refusal('WIKI_SCHEMA', 'dropped lists the ids of the changes to leave out', [{ path: 'dropped', message: 'must be an array of change ids' }]);
+  }
+  if (new Set(raw).size !== raw.length) throw refusal('WIKI_SCHEMA', 'a change is dropped once', [{ path: 'dropped', message: 'names a change twice' }]);
+  return raw as string[];
+}
 
 @Injectable()
 export class WikiChatDrafts {
@@ -637,9 +648,27 @@ export class WikiChatDrafts {
   // ── The presses ────────────────────────────────────────────────────────────────────────────────
 
   /** `POST /api/wiki/chat-drafts/:id/apply` (contract `chat.presses.apply`). */
-  async apply(ownerId: string, userId: string, draftId: string, actingSessionId: string | null): Promise<WikiChatPressAnswer> {
+  async apply(ownerId: string, userId: string, draftId: string, actingSessionId: string | null, body: unknown = undefined): Promise<WikiChatPressAnswer> {
     refuseActingSession(actingSessionId, 'applying a wiki chat\'s card');
-    return this.press(ownerId, userId, draftId, 'applied', new Map());
+    return this.press(ownerId, userId, draftId, 'applied', new Map(), droppedOf(body));
+  }
+
+  /**
+   * `POST /api/wiki/chat-drafts/:id/check` (contract `chat.presses.check`): `{ dropped }`, whether a plan card's change
+   * without those changes passes the plan's gate. Answers `{ ok: true }`, or the gate's refusal; writes nothing.
+   */
+  async check(ownerId: string, draftId: string, body: unknown, actingSessionId: string | null): Promise<{ ok: true }> {
+    refuseActingSession(actingSessionId, 'checking a wiki chat\'s card');
+    const dropped = droppedOf(body);
+    const row = await this.prisma.wikiChatDraft.findFirst({ where: { id: draftId, ownerId }, select: { kind: true, spaceId: true, decision: true, change: true } });
+    if (!row) throw new NotFoundException('no such wiki chat card');
+    await assertWikiSpaceInUse(this.prisma, ownerId, row.spaceId, 'no such wiki chat card');
+    if (row.kind !== 'plan') throw new ConflictException(`only a plan card's changes are kept or dropped one at a time, and this is a ${row.kind} card`);
+    if (row.decision !== null) throw new ConflictException('this card was already pressed: there is nothing left to check');
+    const change = storedPlanChange(row as Parameters<typeof storedPlanChange>[0]);
+    if (!change) throw new ConflictException('this plan card keeps no change to check');
+    await this.plans().checkCardKept(ownerId, row.spaceId, change, dropped);
+    return { ok: true };
   }
 
   /**
@@ -666,7 +695,7 @@ export class WikiChatDrafts {
       if (edits.has(item.seq)) throw refusal('WIKI_SCHEMA', 'an op is edited once', [{ path: `ops[${i}].seq`, message: 'names an op twice' }]);
       edits.set(item.seq, item.changes as WikiEntryChanges);
     });
-    return this.press(ownerId, userId, draftId, 'edited', edits);
+    return this.press(ownerId, userId, draftId, 'edited', edits, []);
   }
 
   /**
@@ -680,6 +709,7 @@ export class WikiChatDrafts {
     draftId: string,
     decision: 'applied' | 'edited',
     edits: ReadonlyMap<number, WikiEntryChanges>,
+    dropped: readonly string[],
   ): Promise<WikiChatPressAnswer> {
     const pressed = await withTransactionRetry(
       this.prisma,
@@ -721,7 +751,13 @@ export class WikiChatDrafts {
         }
         // A plan card's press is the plan's own edit and confirmation in this transaction (C12): a gate it fails throws,
         // and nothing is written. Its rebuild is asked for once this commits, as a confirmation's is.
-        const planChange = storedPlanChange(row);
+        if (dropped.length > 0 && row.kind !== 'plan') throw new ConflictException(`only a plan card's changes are dropped one at a time, and this is a ${row.kind} card`);
+        const stored = storedPlanChange(row);
+        // The changes the owner dropped are taken out before the gate (contract `chat.presses.apply`, dropped): what is
+        // stored on the card is what the press applied.
+        const planChange = stored && dropped.length > 0
+          ? wikiPlanCardChangeKept(await wikiPlanCardBase(tx, ownerId, row.spaceId, stored.baseVersion), stored, dropped)
+          : stored;
         let planVersion: number | null = null;
         if (row.kind === 'plan') {
           if (!planChange) throw new ConflictException('this plan card keeps no change to apply, and nothing was written');

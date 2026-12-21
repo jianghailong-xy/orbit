@@ -1,3 +1,4 @@
+import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -9298,6 +9299,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9309,6 +9311,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9418,7 +9421,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.
@@ -10445,6 +10452,9 @@ export class RunnerApiController {
           e.payload.authoredByOrbit = true;
         }
       }
+      // The stored pixel size of each image a message or reply shows (2335), so a client reserves its space before the
+      // bytes arrive (attachments/event-image-sizes.ts). One read, only for a batch naming an attachment.
+      await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first

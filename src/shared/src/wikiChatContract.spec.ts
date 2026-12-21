@@ -266,11 +266,15 @@ describe('wiki chat contract', () => {
 
   it('presses only on the owner door, writes confirmed (a principle the owner\'s), and lets no mode touch a card', () => {
     const chat = CONTRACT.chat;
-    expect(keysOf(chat.routes)).toEqual(['create', 'list', 'drafts', 'draft', ...WIKI_CHAT_PRESSES]);
+    expect(keysOf(chat.routes)).toEqual(['create', 'list', 'drafts', 'draft', ...WIKI_CHAT_PRESSES, 'check']);
     for (const press of WIKI_CHAT_PRESSES) {
       expect(chat.routes[press]).toBe(`POST /api/wiki/chat-drafts/:id/${press}`);
       expect(typeof chat.presses[press], `${press} says what it does`).toBe('string');
     }
+    // A plan card's check before an Apply that drops some of its changes: no press, and it writes nothing.
+    expect(chat.routes.check).toBe('POST /api/wiki/chat-drafts/:id/check');
+    expect(chat.presses.check).toMatch(/writes nothing/u);
+    expect(chat.presses.apply).toMatch(/\{ dropped \}/u);
     for (const route of Object.values<string>(chat.routes)) {
       expect(user()).toContain(route);
       expect(runner().some((r) => r.includes('chat'))).toBe(false);

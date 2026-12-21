@@ -138,14 +138,10 @@ export const WIKI_MODE_NOTES: Record<WikiReviewMode, string> = {
 export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';
 export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];
 
-export const WIKI_SPOT_CHECK = 'Spot-check Automatic';
-export const WIKI_SPOT_CHECK_NOTE =
-  'Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review.';
-
 /** The floors, said once under the three modes: what no mode lets through. */
 export const WIKI_FLOORS_LEAD = 'Always asks you, in any mode:';
 export const WIKI_FLOORS_NOTE =
-  'principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
+  'principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
 
 /**
  * What the page says when the space changed its own mode: Automatic's verification sent it back to
@@ -682,8 +678,6 @@ export function wikiChallengeRef(anchors: readonly WikiAnchor[] | null | undefin
 
 /** The numbers the settings sentences quote, kept here so a test can hold the words to the rules. */
 export const WIKI_SETTINGS_NUMBERS = {
-  automaticSpotCheckEvery: WIKI_REVIEW_RULES.automaticSpotCheckEvery,
-  pendingOpsPerSpace: WIKI_LIMITS.pendingOpsPerSpace,
   breakerMaxChangedPercent: WIKI_REVIEW_RULES.breakerMaxChangedPercent,
   verificationWindow: WIKI_REVIEW_RULES.verificationWindow,
   verificationMaxUnsupportedPercent: WIKI_REVIEW_RULES.verificationMaxUnsupportedPercent,
