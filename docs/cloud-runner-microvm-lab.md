@@ -30,7 +30,7 @@ Every result cites the Orbit background job that ran it (`bgj_…`). The lab is 
 | 1.6 plugin and manager checks | pass on the second run, see finding 4 | bgj_5ba8eb59e614, bgj_499863ddaac6 |
 | 1.7 `verify.sh` | pass | bgj_499863ddaac6, bgj_5c8db2530026 |
 | Server with the VM profile, admission webhook refuses a wrong Pod | pass | bgj_91127c7c3679, bgj_5c8db2530026 |
-| 2 upgrade the plugin (to the fix of defect 1), and the apiserver (to the fix of defect 2) | pass: the DaemonSet rolls out on the new digest, and the Pod the old plugin could not take down leaves the node at once | bgj_2c28dd1f5663, bgj_0c8b6382b553 |
+| 2 upgrade the plugin and the apiserver, to the fixes of defects 1 and 2, then of defect 3 | pass: the DaemonSet rolls out on the new digest each time, and the Pod the old plugin could not take down leaves the node at once; the second time `rbac.yaml` too (runbook finding 9) | bgj_2c28dd1f5663, bgj_0c8b6382b553, bgj_d888c6b50ad1 |
 
 ## The walk
 
@@ -47,8 +47,8 @@ Every result cites the Orbit background job that ran it (`bgj_…`). The lab is 
 | 9 | A wake while the old daemon still runs | pass after defects 1 and 2 landed: for 90 s the runner stays DRAINING with the old daemon active and its one watcher, and no new Pod runs; with the plugin back the record seals STOPPED (NODE_AND_CEPH), the next daemon starts 1.7 s after that verdict, the runner is READY 12 s later and the waiting message is answered. The first run found defects 1 and 2 | bgj_0c8b6382b553 (first run bgj_7103e490fda5, diagnosis bgj_67d467ac4e29) |
 | 10 | A move to runc | pass: READY as runc on the k3s node in 46 s, the same claim (`/dev/nbd0`, XFS), the data intact, no daemon record | bgj_1e45e95597cf |
 | 11 | And back to the VM | pass: READY as a VM in 37 s, the same claim, the data intact, and the file the runc runner wrote is there | bgj_1e45e95597cf |
-| 12 | A failed daemon start with a wrong key | pass, with defect 3's missing reason: the plugin's own Ceph check refuses the start before any record or daemon; no receipt, no power-off; once mended the same generation starts and answers | bgj_58ae1da2bcda (first run bgj_8fc70c081cca) |
-| 13 | A failed daemon start with the monitors out of reach | **defect 3**: the record sealed STOPPED (NODE_AND_CEPH) with no receipt and no power-off, but the runner then stayed STARTING on the same Pod and no new generation started | bgj_0d6e0c7b4b34, way out bgj_e93a61cc5a45 |
+| 12 | A failed daemon start with a wrong key | pass after defect 3 landed: the plugin's own Ceph check refuses the start before any record or daemon; the runner waits with `VOLUME_NOT_MOUNTED: cannot read Ceph watchers: rbd: exit status 13` as its last error; no receipt, no power-off; once the key is back the same generation starts in 13 s and answers. The first runs found that no reason was shown | bgj_57d38ebff8c9 (earlier bgj_8fc70c081cca, bgj_58ae1da2bcda) |
+| 13 | A failed daemon start with the monitors out of reach | pass after defect 3 landed: the record seals STOPPED (NODE_AND_CEPH) with no receipt and no power-off; with the monitors still out of reach the manager retires that generation by itself (`POD_RESTARTING_VOLUME_FAILED`) and starts the next; once mended it is READY and answers. The first run found defect 3 | bgj_d888c6b50ad1 (first run bgj_0d6e0c7b4b34, way out bgj_e93a61cc5a45) |
 
 Steps 6 to 9 and 11 to 13 were each run more than once while the lab script was made to check them right; the jobs
 above are the runs the results come from, and the earlier ones are named in their rows where they add something.
@@ -73,7 +73,7 @@ Secret `mr-boot-<runner>` held the right generation each time. Two defects meet 
 Both landed on the project's line (3cd1715015 and 566ce77b83, 7c1d328e36 and c2ccc263f0). With them the step passes,
 and each generation's bootstrap Secret is named `mr-boot-<runner>-<generation>`.
 
-### Steps 12 and 13: what happened
+### Steps 12 and 13: what the first runs found
 
 The coordinator asked for both on the real cluster (comment on task 35ISYbxp86XEGjJ43OGL3): a failed daemon start, a
 record sealed with no receipt and no power-off, and a new generation on the next wake.
@@ -94,13 +94,18 @@ record sealed with no receipt and no power-off, and a new generation on the next
   monitors were reachable again. Deleting the Pod, as the runbook does, brought generation 23 up READY in 31 s and
   answered the message that had waited (bgj_e93a61cc5a45).
 
+The fix landed on the project's line (c4b883052e, 4e50f92445, 9a40e90104, e1d1170572, e856133ba4). The manager now
+retires a sealed generation by itself, the plugin answers a further try of it with
+`generation N's record is sealed; a new generation is needed`, and the runner's last error carries the kubelet's mount
+failure, which the manager reads from the runner namespace's events.
+
 ## Defects
 
 | # | Defect | Task |
 | --- | --- | --- |
 | 1 | `NodeUnpublishVolume` never succeeds for a target whose record was pruned, so the old Pod stays on the node for good | [35IfbtCSmI8DLcYEGhfAR](orbit-task:35IfbtCSmI8DLcYEGhfAR), landed; step 9 run again |
 | 2 | A new generation reads the previous generation's bootstrap credential from the kubelet's cache of the immutable, fixed-name Secret | [35IfbtFC1HZySaw16RxZt](orbit-task:35IfbtFC1HZySaw16RxZt), landed; step 9 run again |
-| 3 | After a failed daemon start the manager waits on the same Pod forever, the plugin answers its retries with HTTP 409, and a mount failure's reason is never shown | [35IhVpJCUswbMbjxBIrc1](orbit-task:35IhVpJCUswbMbjxBIrc1) |
+| 3 | After a failed daemon start the manager waits on the same Pod forever, the plugin answers its retries with HTTP 409, and a mount failure's reason is never shown | [35IhVpJCUswbMbjxBIrc1](orbit-task:35IhVpJCUswbMbjxBIrc1), landed; steps 12 and 13 run again |
 
 ## Where the runbook is wrong
 
@@ -122,11 +127,16 @@ record sealed with no receipt and no power-off, and a new generation on the next
 8. **An invalid managed profile.** A server whose profile fails validation (storage below one volume, compute below one
    Pod) logs "managed runners are enabled but unavailable", and its admission webhook then refuses every Pod in the
    runner namespace with 503. The runbook should say so where it sets the profile.
-9. **Step 5 covers a record stuck at NOT_STOPPED, not defect 3's Pod stuck on a sealed generation.** Until that task
-   lands, the way out is to delete the runner's Pod (`kubectl -n "$MANAGED_RUNNER_NAMESPACE" delete pod mr-<runner>`).
+9. **Section 2's plugin upgrade applies `daemonset.yaml` alone.** The fix of defect 3 added a Role to `rbac.yaml` (the
+   manager lists events in the runner namespace), and step 1.6 now checks it. Upgrading to that commit by section 2
+   leaves the Role out: runners still start and recover, but their last error does not say why a volume does not
+   mount. Section 2 should apply every manifest that changed, or the whole render, as step 1.5 does. The lab applied
+   `rbac.yaml` beside the DaemonSet.
 
 ## Other things seen
 
+- While a publish holds a volume's lock, the plugin's sweep logs `reconciling blk-<runner>-<generation>: ... volume busy`
+  every 30 s for that runner's other records. It is harmless, but reads like a fault in the plugin's log.
 - The runner link (NATS and the link gateway) is required for a managed runner to start; a server without it answers
   `MANAGED_RUNNER_UNAVAILABLE`.
 - Deleting a managed runner is not supported yet (`POST /managed-runner/delete` answers 409).
