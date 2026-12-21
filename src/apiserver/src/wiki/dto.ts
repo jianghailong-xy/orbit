@@ -118,15 +118,11 @@ export class UpdateWikiSpaceDto {
   @IsBoolean()
   autoAcceptReinforce?: boolean;
 
-  /** The owner channel's alone: a request that carries a session header is refused WIKI_OWNER_CHANNEL_ONLY. */
+  /** The owner channel's alone: a request that carries a session header is refused WIKI_OWNER_CHANNEL_ONLY.
+   *  `automaticSpotChecks` was merged into `automatic` mode; older clients sending it have it dropped by the whitelist. */
   @IsOptional()
   @IsIn(WIKI_REVIEW_MODES)
   reviewMode?: WikiReviewMode;
-
-  /** Whether an Automatic space sends its owner spot checks at all. The owner channel's alone, like the mode. */
-  @IsOptional()
-  @IsBoolean()
-  automaticSpotChecks?: boolean;
 
   /** The space's Wiki maintenance run. The owner channel's alone, like the mode: WIKI_OWNER_CHANNEL_ONLY otherwise. */
   @IsOptional()

@@ -14,6 +14,8 @@ struct ChatAttachmentImage: View {
     var sourceID: String
     var ns: Namespace.ID
     @Environment(AttachmentImageStore.self) private var store
+    /// The session's known picture sizes (see `TranscriptState.imageSizes`); empty outside a console.
+    @Environment(\.attachmentImageSizes) private var imageSizes
 
     // Thumbnail cap. iOS enlarges the sent image so a screenshot reads on a phone, and allows extra
     // height so a portrait shot isn't squeezed into a thin sliver; macOS keeps a compact 220² since
@@ -28,16 +30,20 @@ struct ChatAttachmentImage: View {
     /// thumbnail that exact size. A `maxWidth/maxHeight` frame is greedy — it fills the whole cap box
     /// and letterboxes a mismatched-aspect image inside, so the rounded border wraps empty space
     /// around a portrait shot. An exact frame makes the border hug the image with no blank margin.
+    /// The placeholder sized from a stored size goes through the same function, so it is the frame
+    /// the picture then takes.
     private static func fitted(_ src: CGSize) -> CGSize {
-        guard src.width > 0, src.height > 0 else { return cap }
-        let k = min(cap.width / src.width, cap.height / src.height)
-        return CGSize(width: src.width * k, height: src.height * k)
+        ImageFit.fitted(src, cap: cap, upscale: true)
     }
+
+    /// The picture's size as the server stored it, when any event or the ref itself states it.
+    private var knownSize: ImageSize? { imageSizes[attachment.id] ?? attachment.size }
 
     var body: some View {
         Group {
             if let img = store.image(for: attachment.id) {
-                let size = Self.fitted(img.size)
+                // From the stored size when there is one, the frame its placeholder held; else as it always was.
+                let size = Self.fitted(knownSize?.cgSize ?? img.size)
                 Image(platformImage: img)
                     .resizable().scaledToFit()
                     .frame(width: size.width, height: size.height)
@@ -53,9 +59,12 @@ struct ChatAttachmentImage: View {
             } else if store.isNotImage(attachment.id) {
                 ChatAttachmentFile(attachment: attachment)   // not an image after all
             } else {
+                // Waiting for the bytes: in the picture's own box when its size is known, so nothing
+                // moves when it lands.
+                let size = knownSize.map { Self.fitted($0.cgSize) } ?? CGSize(width: 120, height: 90)
                 RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius)
                     .fill(.quaternary)
-                    .frame(width: 120, height: 90)
+                    .frame(width: size.width, height: size.height)
             }
         }
         .loadsAttachmentImage(attachment.id, from: store)

@@ -28,6 +28,8 @@ struct DoneFindingsView: View {
     let findings: [ProjectDoneFinding]
     var openTask: ((String) -> Void)? = nil
     var onMove: ((ProjectDoneFinding) -> Void)? = nil
+    var onAskCoordinatorToLand: (() -> Void)? = nil
+    var landBusy = false
 
     var body: some View {
         let grouped = ProjectDone.Findings(findings)
@@ -51,10 +53,30 @@ struct DoneFindingsView: View {
                 .accessibilityIdentifier("done-blockers")
             }
             if let heading = grouped.warningsHeading {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(heading).bold()
-                    ForEach(Array(grouped.warnings.enumerated()), id: \.offset) { _, finding in
-                        Text(finding.line(main: subject.main)).fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array(grouped.summarizedWarningLines(main: subject.main).enumerated()), id: \.offset) { _, line in
+                        Text(line).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if grouped.hasOnProjectBranchWarnings, let onAskCoordinatorToLand {
+                        Button(action: onAskCoordinatorToLand) {
+                            HStack(spacing: 8) {
+                                Text(ProjectDone.landOnMain.replacingOccurrences(of: "{main}", with: subject.main))
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 4)
+                                Text("\(ProjectDone.askCoordinatorLand) ›")
+                                    .font(.orbitLabel.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Self.followUpRowSurface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.35)))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(landBusy)
+                        .accessibilityIdentifier("done-ask-coordinator-land")
                     }
                 }
                 .font(.orbitLabel)

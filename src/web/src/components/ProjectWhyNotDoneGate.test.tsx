@@ -450,7 +450,13 @@ describe('the coordinator conversation', () => {
       await mount('DONE_REQUEST');
       await until(() => text().includes(PROJECT_DONE_COPY.heading), 'the closeout card');
       expect(text()).toContain(PROJECT_DONE_COPY.askedByCoordinator);
-      expect(text()).toContain(PROJECT_DONE_COPY.notYet);
+      expect(text()).toContain(PROJECT_DONE_COPY.reviewAndAct);
+      const previewBtn = node!.querySelector<HTMLButtonElement>('#done-settlement-preview .review-card-preview');
+      await act(async () => {
+        previewBtn!.click();
+      });
+      await until(() => Boolean(document.body.textContent?.includes(PROJECT_DONE_COPY.notYet)), 'the review dialog');
+      expect(document.body.textContent).toContain(PROJECT_DONE_COPY.notYet);
       expect(whyCard()).toBeNull();
     });
 
@@ -458,8 +464,16 @@ describe('the coordinator conversation', () => {
       server.document = antdMigration();
       server.openItems = DONE_REQUEST;
       await mount('DONE_REQUEST');
-      await until(() => text().includes(PROJECT_DONE_COPY.recordAsDoneAnyway), 'the record press');
-      const press = [...node!.querySelectorAll<HTMLButtonElement>('.project-done-card button')]
+      await until(() => text().includes(PROJECT_DONE_COPY.reviewAndAct), 'the closeout preview');
+      const previewBtn = node!.querySelector<HTMLButtonElement>('#done-settlement-preview .review-card-preview');
+      await act(async () => {
+        previewBtn!.click();
+      });
+      await until(
+        () => Boolean(document.body.textContent?.includes(PROJECT_DONE_COPY.recordAsDoneAnyway)),
+        'the record press',
+      );
+      const press = [...document.body.querySelectorAll<HTMLButtonElement>('.project-done-card button')]
         .find((button) => button.textContent?.includes(PROJECT_DONE_COPY.recordAsDoneAnyway));
       await act(async () => {
         press!.click();

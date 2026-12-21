@@ -285,20 +285,17 @@ public struct WikiSpaceSettings: Codable, Equatable, Sendable {
     /// The owner's, on the owner channel only (contract `space.settings.reviewMode`). Nil reads as
     /// `manual`: a space made before review modes existed.
     public let reviewMode: WikiReviewMode?
-    /// Whether Automatic sends the owner spot checks, one in 200 (contract `automaticSpotChecks`). Off by default.
-    public let automaticSpotChecks: Bool?
     /// Server-written: when the mode last changed, and who changed it.
     public let reviewModeChangedAt: String?
     public let reviewModeChangedBy: WikiReviewModeChangedBy?
 
     public init(push: Bool? = nil, autoAcceptReinforce: Bool? = nil, maintenance: WikiMaintenanceSettings? = nil,
-                reviewMode: WikiReviewMode? = nil, automaticSpotChecks: Bool? = nil,
+                reviewMode: WikiReviewMode? = nil,
                 reviewModeChangedAt: String? = nil, reviewModeChangedBy: WikiReviewModeChangedBy? = nil) {
         self.push = push
         self.autoAcceptReinforce = autoAcceptReinforce
         self.maintenance = maintenance
         self.reviewMode = reviewMode
-        self.automaticSpotChecks = automaticSpotChecks
         self.reviewModeChangedAt = reviewModeChangedAt
         self.reviewModeChangedBy = reviewModeChangedBy
     }
@@ -1101,17 +1098,15 @@ public struct WikiDecideRequest: Encodable, Equatable, Sendable {
     public init(decisions: [WikiDecision]) { self.decisions = decisions }
 }
 
-/// What the settings page changes (`PATCH /wiki/spaces/:id`): the review mode, Automatic's spot
-/// checks, and maintenance. A key left nil is not sent, so it is left as it is.
+/// What the settings page changes (`PATCH /wiki/spaces/:id`): the review mode and maintenance.
+/// A key left nil is not sent, so it is left as it is.
 public struct WikiSpaceUpdate: Encodable, Equatable, Sendable {
     public var reviewMode: WikiReviewMode?
-    public var automaticSpotChecks: Bool?
     public var maintenance: WikiMaintenanceUpdate?
 
-    public init(reviewMode: WikiReviewMode? = nil, automaticSpotChecks: Bool? = nil,
+    public init(reviewMode: WikiReviewMode? = nil,
                 maintenance: WikiMaintenanceUpdate? = nil) {
         self.reviewMode = reviewMode
-        self.automaticSpotChecks = automaticSpotChecks
         self.maintenance = maintenance
     }
 }

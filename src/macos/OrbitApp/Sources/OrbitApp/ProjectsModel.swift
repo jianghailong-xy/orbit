@@ -422,13 +422,14 @@ final class ProjectDetailModel {
         }
     }
 
-    /// "Not yet…" on the coordinator's request: the note goes to the coordinator, and the request
-    /// ends. Nil when it went through; otherwise the sentence to show.
-    func declineDone(itemID: String, note: String, sendAsWritten: Bool = false) async -> String? {
+    /// "Not yet…" on the coordinator's request or Orbit's RECORD_AS_DONE escalation: the note goes
+    /// to the coordinator, and the request/escalation ends. Nil when it went through; otherwise the
+    /// sentence to show.
+    func declineDone(itemID: String?, note: String, sendAsWritten: Bool = false) async -> String? {
         var untranslated: [SessionTranslation.FootPart]? = nil
         let refused = await runWrite(ProjectDone.notDeclined) {
             do {
-                _ = try await self.api.declineDoneRequest(projectID: self.projectID, itemID: itemID, note: note,
+                _ = try await self.api.declineProjectDone(projectID: self.projectID, requestID: itemID, note: note,
                                                           sendAsWritten: sendAsWritten)
             } catch {
                 untranslated = OwnerCardTranslations.refused(error)

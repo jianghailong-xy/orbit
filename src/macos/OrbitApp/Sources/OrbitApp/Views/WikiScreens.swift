@@ -38,7 +38,7 @@ struct WikiHomeView: View {
                                      documents: WikiLogic.homeDocuments(docs: wiki.docsDirectory, articles: wiki.directory,
                                                                         loading: loading, seen: seen),
                                      start: startCard(wiki, space: space, now: context.date), busy: wiki.busy,
-                                     seen: seen, failed: loading && wiki.homeState.lastLoadFailed, waiting: wiki.waiting,
+                                     seen: seen, failed: loading && wiki.homeState.lastLoadFailed, waiting: wiki.currentSpaceWaiting,
                                      shareLive: shareRead?.link.map { $0.state != .ended } ?? false,
                                      besideContents: rowNavigation == .selection, actions: actions(wiki))
                     }
@@ -836,6 +836,7 @@ struct WikiReviewView: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 if wiki.reviewState.hasLoaded || !wiki.review.isEmpty {
                     WikiReviewPage(cards: wiki.reviewCards,
+                                   mode: WikiModeLogic.mode(of: wiki.currentSpace?.settings),
                                    entry: { id in wiki.detail(id)?.entry },
                                    now: context.date, busy: wiki.busy, actions: actions(wiki))
                 } else if wiki.reviewState.lastLoadFailed {

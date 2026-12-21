@@ -15,6 +15,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
+  AgentProvider,
   ALL_ENGINES,
   ANDROID_MIN_OS,
   ENGINE_CLI_NAMES,
@@ -145,6 +146,14 @@ const MACHINES: Array<{ name: string; os: string }> = [
 
 const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
 const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const WIKI_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 5);
+
+/** The sessions the Wiki section's picture starts from: each on its own engine and machine, each learning one thing. */
+const WIKI_SESSIONS: Array<{ engine: AgentProvider; title: string; machine: string; verb: string; kind: string }> = [
+  { engine: AgentProvider.OPENCODE, title: 'Fix the flaky checkout test', machine: 'build-server', verb: 'learned a', kind: 'pitfall' },
+  { engine: AgentProvider.CODEX, title: 'Smoke-test the Windows installer', machine: 'win-dev', verb: 'learned a', kind: 'recipe' },
+  { engine: AgentProvider.CLAUDE, title: 'Move webhooks to the job queue', machine: 'mac-studio', verb: 'made a', kind: 'decision' },
+];
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
 /** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
@@ -1788,6 +1797,183 @@ export function HomePage() {
           </div>
         </section>
 
+        <section className="home-sec" id="wiki">
+          <h2>
+            Agents that don&rsquo;t start from zero.{' '}
+            <span>Every new session starts with what earlier ones learned, on any engine or machine.</span>
+          </h2>
+          <div className="home-wk-flow">
+            <div className="home-wk-col">
+              <div className="home-wk-label">Sessions do the work</div>
+              <div className="home-wk-stack">
+                {WIKI_SESSIONS.map((s) => (
+                  <div key={s.title} className="home-wk-card home-wk-sess">
+                    <EngineTile engine={s.engine} size={26} />
+                    <b>{s.title}</b>
+                    <small>
+                      {s.machine} · {s.verb} <Chip>{s.kind}</Chip>
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="home-wk-arrow" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 4 40 C 46 40, 46 100, 86 100" />
+                <path d="M 4 100 L 86 100" />
+                <path d="M 4 160 C 46 160, 46 100, 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">written down as they go</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">A wiki that keeps itself</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-hub">
+                  <div className="home-wk-hub-head">
+                    <BookOutlined />
+                    <b>Wiki</b>
+                    <span>api-server</span>
+                    <small>12 documents</small>
+                  </div>
+                  <div className="home-wk-dir">
+                    <div className="home-wk-ch">
+                      <i>1</i>Architecture
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>1.1</i>
+                      <b>Request lifecycle</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--live">
+                      <i>1.2</i>
+                      <b>Webhook delivery</b>
+                      <em>
+                        <span className="home-wk-spin" />
+                        Rewriting · 3 sessions
+                      </em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>2</i>Payments
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>2.1</i>
+                      <b>Checkout flow</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--held">
+                      <i>2.2</i>
+                      <b>Refund retries</b>
+                      <em>Code changed · re-checking</em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>3</i>Releases
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--new">
+                      <i>3.1</i>
+                      <b>Windows installer</b>
+                      <em>New · from win-dev</em>
+                    </div>
+                  </div>
+                  <div className="home-wk-self">
+                    <div>
+                      <span className="home-wk-self-ic" aria-hidden="true">
+                        &#8635;
+                      </span>
+                      <span>
+                        <b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.
+                      </span>
+                    </div>
+                    <div>
+                      <span className="home-wk-commits" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>
+                        <b>Checks itself.</b> After every commit to main. What the code outgrew is held back.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="home-wk-arrow home-wk-arrow--out" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 6 100 L 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">into every new session</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">The next one starts knowing</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-card home-wk-next">
+                  <div className="home-wk-next-head">
+                    <EngineTile engine={AgentProvider.CURSOR} size={26} />
+                    <b>Add Apple Pay to checkout</b>
+                    <small>Orbit Cloud</small>
+                  </div>
+                  <div className="home-wk-ctx">
+                    <span>Started with</span>
+                    <div>
+                      <CheckOutlined />
+                      Reset the payment mock between tests
+                    </div>
+                    <div>
+                      <CheckOutlined />
+                      Webhooks use the job queue
+                    </div>
+                  </div>
+                </div>
+                <div className="home-wk-card home-wk-any">
+                  <span>Same wiki for</span>
+                  <span className="home-wk-any-tiles" aria-hidden="true">
+                    {WIKI_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                  </span>
+                  <span>and the rest</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Nobody has to write it.</b>
+              Agents write down what they learn while they work. You review what goes in, or let it apply on its own.
+            </p>
+            <p>
+              <b>One memory for every engine.</b>
+              Not a CLAUDE.md here and an AGENTS.md there, drifting apart. Every engine on every machine reads the same
+              wiki.
+            </p>
+            <p>
+              <b>It doesn&rsquo;t go stale.</b>
+              Entries are tied to the files they describe. When that code changes, agents stop getting the entry until it
+              is re-checked.
+            </p>
+          </div>
+        </section>
+
         <section className="home-sec" id="cloud">
           <h2>
             Orbit Cloud.{' '}
@@ -2095,7 +2281,7 @@ export function HomePage() {
               <b>Sandboxes: elastic compute on demand.</b>
               Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
               Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
-              return them as soon as the job is done.
+              return them as soon as the job is done. Billed per minute while running, nothing once stopped.
             </p>
             <p>
               <b>Drive: shared files that stay put.</b>
@@ -2481,8 +2667,8 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
-            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed
+            per minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

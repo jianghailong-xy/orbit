@@ -25,6 +25,10 @@ struct SessionMoveSheet: View {
     /// The list the row was moved from: what the folders' counts count, as the list's folder rows
     /// do, and where the row is read as it stands now.
     let listed: [Session]
+    /// The server's folder tallies for the workspace's Completed or All list (`folderCounts` of its
+    /// pages), which count in place of `listed` so the panel agrees with that list's folder rows.
+    /// Nil where the list is not read as pages (Open), which counts `listed`.
+    var folderCounts: [String: Int]? = nil
     /// New Folder…'s name prompt and its draft, which a refused name keeps for the next try.
     @State private var naming = false
     @State private var draft = ""
@@ -105,7 +109,8 @@ struct SessionMoveSheet: View {
 
     private var options: [SessionMoveFolderOption] {
         SessionMoveLogic.folderOptions(for: session, workspaceID: workspace.id,
-                                       folders: app.sessionFolders, listed: listed)
+                                       folders: app.sessionFolders, listed: listed,
+                                       folderCounts: folderCounts)
     }
 
     /// Move over the session's title, as a task's page puts its title over its state.

@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { PrismaService } from '../prisma/prisma.service';
 import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
 import { verificationSubjectSql } from './project-task-work-state';
@@ -94,6 +95,10 @@ export class ProjectRollupCandidateService implements OnModuleInit, OnModuleDest
     // A rebuild still running when the next tick comes is left to finish; a second one beside it
     // would only write the same rows twice.
     if (this.running) return;
+    await timeLoopTick('project_rollup_rebuild', (tick) => this.rebuildWhenDue(tick));
+  }
+
+  private async rebuildWhenDue(tick: LoopTick): Promise<void> {
     this.running = true;
     try {
       if (Date.now() - this.rebuiltAt < PROJECT_ROLLUP_CANDIDATE_REBUILD_MS) {
@@ -102,10 +107,12 @@ export class ProjectRollupCandidateService implements OnModuleInit, OnModuleDest
         if (rows <= this.rebuiltRows + PROJECT_ROLLUP_CANDIDATE_GROWTH_LIMIT) return;
       }
       this.rebuiltRows = await rebuildProjectRollupCandidates(this.prisma);
+      tick.handled(this.rebuiltRows);
       this.rebuiltAt = Date.now();
     } catch (e) {
       // Nothing is lost by a failed rebuild: the table keeps every row it had, which is still a
       // superset, and the next tick tries again.
+      tick.failed();
       this.logger.error(`rebuild failed: ${(e as Error).message}`);
     } finally {
       this.running = false;

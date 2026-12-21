@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { CONTINUE_MESSAGE, type PlanUsageSnapshot } from '@orbit/shared';
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService, RetryClaimLost } from './auto-retry.service';
@@ -1617,4 +1618,37 @@ test('sweep gives up its claim without re-arming when resume throws a retryPolic
   assert.equal(rows[0].retryClaimedAt, null, 'drops the claim');
   assert.equal(rows[0].retryAttempts, 1, 'hands back the claimed attempt');
   assert.deepEqual(settled(), ['session-1'], 'announces settlement');
+});
+
+test('a tick is timed once, its items the sessions its reads returned, and a failed read makes it a failed tick', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  resetBackgroundLoopMetrics();
+  const ticks = () => {
+    const { count, items, failed } = loopTicks('auto_retry');
+    return { count, items, failed };
+  };
+  const { service, resumed } = makeService([row()]);
+  // The fake leaves `retryAt` out of its filter, so the tick's three reads are told apart here: the row is due, and is
+  // neither an expired claim nor a retry held for another account.
+  const { session } = (service as unknown as {
+    prisma: { session: { findMany(args: { where: { retryAt?: { lte?: Date } | null } }): Promise<unknown[]> } };
+  }).prisma;
+  const findMany = session.findMany;
+  session.findMany = async (args) => (args.where.retryAt?.lte ? findMany(args) : []);
+  await service.tick();
+  assert.deepEqual(resumed.map((r) => r.id), ['session-1']);
+  assert.deepEqual(ticks(), { count: 1, items: 1, failed: 0 });
+
+  const errors: string[] = [];
+  (service as unknown as { log: unknown }).log = {
+    log: () => undefined, warn: () => undefined, error: (message: string) => errors.push(message),
+  };
+  service.sweep = async () => { throw new Error('the database went away'); };
+  await service.tick();
+  assert.deepEqual(errors, ['sweep failed: the database went away'], 'logged as it was, and not thrown');
+  assert.deepEqual([ticks().count, ticks().failed], [2, 1]);
+
+  (service as unknown as { leader: unknown }).leader = { leads: () => false };
+  await service.tick();
+  assert.equal(ticks().count, 2, 'a process that does not hold the lock records no tick');
 });

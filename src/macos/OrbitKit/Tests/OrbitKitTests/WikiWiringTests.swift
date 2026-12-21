@@ -142,7 +142,7 @@ final class WikiWiringTests: XCTestCase {
             XCTAssertTrue(activityCancels.contains("\(handle).cancel()"), "Activity's \(handle) is not cancelled on the way out")
         }
         XCTAssertFalse(activity.contains("kind: .principle"), "the principles are the home's, not Activity's")
-        let plan = try slice(model, from: "func loadPlan() async {", to: "func loadOtherPlans() async {")
+        let plan = try slice(model, from: "func loadPlan() async {", to: "func loadPlanVersion(")
         assertOrder(plan, ["let versionsRead = Task { try await api.wikiPlanVersions(spaceID: space.id) }",
                            "defer { versionsRead.cancel() }", "try? await versionsRead.value"], "the plan's versions beside it")
         // The home screen reads the plan beside the home, the same way.
@@ -334,7 +334,7 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(contents.contains("Button(action: actions.openContents)"), "beside the directory column, no Contents")
         let screens = code(try source("Views/WikiScreens.swift"))
         let home = try slice(screens, from: "struct WikiHomeView: View {", to: "struct WikiHomePlaceholder: View {")
-        XCTAssertTrue(home.contains("waiting: wiki.waiting,"), "the badge is the drawer's number, from the same model")
+        XCTAssertTrue(home.contains("waiting: wiki.currentSpaceWaiting,"), "the badge is this space's waiting count, from the same model")
         XCTAssertTrue(home.contains("besideContents: rowNavigation == .selection,"), "the detail pane's home has no head")
         XCTAssertTrue(home.contains("openActivity: { open(.wikiActivity) },"))
         // The globe opens the one Share panel on the space, and says whether the space has a link open.
@@ -390,7 +390,7 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("ForEach(WikiLogic.ActivityBand.allCases, id: \\.self) { band in"))
         let bands = try slice(page, from: "private func band(_ band: WikiLogic.ActivityBand) -> some View {",
                               to: "private var newRows: Int")
-        assertOrder(bands, ["case .status:", "case .reviewBanner, .planBanners, .otherPlanBanners:",
+        assertOrder(bands, ["case .status:", "case .reviewBanner, .planBanners:",
                             "ForEach(banners.filter { $0.band == band }) { banner in",
                             "case .runs:", "if content.health?.serverExecutes == true {",
                             "runsHeader", "Button { actions.openJob(job.id) } label: {",
@@ -406,11 +406,11 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("Text(wikiStatusText(parts))"), "the status line")
         let screen = try slice(view, from: "struct WikiActivityView: View {", to: "private func name(of space:")
         assertOrder(screen, [".task(id: wiki.currentSpace?.slug) {", "seen = wiki.seenBefore(slug)", "wiki.moveSeen(slug)",
-                             "await wiki.loadOtherPlans()"], "the stamp, read before it moves")
+                             "await wiki.loadPlan()"], "the stamp, read before it moves")
         // The server's runs are read with the page, and again every few seconds while one is on its way.
         assertOrder(screen, ["TimelineView(.periodic(from: .now, by: wiki.jobsUnderWay ? 5 : 60)) { context in",
                              "seen: seen, jobs: wiki.currentJobs, now: context.date, actions: actions(wiki))",
-                             "await wiki.loadOtherPlans()", "await wiki.loadJobs()",
+                             "await wiki.loadDocsDirectory()", "await wiki.loadJobs()",
                              "while !Task.isCancelled, wiki.jobsUnderWay {", "await VisibilityGate.app.pause(5)",
                              ".refreshable {"], "Activity's runs, read and read again")
         XCTAssertTrue(view.contains("openJob: { id in model.push(.wikiJob(jobID: id)) }"), "a run's row opens its page")
@@ -431,9 +431,6 @@ final class WikiWiringTests: XCTestCase {
                            "func moveSeen(_ slug: String, at date: Date = Date()) {",
                            "seenLog.move(key, at: now, stored: UserDefaults.standard.double(forKey: key))",
                            "UserDefaults.standard.set(now, forKey: key)"], "the stamp in UserDefaults")
-        let others = try slice(model, from: "func loadOtherPlans() async {", to: "func loadPlanVersion(")
-        XCTAssertFalse(others.contains("async let"), "the other spaces' plans read side by side without async let")
-        XCTAssertTrue(others.contains("$0.id != current && ($0.planWaiting ?? 0) > 0"))
     }
 
     /// A server run's page (mock 35 ⑤): pushed from Activity's Runs band in both shells; where it stands and the

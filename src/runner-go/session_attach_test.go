@@ -536,7 +536,7 @@ func TestRunLoopAttachesWhatTheHeartbeatNames(t *testing.T) {
 	if !slices.Contains(strings.Split(runnerCapabilitiesV1, ","), sessionAttachV1) || sessionAttachV1 != "session-attach/v1" {
 		t.Fatal("the runner does not declare session-attach/v1")
 	}
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

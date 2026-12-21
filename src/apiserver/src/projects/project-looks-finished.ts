@@ -8,9 +8,10 @@ import {
   readDerivedProjectDoneReading,
   type DerivedProjectDoneReading,
 } from './project-done-derived';
-import { DONE_REQUEST_KIND } from './project-done-request';
+import { DONE_REQUEST_KIND, readDoneState } from './project-done-request';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { openItemOwed, conversationIsOver } from './project-open-item';
+import type { DoneRequest } from '@orbit/shared';
 
 /**
  * A project that LOOKS finished and that Orbit still cannot record done — and who is told so, in
@@ -257,7 +258,8 @@ export async function projectsToRecordAsDone(
 
   const requests = await prisma.projectOpenItem.findMany({
     where: { projectId: { in: [...delivered.keys()] }, kind: DONE_REQUEST_KIND },
-    select: { projectId: true, state: true },
+    orderBy: [{ resolvedAt: 'desc' }, { id: 'desc' }],
+    select: { projectId: true, state: true, resolution: true, resolvedAt: true, payload: true },
   });
 
   for (const [projectId, delivery] of delivered) {
@@ -276,12 +278,47 @@ export async function projectsToRecordAsDone(
         select: { deliveredAt: true },
       });
       if (!turn?.deliveredAt) continue;
+      // Do not escalate while the coordinator is actively working on a newer turn (e.g. an owner
+      // chat reply or decline turn) queued after the LOOKS_FINISHED delivery itself.
+      const newerActiveTurn = await prisma.conversationTurn.findFirst({
+        where: {
+          sessionId: delivery.sessionId,
+          clientTurnId: { not: record.clientTurnId },
+          status: { in: ['QUEUED', 'IN_FLIGHT'] },
+          createdAt: { gt: delivery.updatedAt },
+        },
+        select: { id: true },
+      });
+      if (newerActiveTurn) continue;
       const since = turn.deliveredAt.getTime();
       escalatesAt = since + delivery.project.exceptionEscalationSeconds * 1_000;
     }
     if (readAt.getTime() < escalatesAt) continue;
     const finish = await readProjectFinish(prisma, projectId);
     if (finish.state !== 'LOOKS_FINISHED') continue;
+    // State-bound hold after owner "Not yet…": once the owner declined a DONE_REQUEST or
+    // RECORD_AS_DONE for this exact project state (and no newer PROJECT_TASKS_SETTLED wake has
+    // arrived since), do not re-escalate RECORD_AS_DONE until the project changes and settles again.
+    const latestDeclined = asked.find(
+      (request) => request.state === 'RESOLVED' && request.resolution === 'DECLINED',
+    );
+    if (latestDeclined && latestDeclined.resolvedAt
+      && delivery.updatedAt.getTime() <= latestDeclined.resolvedAt.getTime()) {
+      const declinedPayload = latestDeclined.payload as unknown as Partial<DoneRequest> | null;
+      if (declinedPayload?.criteriaDigest) {
+        const currentState = await readDoneState(
+          prisma as unknown as Prisma.TransactionClient,
+          ownerId,
+          projectId,
+          null,
+        );
+        if (declinedPayload.criteriaDigest === currentState.criteriaDigest
+          && (declinedPayload.stateDigest === undefined
+            || declinedPayload.stateDigest === currentState.stateDigest)) {
+          continue;
+        }
+      }
+    }
     due.set(projectId, new Date(escalatesAt));
   }
   return due;

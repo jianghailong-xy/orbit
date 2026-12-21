@@ -37,12 +37,13 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
-import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
-import type { ComponentProps, ContextType, ReactNode } from 'react';
+import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { ComponentProps, ContextType, CSSProperties, ReactNode } from 'react';
+import { trackPicture } from '../lib/picturesInFlight';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
@@ -166,6 +167,7 @@ import { TaskProgressBlock } from './TaskProgressBlock';
 import { parseWatchWake } from '../lib/watches';
 import { resolutionTurnLabel } from '../lib/ownerRequests';
 import { RUNNER_UPDATE_INTERRUPT_REASON, RUNNER_UPDATE_RESUME_NOTE } from '@orbit/shared';
+import { eventImageSizes, type ImageSize } from '@orbit/shared';
 import { isRunnerUpdateResume, runnerUpdateInterruptedLine } from '../lib/runnerUpdateNow';
 import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
@@ -256,7 +258,7 @@ import {
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
-import { OrbitLinkCardsCtx, OrbitLinkCreated, orbitLinkCardComponents } from './OrbitLinkCard';
+import { OrbitCreatedToolCard, OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
 import { claudeRegionErrorLine } from '../lib/claudeRegion';
@@ -808,6 +810,18 @@ type PreviewRegistry = {
   open: (key: string) => void;
 };
 const ImagePreviewContext = createContext<PreviewRegistry | null>(null);
+
+// The pixel size of each attachment image the loaded events state (a message's `attachments[]`, a reply's
+// `imageSizes`), by id: what lets a picture's placeholder take the picture's own size while its bytes load, so
+// nothing below it moves when they arrive. Empty outside a transcript, where every placeholder is the fixed one.
+export const ImageSizesContext = createContext<ReadonlyMap<string, ImageSize>>(new Map());
+
+/** Every image size `events` state, by attachment id. */
+export function imageSizesOf(events: readonly RunEvent[]): Map<string, ImageSize> {
+  const sizes = new Map<string, ImageSize>();
+  for (const event of events) for (const [id, size] of eventImageSizes(event.payload)) sizes.set(id, size);
+  return sizes;
+}
 
 // `Node` here is the transcript's own type, so the DOM's constant is read off the element.
 const drawnBefore = (a: Element, b: Element) => (a.compareDocumentPosition(b) & a.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -2363,6 +2377,7 @@ export const Transcript = memo(function Transcript({
   inserts?: readonly TranscriptInsert[];
 }) {
   const nodes = useMemo(() => transcriptOf(events, turnImages).nodes, [events, turnImages]);
+  const imageSizes = useMemo(() => imageSizesOf(events), [events]);
   // Each SubAgent end turn loaded, by run id: its card draws the end, so the turn itself draws nothing.
   const subagentWakes = useMemo(() => subagentWakesOf(nodes), [nodes]);
   // Each bg_run job's wake turns and its runner reports, by job id: its card draws them (JobCard).
@@ -2480,12 +2495,14 @@ export const Transcript = memo(function Transcript({
       <TaskLookupCtx.Provider value={taskLookup}>
         <ShownOriginalProvider>
         <ImagePreviewProvider>
+        <ImageSizesContext.Provider value={imageSizes}>
           {head.map((insert) => (
             <Fragment key={insert.key}>{insert.element}</Fragment>
           ))}
           <NodeList nodes={before} live={live} placed={placed} />
           <StreamingDrafts lastTurnEnd={lastTurnEnd} />
           {after.length > 0 && <NodeList nodes={after} live={live} placed={placed} />}
+        </ImageSizesContext.Provider>
         </ImagePreviewProvider>
         </ShownOriginalProvider>
       </TaskLookupCtx.Provider>
@@ -3918,9 +3935,6 @@ function AutoRetryCard({
   const armed = !!retryAt && msLeft > 0;
   const firing = !!retryAt && msLeft <= 0;
   const gaveUp = live && !retryAt && (help?.attempts ?? 0) >= MAX_ATTEMPTS[variant];
-  // Escalate only when this outage is still open AND nothing is going to move it. A stale
-  // card (the session went on) and a share-page one (no context) are history, not an alarm.
-  const needsYou = live && !armed && !firing;
   const quota = variant === 'quota';
   // Nothing for a re-send to carry: the failure landed on a turn nobody sent (a background job's
   // wake, a turn the runtime started for itself) and the person's own message was answered long
@@ -3947,6 +3961,12 @@ function AutoRetryCard({
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
   const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // A model's own limit with another model on offer (docs/mocks/quota-model-limit).
+  const offersModel = quota && !!window.model && (!!onModel || !!help?.onOtherModel);
+  // Escalate only when this outage is still open AND nothing is going to move it. A stale
+  // card (the session went on) and a share-page one (no context) are history, not an alarm. Nor is a
+  // model's own limit: it starts unarmed by design, and the way on is the button on the card.
+  const needsYou = live && !armed && !firing && (gaveUp || !offersModel);
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
@@ -3961,6 +3981,17 @@ function AutoRetryCard({
   // The next model runs on the same engine and checkout on this runner: no model fixes its network, process or disk.
   const runnerLocal = dropped || unreachable || exited || checkoutInspect;
   const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
+  const canResend = !takenOver && live && !firing && !!help?.onRetry && (!!help.retryText || continues);
+  // Quoted for the same reason as the sign-in card's: by now it has scrolled away, and on a
+  // first-turn limit it was never in the transcript at all. When the bubble is the line directly
+  // above, it is neither — see `afterUserMsg`. Never for a continue: the platform's sentence is not
+  // something the reader wrote.
+  const willResend = !afterUserMsg && !!help?.retryText && (
+    <>
+      <div className="chat-quota-lastl">Will re-send:</div>
+      <div className="chat-quota-last">{help.retryText}</div>
+    </>
+  );
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -4068,6 +4099,31 @@ function AutoRetryCard({
           )}
         </div>
       )}
+      {/* Above the switch: carrying on with another model is the answer here, and waiting the alternative.
+          The same words go out, and the session stays on that model. */}
+      {offersModel && canResend && (
+        <>
+          {willResend}
+          <div className="chat-quota-actions">
+            {onModel && (
+              <button
+                className="chat-quota-retry"
+                data-primary="true"
+                onClick={onModel.run}
+                disabled={help?.retryDisabled}
+                type="button"
+              >
+                {continues ? 'Continue' : 'Retry'} on {onModel.label}
+              </button>
+            )}
+            {help?.onOtherModel && (
+              <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                Other model…
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {(armed || canArm) && (
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
@@ -4118,40 +4174,10 @@ function AutoRetryCard({
       {takenOver ? (
         <TaskRunHandoffNotice className="chat-quota-handoff" conflict={takenOver} />
       ) : null}
-      {!takenOver && live && !firing && help?.onRetry && (help.retryText || continues) && (
+      {canResend && help && (
         <>
-          {/* Quoted for the same reason as the sign-in card's: by now it has scrolled away,
-              and on a first-turn limit it was never in the transcript at all. When the bubble
-              is the line directly above, it is neither — see `afterUserMsg`. Never for a
-              continue: the platform's sentence is not something the reader wrote. */}
-          {!afterUserMsg && !!help.retryText && (
-            <>
-              <div className="chat-quota-lastl">Will re-send:</div>
-              <div className="chat-quota-last">{help.retryText}</div>
-            </>
-          )}
-          {window.model && quota && (onModel || help.onOtherModel) ? (
-            // A model's own limit: the account's other models still run, so the press is one of them
-            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
-            <div className="chat-quota-actions">
-              {onModel && (
-                <button
-                  className="chat-quota-retry"
-                  data-primary="true"
-                  onClick={onModel.run}
-                  disabled={help.retryDisabled}
-                  type="button"
-                >
-                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
-                </button>
-              )}
-              {help.onOtherModel && (
-                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
-                  Other model…
-                </button>
-              )}
-            </div>
-          ) : (
+          {!offersModel && willResend}
+          {!offersModel && (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
@@ -4476,7 +4502,8 @@ function TurnAttachments({ node }: { node: TextNode }) {
       {imgRefs.length > 0 && (
         <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
-            <AttachmentImage key={r.id} id={r.id} />
+            // A grid's tiles are fixed squares already; a lone image is drawn at its own size, so it reserves it.
+            <AttachmentImage key={r.id} id={r.id} reserve={imgRefs.length === 1} />
           ))}
         </div>
       )}
@@ -4596,9 +4623,12 @@ export function AttachmentImage({
   // message, and the tray above it as a row's thumbnail, so each says which it is asking for rather
   // than restyling a transcript image.
   variant = 'transcript',
+  reserve = false,
 }: {
   id: string;
   variant?: 'transcript' | 'chip' | 'tray';
+  /** Whether its placeholder takes the picture's stored size (ImageSizesContext) while the bytes load. */
+  reserve?: boolean;
 }) {
   const className = variant === 'chip' ? 'composer-attach-thumb' : variant === 'tray' ? 'pending-tray-thumb' : 'chat-image';
   return (
@@ -4609,6 +4639,7 @@ export function AttachmentImage({
       loadingClassName={`${className} chat-image-loading`}
       // A chip and a tray's row are too small to say it, and hold what a person just sent.
       saysExpired={variant === 'transcript'}
+      reserve={reserve && variant === 'transcript'}
     />
   );
 }
@@ -4657,6 +4688,36 @@ function resolveFileObjectUrl(
   });
 }
 
+// A fetched picture is mounted only once its bytes have loaded: an <img> mounted on a fresh object URL
+// is 0px tall until then, so its row collapsed the placeholder's box and grew again as it arrived.
+// Loaded first, by an image off the page, the mounted <img> takes its size at its first layout. One
+// that fails to load is mounted all the same, for the <img> to say so. Counted while it comes, so a
+// cold open's reveal can wait for it (useRevealHeld).
+export const TRANSCRIPT_MEDIA_SIZED = 'orbit-transcript-media-sized';
+function resolveLoadedImageUrl(resolve: (key: string) => Promise<string>, key: string): Promise<string> {
+  return trackPicture(
+    resolveFileObjectUrl(resolve, key).then(
+      (url) =>
+        new Promise<string>((done) => {
+          const probe = new window.Image(); // `Image` in this file is the preview component
+          // A DOM that decodes no images (every browser has `decode`; a test DOM has neither it nor a
+          // `load` to wait for) mounts the picture at once, as before.
+          if (typeof probe.decode !== 'function') return done(url);
+          probe.onload = probe.onerror = () => done(url);
+          probe.src = url;
+        }),
+    ),
+  );
+}
+
+// The picture took its size in this commit: say so before it is painted, so a transcript pinned to
+// its tail re-pins in the same frame (WorkspaceView) instead of after a frame drawn shifted.
+function useAnnounceSized(url: string | null): void {
+  useLayoutEffect(() => {
+    if (url) window.dispatchEvent(new Event(TRANSCRIPT_MEDIA_SIZED));
+  }, [url]);
+}
+
 /** What a file whose bytes have gone leaves in a conversation: the grey a card's tile has, in the card's words. */
 function AttachmentExpiredTile({ at, name }: { at: string | null; name: string }) {
   return (
@@ -4680,22 +4741,26 @@ function ResolvedAttachmentImage({
   alt,
   loadingClassName,
   saysExpired = true,
+  reserve = false,
 }: {
   id: string;
   className: string;
   alt: string;
   loadingClassName: string;
   saysExpired?: boolean;
+  /** Whether the placeholder takes the picture's stored size (ImageSizesContext), when it is known. */
+  reserve?: boolean;
 }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
+  const size = useContext(ImageSizesContext).get(id);
   const [url, setUrl] = useState<string | null>(null);
   const [expired, setExpired] = useState<{ id: string; at: string | null } | null>(null);
   useEffect(() => {
     if (exp) return; // export: bytes are pre-resolved into the data-URL map, no live fetch
     let active = true;
     let made: string | null = null;
-    resolveFileObjectUrl(resolve, id)
+    resolveLoadedImageUrl(resolve, id)
       .then((u) => {
         if (active) {
           made = u;
@@ -4713,13 +4778,34 @@ function ResolvedAttachmentImage({
       if (made) URL.revokeObjectURL(made);
     };
   }, [id, resolve, exp]);
+  useAnnounceSized(url);
   if (exp) {
     const data = exp.images.get(id);
     return data ? <ChatImage src={data} className={className} alt={alt} /> : <span className={loadingClassName} />;
   }
   if (saysExpired && expired?.id === id) return <AttachmentExpiredTile at={expired.at} name={alt} />;
-  if (!url) return <span className={loadingClassName} />;
+  if (!url) return reserve && size ? <ReservedImagePlaceholder className={loadingClassName} size={size} /> : <span className={loadingClassName} />;
   return <ChatImage src={url} className={className} alt={alt} />;
+}
+
+/**
+ * A picture's placeholder at the size the picture will be drawn: its own width, capped as the picture is by its class's
+ * max-width and max-height (the max-height through `--image-max-h`, which `.chat-image` and `.md-image` set beside their
+ * own), at its aspect ratio. Sized as the `<img>` is under the border-box reset: the ratio holds the content box
+ * (`auto` before it) and the border (`--image-border`, both sides) is added around it. In a transcript it sits in the
+ * `.chat-image-btn` box the picture's button will be, so the box around it is the same too, and the row is as tall in its
+ * first frame as once the bytes arrive.
+ */
+export function ReservedImagePlaceholder({ className, size }: { className: string; size: ImageSize }) {
+  const registry = useContext(ImagePreviewContext);
+  const border = 'var(--image-border, 0px)';
+  const style: CSSProperties = {
+    width: `calc(min(${size.width}px, (var(--image-max-h) - ${border}) * ${size.width / size.height}) + ${border})`,
+    height: 'auto',
+    aspectRatio: `auto ${size.width} / ${size.height}`,
+  };
+  const box = <span className={className} style={style} data-reserved-size={`${size.width}x${size.height}`} />;
+  return registry ? <span className="chat-image-btn chat-image-reserved">{box}</span> : box;
 }
 
 // A video the user sent, in the browser's own player inside the bubble. Its bytes are fetched like an
@@ -4803,7 +4889,19 @@ function resolveAttachmentName(label: string, headerFileName: string | null): st
 // message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
 // kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
 // text keeps the inline chip.
-export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
+export function AttachmentFile({
+  id,
+  name,
+  mime,
+  card = false,
+  inline = false,
+}: {
+  id: string;
+  name?: string;
+  mime?: string;
+  card?: boolean;
+  inline?: boolean;
+}) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const panel = useHtmlFilePanelAvailable();
@@ -4835,12 +4933,12 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </span>
     </>
   );
-  const cardClass = kind ? ' is-card' : '';
+  const surfaceClass = kind ? ' is-card' : inline ? ' is-inline' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className={`chat-file${cardClass}`} title={label}>
+      <span className={`chat-file${surfaceClass}`} title={label}>
         {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
@@ -4849,7 +4947,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className={`chat-file is-expired${cardClass}`}>
+        <span className={`chat-file is-expired${surfaceClass}`}>
           {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
             <>
               <PaperClipOutlined />
@@ -4878,7 +4976,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
         mime={effectiveMime}
         previewKind={previewKind}
         face={kind ? cardFace(kind.kind) : undefined}
-        cardClass={cardClass}
+        cardClass={surfaceClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={hit ? hit.load : () => resolveFileObjectUrl(resolve, id)}
@@ -4957,7 +5055,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
     <Tooltip content={actionLabel}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
+        className={`chat-file${failed ? ' is-error' : ''}${surfaceClass}`}
         onClick={download}
         aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -4997,7 +5095,7 @@ function AttachmentLink({ id, name }: { id: string; name?: string }) {
       active = false;
     };
   }, [id, readFolder, exp]);
-  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  if (!folder || exp) return <AttachmentFile id={id} name={name} inline />;
   return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
 }
 
@@ -5379,6 +5477,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
         className="md-image"
         alt={typeof alt === 'string' ? alt : 'Image'}
         loadingClassName="md-image md-image-loading"
+        reserve
       />
     );
   }
@@ -5422,7 +5521,7 @@ function LocalArtifactImage({ artifactPath, alt }: { artifactPath: string; alt: 
     if (!resolve || exp) return;
     let active = true;
     let made: string | null = null;
-    resolveFileObjectUrl(resolve, artifactPath)
+    resolveLoadedImageUrl(resolve, artifactPath)
       .then((u) => {
         if (active) {
           made = u;
@@ -5439,6 +5538,7 @@ function LocalArtifactImage({ artifactPath, alt }: { artifactPath: string; alt: 
       if (made) URL.revokeObjectURL(made);
     };
   }, [artifactPath, resolve, exp]);
+  useAnnounceSized(url);
   if (exp || failed) {
     return <LocalArtifactFile artifactPath={artifactPath} label={alt || fileLabel(artifactPath)} />;
   }
@@ -5450,10 +5550,12 @@ function LocalArtifactFile({
   artifactPath,
   label,
   downloadName,
+  inline = false,
 }: {
   artifactPath: string;
   label?: string;
   downloadName?: string;
+  inline?: boolean;
 }) {
   const resolve = useContext(ArtifactResolverContext);
   const exp = useContext(ExportCtx);
@@ -5465,9 +5567,9 @@ function LocalArtifactFile({
   if (!resolve || exp) {
     return (
       <Tooltip content={artifactPath} delay={TEXT_TOOLTIP_DELAY_MS}>
-        <span className="md-image-unavailable">
+        <span className={`md-image-unavailable${inline ? ' is-inline' : ''}`}>
           <PaperClipOutlined />
-          <code>{shown}</code>
+          {inline ? <span className="chat-file-name">{shown}</span> : <code>{shown}</code>}
         </span>
       </Tooltip>
     );
@@ -5495,6 +5597,7 @@ function LocalArtifactFile({
         label={shown}
         path={artifactPath}
         previewKind={previewKind}
+        cardClass={inline ? ' is-inline' : ''}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -5505,7 +5608,7 @@ function LocalArtifactFile({
     <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${inline ? ' is-inline' : ''}`}
         onClick={download}
         aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -5616,8 +5719,11 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
+  // An inline file sits in prose as a reference does, so it keeps the same room from the words beside it.
+  const gap = gapClass(node);
+  const spaced = (file: ReactNode): ReactNode => (gap ? <span className={`md-link-gap${gap}`}>{file}</span> : file);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;
   if (driveId) return <DriveFileCard id={driveId} label={nodeText(children).trim() || undefined} />;
@@ -5634,10 +5740,11 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
           className="md-image"
           alt={nodeText(children).trim() || name}
           loadingClassName="md-image md-image-loading"
+          reserve
         />
       );
     }
-    return <AttachmentLink id={id} name={name} />;
+    return spaced(<AttachmentLink id={id} name={name} />);
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image
@@ -5647,12 +5754,13 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(artifactPath)) {
       return <LocalArtifactImage artifactPath={artifactPath} alt={label} />;
     }
-    return (
+    return spaced(
       <LocalArtifactFile
         artifactPath={artifactPath}
         label={label}
         downloadName={fileLabel(artifactPath)}
-      />
+        inline
+      />,
     );
   }
   const relativePath = typeof href === 'string' ? checkoutRelativeFilePath(href) : null;
@@ -5661,16 +5769,16 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(relativePath)) {
       return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
     }
-    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} />;
+    return spaced(<LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />);
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
-    return (
+    return spaced(
       <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
-        <span className="md-image-unavailable">
+        <span className="md-image-unavailable is-inline">
           <PaperClipOutlined />
-          <code>{fileLabel(href)}</code>
+          <span className="chat-file-name">{fileLabel(href)}</span>
         </span>
-      </Tooltip>
+      </Tooltip>,
     );
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
@@ -5768,7 +5876,7 @@ export const MD = memo(function MD({
         <MdTailCtx.Provider value={tail}>
           <Markdown
             remarkPlugins={plugins}
-            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
+            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords, rehypeReferenceGaps] : [rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{
               pre: CodeBlock,
@@ -6166,17 +6274,22 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // distinct "Shell" card, not Claude's Bash tool — see describeTool's isShell branch.
   const isShell = node.id.startsWith('shell-');
   const exp = useContext(ExportCtx);
+  const linkCards = useContext(OrbitLinkCardsCtx);
   // A wiki chat's drafting call (contract `chat.drafts.toolResult`) is drawn as the card its answer names, wherever the
   // chat is shown — the panel and the full session page provide the card's host; a share link and an export do not.
   const draftCall = useContext(WikiDraftCardCtx) !== null && wikiChatDraftingCall(node.name, node.input);
+  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  const hasPreviewCreated =
+    createCall && linkCards !== null && !!node.result && !node.result.isError &&
+    createdLinks(node.name, node.result.content, node.result.isError).length > 0;
   // A plan is the point of the turn — open it by default. A result carrying an image no longer
   // opens (owner, 11-11): an agent reading a screenshot is a step, and its picture waits for a click
   // like any other output; the click is what fetches back bytes the server clipped.
   // A static export opens every card (nothing can be un-folded after the fact).
-  // A created batch joins them: it is a write to state outside this session, the titles it names
-  // appear nowhere else in the transcript, and under auto-approval the panel that would have shown
-  // them was never on screen. The folded row carries the shape and the count — which is what the
-  // batch *is*, not what it did.
+  // A created batch joins them when it has no live unified card yet: it is a write to state outside
+  // this session, the titles it names appear nowhere else in the transcript, and under auto-approval
+  // the panel that would have shown them was never on screen. Once the unified create card shows the
+  // live task list directly, the static batch list waits behind the header fold so titles aren't drawn twice.
   // A failure used to open too. It is the loudest thing a call can do and the least
   // proportionate to unfold: the input is what has the lines (a heredoc clamps at
   // sixteen), the reason is four — and the agent, not the reader, is the first responder
@@ -6188,7 +6301,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     !!startOpen ||
     node.name === 'ExitPlanMode' ||
     isShell ||
-    isAutoOpenBatch(node);
+    (!hasPreviewCreated && isAutoOpenBatch(node));
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
   const isQuestion = node.name === 'AskUserQuestion';
   // Opening a clipped card pulls its untrimmed call/result back (see useFullPayload); until
@@ -6202,8 +6315,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
   const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
-  // A create draws what it wrote under its row (`OrbitLinkCreated`), read off its receipt while folded.
-  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  // A create draws what it wrote in its unified card (`OrbitCreatedToolCard`), read off its receipt while folded.
   const needsWholeResult =
     node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall || createCall;
   const hideResult = resultRepeatsBody(node);
@@ -6244,7 +6356,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     !node.result.isError &&
     answer !== '' &&
     (!node.result.truncated || !!fullResult);
-  const defaultOpen = usuallyOpen || questionUnread;
+  const unifiedCreate = createCall && created.length > 0 && linkCards !== null;
+  const defaultOpen = (unifiedCreate && node.name === 'mcp__orbit__task_create_batch' ? !!exp || !!startOpen : usuallyOpen) || questionUnread;
   const open = manualOpen ?? defaultOpen;
   // `input` keeps its reference across tree rebuilds (the source event object is reused when
   // events are appended, and a refetched payload is held in state), so this holds the computed
@@ -6343,6 +6456,76 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     if (draftId) return <WikiDraftCard draftId={draftId} />;
     if (node.result.truncated && !fullResult) return null;
   }
+  const detailNode = hasDetail && open ? (
+    <div className="chat-tool-detail">
+      {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
+      {why && <SubagentWhy why={why} run={run} />}
+      {/* A failed call is opened to find out why, and the input is rarely the answer — a
+          heredoc alone clamps to sixteen lines, which is enough to push the reason off the
+          bottom of the card. Put the error first when there is one; everywhere else the
+          call still reads input-then-output. */}
+      {node.result?.isError && !outcome && (
+        <ToolResult seq={node.seq} content={resultContent} isError compact markdown={isSubWorkspace} />
+      )}
+      {node.name === 'Workflow' && (
+        <WorkflowProgressDetail
+          node={node}
+          live={live}
+          // Before a runner that reports progress, a workflow's receipt is still all there is.
+          // An agent's ack is internal metadata; its own transcript below says what it did.
+          fallback={
+            launchReceipt && node.name === 'Workflow' ? (
+              <ToolResult seq={node.seq} content={resultContent} compact />
+            ) : null
+          }
+        />
+      )}
+      {body && (node.name === 'Workflow' || node.name === ORBIT_WORKFLOW_TOOL ? (
+        <details className="chat-workflow-source" open={exp ? true : undefined}>
+          <summary>Workflow source</summary>
+          <div className="chat-tool-body">{body}</div>
+        </details>
+      ) : <div className="chat-tool-body">{body}</div>)}
+      {node.name !== 'Workflow' && (node.children.length > 0 || waitingLine) && (
+        <div className="chat-subagent">
+          <NodeList nodes={node.children} live={live} />
+          {waitingLine}
+        </div>
+      )}
+      {/* A sub-agent's totals close its transcript rather than open it. */}
+      {isBackgroundTask && node.name !== 'Workflow' && <TaskProgressDetail id={node.id} />}
+      {/* A question's result, once read, is only the replay above said again. */}
+      {/* An interrupted run's result is only the runner saying it was interrupted: its end says that, once. */}
+      {isDelegate
+        ? node.result && !node.result.isError && ended?.status !== 'INTERRUPTED' && (
+            <DelegateResult content={resultContent} run={run} seq={node.seq} steps={node.children} />
+          )
+        : node.result && !node.result.isError && !hideResult && !launchReceipt && !outcome && (
+            <ToolResult seq={node.seq} content={resultContent} compact markdown={isSubWorkspace} />
+          )}
+      {!node.result && isShell && <LiveShellOutput toolUseId={node.id} seq={node.seq} />}
+      {ended && <SubagentEndBlock run={ended} runId={runId} wake={endWake} />}
+    </div>
+  ) : null;
+  if (unifiedCreate) {
+    return (
+      <>
+        <OrbitCreatedToolCard
+          seq={node.seq}
+          label={label}
+          icon={icon}
+          fallbackTitle={title}
+          batchSummary={node.name === 'mcp__orbit__task_create_batch' ? title : undefined}
+          links={created}
+          hasDetail={hasDetail}
+          open={open}
+          onToggle={hasDetail ? () => setManualOpen((prev) => !(prev ?? defaultOpen)) : undefined}
+          detail={detailNode}
+        />
+        {ownerWords && <OwnerChatBubble words={ownerWords} />}
+      </>
+    );
+  }
   return (
     <>
       <div
@@ -6407,11 +6590,6 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             ) : (
               <SubagentLiveLine node={node} live={live} />
             )))}
-        {created.length > 0 && (
-          <div className="chat-tool-created">
-            <OrbitLinkCreated links={created} />
-          </div>
-        )}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}
@@ -6419,57 +6597,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             onOpen={() => setManualOpen((prev) => !(prev ?? defaultOpen))}
           />
         )}
-        {hasDetail && open && (
-          <div className="chat-tool-detail">
-            {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
-            {why && <SubagentWhy why={why} run={run} />}
-            {/* A failed call is opened to find out why, and the input is rarely the answer — a
-                heredoc alone clamps to sixteen lines, which is enough to push the reason off the
-                bottom of the card. Put the error first when there is one; everywhere else the
-                call still reads input-then-output. */}
-            {node.result?.isError && !outcome && (
-              <ToolResult seq={node.seq} content={resultContent} isError compact markdown={isSubWorkspace} />
-            )}
-            {node.name === 'Workflow' && (
-              <WorkflowProgressDetail
-                node={node}
-                live={live}
-                // Before a runner that reports progress, a workflow's receipt is still all there is.
-                // An agent's ack is internal metadata; its own transcript below says what it did.
-                fallback={
-                  launchReceipt && node.name === 'Workflow' ? (
-                    <ToolResult seq={node.seq} content={resultContent} compact />
-                  ) : null
-                }
-              />
-            )}
-            {body && (node.name === 'Workflow' || node.name === ORBIT_WORKFLOW_TOOL ? (
-              <details className="chat-workflow-source" open={exp ? true : undefined}>
-                <summary>Workflow source</summary>
-                <div className="chat-tool-body">{body}</div>
-              </details>
-            ) : <div className="chat-tool-body">{body}</div>)}
-            {node.name !== 'Workflow' && (node.children.length > 0 || waitingLine) && (
-              <div className="chat-subagent">
-                <NodeList nodes={node.children} live={live} />
-                {waitingLine}
-              </div>
-            )}
-            {/* A sub-agent's totals close its transcript rather than open it. */}
-            {isBackgroundTask && node.name !== 'Workflow' && <TaskProgressDetail id={node.id} />}
-            {/* A question's result, once read, is only the replay above said again. */}
-            {/* An interrupted run's result is only the runner saying it was interrupted: its end says that, once. */}
-            {isDelegate
-              ? node.result && !node.result.isError && ended?.status !== 'INTERRUPTED' && (
-                  <DelegateResult content={resultContent} run={run} seq={node.seq} steps={node.children} />
-                )
-              : node.result && !node.result.isError && !hideResult && !launchReceipt && !outcome && (
-                  <ToolResult seq={node.seq} content={resultContent} compact markdown={isSubWorkspace} />
-                )}
-            {!node.result && isShell && <LiveShellOutput toolUseId={node.id} seq={node.seq} />}
-            {ended && <SubagentEndBlock run={ended} runId={runId} wake={endWake} />}
-          </div>
-        )}
+        {detailNode}
         {/* Its end turn still on the queue: the agent has not read it, and the reader can keep it back. */}
         {ended && dontSend && <SubagentWakeQueued onDontSend={dontSend} />}
       </div>

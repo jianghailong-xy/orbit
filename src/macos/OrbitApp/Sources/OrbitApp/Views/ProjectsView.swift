@@ -2446,9 +2446,18 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, !graph.marks.isEmpty {
+        if let graph = store.graph, let section = ProjectGraph.section(graph) {
             pageSection {
-                ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                switch section {
+                case .card:
+                    ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                case .empty:
+                    Text(ProjectGraph.emptyNotice)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
             } header: {
                 sectionHeader("Task graph", detail: "Prerequisite → dependent")
             }
@@ -3500,20 +3509,15 @@ private struct ProjectDoneSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(record == nil ? "Cancel" : "Done") { dismiss() }
-                }
-            }
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                .toolbar { if store.document == nil { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadDoneCard() }
     }
@@ -3523,6 +3527,7 @@ private struct ProjectDoneSheet: View {
         if let document = store.document {
             let subject = document.doneSubject
             let row = ProjectDone.live(openItems: store.openItems, status: document.status.rawValue)
+            let escalated = row == nil && store.openItems?.recordAsDone != nil
             let digest = store.confirmation?.currentVersion.digest
             let owner = OwnerCardTranslations.ownerLanguage(model.user)
             ProjectDoneCard(
@@ -3538,7 +3543,12 @@ private struct ProjectDoneSheet: View {
                 error: error ?? store.doneCheckError,
                 doneCheck: store.doneCheck,
                 onRecord: { await recordDone(subject, row: row, digest: digest) },
-                onNotYet: notYet(row),
+                onNotYet: (row != nil || escalated) ? notYet(row) : nil,
+                onAskCoordinatorToLand: document.coordinatorSessionId != nil ? askToLand(row) : nil,
+                onCancel: { dismiss() },
+                escalated: escalated,
+                ownerInitiated: row == nil,
+                coordinatorEnded: document.coordinatorSessionId == nil,
                 onReopen: { await reopen() },
                 followUps: ProjectDoneFollowUpActions(
                     openTask: openTask,
@@ -3552,9 +3562,9 @@ private struct ProjectDoneSheet: View {
                                                                     showOriginal: showOriginal),
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: store.doneDeclineRefusedUntranslated,
-                onNotYetAsWritten: notYet(row, sendAsWritten: true))
+                onNotYetAsWritten: (row != nil || escalated) ? notYet(row, sendAsWritten: true) : nil)
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -3573,15 +3583,27 @@ private struct ProjectDoneSheet: View {
         }
     }
 
-    /// "Not yet…", on a card the coordinator asked for: the note goes, and the sheet gives way.
-    private func notYet(_ row: ProjectOpenItemRow?, sendAsWritten: Bool = false) -> ((String) async -> Bool)? {
-        guard let row else { return nil }
+    /// "Not yet…", on a coordinator request or Orbit's RECORD_AS_DONE escalation: the note goes,
+    /// and the sheet gives way.
+    private func notYet(_ row: ProjectOpenItemRow?, sendAsWritten: Bool = false) -> (String) async -> Bool {
         return { note in
-            if let refused = await store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten) {
+            if let refused = await store.declineDone(itemID: row?.itemId, note: note, sendAsWritten: sendAsWritten) {
                 error = refused
                 return false
             }
             if store.doneDeclineRefusedUntranslated != nil { return false }
+            dismiss()
+            return true
+        }
+    }
+
+    /// 1-tap "Ask coordinator ›" inside ON_PROJECT_BRANCH findings.
+    private func askToLand(_ row: ProjectOpenItemRow?) -> () async -> Bool {
+        return {
+            if let refused = await store.declineDone(itemID: row?.itemId, note: "") {
+                error = refused
+                return false
+            }
             dismiss()
             return true
         }

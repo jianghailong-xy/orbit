@@ -36,8 +36,6 @@ import {
   WIKI_REVIEW_MODE_HINT,
   WIKI_REVIEW_MODE_LEAD,
   WIKI_SET_UP,
-  WIKI_SPOT_CHECK,
-  WIKI_SPOT_CHECK_NOTE,
   WIKI_STATUS,
   WIKI_TURN_OFF,
   wikiLookbackLabel,
@@ -178,20 +176,6 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
                 {value === WIKI_DEFAULT_REVIEW_MODE && <span className="wk-mode-tag">{WIKI_MODE_DEFAULT}</span>}
               </Radio>
               <div className="wk-mode-d">{WIKI_MODE_NOTES[value]}</div>
-              {value === 'automatic' && (
-                <div className={`wk-spot${mode === 'automatic' ? '' : ' off'}`}>
-                  <div>
-                    <div className="wk-spot-t">{WIKI_SPOT_CHECK}</div>
-                    <div className="wk-spot-d">{WIKI_SPOT_CHECK_NOTE}</div>
-                  </div>
-                  <Switch
-                    aria-label={WIKI_SPOT_CHECK}
-                    checked={settings.automaticSpotChecks}
-                    disabled={mode !== 'automatic' || write.isPending}
-                    onCheckedChange={(checked) => void save({ automaticSpotChecks: checked })}
-                  />
-                </div>
-              )}
             </div>
           ))}
         </RadioGroup>

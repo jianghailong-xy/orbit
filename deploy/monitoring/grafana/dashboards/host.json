@@ -25,14 +25,14 @@
           "uid": "orbit-prometheus"
         },
         "query": {
-          "query": "query_result(up{job=~\"node|node-extra\"})",
+          "query": "query_result(label_replace(label_replace(up{job=~\"node|node-extra\"}, \"ip\", \"$1\", \"instance\", \"([0-9.]+):.*\"), \"ip\", \"10.66.0.4\", \"instance\", \"node-exporter:9100\"))",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
-        "definition": "query_result(up{job=~\"node|node-extra\"})",
-        "regex": "/instance=\"(?<value>(?:(?<text>\\d+\\.\\d+\\.\\d+\\.\\d+)[^\"]*|[^\"]+))\"/",
+        "definition": "query_result(label_replace(label_replace(up{job=~\"node|node-extra\"}, \"ip\", \"$1\", \"instance\", \"([0-9.]+):.*\"), \"ip\", \"10.66.0.4\", \"instance\", \"node-exporter:9100\"))",
+        "regex": "/instance=\"(?<value>[^\"]+)\"(?:.*ip=\"(?<text>[^\"]+)\")?/",
         "current": {
           "selected": true,
-          "text": "node-exporter:9100",
+          "text": "10.66.0.4",
           "value": "node-exporter:9100"
         },
         "refresh": 2,
@@ -834,8 +834,8 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "up{job=~\"node|node-extra\"}",
-          "legendFormat": "{{host}} {{instance}}",
+          "expr": "label_replace(up{job=~\"node|node-extra\"}, \"instance\", \"10.66.0.4:9100\", \"instance\", \"node-exporter:9100\")",
+          "legendFormat": "{{instance}}",
           "refId": "A",
           "instant": true,
           "range": false
@@ -906,8 +906,8 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "timestamp(up{job=~\"node|node-extra\"}) * 1000",
-          "legendFormat": "{{host}} {{instance}}",
+          "expr": "timestamp(label_replace(up{job=~\"node|node-extra\"}, \"instance\", \"10.66.0.4:9100\", \"instance\", \"node-exporter:9100\")) * 1000",
+          "legendFormat": "{{instance}}",
           "refId": "A",
           "instant": true,
           "range": false

@@ -119,7 +119,7 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
     val assignee: String?, val runs: Int, val lastRun: LastRun?, val updatedAt: String?,
     /** Whether a press of Run would start it now: the task list's own `runnable`. False from an older server, which does not say. */
     val runnable: Boolean = false) {
-    data class LastRun(val runState: String, val numTurns: Int, val endedAt: String?)
+    data class LastRun(val runState: String, val numTurns: Int, val endedAt: String?, val error: String? = null)
 
     companion object {
         /** An `ok` preview with its task; null is "Not available" — unavailable, or an `ok` missing the task it promised. */
@@ -129,7 +129,8 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
             val last = task.obj("lastRun")
             return TaskLinkPreview(task.text("title").orEmpty(), task.text("status").orEmpty(), task.flag("running"), task.flag("queued"),
                 task.obj("project")?.text("title")?.takeIf { it.isNotEmpty() }, task.obj("assignee")?.text("name"),
-                task.number("runs") ?: 0, last?.let { LastRun(it.text("runState").orEmpty(), it.number("numTurns") ?: 0, it.text("endedAt")) },
+                task.number("runs") ?: 0,
+                last?.let { LastRun(it.text("runState").orEmpty(), it.number("numTurns") ?: 0, it.text("endedAt"), it.text("error")) },
                 task.text("updatedAt"), (task["runnable"] as? JsonPrimitive)?.booleanOrNull == true)
         }
     }
@@ -138,7 +139,9 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
 /** What the server said of one project (`LinkPreviewProject` in src/shared/src/link-preview.ts): its lanes, which sum to [total],
  *  and its coordinator session's word and last activity, null when it has none to show. */
 data class ProjectLinkPreview(val title: String, val total: Int, val done: Int, val running: Int, val ready: Int, val blocked: Int,
-    val awaitingVerification: Int, val failed: Int, val coordinatorWord: String?, val coordinatorAt: String?) {
+    val awaitingVerification: Int, val failed: Int, val coordinatorWord: String?, val coordinatorAt: String?,
+    val coordinatorTone: TaskLinkCopy.Tone = TaskLinkCopy.Tone.IDLE,
+    val coordinatorGlyph: TaskLinkCopy.Glyph = TaskLinkCopy.Glyph.EMPTY) {
     /** Every lane that is not an outcome: the Tasks page's Open (OrbitKit `projectCard`). */
     val open: Int get() = running + ready + blocked + awaitingVerification
     /** Ready work and nothing running: the project page's stalled banner. */
@@ -151,13 +154,37 @@ data class ProjectLinkPreview(val title: String, val total: Int, val done: Int, 
             val lanes = project.obj("buckets")
             fun lane(name: String) = lanes?.number(name) ?: 0
             val coordinator = project.obj("coordinator")
-            val word = coordinator?.let { c ->
-                io.orbitd.android.directory.SessionDisplay.state(io.orbitd.android.directory.SessionDisplay.facts(c))?.word
-                    ?: WatchSessionGlyph.of(c.text("runState").orEmpty()).label
+            val display = coordinator?.let { io.orbitd.android.directory.SessionDisplay.state(io.orbitd.android.directory.SessionDisplay.facts(it)) }
+            val legacy = if (coordinator != null && display == null) WatchSessionGlyph.of(coordinator.text("runState").orEmpty()) else null
+            val word = display?.word ?: legacy?.label
+            val tone = when {
+                display != null -> if (display == io.orbitd.android.directory.SessionDisplayState.RUNNING) TaskLinkCopy.Tone.LIVE else TaskLinkCopy.Tone.IDLE
+                coordinator != null -> when (coordinator.text("runState").orEmpty()) {
+                    "RUNNING" -> TaskLinkCopy.Tone.LIVE
+                    "SUCCEEDED" -> TaskLinkCopy.Tone.DONE
+                    "FAILED" -> TaskLinkCopy.Tone.FAILED
+                    else -> TaskLinkCopy.Tone.IDLE
+                }
+                else -> TaskLinkCopy.Tone.IDLE
+            }
+            val glyph = when {
+                display != null -> when (display.icon) {
+                    io.orbitd.android.directory.SessionDisplayState.Icon.SPINNER -> TaskLinkCopy.Glyph.SPINNER
+                    io.orbitd.android.directory.SessionDisplayState.Icon.CLOCK -> TaskLinkCopy.Glyph.CLOCK
+                    else -> TaskLinkCopy.Glyph.EMPTY
+                }
+                coordinator != null -> when (coordinator.text("runState").orEmpty()) {
+                    "RUNNING" -> TaskLinkCopy.Glyph.SPINNER
+                    "SUCCEEDED" -> TaskLinkCopy.Glyph.CHECKED
+                    "FAILED" -> TaskLinkCopy.Glyph.CROSSED
+                    else -> TaskLinkCopy.Glyph.EMPTY
+                }
+                else -> TaskLinkCopy.Glyph.EMPTY
             }
             return ProjectLinkPreview(project.text("title").orEmpty(), project.number("total") ?: 0, lane("done"), lane("running"),
                 lane("ready"), lane("blocked"), lane("awaitingVerification"), lane("failed"), word,
-                coordinator?.let { it.text("lastTurnAt") ?: it.text("updatedAt") ?: it.text("createdAt") })
+                coordinator?.let { it.text("lastTurnAt") ?: it.text("updatedAt") ?: it.text("createdAt") },
+                tone, glyph)
         }
     }
 }
@@ -178,6 +205,7 @@ object TaskLinkCopy {
     fun runLabel(task: TaskLinkPreview): String = if (task.status == "FAILED") RETRY else RUN
 
     fun runs(count: Int) = when (count) { 0 -> NEVER_RUN; 1 -> "1 run"; else -> "%,d runs".format(java.util.Locale.US, count) }
+    fun activeRun(count: Int) = if (count > 0) "run ${number(count)}" else NEVER_RUN
     fun turns(count: Int) = if (count == 1) "1 turn" else "%,d turns".format(java.util.Locale.US, count)
     fun lastRun(word: String, turns: Int) = if (turns > 0) "last $word, ${turns(turns)}" else "last $word"
     fun taskCount(count: Int) = if (count == 1) "1 task" else "%,d tasks".format(java.util.Locale.US, count)
@@ -185,6 +213,7 @@ object TaskLinkCopy {
     /** A project card's type name and its foot's lead (OrbitKit `OrbitLinkCopy`). */
     const val PROJECT = "Project"
     const val COORDINATOR = "Coordinator"
+    const val NO_TASKS = "No tasks yet"
     private fun number(n: Int) = "%,d".format(java.util.Locale.US, n)
 
     /** "Done 7 / 8 · Open 1 · Running 1 · Failed 1": the Tasks page's progress line, Running and Failed left out at none
@@ -193,16 +222,60 @@ object TaskLinkCopy {
         p.running.takeIf { it > 0 }?.let { "Running ${number(it)}" }, p.failed.takeIf { it > 0 }?.let { "Failed ${number(it)}" })
         .joinToString(SEPARATOR)
 
+    /** Compact header facts for a unified Create project card (`Done 2 / 5 · Open 3 · 5m ago`, or `No tasks yet`). */
+    fun projectHeaderFacts(p: ProjectLinkPreview, time: String?): String =
+        listOfNotNull(if (p.total > 0) progressLine(p) else NO_TASKS, time).joinToString(SEPARATOR)
+
     /** The project page's stalled banner, word for word (OrbitKit `OrbitLinkCopy.stalled`). */
     fun stalled(ready: Int) = "${number(ready)} ${if (ready == 1) "task is" else "tasks are"} ready, but nothing is running."
 
     /** "Coordinator · Running": the coordinator session's word, under the card's rule. */
     fun coordinatorLine(word: String) = "$COORDINATOR$SEPARATOR$word"
 
-    /** `orbit-ws01 · 1 run · last Finished, 191 turns`: who has it and how its runs went; the newest run's word is the session
-     * header's (`SessionStatusGlyph.make(runState:)`, success reading "Finished"). */
-    fun facts(task: TaskLinkPreview): String = listOfNotNull(task.assignee ?: UNASSIGNED, runs(task.runs),
-        task.lastRun?.let { lastRun(WatchSessionGlyph.of(it.runState).label, it.numTurns) }).joinToString(SEPARATOR)
+    /** `orbit-ws01 · run 1 · 4 turns` / `orbit-ws01 · 1 run · 191 turns`: who has it and how its runs went, without
+     * repeating the card's own live state word (`1 run · last Running` -> `run 1`, `last Finished` omitted on Done). */
+    fun facts(task: TaskLinkPreview): String {
+        val lead = task.assignee ?: UNASSIGNED
+        if (task.running) {
+            return listOfNotNull(lead, activeRun(task.runs), task.lastRun?.numTurns?.takeIf { it > 0 }?.let(::turns))
+                .joinToString(SEPARATOR)
+        }
+        val parts = mutableListOf(lead, runs(task.runs))
+        task.lastRun?.let { run ->
+            val rawWord = run.error?.trim()?.takeIf { it.isNotEmpty() } ?: WatchSessionGlyph.of(run.runState).label
+            val trimmed = rawWord.trim()
+            val lower = trimmed.lowercase(java.util.Locale.US)
+            when {
+                task.status == "DONE" && lower in setOf("finished", "succeeded", "done", "idle") ->
+                    if (run.numTurns > 0) parts += turns(run.numTurns)
+                task.status == "FAILED" -> {
+                    if (run.numTurns > 0) parts += turns(run.numTurns)
+                    if (trimmed.isNotEmpty() && lower != "failed") parts += trimmed
+                }
+                else -> parts += lastRun(rawWord, run.numTurns)
+            }
+        }
+        return parts.joinToString(SEPARATOR)
+    }
+
+    data class BatchAggregate(val tone: Tone, val glyph: Glyph, val label: String, val doneSummary: String?)
+
+    fun batchAggregate(tasks: List<TaskLinkPreview?>, total: Int): BatchAggregate? {
+        val loaded = tasks.filterNotNull()
+        val running = loaded.count { it.running }
+        val failed = loaded.count { !it.running && it.status == "FAILED" }
+        val done = loaded.count { !it.running && it.status == "DONE" }
+        val queued = loaded.count { !it.running && it.queued }
+        val doneSummary = if (done > 0 && done < total) "${number(done)} done" else null
+        return when {
+            running > 0 -> BatchAggregate(Tone.LIVE, Glyph.SPINNER, "${number(running)} running", doneSummary)
+            failed > 0 -> BatchAggregate(Tone.FAILED, Glyph.CROSSED, "${number(failed)} failed", doneSummary)
+            loaded.size == total && total > 0 && done == total -> BatchAggregate(Tone.DONE, Glyph.CHECKED, "All done", null)
+            queued > 0 -> BatchAggregate(Tone.IDLE, Glyph.CLOCK, "${number(queued)} queued", doneSummary)
+            doneSummary != null -> BatchAggregate(Tone.IDLE, Glyph.EMPTY, "", doneSummary)
+            else -> null
+        }
+    }
 
     /** A lone card's second line: the project, the facts and when anything last happened. */
     fun cardLine(task: TaskLinkPreview, time: String?): String = listOfNotNull(task.project, facts(task), time).joinToString(SEPARATOR)

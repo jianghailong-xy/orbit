@@ -115,4 +115,29 @@ final class DriveFilesNativeTests: XCTestCase {
         XCTAssertEqual(DriveLogic.folderActivity(folderPath: "/Lab evidence", syncs: [broke], uploads: []),
                        .failed(line: "Sync failed"))
     }
+
+    func testFolderToolbarMergesAddAndMoreIntoOneMenu() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var views = ""
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/DrivePhoneViews.swift")
+            if let read = try? String(contentsOf: candidate, encoding: .utf8) { views = read; break }
+            dir = dir.deletingLastPathComponent()
+        }
+        XCTAssertFalse(views.isEmpty, "DrivePhoneViews.swift should be found")
+        XCTAssertFalse(views.contains("DriveAddMenu"), "upload and new-folder actions live inside DriveMoreMenu")
+        let moreStart = try XCTUnwrap(views.range(of: "struct DriveMoreMenu: View {"))
+        let moreEnd = try XCTUnwrap(views.range(of: "/// The current key carries its direction"))
+        let more = String(views[moreStart.lowerBound..<moreEnd.lowerBound])
+        XCTAssertTrue(more.contains("DriveLogic.uploadFiles"))
+        XCTAssertTrue(more.contains("DriveLogic.uploadPhotos"))
+        XCTAssertTrue(more.contains("DriveLogic.uploadFolder"))
+        XCTAssertEqual(more.components(separatedBy: "DriveLogic.newFolderTitle").count - 1, 1,
+                       "New folder appears once in the merged menu")
+        XCTAssertTrue(more.contains("DriveLogic.select"))
+        XCTAssertTrue(more.contains("DriveLogic.sortBy"))
+        XCTAssertTrue(more.contains("DriveLogic.uploadsTitle"))
+        XCTAssertTrue(more.contains("Image(systemName: \"ellipsis\")"))
+        XCTAssertEqual(DriveLogic.emptyFolderNote, "Upload files, photos or a folder from ⋯.")
+    }
 }

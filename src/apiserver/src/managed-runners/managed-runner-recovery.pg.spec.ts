@@ -92,7 +92,7 @@ import { DockerBackend } from './docker-backend';
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { ManagedRunnerManager, type ReconcileOutcome } from './managed-runner-manager';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
-import { MANAGED_STOP_REPORT_FINALIZER, buildManagedPvc, managedPodName } from './managed-runner-resources';
+import { MANAGED_STOP_REPORT_FINALIZER, MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS, buildManagedPvc, managedPodName } from './managed-runner-resources';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { managedRunnerHeartbeat, storedWorkloadFor } from './managed-runner-sleep';
 import { recordManagedDemand } from './managed-runner-work';
@@ -1004,6 +1004,116 @@ test('managed runner recovery: restarts, visibility, a held volume and a restore
     } finally {
       w.cluster.kubeletReportsDeletions = true;
     }
+  });
+
+  await t.test('(9b) a deleted Pod of a mapping no pass drives loses its finalizer once its containers cannot report, after the grace; a live runner keeps it until its report [kubernetes]', async () => {
+    const logs: string[] = [];
+    const w = managedRunnerWorld(db, { log: capture(logs) });
+    const graceMs = MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS * 1000;
+    const sweepGap = 61_000; // the sweep reads at most once a minute
+    /** A READY runner parked as the 2026-12-14 one was: FAILED, a retryable refusal, its owner wanting it asleep. */
+    const parked = async (label: string) => {
+      const { ownerId, mapping } = await w.readyRunner(label);
+      await db.managedRunner.update({
+        where: { id: mapping.id },
+        data: {
+          managementState: 'FAILED', desiredState: 'SLEEPING', revision: { increment: 1 },
+          lastError: { code: 'KUBERNETES_REJECTED', detail: 'HTTP 400: GET pods', retryable: true },
+        },
+      });
+      return { ownerId, mapping: await w.mappingOf(ownerId), name: managedPodName(mapping.runnerId) };
+    };
+    const deletedNow = (name: string) => w.cluster.mutate<Pod>('pods', name, (pod) => void (pod.metadata.deletionTimestamp = w.now().toISOString()));
+    const sweep = async () => {
+      w.advance(sweepGap);
+      return w.primary.releaseAbandonedStopReports();
+    };
+
+    // (a) Its container ended at a node reboot (exit 255, Unknown), then the Pod was deleted: nothing drives the mapping.
+    const dead = await parked('reboot');
+    w.cluster.stopPod(dead.name, 255, 'Unknown');
+    await w.cluster.deletePod(dead.name);
+    deletedNow(dead.name);
+    assert.equal(await w.primary.reconcile(dead.mapping.id), 'IDLE', 'a pass leaves the parked mapping alone');
+    assert.equal(await sweep(), 0, 'within the grace: left to the ordinary pass');
+    assert.deepEqual(w.cluster.object<Pod>('pods', dead.name)?.metadata.finalizers, [MANAGED_STOP_REPORT_FINALIZER]);
+    w.advance(graceMs - sweepGap);
+    assert.equal(await sweep(), 1, 'past the grace: released');
+    assert.equal(w.cluster.object<Pod>('pods', dead.name), undefined, 'the finalizer off, the object gone');
+    const recorded = await w.mappingOf(dead.ownerId);
+    const proof = recorded.fencingReceipt as { kind: string; predecessor: { generation: number; podUid: string }; observation: { phase: string; containers: Array<{ name: string; exitCode?: number }> } };
+    assert.deepEqual(
+      { state: recorded.managementState, kind: proof.kind, generation: proof.predecessor.generation, podUid: proof.predecessor.podUid, phase: proof.observation.phase, exit: proof.observation.containers.find((c) => c.name === 'runner')?.exitCode },
+      { state: 'FAILED', kind: 'OBSERVED_STOP', generation: dead.mapping.generation, podUid: dead.mapping.podUid, phase: 'Failed', exit: 255 },
+      'the kubelet\'s own report recorded, as it stands, and the mapping otherwise as it was',
+    );
+    assert.equal((await db.runner.findUniqueOrThrow({ where: { id: dead.mapping.runnerId } })).status, 'OFFLINE');
+    assert.ok(logs.some((line) => line.includes(dead.mapping.id) && line.includes('which no pass drives; recording its kubelet\'s report and releasing it')));
+    // Wanted again and retried by its owner, it finds that proof and starts the next generation on the same volume, without fencing.
+    await db.managedRunner.update({ where: { id: dead.mapping.id }, data: { desiredState: 'RUNNING' } });
+    await w.service.retry(dead.ownerId, 'retry-after-reboot', (await w.mappingOf(dead.ownerId)).revision);
+    const woke = await w.drive(dead.ownerId);
+    assert.equal(woke.at(-1), 'READY', woke.join(' → '));
+    assert.equal((await w.mappingOf(dead.ownerId)).generation, dead.mapping.generation + 1);
+
+    // (b) Deleted while its runner is still alive (the kubelet has not stopped it): kept, however long, until its report.
+    const live = await parked('alive');
+    w.cluster.kubeletReportsDeletions = false;
+    try {
+      await w.cluster.deletePod(live.name);
+    } finally {
+      w.cluster.kubeletReportsDeletions = true;
+    }
+    deletedNow(live.name);
+    w.advance(10 * graceMs);
+    assert.equal(await sweep(), 0, 'a runner still running is never released');
+    assert.equal(w.cluster.object<Pod>('pods', live.name)?.metadata.uid, live.mapping.podUid);
+    assert.deepEqual(w.cluster.object<Pod>('pods', live.name)!.metadata.finalizers, [MANAGED_STOP_REPORT_FINALIZER]);
+    assert.notEqual((await w.mappingOf(live.ownerId)).fencingReceipt && ((await w.mappingOf(live.ownerId)).fencingReceipt as { predecessor?: { podUid?: string } }).predecessor?.podUid, live.mapping.podUid, 'nothing recorded for it');
+    // Its report arrives: released at once, the stamp being long past, with that report recorded.
+    w.cluster.stopPod(live.name, 0);
+    assert.equal(await sweep(), 1);
+    assert.equal(w.cluster.object<Pod>('pods', live.name), undefined);
+    assert.equal(((await w.mappingOf(live.ownerId)).fencingReceipt as { kind: string; predecessor: { podUid: string } }).predecessor.podUid, live.mapping.podUid);
+
+    // (c) Ended without the kubelet's report of every container (the init container's is missing): the missing report
+    // is recorded as such — FENCING, PREDECESSOR_STOP_UNPROVEN, STOP_REPORT_MISSING in its detail — and no proof invented.
+    const partial = await parked('partial');
+    w.cluster.stopPod(partial.name, 255, 'Unknown');
+    w.cluster.mutate<Pod>('pods', partial.name, (pod) => void (pod.status = { ...pod.status, initContainerStatuses: [] }));
+    await w.cluster.deletePod(partial.name);
+    deletedNow(partial.name);
+    w.advance(graceMs);
+    assert.equal(await sweep(), 1);
+    assert.equal(w.cluster.object<Pod>('pods', partial.name), undefined);
+    const fenced = await w.mappingOf(partial.ownerId);
+    assert.equal(fenced.managementState, 'FENCING');
+    assert.equal((fenced.lastError as { code: string }).code, 'PREDECESSOR_STOP_UNPROVEN');
+    assert.match((fenced.lastError as { detail: string }).detail, /STOP_REPORT_MISSING/);
+    assert.notEqual((fenced.fencingReceipt as { predecessor?: { podUid?: string } } | null)?.predecessor?.podUid, partial.mapping.podUid, 'no stop proof for it');
+
+    // (d) Made terminal by the control plane for a node that cannot report (PodGC): never released by the backstop.
+    const unreachable = await parked('podgc');
+    w.cluster.kubeletReportsDeletions = false;
+    try {
+      await w.cluster.deletePod(unreachable.name);
+    } finally {
+      w.cluster.kubeletReportsDeletions = true;
+    }
+    w.cluster.markFailedByControlPlane(unreachable.name);
+    deletedNow(unreachable.name);
+    w.advance(10 * graceMs);
+    assert.equal(await sweep(), 0);
+    assert.deepEqual(w.cluster.object<Pod>('pods', unreachable.name)?.metadata.finalizers, [MANAGED_STOP_REPORT_FINALIZER]);
+
+    // (e) A mapping a pass drives is the pass's: the sweep leaves its deleted, ended Pod to it.
+    const driven = await w.readyRunner('driven');
+    const drivenName = managedPodName(driven.mapping.runnerId);
+    await w.cluster.deletePod(drivenName);
+    deletedNow(drivenName);
+    w.advance(graceMs);
+    assert.equal(await sweep(), 0);
+    assert.ok(w.cluster.object<Pod>('pods', drivenName), 'still there for the ordinary pass, which records it and releases it');
   });
 
   const quotaed = kubernetes();
