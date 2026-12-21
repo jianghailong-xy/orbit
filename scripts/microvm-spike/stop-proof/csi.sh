@@ -50,8 +50,27 @@ HOST
 }
 if [[ $1 == check ]]; then check; exit; fi
 
+# Mount sources are device paths, usually without the RBD namespace. Compare
+# the host's actual devices and XFS mount IDs with the pre-image baseline.
+host_storage() {
+  s3 "bash -seuo pipefail -s -- $ns" <<'HOST'
+krbd=$(rbd showmapped --format json)
+[[ $krbd != *"$1"* ]]
+lsblk -brno KNAME,MAJ:MIN,SIZE | awk '$1 ~ /^(nbd|rbd)[0-9]+$/ && $3 != 0 {print "device", $0}'
+for file in /sys/block/nbd*/pid; do
+  [[ -e $file ]] || continue
+  pid=$(cat "$file")
+  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline")
+  [[ $cmd != *"$1"* ]]
+  echo "$file pid $pid"
+done
+awk '/ - xfs / {print "XFS mount", $1, "device", $3}' /proc/1/mountinfo
+HOST
+}
+
 # Check both sides before claiming anything. Never adopt a prior key, volume or unit.
 check
+baseline=$(host_storage)
 work=$(mktemp -d)
 created=0 key=0 disk=0 node=0 tagged=0 shipped=0 cluster=0
 cleanup() {
@@ -135,20 +154,12 @@ test -z "$found"
 if env | grep -qi ceph || grep -qi ceph /proc/cmdline; then exit 1; fi
 echo 'No Ceph material on guest root, data disk, kernel command line or in the environment.'
 GUEST
-  s3 "bash -seuo pipefail -s -- $ns" <<'HOST'
-lsblk -o NAME,TYPE,SIZE,FSTYPE
-krbd=$(rbd showmapped --format json)
-[[ $krbd != *"$1"* ]]
-for file in /sys/block/nbd*/pid; do
-  [[ -e $file ]] || continue
-  pid=$(cat "$file")
-  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline")
-  [[ $cmd != *"$1"* ]]
-  echo "$file pid $pid does not map the scratch image"
-done
-awk -v ns="$1" '$3=="xfs" {print $1; if (index($0,ns)) exit 1}' /proc/mounts | sort -u
-echo "No krbd or nbd device or XFS mount for $1."
-HOST
+  local running
+  running=$(host_storage)
+  echo "Host devices, active nbd clients and XFS mounts while the guest runs"
+  echo "$running"
+  diff -u <(sort <<<"$baseline") <(sort <<<"$running")
+  echo "Unchanged from before image creation. No krbd or nbd mapping for $ns."
   refusal=$(./spike.sh guest proof < probes/ceph-refusal.sh)
   echo "$refusal"
   grep -Fxq 'addresses tried: 38, connected: 0' <<<"$refusal"
