@@ -7,7 +7,9 @@ import {
   MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS,
   type CoordinatorHealthReason,
   type DeadMansSwitchEscalation,
+  type UiLanguage,
 } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 
 import {
   releaseWasFailure,
@@ -57,17 +59,20 @@ export function coordinatorLivenessWindowSecondsOf(preferences: unknown): number
 }
 
 /** Human-readable compact duration for a liveness window (e.g. `2h`, `10m`, `1h 30m`, `300s`). */
-export function formatLivenessWindow(seconds: number): string {
+export function formatLivenessWindow(seconds: number, locale: UiLanguage = 'en'): string {
+  const { t } = serverTranslator(locale);
   const safe = Math.max(1, Math.floor(seconds));
-  if (safe % 86_400 === 0) return `${safe / 86_400}d`;
-  if (safe % 3_600 === 0) return `${safe / 3_600}h`;
+  if (safe % 86_400 === 0) return t('server.pushSpanDays', { count: String(safe / 86_400) });
+  if (safe % 3_600 === 0) return t('server.pushSpanHours', { count: String(safe / 3_600) });
   if (safe >= 3_600 && safe % 60 === 0) {
     const hours = Math.floor(safe / 3_600);
     const minutes = Math.floor((safe % 3_600) / 60);
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    return minutes > 0
+      ? t('server.pushSpanHoursMinutes', { hours: String(hours), minutes: String(minutes) })
+      : t('server.pushSpanHours', { count: String(hours) });
   }
-  if (safe % 60 === 0) return `${safe / 60}m`;
-  return `${safe}s`;
+  if (safe % 60 === 0) return t('server.pushSpanMinutes', { count: String(safe / 60) });
+  return t('server.pushSpanSeconds', { count: String(safe) });
 }
 
 /** English human-readable description naming the exact coordinator health reason (§8.2, AGENTS.md §5). */
@@ -97,20 +102,24 @@ export function coordinatorHealthDetail(
  */
 export function coordinatorHealthAlertTitle(
   trigger: Pick<DeadMansSwitchEscalation, 'reason' | 'livenessWindowSeconds'>,
+  locale: UiLanguage = 'en',
 ): string {
+  const { t } = serverTranslator(locale);
   switch (trigger.reason) {
     case 'NO_COORDINATOR':
-      return 'Now yours — this project has no coordinator';
+      return t('server.pushCoordinatorHealthNoCoordinator');
     case 'COORDINATOR_SESSION_DELETED':
-      return 'Now yours — coordinator session was deleted';
+      return t('server.pushCoordinatorHealthSessionDeleted');
     case 'COORDINATOR_SESSION_FAILED':
-      return 'Now yours — coordinator session failed';
+      return t('server.pushCoordinatorHealthSessionFailed');
     case 'COORDINATOR_SESSION_ENDED':
-      return 'Now yours — the coordinator conversation ended';
+      return t('server.pushCoordinatorHealthSessionEnded');
     case 'COORDINATOR_RUNNER_OFFLINE':
-      return 'Now yours — coordinator runner offline >15m';
+      return t('server.pushCoordinatorHealthRunnerOffline', { op: '>' });
     case 'COORDINATOR_IDLE_NO_ACTIVITY':
-      return `Now yours — coordinator idle with no activity for ${formatLivenessWindow(trigger.livenessWindowSeconds)}`;
+      return t('server.pushCoordinatorHealthIdleNoActivity', {
+        window: formatLivenessWindow(trigger.livenessWindowSeconds, locale),
+      });
   }
 }
 

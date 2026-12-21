@@ -298,7 +298,9 @@ class ExceptionCardsTest {
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
         assertTrue(swift.contains("\"${ExceptionCards.escalatedUnreachableHeading}\""))
         val push = File(root(), "src/apiserver/src/push/owner-item-alert.ts").readText()
-        assertTrue(push.contains("'${ExceptionCards.escalatedUnreachableHeading}'"))
+        assertTrue(push.contains("t('server.pushOwnerItemEscalatedUnreachable')"))
+        val serverCatalog = File(root(), "src/shared/locales/en/server.json").readText()
+        assertTrue(serverCatalog.contains("\"pushOwnerItemEscalatedUnreachable\": \"${ExceptionCards.escalatedUnreachableHeading}\""))
     }
 
     @Test fun theHeadingAndTheFooterSayHowItBecameTheOwnersAndForHowLong() {

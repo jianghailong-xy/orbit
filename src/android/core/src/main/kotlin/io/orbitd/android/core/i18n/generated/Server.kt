@@ -5,6 +5,237 @@ import io.orbitd.android.core.i18n.Node
 
 object Server {
     const val notFound = "server.notFound"
+    const val pushRunnerDefaultName = "server.pushRunnerDefaultName"
+    const val pushRunnerOffline = "server.pushRunnerOffline"
+    const val pushRunnerOnline = "server.pushRunnerOnline"
+    const val pushHeldMessage = "server.pushHeldMessage"
+    const val pushApprovalBody = "server.pushApprovalBody"
+    const val pushApprovalBodyFallback = "server.pushApprovalBodyFallback"
+    const val pushAgentMessageFallback = "server.pushAgentMessageFallback"
+    const val pushEngineSignedOut = "server.pushEngineSignedOut"
+    const val pushProjectDoneTitle = "server.pushProjectDoneTitle"
+    const val pushProjectDoneBody = "server.pushProjectDoneBody"
+    const val pushLandingGateFlagged = "server.pushLandingGateFlagged"
+    const val pushLandingReadyToApprove = "server.pushLandingReadyToApprove"
+    const val pushConfirmationRaisedWithCount = "server.pushConfirmationRaisedWithCount"
+    const val pushConfirmationRaised = "server.pushConfirmationRaised"
+    const val pushConfirmationProblems = "server.pushConfirmationProblems"
+    const val pushWatchMatchedTitle = "server.pushWatchMatchedTitle"
+    const val pushWakeupReasonRunnerOffline = "server.pushWakeupReasonRunnerOffline"
+    const val pushWakeupReasonSessionFailed = "server.pushWakeupReasonSessionFailed"
+    const val pushWakeupReasonTurnQueued = "server.pushWakeupReasonTurnQueued"
+    const val pushLoopMissedBody = "server.pushLoopMissedBody"
+    const val pushWakeupDroppedBody = "server.pushWakeupDroppedBody"
+    const val pushWikiReviewModeManualTitle = "server.pushWikiReviewModeManualTitle"
+    const val pushWikiReviewModeManualBody = "server.pushWikiReviewModeManualBody"
+    const val pushWikiVerificationTrippedTitle = "server.pushWikiVerificationTrippedTitle"
+    const val pushWikiVerificationTrippedBody = "server.pushWikiVerificationTrippedBody"
+    const val pushWikiMemoryWritesQuietTitle = "server.pushWikiMemoryWritesQuietTitle"
+    const val pushWikiMemoryWritesQuietBody = "server.pushWikiMemoryWritesQuietBody"
+    const val pushWikiRepositoryAttentionTitle = "server.pushWikiRepositoryAttentionTitle"
+    const val pushWikiRepositoryAttentionBody = "server.pushWikiRepositoryAttentionBody"
+    const val pushWikiMaintenanceFailingTitle = "server.pushWikiMaintenanceFailingTitle"
+    const val pushWikiMaintenanceFailingBody = "server.pushWikiMaintenanceFailingBody"
+    const val pushWikiMaintenanceFailingBodyWithError = "server.pushWikiMaintenanceFailingBodyWithError"
+    const val pushFeishuEventEngineSignedOut = "server.pushFeishuEventEngineSignedOut"
+    const val pushFeishuEventAccountNeedsAction = "server.pushFeishuEventAccountNeedsAction"
+    const val pushFeishuEventClaudeRegionBlocked = "server.pushFeishuEventClaudeRegionBlocked"
+    const val pushFeishuEventRunnerUpdating = "server.pushFeishuEventRunnerUpdating"
+    const val pushFeishuEventRunnerOffline = "server.pushFeishuEventRunnerOffline"
+    const val pushFeishuEventRunnerOnline = "server.pushFeishuEventRunnerOnline"
+    const val pushFeishuEventConfirmationRaised = "server.pushFeishuEventConfirmationRaised"
+    const val pushFeishuEventConfirmationProblems = "server.pushFeishuEventConfirmationProblems"
+    const val pushFeishuEventOwnerRequest = "server.pushFeishuEventOwnerRequest"
+    const val pushFeishuEventCrossingRequest = "server.pushFeishuEventCrossingRequest"
+    const val pushFeishuEventDecisionCard = "server.pushFeishuEventDecisionCard"
+    const val pushFeishuEventWatchMatched = "server.pushFeishuEventWatchMatched"
+    const val pushFeishuEventLoopMissed = "server.pushFeishuEventLoopMissed"
+    const val pushFeishuEventWakeupDropped = "server.pushFeishuEventWakeupDropped"
+    const val pushFeishuEventWikiReviewModeManual = "server.pushFeishuEventWikiReviewModeManual"
+    const val pushFeishuEventWikiReviewModeTiered = "server.pushFeishuEventWikiReviewModeTiered"
+    const val pushFeishuEventWikiMaintenanceFailing = "server.pushFeishuEventWikiMaintenanceFailing"
+    const val pushFeishuEventProjectOrphan = "server.pushFeishuEventProjectOrphan"
+    const val pushFeishuEventHeldMessage = "server.pushFeishuEventHeldMessage"
+    const val pushFeishuEventLandingAwaitingOwner = "server.pushFeishuEventLandingAwaitingOwner"
+    const val pushFeishuEventSchedule = "server.pushFeishuEventSchedule"
+    const val pushFeishuEventCondition = "server.pushFeishuEventCondition"
+    const val pushFeishuEventDefault = "server.pushFeishuEventDefault"
+    const val pushSettleFinished = "server.pushSettleFinished"
+    const val pushSettleFailed = "server.pushSettleFailed"
+    const val pushSettleFailedWithError = "server.pushSettleFailedWithError"
+    const val pushOwnerItemMergeTitle = "server.pushOwnerItemMergeTitle"
+    const val pushOwnerItemMergeBody = "server.pushOwnerItemMergeBody"
+    const val pushOwnerItemCoordinatorQuestionTitle = "server.pushOwnerItemCoordinatorQuestionTitle"
+    const val pushOwnerItemFusePausedTitle = "server.pushOwnerItemFusePausedTitle"
+    const val pushOwnerItemLandedWithoutConfirmationTitle = "server.pushOwnerItemLandedWithoutConfirmationTitle"
+    const val pushOwnerItemEscalatedLeaseExpired = "server.pushOwnerItemEscalatedLeaseExpired"
+    const val pushOwnerItemEscalatedCoordinatorEnded = "server.pushOwnerItemEscalatedCoordinatorEnded"
+    const val pushOwnerItemEscalatedChainLimit = "server.pushOwnerItemEscalatedChainLimit"
+    const val pushOwnerItemEscalatedHandedOver = "server.pushOwnerItemEscalatedHandedOver"
+    const val pushOwnerItemEscalatedNoCoordinator = "server.pushOwnerItemEscalatedNoCoordinator"
+    const val pushOwnerItemEscalatedUnreachable = "server.pushOwnerItemEscalatedUnreachable"
+    const val pushOwnerItemEscalatedNoOneActed = "server.pushOwnerItemEscalatedNoOneActed"
+    const val pushOwnerItemWaitedAWhile = "server.pushOwnerItemWaitedAWhile"
+    const val pushSpanSeconds = "server.pushSpanSeconds"
+    const val pushSpanMinutes = "server.pushSpanMinutes"
+    const val pushSpanHours = "server.pushSpanHours"
+    const val pushSpanHoursMinutes = "server.pushSpanHoursMinutes"
+    const val pushSpanDays = "server.pushSpanDays"
+    const val pushSpanDaysHours = "server.pushSpanDaysHours"
+    const val pushCoordinatorHealthNoCoordinator = "server.pushCoordinatorHealthNoCoordinator"
+    const val pushCoordinatorHealthSessionDeleted = "server.pushCoordinatorHealthSessionDeleted"
+    const val pushCoordinatorHealthSessionFailed = "server.pushCoordinatorHealthSessionFailed"
+    const val pushCoordinatorHealthSessionEnded = "server.pushCoordinatorHealthSessionEnded"
+    const val pushCoordinatorHealthRunnerOffline = "server.pushCoordinatorHealthRunnerOffline"
+    const val pushCoordinatorHealthIdleNoActivity = "server.pushCoordinatorHealthIdleNoActivity"
+    const val pushFuseSelfStartedTurns = "server.pushFuseSelfStartedTurns"
+    const val pushFuseSessionsOpened = "server.pushFuseSessionsOpened"
+    const val pushFuseSuccessorRetries = "server.pushFuseSuccessorRetries"
+    const val pushFuseDefault = "server.pushFuseDefault"
+    const val pushCrossingTakeOut = "server.pushCrossingTakeOut"
+    const val pushCrossingMoveBetween = "server.pushCrossingMoveBetween"
+    const val pushCrossingAskWork = "server.pushCrossingAskWork"
+    const val pushOwnerCardEvidence = "server.pushOwnerCardEvidence"
+    const val pushOwnerCardOwnerConfirmation = "server.pushOwnerCardOwnerConfirmation"
+    const val pushOwnerCardCriteriaDecision = "server.pushOwnerCardCriteriaDecision"
+    const val pushOwnerCardStandardSet = "server.pushOwnerCardStandardSet"
+    const val pushOwnerCardDoneRequest = "server.pushOwnerCardDoneRequest"
+    const val pushOwnerCardRecordAsDone = "server.pushOwnerCardRecordAsDone"
+    const val pushOwnerCardScheduleDefaultTitle = "server.pushOwnerCardScheduleDefaultTitle"
+    const val pushOwnerCardScheduleCreate = "server.pushOwnerCardScheduleCreate"
+    const val pushOwnerCardScheduleUpdate = "server.pushOwnerCardScheduleUpdate"
+    const val pushOwnerRequestDecision = "server.pushOwnerRequestDecision"
+    const val pushOwnerRequestSecret = "server.pushOwnerRequestSecret"
+    const val pushOwnerRequestManualStep = "server.pushOwnerRequestManualStep"
+    const val pushOwnerRequestConfirm = "server.pushOwnerRequestConfirm"
+    const val pushOwnerRequestWikiCreate = "server.pushOwnerRequestWikiCreate"
+    const val pushOwnerRequestSettingsChange = "server.pushOwnerRequestSettingsChange"
+    const val pushOwnerRequestBrowserSignIn = "server.pushOwnerRequestBrowserSignIn"
+    const val pushOwnerRequestChange = "server.pushOwnerRequestChange"
+    const val pushOwnerRequestProjectReopen = "server.pushOwnerRequestProjectReopen"
+    const val pushOwnerRequestGitIdentity = "server.pushOwnerRequestGitIdentity"
+    const val pushOwnerRequestLandingPolicyChange = "server.pushOwnerRequestLandingPolicyChange"
+    const val pushAccountHealthUnclassified = "server.pushAccountHealthUnclassified"
+    const val pushAccountHealthClassified = "server.pushAccountHealthClassified"
+    const val pushAccountHealthClassifiedWithSaid = "server.pushAccountHealthClassifiedWithSaid"
+    const val pushClaudeRegionBlocked = "server.pushClaudeRegionBlocked"
+    const val pushOrphanCoordinatorEndedTitle = "server.pushOrphanCoordinatorEndedTitle"
+    const val pushOrphanCoordinatorEndedException = "server.pushOrphanCoordinatorEndedException"
+    const val pushOrphanCoordinatorEndedEvidence = "server.pushOrphanCoordinatorEndedEvidence"
+    const val pushOrphanNobodyHasThisTitle = "server.pushOrphanNobodyHasThisTitle"
+    const val pushOrphanLineBlockedTitle = "server.pushOrphanLineBlockedTitle"
+    const val pushOrphanLineBlockedBody = "server.pushOrphanLineBlockedBody"
+    const val pushScheduleOverBudgetTitle = "server.pushScheduleOverBudgetTitle"
+    const val pushScheduleOverBudgetBody = "server.pushScheduleOverBudgetBody"
+    const val pushScheduleFailedTitle = "server.pushScheduleFailedTitle"
+    const val pushScheduleFailedTitleInARow = "server.pushScheduleFailedTitleInARow"
+    const val pushScheduleFailedBody = "server.pushScheduleFailedBody"
+    const val pushScheduleFailureRunnerUnavailable = "server.pushScheduleFailureRunnerUnavailable"
+    const val pushScheduleFailureRunnerFull = "server.pushScheduleFailureRunnerFull"
+    const val pushScheduleFailureQuota = "server.pushScheduleFailureQuota"
+    const val pushScheduleFailureEngineCrashedBeforeStart = "server.pushScheduleFailureEngineCrashedBeforeStart"
+    const val pushScheduleFailureReportedFailed = "server.pushScheduleFailureReportedFailed"
+    const val pushScheduleFailureNoReport = "server.pushScheduleFailureNoReport"
+    const val pushScheduleFailureEngineCrashed = "server.pushScheduleFailureEngineCrashed"
+    const val pushScheduleFailureApprovalTimeout = "server.pushScheduleFailureApprovalTimeout"
+    const val pushScheduleFailureRunLimit = "server.pushScheduleFailureRunLimit"
+    const val pushScheduleFailureCancelledByOwner = "server.pushScheduleFailureCancelledByOwner"
+    const val pushScheduleFailureOverBudget = "server.pushScheduleFailureOverBudget"
+    const val pushScheduleFailureLandingFailed = "server.pushScheduleFailureLandingFailed"
+    const val pushScheduleFailureRanEarly = "server.pushScheduleFailureRanEarly"
+    const val pushScheduleFailureReportedFailedWithSummary = "server.pushScheduleFailureReportedFailedWithSummary"
+    const val pushScheduleFailureLandingFailedWithSummary = "server.pushScheduleFailureLandingFailedWithSummary"
+    const val pushScheduleHeldTitle = "server.pushScheduleHeldTitle"
+    const val pushScheduleHeldBody = "server.pushScheduleHeldBody"
+    const val pushScheduleHeldWorkspaceNotOwnedClause = "server.pushScheduleHeldWorkspaceNotOwnedClause"
+    const val pushScheduleHeldWorkspaceNotOwnedUntil = "server.pushScheduleHeldWorkspaceNotOwnedUntil"
+    const val pushScheduleHeldWorkspaceDeletedClause = "server.pushScheduleHeldWorkspaceDeletedClause"
+    const val pushScheduleHeldWorkspaceDeletedUntil = "server.pushScheduleHeldWorkspaceDeletedUntil"
+    const val pushScheduleHeldWorkspaceDisabledClause = "server.pushScheduleHeldWorkspaceDisabledClause"
+    const val pushScheduleHeldWorkspaceDisabledUntil = "server.pushScheduleHeldWorkspaceDisabledUntil"
+    const val pushScheduleHeldAgentMissingClause = "server.pushScheduleHeldAgentMissingClause"
+    const val pushScheduleHeldAgentMissingInWorkspaceClause = "server.pushScheduleHeldAgentMissingInWorkspaceClause"
+    const val pushScheduleHeldAgentMissingUntil = "server.pushScheduleHeldAgentMissingUntil"
+    const val pushScheduleHeldAgentDisabledClause = "server.pushScheduleHeldAgentDisabledClause"
+    const val pushScheduleHeldAgentDisabledInWorkspaceClause = "server.pushScheduleHeldAgentDisabledInWorkspaceClause"
+    const val pushScheduleHeldAgentDisabledUntil = "server.pushScheduleHeldAgentDisabledUntil"
+    const val pushScheduleHeldOutsideEnvelopeClause = "server.pushScheduleHeldOutsideEnvelopeClause"
+    const val pushScheduleHeldOutsideEnvelopeUntil = "server.pushScheduleHeldOutsideEnvelopeUntil"
+    const val pushScheduleHeldAccessNotEnforceableClause = "server.pushScheduleHeldAccessNotEnforceableClause"
+    const val pushScheduleHeldAccessNotEnforceableUntil = "server.pushScheduleHeldAccessNotEnforceableUntil"
+    const val pushScheduleHeldModeWiderClause = "server.pushScheduleHeldModeWiderClause"
+    const val pushScheduleHeldModeWiderUntil = "server.pushScheduleHeldModeWiderUntil"
+    const val pushScheduleHeldNoRepositoryClause = "server.pushScheduleHeldNoRepositoryClause"
+    const val pushScheduleHeldNoRepositoryUntil = "server.pushScheduleHeldNoRepositoryUntil"
+    const val pushScheduleHeldSessionRefusedClause = "server.pushScheduleHeldSessionRefusedClause"
+    const val pushScheduleHeldSessionRefusedUntil = "server.pushScheduleHeldSessionRefusedUntil"
+    const val pushScheduleHeldWorktreeDisabledClause = "server.pushScheduleHeldWorktreeDisabledClause"
+    const val pushScheduleHeldWorktreeDisabledUntil = "server.pushScheduleHeldWorktreeDisabledUntil"
+    const val pushScheduleHeldDefaultAgent = "server.pushScheduleHeldDefaultAgent"
+    const val pushScheduleHeldDefaultWorkspace = "server.pushScheduleHeldDefaultWorkspace"
+    const val pushScheduleApprovalTitle = "server.pushScheduleApprovalTitle"
+    const val pushScheduleApprovalBody = "server.pushScheduleApprovalBody"
+    const val pushScheduleWidenTitleLand = "server.pushScheduleWidenTitleLand"
+    const val pushScheduleWidenTitleAccessLevel = "server.pushScheduleWidenTitleAccessLevel"
+    const val pushScheduleWidenTitleRunsPerWeek = "server.pushScheduleWidenTitleRunsPerWeek"
+    const val pushScheduleWidenTitleWorkspace = "server.pushScheduleWidenTitleWorkspace"
+    const val pushScheduleWidenTitleProbeCommand = "server.pushScheduleWidenTitleProbeCommand"
+    const val pushScheduleWidenTitleDiagnosticCommands = "server.pushScheduleWidenTitleDiagnosticCommands"
+    const val pushScheduleWidenBody = "server.pushScheduleWidenBody"
+    const val pushScheduleWidenBodyNoReason = "server.pushScheduleWidenBodyNoReason"
+    const val pushScheduleFiringTitle = "server.pushScheduleFiringTitle"
+    const val pushScheduleFiringTitleFallback = "server.pushScheduleFiringTitleFallback"
+    const val pushScheduleFiringBodyChangedFallback = "server.pushScheduleFiringBodyChangedFallback"
+    const val pushScheduleFiringBodyNoChange = "server.pushScheduleFiringBodyNoChange"
+    const val pushScheduleFiringBodyNoChangeWithSummary = "server.pushScheduleFiringBodyNoChangeWithSummary"
+    const val pushScheduleGoalReachedTitle = "server.pushScheduleGoalReachedTitle"
+    const val pushScheduleGoalReachedBody = "server.pushScheduleGoalReachedBody"
+    const val pushScheduleReportedLateTitle = "server.pushScheduleReportedLateTitle"
+    const val pushSchedulePlannedEndBody = "server.pushSchedulePlannedEndBody"
+    const val pushScheduleOnceMissedTitle = "server.pushScheduleOnceMissedTitle"
+    const val pushScheduleOnceMissedBody = "server.pushScheduleOnceMissedBody"
+    const val pushScheduleDateToday = "server.pushScheduleDateToday"
+    const val pushScheduleDateTomorrow = "server.pushScheduleDateTomorrow"
+    const val pushScheduleDateYesterday = "server.pushScheduleDateYesterday"
+    const val pushScheduleDateAt = "server.pushScheduleDateAt"
+    const val pushConditionAgeMinutes = "server.pushConditionAgeMinutes"
+    const val pushConditionAgeHours = "server.pushConditionAgeHours"
+    const val pushConditionAgeDays = "server.pushConditionAgeDays"
+    const val pushConditionReasonTimeout = "server.pushConditionReasonTimeout"
+    const val pushConditionReasonError = "server.pushConditionReasonError"
+    const val pushConditionReasonRunnerOffline = "server.pushConditionReasonRunnerOffline"
+    const val pushConditionReasonRunnerAsleep = "server.pushConditionReasonRunnerAsleep"
+    const val pushConditionLastReading = "server.pushConditionLastReading"
+    const val pushConditionNeverRead = "server.pushConditionNeverRead"
+    const val pushConditionUnknownTitle = "server.pushConditionUnknownTitle"
+    const val pushConditionUnknownBody = "server.pushConditionUnknownBody"
+    const val pushConditionStillWaitingTitle = "server.pushConditionStillWaitingTitle"
+    const val pushConditionStillWaitingBody = "server.pushConditionStillWaitingBody"
+    const val emailAdminDefaultName = "server.emailAdminDefaultName"
+    const val emailWelcomeSubject = "server.emailWelcomeSubject"
+    const val emailWelcomeHeading = "server.emailWelcomeHeading"
+    const val emailWelcomeIntro = "server.emailWelcomeIntro"
+    const val emailWelcomeSignInGoogle = "server.emailWelcomeSignInGoogle"
+    const val emailWelcomeSignInAdminPassword = "server.emailWelcomeSignInAdminPassword"
+    const val emailWelcomeSignInAdminPasswordless = "server.emailWelcomeSignInAdminPasswordless"
+    const val emailWelcomeCta = "server.emailWelcomeCta"
+    const val emailWelcomeCtaText = "server.emailWelcomeCtaText"
+    const val emailWelcomeStep1ManagedTitle = "server.emailWelcomeStep1ManagedTitle"
+    const val emailWelcomeStep1ManagedBody = "server.emailWelcomeStep1ManagedBody"
+    const val emailWelcomeStep1SelfTitle = "server.emailWelcomeStep1SelfTitle"
+    const val emailWelcomeStep1SelfBody = "server.emailWelcomeStep1SelfBody"
+    const val emailWelcomeStep2Title = "server.emailWelcomeStep2Title"
+    const val emailWelcomeStep2Body = "server.emailWelcomeStep2Body"
+    const val emailWelcomeStep3Title = "server.emailWelcomeStep3Title"
+    const val emailWelcomeStep3Body = "server.emailWelcomeStep3Body"
+    const val emailWelcomeFooter = "server.emailWelcomeFooter"
+    const val emailSessionInviteUntitledSession = "server.emailSessionInviteUntitledSession"
+    const val emailSessionInviteSubject = "server.emailSessionInviteSubject"
+    const val emailSessionInviteBody = "server.emailSessionInviteBody"
+    const val emailSessionInviteCta = "server.emailSessionInviteCta"
+    const val emailSessionInviteCtaText = "server.emailSessionInviteCtaText"
+    const val emailSessionInviteOrOpen = "server.emailSessionInviteOrOpen"
+    const val emailSessionInviteSignIn = "server.emailSessionInviteSignIn"
     const val ownerRequestTitleSettingsChange = "server.ownerRequestTitleSettingsChange"
     const val ownerRequestTitleBrowserSignIn = "server.ownerRequestTitleBrowserSignIn"
     const val ownerRequestTitleWikiCreate = "server.ownerRequestTitleWikiCreate"
@@ -214,6 +445,237 @@ object Server {
 
 internal val serverEn: Map<String, List<Node>> = mapOf(
     "server.notFound" to listOf(Node.Text("Not found")),
+    "server.pushRunnerDefaultName" to listOf(Node.Text("Your runner")),
+    "server.pushRunnerOffline" to listOf(Node.Arg("machine"), Node.Text(" is offline: Orbit hasn't heard from it for 5 minutes. Sessions on it can't run until it's back.")),
+    "server.pushRunnerOnline" to listOf(Node.Arg("machine"), Node.Text(" is back online.")),
+    "server.pushHeldMessage" to listOf(Node.Text("Your message wasn't sent: it couldn't be translated.")),
+    "server.pushApprovalBody" to listOf(Node.Text("Needs your reply · "), Node.Arg("toolName")),
+    "server.pushApprovalBodyFallback" to listOf(Node.Text("Not reviewed by the coordinator · Needs your reply · "), Node.Arg("toolName")),
+    "server.pushAgentMessageFallback" to listOf(Node.Text("Not reviewed by the coordinator · "), Node.Arg("body")),
+    "server.pushEngineSignedOut" to listOf(Node.Arg("engine"), Node.Text(" signed out — sessions on this runner won't start until you sign in again.")),
+    "server.pushProjectDoneTitle" to listOf(Node.Arg("title"), Node.Text(" is done")),
+    "server.pushProjectDoneBody" to listOf(Node.Text("Orbit recorded it: all "), Node.Arg("count"), Node.Text(" criteria met and on main.")),
+    "server.pushLandingGateFlagged" to listOf(Node.Text("Policy Gate flagged a landing into "), Node.Arg("branch"), Node.Text(" for your review")),
+    "server.pushLandingReadyToApprove" to listOf(Node.Text("Ready to approve landing into "), Node.Arg("branch"), Node.Text(" ("), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(")")),
+    "server.pushConfirmationRaisedWithCount" to listOf(Node.Text("Coordinator raised this for your decision · "), Node.Arg("count"), Node.Text(" to decide")),
+    "server.pushConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your confirmation")),
+    "server.pushConfirmationProblems" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" problem found after you confirmed")), "other" to listOf(Node.Arg("count"), Node.Text(" problems found after you confirmed"))))),
+    "server.pushWatchMatchedTitle" to listOf(Node.Text("Watch matched")),
+    "server.pushWakeupReasonRunnerOffline" to listOf(Node.Text("the runner is offline")),
+    "server.pushWakeupReasonSessionFailed" to listOf(Node.Text("the session failed")),
+    "server.pushWakeupReasonTurnQueued" to listOf(Node.Text("its turn is queued and has not started")),
+    "server.pushLoopMissedBody" to listOf(Node.Text("Wakeup loop missed "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" tick")), "other" to listOf(Node.Arg("ticks"), Node.Text(" ticks")))), Node.Text(": "), Node.Arg("reason"), Node.Text(".")),
+    "server.pushWakeupDroppedBody" to listOf(Node.Text("Scheduled wakeup dropped: "), Node.Arg("reason"), Node.Text(".")),
+    "server.pushWikiReviewModeManualTitle" to listOf(Node.Text("Wiki switched to Manual")),
+    "server.pushWikiReviewModeManualBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("rejected"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" spot checks were rejected, so nothing applies without your review until you switch the mode back.")),
+    "server.pushWikiVerificationTrippedTitle" to listOf(Node.Text("Wiki extraction paused for cooldown")),
+    "server.pushWikiVerificationTrippedBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("unsupported"), Node.Text(" of the last "), Node.Arg("window"), Node.Text(" verified maintenance proposals had no support in their sources, so maintenance extraction paused for cooldown while Automatic verification and challenge triage stay active.")),
+    "server.pushWikiMemoryWritesQuietTitle" to listOf(Node.Text("Wiki maintenance saw no memory writes in "), Node.Arg("runs"), Node.Text(" runs")),
+    "server.pushWikiMemoryWritesQuietBody" to listOf(Node.Arg("title"), Node.Text(": Claude sessions were read, but none wrote to its memory files. Claude may have changed how it saves them.")),
+    "server.pushWikiRepositoryAttentionTitle" to listOf(Node.Text("Wiki code checks paused for "), Node.Arg("runs"), Node.Text(" runs")),
+    "server.pushWikiRepositoryAttentionBody" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("detail"), Node.Text(". Fix it in the wiki's Settings.")),
+    "server.pushWikiMaintenanceFailingTitle" to listOf(Node.Text("Wiki maintenance failed "), Node.Arg("failures"), Node.Text(" times")),
+    "server.pushWikiMaintenanceFailingBody" to listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds.")),
+    "server.pushWikiMaintenanceFailingBodyWithError" to listOf(Node.Arg("title"), Node.Text(": nothing new reaches the wiki until a run succeeds. Last error: "), Node.Arg("error")),
+    "server.pushFeishuEventEngineSignedOut" to listOf(Node.Text("Engine signed out")),
+    "server.pushFeishuEventAccountNeedsAction" to listOf(Node.Text("Account needs action")),
+    "server.pushFeishuEventClaudeRegionBlocked" to listOf(Node.Text("Claude is not available on this runner")),
+    "server.pushFeishuEventRunnerUpdating" to listOf(Node.Text("Runner updating")),
+    "server.pushFeishuEventRunnerOffline" to listOf(Node.Text("Runner offline")),
+    "server.pushFeishuEventRunnerOnline" to listOf(Node.Text("Runner back online")),
+    "server.pushFeishuEventConfirmationRaised" to listOf(Node.Text("Coordinator raised this for your decision")),
+    "server.pushFeishuEventConfirmationProblems" to listOf(Node.Text("Problems found after you confirmed")),
+    "server.pushFeishuEventOwnerRequest" to listOf(Node.Text("Request for you")),
+    "server.pushFeishuEventCrossingRequest" to listOf(Node.Text("Cross-project request")),
+    "server.pushFeishuEventDecisionCard" to listOf(Node.Text("Decision for you")),
+    "server.pushFeishuEventWatchMatched" to listOf(Node.Text("Watch matched")),
+    "server.pushFeishuEventLoopMissed" to listOf(Node.Text("Wakeup loop missed")),
+    "server.pushFeishuEventWakeupDropped" to listOf(Node.Text("Scheduled wakeup dropped")),
+    "server.pushFeishuEventWikiReviewModeManual" to listOf(Node.Text("Wiki switched to Manual")),
+    "server.pushFeishuEventWikiReviewModeTiered" to listOf(Node.Text("Wiki extraction paused for cooldown")),
+    "server.pushFeishuEventWikiMaintenanceFailing" to listOf(Node.Text("Wiki maintenance needs attention")),
+    "server.pushFeishuEventProjectOrphan" to listOf(Node.Text("Nobody has this")),
+    "server.pushFeishuEventHeldMessage" to listOf(Node.Text("Message not sent")),
+    "server.pushFeishuEventLandingAwaitingOwner" to listOf(Node.Text("Merge approval needed")),
+    "server.pushFeishuEventSchedule" to listOf(Node.Text("Scheduled task")),
+    "server.pushFeishuEventCondition" to listOf(Node.Text("Condition")),
+    "server.pushFeishuEventDefault" to listOf(Node.Text("Orbit alert")),
+    "server.pushSettleFinished" to listOf(Node.Text("Finished")),
+    "server.pushSettleFailed" to listOf(Node.Text("Failed")),
+    "server.pushSettleFailedWithError" to listOf(Node.Text("Failed · "), Node.Arg("excerpt")),
+    "server.pushOwnerItemMergeTitle" to listOf(Node.Text("Merge "), Node.Arg("source"), Node.Text(" into "), Node.Arg("upstream"), Node.Text("?")),
+    "server.pushOwnerItemMergeBody" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))), Node.Text(" passed checks on the combined tree")),
+    "server.pushOwnerItemCoordinatorQuestionTitle" to listOf(Node.Text("The coordinator has a question")),
+    "server.pushOwnerItemFusePausedTitle" to listOf(Node.Text("The coordinator paused itself")),
+    "server.pushOwnerItemLandedWithoutConfirmationTitle" to listOf(Node.Text("Landed without your confirmation")),
+    "server.pushOwnerItemEscalatedLeaseExpired" to listOf(Node.Text("Now yours — no report from the runner for "), Node.Arg("minutes"), Node.Text("m")),
+    "server.pushOwnerItemEscalatedCoordinatorEnded" to listOf(Node.Text("Now yours — the coordinator conversation ended")),
+    "server.pushOwnerItemEscalatedChainLimit" to listOf(Node.Text("Now yours — the 3rd failure in this chain")),
+    "server.pushOwnerItemEscalatedHandedOver" to listOf(Node.Text("Now yours — the coordinator handed it over")),
+    "server.pushOwnerItemEscalatedNoCoordinator" to listOf(Node.Text("Now yours — this project has no coordinator")),
+    "server.pushOwnerItemEscalatedUnreachable" to listOf(Node.Text("Now yours — the coordinator can’t take messages")),
+    "server.pushOwnerItemEscalatedNoOneActed" to listOf(Node.Text("Now yours — no one acted on this for "), Node.Arg("span")),
+    "server.pushOwnerItemWaitedAWhile" to listOf(Node.Text("a while")),
+    "server.pushSpanSeconds" to listOf(Node.Arg("count"), Node.Text("s")),
+    "server.pushSpanMinutes" to listOf(Node.Arg("count"), Node.Text("m")),
+    "server.pushSpanHours" to listOf(Node.Arg("count"), Node.Text("h")),
+    "server.pushSpanHoursMinutes" to listOf(Node.Arg("hours"), Node.Text("h "), Node.Arg("minutes"), Node.Text("m")),
+    "server.pushSpanDays" to listOf(Node.Arg("count"), Node.Text("d")),
+    "server.pushSpanDaysHours" to listOf(Node.Arg("days"), Node.Text("d "), Node.Arg("hours"), Node.Text("h")),
+    "server.pushCoordinatorHealthNoCoordinator" to listOf(Node.Text("Now yours — this project has no coordinator")),
+    "server.pushCoordinatorHealthSessionDeleted" to listOf(Node.Text("Now yours — coordinator session was deleted")),
+    "server.pushCoordinatorHealthSessionFailed" to listOf(Node.Text("Now yours — coordinator session failed")),
+    "server.pushCoordinatorHealthSessionEnded" to listOf(Node.Text("Now yours — the coordinator conversation ended")),
+    "server.pushCoordinatorHealthRunnerOffline" to listOf(Node.Text("Now yours — coordinator runner offline "), Node.Arg("op"), Node.Text("15m")),
+    "server.pushCoordinatorHealthIdleNoActivity" to listOf(Node.Text("Now yours — coordinator idle with no activity for "), Node.Arg("window")),
+    "server.pushFuseSelfStartedTurns" to listOf(Node.Text("It started "), Node.Arg("observed"), Node.Text(" turns on its own today — the limit is "), Node.Arg("limit")),
+    "server.pushFuseSessionsOpened" to listOf(Node.Text("It opened "), Node.Arg("observed"), Node.Text(" sessions today — the limit is "), Node.Arg("limit")),
+    "server.pushFuseSuccessorRetries" to listOf(Node.Text("It retried one piece of work "), Node.Arg("observed"), Node.Text(" times — the limit is "), Node.Arg("limit")),
+    "server.pushFuseDefault" to listOf(Node.Text("It spent "), Node.Arg("observed"), Node.Text(" of the "), Node.Arg("limit"), Node.Text(" it may spend on its own today")),
+    "server.pushCrossingTakeOut" to listOf(Node.Text("Take a task out of “"), Node.Arg("from"), Node.Text("”?")),
+    "server.pushCrossingMoveBetween" to listOf(Node.Text("Move a task from “"), Node.Arg("from"), Node.Text("” to “"), Node.Arg("to"), Node.Text("”?")),
+    "server.pushCrossingAskWork" to listOf(Node.Text("“"), Node.Arg("from"), Node.Text("” asks for work in “"), Node.Arg("to"), Node.Text("”")),
+    "server.pushOwnerCardEvidence" to listOf(Node.Text("Does this evidence settle the task? · Revision "), Node.Arg("revision")),
+    "server.pushOwnerCardOwnerConfirmation" to listOf(Node.Text("Waiting for your confirmation")),
+    "server.pushOwnerCardCriteriaDecision" to listOf(Node.Text("A criteria change is waiting for your decision")),
+    "server.pushOwnerCardStandardSet" to listOf(Node.Text("Confirm the new criteria?")),
+    "server.pushOwnerCardDoneRequest" to listOf(Node.Text("Is this project done?")),
+    "server.pushOwnerCardRecordAsDone" to listOf(Node.Text("This project looks finished · Record it as done?")),
+    "server.pushOwnerCardScheduleDefaultTitle" to listOf(Node.Text("Scheduled task")),
+    "server.pushOwnerCardScheduleCreate" to listOf(Node.Text("Create scheduled task?")),
+    "server.pushOwnerCardScheduleUpdate" to listOf(Node.Text("A change to this scheduled task is waiting for you")),
+    "server.pushOwnerRequestDecision" to listOf(Node.Text("Decision needed")),
+    "server.pushOwnerRequestSecret" to listOf(Node.Text("Secret needed")),
+    "server.pushOwnerRequestManualStep" to listOf(Node.Text("Action needed")),
+    "server.pushOwnerRequestConfirm" to listOf(Node.Text("Please confirm")),
+    "server.pushOwnerRequestWikiCreate" to listOf(Node.Text("Create a wiki?")),
+    "server.pushOwnerRequestSettingsChange" to listOf(Node.Text("Confirm settings")),
+    "server.pushOwnerRequestBrowserSignIn" to listOf(Node.Text("Sign in needed")),
+    "server.pushOwnerRequestChange" to listOf(Node.Text("Setting change")),
+    "server.pushOwnerRequestProjectReopen" to listOf(Node.Text("Reopen project?")),
+    "server.pushOwnerRequestGitIdentity" to listOf(Node.Text("Git name and email needed")),
+    "server.pushOwnerRequestLandingPolicyChange" to listOf(Node.Text("Landing policy change")),
+    "server.pushAccountHealthUnclassified" to listOf(Node.Arg("product"), Node.Text(" failed to start "), Node.Arg("count"), Node.Text(" runs on this account. Orbit is using your other accounts.")),
+    "server.pushAccountHealthClassified" to listOf(Node.Arg("product"), Node.Text(" can't run on this account. Orbit is using your other accounts and tries this one again from time to time.")),
+    "server.pushAccountHealthClassifiedWithSaid" to listOf(Node.Arg("product"), Node.Text(" can't run on this account: \""), Node.Arg("said"), Node.Text("\". Orbit is using your other accounts and tries this one again from time to time.")),
+    "server.pushClaudeRegionBlocked" to listOf(Node.Text("Claude Code can’t use Anthropic on "), Node.Arg("machine"), Node.Text(" — its connection is now in "), Node.Arg("region"), Node.Text(". Sessions on Anthropic accounts or keys there wait until you switch provider or move them.")),
+    "server.pushOrphanCoordinatorEndedTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": paused")),
+    "server.pushOrphanCoordinatorEndedException" to listOf(Node.Text("Its coordinator has ended and an exception is waiting for it.")),
+    "server.pushOrphanCoordinatorEndedEvidence" to listOf(Node.Text("Its coordinator has ended and evidence is waiting for it.")),
+    "server.pushOrphanNobodyHasThisTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": nobody has this")),
+    "server.pushOrphanLineBlockedTitle" to listOf(Node.Arg("projectTitle"), Node.Text(": a landing line is still blocked")),
+    "server.pushOrphanLineBlockedBody" to listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("” has held the landings of "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" other task")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" other tasks")))), Node.Text(" for "), Node.Arg("heldSpan"), Node.Text(", and the run that must act on it went idle. The coordinator was told "), Node.Arg("toldSpan"), Node.Text(" ago.")),
+    "server.pushScheduleOverBudgetTitle" to listOf(Node.Arg("title"), Node.Text(" skipped a run")),
+    "server.pushScheduleOverBudgetBody" to listOf(Node.Text("A run was not started: it had already started "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs")))), Node.Text(" in the past 7 days, as many as you allowed. Its slots run again as older runs leave the 7 days; Run now still starts one.")),
+    "server.pushScheduleFailedTitle" to listOf(Node.Arg("title"), Node.Text(" failed")),
+    "server.pushScheduleFailedTitleInARow" to listOf(Node.Arg("title"), Node.Text(" failed "), Node.Arg("count"), Node.Text(" runs in a row")),
+    "server.pushScheduleFailedBody" to listOf(Node.Text("The last run "), Node.Arg("reason"), Node.Text(". It keeps running until you pause it.")),
+    "server.pushScheduleFailureRunnerUnavailable" to listOf(Node.Text("found no runner online")),
+    "server.pushScheduleFailureRunnerFull" to listOf(Node.Text("waited for a full runner until its window closed")),
+    "server.pushScheduleFailureQuota" to listOf(Node.Text("hit the engine's usage limit")),
+    "server.pushScheduleFailureEngineCrashedBeforeStart" to listOf(Node.Text("stopped before its engine started")),
+    "server.pushScheduleFailureReportedFailed" to listOf(Node.Text("reported a failure")),
+    "server.pushScheduleFailureNoReport" to listOf(Node.Text("ended without a report")),
+    "server.pushScheduleFailureEngineCrashed" to listOf(Node.Text("ended when its engine stopped")),
+    "server.pushScheduleFailureApprovalTimeout" to listOf(Node.Text("waited 2 hours for an approval with no answer")),
+    "server.pushScheduleFailureRunLimit" to listOf(Node.Text("ran past its run limit")),
+    "server.pushScheduleFailureCancelledByOwner" to listOf(Node.Text("was stopped by you")),
+    "server.pushScheduleFailureOverBudget" to listOf(Node.Text("was over what you allowed this week")),
+    "server.pushScheduleFailureLandingFailed" to listOf(Node.Text("could not land on main")),
+    "server.pushScheduleFailureRanEarly" to listOf(Node.Text("ran early by Run now")),
+    "server.pushScheduleFailureReportedFailedWithSummary" to listOf(Node.Text("reported a failure: "), Node.Arg("summary")),
+    "server.pushScheduleFailureLandingFailedWithSummary" to listOf(Node.Text("could not land on main: "), Node.Arg("summary")),
+    "server.pushScheduleHeldTitle" to listOf(Node.Arg("title"), Node.Text(" is held")),
+    "server.pushScheduleHeldBody" to listOf(Node.Text("It could not start on "), Node.Arg("when"), Node.Text(": "), Node.Arg("reason"), Node.Text(". Nothing runs until "), Node.Arg("until"), Node.Text(" and you resume.")),
+    "server.pushScheduleHeldWorkspaceNotOwnedClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is no longer yours")),
+    "server.pushScheduleHeldWorkspaceNotOwnedUntil" to listOf(Node.Text("it is yours again")),
+    "server.pushScheduleHeldWorkspaceDeletedClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" was deleted")),
+    "server.pushScheduleHeldWorkspaceDeletedUntil" to listOf(Node.Text("it runs in another workspace")),
+    "server.pushScheduleHeldWorkspaceDisabledClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" is disabled")),
+    "server.pushScheduleHeldWorkspaceDisabledUntil" to listOf(Node.Text("it is enabled")),
+    "server.pushScheduleHeldAgentMissingClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" no longer exists")),
+    "server.pushScheduleHeldAgentMissingInWorkspaceClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" no longer exists")),
+    "server.pushScheduleHeldAgentMissingUntil" to listOf(Node.Text("it has an agent")),
+    "server.pushScheduleHeldAgentDisabledClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" is disabled")),
+    "server.pushScheduleHeldAgentDisabledInWorkspaceClause" to listOf(Node.Text("the agent \""), Node.Arg("agent"), Node.Text("\" in workspace "), Node.Arg("workspace"), Node.Text(" is disabled")),
+    "server.pushScheduleHeldAgentDisabledUntil" to listOf(Node.Text("it is enabled")),
+    "server.pushScheduleHeldOutsideEnvelopeClause" to listOf(Node.Text("it no longer fits what you allowed")),
+    "server.pushScheduleHeldOutsideEnvelopeUntil" to listOf(Node.Text("you allow it")),
+    "server.pushScheduleHeldAccessNotEnforceableClause" to listOf(Node.Text("the engine it would run on cannot enforce its access level")),
+    "server.pushScheduleHeldAccessNotEnforceableUntil" to listOf(Node.Text("it runs on an engine that can")),
+    "server.pushScheduleHeldModeWiderClause" to listOf(Node.Text("your account's default permission mode is narrower than its runs use (set it to Default in Settings "), Node.Arg("sep"), Node.Text(" General)")),
+    "server.pushScheduleHeldModeWiderUntil" to listOf(Node.Text("your default mode allows it")),
+    "server.pushScheduleHeldNoRepositoryClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has no repository")),
+    "server.pushScheduleHeldNoRepositoryUntil" to listOf(Node.Text("it has one")),
+    "server.pushScheduleHeldSessionRefusedClause" to listOf(Node.Text("its run's session could not be opened")),
+    "server.pushScheduleHeldSessionRefusedUntil" to listOf(Node.Text("that is fixed")),
+    "server.pushScheduleHeldWorktreeDisabledClause" to listOf(Node.Text("the workspace "), Node.Arg("workspace"), Node.Text(" has worktrees disabled")),
+    "server.pushScheduleHeldWorktreeDisabledUntil" to listOf(Node.Text("worktrees are enabled")),
+    "server.pushScheduleHeldDefaultAgent" to listOf(Node.Text("its agent")),
+    "server.pushScheduleHeldDefaultWorkspace" to listOf(Node.Text("its workspace")),
+    "server.pushScheduleApprovalTitle" to listOf(Node.Arg("title"), Node.Text(" wants to run a command")),
+    "server.pushScheduleApprovalBody" to listOf(Node.Text("If nobody answers by "), Node.Arg("deadline"), Node.Text(" this run fails; the next one starts "), Node.Arg("next"), Node.Text(".")),
+    "server.pushScheduleWidenTitleLand" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" land on main?")),
+    "server.pushScheduleWidenTitleAccessLevel" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" open PRs?")),
+    "server.pushScheduleWidenTitleRunsPerWeek" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run more often?")),
+    "server.pushScheduleWidenTitleWorkspace" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run in "), Node.Arg("workspace"), Node.Text("?")),
+    "server.pushScheduleWidenTitleProbeCommand" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" check with a new command?")),
+    "server.pushScheduleWidenTitleDiagnosticCommands" to listOf(Node.Text("Let "), Node.Arg("title"), Node.Text(" run new diagnostic commands?")),
+    "server.pushScheduleWidenBody" to listOf(Node.Arg("reason"), Node.Text(" Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked")),
+    "server.pushScheduleWidenBodyNoReason" to listOf(Node.Text("Now: "), Node.Arg("now"), Node.Text(". Asked: "), Node.Arg("asked")),
+    "server.pushScheduleFiringTitle" to listOf(Node.Arg("title"), Node.Text(": "), Node.Arg("condition"), Node.Text(", read "), Node.Arg("reading")),
+    "server.pushScheduleFiringTitleFallback" to listOf(Node.Arg("title"), Node.Text(": its condition fired")),
+    "server.pushScheduleFiringBodyChangedFallback" to listOf(Node.Text("The condition fired and the run reported a change.")),
+    "server.pushScheduleFiringBodyNoChange" to listOf(Node.Text("The condition fired and the run found nothing to report.")),
+    "server.pushScheduleFiringBodyNoChangeWithSummary" to listOf(Node.Text("The condition fired and the run found nothing to report. "), Node.Arg("summary")),
+    "server.pushScheduleGoalReachedTitle" to listOf(Node.Arg("title"), Node.Text(" ended itself")),
+    "server.pushScheduleGoalReachedBody" to listOf(Node.Text("A run found nothing left to watch and ended this scheduled task. Undo resumes it.")),
+    "server.pushScheduleReportedLateTitle" to listOf(Node.Arg("title"), Node.Text(" reported after all")),
+    "server.pushSchedulePlannedEndBody" to listOf(Node.Text("Stopped as planned after "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" run")), "other" to listOf(Node.Arg("runs"), Node.Text(" runs"))))),
+    "server.pushScheduleOnceMissedTitle" to listOf(Node.Arg("title"), Node.Text(" did not run")),
+    "server.pushScheduleOnceMissedBody" to listOf(Node.Text("Its one run was missed, and nothing else will run.")),
+    "server.pushScheduleDateToday" to listOf(Node.Text("today")),
+    "server.pushScheduleDateTomorrow" to listOf(Node.Text("tomorrow")),
+    "server.pushScheduleDateYesterday" to listOf(Node.Text("yesterday")),
+    "server.pushScheduleDateAt" to listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time")),
+    "server.pushConditionAgeMinutes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" minute")), "other" to listOf(Node.Arg("count"), Node.Text(" minutes"))))),
+    "server.pushConditionAgeHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours"))))),
+    "server.pushConditionAgeDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days"))))),
+    "server.pushConditionReasonTimeout" to listOf(Node.Text("The check timed out "), Node.Arg("count"), Node.Text(" times in a row.")),
+    "server.pushConditionReasonError" to listOf(Node.Text("The check failed "), Node.Arg("count"), Node.Text(" times in a row.")),
+    "server.pushConditionReasonRunnerOffline" to listOf(Node.Text("No reading has arrived for "), Node.Arg("age"), Node.Text(": its runner may be offline.")),
+    "server.pushConditionReasonRunnerAsleep" to listOf(Node.Text("Its runner is asleep, so nothing is checking it.")),
+    "server.pushConditionLastReading" to listOf(Node.Text("The last reading was "), Node.Arg("reading"), Node.Text(", "), Node.Arg("age"), Node.Text(" ago.")),
+    "server.pushConditionNeverRead" to listOf(Node.Text("It has not been read yet.")),
+    "server.pushConditionUnknownTitle" to listOf(Node.Text("Can't read: "), Node.Arg("text")),
+    "server.pushConditionUnknownBody" to listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last")),
+    "server.pushConditionStillWaitingTitle" to listOf(Node.Text("Still waiting for "), Node.Arg("text"), Node.Text(". Keep waiting?")),
+    "server.pushConditionStillWaitingBody" to listOf(Node.Text("It has not held in "), Node.Arg("days"), Node.Text(" days.")),
+    "server.emailAdminDefaultName" to listOf(Node.Text("An administrator")),
+    "server.emailWelcomeSubject" to listOf(Node.Text("Welcome to Orbit, "), Node.Arg("firstName")),
+    "server.emailWelcomeHeading" to listOf(Node.Text("Your Orbit account is ready")),
+    "server.emailWelcomeIntro" to listOf(Node.Text("Hi "), Node.Arg("firstName"), Node.Text(", an account for "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" is open on "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(". "), Node.Arg("signInLine")),
+    "server.emailWelcomeSignInGoogle" to listOf(Node.Text("Sign in with Google, using that same address.")),
+    "server.emailWelcomeSignInAdminPassword" to listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with this email address and the password "), Node.Arg("admin"), Node.Text(" gave you.")),
+    "server.emailWelcomeSignInAdminPasswordless" to listOf(Node.Arg("admin"), Node.Text(" added you to Orbit. Sign in with Google, using this address.")),
+    "server.emailWelcomeCta" to listOf(Node.Text("Open Orbit")),
+    "server.emailWelcomeCtaText" to listOf(Node.Text("Open Orbit: "), Node.Arg("origin")),
+    "server.emailWelcomeStep1ManagedTitle" to listOf(Node.Text("Your runner is being prepared")),
+    "server.emailWelcomeStep1ManagedBody" to listOf(Node.Text("Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install.")),
+    "server.emailWelcomeStep1SelfTitle" to listOf(Node.Text("Connect a computer")),
+    "server.emailWelcomeStep1SelfBody" to listOf(Node.Text("Install the runner from Settings → Runners. Your agents run there, with that machine's access.")),
+    "server.emailWelcomeStep2Title" to listOf(Node.Text("Start your first session")),
+    "server.emailWelcomeStep2Body" to listOf(Node.Text("Pick a workspace, describe what you want done, and an agent starts working on it.")),
+    "server.emailWelcomeStep3Title" to listOf(Node.Text("Keep an eye on it from anywhere")),
+    "server.emailWelcomeStep3Body" to listOf(Node.Text("Turn tasks into tracked work and get notified when an agent needs you.")),
+    "server.emailWelcomeFooter" to listOf(Node.Text("You are receiving this one-time email because an account was created for "), Node.Arg("email"), Node.Text(" on "), Node.Arg("host"), Node.Text(". If that wasn't you, reply to this email to reach the administrator.")),
+    "server.emailSessionInviteUntitledSession" to listOf(Node.Text("Untitled session")),
+    "server.emailSessionInviteSubject" to listOf(Node.Arg("owner"), Node.Text(" invited you to reply in “"), Node.Arg("title"), Node.Text("”")),
+    "server.emailSessionInviteBody" to listOf(Node.Arg("owner"), Node.Text(" invited you to a conversation on Orbit. You can read it and send messages; they go to "), Node.Arg("owner"), Node.Text("’s agent and run on "), Node.Arg("owner"), Node.Text("’s machine.")),
+    "server.emailSessionInviteCta" to listOf(Node.Text("Open conversation")),
+    "server.emailSessionInviteCtaText" to listOf(Node.Text("Open conversation: "), Node.Arg("link")),
+    "server.emailSessionInviteOrOpen" to listOf(Node.Text("Or open "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
+    "server.emailSessionInviteSignIn" to listOf(Node.Text("Sign in as "), Node.Arg("email"), Node.Text(" to open it.")),
     "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" setting?")), "other" to listOf(Node.Text("Change "), Node.Arg("count"), Node.Text(" settings?"))))),
     "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("Sign in to "), Node.Arg("site")),
     "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("Create a wiki for "), Node.Arg("repository"), Node.Text("?")),
@@ -423,6 +885,237 @@ internal val serverEn: Map<String, List<Node>> = mapOf(
 
 internal val serverZhHans: Map<String, List<Node>> = mapOf(
     "server.notFound" to listOf(Node.Text("未找到")),
+    "server.pushRunnerDefaultName" to listOf(Node.Text("你的运行器")),
+    "server.pushRunnerOffline" to listOf(Node.Arg("machine"), Node.Text(" 已离线：Orbit 已 5 分钟未收到其心跳。在其恢复前，该机器上的会话无法运行。")),
+    "server.pushRunnerOnline" to listOf(Node.Arg("machine"), Node.Text(" 已恢复在线。")),
+    "server.pushHeldMessage" to listOf(Node.Text("你的消息未发送：无法完成翻译。")),
+    "server.pushApprovalBody" to listOf(Node.Text("需要你回复 · "), Node.Arg("toolName")),
+    "server.pushApprovalBodyFallback" to listOf(Node.Text("未经协调者审核 · 需要你回复 · "), Node.Arg("toolName")),
+    "server.pushAgentMessageFallback" to listOf(Node.Text("未经协调者审核 · "), Node.Arg("body")),
+    "server.pushEngineSignedOut" to listOf(Node.Arg("engine"), Node.Text(" 已退出登录——在你重新登录前，此运行器上的会话无法启动。")),
+    "server.pushProjectDoneTitle" to listOf(Node.Arg("title"), Node.Text(" 已完成")),
+    "server.pushProjectDoneBody" to listOf(Node.Text("Orbit 已记录完成：全部 "), Node.Arg("count"), Node.Text(" 项验收标准已满足并合入主分支。")),
+    "server.pushLandingGateFlagged" to listOf(Node.Text("策略门控已标记合入 "), Node.Arg("branch"), Node.Text(" 的变更为待你审核")),
+    "server.pushLandingReadyToApprove" to listOf(Node.Text("待审批合入 "), Node.Arg("branch"), Node.Text("（"), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("）")),
+    "server.pushConfirmationRaisedWithCount" to listOf(Node.Text("协调者已提交此项待你决定 · "), Node.Arg("count"), Node.Text(" 项待决")),
+    "server.pushConfirmationRaised" to listOf(Node.Text("协调者已提交此项待你确认")),
+    "server.pushConfirmationProblems" to listOf(Node.Text("你确认后发现了 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个问题")), "other" to listOf(Node.Arg("count"), Node.Text(" 个问题"))))),
+    "server.pushWatchMatchedTitle" to listOf(Node.Text("监听已触发")),
+    "server.pushWakeupReasonRunnerOffline" to listOf(Node.Text("运行器已离线")),
+    "server.pushWakeupReasonSessionFailed" to listOf(Node.Text("会话已失败")),
+    "server.pushWakeupReasonTurnQueued" to listOf(Node.Text("该轮次正在排队，尚未开始")),
+    "server.pushLoopMissedBody" to listOf(Node.Text("唤醒循环漏过了 "), Node.Plural("ticks", mapOf("one" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")), "other" to listOf(Node.Arg("ticks"), Node.Text(" 次触发")))), Node.Text("："), Node.Arg("reason"), Node.Text("。")),
+    "server.pushWakeupDroppedBody" to listOf(Node.Text("定时唤醒已丢弃："), Node.Arg("reason"), Node.Text("。")),
+    "server.pushWikiReviewModeManualTitle" to listOf(Node.Text("知识库已切换为手动审核")),
+    "server.pushWikiReviewModeManualBody" to listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 次抽检中有 "), Node.Arg("rejected"), Node.Text(" 次被驳回，因此在你切换回自动模式前，所有变更均需由你审核后才会生效。")),
+    "server.pushWikiVerificationTrippedTitle" to listOf(Node.Text("知识库提取已暂停冷却")),
+    "server.pushWikiVerificationTrippedBody" to listOf(Node.Arg("title"), Node.Text("：最近 "), Node.Arg("window"), Node.Text(" 条已验证的维护提案中有 "), Node.Arg("unsupported"), Node.Text(" 条在来源中无依据，因此维护提取已暂停进入冷却期，自动验证与质疑分诊仍保持开启。")),
+    "server.pushWikiMemoryWritesQuietTitle" to listOf(Node.Text("知识库维护连续 "), Node.Arg("runs"), Node.Text(" 次运行未检测到记忆写入")),
+    "server.pushWikiMemoryWritesQuietBody" to listOf(Node.Arg("title"), Node.Text("：已读取 Claude 会话，但没有任何会话写入记忆文件。Claude 保存记忆文件的方式可能已发生变化。")),
+    "server.pushWikiRepositoryAttentionTitle" to listOf(Node.Text("知识库代码检查已暂停 "), Node.Arg("runs"), Node.Text(" 次运行")),
+    "server.pushWikiRepositoryAttentionBody" to listOf(Node.Arg("title"), Node.Text("："), Node.Arg("detail"), Node.Text("。请在知识库设置中修复。")),
+    "server.pushWikiMaintenanceFailingTitle" to listOf(Node.Text("知识库维护已连续失败 "), Node.Arg("failures"), Node.Text(" 次")),
+    "server.pushWikiMaintenanceFailingBody" to listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。")),
+    "server.pushWikiMaintenanceFailingBodyWithError" to listOf(Node.Arg("title"), Node.Text("：在有一次运行成功前，新内容不会写入知识库。最近一次错误："), Node.Arg("error")),
+    "server.pushFeishuEventEngineSignedOut" to listOf(Node.Text("引擎已退出登录")),
+    "server.pushFeishuEventAccountNeedsAction" to listOf(Node.Text("账号需要处理")),
+    "server.pushFeishuEventClaudeRegionBlocked" to listOf(Node.Text("此运行器无法使用 Claude")),
+    "server.pushFeishuEventRunnerUpdating" to listOf(Node.Text("运行器正在更新")),
+    "server.pushFeishuEventRunnerOffline" to listOf(Node.Text("运行器已离线")),
+    "server.pushFeishuEventRunnerOnline" to listOf(Node.Text("运行器已恢复在线")),
+    "server.pushFeishuEventConfirmationRaised" to listOf(Node.Text("协调者已提交此项待你决定")),
+    "server.pushFeishuEventConfirmationProblems" to listOf(Node.Text("你确认后发现了问题")),
+    "server.pushFeishuEventOwnerRequest" to listOf(Node.Text("待你处理的请求")),
+    "server.pushFeishuEventCrossingRequest" to listOf(Node.Text("跨项目请求")),
+    "server.pushFeishuEventDecisionCard" to listOf(Node.Text("待你决定的事项")),
+    "server.pushFeishuEventWatchMatched" to listOf(Node.Text("监听已触发")),
+    "server.pushFeishuEventLoopMissed" to listOf(Node.Text("唤醒循环漏触发")),
+    "server.pushFeishuEventWakeupDropped" to listOf(Node.Text("定时唤醒已丢弃")),
+    "server.pushFeishuEventWikiReviewModeManual" to listOf(Node.Text("知识库已切换为手动审核")),
+    "server.pushFeishuEventWikiReviewModeTiered" to listOf(Node.Text("知识库提取已暂停冷却")),
+    "server.pushFeishuEventWikiMaintenanceFailing" to listOf(Node.Text("知识库维护需要关注")),
+    "server.pushFeishuEventProjectOrphan" to listOf(Node.Text("无人接手此项")),
+    "server.pushFeishuEventHeldMessage" to listOf(Node.Text("消息未发送")),
+    "server.pushFeishuEventLandingAwaitingOwner" to listOf(Node.Text("需要合并审批")),
+    "server.pushFeishuEventSchedule" to listOf(Node.Text("定时任务")),
+    "server.pushFeishuEventCondition" to listOf(Node.Text("条件触发")),
+    "server.pushFeishuEventDefault" to listOf(Node.Text("Orbit 提醒")),
+    "server.pushSettleFinished" to listOf(Node.Text("已完成")),
+    "server.pushSettleFailed" to listOf(Node.Text("失败")),
+    "server.pushSettleFailedWithError" to listOf(Node.Text("失败 · "), Node.Arg("excerpt")),
+    "server.pushOwnerItemMergeTitle" to listOf(Node.Text("将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("upstream"), Node.Text("？")),
+    "server.pushOwnerItemMergeBody" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))), Node.Text("已通过合并代码树检查")),
+    "server.pushOwnerItemCoordinatorQuestionTitle" to listOf(Node.Text("协调者有一个问题")),
+    "server.pushOwnerItemFusePausedTitle" to listOf(Node.Text("协调者已自行暂停")),
+    "server.pushOwnerItemLandedWithoutConfirmationTitle" to listOf(Node.Text("未经你确认已合入")),
+    "server.pushOwnerItemEscalatedLeaseExpired" to listOf(Node.Text("已转交给你——运行器已 "), Node.Arg("minutes"), Node.Text(" 分钟未上报")),
+    "server.pushOwnerItemEscalatedCoordinatorEnded" to listOf(Node.Text("已转交给你——协调者会话已结束")),
+    "server.pushOwnerItemEscalatedChainLimit" to listOf(Node.Text("已转交给你——此链路第 3 次失败")),
+    "server.pushOwnerItemEscalatedHandedOver" to listOf(Node.Text("已转交给你——协调者已移交给你")),
+    "server.pushOwnerItemEscalatedNoCoordinator" to listOf(Node.Text("已转交给你——此项目没有协调者")),
+    "server.pushOwnerItemEscalatedUnreachable" to listOf(Node.Text("已转交给你——协调者无法接收消息")),
+    "server.pushOwnerItemEscalatedNoOneActed" to listOf(Node.Text("已转交给你——已等待 "), Node.Arg("span"), Node.Text(" 无人处理")),
+    "server.pushOwnerItemWaitedAWhile" to listOf(Node.Text("一段时间")),
+    "server.pushSpanSeconds" to listOf(Node.Arg("count"), Node.Text(" 秒")),
+    "server.pushSpanMinutes" to listOf(Node.Arg("count"), Node.Text(" 分钟")),
+    "server.pushSpanHours" to listOf(Node.Arg("count"), Node.Text(" 小时")),
+    "server.pushSpanHoursMinutes" to listOf(Node.Arg("hours"), Node.Text(" 小时 "), Node.Arg("minutes"), Node.Text(" 分钟")),
+    "server.pushSpanDays" to listOf(Node.Arg("count"), Node.Text(" 天")),
+    "server.pushSpanDaysHours" to listOf(Node.Arg("days"), Node.Text(" 天 "), Node.Arg("hours"), Node.Text(" 小时")),
+    "server.pushCoordinatorHealthNoCoordinator" to listOf(Node.Text("已转交给你——此项目没有协调者")),
+    "server.pushCoordinatorHealthSessionDeleted" to listOf(Node.Text("已转交给你——协调者会话已被删除")),
+    "server.pushCoordinatorHealthSessionFailed" to listOf(Node.Text("已转交给你——协调者会话失败")),
+    "server.pushCoordinatorHealthSessionEnded" to listOf(Node.Text("已转交给你——协调者会话已结束")),
+    "server.pushCoordinatorHealthRunnerOffline" to listOf(Node.Text("已转交给你——协调者运行器离线 "), Node.Arg("op"), Node.Text("15 分钟")),
+    "server.pushCoordinatorHealthIdleNoActivity" to listOf(Node.Text("已转交给你——协调者已空闲 "), Node.Arg("window"), Node.Text(" 无活动")),
+    "server.pushFuseSelfStartedTurns" to listOf(Node.Text("今天已自主发起 "), Node.Arg("observed"), Node.Text(" 轮对话——上限为 "), Node.Arg("limit")),
+    "server.pushFuseSessionsOpened" to listOf(Node.Text("今天已开启 "), Node.Arg("observed"), Node.Text(" 个会话——上限为 "), Node.Arg("limit")),
+    "server.pushFuseSuccessorRetries" to listOf(Node.Text("同一项工作已重试 "), Node.Arg("observed"), Node.Text(" 次——上限为 "), Node.Arg("limit")),
+    "server.pushFuseDefault" to listOf(Node.Text("今天已使用自主额度 "), Node.Arg("observed"), Node.Text(" / "), Node.Arg("limit")),
+    "server.pushCrossingTakeOut" to listOf(Node.Text("将任务移出“"), Node.Arg("from"), Node.Text("”？")),
+    "server.pushCrossingMoveBetween" to listOf(Node.Text("将任务从“"), Node.Arg("from"), Node.Text("”移至“"), Node.Arg("to"), Node.Text("”？")),
+    "server.pushCrossingAskWork" to listOf(Node.Text("“"), Node.Arg("from"), Node.Text("”请求在“"), Node.Arg("to"), Node.Text("”中执行工作")),
+    "server.pushOwnerCardEvidence" to listOf(Node.Text("这些证据能证明任务已完成吗？· 第 "), Node.Arg("revision"), Node.Text(" 版")),
+    "server.pushOwnerCardOwnerConfirmation" to listOf(Node.Text("等待你的确认")),
+    "server.pushOwnerCardCriteriaDecision" to listOf(Node.Text("有一项验收标准变更等待你决定")),
+    "server.pushOwnerCardStandardSet" to listOf(Node.Text("确认新的验收标准？")),
+    "server.pushOwnerCardDoneRequest" to listOf(Node.Text("这个项目完成了吗？")),
+    "server.pushOwnerCardRecordAsDone" to listOf(Node.Text("此项目看起来已完成 · 标记为已完成？")),
+    "server.pushOwnerCardScheduleDefaultTitle" to listOf(Node.Text("定时任务")),
+    "server.pushOwnerCardScheduleCreate" to listOf(Node.Text("创建定时任务？")),
+    "server.pushOwnerCardScheduleUpdate" to listOf(Node.Text("此定时任务有一项变更等待你确认")),
+    "server.pushOwnerRequestDecision" to listOf(Node.Text("需要决定")),
+    "server.pushOwnerRequestSecret" to listOf(Node.Text("需要密钥")),
+    "server.pushOwnerRequestManualStep" to listOf(Node.Text("需要操作")),
+    "server.pushOwnerRequestConfirm" to listOf(Node.Text("请确认")),
+    "server.pushOwnerRequestWikiCreate" to listOf(Node.Text("创建知识库？")),
+    "server.pushOwnerRequestSettingsChange" to listOf(Node.Text("确认设置")),
+    "server.pushOwnerRequestBrowserSignIn" to listOf(Node.Text("需要登录")),
+    "server.pushOwnerRequestChange" to listOf(Node.Text("设置变更")),
+    "server.pushOwnerRequestProjectReopen" to listOf(Node.Text("重新打开项目？")),
+    "server.pushOwnerRequestGitIdentity" to listOf(Node.Text("需要 Git 名称和邮箱")),
+    "server.pushOwnerRequestLandingPolicyChange" to listOf(Node.Text("合入策略变更")),
+    "server.pushAccountHealthUnclassified" to listOf(Node.Arg("product"), Node.Text(" 在此账号上连续 "), Node.Arg("count"), Node.Text(" 次启动运行失败。Orbit 正在使用你的其他账号。")),
+    "server.pushAccountHealthClassified" to listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行。Orbit 正在使用你的其他账号，并会不定期重试此账号。")),
+    "server.pushAccountHealthClassifiedWithSaid" to listOf(Node.Arg("product"), Node.Text(" 无法在此账号上运行：“"), Node.Arg("said"), Node.Text("”。Orbit 正在使用你的其他账号，并会不定期重试此账号。")),
+    "server.pushClaudeRegionBlocked" to listOf(Node.Text("Claude Code 无法在 "), Node.Arg("machine"), Node.Text(" 上使用 Anthropic——该机器当前连接位于 "), Node.Arg("region"), Node.Text("。使用 Anthropic 账号或密钥的会话将暂停等待，直到你切换提供商或迁移会话。")),
+    "server.pushOrphanCoordinatorEndedTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：已暂停")),
+    "server.pushOrphanCoordinatorEndedException" to listOf(Node.Text("其协调者已结束，且有一项异常正等待处理。")),
+    "server.pushOrphanCoordinatorEndedEvidence" to listOf(Node.Text("其协调者已结束，且有完成证据正等待审核。")),
+    "server.pushOrphanNobodyHasThisTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：无人接手此项")),
+    "server.pushOrphanLineBlockedTitle" to listOf(Node.Arg("projectTitle"), Node.Text("：合入线仍处于阻塞状态")),
+    "server.pushOrphanLineBlockedBody" to listOf(Node.Text("“"), Node.Arg("itemTitle"), Node.Text("”已阻塞其他 "), Node.Plural("otherTasks", mapOf("one" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("otherTasks"), Node.Text(" 个任务")))), Node.Text("的合入达 "), Node.Arg("heldSpan"), Node.Text("，且负责处理的运行已空闲。协调者已于 "), Node.Arg("toldSpan"), Node.Text(" 前收到通知。")),
+    "server.pushScheduleOverBudgetTitle" to listOf(Node.Arg("title"), Node.Text(" 跳过了一次运行")),
+    "server.pushScheduleOverBudgetBody" to listOf(Node.Text("未启动运行：过去 7 天内已启动 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次运行")))), Node.Text("，已达到你的上限。随着较早的运行滑出 7 天窗口，后续计划将恢复执行；手动“立即运行”仍可启动一次。")),
+    "server.pushScheduleFailedTitle" to listOf(Node.Arg("title"), Node.Text(" 失败")),
+    "server.pushScheduleFailedTitleInARow" to listOf(Node.Arg("title"), Node.Text(" 已连续失败 "), Node.Arg("count"), Node.Text(" 次")),
+    "server.pushScheduleFailedBody" to listOf(Node.Text("上次运行"), Node.Arg("reason"), Node.Text("。在你暂停前，它仍会按计划继续运行。")),
+    "server.pushScheduleFailureRunnerUnavailable" to listOf(Node.Text("未找到在线的运行器")),
+    "server.pushScheduleFailureRunnerFull" to listOf(Node.Text("在窗口关闭前一直在等待满载的运行器")),
+    "server.pushScheduleFailureQuota" to listOf(Node.Text("触及引擎使用配额上限")),
+    "server.pushScheduleFailureEngineCrashedBeforeStart" to listOf(Node.Text("在引擎启动前就已停止")),
+    "server.pushScheduleFailureReportedFailed" to listOf(Node.Text("报告了失败")),
+    "server.pushScheduleFailureNoReport" to listOf(Node.Text("结束时未提交报告")),
+    "server.pushScheduleFailureEngineCrashed" to listOf(Node.Text("因引擎停止而结束")),
+    "server.pushScheduleFailureApprovalTimeout" to listOf(Node.Text("等待审批超过 2 小时无回复")),
+    "server.pushScheduleFailureRunLimit" to listOf(Node.Text("超出了运行上限")),
+    "server.pushScheduleFailureCancelledByOwner" to listOf(Node.Text("已被你停止")),
+    "server.pushScheduleFailureOverBudget" to listOf(Node.Text("超出了本周允许的运行次数")),
+    "server.pushScheduleFailureLandingFailed" to listOf(Node.Text("无法合入主分支")),
+    "server.pushScheduleFailureRanEarly" to listOf(Node.Text("已通过“立即运行”提前执行")),
+    "server.pushScheduleFailureReportedFailedWithSummary" to listOf(Node.Text("报告了失败："), Node.Arg("summary")),
+    "server.pushScheduleFailureLandingFailedWithSummary" to listOf(Node.Text("无法合入主分支："), Node.Arg("summary")),
+    "server.pushScheduleHeldTitle" to listOf(Node.Arg("title"), Node.Text(" 已搁置")),
+    "server.pushScheduleHeldBody" to listOf(Node.Text("无法在 "), Node.Arg("when"), Node.Text(" 启动："), Node.Arg("reason"), Node.Text("。在"), Node.Arg("until"), Node.Text("并由你恢复前，不会再运行。")),
+    "server.pushScheduleHeldWorkspaceNotOwnedClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已不再属于你")),
+    "server.pushScheduleHeldWorkspaceNotOwnedUntil" to listOf(Node.Text("该工作区重新归属于你")),
+    "server.pushScheduleHeldWorkspaceDeletedClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已被删除")),
+    "server.pushScheduleHeldWorkspaceDeletedUntil" to listOf(Node.Text("改在其他工作区运行")),
+    "server.pushScheduleHeldWorkspaceDisabledClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已停用")),
+    "server.pushScheduleHeldWorkspaceDisabledUntil" to listOf(Node.Text("该工作区重新启用")),
+    "server.pushScheduleHeldAgentMissingClause" to listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已不存在")),
+    "server.pushScheduleHeldAgentMissingInWorkspaceClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已不存在")),
+    "server.pushScheduleHeldAgentMissingUntil" to listOf(Node.Text("重新配置智能体")),
+    "server.pushScheduleHeldAgentDisabledClause" to listOf(Node.Text("智能体“"), Node.Arg("agent"), Node.Text("”已停用")),
+    "server.pushScheduleHeldAgentDisabledInWorkspaceClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 中的智能体“"), Node.Arg("agent"), Node.Text("”已停用")),
+    "server.pushScheduleHeldAgentDisabledUntil" to listOf(Node.Text("该智能体重新启用")),
+    "server.pushScheduleHeldOutsideEnvelopeClause" to listOf(Node.Text("已超出你允许的范围")),
+    "server.pushScheduleHeldOutsideEnvelopeUntil" to listOf(Node.Text("你重新授权")),
+    "server.pushScheduleHeldAccessNotEnforceableClause" to listOf(Node.Text("目标引擎无法强制执行其访问级别")),
+    "server.pushScheduleHeldAccessNotEnforceableUntil" to listOf(Node.Text("改在支持该级别的引擎上运行")),
+    "server.pushScheduleHeldModeWiderClause" to listOf(Node.Text("你账号的默认权限模式比该任务所需更严格（请在“设置 "), Node.Arg("sep"), Node.Text(" 常规”中设为默认）")),
+    "server.pushScheduleHeldModeWiderUntil" to listOf(Node.Text("你的默认模式允许该权限")),
+    "server.pushScheduleHeldNoRepositoryClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 未绑定代码仓库")),
+    "server.pushScheduleHeldNoRepositoryUntil" to listOf(Node.Text("绑定代码仓库")),
+    "server.pushScheduleHeldSessionRefusedClause" to listOf(Node.Text("无法为本次运行打开会话")),
+    "server.pushScheduleHeldSessionRefusedUntil" to listOf(Node.Text("该问题修复")),
+    "server.pushScheduleHeldWorktreeDisabledClause" to listOf(Node.Text("工作区 "), Node.Arg("workspace"), Node.Text(" 已禁用 worktree")),
+    "server.pushScheduleHeldWorktreeDisabledUntil" to listOf(Node.Text("启用 worktree")),
+    "server.pushScheduleHeldDefaultAgent" to listOf(Node.Text("该智能体")),
+    "server.pushScheduleHeldDefaultWorkspace" to listOf(Node.Text("该工作区")),
+    "server.pushScheduleApprovalTitle" to listOf(Node.Arg("title"), Node.Text(" 请求运行命令")),
+    "server.pushScheduleApprovalBody" to listOf(Node.Text("如果在 "), Node.Arg("deadline"), Node.Text(" 前无人回复，本次运行将失败；下次运行将于 "), Node.Arg("next"), Node.Text(" 开始。")),
+    "server.pushScheduleWidenTitleLand" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 合入主分支？")),
+    "server.pushScheduleWidenTitleAccessLevel" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 创建 PR？")),
+    "server.pushScheduleWidenTitleRunsPerWeek" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 更频繁地运行？")),
+    "server.pushScheduleWidenTitleWorkspace" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 在 "), Node.Arg("workspace"), Node.Text(" 中运行？")),
+    "server.pushScheduleWidenTitleProbeCommand" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 使用新命令进行检查？")),
+    "server.pushScheduleWidenTitleDiagnosticCommands" to listOf(Node.Text("允许 "), Node.Arg("title"), Node.Text(" 运行新的诊断命令？")),
+    "server.pushScheduleWidenBody" to listOf(Node.Arg("reason"), Node.Text(" 当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked")),
+    "server.pushScheduleWidenBodyNoReason" to listOf(Node.Text("当前："), Node.Arg("now"), Node.Text("。请求："), Node.Arg("asked")),
+    "server.pushScheduleFiringTitle" to listOf(Node.Arg("title"), Node.Text("："), Node.Arg("condition"), Node.Text("，读数 "), Node.Arg("reading")),
+    "server.pushScheduleFiringTitleFallback" to listOf(Node.Arg("title"), Node.Text("：触发条件已满足")),
+    "server.pushScheduleFiringBodyChangedFallback" to listOf(Node.Text("条件已触发，且运行报告了变更。")),
+    "server.pushScheduleFiringBodyNoChange" to listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。")),
+    "server.pushScheduleFiringBodyNoChangeWithSummary" to listOf(Node.Text("条件已触发，但本次运行未发现需要报告的内容。"), Node.Arg("summary")),
+    "server.pushScheduleGoalReachedTitle" to listOf(Node.Arg("title"), Node.Text(" 已自动结束")),
+    "server.pushScheduleGoalReachedBody" to listOf(Node.Text("一次运行发现已无内容需要继续监控，已结束此定时任务。撤销可恢复运行。")),
+    "server.pushScheduleReportedLateTitle" to listOf(Node.Arg("title"), Node.Text(" 补交了报告")),
+    "server.pushSchedulePlannedEndBody" to listOf(Node.Text("按计划在运行 "), Node.Plural("runs", mapOf("one" to listOf(Node.Arg("runs"), Node.Text(" 次")), "other" to listOf(Node.Arg("runs"), Node.Text(" 次")))), Node.Text("后停止")),
+    "server.pushScheduleOnceMissedTitle" to listOf(Node.Arg("title"), Node.Text(" 未运行")),
+    "server.pushScheduleOnceMissedBody" to listOf(Node.Text("其一次性运行已错过，之后不会再执行。")),
+    "server.pushScheduleDateToday" to listOf(Node.Text("今天")),
+    "server.pushScheduleDateTomorrow" to listOf(Node.Text("明天")),
+    "server.pushScheduleDateYesterday" to listOf(Node.Text("昨天")),
+    "server.pushScheduleDateAt" to listOf(Node.Arg("day"), Node.Text(" "), Node.Arg("time")),
+    "server.pushConditionAgeMinutes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 分钟")), "other" to listOf(Node.Arg("count"), Node.Text(" 分钟"))))),
+    "server.pushConditionAgeHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时"))))),
+    "server.pushConditionAgeDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天"))))),
+    "server.pushConditionReasonTimeout" to listOf(Node.Text("检查已连续超时 "), Node.Arg("count"), Node.Text(" 次。")),
+    "server.pushConditionReasonError" to listOf(Node.Text("检查已连续失败 "), Node.Arg("count"), Node.Text(" 次。")),
+    "server.pushConditionReasonRunnerOffline" to listOf(Node.Text("已 "), Node.Arg("age"), Node.Text(" 未收到读数：其运行器可能已离线。")),
+    "server.pushConditionReasonRunnerAsleep" to listOf(Node.Text("其运行器正在休眠，当前未执行检查。")),
+    "server.pushConditionLastReading" to listOf(Node.Text("上次读数为 "), Node.Arg("reading"), Node.Text("（"), Node.Arg("age"), Node.Text("前）。")),
+    "server.pushConditionNeverRead" to listOf(Node.Text("尚未读取到任何数值。")),
+    "server.pushConditionUnknownTitle" to listOf(Node.Text("无法读取："), Node.Arg("text")),
+    "server.pushConditionUnknownBody" to listOf(Node.Arg("reason"), Node.Text(" "), Node.Arg("last")),
+    "server.pushConditionStillWaitingTitle" to listOf(Node.Text("仍在等待“"), Node.Arg("text"), Node.Text("”。继续等待吗？")),
+    "server.pushConditionStillWaitingBody" to listOf(Node.Text("已连续 "), Node.Arg("days"), Node.Text(" 天未满足条件。")),
+    "server.emailAdminDefaultName" to listOf(Node.Text("管理员")),
+    "server.emailWelcomeSubject" to listOf(Node.Text("欢迎使用 Orbit，"), Node.Arg("firstName")),
+    "server.emailWelcomeHeading" to listOf(Node.Text("你的 Orbit 账号已就绪")),
+    "server.emailWelcomeIntro" to listOf(Node.Text("你好 "), Node.Arg("firstName"), Node.Text("，你在 "), Node.Tag(1, listOf(Node.Arg("host"))), Node.Text(" 上使用 "), Node.Tag(0, listOf(Node.Arg("email"))), Node.Text(" 的账号已开通。"), Node.Arg("signInLine")),
+    "server.emailWelcomeSignInGoogle" to listOf(Node.Text("请使用该邮箱地址通过 Google 登录。")),
+    "server.emailWelcomeSignInAdminPassword" to listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址以及 "), Node.Arg("admin"), Node.Text(" 提供给你的密码登录。")),
+    "server.emailWelcomeSignInAdminPasswordless" to listOf(Node.Arg("admin"), Node.Text(" 已将你添加到 Orbit。请使用此邮箱地址通过 Google 登录。")),
+    "server.emailWelcomeCta" to listOf(Node.Text("打开 Orbit")),
+    "server.emailWelcomeCtaText" to listOf(Node.Text("打开 Orbit："), Node.Arg("origin")),
+    "server.emailWelcomeStep1ManagedTitle" to listOf(Node.Text("正在为你准备运行器")),
+    "server.emailWelcomeStep1ManagedBody" to listOf(Node.Text("智能体运行在专属机器上。当前部署会为你自动配置，无需手动安装。")),
+    "server.emailWelcomeStep1SelfTitle" to listOf(Node.Text("连接一台电脑")),
+    "server.emailWelcomeStep1SelfBody" to listOf(Node.Text("请在“设置 → 运行器”中安装运行器。你的智能体将在该机器上运行，并使用该机器的权限。")),
+    "server.emailWelcomeStep2Title" to listOf(Node.Text("开启你的第一个会话")),
+    "server.emailWelcomeStep2Body" to listOf(Node.Text("选择一个工作区，描述你想完成的任务，智能体就会开始处理。")),
+    "server.emailWelcomeStep3Title" to listOf(Node.Text("随时随地掌握进度")),
+    "server.emailWelcomeStep3Body" to listOf(Node.Text("将任务转化为可追踪的工作，并在智能体需要你时收到通知。")),
+    "server.emailWelcomeFooter" to listOf(Node.Text("你收到这封一次性邮件，是因为有人在 "), Node.Arg("host"), Node.Text(" 上为 "), Node.Arg("email"), Node.Text(" 创建了账号。如果这不是你本人的操作，请直接回复此邮件联系管理员。")),
+    "server.emailSessionInviteUntitledSession" to listOf(Node.Text("未命名会话")),
+    "server.emailSessionInviteSubject" to listOf(Node.Arg("owner"), Node.Text(" 邀请你在“"), Node.Arg("title"), Node.Text("”中回复")),
+    "server.emailSessionInviteBody" to listOf(Node.Arg("owner"), Node.Text(" 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 "), Node.Arg("owner"), Node.Text(" 的智能体并在 "), Node.Arg("owner"), Node.Text(" 的机器上运行。")),
+    "server.emailSessionInviteCta" to listOf(Node.Text("打开对话")),
+    "server.emailSessionInviteCtaText" to listOf(Node.Text("打开对话："), Node.Arg("link")),
+    "server.emailSessionInviteOrOpen" to listOf(Node.Text("或者打开 "), Node.Tag(0, listOf(Node.Arg("displayLink")))),
+    "server.emailSessionInviteSignIn" to listOf(Node.Text("使用 "), Node.Arg("email"), Node.Text(" 登录即可打开。")),
     "server.ownerRequestTitleSettingsChange" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？")), "other" to listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 项设置？"))))),
     "server.ownerRequestTitleBrowserSignIn" to listOf(Node.Text("登录 "), Node.Arg("site")),
     "server.ownerRequestTitleWikiCreate" to listOf(Node.Text("要为 "), Node.Arg("repository"), Node.Text(" 创建 Wiki 吗？")),
