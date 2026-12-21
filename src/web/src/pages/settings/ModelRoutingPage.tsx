@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { WorkflowReportGroup } from '@orbit/shared';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { ModelTierCell, QualityCell } from '../../components/ModelTiers';
+import { BlockedProviders } from '../../components/SubagentSettings';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
 import { Select } from '../../components/ui/Select';
@@ -34,7 +35,7 @@ import {
   type RunFigures,
   type TierRuns,
 } from '../../lib/routingReport';
-import { modelTierText, priceText, QUALITY_FOOT, subagentTiersQuery, tierText, type ProviderTierRow } from '../../lib/subagentTiers';
+import { modelTierText, priceText, providersCountText, QUALITY_FOOT, subagentTiersQuery, tierText, type ProviderTierRow } from '../../lib/subagentTiers';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../../components/ui/Tooltip';
@@ -66,6 +67,7 @@ export const ROUTING_HINTS = {
  * report; they filter the runs, not the tiers.
  */
 export function ModelRoutingPage() {
+  const [editingProviders, setEditingProviders] = useState(false);
   const { prefs, save } = usePreferences();
   const [params, setParams] = useSearchParams();
   const view: ReportView = params.get('view') === 'workflows' ? 'workflows' : 'subagents';
@@ -85,6 +87,7 @@ export function ModelRoutingPage() {
 
   const subagents = report.data?.subagents ?? [];
   const workflows = report.data?.workflows ?? [];
+  const providers = tiers.data?.providers ?? [];
   const agents = [
     { value: ALL_AGENTS, label: 'All agents' },
     ...((workspaces.data ?? []) as Array<{ id: string; name: string }>).map((agent) => ({ value: agent.id, label: agent.name })),
@@ -153,8 +156,29 @@ export function ModelRoutingPage() {
               />
             }
           />
+          <SettingsRow
+            anchor={S.subagentBlockedProviders.anchor}
+            title={S.subagentBlockedProviders.title}
+            description={
+              tiers.isSuccess && tiers.data?.providers
+                ? `${providersCountText(providers, prefs.subagentBlockedProviders ?? [])} enabled providers. ${S.subagentBlockedProviders.description}`
+                : S.subagentBlockedProviders.description
+            }
+            control={
+              <Button onClick={() => setEditingProviders(true)} disabled={!tiers.isSuccess || !tiers.data?.providers}>
+                Edit
+              </Button>
+            }
+          />
         </SettingsCard>
       </SettingsSection>
+      {editingProviders && tiers.isSuccess && tiers.data?.providers && (
+        <BlockedProviders
+          providers={providers}
+          blocked={prefs.subagentBlockedProviders ?? []}
+          onClose={() => setEditingProviders(false)}
+        />
+      )}
 
       <SettingsSection
         title="Models"
