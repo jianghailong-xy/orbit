@@ -6,7 +6,8 @@
  *       quota, and that user as its one OWNER;
  *   (2) it writes no row of any table that was there before, and changes no foreign key that was there before;
  *   (3) an apiserver of the release before, which knows no account, still makes and changes users on what it leaves: its
- *       new user has an account, and the quota it sets reaches it.
+ *       new user has an account, and the quota it sets reaches it;
+ *   (4) a TRUNCATE of the user table, which fires no row trigger, leaves no PERSONAL account behind.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/users/account-migration.pg.spec.ts
  */
@@ -134,5 +135,14 @@ test('2342 gives every user that exists a PERSONAL account', { skip: !URL_, conc
     await sql.query(`UPDATE "user" SET name = 'Later' WHERE id = $1`, [late]);
     assert.deepEqual(await quota(), { bytes: null, unlimited: true });
     await assertOnePersonalAccountPerUser(sql, 'a rename');
+  });
+
+  await t.test('(4) clearing the user table, as specs do, clears the PERSONAL accounts and leaves a team', async () => {
+    const team = randomUUID();
+    await sql.query(`INSERT INTO account (id, kind, name, slug, plan) VALUES ($1, 'TEAM', 'Team', 'team', 'TEAM')`, [team]);
+    await sql.query('TRUNCATE "user" CASCADE');
+    assert.deepEqual(await rows('SELECT id FROM account'), [{ id: team }]);
+    await add(users.plain, 'plain');
+    await assertOnePersonalAccountPerUser(sql, 'the same user made again');
   });
 });

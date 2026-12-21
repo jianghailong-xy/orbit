@@ -5860,6 +5860,7 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"task_verification_finding","trigger":"task_verification_finding_immutable_guard","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0141_task_verification_finding","takes":[]},
   {"table":"user","trigger":"user_personal_account_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"2342_account","takes":["account WRITE"]},
   {"table":"user","trigger":"user_personal_account_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"2342_account","takes":["account WRITE","account_member WRITE"]},
+  {"table":"user","trigger":"user_personal_account_truncate","event":"AFTER TRUNCATE","kind":"ROW/STATEMENT","since":"2342_account","takes":["account WRITE"]},
   {"table":"user","trigger":"user_personal_account_update","event":"AFTER UPDATE OF \"name\", \"drive_quota_bytes\", \"drive_quota_unlimited\"","kind":"ROW/STATEMENT","since":"2342_account","takes":["account WRITE"]},
   {"table":"watch","trigger":"watch_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"0641_open_list_epoch_session_waits","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"watch","trigger":"watch_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"0641_open_list_epoch_session_waits","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},

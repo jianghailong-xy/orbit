@@ -6,12 +6,13 @@
 --   account          who owns things: a person's own account (PERSONAL, its id the user's id) or a team's (TEAM). The
 --                    plan and, for a team, its paid seats are here, and the Drive quota an administrator sets.
 --   account_member   the people of an account and their role. A PERSONAL account has one: its user, as OWNER.
---   user_personal_account_insert, _update, _delete
+--   user_personal_account_insert, _update, _delete, _truncate
 --                    triggers on "user" that keep "every user has exactly one PERSONAL account, with the user's id"
 --                    true in the user's own statement, whoever writes it: every sign-up path of this release, an
 --                    apiserver of the release before still serving during the hand-over, and a script. A path that
 --                    forgot the account cannot exist. The account's name follows the user's, so closing an account
---                    (users/account-closure.ts) takes the person's name off both. Deleting the user deletes it.
+--                    (users/account-closure.ts) takes the person's name off both. Deleting the user deletes it, and so does a TRUNCATE of
+--                    "user", which only specs run and which fires no row trigger.
 -- No foreign key of any other table is touched: each ownerId still references "user"(id). A later migration moves them.
 --
 -- THE DRIVE QUOTA
@@ -135,12 +136,21 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION "user_personal_account_truncate"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM "account" WHERE "kind" = 'PERSONAL';
+  RETURN NULL;
+END
+$$;
+
 CREATE TRIGGER "user_personal_account_insert" AFTER INSERT ON "user"
   FOR EACH ROW EXECUTE FUNCTION "user_personal_account_insert"();
 CREATE TRIGGER "user_personal_account_update" AFTER UPDATE OF "name", "drive_quota_bytes", "drive_quota_unlimited" ON "user"
   FOR EACH ROW EXECUTE FUNCTION "user_personal_account_update"();
 CREATE TRIGGER "user_personal_account_delete" AFTER DELETE ON "user"
   FOR EACH ROW EXECUTE FUNCTION "user_personal_account_delete"();
+CREATE TRIGGER "user_personal_account_truncate" AFTER TRUNCATE ON "user"
+  FOR EACH STATEMENT EXECUTE FUNCTION "user_personal_account_truncate"();
 
 INSERT INTO "account" ("id", "kind", "name", "slug", "drive_quota_bytes", "drive_quota_unlimited", "created_at")
 SELECT "id", 'PERSONAL', "name", "id"::text, "drive_quota_bytes", "drive_quota_unlimited", "created_at" AT TIME ZONE 'UTC'
