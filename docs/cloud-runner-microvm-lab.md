@@ -127,6 +127,8 @@ they are public, and other work on the host may use them. The cluster's OSD bloc
 
 ## Where the runbook is wrong
 
+Filed together as [35IjCK2hlr77Xs8KOHTDU](orbit-task:35IjCK2hlr77Xs8KOHTDU).
+
 1. **Step 1.2, the keys.** The caps are written for a whole pool (`namespace=""` is hardcoded). A deployment in a RADOS
    namespace needs `profile rbd pool=<pool> namespace=<namespace>` and the namespace in the plugin's config; the
    runbook does not say so.
