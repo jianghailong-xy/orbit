@@ -242,6 +242,7 @@ export class DriveChat {
       credential,
       openedBy: 'DRIVE_CHAT',
       openingSenderClient: senderClient,
+      translate: true,
       driveChat: { clientTurnId: input.clientTurnId, driveContext },
     });
     const created = await this.prisma.session.findUniqueOrThrow({ where: { id: session.id }, select: CHAT_SELECT });
