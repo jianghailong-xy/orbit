@@ -51,8 +51,11 @@ The owner felt that A and B, like the original, don't say what the Wiki is worth
 don't start from zero.", and draws it as a flow:
 
 1. Sessions on different engines and machines do the work, and each one learns something.
-2. Those lessons are written down, as they go, in one wiki per codebase. It is checked after every commit to main,
-   and an entry whose code changed is held back.
+2. Those lessons are written down, as they go, in a wiki that keeps itself. It is drawn as the Wiki's real numbered
+   directory, and each page carries a status. *Rewriting · 3 sessions* shows that it maintains itself: the server
+   reads finished sessions and rewrites the pages they touched. *Checked · 4db4f9f* and *Code changed ·
+   re-checking* show that it checks itself after every commit to main (owner, 2026-12-21: a directory in place of
+   the entry list).
 3. Every new session starts with those lessons, whatever engine it runs on.
 
 The three points name what CLAUDE.md and AGENTS.md files don't give you: nobody has to write it, one memory serves

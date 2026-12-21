@@ -25,15 +25,28 @@
   #wiki .hw-hub-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
   #wiki .hw-hub-head .anticon { color: var(--brand); font-size: 15px; }
   #wiki .hw-hub-head span { color: var(--text-3); }
-  #wiki .hw-entry { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 12.5px; }
-  #wiki .hw-entry .home-chip { font-size: 10.5px; }
-  #wiki .hw-entry em { font-style: normal; font-size: 11px; color: var(--text-3); font-family: var(--font-mono, ui-monospace, monospace); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-  #wiki .hw-entry em .anticon { color: var(--success-solid); }
-  #wiki .hw-entry--held { background: color-mix(in srgb, var(--warning-solid) 7%, transparent); }
-  #wiki .hw-entry--held b, #wiki .hw-entry--held .home-chip { opacity: 0.55; }
-  #wiki .hw-entry--held em { color: var(--warning); font-family: inherit; }
-  #wiki .hw-entry b { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #wiki .hw-main { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--bg-subtle); font-size: 11.5px; color: var(--text-2); }
+  #wiki .hw-hub-head small { margin-left: auto; font-size: 11.5px; color: var(--text-3); }
+  #wiki .hw-dir { padding: 6px 0 8px; }
+  #wiki .hw-ch { display: flex; gap: 8px; padding: 8px 14px 3px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  #wiki .hw-ch i, #wiki .hw-pg > i { font-style: normal; font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-3); font-weight: 400; }
+  #wiki .hw-ch i { width: 14px; }
+  #wiki .hw-pg { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; margin: 0 8px; padding: 5px 6px 5px 20px; border-radius: 7px; font-size: 12.5px; }
+  #wiki .hw-pg > i { font-size: 11px; }
+  #wiki .hw-pg b { font-weight: 450; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #wiki .hw-pg em { font-style: normal; font-size: 11px; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; color: var(--text-3); }
+  #wiki .hw-ok .anticon { color: var(--success-solid); }
+  #wiki .hw-pg--live { background: var(--brand-tint); }
+  #wiki .hw-busy { color: var(--brand) !important; }
+  #wiki .hw-spin { width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--brand) 25%, transparent); border-top-color: var(--brand); }
+  #wiki .hw-pg--warn { background: color-mix(in srgb, var(--warning-solid) 8%, transparent); }
+  #wiki .hw-pg--warn b { color: var(--text-3); }
+  #wiki .hw-warn { color: var(--warning) !important; }
+  #wiki .hw-new { color: var(--success) !important; }
+  #wiki .hw-self { border-top: 1px solid var(--border-subtle); background: var(--bg-subtle); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
+  #wiki .hw-self > div { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: center; }
+  #wiki .hw-self b { font-weight: 600; color: var(--text-1); }
+  #wiki .hw-self-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; justify-self: center; }
+  #wiki .hw-self-ic--brand { background: var(--brand-tint); color: var(--brand); }
   #wiki .hw-commits { display: inline-flex; align-items: center; flex: none; }
   #wiki .hw-commits i { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--text-3); background: var(--bg-subtle); }
   #wiki .hw-commits i + i { margin-left: 10px; position: relative; }
@@ -104,16 +117,25 @@
 
     <!-- ② one wiki, kept true against main -->
     <div class="hw-col">
-      <div class="hw-label">One wiki per codebase</div>
+      <div class="hw-label">A wiki that keeps itself</div>
       <div class="hw-stack">
       <div class="hw-hub">
-        <div class="hw-hub-head"><i data-book></i><b>Wiki</b><span>api-server</span></div>
-        <div class="hw-entry"><span class="home-chip">pitfall</span><b>Reset the payment mock</b><em><i data-check></i>4db4f9f</em></div>
-        <div class="hw-entry"><span class="home-chip">recipe</span><b>Sign the installer first</b><em><i data-check></i>4db4f9f</em></div>
-        <div class="hw-entry"><span class="home-chip">decision</span><b>Webhooks use the job queue</b><em><i data-check></i>4db4f9f</em></div>
-        <div class="hw-entry hw-entry--held"><span class="home-chip">convention</span><b>Retries live in the client</b><em>Changed · held back</em></div>
-        <div class="hw-main"><span class="hw-commits"><i></i><i></i><i></i></span>Checked after every commit to main. What the code outgrew is held back.</div>
-      </div>
+          <div class="hw-hub-head"><i data-book></i><b>Wiki</b><span>api-server</span><small>12 documents</small></div>
+          <div class="hw-dir">
+            <div class="hw-ch"><i>1</i>Architecture</div>
+            <div class="hw-pg"><i>1.1</i><b>Request lifecycle</b><em class="hw-ok"><i data-check></i>Checked · 4db4f9f</em></div>
+            <div class="hw-pg hw-pg--live"><i>1.2</i><b>Webhook delivery</b><em class="hw-busy"><span class="hw-spin"></span>Rewriting · 3 sessions</em></div>
+            <div class="hw-ch"><i>2</i>Payments</div>
+            <div class="hw-pg"><i>2.1</i><b>Checkout flow</b><em class="hw-ok"><i data-check></i>Checked · 4db4f9f</em></div>
+            <div class="hw-pg hw-pg--warn"><i>2.2</i><b>The payment mock</b><em class="hw-warn">Code changed · re-checking</em></div>
+            <div class="hw-ch"><i>3</i>Releases</div>
+            <div class="hw-pg"><i>3.1</i><b>Windows installer</b><em class="hw-new">New · from win-dev</em></div>
+          </div>
+          <div class="hw-self">
+            <div><span class="hw-self-ic hw-self-ic--brand">&#8635;</span><span><b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.</span></div>
+            <div><span class="hw-commits"><i></i><i></i><i></i></span><span><b>Checks itself.</b> After every commit to main. What the code outgrew is held back.</span></div>
+          </div>
+        </div>
       </div>
     </div>
 
