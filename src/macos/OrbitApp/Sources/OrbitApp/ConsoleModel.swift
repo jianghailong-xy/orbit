@@ -672,6 +672,9 @@ final class ConsoleModel {
     /// (auto-scroll, sticky-header recompute) observe this O(1) counter instead of an
     /// `onChange(of: state.items)` that Equatable-compares the whole item array every publish.
     private(set) var stateRevision = 0
+    /// `state.imageSizes`, published apart from `state` and only when it changes, so the transcript's host can hand
+    /// it down (`attachmentImageSizes`) without re-rendering on every streamed delta.
+    private(set) var imageSizes: [String: ImageSize] = [:]
     /// Bumped only when a published `state` snapshot changed structurally (not a pure top-level
     /// `text_delta` / `thinking_delta` publish without window trimming), so derived caches that only
     /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
@@ -2306,6 +2309,7 @@ final class ConsoleModel {
         stateRevision &+= 1
         state = reducer.state
         if structural {
+            if state.imageSizes != imageSizes { imageSizes = state.imageSizes }
             keepQuestionTranslations()
             refreshSubagentRunsIfNeeded()
         }

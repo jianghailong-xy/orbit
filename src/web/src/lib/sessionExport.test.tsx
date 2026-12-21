@@ -195,7 +195,7 @@ describe('exporting a session that names Orbit objects', () => {
 
     expect(bodyLinks(html)).toContain(`${ORIGIN}/tasks/${encodeId(TASK)}`);
     // The reference reads as its title, the way it does in the app — not as bare markdown.
-    expect(html).toContain('>Fix the login redirect</a>');
+    expect(html).toContain('<span class="md-reference-name">Fix the login redirect</span></a>');
   });
 
   it('links a task-start card’s task and project by URL', async () => {

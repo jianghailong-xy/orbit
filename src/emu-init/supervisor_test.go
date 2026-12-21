@@ -65,6 +65,7 @@ func (d *testDevice) initialize(context.Context) error         { return nil }
 func (d *testDevice) ready(context.Context) (string, error)    { return "123", nil }
 func (d *testDevice) identity(context.Context) (string, error) { return "123", nil }
 func (d *testDevice) isolation(context.Context) error          { return nil }
+func (d *testDevice) syncClock(context.Context) error          { return nil }
 func (d *testDevice) restore(ctx context.Context) error {
 	d.restoreCalls.Add(1)
 	close(d.started)

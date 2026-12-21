@@ -225,7 +225,7 @@ orbit_pat_<43 字符 base64url>        # randomBytes(32)，256 bit
 | `PATCH /projects/:id` | `status`（`DONE` / `CANCELLED` / `OPEN` 都算）、`integration`、`acceptanceCriteriaItems`；项目授权集合 ◆ |
 | `POST /projects` | `integration` ※；项目授权集合 ◆ |
 | `POST /wiki/spaces` | `maintenance` |
-| `PATCH /wiki/spaces/:id` | `reviewMode`、`maintenance`、`automaticSpotChecks` ※ |
+| `PATCH /wiki/spaces/:id` | `reviewMode`、`maintenance` |
 | `PATCH /sessions/:id/config` | `permissionMode`，改成任何值都拒绝 |
 | `POST /sessions/:id/resume` | `permissionMode` ※ |
 | `POST /sessions` | `permissionMode`，任何值都拒绝 ◆ |

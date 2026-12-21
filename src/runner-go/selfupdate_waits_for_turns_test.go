@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -197,7 +196,7 @@ func TestAPoolClosedForAnUpdateStartsNoTurn(t *testing.T) {
 // fails when runLoop asks the manifest directly again — acceptance commands are torn down by the
 // next release once in a while.
 func TestTheRunLoopOnlyUpdatesThroughTheTurnGate(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

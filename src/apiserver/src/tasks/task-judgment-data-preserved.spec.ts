@@ -4060,11 +4060,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
       '2331_session_non_live_trigger_fast_path',
-      // 2332 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2335_attachment_image_size',
+      // 2336 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
-      // main's 2331 when the project line synced main in.
-      '2332_session_machine_move'],
+      // main's 2335 when the project line synced main in.
+      '2336_session_machine_move'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

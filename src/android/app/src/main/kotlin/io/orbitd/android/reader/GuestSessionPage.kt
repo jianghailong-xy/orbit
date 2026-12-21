@@ -113,13 +113,14 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
                         .filterIsInstance<kotlinx.serialization.json.JsonObject>()
                 }.associateBy { io.orbitd.android.navigation.ObjectId.canonical(it.string("id").orEmpty()) }
             })
+            val guestSizes by rememberUpdatedState(remember(view.events) { ImageSizes.of(view.events) })
             CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
                 ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
                     guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
                         (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                             (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
                     }
-                }, images = { guestImages }, imageCache = app.imageCache(handle))
+                }, images = { guestImages }, imageCache = app.imageCache(handle), imageSize = { ImageSizes.lookup(guestSizes, it) })
             }) {
                 GuestConversationView(model)
             }

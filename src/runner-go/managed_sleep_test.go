@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -218,7 +217,7 @@ func TestManagedRunnerDeclaresSleepWithItsInstance(t *testing.T) {
 // stops — cancelling the loop, which is the ordinary drain and an ordinary exit — only when the
 // handshake says so. A revocation is the only managed stop that exits non-zero.
 func TestRunLoopWiresManagedSleep(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
