@@ -105,5 +105,8 @@ export const messages: Messages = {
   "notifications.uploadTo": [["text","到 "],["arg","folder"]],
   "notifications.uploading": [["text","正在上传 "],["arg","current"],["text"," / "],["arg","count"],["arg","where"]],
   "notifications.uploadProgress": [["arg","sent"],["text"," / "],["arg","total"]],
+  "notifications.uploadUnderMinute": [["text","剩余不到一分钟"]],
+  "notifications.uploadMinutes": [["text","剩余约 "],["arg","count"],["text"," 分钟"]],
+  "notifications.shareKeptFirst": [["text","仅添加了 "],["arg","total"],["text"," 项中的前 "],["arg","max"],["text"," 项。"]],
 };
 export const { t, segments } = createTranslator("zh-Hans", messages);

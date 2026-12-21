@@ -39,6 +39,9 @@ object Notifications {
     const val uploadTo = "notifications.uploadTo"
     const val uploading = "notifications.uploading"
     const val uploadProgress = "notifications.uploadProgress"
+    const val uploadUnderMinute = "notifications.uploadUnderMinute"
+    const val uploadMinutes = "notifications.uploadMinutes"
+    const val shareKeptFirst = "notifications.shareKeptFirst"
 }
 
 internal val notificationsEn: Map<String, List<Node>> = mapOf(
@@ -77,6 +80,9 @@ internal val notificationsEn: Map<String, List<Node>> = mapOf(
     "notifications.uploadTo" to listOf(Node.Text(" to "), Node.Arg("folder")),
     "notifications.uploading" to listOf(Node.Text("Uploading "), Node.Arg("current"), Node.Text(" of "), Node.Arg("count"), Node.Arg("where")),
     "notifications.uploadProgress" to listOf(Node.Arg("sent"), Node.Text(" of "), Node.Arg("total")),
+    "notifications.uploadUnderMinute" to listOf(Node.Text("under a minute left")),
+    "notifications.uploadMinutes" to listOf(Node.Text("about "), Node.Arg("count"), Node.Text(" min left")),
+    "notifications.shareKeptFirst" to listOf(Node.Text("Only the first "), Node.Arg("max"), Node.Text(" of "), Node.Arg("total"), Node.Text(" items were added.")),
 )
 
 internal val notificationsZhHans: Map<String, List<Node>> = mapOf(
@@ -115,4 +121,7 @@ internal val notificationsZhHans: Map<String, List<Node>> = mapOf(
     "notifications.uploadTo" to listOf(Node.Text("到 "), Node.Arg("folder")),
     "notifications.uploading" to listOf(Node.Text("正在上传 "), Node.Arg("current"), Node.Text(" / "), Node.Arg("count"), Node.Arg("where")),
     "notifications.uploadProgress" to listOf(Node.Arg("sent"), Node.Text(" / "), Node.Arg("total")),
+    "notifications.uploadUnderMinute" to listOf(Node.Text("剩余不到一分钟")),
+    "notifications.uploadMinutes" to listOf(Node.Text("剩余约 "), Node.Arg("count"), Node.Text(" 分钟")),
+    "notifications.shareKeptFirst" to listOf(Node.Text("仅添加了 "), Node.Arg("total"), Node.Text(" 项中的前 "), Node.Arg("max"), Node.Text(" 项。")),
 )

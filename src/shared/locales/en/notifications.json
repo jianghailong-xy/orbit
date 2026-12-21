@@ -33,5 +33,8 @@
   "uploadResume": "{kept}. Open Drive to resume.",
   "uploadTo": " to {folder}",
   "uploading": "Uploading {current} of {count}{where}",
-  "uploadProgress": "{sent} of {total}"
+  "uploadProgress": "{sent} of {total}",
+  "uploadUnderMinute": "under a minute left",
+  "uploadMinutes": "about {count} min left",
+  "shareKeptFirst": "Only the first {max} of {total} items were added."
 }

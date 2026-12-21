@@ -1,6 +1,7 @@
 package io.orbitd.android.core.net
 
 import io.orbitd.android.core.auth.AuthSession
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.MemoryCredentials
 import io.orbitd.android.core.auth.MemoryData
 import io.orbitd.android.core.auth.MemoryInstances
@@ -59,13 +60,14 @@ class HttpTransportTest {
             server.enqueue(MockResponse().setBody(Wire.json.encodeToString(tokens(version = 1))))
             server.enqueue(MockResponse().setBody("{}"))
             server.enqueue(MockResponse().setBody("{\"success\":true}"))
-            val client = AuthSession(OkHttpTransport(), MemoryCredentials(), MemoryInstances(), MemoryData(), "0.1.0-a03", true)
+            val client = AuthSession(OkHttpTransport { UiLanguage.ZH_HANS }, MemoryCredentials(), MemoryInstances(), MemoryData(), "0.1.0-a03", true)
             val handle = client.login(server.address(), "alice@example.test", "fixture-password")
             val body = """{"clientTurnId":"same-turn","message":"Hello"}""".encodeToByteArray()
             client.request(handle, ApiRequest(listOf("sessions", "s1", "turn"), HttpMethod.POST, body = body))
             client.logout()
             val calls = List(5) { server.takeRequest(60, TimeUnit.SECONDS)!! }
             assertTrue(calls.all { it.getHeader("X-Orbit-Client") == "android/0.1.0-a03" })
+            assertTrue(calls.all { it.getHeader("X-Orbit-Locale") == "zh-Hans" })
             assertEquals(listOf("/prefix/api/auth/login", "/prefix/api/sessions/s1/turn", "/prefix/api/auth/refresh", "/prefix/api/sessions/s1/turn", "/prefix/api/auth/logout"), calls.map { it.path })
             assertNull(calls[0].getHeader("Authorization"))
             assertNull(calls[2].getHeader("Authorization"))

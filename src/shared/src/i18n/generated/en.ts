@@ -105,5 +105,8 @@ export const messages: Messages = {
   "notifications.uploadTo": [["text"," to "],["arg","folder"]],
   "notifications.uploading": [["text","Uploading "],["arg","current"],["text"," of "],["arg","count"],["arg","where"]],
   "notifications.uploadProgress": [["arg","sent"],["text"," of "],["arg","total"]],
+  "notifications.uploadUnderMinute": [["text","under a minute left"]],
+  "notifications.uploadMinutes": [["text","about "],["arg","count"],["text"," min left"]],
+  "notifications.shareKeptFirst": [["text","Only the first "],["arg","max"],["text"," of "],["arg","total"],["text"," items were added."]],
 };
 export const { t, segments } = createTranslator("en", messages);

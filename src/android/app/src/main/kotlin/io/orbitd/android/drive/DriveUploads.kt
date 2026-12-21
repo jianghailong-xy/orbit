@@ -23,6 +23,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.orbitd.android.i18n.OrbitL10nStore
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
@@ -41,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -156,26 +158,30 @@ object DriveUploads {
 
     fun channel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL) == null) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, DriveLogic.CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW).apply {
-                description = DriveLogic.CHANNEL_DESCRIPTION; setShowBadge(false)
-            })
+        val l10n = OrbitL10nStore.of(context).l10n
+        val title = l10n.t("notifications.uploadsChannel")
+        val channel = manager.getNotificationChannel(CHANNEL)
+            ?: NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+        channel.name = title
+        channel.description = l10n.t("notifications.uploadsChannelDescription")
+        manager.createNotificationChannel(channel)
     }
 
     fun notification(context: Context, notice: DriveLogic.Notice): android.app.Notification {
         channel(context)
+        val l10n = OrbitL10nStore.of(context).l10n
         val show = PendingIntent.getActivity(context, 1, Intent(Intent.ACTION_VIEW, Uri.parse(SHOW_LINK), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val pause = PendingIntent.getBroadcast(context, 2, Intent(PAUSE_ACTION).setClass(context, DrivePauseReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setSubText(DriveLogic.TITLE).setContentTitle(notice.title).setContentText(notice.text)
+            .setSubText(l10n.t("notifications.drive")).setContentTitle(notice.title).setContentText(notice.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             .setOngoing(!notice.paused).setOnlyAlertOnce(true).setSilent(true).setContentIntent(show)
             .apply {
                 notice.progress?.let { setProgress(1000, (it * 1000).toInt(), false) }
-                if (!notice.paused) addAction(0, DriveLogic.PAUSE, pause)
-                addAction(0, DriveLogic.SHOW, show)
+                if (!notice.paused) addAction(0, l10n.t("notifications.pause"), pause)
+                addAction(0, l10n.t("notifications.show"), show)
             }.build()
     }
 }
@@ -198,8 +204,10 @@ class DriveUploadWorker(context: Context, parameters: WorkerParameters) : Corout
         val queue = DriveUploads.queue(app, handle)
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         val watcher = CoroutineScope(Dispatchers.Main.immediate).launch {
-            queue.items.collect { items ->
-                val notice = DriveLogic.notice(items) ?: return@collect
+            queue.items.combine(app.l10nStore.language) { items, language ->
+                DriveLogic.notice(items, io.orbitd.android.core.i18n.OrbitL10n(language))
+            }.collect { notice ->
+                if (notice == null) return@collect
                 runCatching { setForeground(info(notice)) }.onFailure { manager?.notify(DriveUploads.NOTIFICATION_ID, DriveUploads.notification(applicationContext, notice)) }
             }
         }
@@ -212,7 +220,7 @@ class DriveUploadWorker(context: Context, parameters: WorkerParameters) : Corout
         val items = queue.items.value
         // Still waiting on the connection: the notification says so, and the work comes back with it.
         val waiting = items.any { it.state == DriveUploadState.PAUSED }
-        val notice = DriveLogic.notice(items)
+        val notice = DriveLogic.notice(items, app.l10nStore.l10n)
         if (waiting && notice != null) manager?.notify(DriveUploads.NOTIFICATION_ID, DriveUploads.notification(applicationContext, notice))
         else manager?.cancel(DriveUploads.NOTIFICATION_ID)
         return if (items.any { it.state == DriveUploadState.PAUSED && it.error == DriveUploadQueue.CONNECTION_LOST } && queue.resumeInterrupted())

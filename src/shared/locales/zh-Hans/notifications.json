@@ -33,5 +33,8 @@
   "uploadResume": "{kept}。打开云盘继续上传。",
   "uploadTo": "到 {folder}",
   "uploading": "正在上传 {current} / {count}{where}",
-  "uploadProgress": "{sent} / {total}"
+  "uploadProgress": "{sent} / {total}",
+  "uploadUnderMinute": "剩余不到一分钟",
+  "uploadMinutes": "剩余约 {count} 分钟",
+  "shareKeptFirst": "仅添加了 {total} 项中的前 {max} 项。"
 }

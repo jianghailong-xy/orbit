@@ -36,6 +36,9 @@ extension OrbitL10n {
         public static let uploadTo = "notifications.uploadTo"
         public static let uploading = "notifications.uploading"
         public static let uploadProgress = "notifications.uploadProgress"
+        public static let uploadUnderMinute = "notifications.uploadUnderMinute"
+        public static let uploadMinutes = "notifications.uploadMinutes"
+        public static let shareKeptFirst = "notifications.shareKeptFirst"
     }
 
     static let notificationsEn: [String: [Node]] = [
@@ -74,6 +77,9 @@ extension OrbitL10n {
         "notifications.uploadTo": [.text(" to "), .arg("folder")],
         "notifications.uploading": [.text("Uploading "), .arg("current"), .text(" of "), .arg("count"), .arg("where")],
         "notifications.uploadProgress": [.arg("sent"), .text(" of "), .arg("total")],
+        "notifications.uploadUnderMinute": [.text("under a minute left")],
+        "notifications.uploadMinutes": [.text("about "), .arg("count"), .text(" min left")],
+        "notifications.shareKeptFirst": [.text("Only the first "), .arg("max"), .text(" of "), .arg("total"), .text(" items were added.")],
     ]
 
     static let notificationsZhHans: [String: [Node]] = [
@@ -112,5 +118,8 @@ extension OrbitL10n {
         "notifications.uploadTo": [.text("到 "), .arg("folder")],
         "notifications.uploading": [.text("正在上传 "), .arg("current"), .text(" / "), .arg("count"), .arg("where")],
         "notifications.uploadProgress": [.arg("sent"), .text(" / "), .arg("total")],
+        "notifications.uploadUnderMinute": [.text("剩余不到一分钟")],
+        "notifications.uploadMinutes": [.text("剩余约 "), .arg("count"), .text(" 分钟")],
+        "notifications.shareKeptFirst": [.text("仅添加了 "), .arg("total"), .text(" 项中的前 "), .arg("max"), .text(" 项。")],
     ]
 }

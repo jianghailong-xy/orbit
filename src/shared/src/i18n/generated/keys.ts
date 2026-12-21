@@ -106,6 +106,9 @@ export interface MessageParams {
   "notifications.uploadTo": { folder: string };
   "notifications.uploading": { current: string; count: string; where: string };
   "notifications.uploadProgress": { sent: string; total: string };
+  "notifications.uploadUnderMinute": undefined;
+  "notifications.uploadMinutes": { count: string };
+  "notifications.shareKeptFirst": { max: string; total: string };
 }
 export type MessageKey = keyof MessageParams;
 export type Messages = Record<MessageKey, Message>;
