@@ -37,7 +37,7 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { loneSettingsPlace, ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
@@ -5939,7 +5939,11 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
     const ref = loneReference(pair.text);
     return ref !== null && targetForReference(ref)?.kind === 'task';
   };
-  const pairs: Array<BilingualPair & { taskCard?: boolean }> = [];
+  const isSettingsCard = (pair: BilingualPair) =>
+    !exporting &&
+    (pair.kind === 'item' || pair.kind === 'paragraph') &&
+    loneSettingsPlace(pair.text) !== null;
+  const pairs: Array<BilingualPair & { standaloneCard?: boolean }> = [];
   for (let i = 0; i < blocks.length; ) {
     let end = i;
     while (end < blocks.length && isTaskCard(blocks[end])) end++;
@@ -5947,8 +5951,14 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
       const run = blocks.slice(i, end);
       pairs.push({ kind: 'other', depth: run[0].depth, text: run.map((pair) => pair.text.trim()).join('\n\n') });
       i = end;
+    } else if (end > i) {
+      pairs.push({ ...blocks[i], standaloneCard: true });
+      i++;
+    } else if (isSettingsCard(blocks[i])) {
+      pairs.push({ ...blocks[i], original: undefined, standaloneCard: true });
+      i++;
     } else {
-      pairs.push(end > i ? { ...blocks[i], taskCard: true } : blocks[i]);
+      pairs.push(blocks[i]);
       i++;
     }
   }
@@ -5966,7 +5976,7 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
         const last = i === pairs.length - 1 ? tail : undefined;
         const textTail = pair.original ? undefined : last;
         let body: ReactNode;
-        if (pair.kind === 'item' && pair.taskCard) {
+        if (pair.kind === 'item' && pair.standaloneCard) {
           body = (
             <>
               <MD tail={textTail}>{pair.text}</MD>

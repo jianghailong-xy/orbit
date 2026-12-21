@@ -5,7 +5,7 @@ import { AppLink } from '../components/AppLink';
 import { SettingsLinkCard } from '../components/SettingsLinkCard';
 import { encodeId } from './idCodec';
 import { REFERENCE_KIND_ICONS } from './referenceKindIcons';
-import { settingPlace } from './settingsChange';
+import { settingPlace, type SettingPlace } from './settingsChange';
 
 /** `#`-references the composer materialises, and the same links agents are told to write when they
  *  name a task, session, project or list to the user (runner-go agent_instructions.go), so a reply
@@ -14,6 +14,13 @@ import { settingPlace } from './settingsChange';
 const ORBIT_REFERENCE_RE = /^orbit-(list|task|session|project|workspace|machine):([0-9a-zA-Z-]+)$/;
 /** A Settings row an agent links (docs/settings-from-conversation-design.md §6): `orbit-settings:<key or anchor>`. */
 const ORBIT_SETTINGS_RE = /^orbit-settings:([A-Za-z][A-Za-z0-9]*)$/;
+const LONE_SETTINGS_LINK_RE = /^\[([^\]]*)\]\((orbit-settings:([A-Za-z][A-Za-z0-9]*))\)$/;
+
+/** The Settings row a standalone `[label](orbit-settings:<key>)` block names, or null for any other block. */
+export function loneSettingsPlace(text: string): SettingPlace | null {
+  const m = LONE_SETTINGS_LINK_RE.exec(text.trim());
+  return m ? settingPlace(m[3]) : null;
+}
 
 /**
  * react-markdown's built-in urlTransform blanks any href whose scheme isn't on its allow-list
