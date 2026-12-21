@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -309,19 +310,32 @@ func TestUnpublishAfterPrunedStoppedRecord(t *testing.T) {
 	f := h.f
 	publish(t, d, f)
 	old := f.read(t, 1)
-	unpublish(t, d, f, codes.OK)
+	oldRequest := f.unpublish()
+	// The plugin sweep observes that the old Pod is gone and seals its record.
+	f.podMeta["name"] = "missing"
+	d.sweep(t.Context())
+	f.podMeta["name"] = "mr-" + runner
 	f.generation("2")
 	f.source["capacity"] = "20Gi"
 	publish(t, d, f)
 	newer := f.read(t, 2)
-	unitBefore, launches := h.u, h.launches
+	unitBefore, launches, cleanups := h.u, h.launches, h.cleanups
 	cmBefore := f.cm[newer.Start.name()]
-	unpublish(t, d, f, codes.OK)
-	if h.u != unitBefore || h.launches != launches || f.cm[newer.Start.name()] != cmBefore || h.cleanups != 1 {
+	dataBefore := maps.Clone(cmBefore.Data)
+	dirBefore := h.cleanups
+	_, err := d.NodeUnpublishVolume(t.Context(), oldRequest)
+	if status.Code(err) != codes.OK || !reflect.DeepEqual(h.u, unitBefore) || h.launches != launches || h.cleanups != cleanups || dirBefore != 1 ||
+		!reflect.DeepEqual(f.cm[newer.Start.name()].Metadata, cmBefore.Metadata) || !maps.Equal(f.cm[newer.Start.name()].Data, dataBefore) {
 		t.Fatal("old target unpublish touched the newer generation")
 	}
 	if _, exists := f.cm[old.Start.name()]; exists {
 		t.Fatal("old record was not pruned")
+	}
+	// The current generation's request still follows the normal reconcile path.
+	writes := f.writes
+	unpublish(t, d, f, codes.OK)
+	if h.cleanups != cleanups+1 || f.writes <= writes {
+		t.Fatal("current target did not reconcile")
 	}
 }
 
