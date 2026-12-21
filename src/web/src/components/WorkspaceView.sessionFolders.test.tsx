@@ -648,26 +648,27 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
   });
 
-  it('stays inside an open folder past the 5-row preview cap when completing the 5th row with ⌘D', async () => {
-    const folderRowsList = [1, 2, 3, 4, 5, 6].map((n) =>
+  it('stays inside an open folder past the 8-row preview cap when completing the 8th row with ⌘D', async () => {
+    const folderRowsList = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
       row(930 + n, `Wiki item ${n}`, {
         folderId: WIKI.id,
-        lastTurnAt: `2026-10-03T0${8 - n}:00:00Z`,
+        lastTurnAt: `2026-10-03T0${10 - n}:00:00Z`,
       }),
     );
     rows = [LOOSE, ...folderRowsList];
     await mountOnLoose();
     await click(toggle('Wiki'), 'the Wiki triangle');
     await until(() => expect(childTitles()).toEqual([
-      'Wiki item 1', 'Wiki item 2', 'Wiki item 3', 'Wiki item 4', 'Wiki item 5',
+      'Wiki item 1', 'Wiki item 2', 'Wiki item 3', 'Wiki item 4', 'Wiki item 5', 'Wiki item 6', 'Wiki item 7',
+      'Wiki item 8',
     ]));
 
-    // Select the 5th row and press ⌘D: advances to the 6th row sliding into slot 5 inside Wiki.
-    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[4], 'Wiki item 5');
-    await until(() => expect(location).toBe(`/sessions/${folderRowsList[4].id}`));
+    // Select the 8th row and press ⌘D: advances to the 9th row sliding into slot 8 inside Wiki.
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[7], 'Wiki item 8');
+    await until(() => expect(location).toBe(`/sessions/${folderRowsList[7].id}`));
     await pressCmdD();
-    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(folderRowsList[4].id));
-    await until(() => expect(location).toBe(`/sessions/${folderRowsList[5].id}`));
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(folderRowsList[7].id));
+    await until(() => expect(location).toBe(`/sessions/${folderRowsList[8].id}`));
     expect(mounted().querySelector('.session-folder-title')).toBeNull();
   });
 
