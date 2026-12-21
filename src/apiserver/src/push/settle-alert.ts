@@ -1,9 +1,11 @@
+import type { UiLanguage } from '@orbit/shared';
 import {
   isReleased,
   releaseFinishedTheWork,
   releaseWasFailure,
   type SessionReleaseFacts,
 } from '../common/session-release';
+import { serverTranslator } from '../common/server-locale';
 
 /** The session fields the decision below reads — nothing else is load-bearing. The release facts
  *  (common/session-release.ts, selected with RELEASE_FACTS_SELECT) say whether and how it was released. */
@@ -51,7 +53,7 @@ const MAX_BODY_CHARS = 200;
  * so a recap never turns a deliberate end into an interruption — only what it says once one is
  * already going to.
  */
-export function settleAlert(s: SettleInput): SettleAlert | null {
+export function settleAlert(s: SettleInput, locale: UiLanguage = 'en'): SettleAlert | null {
   // A retry the server has already armed is a failure it intends to undo by itself
   // (AutoRetryService re-sends the same message once the quota/provider/runner is back).
   // Announcing it reports a failure the user never had.
@@ -78,7 +80,8 @@ export function settleAlert(s: SettleInput): SettleAlert | null {
           null;
   if (!kind) return null;
   const recap = recapBody(s.recapText);
-  return { kind, body: recap ?? (kind === 'finished' ? 'Finished' : failureLine(s.error)) };
+  const { t } = serverTranslator(locale);
+  return { kind, body: recap ?? (kind === 'finished' ? t('server.pushSettleFinished') : failureLine(s.error, locale)) };
 }
 
 /**
@@ -98,15 +101,16 @@ function recapBody(recapText: string | null | undefined): string | null {
 }
 
 /** One readable line out of a run's error text — the first thing that says something. */
-function failureLine(error: string | null | undefined): string {
+function failureLine(error: string | null | undefined, locale: UiLanguage = 'en'): string {
+  const { t } = serverTranslator(locale);
   const line = (error ?? '')
     .split('\n')
     .map((l) => l.trim())
     .find((l) => l.length > 0);
-  if (!line) return 'Failed';
+  if (!line) return t('server.pushSettleFailed');
   const excerpt =
     line.length > MAX_ERROR_CHARS ? `${line.slice(0, MAX_ERROR_CHARS - 1).trimEnd()}…` : line;
-  return `Failed · ${excerpt}`;
+  return t('server.pushSettleFailedWithError', { excerpt });
 }
 
 /** The session fields `ownerStarted` reads. */

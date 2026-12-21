@@ -33,21 +33,18 @@ import {
   SCHEDULE_COPY,
   bashCommandRules,
   scheduleApprovalWaiting,
-  scheduleEnvelopeTitle,
-  scheduleFailedPush,
+  scheduleEnvelopeSides,
   scheduleFailedWaiting,
-  scheduleGoalReachedPushTitle,
-  scheduleReportedLatePushTitle,
   scheduleHeldClause,
   scheduleHeldWaiting,
-  scheduleStoppedAsPlannedText,
-  scheduleWidenWaitingText,
   type ScheduleEnvelope,
   type ScheduleEnvelopePart,
   type ScheduleRule,
+  type UiLanguage,
 } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
+import { serverTranslator } from '../common/server-locale';
 
 export const SCHEDULE_ITEM_KINDS = ['SCHEDULE_FAILED', 'SCHEDULE_HELD', 'SCHEDULE_APPROVAL', 'SCHEDULE_WIDEN'] as const;
 export type ScheduleItemKind = (typeof SCHEDULE_ITEM_KINDS)[number];
@@ -79,6 +76,8 @@ export interface ScheduleAlert {
   ownerRequestId: string | null;
   title: string;
   body: string;
+  /** Locale-aware push copy builder for per-device fan-out; falls back to `title`/`body` when absent. */
+  render?: (locale: UiLanguage) => { title: string; body: string };
   /** A replay of the same alert replaces the banner rather than stacking a second one. */
   collapseId: string;
 }
@@ -132,14 +131,11 @@ export function runReasonText(run: { failureReason: string | null }): string | n
 }
 
 /** The push for a slot over budget, told once (§4, §7.3). */
-export function overBudgetCopy(title: string, runsPerWeek: number): { title: string; body: string } {
-  const runs = `${runsPerWeek} run${runsPerWeek === 1 ? '' : 's'}`;
+export function overBudgetCopy(title: string, runsPerWeek: number, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: line(`${title} skipped a run`, 120),
-    body: line(
-      `A run was not started: it had already started ${runs} in the past 7 days, as many as you allowed. `
-      + 'Its slots run again as older runs leave the 7 days; Run now still starts one.',
-    ),
+    title: line(t('server.pushScheduleOverBudgetTitle', { title }), 120),
+    body: line(t('server.pushScheduleOverBudgetBody', { runs: runsPerWeek })),
   };
 }
 
@@ -159,6 +155,124 @@ export interface ScheduleCopy {
   why: string;
 }
 
+const FAILURE_REASON_KEYS = {
+  RUNNER_UNAVAILABLE: 'server.pushScheduleFailureRunnerUnavailable',
+  RUNNER_FULL: 'server.pushScheduleFailureRunnerFull',
+  QUOTA: 'server.pushScheduleFailureQuota',
+  ENGINE_CRASHED_BEFORE_START: 'server.pushScheduleFailureEngineCrashedBeforeStart',
+  REPORTED_FAILED: 'server.pushScheduleFailureReportedFailed',
+  NO_REPORT: 'server.pushScheduleFailureNoReport',
+  ENGINE_CRASHED: 'server.pushScheduleFailureEngineCrashed',
+  APPROVAL_TIMEOUT: 'server.pushScheduleFailureApprovalTimeout',
+  RUN_LIMIT: 'server.pushScheduleFailureRunLimit',
+  CANCELLED_BY_OWNER: 'server.pushScheduleFailureCancelledByOwner',
+  OVER_BUDGET: 'server.pushScheduleFailureOverBudget',
+  LANDING_FAILED: 'server.pushScheduleFailureLandingFailed',
+  RAN_EARLY: 'server.pushScheduleFailureRanEarly',
+} as const;
+
+const SUMMARY_MAX = 120;
+
+function localizedFailureClause(failureReason: string, summary: string | null | undefined, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
+  const flat = summary?.replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '') ?? '';
+  if (flat) {
+    const trimmed = flat.length <= SUMMARY_MAX ? flat : `${flat.slice(0, SUMMARY_MAX - 1).trimEnd()}…`;
+    if (failureReason === 'REPORTED_FAILED') return t('server.pushScheduleFailureReportedFailedWithSummary', { summary: trimmed });
+    if (failureReason === 'LANDING_FAILED') return t('server.pushScheduleFailureLandingFailedWithSummary', { summary: trimmed });
+  }
+  const key = FAILURE_REASON_KEYS[failureReason as keyof typeof FAILURE_REASON_KEYS];
+  return key ? t(key) : t('server.pushScheduleFailureReportedFailed');
+}
+
+function localTimeParts(at: Date, timezone: string): { year: number; month: number; day: number; time: string } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(at);
+  const num = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const hh = String(num('hour') % 24).padStart(2, '0');
+  const mm = String(num('minute')).padStart(2, '0');
+  return { year: num('year'), month: num('month'), day: num('day'), time: `${hh}:${mm}` };
+}
+
+function localDayNumber(at: Date, timezone: string): number {
+  const { year, month, day } = localTimeParts(at, timezone);
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+function localizedDayLabel(at: Date, now: Date, timezone: string, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
+  const diff = localDayNumber(at, timezone) - localDayNumber(now, timezone);
+  if (diff === 0) return t('server.pushScheduleDateToday');
+  if (diff === 1) return t('server.pushScheduleDateTomorrow');
+  if (diff === -1) return t('server.pushScheduleDateYesterday');
+  if (diff > 1 && diff < 7) {
+    return new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: 'long' }).format(at);
+  }
+  return new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short', day: 'numeric' }).format(at);
+}
+
+function localizedPastWhen(at: Date, now: Date, timezone: string, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
+  const time = localTimeParts(at, timezone).time;
+  const diff = localDayNumber(now, timezone) - localDayNumber(at, timezone);
+  if (diff === 0) return t('server.pushScheduleDateAt', { day: t('server.pushScheduleDateToday'), time });
+  if (diff === 1) return t('server.pushScheduleDateAt', { day: t('server.pushScheduleDateYesterday'), time });
+  const day = new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short', day: 'numeric' }).format(at);
+  return t('server.pushScheduleDateAt', { day, time });
+}
+
+function localizedHeldReason(
+  reason: string,
+  agentName: string | null,
+  workspaceName: string | null,
+  locale: UiLanguage,
+): { clause: string; until: string } {
+  const { t } = serverTranslator(locale);
+  const agent = agentName || t('server.pushScheduleHeldDefaultAgent');
+  const workspace = workspaceName || t('server.pushScheduleHeldDefaultWorkspace');
+  switch (reason) {
+    case 'WORKSPACE_NOT_OWNED':
+      return { clause: t('server.pushScheduleHeldWorkspaceNotOwnedClause', { workspace }), until: t('server.pushScheduleHeldWorkspaceNotOwnedUntil') };
+    case 'WORKSPACE_DELETED':
+      return { clause: t('server.pushScheduleHeldWorkspaceDeletedClause', { workspace }), until: t('server.pushScheduleHeldWorkspaceDeletedUntil') };
+    case 'WORKSPACE_DISABLED':
+      return { clause: t('server.pushScheduleHeldWorkspaceDisabledClause', { workspace }), until: t('server.pushScheduleHeldWorkspaceDisabledUntil') };
+    case 'AGENT_MISSING':
+      return {
+        clause: agentName && workspaceName
+          ? t('server.pushScheduleHeldAgentMissingInWorkspaceClause', { agent, workspace })
+          : t('server.pushScheduleHeldAgentMissingClause', { agent }),
+        until: t('server.pushScheduleHeldAgentMissingUntil'),
+      };
+    case 'AGENT_DISABLED':
+      return {
+        clause: agentName && workspaceName
+          ? t('server.pushScheduleHeldAgentDisabledInWorkspaceClause', { agent, workspace })
+          : t('server.pushScheduleHeldAgentDisabledClause', { agent }),
+        until: t('server.pushScheduleHeldAgentDisabledUntil'),
+      };
+    case 'OUTSIDE_ENVELOPE':
+      return { clause: t('server.pushScheduleHeldOutsideEnvelopeClause'), until: t('server.pushScheduleHeldOutsideEnvelopeUntil') };
+    case 'ACCESS_NOT_ENFORCEABLE':
+      return { clause: t('server.pushScheduleHeldAccessNotEnforceableClause'), until: t('server.pushScheduleHeldAccessNotEnforceableUntil') };
+    case 'MODE_WIDER_THAN_ACCOUNT_DEFAULT':
+      return { clause: t('server.pushScheduleHeldModeWiderClause', { sep: '>' }), until: t('server.pushScheduleHeldModeWiderUntil') };
+    case 'NO_REPOSITORY':
+      return { clause: t('server.pushScheduleHeldNoRepositoryClause', { workspace }), until: t('server.pushScheduleHeldNoRepositoryUntil') };
+    case 'WORKTREE_DISABLED':
+      return { clause: t('server.pushScheduleHeldWorktreeDisabledClause', { workspace }), until: t('server.pushScheduleHeldWorktreeDisabledUntil') };
+    default:
+      return { clause: t('server.pushScheduleHeldSessionRefusedClause'), until: t('server.pushScheduleHeldSessionRefusedUntil') };
+  }
+}
+
 /**
  * A failure: the item is the board's card ("The last run ended without a report (Nov 14, 02:00). It keeps running on
  * schedule until you pause it. …"), the push its shorter banner. Times are in the schedule's zone.
@@ -171,7 +285,8 @@ export function failedCopy(input: {
   summary?: string | null;
   plannedAt: Date;
   timezone: string;
-}): ScheduleCopy {
+}, locale: UiLanguage = 'en'): ScheduleCopy {
+  const { t } = serverTranslator(locale);
   const waiting = {
     title: input.title,
     consecutiveFailures: input.consecutiveFailures,
@@ -183,10 +298,15 @@ export function failedCopy(input: {
     },
     timezone: input.timezone,
   };
-  const push = scheduleFailedPush(waiting);
+  const title = input.consecutiveFailures > 1
+    ? t('server.pushScheduleFailedTitleInARow', { title: input.title, count: String(input.consecutiveFailures) })
+    : t('server.pushScheduleFailedTitle', { title: input.title });
+  const body = t('server.pushScheduleFailedBody', {
+    reason: localizedFailureClause(input.failureReason, input.summary, locale),
+  });
   return {
-    title: line(push.title, 120),
-    body: line(push.body),
+    title: line(title, 120),
+    body: line(body),
     why: line(scheduleFailedWaiting(waiting).body, WHY_MAX),
   };
 }
@@ -200,8 +320,8 @@ export function heldCopy(input: {
   workspaceName: string | null;
   now: Date;
   timezone: string;
-}): ScheduleCopy {
-  const text = scheduleHeldWaiting({
+}, locale: UiLanguage = 'en'): ScheduleCopy {
+  const english = scheduleHeldWaiting({
     title: input.title,
     heldReason: input.reason,
     plannedAt: input.plannedAt.toISOString(),
@@ -210,7 +330,14 @@ export function heldCopy(input: {
     now: input.now,
     timezone: input.timezone,
   });
-  return { title: line(text.title, 120), body: line(text.body), why: line(text.body, WHY_MAX) };
+  const { t } = serverTranslator(locale);
+  const held = localizedHeldReason(input.reason, input.agentName, input.workspaceName, locale);
+  const when = localizedPastWhen(input.plannedAt, input.now, input.timezone, locale);
+  return {
+    title: line(t('server.pushScheduleHeldTitle', { title: input.title }), 120),
+    body: line(t('server.pushScheduleHeldBody', { when, reason: held.clause, until: held.until })),
+    why: line(english.body, WHY_MAX),
+  };
 }
 
 /** What Always allow would write for a card, as the card's rule names it ("psql:*", "WebFetch"); '' for none. */
@@ -234,14 +361,41 @@ export function approvalCopy(input: {
   workspaceName: string;
   now: Date;
   timezone: string;
-}): ScheduleCopy {
-  const text = scheduleApprovalWaiting({
+}, locale: UiLanguage = 'en'): ScheduleCopy {
+  const english = scheduleApprovalWaiting({
     ...input,
     deadline: input.deadline.toISOString(),
     nextAt: input.nextAt?.toISOString() ?? null,
   });
-  const why = input.pattern && input.workspaceName ? `${text.body} ${text.alwaysAllow}` : text.body;
-  return { title: line(text.title, 120), body: line(text.body), why: line(why, WHY_MAX) };
+  const why = input.pattern && input.workspaceName ? `${english.body} ${english.alwaysAllow}` : english.body;
+  const { t } = serverTranslator(locale);
+  const deadline = localTimeParts(input.deadline, input.timezone).time;
+  const next = input.nextAt ? localizedDayLabel(input.nextAt, input.now, input.timezone, locale) : '';
+  return {
+    title: line(t('server.pushScheduleApprovalTitle', { title: input.title }), 120),
+    body: line(t('server.pushScheduleApprovalBody', { deadline, next })),
+    why: line(why, WHY_MAX),
+  };
+}
+
+const WIDEN_ORDER: readonly ScheduleEnvelopePart[] = ['ACCESS_LEVEL', 'WORKSPACE', 'RUNS_PER_WEEK', 'PROBE_COMMAND', 'DIAGNOSTIC_COMMANDS'];
+
+function localizedWidenTitle(
+  title: string,
+  widens: readonly ScheduleEnvelopePart[],
+  workspaceName: string | undefined,
+  accessLevel: ScheduleEnvelope['accessLevel'],
+  locale: UiLanguage,
+): string {
+  const { t } = serverTranslator(locale);
+  const part = WIDEN_ORDER.find((p) => widens.includes(p)) ?? 'RUNS_PER_WEEK';
+  if (part === 'DIAGNOSTIC_COMMANDS') return t('server.pushScheduleWidenTitleDiagnosticCommands', { title });
+  if (part === 'PROBE_COMMAND') return t('server.pushScheduleWidenTitleProbeCommand', { title });
+  if (part === 'WORKSPACE') return t('server.pushScheduleWidenTitleWorkspace', { title, workspace: workspaceName ?? '' });
+  if (part === 'RUNS_PER_WEEK') return t('server.pushScheduleWidenTitleRunsPerWeek', { title });
+  return accessLevel === 'LAND'
+    ? t('server.pushScheduleWidenTitleLand', { title })
+    : t('server.pushScheduleWidenTitleAccessLevel', { title });
 }
 
 /** A run's widen: "Let Codex stable check open PRs?" with its Now and Asked. */
@@ -254,10 +408,21 @@ export function widenCopy(input: {
   ruleNow: ScheduleRule | null;
   ruleAsked: ScheduleRule | null;
   workspaceNames: Record<string, string>;
-}): ScheduleCopy {
-  const text = scheduleWidenWaitingText({ ...input, reason: input.reason ?? '' });
-  const title = scheduleEnvelopeTitle(input.title, input.widens, input.workspaceNames[input.asked.workspaceId], input.asked.accessLevel);
-  return { title: line(title, 120), body: line(text), why: line(text, WHY_MAX) };
+}, locale: UiLanguage = 'en'): ScheduleCopy {
+  const sides = scheduleEnvelopeSides(input);
+  const access = WIDEN_ORDER.find((p) => input.widens.includes(p)) === 'ACCESS_LEVEL';
+  const nowSide = sides.now ? (access ? sides.now.lead : sides.now.text) : '';
+  const askedSide = access ? `${sides.asked.lead}${SCHEDULE_COPY.separator}${sides.asked.detail}` : sides.asked.text;
+  const reason = (input.reason ?? '').trim();
+  const { t } = serverTranslator(locale);
+  const body = reason
+    ? t('server.pushScheduleWidenBody', { reason, now: nowSide, asked: askedSide })
+    : t('server.pushScheduleWidenBodyNoReason', { now: nowSide, asked: askedSide });
+  const enBody = reason
+    ? serverTranslator('en').t('server.pushScheduleWidenBody', { reason, now: nowSide, asked: askedSide })
+    : serverTranslator('en').t('server.pushScheduleWidenBodyNoReason', { now: nowSide, asked: askedSide });
+  const title = localizedWidenTitle(input.title, input.widens, input.workspaceNames[input.asked.workspaceId], input.asked.accessLevel, locale);
+  return { title: line(title, 120), body: line(body), why: line(enBody, WHY_MAX) };
 }
 
 /**
@@ -283,14 +448,19 @@ export function firingCopy(input: {
   firing: { text: string; reading: string } | null;
   outcome: 'CHANGED' | 'NO_CHANGE';
   summary: string | null;
-}): { title: string; body: string } {
+}, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   const f = input.firing;
   const words = f ? (/^[A-Z][a-z]/.test(f.text) ? f.text[0].toLowerCase() + f.text.slice(1) : f.text) : null;
-  const title = f ? `${input.title}: ${words}, read ${f.reading}` : `${input.title}: its condition fired`;
+  const title = f && words !== null
+    ? t('server.pushScheduleFiringTitle', { title: input.title, condition: words, reading: f.reading })
+    : t('server.pushScheduleFiringTitleFallback', { title: input.title });
   const summary = input.summary?.trim() || null;
   const body = input.outcome === 'CHANGED'
-    ? summary ?? 'The condition fired and the run reported a change.'
-    : `The condition fired and the run found nothing to report.${summary ? ` ${summary}` : ''}`;
+    ? summary ?? t('server.pushScheduleFiringBodyChangedFallback')
+    : summary
+      ? t('server.pushScheduleFiringBodyNoChangeWithSummary', { summary })
+      : t('server.pushScheduleFiringBodyNoChange');
   return { title: line(title, 120), body: line(body) };
 }
 
@@ -299,10 +469,11 @@ export function firingCollapseId(runId: string): string {
   return `schedule-firing-${runId}`;
 }
 
-export function goalReachedCopy(title: string): { title: string; body: string } {
+export function goalReachedCopy(title: string, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: line(scheduleGoalReachedPushTitle(title), 120),
-    body: 'A run found nothing left to watch and ended this scheduled task. Undo resumes it.',
+    title: line(t('server.pushScheduleGoalReachedTitle', { title }), 120),
+    body: t('server.pushScheduleGoalReachedBody'),
   };
 }
 
@@ -310,19 +481,22 @@ export function goalReachedCopy(title: string): { title: string; body: string } 
  * A run failed NO_REPORT or ENGINE_CRASHED that reported after the owner stepped in (§7.1): what it reported, over the
  * failure's banner.
  */
-export function reportedLateCopy(title: string, summary: string): { title: string; body: string } {
-  return { title: line(scheduleReportedLatePushTitle(title), 120), body: line(summary) };
+export function reportedLateCopy(title: string, summary: string, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
+  return { title: line(t('server.pushScheduleReportedLateTitle', { title }), 120), body: line(summary) };
 }
 
 /** §8.5: the one push for a planned end reached, "Stopped as planned after 12 runs". */
-export function plannedEndCopy(title: string, runs: number): { title: string; body: string } {
-  return { title: line(title, 120), body: scheduleStoppedAsPlannedText(runs) };
+export function plannedEndCopy(title: string, runs: number, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
+  return { title: line(title, 120), body: t('server.pushSchedulePlannedEndBody', { runs }) };
 }
 
-export function onceMissedCopy(title: string): { title: string; body: string } {
+export function onceMissedCopy(title: string, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: line(`${title} did not run`, 120),
-    body: 'Its one run was missed, and nothing else will run.',
+    title: line(t('server.pushScheduleOnceMissedTitle', { title }), 120),
+    body: t('server.pushScheduleOnceMissedBody'),
   };
 }
 
