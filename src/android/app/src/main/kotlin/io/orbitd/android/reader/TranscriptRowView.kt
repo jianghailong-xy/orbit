@@ -67,7 +67,6 @@ import io.orbitd.android.translation.InterleavedReply
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.translation.ReplyTranslationFoot
 import io.orbitd.android.translation.ShownOriginals
-import io.orbitd.android.translation.TranslationCopy
 import io.orbitd.android.translation.TranslationShown
 import io.orbitd.android.translation.replyTail
 import io.orbitd.android.translation.UserTranslationFoot
@@ -505,11 +504,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         } else Column(Modifier.onTap(hasReplyTail) { tailRevealed = !tailRevealed }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
             val flip = shownOriginals?.let { { it.toggle(translationKey) } }
+            val tw = io.orbitd.android.translation.translationWords()
             val replyTail = if (!hasReplyTail || hide == null || flip == null) null
-                else if (flipped) replyTail(TranslationCopy.ORIGINAL, TranslationCopy.SHOW_BOTH, shown = true, onPress = flip)
-                else replyTail(TranslationCopy.TRANSLATED, if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL,
+                else if (flipped) replyTail(tw.original, tw.showBoth, shown = true, onPress = flip)
+                else replyTail(tw.translated, if (originalHidden) tw.showBoth else tw.hideOriginal,
                     shown = tailRevealed || originalHidden, onPress = hide,
-                    extra = TranslationCopy.HIDE_TRANSLATION.takeIf { !originalHidden }, onExtra = flip)
+                    extra = tw.hideTranslation.takeIf { !originalHidden }, onExtra = flip)
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             val attachmentOnly = shown.type == "user" && shown.body().isBlank() && atts.isNotEmpty()
             // Delivery's appended note stays out of the person's words and is never rendered separately.

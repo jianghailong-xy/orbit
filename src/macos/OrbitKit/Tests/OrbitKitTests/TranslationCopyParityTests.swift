@@ -52,30 +52,38 @@ final class TranslationCopyParityTests: XCTestCase {
         words.contains("'") ? "\"\(words)\"" : "'\(words)'"
     }
 
-    func testTheConversationsWordsAreTheWebs() throws {
+    /// The conversation's words are the catalog's `sessions.translation*` keys: the web's
+    /// `TRANSLATION_COPY_KEYS` names each, and `TranslationCopy.Words` reads the same ones.
+    func testTheConversationsWordsAreTheWebsCatalogKeys() throws {
         let web = try source(Self.lib)
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/Models/Translation.swift")
         let pairs: [(String, String)] = [
-            ("translated", TranslationCopy.translated),
-            ("showOriginal", TranslationCopy.showOriginal),
-            ("hideOriginal", TranslationCopy.hideOriginal),
-            ("showBoth", TranslationCopy.showBoth),
-            ("hideTranslation", TranslationCopy.hideTranslation),
-            ("showTranslation", TranslationCopy.showTranslation),
-            ("original", TranslationCopy.original),
-            ("translating", TranslationCopy.translating),
-            ("sendFailed", TranslationCopy.sendFailed),
-            ("retry", TranslationCopy.retry),
-            ("sendAsWritten", TranslationCopy.sendAsWritten),
-            ("cancel", TranslationCopy.cancel),
-            ("replyPending", TranslationCopy.replyPending),
-            ("replyFailed", TranslationCopy.replyFailed),
-            ("sentToAgent", TranslationCopy.sentToAgent),
-            ("show", TranslationCopy.show),
-            ("lines", TranslationCopy.lines),
+            ("translated", "translationTranslated"),
+            ("showOriginal", "translationShowOriginal"),
+            ("hideOriginal", "translationHideOriginal"),
+            ("showBoth", "translationShowBoth"),
+            ("hideTranslation", "translationHideTranslation"),
+            ("showTranslation", "translationShowTranslation"),
+            ("original", "translationOriginal"),
+            ("translating", "translationTranslating"),
+            ("sendFailed", "translationFailGenericMessage"),
+            ("retry", "translationRetry"),
+            ("sendAsWritten", "translationSendAsWritten"),
+            ("cancel", "translationCancel"),
+            ("replyPending", "translationReplyPending"),
+            ("replyFailed", "translationReplyFailed"),
         ]
-        for (key, words) in pairs {
-            assertContains(web, "\(key): \(literal(words)),", in: Self.lib)
+        for (name, key) in pairs {
+            assertContains(web, "\(name): 'sessions.\(key)',", in: Self.lib)
+            assertContains(swift, "OrbitL10n.Sessions.\(key)", in: "Translation.swift")
         }
+        let en = TranslationCopy.Words(OrbitL10n(.en))
+        let zh = TranslationCopy.Words(OrbitL10n(.zhHans))
+        XCTAssertEqual(en.showOriginal, "Show original")
+        XCTAssertEqual(zh.showOriginal, "显示原文")
+        XCTAssertEqual(zh.replyPending, OrbitL10n(.zhHans).t(OrbitL10n.Sessions.translationReplyPending))
+        XCTAssertEqual(SessionTranslation.localized([.text("Translated"), .action("Show original", .flip)], OrbitL10n(.zhHans)),
+                       [.text("已翻译"), .action("显示原文", .flip)])
     }
 
     func testTheSettingsCardsWordsAreTheWebs() throws {
@@ -130,16 +138,19 @@ final class TranslationCopyParityTests: XCTestCase {
                        in: Self.shared)
     }
 
-    /// "Show English · N lines" and "Sent to the agent in English" are built as the web builds them,
+    /// "Show English · N lines" and "Sent to the agent in English" are the same catalog keys as the web's,
     /// naming the agent language, and the collapse rule's numbers are shared's.
     func testTheCollapsedEnglishIsCountedAsTheWebCountsIt() throws {
         let web = try source(Self.lib)
-        assertContains(web, "`${TRANSLATION_COPY.show} ${TRANSLATION_LANGUAGE_NAMES[agentLang]} · ${lines} ${TRANSLATION_COPY.lines}`", in: Self.lib)
-        assertContains(web, "`${TRANSLATION_COPY.sentToAgent} ${TRANSLATION_LANGUAGE_NAMES[agentLang]}`", in: Self.lib)
+        assertContains(web, "t('sessions.translationShowAgentOriginal', { language: translationLanguageName(agentLang, t), count: String(lines) })", in: Self.lib)
+        assertContains(web, "t('sessions.translationSentToAgent', { language: translationLanguageName(agentLang, t) })", in: Self.lib)
         XCTAssertEqual(TranslationCopy.showEnglishLabel(lines: 9), "Show English · 9 lines")
         XCTAssertEqual(TranslationCopy.showEnglishLabel(lines: 9, .ja), "Show Japanese · 9 lines")
         XCTAssertEqual(TranslationCopy.sentToAgentLabel(.en), "Sent to the agent in English")
         XCTAssertEqual(TranslationCopy.sentToAgentLabel(.ru), "Sent to the agent in Russian")
+        let zh = TranslationCopy.Words(OrbitL10n(.zhHans))
+        XCTAssertEqual(zh.showEnglishLabel(lines: 9, .ja), "显示日语 · 9 行")
+        XCTAssertEqual(zh.sentToAgentLabel(.en), "已用英语发送给智能体")
         let shared = try source(Self.shared)
         assertContains(shared, "BILINGUAL_COLLAPSE_LINES = \(BilingualEnglish.collapseLines);", in: Self.shared)
         assertContains(shared, "BILINGUAL_LINE_CHARS = \(BilingualEnglish.lineChars);", in: Self.shared)
@@ -184,7 +195,7 @@ final class TranslationCopyParityTests: XCTestCase {
             + "{flipped ? COPY.showTranslation : COPY.showOriginal} </button>", in: Self.parts)
         // The first sentence names why (failure policy B, frame 5); with no reason it is the generic line above,
         // which translationFailureLines.spec.ts and TranslationFailureLinesParityTests hold to the same fixture.
-        assertContains(web, "<span>{translationFailureSentence('answer', failureReason, httpStatus)}</span> <Sep /> "
+        assertContains(web, "<span>{translationFailureSentence('answer', failureReason, httpStatus, t)}</span> <Sep /> "
             + "<FootAction label={COPY.retry} onPress={onRetry} /> "
             + "<Sep /> <FootAction label={COPY.sendAsWritten} onPress={onSendAsWritten} />", in: Self.parts)
         // Every web owner card draws the flip from useOwnerCardTranslation/useOwnerCardFlip, and the
@@ -212,11 +223,13 @@ final class TranslationCopyParityTests: XCTestCase {
         ("src/web/src/components/StartProjectCard.tsx", false),
     ]
 
-    /// The composer tag is built, not written: the web drops each name's parenthesis and joins the
-    /// two with " → " as `TranslationLanguage.tag(to:)` does.
+    /// The composer tag is the same catalog key on both: `sessions.translationTag` over each language's
+    /// short name, as `TranslationLanguage.tag(to:)` builds it.
     func testTheComposerTagIsBuiltAsTheWebBuildsIt() throws {
         let web = try source(Self.lib)
-        assertContains(web, #"TRANSLATION_LANGUAGE_NAMES[lang].replace(/\s*\(.*\)$/, '')"#, in: Self.lib)
-        assertContains(web, "`${shortLanguageName(lang)} → ${shortLanguageName(agentLang)}`", in: Self.lib)
+        assertContains(web, "return t('sessions.translationTag', { from: translationLanguageShortName(lang, t), to: translationLanguageShortName(agentLang, t), });", in: Self.lib)
+        XCTAssertEqual(TranslationLanguage.zhHans.tag(to: .en), "Chinese → English")
+        XCTAssertEqual(TranslationLanguage.zhHans.tag(to: .en, l10n: OrbitL10n(.zhHans)), "中文 → 英语")
+        XCTAssertEqual(TranslationLanguage.de.tag(to: .ja, unavailable: true, l10n: OrbitL10n(.zhHans)), "德语 → 日语 · 暂不可用，消息将等待发送")
     }
 }

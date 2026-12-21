@@ -1,5 +1,7 @@
 package io.orbitd.android.translation
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.translation.Translation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,13 +42,45 @@ class TranslationCopyParityTest {
 
     @Test fun theCopyHoldsEveryWordTheBoardNames() {
         val all = words()
-        assertTrue("TranslationCopy holds no words", all.size >= 16)
+        assertTrue("TranslationCopy holds no words", all.size >= 8)
         assertEquals("Agents read and write in Japanese; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.",
             TranslationCopy.translateConversationsHint("ja"))
         // English only (CLAUDE.md §5).
         all.forEach { (name, value) -> assertTrue("$name is not English: $value", value.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) }
         assertEquals("Couldn't translate, so it wasn't sent", TranslationCopy.SEND_FAILED)
         assertEquals("Translates when the reply is done", TranslationCopy.REPLY_PENDING)
+    }
+
+    /** The conversation's words are the catalog's `sessions.translation*` keys on every client (catalog-key parity). */
+    private val conversationKeys = listOf(
+        "translationTranslated", "translationShowOriginal", "translationHideOriginal", "translationShowBoth",
+        "translationHideTranslation", "translationShowTranslation", "translationOriginal", "translationTranslating",
+        "translationFailGenericMessage", "translationRetry", "translationSendAsWritten", "translationCancel",
+        "translationReplyPending", "translationReplyFailed", "translationSentToAgent", "translationShowAgentOriginal",
+    )
+
+    @Test fun theConversationsWordsAreTheSameCatalogKeysOnEveryClient() {
+        val web = File(root, "src/web/src/lib/translation.ts").readText()
+        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/Models/Translation.swift").readText()
+        val kt = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/translation/TranslationViews.kt").readText()
+        for (key in conversationKeys) {
+            assertTrue("Web translation.ts misses sessions.$key", web.contains("'sessions.$key'"))
+            assertTrue("OrbitKit Translation.swift misses OrbitL10n.Sessions.$key", swift.contains("OrbitL10n.Sessions.$key"))
+            assertTrue("Android TranslationViews.kt misses Sessions.$key", kt.contains("Sessions.$key"))
+        }
+    }
+
+    @Test fun theConversationsWordsRenderInEnglishAndSimplifiedChinese() {
+        val en = TranslationWords(OrbitL10n(UiLanguage.EN))
+        val zh = TranslationWords(OrbitL10n(UiLanguage.ZH_HANS))
+        assertEquals("Show original", en.showOriginal)
+        assertEquals("显示原文", zh.showOriginal)
+        assertEquals("Sent to the agent in English", en.sentToAgentLabel("en"))
+        assertEquals("已用英语发送给智能体", zh.sentToAgentLabel("en"))
+        assertEquals("Show Japanese · 9 lines", en.showEnglishLabel(9, "ja"))
+        assertEquals("显示日语 · 9 行", zh.showEnglishLabel(9, "ja"))
+        assertEquals("Chinese → English", Translation.tag("zh-Hans", "en"))
+        assertEquals("中文 → 英语", Translation.tag("zh-Hans", "en", OrbitL10n(UiLanguage.ZH_HANS)))
     }
 
     @Test fun webSaysTheSameWords() {

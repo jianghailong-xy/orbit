@@ -499,7 +499,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         }
                     }
                     tag?.let { on ->
-                        Text(io.orbitd.android.translation.TranslationFailureCopy.composerTag(on.language, on.agentLanguage, translationUnavailable),
+                        Text(io.orbitd.android.translation.TranslationFailureCopy.composerTag(on.language, on.agentLanguage, translationUnavailable,
+                            io.orbitd.android.i18n.LocalOrbitL10n.current),
                             Modifier.padding(start = 8.dp, top = 1.dp).testTag("composer-translation-tag")
                             .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
                             .combinedClickable(

@@ -3,15 +3,126 @@ extension OrbitL10n {
     public enum Sessions {
         public static let title = "sessions.title"
         public static let newSession = "sessions.newSession"
+        public static let translationTranslated = "sessions.translationTranslated"
+        public static let translationShowOriginal = "sessions.translationShowOriginal"
+        public static let translationHideOriginal = "sessions.translationHideOriginal"
+        public static let translationShowBoth = "sessions.translationShowBoth"
+        public static let translationHideTranslation = "sessions.translationHideTranslation"
+        public static let translationShowTranslation = "sessions.translationShowTranslation"
+        public static let translationOriginal = "sessions.translationOriginal"
+        public static let translationTranslating = "sessions.translationTranslating"
+        public static let translationRetry = "sessions.translationRetry"
+        public static let translationSendAsWritten = "sessions.translationSendAsWritten"
+        public static let translationCancel = "sessions.translationCancel"
+        public static let translationReplyPending = "sessions.translationReplyPending"
+        public static let translationReplyFailed = "sessions.translationReplyFailed"
+        public static let translationSentToAgent = "sessions.translationSentToAgent"
+        public static let translationShowAgentOriginal = "sessions.translationShowAgentOriginal"
+        public static let translationTag = "sessions.translationTag"
+        public static let translationTagUnavailable = "sessions.translationTagUnavailable"
+        public static let translationUnavailableTag = "sessions.translationUnavailableTag"
+        public static let translationTagUnavailableHint = "sessions.translationTagUnavailableHint"
+        public static let translationFailTimeoutMessage = "sessions.translationFailTimeoutMessage"
+        public static let translationFailTimeoutAnswer = "sessions.translationFailTimeoutAnswer"
+        public static let translationFailUnreachableMessage = "sessions.translationFailUnreachableMessage"
+        public static let translationFailUnreachableAnswer = "sessions.translationFailUnreachableAnswer"
+        public static let translationFailRefusedMessage = "sessions.translationFailRefusedMessage"
+        public static let translationFailRefusedAnswer = "sessions.translationFailRefusedAnswer"
+        public static let translationFailTruncatedMessage = "sessions.translationFailTruncatedMessage"
+        public static let translationFailTruncatedAnswer = "sessions.translationFailTruncatedAnswer"
+        public static let translationFailDamagedMessage = "sessions.translationFailDamagedMessage"
+        public static let translationFailDamagedAnswer = "sessions.translationFailDamagedAnswer"
+        public static let translationFailUnavailableMessage = "sessions.translationFailUnavailableMessage"
+        public static let translationFailUnavailableAnswer = "sessions.translationFailUnavailableAnswer"
+        public static let translationFailGenericMessage = "sessions.translationFailGenericMessage"
+        public static let translationFailGenericAnswer = "sessions.translationFailGenericAnswer"
+        public static let translationTagHelp = "sessions.translationTagHelp"
+        public static let translationTagHint = "sessions.translationTagHint"
+        public static let translationTagOpenSettings = "sessions.translationTagOpenSettings"
+        public static let translationTagTitle = "sessions.translationTagTitle"
     }
 
     static let sessionsEn: [String: [Node]] = [
         "sessions.title": [.text("Sessions")],
         "sessions.newSession": [.text("New session")],
+        "sessions.translationTranslated": [.text("Translated")],
+        "sessions.translationShowOriginal": [.text("Show original")],
+        "sessions.translationHideOriginal": [.text("Hide original")],
+        "sessions.translationShowBoth": [.text("Show both")],
+        "sessions.translationHideTranslation": [.text("Hide translation")],
+        "sessions.translationShowTranslation": [.text("Show translation")],
+        "sessions.translationOriginal": [.text("Original")],
+        "sessions.translationTranslating": [.text("Translating…")],
+        "sessions.translationRetry": [.text("Retry")],
+        "sessions.translationSendAsWritten": [.text("Send as written")],
+        "sessions.translationCancel": [.text("Cancel")],
+        "sessions.translationReplyPending": [.text("Translates when the reply is done")],
+        "sessions.translationReplyFailed": [.text("Couldn't translate this reply")],
+        "sessions.translationSentToAgent": [.text("Sent to the agent in "), .arg("language")],
+        "sessions.translationShowAgentOriginal": [.text("Show "), .arg("language"), .text(" · "), .arg("count"), .text(" lines")],
+        "sessions.translationTag": [.arg("from"), .text(" → "), .arg("to")],
+        "sessions.translationTagUnavailable": [.arg("tag"), .text(" · unavailable, messages will wait")],
+        "sessions.translationUnavailableTag": [.text("unavailable, messages will wait")],
+        "sessions.translationTagUnavailableHint": [.arg("tag"), .text(". The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation")],
+        "sessions.translationFailTimeoutMessage": [.text("The translator didn't answer in time, so it wasn't sent")],
+        "sessions.translationFailTimeoutAnswer": [.text("The translator didn't answer in time, so your answer wasn't sent")],
+        "sessions.translationFailUnreachableMessage": [.text("The translator was unreachable, so it wasn't sent")],
+        "sessions.translationFailUnreachableAnswer": [.text("The translator was unreachable, so your answer wasn't sent")],
+        "sessions.translationFailRefusedMessage": [.text("The translator refused the message, so it wasn't sent")],
+        "sessions.translationFailRefusedAnswer": [.text("The translator refused the message, so your answer wasn't sent")],
+        "sessions.translationFailTruncatedMessage": [.text("Too long to translate, so it wasn't sent")],
+        "sessions.translationFailTruncatedAnswer": [.text("Too long to translate, so your answer wasn't sent")],
+        "sessions.translationFailDamagedMessage": [.text("The translation came back damaged, so it wasn't sent")],
+        "sessions.translationFailDamagedAnswer": [.text("The translation came back damaged, so your answer wasn't sent")],
+        "sessions.translationFailUnavailableMessage": [.text("Translation is unavailable right now, so it wasn't sent")],
+        "sessions.translationFailUnavailableAnswer": [.text("Translation is unavailable right now, so your answer wasn't sent")],
+        "sessions.translationFailGenericMessage": [.text("Couldn't translate, so it wasn't sent")],
+        "sessions.translationFailGenericAnswer": [.text("Couldn't translate, so it wasn't sent")],
+        "sessions.translationTagHelp": [.text("Translation — hold to open settings")],
+        "sessions.translationTagHint": [.text("Hold to open Translation settings")],
+        "sessions.translationTagOpenSettings": [.text("Open Translation settings")],
+        "sessions.translationTagTitle": [.text("Messages are translated before the agent gets them. Hold to open Settings › Translation")],
     ]
 
     static let sessionsZhHans: [String: [Node]] = [
         "sessions.title": [.text("会话")],
         "sessions.newSession": [.text("新建会话")],
+        "sessions.translationTranslated": [.text("已翻译")],
+        "sessions.translationShowOriginal": [.text("显示原文")],
+        "sessions.translationHideOriginal": [.text("隐藏原文")],
+        "sessions.translationShowBoth": [.text("同时显示")],
+        "sessions.translationHideTranslation": [.text("隐藏译文")],
+        "sessions.translationShowTranslation": [.text("显示译文")],
+        "sessions.translationOriginal": [.text("原文")],
+        "sessions.translationTranslating": [.text("正在翻译…")],
+        "sessions.translationRetry": [.text("重试")],
+        "sessions.translationSendAsWritten": [.text("按原文发送")],
+        "sessions.translationCancel": [.text("取消")],
+        "sessions.translationReplyPending": [.text("回复完成后翻译")],
+        "sessions.translationReplyFailed": [.text("无法翻译这条回复")],
+        "sessions.translationSentToAgent": [.text("已用"), .arg("language"), .text("发送给智能体")],
+        "sessions.translationShowAgentOriginal": [.text("显示"), .arg("language"), .text(" · "), .arg("count"), .text(" 行")],
+        "sessions.translationTag": [.arg("from"), .text(" → "), .arg("to")],
+        "sessions.translationTagUnavailable": [.arg("tag"), .text(" · 暂不可用，消息将等待发送")],
+        "sessions.translationUnavailableTag": [.text("暂不可用，消息将等待发送")],
+        "sessions.translationTagUnavailableHint": [.arg("tag"), .text("。翻译服务出现故障，现在发送的消息会被暂存，直到你选择重试或按原文发送。长按可打开 设置 › 翻译")],
+        "sessions.translationFailTimeoutMessage": [.text("翻译服务未及时响应，因此未发送")],
+        "sessions.translationFailTimeoutAnswer": [.text("翻译服务未及时响应，因此你的回答未发送")],
+        "sessions.translationFailUnreachableMessage": [.text("无法连接翻译服务，因此未发送")],
+        "sessions.translationFailUnreachableAnswer": [.text("无法连接翻译服务，因此你的回答未发送")],
+        "sessions.translationFailRefusedMessage": [.text("翻译服务拒绝了这条消息，因此未发送")],
+        "sessions.translationFailRefusedAnswer": [.text("翻译服务拒绝了这条消息，因此你的回答未发送")],
+        "sessions.translationFailTruncatedMessage": [.text("内容过长无法翻译，因此未发送")],
+        "sessions.translationFailTruncatedAnswer": [.text("内容过长无法翻译，因此你的回答未发送")],
+        "sessions.translationFailDamagedMessage": [.text("返回的译文已损坏，因此未发送")],
+        "sessions.translationFailDamagedAnswer": [.text("返回的译文已损坏，因此你的回答未发送")],
+        "sessions.translationFailUnavailableMessage": [.text("翻译暂不可用，因此未发送")],
+        "sessions.translationFailUnavailableAnswer": [.text("翻译暂不可用，因此你的回答未发送")],
+        "sessions.translationFailGenericMessage": [.text("无法翻译，因此未发送")],
+        "sessions.translationFailGenericAnswer": [.text("无法翻译，因此未发送")],
+        "sessions.translationTagHelp": [.text("翻译 — 长按打开设置")],
+        "sessions.translationTagHint": [.text("长按打开翻译设置")],
+        "sessions.translationTagOpenSettings": [.text("打开翻译设置")],
+        "sessions.translationTagTitle": [.text("消息会在智能体收到之前翻译。长按可打开 设置 › 翻译")],
     ]
 }

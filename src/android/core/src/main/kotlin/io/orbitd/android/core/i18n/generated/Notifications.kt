@@ -44,6 +44,7 @@ object Notifications {
     const val shareKeptFirst = "notifications.shareKeptFirst"
     const val shareTextReady = "notifications.shareTextReady"
     const val shareFilesReady = "notifications.shareFilesReady"
+    const val untitledSession = "notifications.untitledSession"
 }
 
 private fun putNotificationsEn0(m: MutableMap<String, List<Node>>) {
@@ -87,9 +88,10 @@ private fun putNotificationsEn0(m: MutableMap<String, List<Node>>) {
     m["notifications.shareKeptFirst"] = listOf(Node.Text("Only the first "), Node.Arg("max"), Node.Text(" of "), Node.Arg("total"), Node.Text(" items were added."))
     m["notifications.shareTextReady"] = listOf(Node.Text("Your text is ready in “"), Node.Arg("title"), Node.Text("” — tap to finish"))
     m["notifications.shareFilesReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 file ready")), "other" to listOf(Node.Arg("count"), Node.Text(" files ready")))), Node.Text(" in “"), Node.Arg("title"), Node.Text("” — tap to finish"))
+    m["notifications.untitledSession"] = listOf(Node.Text("Session"))
 }
 
-internal val notificationsEn: Map<String, List<Node>> = buildMap(40) {
+internal val notificationsEn: Map<String, List<Node>> = buildMap(41) {
     putNotificationsEn0(this)
 }
 
@@ -134,8 +136,9 @@ private fun putNotificationsZhHans0(m: MutableMap<String, List<Node>>) {
     m["notifications.shareKeptFirst"] = listOf(Node.Text("仅添加了 "), Node.Arg("total"), Node.Text(" 项中的前 "), Node.Arg("max"), Node.Text(" 项。"))
     m["notifications.shareTextReady"] = listOf(Node.Text("文本已添加到“"), Node.Arg("title"), Node.Text("” — 点击继续"))
     m["notifications.shareFilesReady"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个文件已添加")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件已添加")))), Node.Text("到“"), Node.Arg("title"), Node.Text("” — 点击继续"))
+    m["notifications.untitledSession"] = listOf(Node.Text("会话"))
 }
 
-internal val notificationsZhHans: Map<String, List<Node>> = buildMap(40) {
+internal val notificationsZhHans: Map<String, List<Node>> = buildMap(41) {
     putNotificationsZhHans0(this)
 }

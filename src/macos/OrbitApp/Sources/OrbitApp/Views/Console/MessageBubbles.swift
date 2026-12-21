@@ -11,6 +11,7 @@ import OrbitKit
 /// and a relative timestamp. The meta row always occupies its height (only its opacity changes) so
 /// revealing it never shifts the message below.
 struct UserBubbleView: View {
+    @Environment(\.l10n) private var l10n
     let bubble: UserBubble
     /// Who sent it when it was somebody outside Orbit (`UserBubble.externalSender`), drawn as one line over
     /// the bubble; nil for the owner's own words. `UserTurnRow` decides it, as it decides every card.
@@ -543,7 +544,8 @@ struct UserBubbleView: View {
     private var translationFoot: some View {
         let parts = SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage,
                                                 originalHidden: originalHidden,
-                                                cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble))
+                                                cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble),
+                                                l10n: l10n)
         if !parts.isEmpty {
             TranslationFootView(parts: parts, alignment: .trailing) { action in
                 switch action {
@@ -569,6 +571,7 @@ struct UserBubbleView: View {
 }
 
 struct AssistantBubbleView: View {
+    @Environment(\.l10n) private var l10n
     let bubble: AssistantBubble
     /// Settings › Translation: this reply flipped to the English the agent wrote (board frame 5). With
     /// both languages on, its translation hidden ("Hide translation", docs/mocks/translation-original-only).
@@ -605,19 +608,20 @@ struct AssistantBubbleView: View {
     /// pressed "Original · Show both", always shown (docs/mocks/translation-original-only).
     private var tail: MarkdownTail? {
         guard let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
+        let c = TranslationCopy.Words(l10n)
         if bilingual, flipped {
-            return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,
+            return MarkdownTail(lead: c.original, action: c.showBoth,
                                 url: Self.flipURL, shown: true)
         }
         if bilingual {
-            return MarkdownTail(lead: TranslationCopy.translated,
-                                action: originalHidden ? TranslationCopy.showBoth : TranslationCopy.hideOriginal,
+            return MarkdownTail(lead: c.translated,
+                                action: originalHidden ? c.showBoth : c.hideOriginal,
                                 url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,
-                                extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))
+                                extra: originalHidden ? nil : .init(action: c.hideTranslation, url: Self.flipURL))
         }
         #if os(macOS)
-        return MarkdownTail(lead: flipped ? TranslationCopy.original : TranslationCopy.translated,
-                            action: flipped ? TranslationCopy.showTranslation : TranslationCopy.showOriginal,
+        return MarkdownTail(lead: flipped ? c.original : c.translated,
+                            action: flipped ? c.showTranslation : c.showOriginal,
                             url: Self.flipURL, shown: hovering || flipped)
         #else
         return nil
@@ -681,7 +685,7 @@ struct AssistantBubbleView: View {
             }
             if tail == nil {
                 TranslationFootView(parts: SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,
-                                                                        bilingual: bilingual, originalHidden: originalHidden)) { action in
+                                                                        bilingual: bilingual, originalHidden: originalHidden, l10n: l10n)) { action in
                     switch action {
                     case .flip: flipped.toggle()
                     case .hideOriginal: originalHidden.toggle()

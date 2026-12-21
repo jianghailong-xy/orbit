@@ -6,22 +6,133 @@ import io.orbitd.android.core.i18n.Node
 object Sessions {
     const val title = "sessions.title"
     const val newSession = "sessions.newSession"
+    const val translationTranslated = "sessions.translationTranslated"
+    const val translationShowOriginal = "sessions.translationShowOriginal"
+    const val translationHideOriginal = "sessions.translationHideOriginal"
+    const val translationShowBoth = "sessions.translationShowBoth"
+    const val translationHideTranslation = "sessions.translationHideTranslation"
+    const val translationShowTranslation = "sessions.translationShowTranslation"
+    const val translationOriginal = "sessions.translationOriginal"
+    const val translationTranslating = "sessions.translationTranslating"
+    const val translationRetry = "sessions.translationRetry"
+    const val translationSendAsWritten = "sessions.translationSendAsWritten"
+    const val translationCancel = "sessions.translationCancel"
+    const val translationReplyPending = "sessions.translationReplyPending"
+    const val translationReplyFailed = "sessions.translationReplyFailed"
+    const val translationSentToAgent = "sessions.translationSentToAgent"
+    const val translationShowAgentOriginal = "sessions.translationShowAgentOriginal"
+    const val translationTag = "sessions.translationTag"
+    const val translationTagUnavailable = "sessions.translationTagUnavailable"
+    const val translationUnavailableTag = "sessions.translationUnavailableTag"
+    const val translationTagUnavailableHint = "sessions.translationTagUnavailableHint"
+    const val translationFailTimeoutMessage = "sessions.translationFailTimeoutMessage"
+    const val translationFailTimeoutAnswer = "sessions.translationFailTimeoutAnswer"
+    const val translationFailUnreachableMessage = "sessions.translationFailUnreachableMessage"
+    const val translationFailUnreachableAnswer = "sessions.translationFailUnreachableAnswer"
+    const val translationFailRefusedMessage = "sessions.translationFailRefusedMessage"
+    const val translationFailRefusedAnswer = "sessions.translationFailRefusedAnswer"
+    const val translationFailTruncatedMessage = "sessions.translationFailTruncatedMessage"
+    const val translationFailTruncatedAnswer = "sessions.translationFailTruncatedAnswer"
+    const val translationFailDamagedMessage = "sessions.translationFailDamagedMessage"
+    const val translationFailDamagedAnswer = "sessions.translationFailDamagedAnswer"
+    const val translationFailUnavailableMessage = "sessions.translationFailUnavailableMessage"
+    const val translationFailUnavailableAnswer = "sessions.translationFailUnavailableAnswer"
+    const val translationFailGenericMessage = "sessions.translationFailGenericMessage"
+    const val translationFailGenericAnswer = "sessions.translationFailGenericAnswer"
+    const val translationTagHelp = "sessions.translationTagHelp"
+    const val translationTagHint = "sessions.translationTagHint"
+    const val translationTagOpenSettings = "sessions.translationTagOpenSettings"
+    const val translationTagTitle = "sessions.translationTagTitle"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
     m["sessions.title"] = listOf(Node.Text("Sessions"))
     m["sessions.newSession"] = listOf(Node.Text("New session"))
+    m["sessions.translationTranslated"] = listOf(Node.Text("Translated"))
+    m["sessions.translationShowOriginal"] = listOf(Node.Text("Show original"))
+    m["sessions.translationHideOriginal"] = listOf(Node.Text("Hide original"))
+    m["sessions.translationShowBoth"] = listOf(Node.Text("Show both"))
+    m["sessions.translationHideTranslation"] = listOf(Node.Text("Hide translation"))
+    m["sessions.translationShowTranslation"] = listOf(Node.Text("Show translation"))
+    m["sessions.translationOriginal"] = listOf(Node.Text("Original"))
+    m["sessions.translationTranslating"] = listOf(Node.Text("Translating…"))
+    m["sessions.translationRetry"] = listOf(Node.Text("Retry"))
+    m["sessions.translationSendAsWritten"] = listOf(Node.Text("Send as written"))
+    m["sessions.translationCancel"] = listOf(Node.Text("Cancel"))
+    m["sessions.translationReplyPending"] = listOf(Node.Text("Translates when the reply is done"))
+    m["sessions.translationReplyFailed"] = listOf(Node.Text("Couldn't translate this reply"))
+    m["sessions.translationSentToAgent"] = listOf(Node.Text("Sent to the agent in "), Node.Arg("language"))
+    m["sessions.translationShowAgentOriginal"] = listOf(Node.Text("Show "), Node.Arg("language"), Node.Text(" · "), Node.Arg("count"), Node.Text(" lines"))
+    m["sessions.translationTag"] = listOf(Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["sessions.translationTagUnavailable"] = listOf(Node.Arg("tag"), Node.Text(" · unavailable, messages will wait"))
+    m["sessions.translationUnavailableTag"] = listOf(Node.Text("unavailable, messages will wait"))
+    m["sessions.translationTagUnavailableHint"] = listOf(Node.Arg("tag"), Node.Text(". The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation"))
+    m["sessions.translationFailTimeoutMessage"] = listOf(Node.Text("The translator didn't answer in time, so it wasn't sent"))
+    m["sessions.translationFailTimeoutAnswer"] = listOf(Node.Text("The translator didn't answer in time, so your answer wasn't sent"))
+    m["sessions.translationFailUnreachableMessage"] = listOf(Node.Text("The translator was unreachable, so it wasn't sent"))
+    m["sessions.translationFailUnreachableAnswer"] = listOf(Node.Text("The translator was unreachable, so your answer wasn't sent"))
+    m["sessions.translationFailRefusedMessage"] = listOf(Node.Text("The translator refused the message, so it wasn't sent"))
+    m["sessions.translationFailRefusedAnswer"] = listOf(Node.Text("The translator refused the message, so your answer wasn't sent"))
+    m["sessions.translationFailTruncatedMessage"] = listOf(Node.Text("Too long to translate, so it wasn't sent"))
+    m["sessions.translationFailTruncatedAnswer"] = listOf(Node.Text("Too long to translate, so your answer wasn't sent"))
+    m["sessions.translationFailDamagedMessage"] = listOf(Node.Text("The translation came back damaged, so it wasn't sent"))
+    m["sessions.translationFailDamagedAnswer"] = listOf(Node.Text("The translation came back damaged, so your answer wasn't sent"))
+    m["sessions.translationFailUnavailableMessage"] = listOf(Node.Text("Translation is unavailable right now, so it wasn't sent"))
+    m["sessions.translationFailUnavailableAnswer"] = listOf(Node.Text("Translation is unavailable right now, so your answer wasn't sent"))
+    m["sessions.translationFailGenericMessage"] = listOf(Node.Text("Couldn't translate, so it wasn't sent"))
+    m["sessions.translationFailGenericAnswer"] = listOf(Node.Text("Couldn't translate, so it wasn't sent"))
+    m["sessions.translationTagHelp"] = listOf(Node.Text("Translation — hold to open settings"))
+    m["sessions.translationTagHint"] = listOf(Node.Text("Hold to open Translation settings"))
+    m["sessions.translationTagOpenSettings"] = listOf(Node.Text("Open Translation settings"))
+    m["sessions.translationTagTitle"] = listOf(Node.Text("Messages are translated before the agent gets them. Hold to open Settings › Translation"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(2) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(39) {
     putSessionsEn0(this)
 }
 
 private fun putSessionsZhHans0(m: MutableMap<String, List<Node>>) {
     m["sessions.title"] = listOf(Node.Text("会话"))
     m["sessions.newSession"] = listOf(Node.Text("新建会话"))
+    m["sessions.translationTranslated"] = listOf(Node.Text("已翻译"))
+    m["sessions.translationShowOriginal"] = listOf(Node.Text("显示原文"))
+    m["sessions.translationHideOriginal"] = listOf(Node.Text("隐藏原文"))
+    m["sessions.translationShowBoth"] = listOf(Node.Text("同时显示"))
+    m["sessions.translationHideTranslation"] = listOf(Node.Text("隐藏译文"))
+    m["sessions.translationShowTranslation"] = listOf(Node.Text("显示译文"))
+    m["sessions.translationOriginal"] = listOf(Node.Text("原文"))
+    m["sessions.translationTranslating"] = listOf(Node.Text("正在翻译…"))
+    m["sessions.translationRetry"] = listOf(Node.Text("重试"))
+    m["sessions.translationSendAsWritten"] = listOf(Node.Text("按原文发送"))
+    m["sessions.translationCancel"] = listOf(Node.Text("取消"))
+    m["sessions.translationReplyPending"] = listOf(Node.Text("回复完成后翻译"))
+    m["sessions.translationReplyFailed"] = listOf(Node.Text("无法翻译这条回复"))
+    m["sessions.translationSentToAgent"] = listOf(Node.Text("已用"), Node.Arg("language"), Node.Text("发送给智能体"))
+    m["sessions.translationShowAgentOriginal"] = listOf(Node.Text("显示"), Node.Arg("language"), Node.Text(" · "), Node.Arg("count"), Node.Text(" 行"))
+    m["sessions.translationTag"] = listOf(Node.Arg("from"), Node.Text(" → "), Node.Arg("to"))
+    m["sessions.translationTagUnavailable"] = listOf(Node.Arg("tag"), Node.Text(" · 暂不可用，消息将等待发送"))
+    m["sessions.translationUnavailableTag"] = listOf(Node.Text("暂不可用，消息将等待发送"))
+    m["sessions.translationTagUnavailableHint"] = listOf(Node.Arg("tag"), Node.Text("。翻译服务出现故障，现在发送的消息会被暂存，直到你选择重试或按原文发送。长按可打开 设置 › 翻译"))
+    m["sessions.translationFailTimeoutMessage"] = listOf(Node.Text("翻译服务未及时响应，因此未发送"))
+    m["sessions.translationFailTimeoutAnswer"] = listOf(Node.Text("翻译服务未及时响应，因此你的回答未发送"))
+    m["sessions.translationFailUnreachableMessage"] = listOf(Node.Text("无法连接翻译服务，因此未发送"))
+    m["sessions.translationFailUnreachableAnswer"] = listOf(Node.Text("无法连接翻译服务，因此你的回答未发送"))
+    m["sessions.translationFailRefusedMessage"] = listOf(Node.Text("翻译服务拒绝了这条消息，因此未发送"))
+    m["sessions.translationFailRefusedAnswer"] = listOf(Node.Text("翻译服务拒绝了这条消息，因此你的回答未发送"))
+    m["sessions.translationFailTruncatedMessage"] = listOf(Node.Text("内容过长无法翻译，因此未发送"))
+    m["sessions.translationFailTruncatedAnswer"] = listOf(Node.Text("内容过长无法翻译，因此你的回答未发送"))
+    m["sessions.translationFailDamagedMessage"] = listOf(Node.Text("返回的译文已损坏，因此未发送"))
+    m["sessions.translationFailDamagedAnswer"] = listOf(Node.Text("返回的译文已损坏，因此你的回答未发送"))
+    m["sessions.translationFailUnavailableMessage"] = listOf(Node.Text("翻译暂不可用，因此未发送"))
+    m["sessions.translationFailUnavailableAnswer"] = listOf(Node.Text("翻译暂不可用，因此你的回答未发送"))
+    m["sessions.translationFailGenericMessage"] = listOf(Node.Text("无法翻译，因此未发送"))
+    m["sessions.translationFailGenericAnswer"] = listOf(Node.Text("无法翻译，因此未发送"))
+    m["sessions.translationTagHelp"] = listOf(Node.Text("翻译 — 长按打开设置"))
+    m["sessions.translationTagHint"] = listOf(Node.Text("长按打开翻译设置"))
+    m["sessions.translationTagOpenSettings"] = listOf(Node.Text("打开翻译设置"))
+    m["sessions.translationTagTitle"] = listOf(Node.Text("消息会在智能体收到之前翻译。长按可打开 设置 › 翻译"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(39) {
     putSessionsZhHans0(this)
 }

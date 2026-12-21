@@ -23,7 +23,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(bubbles.contains("case .retryTurn: if let id = bubble.turnId { translationActions?.retryTurn(id) }"))
         XCTAssertTrue(bubbles.contains("case .sendAsWritten: if let id = bubble.turnId { translationActions?.sendAsWritten(id) }"))
         XCTAssertTrue(bubbles.contains("case .cancelTurn: translationActions?.cancelTurn(bubble)"))
-        XCTAssertTrue(bubbles.contains("cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble))"),
+        XCTAssertTrue(bubbles.contains("cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble),\n                                                l10n: l10n)"),
                       "no Cancel without a door, or under the opening prompt")
         XCTAssertTrue(bubbles.contains("case .retryReply: if let seq = bubble.seq { translationActions?.retryReply(seq) }"))
     }
@@ -50,15 +50,17 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(views.contains("Text(BilingualEnglishView.inline(original))"))
         XCTAssertTrue(views.contains("let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines"))
         XCTAssertTrue(views.contains(".lineLimit(collapsed ? 2 : nil)"))
-        XCTAssertTrue(views.contains("Text(TranslationCopy.showEnglishLabel(lines: lines, agentLanguage)).underline()"))
+        XCTAssertTrue(views.contains("Text(TranslationCopy.Words(l10n).showEnglishLabel(lines: lines, agentLanguage)).underline()"))
         // Inline code in the English is drawn as code, not as backticks.
         XCTAssertTrue(views.contains("Text(Self.inline(english))"))
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
         // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
         // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
         XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,"))
-        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))"))
-        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,\n                                url: Self.flipURL, shown: true)"))
+        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: c.hideTranslation, url: Self.flipURL))"))
+        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: c.original, action: c.showBoth,\n                                url: Self.flipURL, shown: true)"))
+        // The tail's words are the UI language's (catalog `sessions.translation*`).
+        XCTAssertTrue(bubbles.contains("let c = TranslationCopy.Words(l10n)"))
         XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
         XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
         XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
@@ -125,7 +127,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(composer.contains("agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),"))
         XCTAssertTrue(composer.contains("focus: requestFocus,"))
         let tag = try appSource("Views/Console/TranslationViews.swift")
-        XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable))"),
+        XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable, l10n: l10n))"),
                       "the tag names the agent language, and says when messages will wait")
         XCTAssertTrue(tag.contains("LongPressGesture(minimumDuration: 0.45)"),
                       "long-press opens Translation settings while a regular tap focuses the box")

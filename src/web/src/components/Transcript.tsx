@@ -1,3 +1,4 @@
+import { useLocale } from '../lib/locale';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -6097,6 +6098,7 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
 // A tail (a reply's "Translated · Hide original") ends its last line; while collapsed, that line is out
 // of sight, so the tail follows "Show English · N lines" instead.
 function BilingualEnglish({ text, collapsible = false, tail }: { text: string; collapsible?: boolean; tail?: ReactNode }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
   const english = bilingualEnglish(text);
@@ -6111,7 +6113,7 @@ function BilingualEnglish({ text, collapsible = false, tail }: { text: string; c
       {collapsed && (
         <div className="chat-bilingual-more">
           <button type="button" className="chat-translate-action" onClick={() => setOpen(true)}>
-            {showEnglishLabel(lines, agentLanguage)}
+            {showEnglishLabel(lines, agentLanguage, t)}
           </button>
           {tail}
         </div>

@@ -5,6 +5,7 @@ import { sessionScheduleCardsQuery } from '../lib/schedules';
 import { useRevealHeld } from '../lib/useRevealHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
+import { useLocale } from '../lib/locale';
 import {
   COORDINATOR_HANDOFF_COPY,
   ownerRequestRowWord,
@@ -15852,6 +15853,7 @@ function previewTitle(preview: LinkPreview | undefined): string | null {
 export function SessionComposer(props: GuestSessionComposerProps): ReactElement;
 export function SessionComposer(props: SessionComposerProps): ReactElement;
 export function SessionComposer(props: SessionComposerProps | GuestSessionComposerProps): ReactElement {
+  const { t } = useLocale();
   const isGuest = props.role === 'guest';
   const owner = isGuest ? null : props;
   const {
@@ -15955,8 +15957,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // so neither the guess nor a placeholder runs under it.
   const translationTagText = translationIsOn
     ? (translationUnavailable
-        ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))
-        : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data)))
+        ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data), t)
+        : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data), t))
     : null;
   const showsTranslationTag = translationTagText !== null && text === ''
     && (!offeredSuggestion || translationUnavailable);
@@ -16921,8 +16923,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           className={`composer-translation-tag${translationUnavailable ? ' is-unavailable' : ''}`}
           title={
             translationUnavailable
-              ? `${translationTagText}. The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation`
-              : 'Messages are translated before the agent gets them. Hold to open Settings › Translation'
+              ? t('sessions.translationTagUnavailableHint', { tag: translationTagText })
+              : t('sessions.translationTagTitle')
           }
           onClick={() => {
             if (translationTagHold.current?.fired) {
