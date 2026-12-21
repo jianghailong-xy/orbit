@@ -13,8 +13,8 @@ const LOCK_TIMEOUT_MS = 2_000;
 
 /**
  * How long one statement of a batch may run. A stop waits for the batch in flight, and the apiserver exits 1 at STOP_MS
- * (25 s, common/graceful-stop.ts): this leaves 10 s of it. The rehearsal's slowest DELETE took 8.1 s, cold, on a disk
- * reading 0.66 MB/s.
+ * (25 s, common/graceful-stop.ts): this leaves 10 s of it. In the rehearsal (2026-12-21, a disk reading 0.66 MB/s) the
+ * DELETE's parse, bind and execute took 3.8 s at p99 and 14.4 s at most; one that times out runs again at the next try.
  */
 const STATEMENT_TIMEOUT_MS = 15_000;
 
@@ -39,9 +39,10 @@ export interface RunEventPingSweepPace {
 
 const PACE: RunEventPingSweepPace = {
   pagesPerBatch: 256,
-  // The autovacuum that follows writes about 0.9 bytes for each byte the sweep writes (rehearsal, 2026-12-21), so this
-  // holds the two together to about 1 GB an hour.
-  walBytesPerHour: 500_000_000,
+  // The autovacuum that follows writes about 0.7 bytes for each byte the sweep writes (rehearsal, 2026-12-21), and
+  // production writes about 0.7 GB an hour of its own: at this pace the standby receives about 1.1 GB an hour, and
+  // production's 12.7 million pings take 16 to 20 hours.
+  walBytesPerHour: 250_000_000,
   minPauseMs: 250,
   tickMs: 60_000,
 };
