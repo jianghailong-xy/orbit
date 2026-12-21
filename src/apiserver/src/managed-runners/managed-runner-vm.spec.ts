@@ -77,6 +77,22 @@ test('VM Pod has the native network sidecar, only the four volumes, the KVM slot
   assert.equal(buildManagedSecret(identity, 'runner').data!['drive-token'], undefined);
 });
 
+test("the profile's host aliases are on the VM Pod too, and admission holds the Pod to them", () => {
+  const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid'] }];
+  const aliased = { ...vmProfile, runner: { ...vmProfile.runner, hostAliases } };
+  const policy = { namespace: identity.namespace, managerUsername: TEST_MANAGER_USERNAME, image: profile.runner.image, profile: aliased };
+  const pod = buildManagedRunnerPod(identity, pvcUid, aliased, { vmShape: true, volumeInitializedAt: null });
+  assert.deepEqual(pod.spec, { ...vmPod().spec, hostAliases });
+  const judge = (object: Pod) => decidePodAdmission({
+    uid: 'review', operation: 'CREATE', namespace: identity.namespace, userInfo: { username: TEST_MANAGER_USERNAME }, object,
+  }, new Map([[mapping.pvcName, mapping]]), policy);
+  assert.equal(judge(pod).allowed, true);
+  const elsewhere = structuredClone(pod);
+  (elsewhere.spec.hostAliases as typeof hostAliases)[0].ip = '10.66.0.5';
+  assert.equal(judge(elsewhere).allowed, false);
+  assert.equal(judge(vmPod()).allowed, false);
+});
+
 test('admission accepts the VM shape and rejects each variation', () => {
   assert.equal(decide(vmPod()).allowed, true);
   const defaulted = vmPod();

@@ -55,7 +55,17 @@ func (l *launcher) configFiles(getenv func(string) string) ([]configFile, error)
 	for _, key := range []string{"ORBIT_RUNNER_SERVER_URL", "ORBIT_RUNNER_NAME", "ORBIT_RUNNER_MAX_CONCURRENT", "ORBIT_RUNNER_EXPECTED_ID"} {
 		fmt.Fprintf(&env, "%s=%s\n", key, value(key))
 	}
-	return append(files, configFile{"env", env.Bytes()}), missing
+	files = append(files, configFile{"env", env.Bytes()})
+	hosts, err := os.ReadFile(l.hosts)
+	if err != nil {
+		return nil, ended(exitSpec, "pod-spec", "%v", err)
+	}
+	// The kubelet writes the Pod's hostAliases below this line, the last of its file. The guest asks the Pod's resolver,
+	// which does not know them; the lines above are the Pod's own names, which are not the guest's.
+	if _, aliases, _ := bytes.Cut(hosts, []byte("# Entries added by HostAliases.\n")); len(aliases) > 0 {
+		files = append(files, configFile{"hosts", aliases})
+	}
+	return files, missing
 }
 
 // buildConfigDisk writes the FAT12 image, readable by this uid alone (main's umask). The values reach mcopy on its

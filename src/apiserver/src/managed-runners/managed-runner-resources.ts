@@ -538,6 +538,7 @@ export function buildManagedVmPod(
       restartPolicy: 'Never',
       terminationGracePeriodSeconds: MANAGED_POD_TERMINATION_GRACE_SECONDS,
       automountServiceAccountToken: false, enableServiceLinks: false, dnsPolicy: 'ClusterFirst',
+      ...(base.spec.hostAliases ? { hostAliases: base.spec.hostAliases } : {}),
       nodeSelector: vm.nodeSelector,
       tolerations: vm.tolerations,
       securityContext: {

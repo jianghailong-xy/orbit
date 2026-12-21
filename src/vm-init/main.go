@@ -114,6 +114,9 @@ func bootSteps() (*verdict, error) {
 		if err := cfg.install("/run", runnerID); err != nil {
 			return nil, failure("config-disk", "%v", err)
 		}
+		if err := cfg.addHosts(); err != nil {
+			return nil, failure("config-disk", "/etc/hosts: %v", err)
+		}
 	}
 	if err := openVolume(opts.format); err != nil {
 		return nil, err

@@ -23,12 +23,14 @@ type config struct {
 	token, driveToken  string // driveToken is empty where the deployment has no Drive
 	generation, podUID string
 	env                []string
+	hosts              string // the Pod's hostAliases, as lines of /etc/hosts; most deployments have none
 }
 
 var (
 	generationPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 	uuidPattern       = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 	tokenPattern      = regexp.MustCompile(`^[!-~]+$`)
+	hostsPattern      = regexp.MustCompile(`^[0-9.]+(\t[a-z0-9.-]+)+(\n[0-9.]+(\t[a-z0-9.-]+)+)*$`)
 	configEnv         = []string{"ORBIT_RUNNER_SERVER_URL", "ORBIT_RUNNER_NAME", "ORBIT_RUNNER_MAX_CONCURRENT", "ORBIT_RUNNER_EXPECTED_ID"}
 )
 
@@ -79,6 +81,9 @@ func parseConfig(disk fs.FS) (*config, error) {
 	issuedFor := read("bootstrap/generation", generationPattern)
 	if _, err := fs.Stat(disk, "drive/token"); !errors.Is(err, fs.ErrNotExist) {
 		cfg.driveToken = read("drive/token", tokenPattern)
+	}
+	if _, err := fs.Stat(disk, "hosts"); !errors.Is(err, fs.ErrNotExist) {
+		cfg.hosts = read("hosts", hostsPattern)
 	}
 	if firstErr != nil {
 		return nil, firstErr
@@ -141,6 +146,21 @@ func (c *config) install(run string, owner int) error {
 		return nil
 	}
 	return write("orbit-drive/token", c.driveToken, os.Getuid())
+}
+
+// addHosts puts the Pod's hostAliases below the root's own /etc/hosts, which is read-only.
+func (c *config) addHosts() error {
+	if c.hosts == "" {
+		return nil
+	}
+	own, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile("/run/hosts", []byte(string(own)+c.hosts+"\n"), 0o644); err != nil {
+		return err
+	}
+	return syscall.Mount("/run/hosts", "/etc/hosts", "", syscall.MS_BIND, "")
 }
 
 // runnerEnv is the runner's whole environment: its image's own (which a container runtime would give it), the config

@@ -111,6 +111,10 @@ func TestParseConfig(t *testing.T) {
 	if cfg, err := parseConfig(configDisk(map[string]string{"drive/token": "absent"})); err != nil || cfg.driveToken != "" {
 		t.Errorf("without a Drive credential: %+v, %v", cfg, err)
 	}
+	const aliases = "10.66.0.4\torbit.example\tlink.orbit.example\n10.66.0.5\tother.example"
+	if cfg, err := parseConfig(configDisk(map[string]string{"hosts": aliases + "\n"})); err != nil || cfg.hosts != aliases {
+		t.Errorf("with host aliases: %+v, %v", cfg, err)
+	}
 
 	env4 := string(configDisk(nil)["env"].Data)
 	for name, change := range map[string]map[string]string{
@@ -118,6 +122,8 @@ func TestParseConfig(t *testing.T) {
 		"empty token":             {"bootstrap/token": "\n"},
 		"two-line token":          {"bootstrap/token": "runner-secret\nmore"},
 		"empty drive token":       {"drive/token": ""},
+		"empty hosts":             {"hosts": "\n"},
+		"a hosts line with no ip": {"hosts": "10.66.0.4\torbit.example\norbit.example\tother.example\n"},
 		"another generation":      {"bootstrap/generation": "6"},
 		"malformed generation":    {"instance/generation": "07", "bootstrap/generation": "07"},
 		"malformed pod uid":       {"instance/pod-uid": "nope"},

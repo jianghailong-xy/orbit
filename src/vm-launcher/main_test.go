@@ -57,7 +57,7 @@ func TestReadSpec(t *testing.T) {
 func testLauncher(t *testing.T) *launcher {
 	dir := t.TempDir()
 	l := &launcher{run: dir + "/run", image: dir + "/image", bootstrap: dir + "/bootstrap", scratch: dir + "/scratch",
-		volumeSocket: dir + "/blk.sock", press: 50 * time.Millisecond, stopBudget: 10 * time.Second}
+		hosts: dir + "/hosts", volumeSocket: dir + "/blk.sock", press: 50 * time.Millisecond, stopBudget: 10 * time.Second}
 	for _, d := range []string{l.run, l.image, l.bootstrap, l.scratch} {
 		if err := os.Mkdir(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -68,8 +68,14 @@ func testLauncher(t *testing.T) *launcher {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(l.hosts, []byte(podHosts), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return l
 }
+
+// As the kubelet writes it for a Pod with no hostAliases.
+const podHosts = "# Kubernetes-managed hosts file.\n127.0.0.1\tlocalhost\n10.42.0.9\tmr-3f8b2c7e\n"
 
 func TestConfigFiles(t *testing.T) {
 	l := testLauncher(t)
@@ -93,6 +99,14 @@ func TestConfigFiles(t *testing.T) {
 	}
 	if len(got) != 6 {
 		t.Errorf("%d files", len(got))
+	}
+	const aliases = "10.66.0.4\torbit.invalid\tlink.orbit.invalid\n"
+	if err := os.WriteFile(l.hosts, []byte(podHosts+"\n# Entries added by HostAliases.\n"+aliases), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err = l.configFiles(podEnv(nil))
+	if last := files[len(files)-1]; err != nil || len(files) != 7 || last.path != "hosts" || string(last.data) != aliases {
+		t.Errorf("with host aliases: %q, %v", last, err)
 	}
 
 	for _, bad := range []map[string]string{{"ORBIT_RUNNER_NAME": ""}, {"ORBIT_RUNNER_NAME": "a\nORBIT_X=1"}, {"ORBIT_MANAGED_RUNNER_POD_UID": ""}} {

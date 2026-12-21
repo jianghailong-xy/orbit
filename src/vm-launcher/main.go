@@ -87,6 +87,7 @@ func readSpec(getenv func(string) string) (*spec, error) {
 // launcher holds the paths of the contract's §1, which only the tests change.
 type launcher struct {
 	run, image, bootstrap, scratch string // directories
+	hosts                          string // the Pod's /etc/hosts
 	volumeSocket                   string
 	press                          time.Duration // between two presses of the power button
 	stopBudget                     time.Duration
@@ -95,6 +96,7 @@ type launcher struct {
 func production() *launcher {
 	return &launcher{
 		run: "/run/vm", image: "/opt/vm", bootstrap: "/run/orbit-bootstrap", scratch: "/scratch",
+		hosts:        "/etc/hosts",
 		volumeSocket: "/run/orbit-blk/blk.sock",
 		press:        5 * time.Second,
 		// Guest init gives the runner 180 s and the Pod's grace is 240.
