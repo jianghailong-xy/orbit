@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { CloseCircleFilled, EyeOutlined, RightOutlined } from '@ant-design/icons';
 import { describeReason, linkId, targetHref, type WatchWake } from '../lib/watches';
+import { useLocale } from '../lib/locale';
 import { SameOriginLink } from './SameOriginLink';
 import { relTime } from './Transcript';
 
@@ -129,6 +130,7 @@ export function WatchWakeCard({
   /** The queued tail's status line, while the wake still waits for its turn. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   const names = useContext(WatchWakeNamesCtx);
   const name = (t: ChangedTarget) => names?.(wake.watchId, t);
   const changed = wake.changedTargets;
@@ -145,7 +147,7 @@ export function WatchWakeCard({
           <span className="bgwake-title">{watchWakeTitle(wake.kind)}</span>
           {title && <span className="bgwake-name">{title}</span>}
           {closing && <span className="bgwake-status">{closing}</span>}
-          {ts && <span className="bgwake-time">{relTime(ts)}</span>}
+          {ts && <span className="bgwake-time">{relTime(ts, t)}</span>}
           <span className="bgwake-details-label">
             Details
             <RightOutlined className="bgwake-caret" />

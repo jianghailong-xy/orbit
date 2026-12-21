@@ -1,8 +1,9 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { ArrowRightOutlined } from '@ant-design/icons';
-import type { OwnerAnswerCard, ProjectClosedQuestion } from '@orbit/shared';
+import { t as englishT, type OwnerAnswerCard, type ProjectClosedQuestion } from '@orbit/shared';
 import { AnsweredQuestionCard } from './CoordinatorQuestionCard';
-import { sentToCoordinatorLine } from './EvidenceDecisionCard';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { useLocale } from '../lib/locale';
 import { answeredItemKey } from '../lib/ownerAnswer';
 
 /**
@@ -35,7 +36,7 @@ import { answeredItemKey } from '../lib/ownerAnswer';
  */
 
 /** The heading over the words the coordinator was handed, once the line is opened. */
-export const OWNER_ANSWER_TOLD = 'What the coordinator was told';
+export const OWNER_ANSWER_TOLD = englishT('sessions.ownerAnswerTold');
 
 /**
  * The ended questions this conversation draws, by item key (`answeredItemKey`): the open-items read's `closedQuestions`,
@@ -58,6 +59,7 @@ export function OwnerAnswerLine({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   const record = useContext(AnsweredQuestionsCtx)?.get(answeredItemKey(card.itemId));
   if (card.kind === 'COORDINATOR_QUESTION' && record) {
     return (
@@ -66,10 +68,10 @@ export function OwnerAnswerLine({
           record={record}
           handover={{
             queued: Boolean(queued) && !undelivered,
-            notice: undelivered ? 'The session has not confirmed it received this.' : null,
+            notice: undelivered ? t('sessions.ownerAnswerUndelivered') : null,
             told: (
               <details className="answered-question-told">
-                <summary>{OWNER_ANSWER_TOLD}</summary>
+                <summary>{t('sessions.ownerAnswerTold')}</summary>
                 <pre>{text}</pre>
               </details>
             ),
@@ -87,16 +89,16 @@ export function OwnerAnswerLine({
       <details className="owner-answer-fold">
         <summary className="owner-answer-line">
           <ArrowRightOutlined aria-hidden="true" />
-          <span className="owner-answer-text">{sentToCoordinatorLine(card.deliveredAt)}</span>
+          <span className="owner-answer-text">{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt) })}</span>
           <span className="owner-answer-chev" aria-hidden="true">›</span>
         </summary>
         <div className="owner-answer-told">
-          <div className="owner-answer-told-head">{OWNER_ANSWER_TOLD}</div>
+          <div className="owner-answer-told-head">{t('sessions.ownerAnswerTold')}</div>
           <pre>{text}</pre>
         </div>
       </details>
       {undelivered && (
-        <div className="owner-answer-undelivered">The session has not confirmed it received this.</div>
+        <div className="owner-answer-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>
       )}
       {queued && <div className="owner-answer-queued">{queued}</div>}
     </div>

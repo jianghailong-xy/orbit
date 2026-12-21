@@ -101,7 +101,7 @@ final class EvidenceDecisionWiringTests: XCTestCase {
         XCTAssertTrue(sendBack.contains("console.startEvidenceSendBackReply(row)"),
                       "the press must hand the reply to the composer, with the row it was drawn "
                           + "for; without the row there is nothing to answer")
-        XCTAssertTrue(sendBack.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(sendBack.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "the second action must be labelled from the word the other composer "
                           + "handoffs share — not from `EvidenceDecisions.sendBackAction`, which is "
                           + "what the RECORD says about an answer already given")

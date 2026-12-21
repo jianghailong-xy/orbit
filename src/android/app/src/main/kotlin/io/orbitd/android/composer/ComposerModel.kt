@@ -2,6 +2,9 @@ package io.orbitd.android.composer
 
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.ClaudeRegion
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.promptoptimizer.PromptOptimizationRequest
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
@@ -11,8 +14,6 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
-import io.orbitd.android.reader.COULDNT_CANCEL_MESSAGE
-import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.*
@@ -34,13 +35,16 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     private val refresh: () -> Unit = {}) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
-    internal val api = ComposerApi(auth, handle, sessionId, target)
+    internal val api = ComposerApi(auth, handle, sessionId, target) { l10n }
     private val key = "composer-v1:${ObjectId.canonical(sessionId) ?: sessionId}"
     private val disk = Mutex()
     private val uploadSlots = Semaphore(2)
     private val uploads = mutableMapOf<String, Job>()
     private val mutable = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = mutable.asStateFlow()
+    /** The language the page draws in, for the words this model says itself: its toasts and notices. The composer sets it. */
+    @Volatile var l10n: OrbitL10n = ENGLISH
+    private val tray get() = PendingTrayWords(l10n)
     /** The page's chat this composer sends for, while the page shows it (ChatDoor). */
     @Volatile var door: ChatDoor? = null
     /** The newest seq of the conversation this composer sends into, as its page last read it: a message sent now is recognised by
@@ -69,7 +73,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { mutable.value = ComposerState(error = "Couldn't restore the draft. Retry to read the saved copy.") }
+        catch (_: Exception) { mutable.value = ComposerState(error = l10n.t(Sessions.composerDraftNotRestored)) }
       }
     }
 
@@ -83,8 +87,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         auth.writeData(handle, DataKind.DRAFT, key, Wire.json.encodeToString(draft).encodeToByteArray())
     }
     private fun error(e: Exception) {
-        mutable.update { it.copy(error = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e)
-            else if (e is IllegalStateException || e is IllegalArgumentException) e.message else directoryError(e)) }
+        mutable.update { it.copy(error = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e, l10n)
+            else if (e is IllegalStateException || e is IllegalArgumentException) e.message else directoryError(e, l10n)) }
         refresh()
     }
     private fun launch(block: suspend () -> Unit) = scope.launch {
@@ -160,7 +164,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** Why the box won't do what was asked of it, said as an error: there until dismissed. */
     fun refuse(message: String) { mutable.update { it.copy(error = message) } }
     suspend fun attachmentBytes(id: String): ByteArray = auth.readData(handle, DataKind.DRAFT, "$key:attachment:$id")
-        ?.takeIf { it.isNotEmpty() } ?: error("Select the file again; its saved copy is unavailable.")
+        ?.takeIf { it.isNotEmpty() } ?: error(l10n.t(Sessions.composerSavedCopyGone))
 
     /** The importer holds the URI grant until this durable copy succeeds. */
     fun importAttachment(attachment: StagedAttachment, read: suspend () -> Pair<StagedAttachment, ByteArray>, release: () -> Unit) {
@@ -220,13 +224,15 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         uploadFailures++
         uploads.remove(attachment.id) // this upload's own job: removing the chip must not cancel the job reporting it
         removeAttachment(attachment.id)
-        mutable.update { it.copy(error = if (upload) "Upload failed — $name: ${uploadFailure(e)}" else uploadFailure(e)) }
+        mutable.update { it.copy(error = if (upload) l10n.t(Sessions.composerUploadFailed, mapOf("name" to name, "reason" to uploadFailure(e)))
+            else uploadFailure(e)) }
     }
     /** Why, in APIClient.failureReason's words: the server's own, a dropped connection, or what the device said (a file it can't read). */
     private fun uploadFailure(e: Exception): String = when (e) {
-        is ApiError, is NetworkException -> io.orbitd.android.management.personalFailure(e)
-        is IllegalStateException, is IllegalArgumentException -> e.message?.trimEnd('.') ?: io.orbitd.android.management.personalFailure(e)
-        else -> io.orbitd.android.management.personalFailure(e)
+        is ApiError -> e.messages.joinToString("; ").ifBlank { l10n.t(Sessions.approvalPressServerReturned, mapOf("status" to e.status)) }
+        is NetworkException -> l10n.t(Sessions.composerConnectionDropped)
+        is IllegalStateException, is IllegalArgumentException -> e.message?.trimEnd('.', '。') ?: l10n.t(Sessions.composerReplyUnreadable)
+        else -> l10n.t(Sessions.composerReplyUnreadable)
     }
     fun removeAttachment(id: String) {
         uploads.remove(id)?.cancel()
@@ -252,23 +258,24 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 if (uploadFailures != failedBefore) { mutable.update { it.copy(waiting = false) }; return@launch }
                 mutable.update { it.copy(busy = true, waiting = false) }
                 val draft = state.value.draft
-                check(draft.attachments.all { it.remoteId != null }) { "Retry or remove failed uploads before sending." }
+                check(draft.attachments.all { it.remoteId != null }) { l10n.t(Sessions.composerUploadsUnfinished) }
                 val detail = api.detail() // Revalidate resume/capabilities at the actual send, not from cache.
                 if (draft.text.trim().takeWhile { !it.isWhitespace() } == "/status") {
                     // The engine first, as the rows of iOS's status card name it (A07-19 (c), iOS cef3c3f83 `statusRows`).
                     val engineId = ProviderChoices.engine(JsonObject(detail + draft.resumeConfig), state.value.catalog?.providers.orEmpty())
                     val engine = ProviderEngines.cliName(engineId)
                     mutable.update { it.copy(draft = it.draft.copy(text = "", selectionStart = 0, selectionEnd = 0),
-                        notice = "Engine: $engine · Provider: ${detail.text("provider").orEmpty()} · Model: ${detail.text("model").orEmpty()} · " +
-                            "Session: ${detail.text("status") ?: "New session"} · Permission: ${detail.text("permissionMode") ?: CursorRuntime.unsetMode(engineId)}") }
+                        notice = l10n.t(Sessions.composerStatusLine, mapOf("engine" to engine, "provider" to detail.text("provider").orEmpty(),
+                            "model" to detail.text("model").orEmpty(), "session" to (detail.text("status") ?: l10n.t(Common.newSession)),
+                            "permission" to (detail.text("permissionMode") ?: CursorRuntime.unsetMode(engineId))))) }
                     persist(); return@launch
                 }
                 val door = door
                 val endpoint = if (target != null) {
-                    check(detail.flag("enabled") != false) { "Workspace is disabled." }
+                    check(detail.flag("enabled") != false) { l10n.t(Sessions.composerWorkspaceDisabled) }
                     if (target.coordinatorFor != null) COORDINATOR_REPLACE + target.coordinatorFor
                     else if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
-                } else sendEndpoint(detail)
+                } else sendEndpoint(detail, l10n)
                 val raw = draft.text.trim()
                 val shell = raw.startsWith("!")
                 // `@title` and `#title` chips go out as the links the server expands at delivery (ComposerRefs).
@@ -325,7 +332,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         if (!state.value.loaded || state.value.busy || state.value.waiting || state.value.draft.pending != null || target != null) return
         mutable.update { it.copy(busy = true, error = null, notice = null) }
         try {
-            val endpoint = sendEndpoint(api.detail())
+            val endpoint = sendEndpoint(api.detail(), l10n)
             // A turn on a running session names no model: the session moves onto it first, as the model menu moves it.
             if (model != null && endpoint != "resume") api.mutation("config", buildJsonObject { put("model", model) }, HttpMethod.PATCH)
             val config = state.value.draft.resumeConfig
@@ -420,7 +427,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             }
             else api.mutation(pending.endpoint, pending.body)
         } catch (late: TimeoutCancellationException) {
-            mutable.update { it.copy(sending = false, notSentReason = PendingSendCopy.NOT_ANSWERED) }
+            mutable.update { it.copy(sending = false, notSentReason = l10n.t(Sessions.messageNotAnswered)) }
             return
         } catch (cancel: CancellationException) {
             if (bubble) mutable.update { it.copy(sending = false) }
@@ -443,11 +450,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         // An accepted send never prints a "Message queued." / "Message accepted." line above the box (iOS `ConsoleModel` / `ConsoleView`):
         // the bubble in the transcript, the pending tray, or the opened session already shows where it went. Only a turn routed to another
         // session leaves a line here.
-        val note = accepted.text("routedToSessionId")?.let { "Sent to session $it." }
+        val note = accepted.text("routedToSessionId")?.let { l10n.t(Sessions.composerSentToSession, mapOf("session" to it)) }
         // Persist acknowledgement before removing the retry. If disk fails, replay is still safe.
         val previous = state.value.draft
         val created = if (isCreate(pending.endpoint))
-            accepted.text("id") ?: accepted.text("sessionId") ?: error("Creation response has no session id.") else null
+            accepted.text("id") ?: accepted.text("sessionId") ?: error(l10n.t(Sessions.composerCreatedWithoutId)) else null
         // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer or a queued follow-up,
         // which the tray draws, nor a message routed to another session, nor a `!` command, which has no echo.
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
@@ -506,10 +513,10 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                         }
                     }
                 }
-                mutable.update { it.copy(notice = "Stop requested.") }
+                mutable.update { it.copy(notice = l10n.t(Sessions.composerStopRequested)) }
                 refresh()
             } catch (_: TimeoutCancellationException) {
-                mutable.update { it.copy(error = "Couldn't stop the session. Try again.") }
+                mutable.update { it.copy(error = l10n.t(Sessions.composerStopFailedRetry)) }
                 refresh()
             } finally { mutable.update { it.copy(busy = false) } }
         }
@@ -532,7 +539,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             try {
                 api.detail() // Auth and permission preflight; the mutation remains authoritative.
                 api.mutation(endpoint, body, method)
-                mutable.update { it.copy(notice = if (endpoint == "interrupt") "Stop requested." else "Request accepted.") }
+                mutable.update { it.copy(notice = l10n.t(if (endpoint == "interrupt") Sessions.composerStopRequested else Sessions.composerRequestAccepted)) }
                 refresh()
             } finally { mutable.update { it.copy(busy = false) } }
         }
@@ -563,9 +570,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     when {
                         refused != null -> OrbitToasts.show(refused, detail = failure(e), tone = ToastTone.ERROR)
                         e is ApiError && e.code == "STEER_ALREADY_READ" ->
-                            OrbitToasts.show(PendingTray.TOO_LATE, detail = PendingTray.alreadyRead(engine), tone = ToastTone.INFO)
-                        !steer -> OrbitToasts.show(PendingTray.ALREADY_PROCESSING, tone = ToastTone.INFO)
-                        else -> OrbitToasts.show(PendingTray.COULDNT_WITHDRAW, detail = failure(e), tone = ToastTone.ERROR)
+                            OrbitToasts.show(tray.tooLate, detail = tray.alreadyRead(engine), tone = ToastTone.INFO)
+                        !steer -> OrbitToasts.show(tray.alreadyProcessing, tone = ToastTone.INFO)
+                        else -> OrbitToasts.show(tray.couldntWithdraw, detail = failure(e), tone = ToastTone.ERROR)
                     }
                     return@launch
                 }
@@ -583,7 +590,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
 
     /** Cancel under a message whose translation failed: [withdraw], once the box is there to take it back. */
     fun cancelHeld(turnId: String, words: String, files: List<StagedAttachment>) {
-        if (state.value.loaded) withdraw(turnId, words, steer = false, engine = "", files = files, refused = COULDNT_CANCEL_MESSAGE)
+        if (state.value.loaded) withdraw(turnId, words, steer = false, engine = "", files = files, refused = l10n.t(Sessions.transcriptCancelFailed))
     }
 
     /** The tray's Steer (POST …/turns/:turnId/steer; web and iOS `steerQueued`): a message queued for the next turn sent into the one
@@ -598,9 +605,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 try { api.mutation("turns/$turnId/steer") }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (e: Exception) {
-                    if (e is ApiError && e.code == "CURRENT_WORK_UNAVAILABLE") OrbitToasts.show(PendingTray.STEER_REFUSED,
-                        detail = PendingTray.steerRefusal((e.body as? JsonObject)?.text("reason")), tone = ToastTone.INFO)
-                    else OrbitToasts.show(PendingTray.STEER_REFUSED, detail = failure(e), tone = ToastTone.ERROR)
+                    if (e is ApiError && e.code == "CURRENT_WORK_UNAVAILABLE") OrbitToasts.show(tray.steerRefused,
+                        detail = tray.steerRefusal((e.body as? JsonObject)?.text("reason")), tone = ToastTone.INFO)
+                    else OrbitToasts.show(tray.steerRefused, detail = failure(e), tone = ToastTone.ERROR)
                     return@launch
                 }
                 mutable.update { it.copy(steered = it.steered + id) }
@@ -626,13 +633,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 if (discard == null) return@launch
                 try { api.mutation("turns/$discard", method = HttpMethod.DELETE) }
                 catch (cancel: CancellationException) { throw cancel }
-                catch (e: Exception) { OrbitToasts.show(SteerDelivery.COULDNT_DISCARD, detail = failure(e), tone = ToastTone.ERROR); return@launch }
+                catch (e: Exception) { OrbitToasts.show(l10n.t(Sessions.trayCouldNotDiscard), detail = failure(e), tone = ToastTone.ERROR); return@launch }
                 mutable.update { it.copy(withdrawn = it.withdrawn + id!!) }
                 refresh()
             } finally { if (id != null) mutable.update { it.copy(withdrawing = it.withdrawing - id) } }
         }
     }
-    private fun failure(e: Exception) = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e) else directoryError(e)
+    private fun failure(e: Exception) = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e, l10n) else directoryError(e, l10n)
     /** [words] back in the box under what it holds, the cursor after them. */
     private fun ComposerDraft.under(words: String): ComposerDraft {
         val next = if (text.isBlank()) words else "$text\n\n$words"
@@ -653,7 +660,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 // A workspace with no machine to read says so (§9.4), not that Orbit could not be reached.
-                mutable.update { if (it.catalog != null) it else it.copy(catalogError = if (e.message == io.orbitd.android.directory.WorkspaceMachinesCopy.NO_MACHINES) e.message else directoryError(e)) }
+                mutable.update { if (it.catalog != null) it else it.copy(catalogError = if (e.message == l10n.t(Sessions.consoleMachinesNone)) e.message else directoryError(e, l10n)) }
             } finally {
                 mutable.update { it.copy(catalogLoading = false) }
             }
@@ -764,13 +771,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                         val config = it.draft.resumeConfig
                         val changedProvider = values.text("provider")?.let { provider -> provider != (config.text("provider") ?: detail.text("provider")) } == true
                         it.copy(draft = it.draft.copy(resumeConfig = JsonObject((if (changedProvider) config - "account" else config) + values)),
-                            notice = if (note != null) null else if (target == null) "Applies when this session resumes." else "Applies when this session starts.",
+                            notice = if (note != null) null else l10n.t(if (target == null) Sessions.composerAppliesOnResume else Sessions.composerAppliesOnStart),
                             switchNote = note ?: it.switchNote)
                     }
                     persist()
                 } else {
                     api.mutation(if (accountOnly) "account" else "config", values, HttpMethod.PATCH)
-                    mutable.update { it.copy(notice = if (note != null) null else "Selection saved.", switchNote = note ?: it.switchNote) }; refresh()
+                    mutable.update { it.copy(notice = if (note != null) null else l10n.t(Sessions.composerSelectionSaved), switchNote = note ?: it.switchNote) }; refresh()
                 }
             } finally { mutable.update { it.copy(busy = false) } }
         }
@@ -787,7 +794,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         val catalog = state.value.catalog ?: return null
         val engine = values.text("engine") ?: catalog.engineOf(detail)
         return EngineCopy.switchNote(catalog.providerName(engine, from), catalog.providerName(engine, to),
-            liveRun = !terminal(detail) && !ClaudeRegion.held(detail))
+            liveRun = !terminal(detail) && !ClaudeRegion.held(detail), l10n = l10n)
     }
     fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null), notice = null, createdSeed = null) }; launch { persist() } }
 

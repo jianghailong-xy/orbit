@@ -317,12 +317,13 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
 
         let console = try web(Self.console)
         let word = try XCTUnwrap(NeedsYouLogic.kindWord(.promotionApproval, main: Self.branch))
-        assertSays(console, "({ ...OWNER_ITEM_WORDS, PROMOTION_APPROVAL: `\(Self.asWeb(word))` });", in: Self.console)
+        assertSays(console, "PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),", in: Self.console)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.lineApproveMerge, ["branch": .text(Self.branch)]), word)
         // The row's lookup, as the FALLBACK arm of the browser's ternary now that an escalated item
         // takes the arm above it (T9's `need`, `OwnerItemCardsTests` holds the two constants).
-        assertSays(console, ": ownerItemWords(mainBranchName(item?.mainBranch))[item?.kind];",
+        assertSays(console, "const kindWord = ownerItemWords(mainBranchName(item?.mainBranch), t)[item?.kind];",
                    in: Self.console)
-        assertSays(console, "? `${OWNER_ITEM_ESCALATED}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`",
+        assertSays(console, "? `${kindWord}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`",
                    in: Self.console)
         // …and this end says the same sentence for the same row: the word, then the reason.
         XCTAssertEqual(NeedsYouLogic.oldestItemWord([SessionOwnerItem(
@@ -338,14 +339,15 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
     /// row's suggestion the one the start card opens with.
     func testTheSessionsPageSaysItAsTheWebDoes() throws {
         let web = try web(Self.sessionProjects)
-        for call in ["(job.kind && jobWords(main)[job.kind as keyof typeof JOB_WORDS]) || 'Integration'",
-                     "(job.phase && jobPhases(main)[job.phase as keyof typeof JOB_PHASES]) || 'running'",
+        for call in ["const word = landingJobWord(job.kind, main, t);", "landingPhaseWord(job.phase, main, t)",
+                     "if (kind === 'LAND_PROMOTION') return t('sessions.projectMergeTo', { branch });",
+                     "if (phase === 'MAIN_SYNC') return t('sessions.projectPhaseSyncing', { branch });",
                      "const main = mainBranchName(summary?.mainBranch);",
-                     "sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main);"] {
+                     "sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main, t);"] {
             assertSays(web, call, in: Self.sessionProjects)
         }
         let console = try self.web(Self.console)
-        assertSays(console, "SESSION_PROJECT_COPY.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))",
+        assertSays(console, "copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))",
                    in: Self.console)
         let settings = ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)
         XCTAssertEqual(SessionProjectCopy.startSuggestion(settings, main: Self.branch),

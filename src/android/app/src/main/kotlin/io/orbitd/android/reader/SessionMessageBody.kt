@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.isSpecified
 import io.orbitd.android.core.cards.SessionMessageClamp
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.MarkdownText
 
 /**
@@ -50,6 +51,7 @@ internal fun SessionMessageBody(words: String, open: (String) -> Unit, revealed:
     val folds = SessionMessageClamp.folds(fullPx, linePx)
     val clamped = folds && !expanded
     val density = LocalDensity.current
+    val toggle = SessionMessageClamp.toggle(expanded, LocalOrbitL10n.current)
     Column {
         Box(
             Modifier.testTag(if (clamped) "session-message:clamped" else "session-message:whole")
@@ -62,8 +64,8 @@ internal fun SessionMessageBody(words: String, open: (String) -> Unit, revealed:
             )
         }
         if (folds) TextButton(onClick = { expanded = !expanded }, Modifier.testTag("session-message:toggle")
-            .semantics { contentDescription = SessionMessageClamp.toggle(expanded) }) {
-            Text(SessionMessageClamp.toggle(expanded), style = MaterialTheme.typography.labelMedium)
+            .semantics { contentDescription = toggle }) {
+            Text(toggle, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

@@ -1,15 +1,18 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.core.cards.OrbitExchangeFold
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A folded turn says the same words on every client: the group's line, how it counts by kind, a branch's sums, the branch of
- * everything else, a reply's line, and which facts stay in view are the web's (`lib/orbitExchangeFold.ts`, `OrbitExchangeFold.tsx`,
- * `Transcript.tsx`), word for word and in order. A missing counterpart is a failure, never a skip.
+ * A folded turn says the same words on every client, by the same `sessions.*` catalog keys: the group's line, how it counts by kind, a
+ * branch's sums, the branch of everything else, a reply's line, and which facts stay in view are the web's (`lib/orbitExchangeFold.ts`,
+ * `OrbitExchangeFold.tsx`, `Transcript.tsx`), in order. A missing counterpart is a failure, never a skip.
  */
 class OrbitExchangeFoldCopyParityTest {
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
@@ -18,32 +21,46 @@ class OrbitExchangeFoldCopyParityTest {
     private val lib = read("src/web/src/lib/orbitExchangeFold.ts")
     private val view = read("src/web/src/components/OrbitExchangeFold.tsx")
     private val transcript = read("src/web/src/components/Transcript.tsx")
+    private val kotlin = read("src/android/core/src/main/kotlin/io/orbitd/android/core/cards/OrbitExchangeFold.kt")
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
 
     private fun assertHas(source: String, file: String, needle: String) = assertTrue("$file no longer contains $needle", source.contains(needle))
 
-    @Test fun aGroupCountsByTheWebsKindsInItsOrder() {
-        val theirs = Regex("""\['(\w+)', '([^']*)', '([^']*)'\]""").findAll(lib).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
-        assertEquals(OrbitExchangeFold.categoryWords, theirs)
+    private fun assertShared(source: String, file: String, vararg keys: String) = keys.forEach { key ->
+        assertHas(source, file, "t('sessions.$key'")
+        assertTrue("OrbitExchangeFold.kt is missing Sessions.$key", Regex("""\bSessions\.$key\b""").containsMatchIn(kotlin))
     }
 
-    @Test fun theLinesSayTheWebsWords() {
-        assertHas(lib, "orbitExchangeFold.ts", "export const OTHER_BRANCH_TITLE = '${OrbitExchangeFold.otherBranch}';")
-        assertHas(view, "OrbitExchangeFold.tsx", "`\${exchanges.length} Orbit updates handled`")
-        assertEquals("7 Orbit updates handled", OrbitExchangeFold.handled(7))
-        assertHas(view, "OrbitExchangeFold.tsx", "`\${every.length} \${every.length === 1 ? 'update' : 'updates'}`")
-        assertEquals(listOf("1 update", "2 updates"), listOf(OrbitExchangeFold.updates(1), OrbitExchangeFold.updates(2)))
-        assertHas(view, "OrbitExchangeFold.tsx", "`\${below} downstream`")
-        assertEquals("3 downstream", OrbitExchangeFold.downstream(3))
-        assertHas(view, "OrbitExchangeFold.tsx", "`last: \${latest.reply}`")
-        assertEquals("last: ok", OrbitExchangeFold.last("ok"))
-        assertHas(transcript, "Transcript.tsx", "what: `Reply from \${reply.fromTitle}`,")
-        assertEquals("Reply from B4", OrbitExchangeFold.replyFrom("B4"))
-        assertHas(transcript, "Transcript.tsx", "what: `Message from \${task ?? card.fromTitle}`,")
-        assertHas(transcript, "Transcript.tsx", "whatInTask: '${OrbitExchangeFold.message}',")
-        assertEquals("Message from B4", OrbitExchangeFold.messageFrom("B4"))
-        assertHas(transcript, "Transcript.tsx", "what: notice.taskTitle ? `Run notice: \${notice.taskTitle}` : '${OrbitExchangeFold.runNotice}',")
-        assertHas(transcript, "Transcript.tsx", "whatInTask: '${OrbitExchangeFold.runNotice}',")
-        assertEquals("Run notice: B4", OrbitExchangeFold.runNoticeFor("B4"))
+    private fun assertSays(english: String, words: (OrbitL10n) -> String) {
+        assertEquals(english, words(OrbitL10n(UiLanguage.EN)))
+        assertNotEquals(english, words(zh))
+    }
+
+    @Test fun aGroupCountsByTheWebsKindsInItsOrder() {
+        val theirs = Regex("""\['(\w+)', '(sessions\.exchangeKind\w+)'\]""").findAll(lib).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertEquals(theirs, OrbitExchangeFold.categoryKeys)
+        listOf("evidence" to "evidence", "can start" to "can start", "project update" to "project updates", "watch" to "watches",
+            "background job" to "background jobs", "run notice" to "run notices", "message" to "messages", "reply" to "replies")
+            .zip(theirs) { (one, many), (category, _) ->
+                assertSays("1 $one") { OrbitExchangeFold.kinds(listOf(category), it) }
+                assertSays("2 $many") { OrbitExchangeFold.kinds(listOf(category, category), it) }
+            }
+        assertShared(lib, "orbitExchangeFold.ts", "transcriptListSeparator")
+        assertSays("2 evidence, 1 watch") { OrbitExchangeFold.kinds(listOf("evidence", "watch", "evidence"), it) }
+    }
+
+    @Test fun theLinesReadTheWebsKeysInEnglishAndSimplifiedChinese() {
+        assertShared(lib, "orbitExchangeFold.ts", "exchangeNotAboutTask", "exchangeTaskShort")
+        assertShared(view, "OrbitExchangeFold.tsx", "exchangeUpdatesHandled", "exchangeUpdates", "exchangeDownstream", "exchangeLast")
+        assertShared(transcript, "Transcript.tsx", "exchangeReplyFrom", "exchangeMessageFrom", "exchangeMessage", "exchangeRunNoticeNamed", "exchangeRunNotice")
+        assertSays("7 Orbit updates handled") { OrbitExchangeFold.handled(7, it) }
+        assertSays("1 update") { OrbitExchangeFold.updates(1, it) }
+        assertSays("2 updates") { OrbitExchangeFold.updates(2, it) }
+        assertSays("3 downstream") { OrbitExchangeFold.downstream(3, it) }
+        assertSays("last: ok") { OrbitExchangeFold.last("ok", it) }
+        assertSays("Reply from B4") { OrbitExchangeFold.replyFrom("B4", it) }
+        assertSays("Message from B4") { OrbitExchangeFold.messageFrom("B4", it) }
+        assertSays("Run notice: B4") { OrbitExchangeFold.runNoticeFor("B4", it) }
         assertHas(lib, "orbitExchangeFold.ts", "A run of the task “([\\s\\S]*?)” used notify\\.")
     }
 

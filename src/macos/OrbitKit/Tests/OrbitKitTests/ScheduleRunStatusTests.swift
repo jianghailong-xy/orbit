@@ -65,7 +65,8 @@ final class ScheduleRunStatusTests: XCTestCase {
 
     func testTheQueuedSentenceIsTheQueuedMessageSaidOfTheRun() throws {
         let web = try String(contentsOf: try root().appendingPathComponent("src/web/src/lib/queuedCapacity.ts"), encoding: .utf8)
-        XCTAssertTrue(web.contains(".replace('This message is sent', 'The run starts')"))
+        XCTAssertTrue(web.contains("(when) => t('sessions.transcriptCapacityMessageSent', { when })"))
+        XCTAssertTrue(web.contains("(when) => t('sessions.transcriptCapacityRunStarts', { when })"))
     }
 
     // MARK: the three states (board ②③④)

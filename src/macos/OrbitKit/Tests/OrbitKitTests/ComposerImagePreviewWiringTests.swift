@@ -94,7 +94,7 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
                                         "ComposerImageChip must overlay the remove button")
         XCTAssertLessThan(tapRange.lowerBound, removeRange.lowerBound,
                           "remove button overlay must come after .imageTap so clicking × removes instead of previewing")
-        XCTAssertTrue(chip.contains(".help(\"Preview image\")"), "macOS thumbnail has a preview tooltip")
+        XCTAssertTrue(chip.contains(".help(l10n.t(OrbitL10n.Sessions.composerPreviewImage))"), "macOS thumbnail has a preview tooltip")
 
         let console = try source(Self.consolePath)
         XCTAssertTrue(console.contains("func stagedPreviewImage(for att: PendingAttachment) -> PlatformImage?"),

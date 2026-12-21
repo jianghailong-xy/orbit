@@ -49,6 +49,10 @@ struct TranslationFootView: View {
     let parts: [SessionTranslation.FootPart]
     var alignment: HorizontalAlignment = .leading
     let onAction: (SessionTranslation.FootAction) -> Void
+    @Environment(\.l10n) private var l10n
+
+    /// The parts in the UI language: a model may have kept them in English (`SessionTranslation.localized`).
+    private var shown: [SessionTranslation.FootPart] { SessionTranslation.localized(parts, l10n) }
 
     /// A failure's line, whatever its sentence: only a failure offers Retry.
     private var failed: Bool {
@@ -59,12 +63,12 @@ struct TranslationFootView: View {
     }
 
     var body: some View {
-        if !parts.isEmpty {
+        if !shown.isEmpty {
             // One line while it fits. A reason's sentence (policy board docs/ux/translation-failure-policy.html,
             // frame 7) can be longer than the column: then the sentence wraps on its own lines, with its
             // presses on the line under it, all of it under the bubble rather than cut off.
             ViewThatFits(in: .horizontal) {
-                row(parts).fixedSize(horizontal: true, vertical: false)
+                row(shown).fixedSize(horizontal: true, vertical: false)
                 wrapped
             }
             .font(.orbitMeta)
@@ -73,8 +77,8 @@ struct TranslationFootView: View {
 
     /// The words wrapped, then "Retry · Send as written · Cancel" on a line of their own.
     private var wrapped: some View {
-        let words = parts.filter { if case .action = $0 { return false } else { return true } }
-        let presses = parts.filter { if case .action = $0 { return true } else { return false } }
+        let words = shown.filter { if case .action = $0 { return false } else { return true } }
+        let presses = shown.filter { if case .action = $0 { return true } else { return false } }
         return VStack(alignment: alignment, spacing: 2) {
             ForEach(Array(words.enumerated()), id: \.offset) { _, part in
                 if case .text(let w) = part {
@@ -436,6 +440,7 @@ struct InterleavedReplyView: View {
 /// `BilingualEnglish.collapseLines` lines starts as a two-line faded preview with "Show English · N
 /// lines", which opens it in place (frame 3); per message and never kept.
 struct BilingualEnglishView: View {
+    @Environment(\.l10n) private var l10n
     let english: String
     /// The language the agent works in, which `english` is in ("Show <Language> · N lines").
     var agentLanguage: TranslationLanguage = .agentDefault
@@ -501,7 +506,7 @@ struct BilingualEnglishView: View {
             if collapsed {
                 HStack(spacing: 0) {
                     Button { open = true } label: {
-                        Text(TranslationCopy.showEnglishLabel(lines: lines, agentLanguage)).underline()
+                        Text(TranslationCopy.Words(l10n).showEnglishLabel(lines: lines, agentLanguage)).underline()
                     }
                     .buttonStyle(.plain)
                     .font(.orbitMeta)
@@ -575,6 +580,7 @@ private struct DashedDivider: View {
 /// A quick tap focuses the input box so tapping the empty composer near the pill does not jump away
 /// to Settings by accident; holding opens Settings › General, where Translation is.
 struct ComposerTranslationTag: View {
+    @Environment(\.l10n) private var l10n
     let language: TranslationLanguage
     let agentLanguage: TranslationLanguage
     /// Until when the server is skipping a failing translator (`SessionTranslation.temporarilyUnavailableUntil`,
@@ -595,7 +601,7 @@ struct ComposerTranslationTag: View {
     }
 
     private func tag(unavailable: Bool) -> some View {
-        Text(language.tag(to: agentLanguage, unavailable: unavailable))
+        Text(language.tag(to: agentLanguage, unavailable: unavailable, l10n: l10n))
             .font(.orbitMeta)
             .foregroundStyle(unavailable ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -614,11 +620,11 @@ struct ComposerTranslationTag: View {
                         }
                     }
             )
-            .help("\(TranslationCopy.title) — hold to open settings")
+            .help(l10n.t(OrbitL10n.Sessions.translationTagHelp))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable))
-            .accessibilityHint("Hold to open Translation settings")
-            .accessibilityAction(named: "Open Translation settings", open)
+            .accessibilityLabel(language.tag(to: agentLanguage, unavailable: unavailable, l10n: l10n))
+            .accessibilityHint(l10n.t(OrbitL10n.Sessions.translationTagHint))
+            .accessibilityAction(named: l10n.t(OrbitL10n.Sessions.translationTagOpenSettings), open)
     }
 }
 

@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
 import { ApiError, listSandboxes, stopSandbox } from '../api';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import {
   accountDiskLine,
   ephemeralStopCopy,
@@ -17,7 +19,6 @@ import {
   timeLine,
 } from '../lib/sandboxRows';
 import { useToast } from '../lib/toast';
-import { ago } from '../lib/watches';
 import { FoldedName, useRotation } from './BackgroundShellsTray';
 import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
@@ -55,6 +56,7 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
 }
 
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   // The sandbox a notice's `Open in Sandboxes ›` asked for: the strip opens on it and marks it for a moment.
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -99,7 +101,10 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const rotation = useRotation(folded.hidden ? null : folded.name, open);
   if (folded.hidden) return null;
   const { name } = folded;
-  const count = queuedCountLine(rows) ?? folded.countLine;
+  const count =
+    queuedCountLine(rows, t) ??
+    (folded.countLine &&
+      t('settings.sandboxesHomeRunning', { count: String(rows.filter((row) => !SETTLED.has(row.state)).length) }));
   // The rule names a running sandbox whenever one runs; a queued one counts there, but only the others spin.
   const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
   const onlyQueued = anyRunning && !rows.some((row) => row.state !== 'QUEUED' && !SETTLED.has(row.state));
@@ -110,12 +115,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         <CloudServerOutlined className="bg-tray-ico" />
         {open ? (
           <>
-            <span className="bg-tray-title">Sandboxes</span>
+            <span className="bg-tray-title">{t('sessions.transcriptSandboxes')}</span>
             {count && <span className="bg-tray-count">{count}</span>}
           </>
         ) : (
           <>
-            <span className="bg-tray-title bg-tray-label">Sandboxes</span>
+            <span className="bg-tray-title bg-tray-label">{t('sessions.transcriptSandboxes')}</span>
             <FoldedName name={name} rotation={rotation} />
           </>
         )}
@@ -133,7 +138,7 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
             setOpen((o) => !o);
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${spoken}`}
+          aria-label={open ? t('sessions.transcriptHideSandboxes') : t('sessions.transcriptSandboxesNamed', { summary: spoken })}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -182,6 +187,7 @@ function SandboxRow({
   now: number;
   onStop: () => Promise<unknown>;
 }) {
+  const { t, resolved } = useLocale();
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
   const machine = machineLabel(row);
@@ -191,8 +197,8 @@ function SandboxRow({
       {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
     </>
   );
-  const time = timeLine(row, now);
-  const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
+  const time = timeLine(row, now, true, t, resolved);
+  const facts = [accountDiskLine(row, t), time].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div
@@ -208,24 +214,24 @@ function SandboxRow({
         ) : (
           <span className="bg-shell-cmd sandbox-image">{imageText}</span>
         )}
-        <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt) : undefined}>
-          {stateLine(row)}{purgedAt && ` ${ago(purgedAt, now)}`}
+        <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt, resolved) : undefined}>
+          {stateLine(row, t)}{purgedAt && ` ${cardAgo(purgedAt, now, t)}`}
         </span>
         {row.state === 'QUEUED' && (
           <button type="button" className="chat-subagent-link chat-job-stop-btn" onClick={() => void onStop().catch(() => undefined)}>
-            Stop waiting
+            {t('settings.sandboxesStopWaiting')}
           </button>
         )}
         {row.state === 'RUNNING' && (
           <Popconfirm
-            title="Stop this sandbox?"
-            description={ephemeralStopCopy(row) ?? "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."}
-            confirmText="Stop"
+            title={t('settings.sandboxesStopTitle')}
+            description={ephemeralStopCopy(row, t) ?? t('sessions.transcriptSandboxStopDesc')}
+            confirmText={t('settings.sandboxesStop')}
             danger
             onConfirm={onStop}
             trigger={
               <button type="button" className="chat-subagent-link chat-job-stop-btn">
-                Stop
+                {t('settings.sandboxesStop')}
               </button>
             }
           />

@@ -231,12 +231,13 @@ public enum SessionProjectGrouping {
                                now: Date = Date(), coordinators: [Session] = [],
                                contentSessions: [Session]? = nil,
                                watching: [String: WatchSessionSummary] = [:],
-                               line: ((Session) -> SessionLine)? = nil) -> SessionProjectListing {
+                               line: ((Session) -> SessionLine)? = nil,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> SessionProjectListing {
         guard listShowsProjects(view: view, byTag: byTag, searching: searching) else {
             return SessionProjectListing(folders: [], projects: [], sessions: sessions,
                                          entries: sessions.map(SessionProjectEntry.session), marks: [:])
         }
-        let sessionLine = line ?? { SessionLine.make(for: $0, live: true, watching: watching[$0.id]) }
+        let sessionLine = line ?? { SessionLine.make(for: $0, live: true, watching: watching[$0.id], l10n: l10n) }
         var coordinatorByProject: [String: Session] = [:]
         for session in coordinators + sessions where session.projectMembership?.role == .coordinator {
             coordinatorByProject[session.projectMembership!.projectId] = session
@@ -325,7 +326,7 @@ public enum SessionProjectGrouping {
             }
             rows.append(row(projectID, members: members, coordinator: coordinator, content: content,
                             summary: summary, runnerOffline: runnerOffline, now: now, watching: watching,
-                            line: sessionLine))
+                            line: sessionLine, l10n: l10n))
         }
         // The shared list order (contracts/session-list-order.fixtures.json): `listedAt` (`createdAt`
         // when null), then `createdAt`, then id. `lastTurnAt` is liveness and never moves a row.
@@ -358,7 +359,9 @@ public enum SessionProjectGrouping {
                     summary: ProjectSummary?, placed: SessionListingProject? = nil,
                     sessionCount: Int? = nil, runnerOffline: Bool, now: Date,
                     watching: [String: WatchSessionSummary],
-                    line sessionLine: (Session) -> SessionLine) -> SessionProjectRow {
+                    line sessionLine: (Session) -> SessionLine,
+                    l10n: OrbitL10n = OrbitL10n(.en)) -> SessionProjectRow {
+        let words = SessionProjectCopy.Words(l10n)
         let membership = (members + [coordinator].compactMap { $0 } + content).lazy
             .compactMap(\.projectMembership).first { $0.projectId == projectID }
         let lines = Dictionary(content.map { ($0.id, sessionLine($0)) }, uniquingKeysWith: { _, last in last })
@@ -373,7 +376,7 @@ public enum SessionProjectGrouping {
             return a.id.localizedCompare(b.id) == .orderedAscending
         }
         let landing = SessionProjectCopy.landingLine(summary?.integration, now: now,
-                                                     main: RunSettings.mainBranchName(summary?.mainBranch))
+                                                     main: RunSettings.mainBranchName(summary?.mainBranch), l10n: l10n)
         let coordinatorEnded = summary?.status == .open && summary?.pausedAt != nil
             && summary?.pausedReason == "COORDINATOR_ENDED"
         // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up
@@ -395,28 +398,29 @@ public enum SessionProjectGrouping {
         } else if let pause = SessionProjectPause(summary) {
             switch pause {
             case .fuse(_, let observed, let limit, _):
-                selectedLine = SessionLine(text: SessionProjectCopy.pausedAtLimit(observed: observed, limit: limit),
+                selectedLine = SessionLine(text: SessionProjectCopy.pausedAtLimit(observed: observed, limit: limit, l10n: l10n),
                                            tone: .warning, pauseGlyph: true)
             case .owner(let since):
                 let running = summary?.buckets.running ?? 0
                 selectedLine = coordinatorEnded
-                    ? SessionLine(text: SessionProjectCopy.pausedCoordinatorEnded,
+                    ? SessionLine(text: words.pausedCoordinatorEnded,
                                   tone: .warning, pauseGlyph: true)
                     : SessionLine(
                         text: running > 0
-                            ? SessionProjectCopy.pausedRuns(running)
-                            : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now)),
+                            ? SessionProjectCopy.pausedRuns(running, l10n: l10n)
+                            : SessionProjectCopy.pausedAgo(ProjectAttention.elapsedLabel(since, now: now).map(l10n.spanWords),
+                                                           l10n: l10n),
                         tone: .preview, pauseGlyph: true)
             }
             target = coordinator.map { .session($0.id) } ?? .project(projectID)
         } else if let coordinator, let coordinatorDown {
             selectedLine = coordinatorDown == .failed
-                ? SessionLine(text: SessionProjectCopy.coordinatorFailed, tone: .failed)
-                : SessionLine(text: SessionProjectCopy.coordinatorRetrying, tone: .preview)
+                ? SessionLine(text: words.coordinatorFailed, tone: .failed)
+                : SessionLine(text: words.coordinatorRetrying, tone: .preview)
             target = .session(coordinator.id)
         } else if let coordinator, let held = summary?.attention?.coordinatorItems {
-            let copy = SessionProjectCopy.coordinatorLead(held.leadKind)
-            let age = ProjectAttention.elapsedLabel(held.oldestWaitingSince, now: now)
+            let copy = SessionProjectCopy.coordinatorLead(held.leadKind, l10n: l10n)
+            let age = ProjectAttention.elapsedLabel(held.oldestWaitingSince, now: now).map(l10n.spanWords)
             selectedLine = SessionLine(text: [copy, age].compactMap { $0 }.joined(separator: " · "),
                                        tone: .running)
             target = .session(coordinator.id)
@@ -431,7 +435,7 @@ public enum SessionProjectGrouping {
             selectedLine = coordinatorLine
             target = .session(coordinator.id)
         } else {
-            selectedLine = SessionLine(text: SessionProjectCopy.noCoordinator, tone: .preview)
+            selectedLine = SessionLine(text: words.noCoordinator, tone: .preview)
             target = .project(projectID)
         }
         let latest = members.first.map { first in
@@ -452,7 +456,7 @@ public enum SessionProjectGrouping {
         let running = runningCount > 0 || (!runnerOffline && (placed?.running == true || placed?.jobs == true))
         return SessionProjectRow(
             projectId: projectID,
-            title: summary?.title ?? membership?.projectTitle ?? SessionProjectCopy.untitled,
+            title: summary?.title ?? membership?.projectTitle ?? words.untitled,
             status: summary?.status ?? membership?.projectStatus ?? .open, members: members,
             sessionCount: sessionCount ?? content.count, coordinator: coordinator, folderId: coordinator?.folderId,
             pinnedAt: coordinator?.pinnedAt,

@@ -11,8 +11,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.LocalOrbitColors
@@ -77,26 +82,27 @@ internal object CodexReset {
     fun visible(block: JsonObject?): Boolean = block != null && isValid(block) && isFingerprint(block.text("accountFingerprint")) &&
         availableCount(block) != 0 && block.text("support") in identified
 
-    fun countLabel(block: JsonObject) = availableCount(block)?.let { "$it available" } ?: "Count unavailable"
+    fun countLabel(block: JsonObject, l10n: OrbitL10n = ENGLISH) =
+        availableCount(block)?.let { l10n.t(Sessions.composerResetAvailable, mapOf("count" to it)) } ?: l10n.t(Sessions.composerResetCountUnknown)
 
     /** The earliest expiry among the listed credits still available, or null when none says. */
     fun nextExpiry(block: JsonObject): String? = (credits(block)?.get("credits") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .filter { it.text("status") == "available" }.mapNotNull { it.text("expiresAt") }.minOrNull()
 
-    fun expiryLabel(block: JsonObject, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun expiryLabel(block: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): String? {
         val count = availableCount(block)?.takeIf { it > 0 } ?: return null
-        val listed = (credits(block)?.get("credits") as? JsonArray)?.filterIsInstance<JsonObject>() ?: return "Expiry not reported"
+        val listed = (credits(block)?.get("credits") as? JsonArray)?.filterIsInstance<JsonObject>() ?: return l10n.t(Sessions.composerResetExpiryUnknown)
         val partial = listed.count { it.text("status") == "available" } < count
         nextExpiry(block)?.let { expiry ->
-            val date = formatDate(expiry, zone)
-            return if (partial) "Earliest listed expires $date · partial list" else if (count > 1) "Next expires $date" else "Expires $date"
+            val key = if (partial) Sessions.composerResetExpiresEarliest else if (count > 1) Sessions.composerResetExpiresNext else Sessions.composerResetExpires
+            return l10n.t(key, mapOf("date" to formatDate(expiry, zone, l10n)))
         }
-        if (listed.none { it.text("status") == "available" }) return "Expiry not reported"
-        return if (partial) "Listed credits don't expire · partial list" else "Doesn't expire"
+        if (listed.none { it.text("status") == "available" }) return l10n.t(Sessions.composerResetExpiryUnknown)
+        return l10n.t(if (partial) Sessions.composerResetNeverExpiresListed else Sessions.composerResetNeverExpires)
     }
 
-    private fun formatDate(iso: String, zone: ZoneId) = date(iso)?.let {
-        DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US).format(Instant.ofEpochMilli(it).atZone(zone))
+    private fun formatDate(iso: String, zone: ZoneId, l10n: OrbitL10n) = date(iso)?.let {
+        DateTimeFormatter.ofPattern(l10n.t(Sessions.composerResetDatePattern), Locale.US).format(Instant.ofEpochMilli(it).atZone(zone))
     } ?: iso
 
     /** The web contract's fence: a snapshot fifteen minutes old at most, five minutes ahead of this clock at most. */
@@ -106,12 +112,14 @@ internal object CodexReset {
         return age >= -5 * 60_000 && age <= 15 * 60_000
     }
 
-    fun freshnessText(block: JsonObject, nowMs: Long): String? {
+    fun freshnessText(block: JsonObject, nowMs: Long, l10n: OrbitL10n = ENGLISH): String? {
         val fetched = date(block.text("fetchedAt")) ?: return null
-        if (fetched - nowMs > 5 * 60_000) return "Updated at a time ahead of this device's clock"
+        if (fetched - nowMs > 5 * 60_000) return l10n.t(Sessions.composerResetUpdatedAhead)
         val minutes = maxOf(0, ((nowMs - fetched) / 60_000).toInt())
-        val ago = if (minutes < 1) "just now" else if (minutes < 60) "$minutes min ago" else "${minutes / 60} h ago"
-        return if (fresh(block, nowMs)) "Updated $ago" else "Updated $ago · out of date"
+        val ago = if (minutes < 1) l10n.t(Settings.deepseekAgoJustNow) else if (minutes < 60) l10n.t(Settings.deepseekAgoMin, mapOf("count" to minutes))
+            else l10n.t(Settings.deepseekAgoHour, mapOf("count" to minutes / 60))
+        val updated = l10n.t(Settings.deepseekUpdatedAgo, mapOf("ago" to ago))
+        return if (fresh(block, nowMs)) updated else l10n.t(Sessions.composerResetOutOfDate, mapOf("updated" to updated))
     }
 
     fun isActive(operation: JsonObject?) = when (operation?.text("status")) {
@@ -135,65 +143,66 @@ internal object CodexReset {
 
     /** Why the press isn't offered, in the order the server would refuse it; null when it is. */
     fun eligibilityReason(block: JsonObject, runner: JsonObject?, override: Boolean, operation: JsonObject?, operations: JsonObject?,
-        nowMs: Long): String? {
-        if (override) return "This workspace doesn't run on the runner's own Codex sign-in."
-        if (isActive(operation) || isActive(operations?.get("active") as? JsonObject)) return "A reset is already in progress for this Codex account."
-        if (runner?.get("online")?.jsonPrimitive?.booleanOrNull != true) return "The runner is offline."
-        if (runner.strings("capabilities").none { it.trim().lowercase() == CAPABILITY }) return "Update this runner to use reset credits."
-        if (!isUuid(runner.text("heartbeatLeaseOwner"))) return "The runner hasn't checked in yet."
-        if (runner["heartbeatDraining"]?.jsonPrimitive?.booleanOrNull == true) return "The runner is restarting."
-        if (block.text("support") !in identified) return "Reset credits are not supported by this Codex account."
+        nowMs: Long, l10n: OrbitL10n = ENGLISH): String? {
+        if (override) return l10n.t(Sessions.composerResetNotOwnSignIn)
+        if (isActive(operation) || isActive(operations?.get("active") as? JsonObject)) return l10n.t(Sessions.composerResetInProgress)
+        if (runner?.get("online")?.jsonPrimitive?.booleanOrNull != true) return l10n.t(Sessions.composerResetRunnerOffline)
+        if (runner.strings("capabilities").none { it.trim().lowercase() == CAPABILITY }) return l10n.t(Sessions.composerResetUpdateRunner)
+        if (!isUuid(runner.text("heartbeatLeaseOwner"))) return l10n.t(Sessions.composerResetNotCheckedIn)
+        if (runner["heartbeatDraining"]?.jsonPrimitive?.booleanOrNull == true) return l10n.t(Sessions.composerResetRestarting)
+        if (block.text("support") !in identified) return l10n.t(Sessions.composerResetUnsupported)
         val fingerprint = block.text("accountFingerprint")
-        if (fingerprint.isNullOrEmpty()) return "Codex didn't identify this account."
-        if (!fresh(block, nowMs)) return "Usage is out of date. Waiting for the runner to refresh it."
+        if (fingerprint.isNullOrEmpty()) return l10n.t(Sessions.composerResetUnidentified)
+        if (!fresh(block, nowMs)) return l10n.t(Sessions.composerResetStale)
         val latest = operations?.get("latest") as? JsonObject
         if (latest != null && latest.text("accountFingerprint") == fingerprint && latest.text("completedAt") != null &&
             (latest.text("consumeState") == "UNRESOLVED" || (latest.text("consumeState") == "CONFIRMED" && latest.text("refreshState") == "FAILED"))) {
             val completed = date(latest.text("completedAt")); val fetched = date(block.text("fetchedAt"))
-            if (completed == null || fetched == null || fetched <= completed) return "Usage hasn't refreshed since the last reset attempt."
+            if (completed == null || fetched == null || fetched <= completed) return l10n.t(Sessions.composerResetNotRefreshed)
         }
         val credits = credits(block)
-        if (block.text("support") != "SUPPORTED" || credits == null) return "Codex isn't reporting reset credits right now."
-        if ((credits["availableCount"]?.jsonPrimitive?.intOrNull ?: 0) <= 0) return "No reset credits available."
+        if (block.text("support") != "SUPPORTED" || credits == null) return l10n.t(Sessions.composerResetNotReporting)
+        if ((credits["availableCount"]?.jsonPrimitive?.intOrNull ?: 0) <= 0) return l10n.t(Sessions.composerResetNone)
         return null
     }
 
-    fun refusalReason(code: String?): String? = when (code) {
-        "REQUEST_ID_REUSED" -> "That request couldn't be matched to this runner. Try again."
-        "ACCOUNT_OVERRIDE" -> "This workspace doesn't run on the runner's own Codex sign-in."
-        "OPERATION_IN_FLIGHT" -> "A reset is already in progress for this Codex account."
-        "RUNNER_OFFLINE" -> "The runner is offline."
-        "CAPABILITY_MISSING" -> "Update this runner to use reset credits."
-        "NO_ACTIVE_LEASE" -> "The runner hasn't checked in yet."
-        "RUNNER_DRAINING" -> "The runner is restarting."
-        "SNAPSHOT_MISSING" -> "This runner hasn't reported reset credits."
-        "UNSUPPORTED_AUTH" -> "Reset credits need a ChatGPT sign-in on this runner."
-        "PROVIDER_UNSUPPORTED" -> "This runner's Codex CLI doesn't support reset credits."
-        "ACCOUNT_UNIDENTIFIED" -> "Codex didn't say which account this is."
-        "ACCOUNT_MISMATCH" -> "The runner's Codex account changed. Check the updated usage."
-        "SNAPSHOT_STALE" -> "Usage is out of date. Waiting for the runner to refresh it."
-        "CREDITS_UNAVAILABLE" -> "Codex isn't reporting reset credits right now."
-        "NO_CREDIT_AVAILABLE" -> "No reset credits available."
+    fun refusalReason(code: String?, l10n: OrbitL10n = ENGLISH): String? = when (code) {
+        "REQUEST_ID_REUSED" -> Sessions.composerResetUnmatched
+        "ACCOUNT_OVERRIDE" -> Sessions.composerResetNotOwnSignIn
+        "OPERATION_IN_FLIGHT" -> Sessions.composerResetInProgress
+        "RUNNER_OFFLINE" -> Sessions.composerResetRunnerOffline
+        "CAPABILITY_MISSING" -> Sessions.composerResetUpdateRunner
+        "NO_ACTIVE_LEASE" -> Sessions.composerResetNotCheckedIn
+        "RUNNER_DRAINING" -> Sessions.composerResetRestarting
+        "SNAPSHOT_MISSING" -> Sessions.composerResetNotReported
+        "UNSUPPORTED_AUTH" -> Sessions.composerResetNeedsSignIn
+        "PROVIDER_UNSUPPORTED" -> Sessions.composerResetCliUnsupported
+        "ACCOUNT_UNIDENTIFIED" -> Sessions.composerResetWhichAccount
+        "ACCOUNT_MISMATCH" -> Sessions.composerResetAccountChanged
+        "SNAPSHOT_STALE" -> Sessions.composerResetStale
+        "CREDITS_UNAVAILABLE" -> Sessions.composerResetNotReporting
+        "NO_CREDIT_AVAILABLE" -> Sessions.composerResetNone
         else -> null
-    }
+    }?.let { l10n.t(it) }
 
-    fun progress(operation: JsonObject) = when (operation.text("status")) {
-        "PENDING" -> "Waiting for the runner…"
-        "CONSUMING" -> "Using reset credit…"
-        "REFRESHING" -> if (operation.text("consumeOutcome") in setOf("reset", "alreadyRedeemed")) "Limits reset — refreshing usage…" else "Refreshing plan usage…"
-        else -> "Reset in progress…"
-    }
+    fun progress(operation: JsonObject, l10n: OrbitL10n = ENGLISH) = l10n.t(when (operation.text("status")) {
+        "PENDING" -> Sessions.composerResetWaiting
+        "CONSUMING" -> Sessions.composerResetUsing
+        "REFRESHING" -> if (operation.text("consumeOutcome") in setOf("reset", "alreadyRedeemed")) Sessions.composerResetRefreshingAfter
+            else Sessions.composerResetRefreshing
+        else -> Sessions.composerResetRunning
+    })
 
-    fun result(operation: JsonObject) = when (operation.text("status")) {
-        "SUCCEEDED" -> if (operation.text("consumeOutcome") == "alreadyRedeemed") "Usage limits reset · credit was already used" else "Usage limits reset · 1 credit used"
-        "NOTHING_TO_RESET" -> "Nothing to reset"
-        "NO_CREDIT" -> "No reset credit was available"
-        "REFRESH_FAILED" -> if (operation.text("consumeOutcome") == "alreadyRedeemed") "Limits reset · credit was already used, usage not refreshed"
-            else "Limits reset · 1 credit used, usage not refreshed"
-        "NOT_ATTEMPTED" -> "The reset was not attempted"
-        "UNRESOLVED" -> "Result unknown · a credit may have been used"
-        else -> "Reset could not be completed"
-    }
+    fun result(operation: JsonObject, l10n: OrbitL10n = ENGLISH) = l10n.t(when (operation.text("status")) {
+        "SUCCEEDED" -> if (operation.text("consumeOutcome") == "alreadyRedeemed") Sessions.composerResetDoneBefore else Sessions.composerResetDone
+        "NOTHING_TO_RESET" -> Sessions.composerResetNothing
+        "NO_CREDIT" -> Sessions.composerResetNoCredit
+        "REFRESH_FAILED" -> if (operation.text("consumeOutcome") == "alreadyRedeemed") Sessions.composerResetDoneBeforeStale
+            else Sessions.composerResetDoneStale
+        "NOT_ATTEMPTED" -> Sessions.composerResetNotAttempted
+        "UNRESOLVED" -> Sessions.composerResetUnknown
+        else -> Sessions.composerResetFailed
+    })
 }
 
 /** The runner's reset operations as this sheet follows them (iOS `ConsoleModel`): the active one polled until it settles, a
@@ -206,6 +215,8 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private var requestId: String? = null
+    /** The card's language, which the card sets: what [error] is said in. */
+    var l10n: OrbitL10n = ENGLISH
 
     /** The runner again: a refusal may reflect a newer heartbeat, account or snapshot than the one this sheet drew. */
     private suspend fun refreshRunner() {
@@ -226,7 +237,7 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
                 refreshRunner()
             }
             error = null
-        } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error = directoryError(e) }
+        } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error = directoryError(e, l10n) }
     }
 
     private suspend fun follow(id: String) {
@@ -238,7 +249,7 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
                 operations = buildJsonObject { if (CodexReset.isActive(read)) put("active", read) else put("active", JsonNull); put("latest", read) }
                 if (!CodexReset.isActive(read)) { refreshRunner(); return }
                 error = null
-            } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error = directoryError(e) }
+            } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error = directoryError(e, l10n) }
         }
     }
 
@@ -260,7 +271,7 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
         } catch (cancel: CancellationException) { throw cancel }
         catch (e: Exception) {
             val code = (e as? ApiError)?.code
-            error = CodexReset.refusalReason(code) ?: "Couldn't use reset credit — ${directoryError(e)}."
+            error = CodexReset.refusalReason(code, l10n) ?: l10n.t(Sessions.composerResetRefused, mapOf("reason" to directoryError(e, l10n)))
             refreshRunner()
             if (code == "OPERATION_IN_FLIGHT") load() else if (code != null) requestId = null
         } finally { busy = false }
@@ -270,12 +281,14 @@ internal class CodexResetModel(private val api: ManagementApi, val runnerId: Str
 /** iOS `CodexResetCreditCard`: the earned reset credits of the runner's own Codex sign-in, in the Plan usage sheet. */
 @Composable
 internal fun CodexResetCreditCard(model: CodexResetModel, block: JsonObject, override: Boolean, workspaceId: String?) {
+    val l10n = LocalOrbitL10n.current
+    SideEffect { model.l10n = l10n }
     val scope = rememberCoroutineScope()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var confirming by remember { mutableStateOf(false) }
     // Read as the sheet opens, and again every 30 seconds while it stays.
     LaunchedEffect(model) { model.load(); while (true) { delay(30_000); now = System.currentTimeMillis(); model.load() } }
-    val reason = CodexReset.eligibilityReason(block, model.runner, override, model.operation, model.operations, now)
+    val reason = CodexReset.eligibilityReason(block, model.runner, override, model.operation, model.operations, now, l10n)
     val eligible = reason == null
     val brand = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().testTag("codex-reset-credit"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -283,29 +296,29 @@ internal fun CodexResetCreditCard(model: CodexResetModel, block: JsonObject, ove
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("✓", color = brand, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics { })
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Reset credit", color = brand, style = MaterialTheme.typography.titleSmall)
-                Text(CodexReset.countLabel(block), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                CodexReset.expiryLabel(block)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                CodexReset.freshnessText(block, now)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(l10n.t(Sessions.composerResetCredit), color = brand, style = MaterialTheme.typography.titleSmall)
+                Text(CodexReset.countLabel(block, l10n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                CodexReset.expiryLabel(block, l10n = l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                CodexReset.freshnessText(block, now, l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         val operation = model.operation
         if (operation != null && CodexReset.isActive(operation)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-            Text(CodexReset.progress(operation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (operation != null && !operation.text("status").isNullOrEmpty()) Text(CodexReset.result(operation), style = MaterialTheme.typography.bodySmall,
+            Text(CodexReset.progress(operation, l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (operation != null && !operation.text("status").isNullOrEmpty()) Text(CodexReset.result(operation, l10n), style = MaterialTheme.typography.bodySmall,
             color = if (operation.text("status") == "SUCCEEDED") LocalOrbitColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant)
         reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         model.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         Button(enabled = eligible && !model.busy, onClick = { confirming = true }, modifier = Modifier.fillMaxWidth()) {
-            if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Use reset credit", fontWeight = FontWeight.SemiBold)
+            if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(l10n.t(Sessions.composerResetUseCredit), fontWeight = FontWeight.SemiBold)
         }
     }
-    if (confirming) AlertDialog(onDismissRequest = { confirming = false }, title = { Text("Use reset credit?") },
-        text = { Text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.") },
+    if (confirming) AlertDialog(onDismissRequest = { confirming = false }, title = { Text(l10n.t(Sessions.composerResetQuestion)) },
+        text = { Text(l10n.t(Sessions.composerResetBody)) },
         confirmButton = { TextButton(onClick = {
             confirming = false
             block.text("accountFingerprint")?.let { fingerprint -> scope.launch { model.use(fingerprint, workspaceId) } }
-        }) { Text("Use reset") } },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
+        }) { Text(l10n.t(Sessions.composerResetUse)) } },
+        dismissButton = { TextButton(onClick = { confirming = false }) { Text(l10n.t(Common.cancel)) } })
 }

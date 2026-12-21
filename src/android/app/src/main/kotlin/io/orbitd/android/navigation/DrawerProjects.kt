@@ -39,12 +39,13 @@ class DrawerProjectsState {
 @Composable
 fun rememberDrawerProjects(app: OrbitApplication, handle: SessionHandle, api: DirectoryApi): DrawerProjectsState {
     val state = remember { DrawerProjectsState() }
+    val l10n = LocalOrbitL10n.current
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS, api, state.retry) {
         try {
             state.projects = api.read(listOf("projects"), JsonArray.serializer(), listOf("status" to "OPEN")).filterIsInstance<JsonObject>()
             state.error = null
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { state.error = directoryError(failure) }
+        catch (failure: Exception) { state.error = directoryError(failure, l10n) }
     }
     return state
 }

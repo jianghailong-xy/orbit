@@ -108,7 +108,7 @@ class MachinesAndModelsCopyParityTest {
         }
         // `subagentBlockedProviders` is the preferences field's wire name, never shown; generated i18n catalogs hold localized copy.
         assertEquals(emptyList<String>(), found.filterNot {
-            it.endsWith(" \"subagentBlockedProviders\"") || it.startsWith("Settings.kt:") || it.startsWith("Common.kt:")
+            it.endsWith(" \"subagentBlockedProviders\"") || it.startsWith("Settings.kt:") || it.startsWith("Common.kt:") || it.startsWith("Sessions.kt:")
         })
     }
 

@@ -22,6 +22,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.text.*
@@ -32,6 +38,7 @@ import kotlinx.serialization.json.*
 @Composable
 internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: OwnerForm? = null, reopen: (() -> Unit)? = null,
     recorded: Boolean = false, asked: InteractionCard = card) {
+    val l10n = LocalOrbitL10n.current
     val row = card.source
     // The owner-confirmation card draws its question, its receipt and a reviewer's return itself (A08-1).
     if (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") != null) { OwnerCardBody(card, open, owner, reopen, recorded); return }
@@ -48,7 +55,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
         return
     }
     when (card.family) {
-        CardFamily.PROVIDER -> ProviderWriteCardBody(ProviderWriteCards.read(row.text("toolName").orEmpty(), row.obj("input") ?: JsonObject(emptyMap())))
+        CardFamily.PROVIDER -> ProviderWriteCardBody(ProviderWriteCards.read(row.text("toolName").orEmpty(), row.obj("input") ?: JsonObject(emptyMap()), l10n))
         CardFamily.TOOL -> {
             val input = row.obj("input") ?: JsonObject(emptyMap())
             if (row.text("toolName") == ApprovalRules.mergeCheckChange) { IntegrationCheckBody(input); return }
@@ -56,10 +63,10 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
             if (ToolCalls.plain(row.text("toolName").orEmpty())) { ToolCallBody(card, open); return }
             input.text("command")?.let { CodeText(it, "sh") }
             if (input.text("command") == null) listOf("file_path", "notebook_path", "url", "pattern", "path").firstNotNullOfOrNull { input.text(it) }?.let { Text(it) }
-            DetailFold("Tool parameters") { CodeText(input.toString(), "json") }
+            DetailFold(l10n.t(Sessions.approvalToolParameters)) { CodeText(input.toString(), "json") }
         }
         CardFamily.QUESTION -> Unit // The exact questions and options are drawn by the form.
-        CardFamily.PLAN -> MarkdownText(row.obj("input")?.text("plan") ?: "Plan ready for review.", open = open)
+        CardFamily.PLAN -> MarkdownText(row.obj("input")?.text("plan") ?: l10n.t(Sessions.approvalPlanReady), open = open)
         CardFamily.CREATE -> {
             val input = row.obj("input") ?: JsonObject(emptyMap())
             Text(input.text("title") ?: "", style = MaterialTheme.typography.titleSmall)
@@ -68,51 +75,56 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
             if (isTask) {
                 val list = input.obj("preview")?.objects("lists")?.firstOrNull()?.text("title")?.takeIf { it.isNotBlank() }
                     ?: input.text("listTitle")?.takeIf { it.isNotBlank() }
-                list?.let { Text("Into $it") }
+                list?.let { Text(l10n.t(Sessions.approvalCreateInto, mapOf("list" to it))) }
                 // A task that starts on a condition (condition-triggers board frame 2): what it waits for, how it is checked and the
                 // command, what it reads today, and what happens if it never holds.
                 io.orbitd.android.core.schedule.StartWhenCardLines.ofCreateInput(input)?.let { io.orbitd.android.schedule.StartWhenLines(it) }
             }
             CardFields(input, if (isTask) listOf("projectTitle", "completionCriterion") else listOf("projectTitle", "listTitle", "completionCriterion"), open)
-            input.text("description")?.let { DetailFold("Description") { MarkdownText(it, open = open) } }
-            input.text("goal")?.let { DetailFold("Goal") { MarkdownText(it, open = open) } }
-            Field("Done when", input["acceptanceCriteria"], open)
-            Field("Done when", input["acceptanceCriteriaItems"], open)
-            if (row.text("toolName") == "orbit_project_create") Text("The criteria are confirmed when you start the project.", style = MaterialTheme.typography.bodySmall)
+            input.text("description")?.let { DetailFold(l10n.t(Sessions.approvalWorkspaceDescription)) { MarkdownText(it, open = open) } }
+            input.text("goal")?.let { DetailFold(l10n.t(Sessions.approvalCreateGoal)) { MarkdownText(it, open = open) } }
+            Field(l10n.t(Sessions.approvalCreateDoneWhen), input["acceptanceCriteria"], open)
+            Field(l10n.t(Sessions.approvalCreateDoneWhen), input["acceptanceCriteriaItems"], open)
+            if (row.text("toolName") == "orbit_project_create") Text(l10n.t(Sessions.approvalCreateCriteriaNote), style = MaterialTheme.typography.bodySmall)
         }
         // A batch the server previewed is drawn by its review (`BatchReviewBody`); this is the one it did not.
-        CardFamily.BATCH -> Text("The task preview could not be read.")
+        CardFamily.BATCH -> Text(l10n.t(Sessions.approvalBatchUnreadable))
         CardFamily.DAG -> row.obj("input")?.obj("preview")?.let { preview ->
-            Text(preview.text("listTitle") ?: "Dependencies", style = MaterialTheme.typography.titleSmall)
-            Text("${preview.number("edgesBefore") ?: "?"} → ${preview.number("edgesAfter") ?: "?"} edges")
-            preview.objects("ops").forEach { Text("${it.text("taskTitle")} ${if (it.text("op") == "add") "waits on" else "no longer waits on"} ${it.text("dependsOnTitle")}" + if (it.flag("noop")) " (already so)" else "") }
+            Text(preview.text("listTitle") ?: l10n.t(Sessions.approvalDagDependencies), style = MaterialTheme.typography.titleSmall)
+            Text(l10n.t(Sessions.approvalDagEdges, mapOf("before" to (preview.number("edgesBefore") ?: "?"), "after" to (preview.number("edgesAfter") ?: "?"))))
+            preview.objects("ops").forEach {
+                val line = l10n.t(if (it.text("op") == "add") Sessions.approvalDagWaitsOn else Sessions.approvalDagNoLongerWaitsOn,
+                    mapOf("task" to it.text("taskTitle").toString(), "dependency" to it.text("dependsOnTitle").toString()))
+                Text(if (it.flag("noop")) l10n.t(Sessions.approvalDagAlreadySoLine, mapOf("line" to line)) else line)
+            }
             CardFields(preview, listOf("becomingRunnable", "becomingManual", "becomingBlocked", "cycle"), open)
-            Field("Note", row.obj("input")?.get("note"), open)
+            Field(l10n.t(Sessions.approvalNote), row.obj("input")?.get("note"), open)
         }
         CardFamily.BLOCKER -> row.obj("input")?.let { input ->
-            Field("Project", input["projectTitle"], open)
+            Field(l10n.t(Common.project), input["projectTitle"], open)
             input.obj("blocker")?.let { CardFields(it, listOf("kind", "subjectTitle", "requiredAction"), open) }
-            Field("The agent says it no longer blocks", input["reason"], open)
+            Field(l10n.t(Sessions.approvalBlockerReason), input["reason"], open)
         }
         CardFamily.DELETE -> DeleteCardBody(DeleteCards.read(row.text("toolName").orEmpty(), row.obj("input") ?: JsonObject(emptyMap())))
         CardFamily.WORKSPACE_WRITE -> {
             val input = row.obj("input") ?: JsonObject(emptyMap())
             // A server that predates this card files what the asker sent: all of it, or the card would ask for a yes with nothing on it.
             if (input.obj("changes") == null) CodeText(input.toString(), "json")
-            else WorkspaceWriteCardBody(WorkspaceWriteCards.read(row.text("toolName").orEmpty(), input))
+            else WorkspaceWriteCardBody(WorkspaceWriteCards.read(row.text("toolName").orEmpty(), input, l10n))
         }
         CardFamily.EVIDENCE -> {
             Text(row.text("title") ?: "", style = MaterialTheme.typography.titleSmall)
             Text(EvidenceDecisionLine.revisionLine(row), style = MaterialTheme.typography.labelMedium)
-            Field("Criterion", row.obj("criterion")?.get("text"), open)
+            Field(l10n.t(Sessions.approvalEvidenceCriterion), row.obj("criterion")?.get("text"), open)
             // What the evidence is, right under what it is measured against, and only when this version cites a file (§2.6).
             EvidenceFilesArea(card)
-            Field("What the submitter says was established", row["claim"], open)
-            Field("Not established", row["gaps"], open)
-            Text("Cited checks", style = MaterialTheme.typography.titleSmall)
+            Field(l10n.t(Sessions.approvalEvidenceClaim), row["claim"], open)
+            Field(l10n.t(Sessions.approvalEvidenceGaps), row["gaps"], open)
+            Text(l10n.t(Sessions.approvalEvidenceCitations), style = MaterialTheme.typography.titleSmall)
             row.objects("citations").forEach { citation ->
                 Text("${citation.text("kind")}: ${citation.text("label") ?: citation.text("ref")}")
-                Text(if (citation.flag("resolved")) "Reference found" else "Reference not found: ${citation.text("reason") ?: "unresolved"}", style = MaterialTheme.typography.bodySmall)
+                Text(if (citation.flag("resolved")) l10n.t(Sessions.approvalEvidenceFound)
+                    else l10n.t(Sessions.approvalEvidenceNotFound, mapOf("reason" to (citation.text("reason") ?: l10n.t(Sessions.approvalEvidenceUnresolved)))), style = MaterialTheme.typography.bodySmall)
             }
             // A row that offers Restart the task names no required action of somebody else's (§3.3): the owner reads why it cannot
             // be decided, then the one move that is theirs.
@@ -130,10 +142,10 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
                 Text("${entry.number("ordinal") ?: ""} · ${entry.text("change") ?: ""}", style = MaterialTheme.typography.titleSmall)
                 val rewrites = entry.objects("rewrites")
                 if (rewrites.isEmpty()) {
-                    Field("On record", entry["onRecord"], open)
-                    Field("Proposed", entry["proposed"], open)
+                    Field(l10n.t(Sessions.approvalCriteriaOnRecord), entry["onRecord"], open)
+                    Field(l10n.t(Sessions.approvalCriteriaProposed), entry["proposed"], open)
                 } else rewrites.forEach { rewrite ->
-                    Text(fieldLabel(rewrite.text("field") ?: ""), style = MaterialTheme.typography.labelMedium)
+                    Text(fieldLabel(rewrite.text("field") ?: "", l10n), style = MaterialTheme.typography.labelMedium)
                     Text(buildAnnotatedString {
                         rewrite.objects("segments").forEach { segment ->
                             val style = when (segment.text("side")) {
@@ -152,14 +164,14 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
             Text(card.context.text("title") ?: "", style = MaterialTheme.typography.titleSmall)
             card.context.objects("acceptanceCriteriaItems").forEach { criterion ->
                 Text("${criterion.number("ordinal") ?: ""}. ${criterion.text("text") ?: ""}")
-                Field("Verification", criterion["verificationMethod"], open)
+                Field(l10n.t(Sessions.approvalCriteriaVerification), criterion["verificationMethod"], open)
             }
-            row.obj("currentVersion")?.text("digest")?.let { Text("Seal ${it.take(8)}", style = MaterialTheme.typography.labelMedium) }
+            row.obj("currentVersion")?.text("digest")?.let { Text(l10n.t(Sessions.approvalReceiptSeal, mapOf("seal" to it.take(8))), style = MaterialTheme.typography.labelMedium) }
             CardFields(row, listOf("changesSinceConfirmed"), open)
             // The confirmation before this one is not what its record says.
             if (!recorded) row.obj("confirmation")?.let { recorded ->
-                Field("Confirmed at", recorded["confirmedAt"], open)
-                DetailFold("confirmed criteria") { CardFields(recorded, listOf("criteriaMaterial", "startedWith"), open) }
+                Field(l10n.t(Sessions.approvalCriteriaConfirmedAt), recorded["confirmedAt"], open)
+                DetailFold(l10n.t(Sessions.approvalCriteriaConfirmedFold)) { CardFields(recorded, listOf("criteriaMaterial", "startedWith"), open) }
             }
         }
         CardFamily.START -> Unit // Drawn whole by the start card (projects/StartProjectCard.kt `CoordinatorStartCard`).
@@ -168,7 +180,7 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
             // into prose, draws as the file it names — tappable — rather than as an id nobody can open.
             row.obj("question")?.text("question")?.let { text ->
                 val original = asked.source.obj("question")?.text("question") ?: text
-                Field("Question", JsonPrimitive(CoordinatorQuestions.linkFiles(original, text)), open)
+                Field(l10n.t(Sessions.approvalQuestion), JsonPrimitive(CoordinatorQuestions.linkFiles(original, text, l10n)), open)
             }
             CardFields(row, listOf("detailLine", "waitingSince"), open)
             row.obj("question")?.let { CardFields(it, listOf("blocksTaskIds", "ifUnanswered"), open) }
@@ -184,11 +196,11 @@ internal fun CardBody(card: InteractionCard, open: (String) -> Unit, owner: Owne
 }
 
 /** Where it stands: a runner in the runner list's own words, so it reads the same on its card as on its row; the runner a workspace is on. */
-internal fun deleteStatus(delete: DeleteCard, nowMs: Long): String = when {
-    !delete.isRunner -> DeleteCards.onRunner(delete.host)
-    delete.online -> RunnerCopy.ONLINE
-    delete.lastHeartbeatAt != null -> RunnerCopy.offlineLastSeen(RunnerPage.ago(delete.lastHeartbeatAt, nowMs))
-    else -> RunnerCopy.OFFLINE
+internal fun deleteStatus(delete: DeleteCard, nowMs: Long, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when {
+    !delete.isRunner -> DeleteCards.onRunner(delete.host, l10n)
+    delete.online -> l10n.t(Settings.runnerOnline)
+    delete.lastHeartbeatAt != null -> RunnerCopy.offlineLastSeen(ApprovalWords.ago(RunnerPage.ago(delete.lastHeartbeatAt, nowMs), l10n), l10n)
+    else -> l10n.t(Settings.runnerOffline)
 }
 
 /**
@@ -197,20 +209,21 @@ internal fun deleteStatus(delete: DeleteCard, nowMs: Long): String = when {
  */
 @Composable
 private fun DeleteCardBody(delete: DeleteCard) {
+    val l10n = LocalOrbitL10n.current
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Text(delete.name, style = MaterialTheme.typography.titleSmall)
-    Text(deleteStatus(delete, System.currentTimeMillis()), style = small, color = muted)
+    Text(deleteStatus(delete, System.currentTimeMillis(), l10n), style = small, color = muted)
     delete.workDir?.let { Text(it, style = small, color = muted, fontFamily = FontFamily.Monospace) }
-    if (delete.isRunner && delete.workspaceImpact == null && delete.workspaces.isEmpty()) Text(DeleteCards.noWorkspaces, style = small, color = muted)
+    if (delete.isRunner && delete.workspaceImpact == null && delete.workspaces.isEmpty()) Text(l10n.t(Sessions.approvalDeleteNoWorkspaces), style = small, color = muted)
     if (delete.workspaces.isNotEmpty()) {
-        Text(DeleteCards.goesWith, style = MaterialTheme.typography.labelMedium)
+        Text(l10n.t(Sessions.approvalDeleteGoesWith), style = MaterialTheme.typography.labelMedium)
         delete.workspaces.forEach { workspace ->
             Text("− ${workspace.name}", style = MaterialTheme.typography.bodyMedium)
             workspace.workDir?.let { Text(it, style = small, color = muted, fontFamily = FontFamily.Monospace) }
         }
     }
-    Text(if (delete.isRunner) delete.workspaceImpact ?: DeleteCards.runnerNote else DeleteCards.workspaceNote, style = small, color = muted)
+    Text(if (delete.isRunner) delete.workspaceImpact ?: l10n.t(Sessions.approvalDeleteRunnerNote) else l10n.t(Sessions.approvalDeleteWorkspaceNote), style = small, color = muted)
 }
 
 /**
@@ -220,27 +233,28 @@ private fun DeleteCardBody(delete: DeleteCard) {
  */
 @Composable
 private fun WorkspaceWriteCardBody(write: WorkspaceWriteCard) {
+    val l10n = LocalOrbitL10n.current
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val caption = MaterialTheme.typography.labelMedium
     @Composable fun Block(text: String) = Text(text, style = small, fontFamily = FontFamily.Monospace)
     Text(write.name, style = MaterialTheme.typography.titleSmall)
-    Text(DeleteCards.onRunner(write.host), style = small, color = muted)
+    Text(DeleteCards.onRunner(write.host, l10n), style = small, color = muted)
     write.workDir?.let { Block(it) }
     write.env?.let { env ->
-        Text(WorkspaceWriteCards.variables, style = caption)
-        if (env.isEmpty()) Text(WorkspaceWriteCards.noVariables, style = small, color = muted)
+        Text(l10n.t(Sessions.approvalWorkspaceVariables), style = caption)
+        if (env.isEmpty()) Text(l10n.t(Sessions.approvalWorkspaceNoVariables), style = small, color = muted)
         env.forEach { Block(it.line) }
     }
     if (write.envRemoved.isNotEmpty()) {
-        Text(WorkspaceWriteCards.removed, style = caption)
+        Text(l10n.t(Sessions.approvalWorkspaceVariablesRemoved), style = caption)
         write.envRemoved.forEach { Block(it) }
     }
     write.fields.forEach { field ->
         Text(field.caption, style = caption)
         Block(field.value)
     }
-    Text(WorkspaceWriteCards.note, style = small, color = muted)
+    Text(l10n.t(Sessions.approvalWorkspaceNote), style = small, color = muted)
 }
 
 /**
@@ -250,6 +264,7 @@ private fun WorkspaceWriteCardBody(write: WorkspaceWriteCard) {
  */
 @Composable
 private fun ProviderWriteCardBody(write: ProviderWriteCard) {
+    val l10n = LocalOrbitL10n.current
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val caption = MaterialTheme.typography.labelMedium
@@ -262,18 +277,18 @@ private fun ProviderWriteCardBody(write: ProviderWriteCard) {
         }
     }
     write.models?.let { models ->
-        Text(if (write.tool == ProviderWriteCards.updateTool) ProviderWriteCards.modelsReplace else ProviderWriteCards.models, style = caption)
+        Text(l10n.t(if (write.tool == ProviderWriteCards.updateTool) Sessions.approvalProviderModelsReplace else Sessions.approvalProviderModels), style = caption)
         models.forEach { model ->
             Column {
                 Text(buildAnnotatedString {
                     withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(model.value) }
-                    if (model.isDefault) withStyle(SpanStyle(color = muted)) { append("  · default") }
+                    if (model.isDefault) withStyle(SpanStyle(color = muted)) { append("  " + l10n.t(Sessions.approvalProviderIsDefault)) }
                 }, style = small)
                 if (model.detail.isNotEmpty()) Text(model.detail, style = small, color = muted)
             }
         }
     }
-    ProviderWriteCards.note(write.tool)?.let { Text(it, style = small, color = muted) }
+    ProviderWriteCards.note(write.tool, l10n)?.let { Text(it, style = small, color = muted) }
 }
 
 /**
@@ -297,7 +312,8 @@ private fun SkipMergeCheckCardBody(skip: SkipMergeCheckCard, open: (String) -> U
 
 @Composable
 internal fun CardFields(source: JsonObject, fields: List<String>, open: (String) -> Unit) {
-    fields.forEach { key -> Field(fieldLabel(key), source[key], open) }
+    val l10n = LocalOrbitL10n.current
+    fields.forEach { key -> Field(fieldLabel(key, l10n), source[key], open) }
 }
 
 @Composable
@@ -318,15 +334,54 @@ internal fun Field(label: String, value: JsonElement?, open: (String) -> Unit) {
     }
 }
 
-internal fun fieldLabel(key: String) = key.replace(Regex("([a-z])([A-Z])"), "$1 $2").replace('_', ' ').replaceFirstChar { it.uppercase() }
+/** A field by the name the server gives it: the ones the cards list are in the UI language, any other is its key spelt out. */
+internal fun fieldLabel(key: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = fieldKeys[key]?.let { l10n.t(it) }
+    ?: key.replace(Regex("([a-z])([A-Z])"), "$1 $2").replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+private val fieldKeys = mapOf(
+    "title" to Sessions.approvalFieldTitle,
+    "decision" to Sessions.approvalFieldDecision,
+    "decidedAt" to Sessions.approvalFieldDecidedAt,
+    "decidedByType" to Sessions.approvalFieldDecidedByType,
+    "report" to Sessions.approvalFieldReport,
+    "review" to Sessions.approvalFieldReview,
+    "answers" to Sessions.approvalFieldAnswers,
+    "reason" to Sessions.approvalFieldReason,
+    "problems" to Sessions.approvalFieldProblems,
+    "resultingSeal" to Sessions.approvalFieldResultingSeal,
+    "projectTitle" to Sessions.approvalFieldProjectTitle,
+    "listTitle" to Sessions.approvalFieldListTitle,
+    "completionCriterion" to Sessions.approvalFieldCompletionCriterion,
+    "becomingRunnable" to Sessions.approvalFieldBecomingRunnable,
+    "becomingManual" to Sessions.approvalFieldBecomingManual,
+    "becomingBlocked" to Sessions.approvalFieldBecomingBlocked,
+    "cycle" to Sessions.approvalFieldCycle,
+    "kind" to Sessions.approvalFieldKind,
+    "subjectTitle" to Sessions.approvalFieldSubjectTitle,
+    "requiredAction" to Sessions.approvalFieldRequiredAction,
+    "refusal" to Sessions.approvalFieldRefusal,
+    "disqualification" to Sessions.approvalFieldDisqualification,
+    "filedAt" to Sessions.approvalFieldFiledAt,
+    "baselineSeal" to Sessions.approvalFieldBaselineSeal,
+    "currentSeal" to Sessions.approvalFieldCurrentSeal,
+    "changesSinceConfirmed" to Sessions.approvalFieldChangesSinceConfirmed,
+    "criteriaMaterial" to Sessions.approvalFieldCriteriaMaterial,
+    "startedWith" to Sessions.approvalFieldStartedWith,
+    "detailLine" to Sessions.approvalFieldDetailLine,
+    "waitingSince" to Sessions.approvalFieldWaitingSince,
+    "blocksTaskIds" to Sessions.approvalFieldBlocksTaskIds,
+    "ifUnanswered" to Sessions.approvalFieldIfUnanswered,
+    "note" to Sessions.approvalNote,
+)
 
 @Composable
 internal fun DetailFold(label: String, body: @Composable () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var expanded by remember { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (expanded) "Hide $label" else "Show $label", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = secondary)
+        Text(l10n.t(if (expanded) Sessions.approvalHide else Sessions.approvalShow, mapOf("label" to label)), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = secondary)
         Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(if (expanded) 180f else 0f).clearAndSetSemantics {}, tint = secondary)
     }
     if (expanded) body()
@@ -339,12 +394,13 @@ internal fun LinkButton(label: String, destination: String, open: (String) -> Un
 
 @Composable
 private fun IntegrationCheckBody(input: JsonObject) {
+    val l10n = LocalOrbitL10n.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf("landing", "merge").forEach { layer ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (layer == "landing") LandingCheckCopy.label else "Merge check", style = MaterialTheme.typography.titleSmall)
+                Text(if (layer == "landing") LandingCheckCopy.label else l10n.t(Sessions.approvalMergeCheck), style = MaterialTheme.typography.titleSmall)
                 listOf(false, true).forEach { after ->
-                    Text(if (after) "after" else "now", style = MaterialTheme.typography.labelMedium)
+                    Text(l10n.t(if (after) Sessions.approvalMergeCheckAfter else Sessions.approvalMergeCheckNow), style = MaterialTheme.typography.labelMedium)
                     CodeText(IntegrationCheckProposal.command(input, layer, after), "sh")
                     IntegrationCheckProposal.timeout(input, layer, after)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ClockCircleOutlined, RightOutlined } from '@ant-design/icons';
 import type { BackgroundWake } from '../lib/backgroundWake';
 import { formatSpan } from '../lib/watches';
+import { useLocale } from '../lib/locale';
 import { Pre, relTime } from './Transcript';
 
 /** Scheduled wakeup prompts keep the existing text-line fold inside their details. */
@@ -57,6 +58,7 @@ export function BackgroundWakeCard({
   /** How far a wake written into the running turn has got (`steerDeliveryState(...).label`). */
   steer?: string;
 }) {
+  const { t } = useLocale();
   const name = backgroundWakeName(wake);
   return (
     <div className={`bgwake is-ok${queued ? ' is-queued' : ''}`} data-seq={seq}>
@@ -67,7 +69,7 @@ export function BackgroundWakeCard({
           </span>
           <span className="bgwake-title">{backgroundWakeTitle(wake)}</span>
           {name && <span className="bgwake-name">{name}</span>}
-          {ts && <span className="bgwake-time">{relTime(ts)}</span>}
+          {ts && <span className="bgwake-time">{relTime(ts, t)}</span>}
           <span className="bgwake-details-label">
             Details
             <RightOutlined className="bgwake-caret" />
@@ -81,7 +83,7 @@ export function BackgroundWakeCard({
                 <div className="bgwake-wakeup-meta">
                   {wakeup.delaySeconds !== null && `Asked for ${formatSpan(wakeup.delaySeconds * 1000)} out`}
                   {wakeup.delaySeconds !== null && wakeup.dueAt && ' · '}
-                  {wakeup.dueAt && `came due ${relTime(wakeup.dueAt)}`}
+                  {wakeup.dueAt && `came due ${relTime(wakeup.dueAt, t)}`}
                 </div>
                 {wakeup.prompt !== '' && <Pre text={wakeup.prompt} threshold={TAIL_LINES} />}
               </li>

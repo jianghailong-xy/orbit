@@ -29,19 +29,36 @@ final class DeleteCardCopyParityTests: XCTestCase {
     }
 
     func testTheCardSaysTheWordsTheWebCardSays() throws {
+        try ApprovalCopyParity.assertShared([
+            "approvalDeleteIt", "approvalDeleteGoesWith", "approvalDeleteNoWorkspaces", "approvalDeleteRunnerNote",
+            "approvalDeleteWorkspaceNote", "approvalOnNoRunner", "approvalOnRunner",
+        ])
         let web = try source("src/web/src/components/ApprovalPanel.tsx")
-            .replacingOccurrences(of: "['`]\\s*\\+\\s*['`]", with: "", options: .regularExpression)
-        for (what, needle) in [
-            ("the yes", "'\(Approvals.deleteAction)'"),
-            ("the caption over the workspaces", ">\(Approvals.deleteGoesWith)<"),
-            ("the line for a runner with none", ">\(Approvals.deleteNoWorkspaces)<"),
-            ("the runner's note", "'\(Approvals.deleteRunnerNote)'"),
-            ("the workspace's note", "'\(Approvals.deleteWorkspaceNote)'"),
-            ("the decline", "'\(Approvals.decliningPrefix(toolName: "orbit_runner_delete"))'"),
-            ("a workspace on no runner", "'On no runner'"),
-            ("a workspace's runner", "`On ${hostName}`"),
-        ] {
-            XCTAssertTrue(web.contains(needle), "\(what) drifted: no \(needle.debugDescription) on the web card")
+        XCTAssertTrue(web.contains("'\(Approvals.decliningPrefix(toolName: "orbit_runner_delete"))'"), "the decline drifted")
+        for (english, key) in [(Approvals.deleteAction, OrbitL10n.Sessions.approvalDeleteIt),
+                               (Approvals.deleteGoesWith, OrbitL10n.Sessions.approvalDeleteGoesWith),
+                               (Approvals.deleteNoWorkspaces, OrbitL10n.Sessions.approvalDeleteNoWorkspaces)] {
+            ApprovalCopyParity.assertTranslated(english) { $0.l10n.t(key) }
+        }
+    }
+
+    func testTheFactsReadAsTheyDidAndHaveChineseOfTheirOwn() throws {
+        let nowMs: Int64 = 1_790_000_000_000
+        let seen = RelativeTime.isoString(from: Date(timeIntervalSince1970: Double(nowMs) / 1_000 - 7_200))
+        for (tool, input) in [
+            ("orbit_runner_delete", ["name": .string("mini"), "online": .bool(true)]),
+            ("orbit_runner_delete", ["name": .string("mini"), "lastHeartbeatAt": .string(seen)]),
+            ("orbit_runner_delete", ["name": .string("mini")]),
+            ("orbit_agent_delete", ["name": .string("web"), "runner": .object(["name": .string("mini")])]),
+            ("orbit_agent_delete", ["name": .string("web")]),
+        ] as [(String, [String: JSONValue])] {
+            let card = try XCTUnwrap(Approvals.deletePreview(toolName: tool, from: .object(input), nowMs: nowMs))
+            ApprovalCopyParity.assertTranslated(card.heading) { $0.heading(card) }
+            ApprovalCopyParity.assertTranslated(card.noun) { $0.badge(card) }
+            ApprovalCopyParity.assertTranslated(card.note) { $0.note(card) }
+            ApprovalCopyParity.assertTranslated(card.status) {
+                $0.deleteStatus(.object(input), isRunner: card.isRunner, nowMs: nowMs)
+            }
         }
     }
 
@@ -58,16 +75,16 @@ final class DeleteCardCopyParityTests: XCTestCase {
         for wire in [
             "Approvals.deletePreview(toolName: approval.toolName ?? \"\", from: $0,",
             "} else if let deleting {",
-            "title: deleting.heading",
+            "title: words.heading(deleting)",
             "Text(deleting.name)",
-            "Text(deleting.status)",
+            "Text(words.deleteStatus(approval.input, isRunner: deleting.isRunner,",
             // A runner lists the workspaces deleted with it, unless the server's impact sentence
             // (GitHub workspaces only detach) already says no workspace goes with it.
             "if deleting.isRunner && (deleting.workspaceImpact == nil || !deleting.workspaces.isEmpty) {\n                    deletedWithIt(deleting.workspaces)",
-            "Text(deleting.note)",
-            "Text(Approvals.deleteNoWorkspaces)",
-            "Text(Approvals.deleteGoesWith)",
-            "if deleting != nil { return Approvals.deleteAction }",
+            "Text(words.note(deleting))",
+            "Text(l10n.t(OrbitL10n.Sessions.approvalDeleteNoWorkspaces))",
+            "Text(l10n.t(OrbitL10n.Sessions.approvalDeleteGoesWith))",
+            "if deleting != nil { return l10n.t(OrbitL10n.Sessions.approvalDeleteIt) }",
             "if let deleting { return deleting.declineName }",
         ] {
             XCTAssertTrue(card.contains(wire), "ApprovalCards.swift no longer has \(wire.debugDescription)")

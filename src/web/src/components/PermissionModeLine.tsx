@@ -8,8 +8,9 @@ export function modeChangeInserts(
   changes: readonly SessionPermissionModeChange[],
   facts: Parameters<typeof modeChangeLines>[1],
   events: Parameters<typeof decisionReceiptAnchor>[0],
+  translator?: Parameters<typeof modeChangeLines>[2],
 ): TranscriptInsert[] {
-  return modeChangeLines(changes, facts).flatMap((line) => {
+  return modeChangeLines(changes, facts, translator).flatMap((line) => {
     // A refused correction is an event of the conversation: its line goes where that event is.
     const anchor = line.seq ?? decisionReceiptAnchor(events, line.at);
     return anchor === null

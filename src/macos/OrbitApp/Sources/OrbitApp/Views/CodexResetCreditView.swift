@@ -3,6 +3,7 @@ import OrbitKit
 
 /// The native counterpart of the web Plan usage reset-credit card, shared by macOS and iOS.
 struct CodexResetCreditCard: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// When set (macOS floating hover popover), delegates confirmation presentation to the parent
     /// window's anchor view so the dialog never attaches to a non-activating borderless panel.
@@ -11,24 +12,24 @@ struct CodexResetCreditCard: View {
     @State private var now = Date()
 
     private var countLabel: String {
-        if let count = console.codexResetAvailableCount { return "\(count) available" }
-        return "Count unavailable"
+        if let count = console.codexResetAvailableCount { return l10n.t(OrbitL10n.Sessions.composerResetAvailable, ["count": .number(count)]) }
+        return l10n.t(OrbitL10n.Sessions.composerResetCountUnknown)
     }
 
     private var expiryLabel: String? {
         guard let summary = console.codexResetBlock?.rateLimitResetCredits,
               summary.availableCount > 0 else { return nil }
-        guard let listed = summary.credits else { return "Expiry not reported" }
+        guard let listed = summary.credits else { return l10n.t(OrbitL10n.Sessions.composerResetExpiryUnknown) }
         let available = listed.filter { $0.status == "available" }
         let partial = available.count < summary.availableCount
         if let expiry = console.codexResetNextExpiry {
-            let date = formatCodexResetDate(expiry)
-            return partial
-                ? "Earliest listed expires \(date) · partial list"
-                : summary.availableCount > 1 ? "Next expires \(date)" : "Expires \(date)"
+            let date = formatCodexResetDate(expiry, l10n)
+            let key = partial ? OrbitL10n.Sessions.composerResetExpiresEarliest
+                : summary.availableCount > 1 ? OrbitL10n.Sessions.composerResetExpiresNext : OrbitL10n.Sessions.composerResetExpires
+            return l10n.t(key, ["date": .text(date)])
         }
-        if available.isEmpty { return "Expiry not reported" }
-        return partial ? "Listed credits don't expire · partial list" : "Doesn't expire"
+        if available.isEmpty { return l10n.t(OrbitL10n.Sessions.composerResetExpiryUnknown) }
+        return l10n.t(partial ? OrbitL10n.Sessions.composerResetNeverExpiresListed : OrbitL10n.Sessions.composerResetNeverExpires)
     }
 
     var body: some View {
@@ -39,7 +40,7 @@ struct CodexResetCreditCard: View {
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Reset credit")
+                    Text(l10n.t(OrbitL10n.Sessions.composerResetCredit))
                         .font(.headline)
                         .foregroundStyle(.tint)
                     Text(countLabel)
@@ -63,14 +64,14 @@ struct CodexResetCreditCard: View {
             if let operation = console.codexResetOperation, operation.isActive {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(resetOperationProgress(operation))
+                    Text(resetOperationProgress(operation, l10n))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else if let operation = console.codexResetOperation,
                       !operation.isActive,
                       operation.status != "" {
-                Text(resetOperationResult(operation))
+                Text(resetOperationResult(operation, l10n))
                     .font(.caption)
                     .foregroundStyle(operation.status == "SUCCEEDED" ? Color.green : Color.secondary)
             }
@@ -105,7 +106,7 @@ struct CodexResetCreditCard: View {
                             .tint(.white)
                             #endif
                     } else {
-                        Text("Use reset credit")
+                        Text(l10n.t(OrbitL10n.Sessions.composerResetUseCredit))
                             .font(.body.weight(.semibold))
                     }
                     Spacer(minLength: 0)
@@ -119,14 +120,14 @@ struct CodexResetCreditCard: View {
             .buttonStyle(.borderedProminent)
             .tint(.blue)
             .disabled(!console.codexResetEligible || console.codexResetBusy)
-            .accessibilityLabel("Use reset credit")
-            .orbitConfirmation("Use reset credit?", isPresented: $confirmationPresented) {
-                Button("Use reset") {
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerResetUseCredit))
+            .orbitConfirmation(l10n.t(OrbitL10n.Sessions.composerResetQuestion), isPresented: $confirmationPresented) {
+                Button(l10n.t(OrbitL10n.Sessions.composerResetUse)) {
                     Task { await console.useCodexReset() }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.")
+                Text(l10n.t(OrbitL10n.Sessions.composerResetBody))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,36 +144,40 @@ struct CodexResetCreditCard: View {
     }
 }
 
-private func resetOperationProgress(_ operation: CodexRateLimitResetOperation) -> String {
+private func resetOperationProgress(_ operation: CodexRateLimitResetOperation, _ l10n: OrbitL10n) -> String {
     switch operation.status {
-    case "PENDING": return "Waiting for the runner…"
-    case "CONSUMING": return "Using reset credit…"
+    case "PENDING": return l10n.t(OrbitL10n.Sessions.composerResetWaiting)
+    case "CONSUMING": return l10n.t(OrbitL10n.Sessions.composerResetUsing)
     case "REFRESHING":
         return operation.consumeOutcome == "reset" || operation.consumeOutcome == "alreadyRedeemed"
-            ? "Limits reset — refreshing usage…" : "Refreshing plan usage…"
-    default: return "Reset in progress…"
+            ? l10n.t(OrbitL10n.Sessions.composerResetRefreshingAfter) : l10n.t(OrbitL10n.Sessions.composerResetRefreshing)
+    default: return l10n.t(OrbitL10n.Sessions.composerResetRunning)
     }
 }
 
-private func resetOperationResult(_ operation: CodexRateLimitResetOperation) -> String {
+private func resetOperationResult(_ operation: CodexRateLimitResetOperation, _ l10n: OrbitL10n) -> String {
     switch operation.status {
     case "SUCCEEDED":
         return operation.consumeOutcome == "alreadyRedeemed"
-            ? "Usage limits reset · credit was already used"
-            : "Usage limits reset · 1 credit used"
-    case "NOTHING_TO_RESET": return "Nothing to reset"
-    case "NO_CREDIT": return "No reset credit was available"
+            ? l10n.t(OrbitL10n.Sessions.composerResetDoneBefore)
+            : l10n.t(OrbitL10n.Sessions.composerResetDone)
+    case "NOTHING_TO_RESET": return l10n.t(OrbitL10n.Sessions.composerResetNothing)
+    case "NO_CREDIT": return l10n.t(OrbitL10n.Sessions.composerResetNoCredit)
     case "REFRESH_FAILED":
         return operation.consumeOutcome == "alreadyRedeemed"
-            ? "Limits reset · credit was already used, usage not refreshed"
-            : "Limits reset · 1 credit used, usage not refreshed"
-    case "NOT_ATTEMPTED": return "The reset was not attempted"
-    case "UNRESOLVED": return "Result unknown · a credit may have been used"
-    default: return "Reset could not be completed"
+            ? l10n.t(OrbitL10n.Sessions.composerResetDoneBeforeStale)
+            : l10n.t(OrbitL10n.Sessions.composerResetDoneStale)
+    case "NOT_ATTEMPTED": return l10n.t(OrbitL10n.Sessions.composerResetNotAttempted)
+    case "UNRESOLVED": return l10n.t(OrbitL10n.Sessions.composerResetUnknown)
+    default: return l10n.t(OrbitL10n.Sessions.composerResetFailed)
     }
 }
 
 /// On the Engines page's clock (`RunnerPageFormat.resetsWhen`), as the plan-usage rows above it are.
-private func formatCodexResetDate(_ iso: String) -> String {
-    RunnerPageFormat.resetsWhen(iso, now: Date()) ?? iso
+private func formatCodexResetDate(_ iso: String, _ l10n: OrbitL10n) -> String {
+    guard l10n.language != .en, let at = RelativeTime.parse(iso) else {
+        return RunnerPageFormat.resetsWhen(iso, now: Date()) ?? iso
+    }
+    let time = l10n.formatTime(at)
+    return Calendar.current.isDateInToday(at) ? time : "\(l10n.formatDate(at)) \(time)"
 }

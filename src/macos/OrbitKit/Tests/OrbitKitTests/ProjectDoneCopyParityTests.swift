@@ -760,7 +760,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         // An owner request the session filed: the web row says the request kind's word (the shared
         // `ownerRequestRowWord`); with no requests listed beside the kind, both fall back, never to
         // "Waiting on you".
-        XCTAssertTrue(workspace.contains("return ownerRequestRowWord(s) ?? 'Waiting for approval';"),
+        XCTAssertTrue(workspace.contains("return t(asked ?? 'sessions.lineWaitingForApproval');"),
                       "the web session row no longer says the owner request kind's word")
         XCTAssertEqual(SessionLine.make(for: session(.ownerRequest), live: true),
                        SessionLine(text: "Waiting for approval", tone: .approval))

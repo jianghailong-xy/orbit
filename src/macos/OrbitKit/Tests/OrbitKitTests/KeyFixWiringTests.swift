@@ -78,7 +78,7 @@ final class KeyFixWiringTests: XCTestCase {
     func testTheComposerSaysSoWhereAModelWouldBe() throws {
         let composer = try source("Views/ComposerView.swift")
         XCTAssertTrue(try section(composer, from: "private var modelDisplayName: String {", to: "\n    }\n")
-            .contains("if console.noModelsKey != nil { return KeyNoModels.configured }"))
+            .contains("if console.noModelsKey != nil { return KeyNoModels.configured(l10n) }"))
         let chip = try section(composer, from: "private var modelChipLabel: some View {", to: "private var chipEffortLabel")
         XCTAssertEqual(chip.components(separatedBy: "Text(chipModelName)").count - 1, 2, "the Mac's chip and the phone's")
         XCTAssertTrue(chip.contains("let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1"),
@@ -88,24 +88,24 @@ final class KeyFixWiringTests: XCTestCase {
 
         let menu = try section(composer, from: "private var modelMenu: some View {", to: "private var modelDisplayName")
         let mac = try section(menu, from: "#if os(macOS)", to: "#else")
-        assertInOrder(mac, ["if console.noModelsKey != nil {", "OrbitMenuAction(KeyNoModels.menuNote, disabled: true) {}",
-                            "OrbitMenuAction(KeyNoModels.menuAddModel) { addModel() }", "} else {", "for m in modelMenuItems"])
+        assertInOrder(mac, ["if console.noModelsKey != nil {", "OrbitMenuAction(KeyNoModels.menuNote(l10n), disabled: true) {}",
+                            "OrbitMenuAction(KeyNoModels.menuAddModel(l10n)) { addModel() }", "} else {", "for m in modelMenuItems"])
         let phone = try section(menu, from: "#else", to: "#endif")
-        assertInOrder(phone, ["if console.noModelsKey != nil {", "ComposerLogic.sentences(KeyNoModels.menuNote)",
-                              "Button(KeyNoModels.menuAddModel) { addModel() }", "} else {", "ForEach(modelMenuItems)"])
+        assertInOrder(phone, ["if console.noModelsKey != nil {", "ComposerWords.sentences(KeyNoModels.menuNote(l10n))",
+                              "Button(KeyNoModels.menuAddModel(l10n)) { addModel() }", "} else {", "ForEach(modelMenuItems)"])
 
-        XCTAssertTrue(composer.contains("subtitle: blocked ? \"\\(choice.unavailable ?? \"\")\\(fix)\" : noModels ? \"⚠ \\(KeyNoModels.configured)\" : nil,"),
+        XCTAssertTrue(composer.contains("subtitle: blocked ? words.reason(choice.unavailable ?? \"\", fix: fix)\n                    : noModels ? \"⚠ \\(KeyNoModels.configured(l10n))\" : nil,"),
                       "a Mac Provider row says the key has no models")
-        XCTAssertTrue(composer.contains("accountRowLabel(choice.label, detail: \"⚠ \\(KeyNoModels.configured)\", selected: selected)"),
+        XCTAssertTrue(composer.contains("accountRowLabel(words.name(choice), detail: \"⚠ \\(KeyNoModels.configured(l10n))\", selected: selected)"),
                       "a phone's Provider row says the key has no models")
 
         XCTAssertTrue(composer.contains("if let key = console.noModelsKey {\n                noModelsNote(key)\n            }"))
         let note = try section(composer, from: "private func noModelsNote(_ key: ConfiguredProvider) -> some View {",
                                to: ".accessibilityIdentifier(\"composer-no-models-note\")")
-        assertInOrder(note, ["KeyNoModels.composerNote(key.label)", "Button(KeyNoModels.addModel) { addModel() }",
+        assertInOrder(note, ["KeyNoModels.composerNote(key.label, l10n: l10n)", "Button(KeyNoModels.addModel(l10n)) { addModel() }",
                              "macProviderSubmenuNodes()", "KeyNoModels.useAnotherProvider",
                              "providerMenuItems", "KeyNoModels.useAnotherProvider"])
-        XCTAssertTrue(composer.contains(".help(console.noModelsKey.map { KeyNoModels.sendHint($0.label) }"))
+        XCTAssertTrue(composer.contains(".help(console.noModelsKey.map { KeyNoModels.sendHint($0.label, l10n: l10n) }"))
         XCTAssertTrue(try section(composer, from: "private func addModel() {", to: "\n    }\n")
             .contains("openURL(await console.addModelURL(key))"))
     }

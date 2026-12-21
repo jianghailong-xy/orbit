@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.cards.AntigravityRepair
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.RunnerSignInCard
 import io.orbitd.android.management.rememberResumed
@@ -57,6 +59,7 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
     }
 
     val context = LocalContext.current
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val continues = console.retryText.isEmpty() && console.retryContinues
     val retryText = if (continues) "" else console.retryText
@@ -80,17 +83,17 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
         if (ready) {
             val signedInTitle = if (activeProvider in ProviderEngines.LOGIN_ENGINES || activeProvider == ProviderEngines.OPENCODE) {
                 val cli = if (activeProvider == ProviderEngines.OPENCODE) "OpenCode" else RunnerPage.engineName(activeProvider)
-                EngineAuth.signedInTitle(cli, console.authReadyAccountLabel(activeProvider, resumeConfig), runnerName)
+                EngineAuth.signedInTitle(cli, console.authReadyAccountLabel(activeProvider, resumeConfig), runnerName, l10n)
             } else {
                 val label = composer.catalog?.providerName(console.engine, activeProvider) ?: activeProvider
-                "Ready to run on $label"
+                l10n.t(Sessions.transcriptReadyOn, mapOf("provider" to label))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("✓", color = green, modifier = Modifier.clearAndSetSemantics { }, fontWeight = FontWeight.Bold)
                 Text(signedInTitle, fontWeight = FontWeight.SemiBold)
             }
             Text(
-                EngineAuth.signedInBody(continues),
+                EngineAuth.signedInBody(continues, l10n),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -109,11 +112,13 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
         } else {
             val title = when {
                 activeProvider in ProviderEngines.LOGIN_ENGINES ->
-                    if (!runnerName.isNullOrEmpty()) "Sign-in expired on “$runnerName”" else "Sign-in expired"
-                activeProvider == ProviderEngines.OPENCODE -> "Sign-in expired"
+                    if (!runnerName.isNullOrEmpty()) l10n.t(Sessions.transcriptSignInExpiredOn, mapOf("machine" to runnerName))
+                    else l10n.t(Sessions.transcriptSignInExpired)
+                activeProvider == ProviderEngines.OPENCODE -> l10n.t(Sessions.transcriptSignInExpired)
                 activeProvider == ProviderEngines.PI ->
-                    if (!runnerName.isNullOrEmpty()) "Pi has no API key on “$runnerName”" else "Pi has no API key"
-                else -> "Provider authentication failed"
+                    if (!runnerName.isNullOrEmpty()) l10n.t(Sessions.transcriptPiNoKeyOn, mapOf("machine" to runnerName))
+                    else l10n.t(Sessions.transcriptPiNoKey)
+                else -> l10n.t(Sessions.transcriptProviderAuthFailed)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("⚠", color = warn, modifier = Modifier.clearAndSetSemantics { })
@@ -137,7 +142,7 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
                     } else {
                         val cli = RunnerPage.engineName(activeProvider)
                         Text(
-                            "Sign in to $cli on the runner this session belongs to.",
+                            l10n.t(Sessions.transcriptSignInOnRunner, mapOf("engine" to cli)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -145,30 +150,30 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
                 }
                 activeProvider == ProviderEngines.OPENCODE -> {
                     Text(
-                        "Run opencode auth login on that machine and choose the provider there — OpenCode's sign-in is provider-specific, so it can't be driven from here.",
+                        l10n.t(Sessions.transcriptOpenCodeSignInDesc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 activeProvider == ProviderEngines.PI -> {
                     Text(
-                        "Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to ~/.pi/agent on that machine, then send your message again.",
+                        l10n.t(Sessions.transcriptPiNoKeyDesc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedButton(onClick = { scope.launch { runCatching { openInBrowser(context, console.providerKeyUrl()) } } }) {
-                        Text("Use an API key")
+                        Text(l10n.t(Sessions.transcriptUseApiKey))
                     }
                 }
                 else -> {
-                    val keyLabel = console.sessionKeyName?.replaceFirstChar(Char::uppercase) ?: "The API key"
+                    val keyLabel = console.sessionKeyName?.replaceFirstChar(Char::uppercase) ?: l10n.t(Sessions.transcriptTheApiKey)
                     Text(
-                        "$keyLabel was rejected. Update it on the Machines & models page, then send your message again.",
+                        l10n.t(Sessions.transcriptKeyRejected, mapOf("key" to keyLabel)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(onClick = { scope.launch { runCatching { openInBrowser(context, console.providerKeyUrl()) } } }) {
-                        Text("Update the API key")
+                        Text(l10n.t(Sessions.transcriptUpdateApiKey))
                     }
                 }
             }
@@ -188,7 +193,7 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
                 )
             }
             val enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null
-            val label = if (continues) "Continue" else "Retry — re-send my last message"
+            val label = l10n.t(if (continues) Sessions.transcriptContinue else Sessions.transcriptRetryResend)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (ready) {
                     Button(enabled = enabled, onClick = console::retryLastMessage) { Text(label) }
@@ -197,7 +202,7 @@ internal fun AuthErrorCard(message: String, eventTsMs: Long?, console: SessionCo
                 }
                 if (continues) {
                     Text(
-                        "Sends “${AutoRetryLogic.continueMessage}”",
+                        l10n.t(Sessions.transcriptSendsMessage, mapOf("message" to AutoRetryLogic.continueMessage)),
                         Modifier.align(Alignment.CenterVertically),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

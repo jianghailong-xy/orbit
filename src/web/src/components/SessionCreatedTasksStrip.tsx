@@ -1,10 +1,8 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckSquareOutlined, EyeOutlined, LoadingOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  createdTasksCountLine,
-  SESSION_CREATED_TASKS_COPY as COPY,
   sessionTaskBand,
   sessionTaskCard,
   toUuid,
@@ -12,6 +10,7 @@ import {
   type SessionCreatedTasks,
   type WatchView,
 } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { pageHref } from '../lib/orbitLink';
 import { watchesQuery } from '../lib/queries';
 import { isLiveWatch, taskStaleLines, watchedTasks, watchesFollowing } from '../lib/watches';
@@ -51,6 +50,7 @@ export function SessionCreatedTasksStrip({
   /** Bumped to open the list from elsewhere on the page — the start card's "View tasks". */
   openRequest?: number;
 }) {
+  const { t } = useLocale();
   const watchesQ = useQuery(watchesQuery());
   const now = useNow();
   const [open, setOpen] = useState(false);
@@ -69,13 +69,21 @@ export function SessionCreatedTasksStrip({
   // More than one: what is running, or the newest task and how it stands, as the Agents line says it.
   const band = sessionTaskBand(card);
   const pill = single ? single.standing : band?.row.standing;
+  const { running, total } = card.counts;
+  const bandWords =
+    band &&
+    (!band.row.standing?.running
+      ? `${total} · ${band.row.title}`
+      : running > 1
+        ? `${t('sessions.displayCountRunning', { count: String(running) })} · ${band.row.title}`
+        : band.row.title);
   const toggle = () => setOpen((o) => !o);
 
   return (
     <div className={`bg-tray${open ? ' bg-open' : ''}`}>
       <div className="bg-tray-row" onClick={toggle}>
         <CheckSquareOutlined className="bg-tray-ico" />
-        <span className="bg-tray-title ct-head">{COPY.title}</span>
+        <span className="bg-tray-title ct-head">{t('sessions.transcriptTasks')}</span>
         {single ? (
           <>
             <Tooltip content={single.title} truncatedOnly>
@@ -88,7 +96,7 @@ export function SessionCreatedTasksStrip({
         ) : (
           <>
             {card.watching > 0 && (
-              <Tooltip content="Watched by this session" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <Tooltip content={t('sessions.transcriptTasksWatched')} delay={TEXT_TOOLTIP_DELAY_MS}>
                 <span className={`ct-watching${card.stale ? ' is-stale' : ''}`}>
                   <EyeOutlined /> {card.watching}
                 </span>
@@ -100,11 +108,11 @@ export function SessionCreatedTasksStrip({
                   <span className="bg-tray-count ct-count">
                     {band.failed > 0 && (
                       <>
-                        <span className="ct-failed">{`${band.failed} failed`}</span>
+                        <span className="ct-failed">{t('sessions.displayCountFailed', { count: String(band.failed) })}</span>
                         {' · '}
                       </>
                     )}
-                    {band.text}
+                    {bandWords}
                   </span>
                 </Tooltip>
               </>
@@ -116,7 +124,7 @@ export function SessionCreatedTasksStrip({
             task shows the spinner alone, in the same column as the Agents and Background rows. */}
         {pill &&
           (pill.running ? (
-            <LoadingOutlined spin className="chat-tool-status running" aria-label="Running" />
+            <LoadingOutlined spin className="chat-tool-status running" aria-label={t('common.running')} />
           ) : (
             <TaskStatusPill {...pill} />
           ))}
@@ -127,7 +135,7 @@ export function SessionCreatedTasksStrip({
             e.stopPropagation();
             toggle();
           }}
-          aria-label={open ? 'Hide tasks' : 'Show tasks'}
+          aria-label={t(open ? 'sessions.transcriptHideTasks' : 'sessions.transcriptShowTasks')}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -148,11 +156,11 @@ export function SessionCreatedTasksStrip({
                   <span className="ct-title">
                     {row.title}
                     {row.replaces && (
-                      <span className="ct-replaces">{` · ${COPY.replacesPrefix}${row.replaces.title}`}</span>
+                      <span className="ct-replaces">{` · ${t('sessions.transcriptTasksReplaces', { title: row.replaces.title })}`}</span>
                     )}
                   </span>
                 </Tooltip>
-                <span className="ct-age">{row.createdAt ? relTime(row.createdAt) : COPY.elsewhere}</span>
+                <span className="ct-age">{row.createdAt ? relTime(row.createdAt, t) : t('sessions.transcriptTasksElsewhere')}</span>
                 <span className="ct-caret">›</span>
               </Link>
             ))}
@@ -165,7 +173,7 @@ export function SessionCreatedTasksStrip({
                   <Link
                     to={pageHref({ kind: 'project', id: toUuid(project.id) })}
                   >
-                    {COPY.openProject}
+                    {t('sessions.transcriptTasksOpenProject')}
                   </Link>
                 </Tooltip>
               ))}
@@ -181,22 +189,23 @@ const rowsOf = (data: unknown): WatchView[] => (Array.isArray(data) ? (data as W
 
 /** A watched row's eye: this session waits on the task; orange while that watch goes unchecked. */
 function WatchEye({ stale }: { stale: boolean }) {
-  return <EyeOutlined className={`ct-eye-ico${stale ? ' is-stale' : ''}`} aria-label="Watching" />;
+  const { t } = useLocale();
+  return <EyeOutlined className={`ct-eye-ico${stale ? ' is-stale' : ''}`} aria-label={t('sessions.transcriptTasksWatching')} />;
 }
 
 /** The shared sentence, with its `N failed` part in red. The Watching strip writes it too. */
 export function CountLine({ counts }: { counts: SessionCreatedTaskCounts }) {
-  const failed = `${counts.failed} failed`;
+  const { t } = useLocale();
   return (
     <>
-      {createdTasksCountLine(counts)
-        .split(' · ')
-        .map((part, index) => (
-          <Fragment key={part}>
-            {index > 0 && ' · '}
-            {part === failed ? <span className="ct-failed">{part}</span> : part}
-          </Fragment>
-        ))}
+      {counts.running > 0 && `${t('sessions.displayCountRunning', { count: String(counts.running) })} · `}
+      {counts.failed > 0 && (
+        <>
+          <span className="ct-failed">{t('sessions.displayCountFailed', { count: String(counts.failed) })}</span>
+          {' · '}
+        </>
+      )}
+      {t('sessions.transcriptTasksDone', { done: String(counts.done), total: String(counts.total) })}
     </>
   );
 }

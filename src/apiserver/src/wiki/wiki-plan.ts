@@ -2439,13 +2439,15 @@ type CardDoc = { slug: string; title: string; category: string; sections: Array<
 export function wikiPlanCardChangeOf(base: { categories: unknown; docs: VersionRow['docs'] } | null, change: WikiPlanCardChange): WikiChatPlanChangeView {
   const plan = base ? contentOf({ categories: base.categories, newFields: [], docs: base.docs } as unknown as VersionRow) : { categories: [], docs: [], newFields: [] };
   const nexts = change.docs as unknown as CardDoc[];
-  // The documents' places once the change is in, as numbering reads them: each in place of its slug's, or after its category's last.
+  // The documents' places once the change is in, as numbering reads them (`applyChange`): each in place of its slug's
+  // while it keeps its category, else after its category's last.
   const order = plan.docs.map((doc) => ({ slug: doc.slug, category: doc.category }));
   for (const next of nexts) {
     const at = order.findIndex((one) => one.slug === next.slug);
-    if (at >= 0) {
+    if (at >= 0 && order[at]!.category === next.category) {
       order[at] = { slug: next.slug, category: next.category };
     } else {
+      if (at >= 0) order.splice(at, 1);
       const last = order.map((one) => one.category).lastIndexOf(next.category);
       order.splice(last < 0 ? order.length : last + 1, 0, { slug: next.slug, category: next.category });
     }
@@ -2586,14 +2588,19 @@ export async function wikiPlanCardBase(db: PlanReader, ownerId: string, spaceId:
   return db.wikiPlan.findFirst({ where: { ownerId, spaceId, version }, select: { categories: true, docs: VERSION_SELECT.docs } });
 }
 
-/** The plan with one document put in: in place of the one of its slug, or after the last of its category. */
-function applyChange(base: PlanContent, doc: PlanDoc, category: PlanCategory | null): PlanContent {
+/**
+ * The plan with one document put in: in place of the one of its slug while it stays in its category; else — a new one,
+ * or one moving to another category — after the last of its category, so that a move renumbers only the documents
+ * behind it in the category it leaves, never the ones of the category it joins.
+ */
+export function applyChange(base: PlanContent, doc: PlanDoc, category: PlanCategory | null): PlanContent {
   const docs = base.docs.map((d) => ({ ...d, sections: d.sections.map((s) => ({ ...s })) }));
   const categories = category ? [...base.categories, category] : [...base.categories];
   const at = docs.findIndex((d) => d.slug === doc.slug);
-  if (at >= 0) {
+  if (at >= 0 && docs[at]!.category === doc.category) {
     docs[at] = doc;
   } else {
+    if (at >= 0) docs.splice(at, 1);
     const last = docs.map((d) => d.category).lastIndexOf(doc.category);
     docs.splice(last < 0 ? docs.length : last + 1, 0, doc);
   }

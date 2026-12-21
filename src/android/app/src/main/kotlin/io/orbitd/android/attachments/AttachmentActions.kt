@@ -35,7 +35,12 @@ import androidx.core.view.WindowCompat
 import io.orbitd.android.R
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.cards.EvidenceFiles
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.AttachmentHeaders
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.FileKind
 import io.orbitd.android.reader.FileKindIcon
 import io.orbitd.android.text.ExpiredRead
@@ -66,7 +71,8 @@ fun clearAttachmentHandoffs(context: Context) {
 
 /** [action]: `Intent.ACTION_SEND`, `Intent.ACTION_VIEW` or "copy": the bytes reach another app or the clipboard only as one of these
  * private handoff files. */
-internal suspend fun handOffFile(context: Context, name: String, mime: String, data: ByteArray, action: String) {
+internal suspend fun handOffFile(context: Context, name: String, mime: String, data: ByteArray, action: String,
+    l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
     val file = withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir, "handoff/${UUID.randomUUID()}").apply { check(mkdirs()) }
         File(directory, name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" }).apply { writeBytes(data) }
@@ -82,7 +88,7 @@ internal suspend fun handOffFile(context: Context, name: String, mime: String, d
             clipData = clip
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, if (action == Intent.ACTION_SEND) "Share file" else "Open file"))
+        context.startActivity(Intent.createChooser(intent, l10n.t(if (action == Intent.ACTION_SEND) Sessions.attachmentShareFile else Sessions.transcriptFileOpen)))
     }
 }
 
@@ -100,7 +106,7 @@ fun AttachmentActions(
     name: String,
     mime: String,
     bytes: suspend () -> ByteArray,
-    closeLabel: String = "Done",
+    closeLabel: String = LocalOrbitL10n.current.t(Common.done),
     contentKey: String = name,
     open: (String) -> Unit = {},
     fetch: (suspend () -> FetchedResource)? = null,
@@ -164,6 +170,7 @@ private fun AttachmentContent(
     onImageDetected: (name: String, mime: String, data: ByteArray) -> Unit,
     close: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -207,7 +214,7 @@ private fun AttachmentContent(
                 if (EvidenceFiles.isExpiredRead(failure)) {
                     AttachmentLoadState.Expired(EvidenceFiles.expiredAtOf(failure))
                 } else {
-                    AttachmentLoadState.Failed("Couldn't open that file. Retry or open it in another app.")
+                    AttachmentLoadState.Failed(l10n.t(Sessions.attachmentOpenFailed))
                 }
             }
         }
@@ -242,7 +249,7 @@ private fun AttachmentContent(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                actionError = "Couldn't open or save this file. Check access and try again."
+                actionError = l10n.t(Sessions.attachmentActionFailed)
             } finally {
                 busy = false
             }
@@ -290,7 +297,7 @@ private fun AttachmentContent(
                 },
                 onShare = {
                     shareMenuOpen = false
-                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_SEND) }
+                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_SEND, l10n) }
                 },
                 onSave = {
                     shareMenuOpen = false
@@ -298,7 +305,7 @@ private fun AttachmentContent(
                 },
                 onOpenInApp = {
                     shareMenuOpen = false
-                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_VIEW) }
+                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_VIEW, l10n) }
                 },
                 onCopyFile = {
                     shareMenuOpen = false
@@ -333,7 +340,7 @@ private fun AttachmentContent(
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            "Loading file…",
+                            l10n.t(Sessions.attachmentLoading),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -354,8 +361,8 @@ private fun AttachmentContent(
                         byteCount = state.data.size,
                         busy = busy,
                         onSave = { save.launch(state.name) },
-                        onOpen = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_VIEW) } },
-                        onShare = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_SEND) } },
+                        onOpen = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_VIEW, l10n) } },
+                        onShare = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_SEND, l10n) } },
                         modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
                     )
                 }
@@ -390,7 +397,7 @@ private fun AttachmentContent(
                             textAlign = TextAlign.Center,
                         )
                         OutlinedButton(onClick = { retry++ }) {
-                            Text("Retry")
+                            Text(l10n.t(Common.retry))
                         }
                     }
                 }
@@ -421,6 +428,7 @@ private fun AttachmentTopBar(
     onCopyFile: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     Layout(
@@ -434,7 +442,7 @@ private fun AttachmentTopBar(
                         ) {
                             Icon(
                                 painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy),
-                                contentDescription = if (copied) "Copied" else "Copy all",
+                                contentDescription = l10n.t(if (copied) Sessions.transcriptCopied else Sessions.transcriptCopyAll),
                                 modifier = Modifier.size(18.dp),
                                 tint = if (copied) primary else onSurface,
                             )
@@ -449,7 +457,7 @@ private fun AttachmentTopBar(
                             ) {
                                 Icon(
                                     painterResource(R.drawable.ic_share),
-                                    contentDescription = "Share…",
+                                    contentDescription = l10n.t(Sessions.listShareEllipsis),
                                     modifier = Modifier.size(18.dp),
                                     tint = if (busy) onSurface.copy(alpha = 0.38f) else onSurface,
                                 )
@@ -459,26 +467,26 @@ private fun AttachmentTopBar(
                                 onDismissRequest = { onShareMenuOpenChange(false) },
                             ) {
                                 OrbitMenuItem(
-                                    label = "Share",
+                                    label = l10n.t(Sessions.listShare),
                                     icon = R.drawable.ic_share,
                                     enabled = !busy,
                                     onClick = onShare,
                                 )
                                 OrbitMenuItem(
-                                    label = "Save to Files",
+                                    label = l10n.t(Sessions.attachmentSaveToFiles),
                                     icon = R.drawable.ic_download,
                                     enabled = !busy,
                                     onClick = onSave,
                                 )
                                 OrbitMenuItem(
-                                    label = "Open in another app",
+                                    label = l10n.t(Sessions.attachmentOpenElsewhere),
                                     icon = R.drawable.ic_arrow_up_right,
                                     enabled = !busy,
                                     onClick = onOpenInApp,
                                 )
                                 OrbitMenuDivider()
                                 OrbitMenuItem(
-                                    label = "Copy file",
+                                    label = l10n.t(Sessions.attachmentCopyFile),
                                     icon = R.drawable.ic_doc,
                                     enabled = !busy,
                                     onClick = onCopyFile,
@@ -556,6 +564,7 @@ private fun BinaryFileFallback(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val l10n = LocalOrbitL10n.current
     val context = LocalContext.current
     val kind = remember(name, mime) { FileKind.of(name, mime) }
     val sizeText = remember(byteCount) { Formatter.formatShortFileSize(context, byteCount.toLong()) }
@@ -567,7 +576,7 @@ private fun BinaryFileFallback(
         FileKindIcon(kind)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "No preview available",
+                l10n.t(Sessions.attachmentNoPreview),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
@@ -580,7 +589,7 @@ private fun BinaryFileFallback(
             )
         }
         Text(
-            "This file can’t be previewed here.\nSave it to Files or open it in another app.",
+            "${l10n.t(Sessions.attachmentCannotPreview)}\n${l10n.t(Sessions.attachmentCannotPreviewHint)}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -592,14 +601,14 @@ private fun BinaryFileFallback(
             shape = CircleShape,
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
         ) {
-            Text("Save to Files")
+            Text(l10n.t(Sessions.attachmentSaveToFiles))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onOpen, enabled = !busy, shape = CircleShape) {
-                Text("Open")
+                Text(l10n.t(Sessions.transcriptOpen))
             }
             OutlinedButton(onClick = onShare, enabled = !busy, shape = CircleShape) {
-                Text("Share")
+                Text(l10n.t(Sessions.listShare))
             }
         }
     }

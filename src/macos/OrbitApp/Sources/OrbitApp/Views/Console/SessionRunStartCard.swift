@@ -13,6 +13,7 @@ struct SessionRunStartCardView: View {
     /// Opens Move for this session, the console's own sheet: the region card's Move to another machine.
     var onMove: (() -> Void)? = nil
     @Environment(AppModel.self) private var appModel
+    @Environment(\.l10n) private var l10n
     /// Use another provider's list of the credentials the session's Claude Code can move to.
     @State private var choosingProvider = false
 
@@ -69,7 +70,7 @@ struct SessionRunStartCardView: View {
                     Task { await console.selectProvider(choice.slug) }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
     }
 

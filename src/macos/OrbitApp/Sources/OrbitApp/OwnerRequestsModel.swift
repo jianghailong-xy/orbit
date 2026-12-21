@@ -106,7 +106,7 @@ final class OwnerRequestsModel {
         return read
     }
 
-    func taskTitle(_ id: String) -> String { taskTitles[PublicID.storageKey(id)] ?? "Task" }
+    func taskTitle(_ id: String) -> String? { taskTitles[PublicID.storageKey(id)] }
 
     func loadTaskTitles(_ ids: [String]) async {
         for id in ids where taskTitles[PublicID.storageKey(id)] == nil {

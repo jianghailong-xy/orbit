@@ -275,7 +275,7 @@ final class StartProjectWiringTests: XCTestCase {
                       "the conversation's card says the project's own escalation window")
         XCTAssertTrue(start.contains("console.startPlanChangeReply(criteriaDigest: request.criteriaDigest, question: .start)"),
                       "Chat about this talks about the criteria the coordinator asked to start on")
-        XCTAssertTrue(start.contains("Text(Approvals.chatAction).frame(maxWidth: compact ? .infinity : nil)"),
+        XCTAssertTrue(start.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).frame(maxWidth: compact ? .infinity : nil)"),
                       "in the word the other composer handoffs share, as wide as Start on a phone")
         let buttons = ["if let onChatAbout { chatButton(onChatAbout) }", "startButton"]
             .map { start.range(of: "\($0)\n")?.lowerBound }
@@ -390,6 +390,6 @@ final class StartProjectWiringTests: XCTestCase {
         let block = try section(file, from: "private func criteriaBlock(_ create: CreateApprovalPreview)",
                                 to: "var body: some View {")
         XCTAssertTrue(block.contains("if create.isProject {"))
-        XCTAssertTrue(block.contains("Text(Approvals.createCriteriaConfirmedAtStart)"))
+        XCTAssertTrue(block.contains("Text(l10n.t(OrbitL10n.Sessions.approvalCreateCriteriaConfirmedAtStart))"))
     }
 }

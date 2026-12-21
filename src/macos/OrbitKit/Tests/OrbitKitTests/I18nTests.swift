@@ -44,6 +44,10 @@ final class I18nTests: XCTestCase {
         let content = Notifications.content(for: .needsApproval(sessionID: "s1", title: "Deploy", count: 2), l10n: zh)
         XCTAssertEqual(content.title, zh.t(OrbitL10n.Notifications.needsApproval))
         XCTAssertTrue(content.body.contains("Deploy"))
+        XCTAssertEqual(Notifications.ownerRequestLaterTitle, "Later")
+        XCTAssertEqual(Notifications.localizedOwnerRequestLaterTitle(zh), zh.t(OrbitL10n.Notifications.later))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Notifications.untitledSession), "Session")
+        XCTAssertEqual(zh.t(OrbitL10n.Notifications.untitledSession), "会话")
     }
 
     func testCatalogRendering() {

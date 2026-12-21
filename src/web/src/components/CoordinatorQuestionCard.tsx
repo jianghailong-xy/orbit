@@ -12,11 +12,13 @@ import {
 } from '@ant-design/icons';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
-import type {
-  CoordinatorQuestion,
-  ProjectClosedQuestion,
-  ProjectOpenItemRow,
-  ProjectOpenItemsView,
+import {
+  t as englishT,
+  type CoordinatorQuestion,
+  type ProjectClosedQuestion,
+  type ProjectOpenItemRow,
+  type ProjectOpenItemsView,
+  type createTranslator,
 } from '@orbit/shared';
 import { CardActionButton, CardActions } from './CardAction';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -34,9 +36,12 @@ import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { markdownToPlainText } from '../lib/markdownText';
 import { projectOpenItemsQuery } from '../lib/queries';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The question a project's coordinator put to the account owner, as a card (mock 5,
@@ -90,27 +95,25 @@ export interface OwnerAnswerReceipt {
   delivery: { sessionId: string; turnId: string } | null;
 }
 
-export const COORDINATOR_QUESTION_HEADING = 'The coordinator has a question';
-export const FROM_COORDINATOR = 'FROM COORDINATOR';
+export const COORDINATOR_QUESTION_HEADING = englishT('sessions.approvalCoordinatorHeading');
+export const FROM_COORDINATOR = englishT('sessions.approvalCoordinatorFrom');
 /** Why the mark is there, in its own title rather than in a footnote somebody has to find. */
-export const FROM_COORDINATOR_TITLE =
-  'Orbit filed this question on behalf of the conversation coordinating this project. '
-  + 'It is not something an agent turn wrote into this page.';
-export const SEND_ANSWER = 'Send answer';
+export const FROM_COORDINATOR_TITLE = englishT('sessions.approvalCoordinatorFromTitle');
+export const SEND_ANSWER = englishT('sessions.ownerRequestSendAnswer');
 /** The box beside the options says what its text will be: a note on the choice, or the answer. */
-export const NOTE_PROMPT = 'Add a note (optional)';
-export const OWN_ANSWER_PROMPT = 'Or type your own answer…';
+export const NOTE_PROMPT = englishT('sessions.ownerRequestAddNote');
+export const OWN_ANSWER_PROMPT = englishT('sessions.ownerRequestOwnAnswer');
 /** The row this card adds after the coordinator's own: the words are the answer, not a note. */
-export const OTHER_OPTION = 'Other — say it in my own words';
-export const RECOMMENDED = 'Recommended';
-export const ANSWERED_HEADING = 'Answered';
+export const OTHER_OPTION = englishT('sessions.approvalCoordinatorOther');
+export const RECOMMENDED = englishT('sessions.ownerRequestRecommended');
+export const ANSWERED_HEADING = englishT('sessions.approvalCoordinatorAnswered');
 /** An answer with nobody to tell yet: R11 tells the next coordinator when one is bound. */
-export const WAITING_FOR_COORDINATOR = 'Waiting for this project’s next coordinator';
+export const WAITING_FOR_COORDINATOR = englishT('sessions.approvalCoordinatorWaiting');
 /** An answer on the queue behind the turn its coordinator is running: told, but not read yet. */
-export const QUEUED_FOR_COORDINATOR = 'Queued — the coordinator reads it when its current turn ends';
-export const DELIVERED_TO_COORDINATOR = 'Delivered to the current coordinator';
+export const QUEUED_FOR_COORDINATOR = englishT('sessions.approvalCoordinatorQueued');
+export const DELIVERED_TO_COORDINATOR = englishT('sessions.approvalCoordinatorDelivered');
 /** The box a question asked without options is answered in, and the record's read-only copy of it. */
-export const YOUR_ANSWER = 'Your answer';
+export const YOUR_ANSWER = englishT('sessions.ownerRequestYourAnswer');
 
 /**
  * The questions on a project's open items. Only the owner's group: a question is filed with the
@@ -129,13 +132,13 @@ type AnswerBody = { option?: number; text?: string; sendAsWritten?: boolean };
 
 /** A question's words as the card draws them: translated, index for index, while it is shown
  *  translated (board 04-owner-cards.html, frame 2); the option picked still goes by index. */
-function shownQuestion(question: CoordinatorQuestion, t: { question?: string; options?: Array<{ label?: string; description?: string }> } | undefined): CoordinatorQuestion {
-  if (!t) return question;
+function shownQuestion(question: CoordinatorQuestion, shown: { question?: string; options?: Array<{ label?: string; description?: string }> } | undefined): CoordinatorQuestion {
+  if (!shown) return question;
   return {
     ...question,
-    question: t.question || question.question,
+    question: shown.question || question.question,
     options: question.options.map((o, i) => {
-      const to = t.options?.[i];
+      const to = shown.options?.[i];
       if (!to) return o;
       return {
         ...o,
@@ -202,7 +205,6 @@ export function questionAttachments(asked: string, shown: string = asked): {
 const ATTACHMENT_LINK = /\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g;
 /** An id written as bare prose — not a link's target, not inside code. */
 const BARE_ATTACHMENT = /(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)/g;
-const ATTACHED_FILE = 'Attached file';
 
 /**
  * The files a question links rather than draws (a report, a log), each as a link the card draws as
@@ -210,14 +212,14 @@ const ATTACHED_FILE = 'Attached file';
  * `[the report](orbit-attachment:…)` into prose; either way an id is nothing a person can open. The
  * file's name is read from the question as asked, as the pictures are.
  */
-export function linkQuestionFiles(asked: string, shown: string = asked): string {
+export function linkQuestionFiles(asked: string, shown: string = asked, t: TranslateFn = englishT): string {
   const names = new Map<string, string>();
   for (const match of asked.matchAll(ATTACHMENT_LINK)) {
     const name = (match[3] ?? match[4] ?? match[1] ?? '').trim();
     if (name && !names.has(match[2]!)) names.set(match[2]!, name);
   }
   return shown.replace(BARE_ATTACHMENT, (_match, lead: string, id: string) => {
-    const name = (names.get(id) ?? ATTACHED_FILE).replace(/[[\]\\]/g, '\\$&');
+    const name = (names.get(id) ?? t('sessions.approvalCoordinatorAttachedFile')).replace(/[[\]\\]/g, '\\$&');
     return `${lead}[${name}](orbit-attachment:${id})`;
   });
 }
@@ -228,8 +230,8 @@ export function linkQuestionFiles(asked: string, shown: string = asked): string 
  * `linkQuestionFiles`, reads as the name the chip would carry: its title, else its text, else
  * "Attached file".
  */
-export function questionFilesLead(asked: string, shown: string = asked): string {
-  return linkQuestionFiles(asked, shown).replace(
+export function questionFilesLead(asked: string, shown: string = asked, t: TranslateFn = englishT): string {
+  return linkQuestionFiles(asked, shown, t).replace(
     ATTACHMENT_LINK,
     (_match, text: string, _id: string, double?: string, single?: string) =>
       (double ?? single ?? '').trim() || text.replace(/\\([[\]\\])/g, '$1'),
@@ -250,12 +252,13 @@ function plainText(node: ReactNode): string {
 
 /** A link in a question: an attached file as its download chip, anything else as a reference. */
 function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element {
+  const { t } = useLocale();
   const href = typeof props.href === 'string' ? props.href.trim() : '';
   if (href.startsWith('orbit-attachment:')) {
     const id = href.slice('orbit-attachment:'.length);
     const name = (typeof props.title === 'string' && props.title.trim()) || plainText(props.children).trim();
     const gap = gapClass(props.node);
-    const file = <AttachmentFile id={id} name={name || ATTACHED_FILE} inline />;
+    const file = <AttachmentFile id={id} name={name || t('sessions.approvalCoordinatorAttachedFile')} inline />;
     return gap ? <span className={`md-link-gap${gap}`}>{file}</span> : file;
   }
   return <ReferenceLink {...props} />;
@@ -263,6 +266,7 @@ function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element 
 
 /** One picture, fetched by its attachment id; the tile opens the viewer on tap. */
 function QuestionImageTile({ id, alt }: { id: string; alt: string }): JSX.Element {
+  const { t } = useLocale();
   const resolve = useContext(AttachmentResolverContext);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -292,7 +296,7 @@ function QuestionImageTile({ id, alt }: { id: string; alt: string }): JSX.Elemen
       <Tooltip content={id} delay={TEXT_TOOLTIP_DELAY_MS} mono>
         <span className="md-image-unavailable">
           <PaperClipOutlined />
-          <code>{alt || 'Image'}</code>
+          <code>{alt || t('sessions.approvalCoordinatorImage')}</code>
         </span>
       </Tooltip>
     );
@@ -302,10 +306,10 @@ function QuestionImageTile({ id, alt }: { id: string; alt: string }): JSX.Elemen
     <Image
       className="md-image"
       src={url}
-      alt={alt || 'Image'}
+      alt={alt || t('sessions.approvalCoordinatorImage')}
       cover={
         <span className="chat-image-mask">
-          <EyeOutlined /> Preview
+          <EyeOutlined /> {t('common.preview')}
         </span>
       }
     />
@@ -318,13 +322,14 @@ function QuestionImageTile({ id, alt }: { id: string; alt: string }): JSX.Elemen
  * between these, and the options and Send answer have to stay one look away.
  */
 function QuestionImages({ images }: { images: QuestionImage[] }): JSX.Element | null {
+  const { t } = useLocale();
   if (images.length === 0) return null;
   return (
     <>
       <p className="coordinator-question-images-caption">
         {images.length === 1
-          ? '1 image · tap to open it full size'
-          : `${images.length} images · tap any to open it full size`}
+          ? t('sessions.approvalCoordinatorOneImage')
+          : t('sessions.approvalCoordinatorImages', { count: String(images.length) })}
       </p>
       <div className={`coordinator-question-images${images.length === 1 ? ' is-single' : ''}`}>
         {images.map((image, index) => (
@@ -367,6 +372,7 @@ export function QuestionOptions({
   chosen: Choice;
   onChoose: (choice: Choice) => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   if (options.length === 0) return null;
   return (
     <>
@@ -379,7 +385,7 @@ export function QuestionOptions({
           <span className="coordinator-question-option-text">
             {option.label}
             {index === recommendedOption ? (
-              <span className="coordinator-question-recommended">{RECOMMENDED}</span>
+              <span className="coordinator-question-recommended">{t('sessions.ownerRequestRecommended')}</span>
             ) : null}
             {option.description ? (
               <span className="coordinator-question-option-why">{option.description}</span>
@@ -392,7 +398,7 @@ export function QuestionOptions({
           recommendation: from there the box is the answer. */}
       <label className={`coordinator-question-option${chosen === OTHER ? ' is-chosen' : ''}`}>
         <input type="radio" name={name} checked={chosen === OTHER} onChange={() => onChoose(OTHER)} />
-        <span className="coordinator-question-option-text">{OTHER_OPTION}</span>
+        <span className="coordinator-question-option-text">{t('sessions.approvalCoordinatorOther')}</span>
       </label>
     </>
   );
@@ -408,6 +414,7 @@ export function CoordinatorQuestionCard({
   /** Passed in so a test reads a fixed clock; the page gives it `Date.now()`. */
   now: number;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [reviewOpen, setReviewOpen] = useState(false);
   const original = row.question;
@@ -459,15 +466,15 @@ export function CoordinatorQuestionCard({
   };
 
   return (
-    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionFilesLead((original ?? question).question, questionText)}
-      meta={`${question.options.length} options · asked ${ago(row.waitingSince, now)}`}
+    <ReviewCard title={t('sessions.approvalCoordinatorHeading')} summary={questionFilesLead((original ?? question).question, questionText, t)}
+      meta={t('sessions.approvalCoordinatorMeta', { count: String(question.options.length), ago: cardAgo(row.waitingSince, now, t) })}
       id={`question-${row.itemId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card coordinator-question">
       <div className="approval-head coordinator-question-head">
-        <span className="coordinator-question-heading">{COORDINATOR_QUESTION_HEADING}</span>
-        <Tooltip content={FROM_COORDINATOR_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="coordinator-question-heading">{t('sessions.approvalCoordinatorHeading')}</span>
+        <Tooltip content={t('sessions.approvalCoordinatorFromTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance prov-brand">
-            {FROM_COORDINATOR}
+            {t('sessions.approvalCoordinatorFrom')}
           </span>
         </Tooltip>
       </div>
@@ -481,7 +488,7 @@ export function CoordinatorQuestionCard({
             urlTransform={questionUrlTransform}
             components={{ a: QuestionLink }}
           >
-            {linkQuestionFiles((original ?? question).question, questionText)}
+            {linkQuestionFiles((original ?? question).question, questionText, t)}
           </Markdown>
         </div>
         <QuestionImages images={questionImages} />
@@ -501,7 +508,7 @@ export function CoordinatorQuestionCard({
           maxLength={2000}
           autoSize={{ minRows: 2, maxRows: 8 }}
           placeholder={
-            free ? YOUR_ANSWER : chosenOption !== null ? NOTE_PROMPT : OWN_ANSWER_PROMPT
+            free ? t('sessions.ownerRequestYourAnswer') : chosenOption !== null ? t('sessions.ownerRequestAddNote') : t('sessions.ownerRequestOwnAnswer')
           }
           onChange={(event) => setText(event.target.value)}
         />
@@ -523,15 +530,15 @@ export function CoordinatorQuestionCard({
         <Alert
           type="error"
           className="coordinator-question-error"
-          title="That answer was not recorded"
+          title={t('sessions.approvalCoordinatorNotRecorded')}
           description={(answer.error as Error).message}
         />
       ) : null}
       <CardActions className="approval-actions coordinator-question-actions">
         <CardActionButton tone="primary" disabled={!sendable || answer.isPending} onClick={send}>
-          {SEND_ANSWER}
+          {t('sessions.ownerRequestSendAnswer')}
         </CardActionButton>
-        <span className="coordinator-question-asked">{`asked ${ago(row.waitingSince, now)}`}</span>
+        <span className="coordinator-question-asked">{t('sessions.approvalCoordinatorAsked', { ago: cardAgo(row.waitingSince, now, t) })}</span>
       </CardActions>
     </div>
     </ReviewCard>
@@ -584,20 +591,20 @@ export function CoordinatorQuestions({
    The words are OrbitKit's too (`CoordinatorQuestions`), held to these declarations by
    `OwnerItemCardsTests`. */
 
-export const WITHDRAWN_HEADING = 'Withdrawn';
+export const WITHDRAWN_HEADING = englishT('sessions.approvalCoordinatorWithdrawn');
 /** The review's footer, first line, before its time. */
-export const ANSWERED_BY_YOU = 'Answered by you';
-export const WITHDRAWN_BY_COORDINATOR = 'Withdrawn by the coordinator';
-export const WITHDRAWN_BY_YOU = 'Withdrawn by you';
+export const ANSWERED_BY_YOU = englishT('sessions.approvalCoordinatorAnsweredByYou');
+export const WITHDRAWN_BY_COORDINATOR = englishT('sessions.approvalCoordinatorWithdrawnByCoordinator');
+export const WITHDRAWN_BY_YOU = englishT('sessions.approvalCoordinatorWithdrawnByYou');
 /** The withdrawn card's line above its reason. */
-export const COORDINATOR_WITHDREW = 'The coordinator withdrew it';
-export const YOU_WITHDREW = 'You withdrew it';
+export const COORDINATOR_WITHDREW = englishT('sessions.approvalCoordinatorItWithdrew');
+export const YOU_WITHDREW = englishT('sessions.approvalCoordinatorYouWithdrew');
 /** Over the words the owner wrote beside the option they chose. */
-export const YOUR_NOTE = 'Your note';
+export const YOUR_NOTE = englishT('sessions.approvalCoordinatorYourNote');
 /** The card's last row. */
-export const VIEW_DETAILS = 'View details';
+export const VIEW_DETAILS = englishT('sessions.approvalCoordinatorViewDetails');
 /** The expanded card's last row, folding it back (board card-ui-polish ③). */
-export const HIDE_DETAILS = 'Hide details';
+export const HIDE_DETAILS = englishT('sessions.approvalCoordinatorHideDetails');
 
 const withdrawn = (record: ProjectClosedQuestion): boolean => record.resolution === 'WITHDRAWN';
 
@@ -627,7 +634,7 @@ export function closedQuestionLead(question: CoordinatorQuestion): string {
  * question asked without options), the owner's own words in quotes; the note beside a chosen
  * option, in quotes; an answer no coordinator has had yet (R11); or who withdrew it and why.
  */
-export function closedQuestionLines(record: ProjectClosedQuestion): {
+export function closedQuestionLines(record: ProjectClosedQuestion, t: TranslateFn = englishT): {
   answer: string | null;
   note: string | null;
   waiting: string | null;
@@ -640,7 +647,7 @@ export function closedQuestionLines(record: ProjectClosedQuestion): {
       answer: null,
       note: null,
       waiting: null,
-      withdrew: record.resolvedBy === 'USER' ? YOU_WITHDREW : COORDINATOR_WITHDREW,
+      withdrew: record.resolvedBy === 'USER' ? t('sessions.approvalCoordinatorYouWithdrew') : t('sessions.approvalCoordinatorItWithdrew'),
       reason: reason ? quoted(reason) : null,
     };
   }
@@ -649,7 +656,7 @@ export function closedQuestionLines(record: ProjectClosedQuestion): {
   return {
     answer: option !== null ? record.question.options[option]!.label : said ? quoted(said) : null,
     note: option !== null && said ? quoted(said) : null,
-    waiting: record.delivery ? null : WAITING_FOR_COORDINATOR,
+    waiting: record.delivery ? null : t('sessions.approvalCoordinatorWaiting'),
     withdrew: null,
     reason: null,
   };
@@ -660,15 +667,16 @@ export function closedQuestionLines(record: ProjectClosedQuestion): {
 export function closedQuestionFooter(
   record: ProjectClosedQuestion,
   now: Date = new Date(),
+  t: TranslateFn = englishT,
 ): { line: string; detail: string | null; waiting: boolean } {
   const who = withdrawn(record)
-    ? record.resolvedBy === 'USER' ? WITHDRAWN_BY_YOU : WITHDRAWN_BY_COORDINATOR
-    : ANSWERED_BY_YOU;
+    ? record.resolvedBy === 'USER' ? t('sessions.approvalCoordinatorWithdrawnByYou') : t('sessions.approvalCoordinatorWithdrawnByCoordinator')
+    : t('sessions.approvalCoordinatorAnsweredByYou');
   const line = `${who} · ${decisionReceiptTime(record.resolvedAt, now)}`;
-  if (withdrawn(record)) return { line, detail: closedQuestionLines(record).reason, waiting: false };
+  if (withdrawn(record)) return { line, detail: closedQuestionLines(record, t).reason, waiting: false };
   return {
     line,
-    detail: record.delivery ? DELIVERED_TO_COORDINATOR : WAITING_FOR_COORDINATOR,
+    detail: record.delivery ? t('sessions.approvalCoordinatorDelivered') : t('sessions.approvalCoordinatorWaiting'),
     waiting: !record.delivery,
   };
 }
@@ -733,6 +741,7 @@ function RecordOption({ label, why, recommended, chosen, said, saidLabel }: {
   said: string | null;
   saidLabel: string | null;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className={`answered-question-option${chosen ? ' is-chosen' : ''}`}>
       <span className="answered-question-mark" aria-hidden="true">
@@ -740,7 +749,7 @@ function RecordOption({ label, why, recommended, chosen, said, saidLabel }: {
       </span>
       <span className="answered-question-option-text">
         <span className="answered-question-option-label">{label}</span>
-        {recommended ? <span className="answered-question-recommended">{RECOMMENDED}</span> : null}
+        {recommended ? <span className="answered-question-recommended">{t('sessions.ownerRequestRecommended')}</span> : null}
         {why ? <span className="coordinator-question-option-why">{why}</span> : null}
         {said ? (
           <span className="answered-question-words">
@@ -775,6 +784,7 @@ export function AnsweredQuestionCard({
    */
   handover?: { queued: boolean; notice: string | null; told: ReactNode };
 }): JSX.Element {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   // The question in the owner's language as it was translated while open; the owner's words are theirs.
   const translated = useOwnerCardTranslation(asRecorded.translation);
@@ -782,10 +792,10 @@ export function AnsweredQuestionCard({
     ? { ...asRecorded, question: shownQuestion(asRecorded.question, translated.shown) }
     : asRecorded;
   const isWithdrawn = withdrawn(record);
-  const heading = isWithdrawn ? WITHDRAWN_HEADING : ANSWERED_HEADING;
+  const heading = isWithdrawn ? t('sessions.approvalCoordinatorWithdrawn') : t('sessions.approvalCoordinatorAnswered');
   const lead = closedQuestionLead(record.question);
-  const lines = closedQuestionLines(record);
-  const footer = closedQuestionFooter(record, now);
+  const lines = closedQuestionLines(record, t);
+  const footer = closedQuestionFooter(record, now, t);
   const option = isWithdrawn ? null : chosenOptionOf(record);
   const said = isWithdrawn ? null : wordsOf(record);
   const { question } = record;
@@ -820,7 +830,7 @@ export function AnsweredQuestionCard({
         ) : null}
         {handover?.queued ? (
           <span className="answered-question-waiting">
-            <ClockCircleOutlined aria-hidden="true" /> {QUEUED_FOR_COORDINATOR}
+            <ClockCircleOutlined aria-hidden="true" /> {t('sessions.approvalCoordinatorQueued')}
           </span>
         ) : null}
         {handover?.notice ? <span className="answered-question-waiting">{handover.notice}</span> : null}
@@ -828,7 +838,7 @@ export function AnsweredQuestionCard({
         {lines.reason ? <span className="answered-question-reason">{lines.reason}</span> : null}
         {open ? null : (
           <span className="answered-question-open">
-            {VIEW_DETAILS}
+            {t('sessions.approvalCoordinatorViewDetails')}
             <RightOutlined aria-hidden="true" />
           </span>
         )}
@@ -842,12 +852,12 @@ export function AnsweredQuestionCard({
       >
         <div className="approval-body is-questions coordinator-question-body">
           <div className="answered-question-provenance">
-            <Tooltip content={FROM_COORDINATOR_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip content={t('sessions.approvalCoordinatorFromTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="criteria-provenance prov-brand">
-                {FROM_COORDINATOR}
+                {t('sessions.approvalCoordinatorFrom')}
               </span>
             </Tooltip>
-            <span className="answered-question-asked">{`asked ${decisionReceiptTime(record.askedAt, now)}`}</span>
+            <span className="answered-question-asked">{t('sessions.approvalCoordinatorAskedAt', { time: decisionReceiptTime(record.askedAt, now) })}</span>
           </div>
           {/* The question as it was asked, in the Markdown the open card renders it in. */}
           <div className="coordinator-question-text md">
@@ -857,7 +867,7 @@ export function AnsweredQuestionCard({
               urlTransform={questionUrlTransform}
               components={{ a: QuestionLink }}
             >
-              {linkQuestionFiles(asRecorded.question.question, question.question)}
+              {linkQuestionFiles(asRecorded.question.question, question.question, t)}
             </Markdown>
           </div>
           {question.options.map((offered, index) => (
@@ -868,15 +878,15 @@ export function AnsweredQuestionCard({
               recommended={index === question.recommendedOption}
               chosen={option === index}
               said={option === index ? said : null}
-              saidLabel={YOUR_NOTE}
+              saidLabel={t('sessions.approvalCoordinatorYourNote')}
             />
           ))}
           {choseOther ? (
-            <RecordOption label={OTHER_OPTION} recommended={false} chosen said={said} saidLabel={null} />
+            <RecordOption label={t('sessions.approvalCoordinatorOther')} recommended={false} chosen said={said} saidLabel={null} />
           ) : null}
           {question.options.length === 0 && said ? (
             <span className="answered-question-words is-free">
-              <span className="answered-question-words-label">{YOUR_ANSWER}</span>
+              <span className="answered-question-words-label">{t('sessions.ownerRequestYourAnswer')}</span>
               {said}
             </span>
           ) : null}
@@ -895,7 +905,7 @@ export function AnsweredQuestionCard({
           ) : null}
         </div>
         <button type="button" className="answered-question-hide" aria-expanded onClick={() => setOpen(false)}>
-          {HIDE_DETAILS}
+          {t('sessions.approvalCoordinatorHideDetails')}
           <UpOutlined aria-hidden="true" />
         </button>
       </div>

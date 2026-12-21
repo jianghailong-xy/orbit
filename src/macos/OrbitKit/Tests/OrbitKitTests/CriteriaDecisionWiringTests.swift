@@ -159,7 +159,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
     /// constant's own note forbids.
     func testTheSecondActionTakesItsWordFromTheSharedConstant() throws {
         let card = try confirmationCard()
-        XCTAssertTrue(card.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "the second action must be labelled from `Approvals.chatAction`")
         XCTAssertFalse(card.contains("\"Chat"),
                        "a card that spells the word itself has stopped sharing it")

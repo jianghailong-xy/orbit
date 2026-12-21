@@ -26,7 +26,10 @@ public enum SessionDelta {
     public static func diff(previous: [Session], current: [Session],
                             focusedSessionID: String? = nil,
                             filed: Set<String> = [],
-                            finishedDepartures: Set<String> = []) -> [NotificationEvent] {
+                            finishedDepartures: Set<String> = [],
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [NotificationEvent] {
+        // A row with no title yet is named in the UI language (`notifications.untitledSession`).
+        let untitled = l10n.t(OrbitL10n.Notifications.untitledSession)
         let prevByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let curByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let silent = filed.union([focusedSessionID].compactMap { $0 })
@@ -39,7 +42,7 @@ public enum SessionDelta {
             let before = prevByID[s.id].map(announcedCount) ?? 0
             let after = announcedCount(s)
             if before == 0 && after > 0 {
-                events.append(.needsApproval(sessionID: s.id, title: s.title ?? "Session", count: after))
+                events.append(.needsApproval(sessionID: s.id, title: s.title ?? untitled, count: after))
             }
             // Settling, not merely reaching a terminal status: a failure the server has armed a
             // retry for is an interruption it is about to undo by itself. `prev.retryAt` is what
@@ -47,15 +50,15 @@ public enum SessionDelta {
             // armed retry clearing turns it into the outcome worth announcing.
             if let prev = prevByID[s.id], wasHeld(prev) || prev.retryAt != nil,
                let outcome = settledOutcome(s) {
-                events.append(.finished(sessionID: s.id, title: s.title ?? "Session",
+                events.append(.finished(sessionID: s.id, title: s.title ?? untitled,
                                         status: outcome))
             }
         }
         for p in previous where curByID[p.id] == nil && !silent.contains(p.id) {
             if finishedDepartures.contains(p.id) && (wasHeld(p) || p.retryAt != nil) {
-                events.append(.finished(sessionID: p.id, title: p.title ?? "Session", status: .succeeded))
+                events.append(.finished(sessionID: p.id, title: p.title ?? untitled, status: .succeeded))
             } else if p.released == nil && p.effectiveRunStatus.isLive {
-                events.append(.finished(sessionID: p.id, title: p.title ?? "Session", status: nil))
+                events.append(.finished(sessionID: p.id, title: p.title ?? untitled, status: nil))
             }
         }
         return events
@@ -211,7 +214,10 @@ public enum Notifications {
         }
     }
 
-    public static let ownerRequestLaterTitle = "Later"
+    /// An owner request's Later action (`notifications.later`), in English for existing callers.
+    public static var ownerRequestLaterTitle: String { localizedOwnerRequestLaterTitle(OrbitL10n(.en)) }
+
+    public static func localizedOwnerRequestLaterTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Notifications.later) }
 
     /// The reminder a push's Later brings back an hour on: the request's own words, its card one tap away.
     public static func ownerRequestReminder(requestID: String, kind: OwnerRequestKind, title: String,

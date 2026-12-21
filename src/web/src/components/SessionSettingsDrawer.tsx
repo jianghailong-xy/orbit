@@ -2,7 +2,7 @@ import { SidePanel, type PanelWidth } from './ui/SidePanel';
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { CloseOutlined, CopyOutlined, DeleteOutlined, GlobalOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SessionNotifyOverride, SessionSettings, SessionSettingsPatch } from '@orbit/shared';
+import { formatUiDate, type SessionNotifyOverride, type SessionSettings, type SessionSettingsPatch, type UiLanguage } from '@orbit/shared';
 import {
   getShareLink,
   patchSessionSettings,
@@ -13,6 +13,7 @@ import {
 } from '../api';
 import { copyText } from '../lib/clipboard';
 import { decodeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { meQuery, sessionQuery } from '../lib/queries';
 import type { SessionTagRef } from '../lib/sessionGrouping';
 import { publicLinkUrl } from '../lib/shareLinks';
@@ -62,8 +63,8 @@ export function compactCount(n: number): string {
   return `${n}`;
 }
 
-const createdLabel = (iso: string): string =>
-  new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const createdLabel = (iso: string, locale: UiLanguage): string =>
+  formatUiDate(new Date(iso), locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /** The last 12 characters, as the board shows an id. */
 const tail = (id: string): string => (id.length > 12 ? `…${id.slice(-12)}` : id);
@@ -72,6 +73,7 @@ const tail = (id: string): string => (id.length > 12 ? `…${id.slice(-12)}` : i
 function OwnVariable({ name, value, onSave, onRemove }: {
   name: string; value: string; onSave: (value: string) => void; onRemove: () => void;
 }) {
+  const { t } = useLocale();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const commit = () => {
@@ -83,7 +85,7 @@ function OwnVariable({ name, value, onSave, onRemove }: {
       <Input
         size="small"
         className="ss-mono ss-env-input"
-        aria-label={`Value of ${name}`}
+        aria-label={t('sessions.consoleSettingsValueOf', { name })}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -92,13 +94,14 @@ function OwnVariable({ name, value, onSave, onRemove }: {
           if (e.key === 'Escape') setDraft(value);
         }}
       />
-      <Button size="small" variant="text" icon={<DeleteOutlined />} aria-label={`Remove ${name}`} onClick={onRemove} />
+      <Button size="small" variant="text" icon={<DeleteOutlined />} aria-label={t('sessions.composerRemoveNamed', { name })} onClick={onRemove} />
     </div>
   );
 }
 
 /** The row "+ Add variable" opens: a name and a value, saved together when Enter is pressed or focus leaves the row. */
 function NewVariable({ onAdd, onCancel }: { onAdd: (name: string, value: string) => boolean; onCancel: () => void }) {
+  const { t } = useLocale();
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
   const commit = () => {
@@ -116,11 +119,11 @@ function NewVariable({ onAdd, onCancel }: { onAdd: (name: string, value: string)
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit();
       }}
     >
-      <Input size="small" className="ss-mono" aria-label="Variable name" placeholder="NAME" autoFocus
+      <Input size="small" className="ss-mono" aria-label={t('sessions.consoleSettingsVariableName')} placeholder="NAME" autoFocus
         value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKeyDown} />
-      <Input size="small" className="ss-mono ss-env-input" aria-label="Variable value" placeholder="value"
+      <Input size="small" className="ss-mono ss-env-input" aria-label={t('sessions.consoleSettingsVariableValue')} placeholder={t('sessions.consoleSettingsValuePlaceholder')}
         value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onKeyDown} />
-      <Button size="small" variant="text" icon={<CloseOutlined />} aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={onCancel} />
+      <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={t('common.cancel')} onMouseDown={(e) => e.preventDefault()} onClick={onCancel} />
     </div>
   );
 }
@@ -133,6 +136,7 @@ function NewVariable({ onAdd, onCancel }: { onAdd: (name: string, value: string)
  * and the caret at its start, so a long name shows its head.
  */
 function NameField({ title, onRename, focusRequest }: { title: string; onRename: (title: string) => void; focusRequest: number }) {
+  const { t } = useLocale();
   const [draft, setDraft] = useState(title);
   const input = useRef<HTMLInputElement>(null);
   const reverting = useRef(false);
@@ -152,7 +156,7 @@ function NameField({ title, onRename, focusRequest }: { title: string; onRename:
   return (
     <div className="ss-row ss-row-top">
       <div className="ss-row-text">
-        <label className="ss-row-label" htmlFor="ss-name">Name</label>
+        <label className="ss-row-label" htmlFor="ss-name">{t('settings.name')}</label>
         <Input
           ref={input}
           id="ss-name"
@@ -224,6 +228,7 @@ export function SessionSettingsDrawer({
   open, onClose, sessionId, sessionTags, tagLibrary, onToggleTag, tagsSaving, engineName, runnerName, accountLabel,
   title, onRename, focusNameRequest = 0, variant = 'drawer', width, resize, overlay = false,
 }: SessionSettingsDrawerProps) {
+  const { t, resolved } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const detailKey = sessionQuery(sessionId).queryKey;
@@ -263,7 +268,7 @@ export function SessionSettingsDrawer({
     onSuccess: (next) => qc.setQueryData<SessionDetail>(detailKey, (old) => (old ? { ...old, settings: next } : old)),
     onError: (e: Error, _patch, context) => {
       if (context?.previous) qc.setQueryData(detailKey, context.previous);
-      message.error("Couldn't save the setting", e.message);
+      message.error(t('sessions.approvalSettingsSaveFailed'), e.message);
     },
   });
 
@@ -272,11 +277,11 @@ export function SessionSettingsDrawer({
     onSuccess: (r) => {
       setRestartQueued(true);
       setChangedKeys([]);
-      message.success(r.afterTurn ? 'The engine restarts when this turn ends' : 'Restarting the engine');
+      message.success(t(r.afterTurn ? 'sessions.consoleSettingsRestartQueued' : 'sessions.consoleSettingsRestarting'));
       void qc.invalidateQueries({ queryKey: detailKey, exact: true });
     },
     onError: (e: Error) => {
-      message.error("Couldn't restart the engine", e.message);
+      message.error(t('sessions.consoleSettingsRestartFailed'), e.message);
       void qc.invalidateQueries({ queryKey: detailKey, exact: true });
     },
   });
@@ -292,7 +297,7 @@ export function SessionSettingsDrawer({
       qc.setQueryData(shareKey, (old: Awaited<ReturnType<typeof getShareLink>> | undefined) => ({ ...old, link }));
       refreshShared();
     },
-    onError: (e: Error) => message.error("Couldn't turn on the link", e.message),
+    onError: (e: Error) => message.error(t('settings.shareTurnOnFailed'), e.message),
   });
   const shareOffMut = useMutation({
     mutationFn: () => turnOffShareLink('SESSION', sessionId),
@@ -300,7 +305,7 @@ export function SessionSettingsDrawer({
       qc.setQueryData(shareKey, (old: Awaited<ReturnType<typeof getShareLink>> | undefined) => ({ ...old, link: null }));
       refreshShared();
     },
-    onError: (e: Error) => message.error("Couldn't turn off the link", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleSettingsLinkOffFailed'), e.message),
   });
   const link = shareQ.data?.link && shareQ.data.link.state !== 'ENDED' ? shareQ.data.link : null;
   const shareBusy = shareOnMut.isPending || shareOffMut.isPending;
@@ -308,7 +313,7 @@ export function SessionSettingsDrawer({
   const live = shareOnMut.isPending ? true : shareOffMut.isPending ? false : !!link;
 
   const copy = (text: string, done: string) => {
-    void copyText(text).then((ok) => (ok ? message.success(done) : message.error("Couldn't copy")));
+    void copyText(text).then((ok) => (ok ? message.success(done) : message.error(t('sessions.consoleSettingsCopyFailed'))));
   };
 
   const env = settings?.env ?? {};
@@ -319,7 +324,7 @@ export function SessionSettingsDrawer({
   };
   const addVariable = (name: string, value: string): boolean => {
     if (!ENV_KEY.test(name) || name.toUpperCase().startsWith('ORBIT_')) {
-      message.error('Use letters, digits and _ for the name, not starting with a digit or ORBIT_');
+      message.error(t('sessions.consoleSettingsBadName'));
       return false;
     }
     writeEnv({ ...env, [name]: value }, [name]);
@@ -330,9 +335,16 @@ export function SessionSettingsDrawer({
     writeEnv(rest, [name]);
   };
   const compactAt = env[AUTO_COMPACT_VARIABLE]?.trim() || 'default';
-  const compactOptions = AUTO_COMPACT_SIZES.some((o) => o.value === compactAt)
-    ? AUTO_COMPACT_SIZES
-    : [...AUTO_COMPACT_SIZES, { value: compactAt, label: `${compactAt} tokens` }];
+  const compactOptions = AUTO_COMPACT_SIZES.map(({ value }) => ({
+    value,
+    label: value === 'default'
+      ? t('sessions.pickerEffortDefault')
+      : t('sessions.consoleSettingsTokenCount', { count: value.replace(/000$/, 'K') }),
+  }));
+  // A size typed under Variables is shown as it is.
+  if (!compactOptions.some((o) => o.value === compactAt)) {
+    compactOptions.push({ value: compactAt, label: t('sessions.consoleSettingsTokenCount', { count: compactAt }) });
+  }
   const setCompactAt = (size: string) => {
     const { [AUTO_COMPACT_VARIABLE]: _old, ...rest } = env;
     writeEnv(size === 'default' ? rest : { ...rest, [AUTO_COMPACT_VARIABLE]: size }, [AUTO_COMPACT_VARIABLE]);
@@ -344,24 +356,32 @@ export function SessionSettingsDrawer({
   const turnRunning = (session?.runStatus ?? session?.status) === 'RUNNING';
   const pendingWhat =
     changedKeys.length === 1
-      ? `${changedKeys[0] === AUTO_COMPACT_VARIABLE ? 'Compact at' : changedKeys[0]} is waiting for the engine to restart.`
-      : 'New variables are waiting for the engine to restart.';
+      ? t('sessions.consoleSettingsWaiting', {
+          name: changedKeys[0] === AUTO_COMPACT_VARIABLE ? t('sessions.consoleSettingsCompactAt') : changedKeys[0],
+        })
+      : t('sessions.consoleSettingsWaitingNew');
 
   const notifyOptions = (inherited: string) => [
-    { value: 'inherit' as const, label: `As in Settings (${inherited})` },
-    { value: 'on' as const, label: 'Notify' },
-    { value: 'off' as const, label: "Don't notify" },
+    { value: 'inherit' as const, label: t('sessions.consoleSettingsInherit', { value: inherited }) },
+    { value: 'on' as const, label: t('sessions.consoleSettingsNotify') },
+    { value: 'off' as const, label: t('sessions.consoleSettingsDontNotify') },
   ];
   const setNotify = (field: 'notifyTurnFinished' | 'notifyNeedsYou', value: SessionNotifyOverride | null) => {
     if (value) settingsMut.mutate({ [field]: value });
   };
 
-  const addable = tagLibrary.filter((t) => !sessionTags.some((s) => s.id === t.id));
+  const addable = tagLibrary.filter((tag) => !sessionTags.some((s) => s.id === tag.id));
 
   // The runner names a session's worktree folder by its UUID.
   const workDir = session?.branch
-    ? { path: `~/.orbit/worktrees/${decodeId(session.id)}`, hint: "This session's worktree" }
-    : { path: (session as { workspace?: { workDir?: string | null } } | undefined)?.workspace?.workDir ?? '—', hint: "The workspace's folder" };
+    ? {
+        path: `~/.orbit/worktrees/${decodeId(session.id)}`,
+        hint: runnerName ? t('sessions.consoleSettingsWorktreeOn', { runner: runnerName }) : t('sessions.consoleSettingsWorktree'),
+      }
+    : {
+        path: (session as { workspace?: { workDir?: string | null } } | undefined)?.workspace?.workDir ?? '—',
+        hint: runnerName ? t('sessions.consoleSettingsFolderOn', { runner: runnerName }) : t('sessions.consoleSettingsFolder'),
+      };
   const usage = session?.usage;
   // As the board reads it: "in" is every input token, cached ones included, and cache is the part of it that was.
   const cacheTokens = usage ? usage.cacheReadTokens + usage.cacheCreationTokens : 0;
@@ -370,18 +390,18 @@ export function SessionSettingsDrawer({
 
   const body = (
       <div className="ss-body">
-        <Section title="Session">
+        <Section title={t('sessions.listSession')}>
           <NameField title={title} onRename={onRename} focusRequest={focusNameRequest} />
           <div className="ss-row ss-row-top">
             <div className="ss-row-text">
-              <div className="ss-row-label">Labels</div>
+              <div className="ss-row-label">{t('sessions.consoleSettingsLabels')}</div>
               <div className="ss-tags">
-                {sessionTags.map((t) => (
-                  <span key={t.id} className="ss-tag">
-                    <span className="session-section-dot" style={{ background: t.color }} />
-                    {t.name}
-                    <button type="button" className="ss-tag-remove" aria-label={`Remove ${t.name}`} disabled={tagsSaving}
-                      onClick={() => onToggleTag(t.id)}>
+                {sessionTags.map((tag) => (
+                  <span key={tag.id} className="ss-tag">
+                    <span className="session-section-dot" style={{ background: tag.color }} />
+                    {tag.name}
+                    <button type="button" className="ss-tag-remove" aria-label={t('sessions.composerRemoveNamed', { name: tag.name })} disabled={tagsSaving}
+                      onClick={() => onToggleTag(tag.id)}>
                       <CloseOutlined className="ss-tag-x" />
                     </button>
                   </span>
@@ -390,28 +410,28 @@ export function SessionSettingsDrawer({
                   side="bottom"
                   align="start"
                   disabled={addable.length === 0 || tagsSaving}
-                  items={addable.map((t) => ({
-                    key: t.id,
+                  items={addable.map((tag) => ({
+                    key: tag.id,
                     label: (
                       <span className="scope-tag-label">
-                        <span className="session-section-dot" style={{ background: t.color }} />
-                        {t.name}
+                        <span className="session-section-dot" style={{ background: tag.color }} />
+                        {tag.name}
                       </span>
                     ),
-                    textValue: t.name,
-                    onSelect: () => onToggleTag(t.id),
+                    textValue: tag.name,
+                    onSelect: () => onToggleTag(tag.id),
                   }))}
-                  trigger={<button type="button" className="ss-tag ss-tag-add" disabled={addable.length === 0 || tagsSaving}><PlusOutlined /> Add</button>}
+                  trigger={<button type="button" className="ss-tag ss-tag-add" disabled={addable.length === 0 || tagsSaving}><PlusOutlined /> {t('sessions.composerAdd')}</button>}
                 />
               </div>
             </div>
           </div>
           <Row
-            label="Public link"
-            hint={live ? <span className="ss-live"><GlobalOutlined /> Live · anyone with the link can read it</span> : 'Off · only you can open this session'}
+            label={t('settings.sharePublicLinkInput')}
+            hint={live ? <span className="ss-live"><GlobalOutlined /> {t('sessions.consoleSettingsLinkLive')}</span> : t('sessions.consoleSettingsLinkOff')}
           >
             <Switch
-              aria-label="Public link"
+              aria-label={t('settings.sharePublicLinkInput')}
               checked={live}
               loading={shareQ.isLoading}
               disabled={shareBusy}
@@ -421,21 +441,21 @@ export function SessionSettingsDrawer({
           {link && !shareOffMut.isPending && (
             <div className="ss-link">
               <span className="ss-mono ss-link-url">{publicLinkUrl(link.token).replace(/^https?:\/\//, '')}</span>
-              <Button size="small" icon={<CopyOutlined />} onClick={() => copy(publicLinkUrl(link.token), 'Link copied')}>Copy</Button>
+              <Button size="small" icon={<CopyOutlined />} onClick={() => copy(publicLinkUrl(link.token), t('settings.sharedLinksLinkCopied'))}>{t('settings.runnerCopy')}</Button>
             </div>
           )}
         </Section>
 
-        <Section title="Environment" note="Applies when the engine next starts">
-          <Row label="Working directory" hint={runnerName ? `${workDir.hint} on ${runnerName}` : workDir.hint}>
+        <Section title={t('sessions.consoleSettingsEnvironment')} note={t('sessions.consoleSettingsEnvironmentNote')}>
+          <Row label={t('sessions.listFormWorkDir')} hint={workDir.hint}>
             <Tooltip content={workDir.path} truncatedOnly mono align="end">
               <span className="ss-mono ss-value ss-path">{workDir.path}</span>
             </Tooltip>
           </Row>
-          <Row label="Compact at" hint="Claude Code summarizes the conversation near this size">
+          <Row label={t('sessions.consoleSettingsCompactAt')} hint={t('sessions.consoleSettingsCompactAtHint')}>
             <Select
               className="ss-select"
-              aria-label="Compact at"
+              aria-label={t('sessions.consoleSettingsCompactAt')}
               value={compactAt}
               disabled={!settings}
               onValueChange={(v) => v && v !== compactAt && setCompactAt(v)}
@@ -443,14 +463,14 @@ export function SessionSettingsDrawer({
             />
           </Row>
           <div className="ss-env">
-            <div className="ss-env-head">Variables</div>
+            <div className="ss-env-head">{t('sessions.consoleSettingsVariables')}</div>
             {inheritedRows.map(([k, v]) => (
               <div key={k} className="ss-env-row inherited">
                 <span className="ss-mono">{k}</span>
                 <Tooltip content={v} truncatedOnly mono>
                   <span className="ss-mono ss-env-val">{v}</span>
                 </Tooltip>
-                <span className="ss-env-from">Workspace</span>
+                <span className="ss-env-from">{t('common.workspace')}</span>
               </div>
             ))}
             {ownRows.map(([k, v]) => (
@@ -461,7 +481,7 @@ export function SessionSettingsDrawer({
             {adding && <NewVariable onAdd={addVariable} onCancel={() => setAdding(false)} />}
             {!adding && (
               <Button size="small" variant="text" icon={<PlusOutlined />} className="ss-env-add" disabled={!settings}
-                onClick={() => setAdding(true)}>Add variable</Button>
+                onClick={() => setAdding(true)}>{t('sessions.consoleSettingsAddVariable')}</Button>
             )}
           </div>
           {pending && (
@@ -469,77 +489,77 @@ export function SessionSettingsDrawer({
               <div className="ss-restart-text">
                 <b>{pendingWhat}</b>
                 <span>
-                  {turnRunning
-                    ? 'A turn is running. Orbit restarts the engine with the new variables when it ends. The conversation is kept.'
-                    : 'Restart starts the engine again with the new variables. The conversation is kept.'}
+                  {t(turnRunning ? 'sessions.consoleSettingsRestartRunning' : 'sessions.consoleSettingsRestartNow')}
                 </span>
               </div>
               <Button size="small" variant="primary" icon={<ReloadOutlined />}
                 loading={restartMut.isPending} disabled={restartQueued}
                 onClick={() => restartMut.mutate()}>
-                {turnRunning ? 'Restart after this turn' : 'Restart'}
+                {t(turnRunning ? 'sessions.consoleSettingsRestartAfter' : 'common.menuBarRestart')}
               </Button>
             </div>
           )}
         </Section>
 
-        <Section title="Notifications" note="iOS and Android">
-          <Row label="When the session finishes">
-            <Select className="ss-select" aria-label="When the session finishes" disabled={!settings}
+        <Section title={t('settings.pageNotifications')} note={t('sessions.consoleSettingsNotificationsNote')}>
+          <Row label={t('sessions.consoleSettingsWhenFinishes')}>
+            <Select className="ss-select" aria-label={t('sessions.consoleSettingsWhenFinishes')} disabled={!settings}
               value={settings?.notifyTurnFinished ?? 'inherit'}
               onValueChange={(v) => setNotify('notifyTurnFinished', v)}
-              options={notifyOptions(prefs?.notifySessionFinished === false ? "Don't notify" : 'Notify')} />
+              options={notifyOptions(t(prefs?.notifySessionFinished === false ? 'sessions.consoleSettingsDontNotify' : 'sessions.consoleSettingsNotify'))} />
           </Row>
-          <Row label="When it needs you" hint="Approvals and questions">
+          <Row label={t('sessions.consoleSettingsWhenNeedsYou')} hint={t('sessions.consoleSettingsNeedsYouHint')}>
             {/* No account switch exists for this one: following Settings means it notifies. */}
-            <Select className="ss-select" aria-label="When it needs you" disabled={!settings}
+            <Select className="ss-select" aria-label={t('sessions.consoleSettingsWhenNeedsYou')} disabled={!settings}
               value={settings?.notifyNeedsYou ?? 'inherit'}
               onValueChange={(v) => setNotify('notifyNeedsYou', v)}
-              options={notifyOptions('Notify')} />
+              options={notifyOptions(t('sessions.consoleSettingsNotify'))} />
           </Row>
-          <Row label="Mute this session" hint="No notifications at all, until you turn this off">
-            <Switch aria-label="Mute this session" checked={settings?.muted ?? false} disabled={!settings}
+          <Row label={t('sessions.consoleSettingsMute')} hint={t('sessions.consoleSettingsMuteHint')}>
+            <Switch aria-label={t('sessions.consoleSettingsMute')} checked={settings?.muted ?? false} disabled={!settings}
               onCheckedChange={(muted) => settingsMut.mutate({ muted })} />
           </Row>
         </Section>
 
-        <Section title="Info">
+        <Section title={t('sessions.consoleSettingsInfo')}>
           <dl className="ss-info">
-            <dt>Engine</dt>
+            <dt>{t('sessions.listEngine')}</dt>
             <dd>{[engineName ?? session?.engine ?? '—', session?.engineVersion].filter(Boolean).join(' ')}</dd>
-            <dt>Runner</dt><dd>{runnerName ?? '—'}</dd>
-            <dt>Account</dt><dd>{accountLabel ?? '—'}</dd>
-            <dt>Branch</dt><dd className="ss-mono">{session?.branch ?? '—'}</dd>
-            <dt>Created</dt><dd>{session?.createdAt ? createdLabel(session.createdAt) : '—'}</dd>
-            <dt>Tokens</dt>
+            <dt>{t('sessions.approvalWorkspaceRunner')}</dt><dd>{runnerName ?? '—'}</dd>
+            <dt>{t('common.account')}</dt><dd>{accountLabel ?? '—'}</dd>
+            <dt>{t('settings.machineSetupBranch')}</dt><dd className="ss-mono">{session?.branch ?? '—'}</dd>
+            <dt>{t('settings.accessTokensColCreated')}</dt><dd>{session?.createdAt ? createdLabel(session.createdAt, resolved) : '—'}</dd>
+            <dt>{t('sessions.consoleSettingsTokens')}</dt>
             <dd>
               {usage ? compactCount(totalTokens) : '—'}
               {usage && (
                 <span className="ss-sub">
-                  in {compactCount(inTokens)} · out {compactCount(usage.outputTokens)} · cache {compactCount(cacheTokens)}
+                  {t('sessions.consoleSettingsTokensDetail', {
+                    input: compactCount(inTokens), output: compactCount(usage.outputTokens), cache: compactCount(cacheTokens),
+                  })}
                 </span>
               )}
             </dd>
-            <dt>Cost</dt>
+            <dt>{t('settings.modelRoutingColCost')}</dt>
             <dd>
               {usage ? `$${usage.costUsd.toFixed(2)}` : '—'}
-              {usage && <span className="ss-sub">{usage.numTurns === 1 ? '1 turn' : `${usage.numTurns} turns`}</span>}
+              {usage && <span className="ss-sub">{t('sessions.consoleSettingsTurns', { count: usage.numTurns })}</span>}
             </dd>
-            <dt>Session ID</dt>
+            <dt>{t('sessions.consoleSettingsSessionId')}</dt>
             <dd className="ss-mono ss-copy">
               <Tooltip content={session?.id ?? sessionId} mono align="end">
-                <button type="button" className="ss-copy-btn" aria-label="Copy session ID"
-                  onClick={() => copy(session?.id ?? sessionId, 'Session ID copied')}>
+                <button type="button" className="ss-copy-btn" aria-label={t('sessions.consoleSettingsCopySessionId')}
+                  onClick={() => copy(session?.id ?? sessionId, t('sessions.consoleSettingsSessionIdCopied'))}>
                   {tail(session?.id ?? sessionId)} <CopyOutlined />
                 </button>
               </Tooltip>
             </dd>
-            <dt>Engine session</dt>
+            <dt>{t('sessions.consoleSettingsEngineSession')}</dt>
             <dd className="ss-mono ss-copy">
               {session?.runtimeSessionId ? (
                 <Tooltip content={session.runtimeSessionId} mono align="end">
-                  <button type="button" className="ss-copy-btn" aria-label="Copy engine session ID"
-                    onClick={() => copy(session.runtimeSessionId!, 'Engine session ID copied')}>
+                  <button type="button" className="ss-copy-btn" aria-label={t('sessions.consoleSettingsCopyEngineSessionId')}
+                    onClick={() => copy(session.runtimeSessionId!, t('sessions.consoleSettingsEngineSessionIdCopied'))}>
                     {tail(session.runtimeSessionId)} <CopyOutlined />
                   </button>
                 </Tooltip>
@@ -554,17 +574,17 @@ export function SessionSettingsDrawer({
     if (!open) return null;
     return (
       <SidePanel mode={overlay ? 'over' : 'docked'} resize={resize} onClose={onClose} className={`session-col ss-column${overlay ? ' ss-column-over' : ''}`}
-        width={width} label="Session settings">
+        width={width} label={t('sessions.consoleSessionSettings')}>
         <div className="ss-column-head">
-          <span className="ss-column-title">Session settings</span>
-          <Button size="small" variant="text" icon={<CloseOutlined />} aria-label="Close session settings" onClick={onClose} />
+          <span className="ss-column-title">{t('sessions.consoleSessionSettings')}</span>
+          <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={t('sessions.consoleSettingsClose')} onClick={onClose} />
         </div>
         <div className="ss-column-body autohide-scrollbar">{body}</div>
       </SidePanel>
     );
   }
   return (
-    <Drawer open={open} onClose={onClose} title="Session settings" width={440} className="ss-drawer">
+    <Drawer open={open} onClose={onClose} title={t('sessions.consoleSessionSettings')} width={440} className="ss-drawer">
       {body}
     </Drawer>
   );

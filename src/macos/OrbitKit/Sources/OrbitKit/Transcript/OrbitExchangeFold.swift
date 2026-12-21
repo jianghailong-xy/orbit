@@ -53,6 +53,30 @@ public struct OrbitExchange: Identifiable, Equatable, Sendable {
         self.rows = rows
     }
 
+    /// The row's words in one UI language. A message's, a run notice's and a reply's are this fold's own;
+    /// any other turn is said by its own card, in the words `what` already holds.
+    public func title(inTask: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let named: OrbitL10n.Argument?
+        switch target {
+        case .task(_, let title)?, .session(_, let title)?: named = title.map { .text($0) }
+        case nil: named = nil
+        }
+        switch category {
+        case .message where inTask: return l10n.t(OrbitL10n.Sessions.exchangeMessage)
+        case .message:
+            if let named { return l10n.t(OrbitL10n.Sessions.exchangeMessageFrom, ["title": named]) }
+        case .notice:
+            if inTask || what == OrbitL10n(.en).t(OrbitL10n.Sessions.exchangeRunNotice) {
+                return l10n.t(OrbitL10n.Sessions.exchangeRunNotice)
+            }
+            if let named { return l10n.t(OrbitL10n.Sessions.exchangeRunNoticeNamed, ["title": named]) }
+        case .reply:
+            if let named { return l10n.t(OrbitL10n.Sessions.exchangeReplyFrom, ["title": named]) }
+        default: break
+        }
+        return inTask ? whatInTask ?? what : what
+    }
+
     /// Every transcript item id the exchange holds — its opening bubble's and every row's under it —
     /// so a find can tell which exchange a hit sits in.
     public var itemIDs: Set<String> {
@@ -105,34 +129,40 @@ public struct ExchangeBranch: Identifiable, Equatable, Sendable {
 public enum OrbitExchangeFold {
     // MARK: Copy (web: OrbitExchangeFold.tsx, lib/orbitExchangeFold.ts — held by OrbitExchangeFoldCopyParityTests)
 
-    public static let otherBranchTitle = "Not about a task"
+    public static let otherBranchTitle = OrbitL10n(.en).t(OrbitL10n.Sessions.exchangeNotAboutTask)
     static let otherKey = "other"
 
     /// The group row: `7 Orbit updates handled`.
-    public static func groupCount(_ n: Int) -> String { "\(n) Orbit updates handled" }
+    public static func groupCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.exchangeUpdatesHandled, ["count": .text("\(n)")])
+    }
 
     /// `1 update` / `3 updates`.
-    public static func updates(_ n: Int) -> String { "\(n) \(n == 1 ? "update" : "updates")" }
+    public static func updates(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.exchangeUpdates, ["count": .number(n)])
+    }
 
     /// What a shut branch says under its title: `6 updates · 3 downstream · last: …`.
-    public static func branchSummary(_ branch: ExchangeBranch) -> String {
+    public static func branchSummary(_ branch: ExchangeBranch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let every = branchExchanges(branch)
         let below = downstreamCount(branch)
-        var parts = [updates(every.count)]
-        if below > 0 { parts.append("\(below) downstream") }
-        if let last = every.last, !last.reply.isEmpty { parts.append("last: \(last.reply)") }
+        var parts = [updates(every.count, l10n: l10n)]
+        if below > 0 { parts.append(l10n.t(OrbitL10n.Sessions.exchangeDownstream, ["count": .text("\(below)")])) }
+        if let last = every.last, !last.reply.isEmpty {
+            parts.append(l10n.t(OrbitL10n.Sessions.exchangeLast, ["reply": .text(last.reply)]))
+        }
         return parts.joined(separator: " · ")
     }
 
-    private static let categoryWords: [(ExchangeCategory, String, String)] = [
-        (.evidence, "evidence", "evidence"),
-        (.ready, "can start", "can start"),
-        (.project, "project update", "project updates"),
-        (.watch, "watch", "watches"),
-        (.job, "background job", "background jobs"),
-        (.notice, "run notice", "run notices"),
-        (.message, "message", "messages"),
-        (.reply, "reply", "replies"),
+    private static let categoryKeys: [(ExchangeCategory, String)] = [
+        (.evidence, OrbitL10n.Sessions.exchangeKindEvidence),
+        (.ready, OrbitL10n.Sessions.exchangeKindReady),
+        (.project, OrbitL10n.Sessions.exchangeKindProject),
+        (.watch, OrbitL10n.Sessions.exchangeKindWatch),
+        (.job, OrbitL10n.Sessions.exchangeKindJob),
+        (.notice, OrbitL10n.Sessions.exchangeKindNotice),
+        (.message, OrbitL10n.Sessions.exchangeKindMessage),
+        (.reply, OrbitL10n.Sessions.exchangeKindReply),
     ]
 
     /// What a group holds, counted by kind: `3 evidence, 1 can start, 2 watches`.
@@ -150,11 +180,11 @@ public enum OrbitExchangeFold {
         return length < (category == .watch ? watchFoldsBelow : otherFoldsBelow)
     }
 
-    public static func kinds(_ exchanges: [OrbitExchange]) -> String {
-        categoryWords.compactMap { category, one, many in
+    public static func kinds(_ exchanges: [OrbitExchange], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        categoryKeys.compactMap { category, key in
             let n = exchanges.filter { $0.category == category }.count
-            return n == 0 ? nil : "\(n) \(n == 1 ? one : many)"
-        }.joined(separator: ", ")
+            return n == 0 ? nil : l10n.t(key, ["count": .number(n)])
+        }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator))
     }
 
     /// Facts a coordinator is told that are bad news: they stay in view, as they always were drawn. A
@@ -440,7 +470,8 @@ public enum OrbitExchangeFold {
     /// appear, when it waits on several). A task whose prerequisites are not in the group is a root.
     /// Exchanges about no task — a background job, a session no task is known to run — gather in one
     /// branch, last. Nil when the group is about one thing only.
-    public static func tree(_ exchanges: [OrbitExchange], lookup: ExchangeTreeLookup) -> [ExchangeBranch]? {
+    public static func tree(_ exchanges: [OrbitExchange], lookup: ExchangeTreeLookup,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [ExchangeBranch]? {
         var branches: [String: ExchangeBranch] = [:]
         var order: [String] = []
         var other: [OrbitExchange] = []
@@ -486,7 +517,8 @@ public enum OrbitExchangeFold {
         for key in order {
             var branch = branches[key]!
             if branch.title.isEmpty, let raw = branch.taskId {
-                branch.title = "Task \(String(PublicID.toPublic(raw).suffix(8)))"
+                branch.title = l10n.t(OrbitL10n.Sessions.exchangeTaskShort,
+                                      ["id": .text(String(PublicID.toPublic(raw).suffix(8)))])
                 branches[key] = branch
             }
             guard let taskId = branch.taskId else { continue }
@@ -502,7 +534,8 @@ public enum OrbitExchangeFold {
         }
         var roots = order.filter { parent[$0] == nil }.map(build)
         if !other.isEmpty {
-            roots.append(ExchangeBranch(key: otherKey, taskId: nil, title: otherBranchTitle, exchanges: other, children: []))
+            roots.append(ExchangeBranch(key: otherKey, taskId: nil, title: l10n.t(OrbitL10n.Sessions.exchangeNotAboutTask),
+                                        exchanges: other, children: []))
         }
         return roots
     }

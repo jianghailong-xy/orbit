@@ -192,7 +192,7 @@ final class ScheduledRunCopyParityTests: XCTestCase {
                         "the undelivered line drifted: \(Self.webCard) no longer writes it")
         XCTAssertNotNil(card.range(of: #"\{C\.asked\}: “\{card\.intent\}”"#, options: .regularExpression),
                         "the asked line drifted: the web quotes the intent the same way")
-        XCTAssertNotNil(card.range(of: #"` · \$\{relTime\(ts\)\}`"#, options: .regularExpression),
+        XCTAssertNotNil(card.range(of: #"` · \$\{relTime\(ts, t\)\}`"#, options: .regularExpression),
                         "the footnote's relative time drifted")
     }
 

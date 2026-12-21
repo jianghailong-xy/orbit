@@ -32,7 +32,11 @@ public enum StickySummary {
     public static let arrow = "↑ "
 
     /// The label over the person's question — the only turn the bar names.
-    public static let yourQuestion = "\(arrow)Your question"
+    public static let yourQuestion = yourQuestionLabel(OrbitL10n(.en))
+    /// The same label in one UI language.
+    public static func yourQuestionLabel(_ l10n: OrbitL10n) -> String {
+        arrow + l10n.t(OrbitL10n.Sessions.transcriptYourQuestion)
+    }
 
     /// Whether the bar may point back at this turn at all — every turn may but a watch's wake, a
     /// background job's news, a wakeup coming due or the owner's answer handed to the coordinator,

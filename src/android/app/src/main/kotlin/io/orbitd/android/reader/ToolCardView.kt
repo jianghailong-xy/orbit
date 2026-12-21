@@ -37,8 +37,10 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.ToolReceiptError
 import io.orbitd.android.core.cards.ToolReceiptLinks
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LongTextDialog
 import io.orbitd.android.text.LocalCreatedTasks
 import io.orbitd.android.text.LocalTaskLinkCards
@@ -77,6 +79,7 @@ internal fun ToolCardView(
     onOpenChildren: () -> Unit,
 ) {
     val event = row.event
+    val l10n = LocalOrbitL10n.current
     val toolName = shown.fields.string("name") ?: shown.fields.string("toolName")
     val taskKind = toolName.takeIf { event.type == "tool_use" && it in setOf("Agent", "Task", "Workflow") }
     val activity = LocalTaskActivity.current
@@ -84,11 +87,11 @@ internal fun ToolCardView(
     val taskRunning = taskKind != null && activity?.isRunning(event.toolId()) == true
     val liveOutput = live?.toolOutputs?.get(event.toolId())?.string("content")
 
-    val display = remember(event.type, toolName, shown.fields["input"], event.toolId()) {
+    val display = remember(event.type, toolName, shown.fields["input"], event.toolId(), l10n) {
         if (event.type == "tool_result") {
-            ToolDisplay(label = "Tool output", icon = ToolIcon.WRENCH, tone = ToolTone.PLAIN)
+            ToolDisplay(label = l10n.t(Sessions.transcriptToolOutput), icon = ToolIcon.WRENCH, tone = ToolTone.PLAIN)
         } else {
-            ToolDisplay.describe(toolName ?: "Tool", shown.fields["input"], event.toolId().orEmpty())
+            ToolDisplay.describe(toolName ?: l10n.t(Sessions.approvalTool), shown.fields["input"], event.toolId().orEmpty(), l10n)
         }
     }
 
@@ -133,7 +136,7 @@ internal fun ToolCardView(
     val createdTasks = LocalCreatedTasks.current
     LaunchedEffect(created) { if (created.isNotEmpty()) createdTasks?.note(created.map { it.id }) }
 
-    val liveLine = if (taskKind != null && !isOpen && (taskRunning || result == null)) SubagentLiveLine.of(nested) else null
+    val liveLine = if (taskKind != null && !isOpen && (taskRunning || result == null)) SubagentLiveLine.of(nested, l10n) else null
     val status = when {
         isError -> ToolRowStatus.ERROR
         taskRunning -> ToolRowStatus.RUNNING
@@ -162,7 +165,7 @@ internal fun ToolCardView(
             .padding(start = 11.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
             .testTag(row.key)
             .semantics {
-                customActions = listOf(CustomAccessibilityAction("Copy message") { onCopy(); true })
+                customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.messageCopy)) { onCopy(); true })
             }
     }
 
@@ -190,7 +193,7 @@ internal fun ToolCardView(
                     Modifier.size(11.dp).rotate(if (scriptOpen) 90f else 0f).clearAndSetSemantics {},
                     tint = MaterialTheme.colorScheme.outline,
                 )
-                Text("Workflow script", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(l10n.t(Sessions.transcriptWorkflowScript), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (scriptOpen) CollapsibleMono(script, viewerTitle = "Workflow script")
         } else if (display.hasBody) {
@@ -203,7 +206,7 @@ internal fun ToolCardView(
             TaskProgressView(progress)
         }
 
-        images.forEach { TranscriptImage(it, "Tool result image") }
+        images.forEach { TranscriptImage(it, l10n.t(Sessions.transcriptResultImage)) }
 
         if (!isError && !output.isNullOrEmpty()) {
             ToolOutputPanel(text = output, isError = false)
@@ -211,15 +214,15 @@ internal fun ToolCardView(
 
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error) {
-            TextButton(onClick = onLoadFull) { Text("Couldn't load full output · Retry") }
+            TextButton(onClick = onLoadFull) { Text(l10n.t(Sessions.transcriptFullOutputFailed)) }
         }
 
         if (nested.isNotEmpty()) {
-            Text("${nested.size} subagent records", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Sessions.transcriptSubagentRecords, mapOf("count" to nested.size)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             nested.take(4).forEach { child -> TranscriptRowView(child, model, live, open) }
             if (nested.size > 4) {
                 Text(
-                    "Open subagent transcript",
+                    l10n.t(Sessions.transcriptOpenSubagent),
                     Modifier.clickable(role = Role.Button, onClick = onOpenChildren).padding(vertical = 4.dp),
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
@@ -234,7 +237,7 @@ internal fun ToolCardView(
                 .fillMaxWidth()
                 .testTag(row.key)
                 .semantics {
-                    customActions = listOf(CustomAccessibilityAction("Copy message") { onCopy(); true })
+                    customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.messageCopy)) { onCopy(); true })
                 },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -257,7 +260,7 @@ internal fun ToolCardView(
                         .padding(10.dp).testTag("owner-chat-reply"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("You", style = MaterialTheme.typography.labelMedium)
+                    Text(l10n.t(Sessions.lineYou), style = MaterialTheme.typography.labelMedium)
                     MarkdownText(words, open = open)
                 }
             }
@@ -316,7 +319,7 @@ internal fun ToolCardView(
                         .padding(10.dp).testTag("owner-chat-reply"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("You", style = MaterialTheme.typography.labelMedium)
+                    Text(l10n.t(Sessions.lineYou), style = MaterialTheme.typography.labelMedium)
                     MarkdownText(words, open = open)
                 }
             }
@@ -341,10 +344,11 @@ private fun ToolRowHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val toggleModifier = if (hasDetail) {
         Modifier
-            .clickable(onClickLabel = if (expanded) "Hide details" else "Show details", role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .clickable(onClickLabel = l10n.t(if (expanded) Sessions.approvalCoordinatorHideDetails else Sessions.approvalShowDetails), role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }
     } else Modifier
 
     Row(
@@ -470,21 +474,22 @@ private fun PathSummaryRow(path: PathParts, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ToolStatusGlyph(status: ToolRowStatus) {
+    val l10n = LocalOrbitL10n.current
     when (status) {
         ToolRowStatus.RUNNING -> CircularProgressIndicator(
-            Modifier.size(13.dp).semantics { contentDescription = "Running" },
+            Modifier.size(13.dp).semantics { contentDescription = l10n.t(Sessions.displayRunning) },
             strokeWidth = 1.8.dp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ToolRowStatus.OK -> Icon(
             painterResource(R.drawable.ic_check_circle_filled),
-            contentDescription = "Complete",
+            contentDescription = l10n.t(Sessions.transcriptResultComplete),
             modifier = Modifier.size(14.dp),
             tint = LocalOrbitColors.current.success,
         )
         ToolRowStatus.ERROR -> Icon(
             painterResource(R.drawable.ic_x_circle_filled),
-            contentDescription = "Failed",
+            contentDescription = l10n.t(Sessions.transcriptFailed),
             modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.error,
         )
@@ -521,6 +526,8 @@ private fun ToolOutputPanel(text: String, isError: Boolean) {
         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val labelColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val receiptError = remember(text) { ToolReceiptError.parse(text) }
+    val l10n = LocalOrbitL10n.current
+    val heading = l10n.t(if (isError) Sessions.transcriptResultError else Sessions.transcriptResultOutput).uppercase()
     var showRawReceipt by rememberSaveable(text.hashCode(), text.length) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth()
@@ -534,7 +541,7 @@ private fun ToolOutputPanel(text: String, isError: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    if (isError) "ERROR" else "OUTPUT",
+                    heading,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                     color = labelColor,
                 )
@@ -551,14 +558,14 @@ private fun ToolOutputPanel(text: String, isError: Boolean) {
             }
             SelectionContainer {
                 Text(
-                    receiptError.message,
+                    StoredWords.failureReason(receiptError.message, l10n),
                     Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Text(
-                if (showRawReceipt) "Hide raw receipt" else "Show raw receipt",
+                l10n.t(if (showRawReceipt) Sessions.transcriptHideRawReceipt else Sessions.transcriptShowRawReceipt),
                 Modifier.clickable(role = Role.Button) { showRawReceipt = !showRawReceipt }.padding(vertical = 2.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -568,7 +575,7 @@ private fun ToolOutputPanel(text: String, isError: Boolean) {
             }
         } else {
             Text(
-                if (isError) "ERROR" else "OUTPUT",
+                heading,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                 color = labelColor,
             )
@@ -590,6 +597,7 @@ private fun CollapsibleMono(
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SelectionContainer {
@@ -614,7 +622,7 @@ private fun CollapsibleMono(
             }
         }
         if (layout.isCollapsible) {
-            val label = if (layout.requiresDedicatedViewer) layout.viewerLabel() else layout.inlineToggleLabel(inlineOpen)
+            val label = if (layout.requiresDedicatedViewer) layout.viewerLabel(l10n) else layout.inlineToggleLabel(inlineOpen, l10n)
             Text(
                 label,
                 Modifier
@@ -644,6 +652,7 @@ private fun DiffHunkView(lines: List<NumberedDiffLine>) {
     val delBg = if (dark) Color(0x24F87171) else Color(0x1FEF4444)
     val gutterBg = onSurface.copy(alpha = 0.055f)
     val shape = RoundedCornerShape(6.dp)
+    val l10n = LocalOrbitL10n.current
 
     SelectionContainer {
         Box(
@@ -660,7 +669,7 @@ private fun DiffHunkView(lines: List<NumberedDiffLine>) {
                             DiffGutter("", gutterBg, outline)
                             DiffGutter("", gutterBg, outline)
                             Text(
-                                "⋯ ${line.gapCount} unchanged ${if (line.gapCount == 1) "line" else "lines"} ⋯",
+                                l10n.t(Sessions.transcriptDiffUnchanged, mapOf("count" to line.gapCount)),
                                 Modifier.padding(start = 6.dp, end = 8.dp),
                                 fontFamily = FontFamily.Monospace,
                                 fontStyle = FontStyle.Italic,

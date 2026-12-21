@@ -266,7 +266,7 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         // Who queued it, in the fold: nobody typed this.
         assertRendered(web, BackgroundWakeCard.meta, "the line saying a wakeup queued the turn", Self.webCard)
         // When, on the line itself.
-        assertBuilt(web, "className=\"bgwake-time\">{relTime(ts)}", "how the line dates itself", Self.webCard)
+        assertBuilt(web, "className=\"bgwake-time\">{relTime(ts, t)}", "how the line dates itself", Self.webCard)
 
         assertRendered(web, BackgroundWakeCard.undelivered, "the undelivered line", Self.webCard)
         assertRendered(web, BackgroundWakeCard.rawSummary,
@@ -296,7 +296,7 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         let transcript = try flat(Self.webTranscript)
         assertBuilt(transcript, "const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';",
                     "which wake lines count as never having arrived", Self.webTranscript)
-        assertBuilt(transcript, "steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}",
+        assertBuilt(transcript, "steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}",
                     "which wake lines say how far they got", Self.webTranscript)
 
         XCTAssertEqual(BackgroundWakeCard.steerState(steer: true, delivery: "written", undelivered: false),
@@ -314,7 +314,7 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
                                      Self.webCard)
         assertBuilt(wakeupMeta, "`Asked for ${formatSpan(wakeup.delaySeconds * 1000)} out`",
                     "how far out a wakeup was asked for", Self.webCard)
-        assertBuilt(wakeupMeta, "`came due ${relTime(wakeup.dueAt)}`",
+        assertBuilt(wakeupMeta, "`came due ${relTime(wakeup.dueAt, t)}`",
                     "when a wakeup came due", Self.webCard)
         assertWritten(wakeupMeta, " · ", "what parts the wakeup's row apart", Self.webCard)
     }

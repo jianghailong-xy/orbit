@@ -686,9 +686,8 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(NeedsYouLogic.oldestItemWord([landedItem, newer]), "Landed without your confirmation")
 
         let web = try web(Self.workspaceView)
-        assertSays(web, "export const OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION = '\(NeedsYouLogic.kindWord(.landedWithoutConfirmation)!)';",
-                   "the kind word")
-        assertSays(web, "LANDED_WITHOUT_CONFIRMATION: OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION,", "the row's words")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.lineLandedUnconfirmed), NeedsYouLogic.kindWord(.landedWithoutConfirmation))
+        assertSays(web, "LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),", "the row's words")
     }
 
     /// The projects list: the chip, its tier and lane, its tie order after the pause, and the
@@ -723,7 +722,7 @@ final class LandingObservationTests: XCTestCase {
         // The coordinator's own phrase for the work not seen, on the list and on the session row.
         assertSays(web, "LANDING_UNOBSERVED: 'handling work not on the line yet',", "the list's phrase")
         XCTAssertEqual(SessionProjectCopy.coordinatorLead(.landingUnobserved), "Handling work not on the line yet")
-        assertSays(try self.web(Self.sessionProjects), "LANDING_UNOBSERVED: 'Handling work not on the line yet',",
+        assertSays(try self.web(Self.sessionProjects), "LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',",
                    "the session row's phrase")
     }
 

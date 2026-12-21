@@ -188,6 +188,37 @@ extension OrbitL10n {
         public static let statusTrash = "common.statusTrash"
         public static let edit = "common.edit"
         public static let clear = "common.clear"
+        public static let languageEn = "common.languageEn"
+        public static let languageZhHans = "common.languageZhHans"
+        public static let languageZhHant = "common.languageZhHant"
+        public static let languageJa = "common.languageJa"
+        public static let languageKo = "common.languageKo"
+        public static let languageEs = "common.languageEs"
+        public static let languageFr = "common.languageFr"
+        public static let languageDe = "common.languageDe"
+        public static let languageRu = "common.languageRu"
+        public static let languagePt = "common.languagePt"
+        public static let languageIt = "common.languageIt"
+        public static let languageNl = "common.languageNl"
+        public static let languageAr = "common.languageAr"
+        public static let languageHi = "common.languageHi"
+        public static let languageTr = "common.languageTr"
+        public static let languageVi = "common.languageVi"
+        public static let languageTh = "common.languageTh"
+        public static let languageId = "common.languageId"
+        public static let languagePl = "common.languagePl"
+        public static let languageUk = "common.languageUk"
+        public static let languageHe = "common.languageHe"
+        public static let languageSv = "common.languageSv"
+        public static let languageCs = "common.languageCs"
+        public static let languageDa = "common.languageDa"
+        public static let languageFi = "common.languageFi"
+        public static let languageEl = "common.languageEl"
+        public static let languageHu = "common.languageHu"
+        public static let languageRo = "common.languageRo"
+        public static let languageMs = "common.languageMs"
+        public static let languageBn = "common.languageBn"
+        public static let languageZhShort = "common.languageZhShort"
     }
 
     static let commonEn: [String: [Node]] = [
@@ -378,6 +409,37 @@ extension OrbitL10n {
         "common.statusTrash": [.text("Trash")],
         "common.edit": [.text("Edit")],
         "common.clear": [.text("Clear")],
+        "common.languageEn": [.text("English")],
+        "common.languageZhHans": [.text("Chinese (Simplified)")],
+        "common.languageZhHant": [.text("Chinese (Traditional)")],
+        "common.languageJa": [.text("Japanese")],
+        "common.languageKo": [.text("Korean")],
+        "common.languageEs": [.text("Spanish")],
+        "common.languageFr": [.text("French")],
+        "common.languageDe": [.text("German")],
+        "common.languageRu": [.text("Russian")],
+        "common.languagePt": [.text("Portuguese")],
+        "common.languageIt": [.text("Italian")],
+        "common.languageNl": [.text("Dutch")],
+        "common.languageAr": [.text("Arabic")],
+        "common.languageHi": [.text("Hindi")],
+        "common.languageTr": [.text("Turkish")],
+        "common.languageVi": [.text("Vietnamese")],
+        "common.languageTh": [.text("Thai")],
+        "common.languageId": [.text("Indonesian")],
+        "common.languagePl": [.text("Polish")],
+        "common.languageUk": [.text("Ukrainian")],
+        "common.languageHe": [.text("Hebrew")],
+        "common.languageSv": [.text("Swedish")],
+        "common.languageCs": [.text("Czech")],
+        "common.languageDa": [.text("Danish")],
+        "common.languageFi": [.text("Finnish")],
+        "common.languageEl": [.text("Greek")],
+        "common.languageHu": [.text("Hungarian")],
+        "common.languageRo": [.text("Romanian")],
+        "common.languageMs": [.text("Malay")],
+        "common.languageBn": [.text("Bengali")],
+        "common.languageZhShort": [.text("Chinese")],
     ]
 
     static let commonZhHans: [String: [Node]] = [
@@ -568,5 +630,36 @@ extension OrbitL10n {
         "common.statusTrash": [.text("废纸篓")],
         "common.edit": [.text("编辑")],
         "common.clear": [.text("清除")],
+        "common.languageEn": [.text("英语")],
+        "common.languageZhHans": [.text("中文（简体）")],
+        "common.languageZhHant": [.text("中文（繁体）")],
+        "common.languageJa": [.text("日语")],
+        "common.languageKo": [.text("韩语")],
+        "common.languageEs": [.text("西班牙语")],
+        "common.languageFr": [.text("法语")],
+        "common.languageDe": [.text("德语")],
+        "common.languageRu": [.text("俄语")],
+        "common.languagePt": [.text("葡萄牙语")],
+        "common.languageIt": [.text("意大利语")],
+        "common.languageNl": [.text("荷兰语")],
+        "common.languageAr": [.text("阿拉伯语")],
+        "common.languageHi": [.text("印地语")],
+        "common.languageTr": [.text("土耳其语")],
+        "common.languageVi": [.text("越南语")],
+        "common.languageTh": [.text("泰语")],
+        "common.languageId": [.text("印度尼西亚语")],
+        "common.languagePl": [.text("波兰语")],
+        "common.languageUk": [.text("乌克兰语")],
+        "common.languageHe": [.text("希伯来语")],
+        "common.languageSv": [.text("瑞典语")],
+        "common.languageCs": [.text("捷克语")],
+        "common.languageDa": [.text("丹麦语")],
+        "common.languageFi": [.text("芬兰语")],
+        "common.languageEl": [.text("希腊语")],
+        "common.languageHu": [.text("匈牙利语")],
+        "common.languageRo": [.text("罗马尼亚语")],
+        "common.languageMs": [.text("马来语")],
+        "common.languageBn": [.text("孟加拉语")],
+        "common.languageZhShort": [.text("中文")],
     ]
 }

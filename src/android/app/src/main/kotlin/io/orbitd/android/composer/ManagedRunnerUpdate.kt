@@ -1,8 +1,10 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.management.RunnerCopy
-import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.isoMs
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -21,30 +23,30 @@ import java.util.Locale
  * rest are RunnerCopy's, shared with the self-managed card. Android's reading of OrbitKit's `ManagedRunnerUpdateLogic`.
  */
 internal object ManagedRunnerCopy {
-    fun buildLine(sha: String) = "Build $sha"
-    fun buildLineBuilt(sha: String, built: String) = "Build $sha · $built"
-    fun buildNamed(name: String) = "the $name build"
-    fun availableTitle(build: String) = "$build is available"
-    const val ROW_TITLE = "A new build is available"
-    const val AVAILABLE_BODY = "It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. " +
-        "Your files, sign-ins and sessions stay."
-    fun restartingTitle(build: String) = "Restarting on $build…"
-    fun updatedTitle(build: String) = "Updated to $build"
-    const val TAG_UPDATED = "Updated"
-    fun nowBodyNone(build: String) = "No turn is running. It restarts on $build — usually under a minute. Your files, sign-ins and sessions stay."
-    fun nowBodyOne(build: String) = "It stops this turn and restarts on $build — usually under a minute. It then continues where it stopped, " +
-        "with a note that the update interrupted it."
-    fun nowBodyMany(build: String) = "It stops these turns and restarts on $build — usually under a minute. Each one then continues where it " +
-        "stopped, with a note that the update interrupted it."
-    fun nowJobs(jobs: Int, noun: String) = "$jobs $noun in these sessions stop, and so do the services they started. Waiting work starts once it is back."
-    const val NOW_SERVICES = "Services started in these sessions stop. Waiting work starts once it is back."
-    const val UPDATE_NOW = "Update Now…"
-    fun nowTitle(runner: String) = "Update $runner now?"
-    const val NOW_FAILED = "Couldn’t update the runner"
-    fun nowConfirm(turns: Int) = when (turns) {
-        0 -> "Update Now"
-        1 -> "Interrupt 1 Turn and Update"
-        else -> "Interrupt $turns Turns and Update"
+    fun buildLine(sha: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedBuildLine, mapOf("sha" to sha))
+    fun buildLineBuilt(sha: String, built: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedBuildLineBuilt, mapOf("sha" to sha, "built" to built))
+    fun buildNamed(name: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedBuildNamed, mapOf("name" to name))
+    fun availableTitle(build: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedUpdateAvailableTitle, mapOf("build" to build))
+    fun rowTitle(l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedUpdateRowTitle)
+    val ROW_TITLE get() = rowTitle()
+    fun restartingTitle(build: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedUpdateRestartingTitle, mapOf("build" to build))
+    fun updatedTitle(build: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.managedUpdateUpdatedTitle, mapOf("build" to build))
+    fun nowBody(turns: Int, build: String, l10n: OrbitL10n = ENGLISH) = l10n.t(when (turns) {
+        0 -> Settings.managedUpdateNowBodyNone
+        1 -> Settings.managedUpdateNowBodyOne
+        else -> Settings.managedUpdateNowBodyMany
+    }, mapOf("build" to build))
+    fun nowJobs(jobs: Int, l10n: OrbitL10n = ENGLISH) = if (jobs == 0) l10n.t(Settings.managedUpdateNowServices)
+        else l10n.t(Settings.managedUpdateNowJobs, mapOf("jobs" to jobs, "noun" to l10n.t(if (jobs == 1) Sessions.consoleManagedJob else Sessions.consoleManagedJobs)))
+    fun updateNow(l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.runnerUpdateNow)
+    val UPDATE_NOW get() = updateNow()
+    fun nowTitle(runner: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.runnerUpdateNowTitle, mapOf("runner" to runner))
+    fun nowFailed(l10n: OrbitL10n = ENGLISH) = l10n.t(Settings.runnerUpdateNowFailed)
+    val NOW_FAILED get() = nowFailed()
+    fun nowConfirm(turns: Int, l10n: OrbitL10n = ENGLISH) = when (turns) {
+        0 -> l10n.t(Settings.runnerUpdateNowConfirm)
+        1 -> l10n.t(Settings.runnerUpdateNowConfirmOne)
+        else -> l10n.t(Settings.runnerUpdateNowConfirmMany, mapOf("turns" to turns))
     }
 }
 
@@ -78,17 +80,18 @@ internal object ManagedRunnerUpdateLogic {
 
     fun shortSha(sha: String) = sha.take(7)
 
-    private fun dayLabel(iso: String?, zone: ZoneId): String? = isoMs(iso)?.let {
-        DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(zone).format(Instant.ofEpochMilli(it))
+    private fun dayLabel(iso: String?, zone: ZoneId, l10n: OrbitL10n): String? = isoMs(iso)?.let {
+        DateTimeFormatter.ofPattern(l10n.t(Settings.machineSetupDateSameYearPattern), Locale.US).withZone(zone).format(Instant.ofEpochMilli(it))
     }
 
     /** The version line: `Build 95884b1 · Nov 16`, or `Build 95884b1` when no build date is known. */
-    fun buildLine(build: ManagedBuild, zone: ZoneId = ZoneId.systemDefault()): String =
-        dayLabel(build.builtAt, zone)?.let { ManagedRunnerCopy.buildLineBuilt(shortSha(build.sha), it) } ?: ManagedRunnerCopy.buildLine(shortSha(build.sha))
+    fun buildLine(build: ManagedBuild, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): String =
+        dayLabel(build.builtAt, zone, l10n)?.let { ManagedRunnerCopy.buildLineBuilt(shortSha(build.sha), it, l10n) }
+            ?: ManagedRunnerCopy.buildLine(shortSha(build.sha), l10n)
 
     /** How a card names a build: its release version (`0.1.261-beta.83`), else `the Nov 18 build`, or `the 1a2b3c4 build` when it has no date. */
-    fun buildName(build: ManagedBuild, zone: ZoneId = ZoneId.systemDefault()): String =
-        build.version?.takeIf { it.isNotEmpty() } ?: ManagedRunnerCopy.buildNamed(dayLabel(build.builtAt, zone) ?: shortSha(build.sha))
+    fun buildName(build: ManagedBuild, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): String =
+        build.version?.takeIf { it.isNotEmpty() } ?: ManagedRunnerCopy.buildNamed(dayLabel(build.builtAt, zone, l10n) ?: shortSha(build.sha), l10n)
 
     /** The build a runner's `managed-<sha>` version names, with the date the status knows for it. */
     fun runningBuild(version: String?, known: ManagedBuild?): ManagedBuild? {
@@ -112,22 +115,22 @@ internal object ManagedRunnerUpdateLogic {
 
     /** The card the status calls for; null when the runner is current (no `update`) and no update finished in the last day. */
     fun card(status: ManagedRunner.Status?, updated: ManagedUpdated? = null, isOwner: Boolean = true, pendingTurns: Int? = null,
-             nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Card? {
+             nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): Card? {
         val update = status?.update
         if (update != null) {
-            val build = buildName(update.current, zone)
+            val build = buildName(update.current, zone, l10n)
             return when (update.phase) {
-                "available" -> Card("available", false, ManagedRunnerCopy.availableTitle(capitalized(build)), RunnerCopy.UPDATE_TAG_AVAILABLE,
-                    ManagedRunnerCopy.AVAILABLE_BODY, isOwner, update.current)
-                "updating" -> Card("updating", true, ManagedRunnerCopy.restartingTitle(build), RunnerCopy.UPDATE_TAG_RESTARTING,
-                    pendingTurns?.takeIf { it > 0 }?.let(RunnerCopy::updateRestartingBodyInterrupted) ?: RunnerCopy.UPDATE_RESTARTING_BODY,
+                "available" -> Card("available", false, ManagedRunnerCopy.availableTitle(capitalized(build), l10n), l10n.t(Settings.runnerUpdateTagAvailable),
+                    l10n.t(Settings.managedUpdateAvailableBody), isOwner, update.current)
+                "updating" -> Card("updating", true, ManagedRunnerCopy.restartingTitle(build, l10n), l10n.t(Settings.runnerUpdateTagRestarting),
+                    pendingTurns?.takeIf { it > 0 }?.let { RunnerCopy.updateRestartingBodyInterrupted(it, l10n) } ?: l10n.t(Settings.runnerUpdateRestartingBody),
                     false, update.current)
                 else -> null
             }
         }
         if (updated == null || nowMs - updated.at > RunnerCopy.UPDATE_TAG_UPDATED_HOURS * 3_600_000L || updated.at - nowMs > 60_000) return null
-        return Card("updated", false, ManagedRunnerCopy.updatedTitle(buildName(updated.build, zone)), ManagedRunnerCopy.TAG_UPDATED,
-            RunnerCopy.updateUpdatedBody(updated.tookSeconds?.let(RunnerCopy::updateTook), updated.interruptedTurns), false, updated.build)
+        return Card("updated", false, ManagedRunnerCopy.updatedTitle(buildName(updated.build, zone, l10n), l10n), l10n.t(Settings.managedUpdateTagUpdated),
+            RunnerCopy.updateUpdatedBody(updated.tookSeconds?.let { RunnerCopy.updateTook(it, l10n) }, updated.interruptedTurns, l10n), false, updated.build)
     }
 
     /** What follows one status read after another: an update that was on its way and is gone with the runner READY has finished. */
@@ -146,21 +149,22 @@ internal object ManagedRunnerUpdateLogic {
     /** The confirmation for a busy runner: the turns and background jobs the 409 named. */
     data class Confirmation(val title: String, val body: String, val turns: List<String>, val jobsNote: String, val confirm: String, val build: ManagedBuild)
 
-    fun confirmation(busy: ManagedBusy, build: ManagedBuild, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Confirmation {
-        val name = buildName(build, zone)
+    fun confirmation(busy: ManagedBusy, build: ManagedBuild, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): Confirmation {
         val turns = busy.turns.map { turn ->
-            val shown = turn.title?.trim()?.takeIf { it.isNotEmpty() } ?: RunnerCopy.UPDATE_UNTITLED_TURN
+            val shown = turn.title?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Settings.runnerUpdateUntitledTurn)
             val started = isoMs(turn.startedAt) ?: return@map shown
-            shown + RunnerCopy.SEP + RunnerCopy.updateTurnRunning(RunnerPage.updateWaited(maxOf(0L, (nowMs - started) / 60_000).toInt()))
+            shown + RunnerCopy.SEP + RunnerCopy.updateTurnRunning(ran(maxOf(0L, (nowMs - started) / 60_000).toInt(), l10n), l10n)
         }
         val count = busy.turns.size
-        return Confirmation(
-            ManagedRunnerCopy.nowTitle(RunnerCopy.MANAGED_RUNNER_LABEL),
-            when (count) { 0 -> ManagedRunnerCopy.nowBodyNone(name); 1 -> ManagedRunnerCopy.nowBodyOne(name); else -> ManagedRunnerCopy.nowBodyMany(name) },
-            turns,
-            if (busy.backgroundJobs > 0) ManagedRunnerCopy.nowJobs(busy.backgroundJobs, if (busy.backgroundJobs == 1) "background job" else "background jobs")
-            else ManagedRunnerCopy.NOW_SERVICES,
-            ManagedRunnerCopy.nowConfirm(count), build)
+        return Confirmation(ManagedRunnerCopy.nowTitle(l10n.t(Settings.managedRunnerLabel), l10n), ManagedRunnerCopy.nowBody(count, buildName(build, zone, l10n), l10n),
+            turns, ManagedRunnerCopy.nowJobs(maxOf(0, busy.backgroundJobs), l10n), ManagedRunnerCopy.nowConfirm(count, l10n), build)
+    }
+
+    /** How long a turn has run, as the runner's own card counts a wait: `38 min`, `1 h 52 min`, `2 h`. */
+    private fun ran(minutes: Int, l10n: OrbitL10n) = when {
+        minutes < 60 -> l10n.t(Settings.runnerUpdateWaitedMinutes, mapOf("minutes" to minutes))
+        minutes % 60 == 0 -> l10n.t(Settings.runnerUpdateWaitedHours, mapOf("hours" to minutes / 60))
+        else -> l10n.t(Settings.runnerUpdateWaitedHoursMinutes, mapOf("hours" to minutes / 60, "minutes" to minutes % 60))
     }
 
     /** The busy answer inside a refused Update Now, or null for any other failure. */

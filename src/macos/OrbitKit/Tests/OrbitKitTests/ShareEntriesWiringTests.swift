@@ -117,12 +117,12 @@ final class ShareEntriesWiringTests: XCTestCase {
         // The Mac heads the conversation itself, as the web does (docs/mocks/macos-web-alignment, session row
         // "Header"): Share is a button of its own beside ⋯ in that header, not a window-toolbar item.
         let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {",
-                            to: ".help(\"Share a read-only link to this session\")")
+                            to: ".help(l10n.t(OrbitL10n.Sessions.transcriptShareHint))")
         XCTAssertEqual(try branches(of: "@ViewBuilder private var macHeader: some View {", in: console), ["os(macOS)"],
                        "the header is the macOS half of the nav bar's menu")
         XCTAssertTrue(mac.contains("Button { showShare = true }"))
         XCTAssertTrue(mac.contains("SessionHeaderShareIcon()"))
-        XCTAssertTrue(mac.contains(".accessibilityLabel(\"Share session\")"))
+        XCTAssertTrue(mac.contains(".accessibilityLabel(l10n.t(OrbitL10n.Sessions.listShareSession))"))
         XCTAssertTrue(mac.contains("sessionMenu(session)"), "⋯ beside Share")
         XCTAssertTrue(mac.contains("HStack(spacing: 14)"), "web's 14pt gap between ⋯ and Share")
         XCTAssertTrue(mac.contains(".frame(width: 30, height: 30)"), "web's 30×30 Share button")
@@ -145,10 +145,10 @@ final class ShareEntriesWiringTests: XCTestCase {
                        "the phone's nav bar and the Mac's header open the one menu")
         XCTAssertTrue(menu.contains("OrbitMenu("))
         XCTAssertTrue(menu.contains("showShare = true"))
-        XCTAssertEqual(try branches(of: "OrbitMenuAction(SharePanelCopy.share",
+        XCTAssertEqual(try branches(of: "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction)",
                                     in: console), ["os(iOS)"],
                        "the phone's menu holds Share…; on the Mac it is the button beside the menu")
-        XCTAssertTrue(menu.contains(".accessibilityLabel(\"Session actions\")"))
+        XCTAssertTrue(menu.contains(".accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))"))
 
         // One sheet, presented on both platforms by whichever button set the flag, and it is the
         // ShareSheet: nothing else is presented between the flag's sheet and the ShareSheet it builds.
@@ -192,7 +192,7 @@ final class ShareEntriesWiringTests: XCTestCase {
             XCTAssertFalse(trash.contains(action), "Trash cannot offer \(action)")
         }
         XCTAssertFalse(menu.contains("appModel.purgeSession("), "the menu only requests confirmation")
-        let confirmation = try slice(console, from: ".orbitConfirmation(\"Delete permanently?\"",
+        let confirmation = try slice(console, from: ".orbitConfirmation(l10n.t(OrbitL10n.Sessions.listDeletePermanentlyTitle)",
                                      to: "} message: {")
         XCTAssertTrue(confirmation.contains("appModel.purgeSession(sessionID)"))
         XCTAssertTrue(confirmation.contains("role: .destructive"))
@@ -203,7 +203,7 @@ final class ShareEntriesWiringTests: XCTestCase {
     func testTheIOSSessionMenuUsesSessionCapabilitiesAndPreservesConversationNavigation() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
-        let complete = try slice(menu, from: "OrbitMenuAction(\"Complete Session\"", to: "appModel.completeSession(session.id)")
+        let complete = try slice(menu, from: "OrbitMenuAction(l10n.t(OrbitL10n.Macos.completeSession)", to: "appModel.completeSession(session.id)")
         XCTAssertTrue(complete.contains("disabled: session.capabilities?.canComplete == false"), "Complete follows the server's capability")
         XCTAssertTrue(menu.contains("appModel.deleteSession(session.id)"), "Delete remains a soft delete")
         // A wide shell opens that task over the conversation instead of switching sections
@@ -219,8 +219,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
         let copy = try slice(menu, from: "if let url = appModel.sessionWebURL(session.id) {",
-                             to: "appModel.showToast(SharePanelCopy.linkCopied)")
-        XCTAssertTrue(copy.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
+                             to: "appModel.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))")
+        XCTAssertTrue(copy.contains("OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle),"))
         XCTAssertTrue(copy.contains("PlatformPasteboard.copyString(url.absoluteString)"))
         XCTAssertFalse(copy.contains("showShare = true"))
         XCTAssertFalse(menu.contains("ShareLink("))
@@ -251,12 +251,12 @@ final class ShareEntriesWiringTests: XCTestCase {
 
         // One action, compiled for iOS alone, and none in Trash.
         let share = try slice(actions, from: "private var shareAction: RowSwipeAction? {", to: "\n    }")
-        let made = "RowSwipeAction(title: \"Share\", systemImage: \"square.and.arrow.up\", tint: .blue, perform: onShare)"
+        let made = "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare), systemImage: \"square.and.arrow.up\", tint: .blue, perform: onShare)"
         XCTAssertTrue(share.contains(made), "blue, square.and.arrow.up, running what the list handed over")
         XCTAssertEqual(try branches(of: made, in: actions), ["os(iOS)"], "the Mac's rows have no Share")
         XCTAssertTrue(share.contains("guard !isTrash, let onShare else { return nil }"),
                       "a trashed session can't be shared")
-        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: \"Share\"").count - 1, 1,
+        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare)").count - 1, 1,
                        "the swipe and the menu draw the same one")
 
         // Swiped left it sits inside Delete and Move: a side lists its actions from the screen edge
@@ -274,7 +274,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         let menu = try slice(actions, from: "@ViewBuilder private var menu: some View {", to: "\n    }")
         let item = try slice(menu, from: "if let shareAction {", to: "Divider()")
         XCTAssertTrue(item.contains("Button(action: shareAction.perform)"))
-        XCTAssertTrue(item.contains("Label(SharePanelCopy.share, systemImage: shareAction.systemImage)"))
+        XCTAssertTrue(item.contains("Label(l10n.t(OrbitL10n.Sessions.listShareEllipsis), systemImage: shareAction.systemImage)"))
 
         // The list holds the sheet, iOS only like the action, and builds the session page's panel for
         // the row it was handed. The list's rows (the Mac's too, which draws the same rows) hand one

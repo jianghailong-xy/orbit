@@ -2,8 +2,8 @@ import SwiftUI
 import OrbitKit
 
 // What a session asked the owner to do, drawn in the conversation that asked: pending it is the
-// whole request, ended it is one line saying how, who and when. Every word comes from OrbitKit's
-// `OwnerRequests`; web parity: `components/OwnerRequestCard.tsx`.
+// whole request, ended it is one line saying how, who and when. Every word is a catalog key, directly or
+// through OrbitKit's `OwnerRequests`; web parity: `components/OwnerRequestCard.tsx`.
 
 private extension Color {
     static let ownerRequestAccent = Color.orange
@@ -46,6 +46,7 @@ struct OwnerRequestContent: View {
 
 /// A pending request, whole: panel 1 of the owner-action board.
 struct OwnerRequestCard: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let model: OwnerRequestsModel
     /// The request as it was filed; `request` below is what the card draws.
@@ -102,9 +103,9 @@ struct OwnerRequestCard: View {
         _maxValue = State(initialValue: max(1, request.changeSpec?.requested ?? 1))
     }
 
-    private var runner: String { request.secretSpec.map { model.runnerName($0.runnerId) } ?? "this runner" }
+    private var runner: String { request.secretSpec.map { model.runnerName($0.runnerId) } ?? l10n.t(OrbitL10n.Sessions.ownerRequestThisRunner) }
     private var changeRunner: String {
-        request.changeSpec.map { model.runnerName($0.runnerId) } ?? "this runner"
+        request.changeSpec.map { model.runnerName($0.runnerId) } ?? l10n.t(OrbitL10n.Sessions.ownerRequestThisRunner)
     }
     private var grant: OwnerRequestSecretGrant? { request.kind == .secret ? request.secretGrant : nil }
     /// The keys of a request asking for several, as drawn (labels translated); nil for a single-key one.
@@ -117,12 +118,13 @@ struct OwnerRequestCard: View {
             Divider().overlay(Color.ownerRequestAccent.opacity(0.35))
             VStack(alignment: .leading, spacing: 12) {
                 if request.kind == .browserSignIn {
-                    Text(BrowserSignInCopy.eyebrow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestSignInEyebrow)).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 titleRow
                 // A landing policy change shows the change first and the coordinator's reason after it.
                 if !request.why.isEmpty && request.kind != .landingPolicyChange {
-                    Text(Self.markdown(request.kind == .browserSignIn ? "“\(request.why)”" : request.why))
+                    Text(Self.markdown(request.kind == .browserSignIn
+                                       ? l10n.t(OrbitL10n.Sessions.ownerRequestQuoted, ["text": .text(request.why)]) : request.why))
                         .font(.orbitProse)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -133,10 +135,10 @@ struct OwnerRequestCard: View {
                 facts
                 kindContent
                 if let hint = request.verifyHint {
-                    Text(OwnerRequests.verifyHint(hint)).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestHowToCheck, ["hint": .text(hint)])).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if let failure {
-                    Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
+                    Label { Text(l10n.t(OrbitL10n.Sessions.ownerRequestNotRecordedDetail, ["error": .text(failure)])) } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
                     .font(.orbitLabel).foregroundStyle(.red)
@@ -148,7 +150,7 @@ struct OwnerRequestCard: View {
                 }
                 if declining { declineForm } else { actions }
                 if let unanswered = request.ifUnanswered {
-                    Text("\(Text(OwnerRequests.ifNobodyAnswers).bold()) \(unanswered)")
+                    Text("\(Text(l10n.t(OrbitL10n.Sessions.ownerRequestIfNobodyAnswers)).bold()) \(unanswered)")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -169,10 +171,10 @@ struct OwnerRequestCard: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(Color.ownerRequestAccent).frame(width: 8, height: 8)
-            Text(OwnerRequests.waitingOnYou).font(.orbitLabel.weight(.semibold))
+            Text(l10n.t(OrbitL10n.Sessions.ownerRequestWaitingOnYou)).font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(Color.ownerRequestAccent)
             Spacer(minLength: 8)
-            Text(OwnerRequests.askedLine(request)).font(.orbitLabel).foregroundStyle(.secondary)
+            Text(OwnerRequests.askedLine(request, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -181,7 +183,7 @@ struct OwnerRequestCard: View {
 
     private var titleRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(request.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(OwnerRequests.displayTitle(request, l10n: l10n)).font(.headline).fixedSize(horizontal: false, vertical: true)
             OwnerRequestKindTag(kind: request.kind)
         }
     }
@@ -191,7 +193,7 @@ struct OwnerRequestCard: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                 if !request.blocksTaskIds.isEmpty {
                     GridRow {
-                        Text(OwnerRequests.holdingUp).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestHoldingUp)).foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             ForEach(request.blocksTaskIds, id: \.self) { id in
                                 // Borderless/plain button rather than SwiftUI `Link`: inside the
@@ -203,7 +205,7 @@ struct OwnerRequestCard: View {
                                                                   overConsole: overConsole,
                                                                   overPage: opensTasksOverPage)
                                 } label: {
-                                    Text(model.taskTitle(id))
+                                    Text(model.taskTitle(id) ?? l10n.t(OrbitL10n.Sessions.ownerRequestTask))
                                         .padding(.horizontal, 8).padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.10), in: Capsule())
                                 }
@@ -215,13 +217,13 @@ struct OwnerRequestCard: View {
                 }
                 if let spec = request.secretSpec {
                     GridRow {
-                        Text(OwnerRequests.deliveredTo).foregroundStyle(.secondary)
-                        Text(keys.map { OwnerRequests.keysDestination($0, runner: runner) }
-                             ?? OwnerRequests.destination(spec, runner: runner)).textSelection(.enabled)
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestDeliveredTo)).foregroundStyle(.secondary)
+                        Text(keys.map { OwnerRequests.keysDestination($0, runner: runner, l10n: l10n) }
+                             ?? OwnerRequests.destination(spec, runner: runner, l10n: l10n)).textSelection(.enabled)
                     }
                     GridRow {
-                        Text(OwnerRequests.removed).foregroundStyle(.secondary)
-                        Text(OwnerRequests.removedText(request))
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestRemoved)).foregroundStyle(.secondary)
+                        Text(OwnerRequests.removedText(request, l10n: l10n))
                     }
                 }
             }
@@ -253,10 +255,10 @@ struct OwnerRequestCard: View {
             }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
-                if let from = BrowserSignInCopy.fromSessionLine(request) {
+                if let from = BrowserSignInCopy.fromSessionLine(request, l10n: l10n) {
                     Text(from).font(.orbitSubtext).foregroundStyle(.secondary)
                 }
-                Label { Text(BrowserSignInCopy.note) } icon: { Image(systemName: "lock.fill") }
+                Label { Text(l10n.t(OrbitL10n.Sessions.ownerRequestSignInNote)) } icon: { Image(systemName: "lock.fill") }
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -268,7 +270,7 @@ struct OwnerRequestCard: View {
     private func gitIdentity(_ facts: GitIdentityRequest) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(GitIdentityCopy.nameLabel).font(.orbitSubtext.weight(.semibold))
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestGitName)).font(.orbitSubtext.weight(.semibold))
                 TextField("", text: $gitName)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -276,11 +278,11 @@ struct OwnerRequestCard: View {
                     .textContentType(.name)
                     #endif
                     .focused($field, equals: .gitName)
-                    .accessibilityLabel(GitIdentityCopy.nameLabel)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestGitName))
                     .accessibilityIdentifier("owner-request-git-name")
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(GitIdentityCopy.emailLabel).font(.orbitSubtext.weight(.semibold))
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestGitEmail)).font(.orbitSubtext.weight(.semibold))
                 TextField("", text: $gitEmail)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -290,12 +292,12 @@ struct OwnerRequestCard: View {
                     .textInputAutocapitalization(.never)
                     #endif
                     .focused($field, equals: .gitEmail)
-                    .accessibilityLabel(GitIdentityCopy.emailLabel)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestGitEmail))
                     .accessibilityIdentifier("owner-request-git-email")
             }
-            Text(facts.whereSaved).font(.orbitLabel).foregroundStyle(.secondary)
+            Text(facts.whereSaved(l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let paused = facts.pausedLine {
+            if let paused = facts.pausedLine(l10n: l10n) {
                 Text(paused).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
@@ -307,19 +309,19 @@ struct OwnerRequestCard: View {
         let row = model.runnerRow(spec.runnerId)
         let live = row?.maxConcurrent ?? spec.before
         return VStack(alignment: .leading, spacing: 8) {
-            Text(ChangeCopy.setting(changeRunner)).font(.orbitSubtext.weight(.semibold))
+            Text(ChangeCopy.setting(changeRunner, l10n: l10n)).font(.orbitSubtext.weight(.semibold))
             HStack(spacing: 10) {
                 Text("\(live)").font(.orbitControl).foregroundStyle(.secondary)
                 Text("→").foregroundStyle(.secondary)
                 changeStepper
                 if let running = row?.activeSessions {
-                    Text(ChangeCopy.runningNow(running)).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(ChangeCopy.runningNow(running, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
             if live != spec.before {
-                Text(ChangeCopy.wasWhenAsked(spec.before)).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(ChangeCopy.wasWhenAsked(spec.before, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
-            if let effect = ChangeCopy.effect(value: maxValue, live: live) {
+            if let effect = ChangeCopy.effect(value: maxValue, live: live, l10n: l10n) {
                 Text(effect).font(.orbitLabel).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -330,7 +332,7 @@ struct OwnerRequestCard: View {
         Stepper(value: $maxValue, in: 1...999) {
             Text("\(maxValue)").font(.orbitControl.monospacedDigit()).frame(minWidth: 28, alignment: .trailing)
         }
-        .accessibilityLabel(ChangeCopy.numberLabel)
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestMaxConcurrent))
         .accessibilityIdentifier("owner-request-change-stepper")
         #else
         // A − / + stepper with no keyboard.
@@ -339,13 +341,13 @@ struct OwnerRequestCard: View {
                 Image(systemName: "minus").frame(width: 40, height: 36)
             }
             .disabled(maxValue <= 1)
-            .accessibilityLabel("Decrease")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestChangeDecrease))
             Text("\(maxValue)").font(.orbitControl.monospacedDigit()).frame(minWidth: 36)
                 .accessibilityIdentifier("owner-request-change-value")
             Button { maxValue = min(999, maxValue + 1) } label: {
                 Image(systemName: "plus").frame(width: 40, height: 36)
             }
-            .accessibilityLabel("Increase")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestChangeIncrease))
         }
         .buttonStyle(.plain)
         .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
@@ -364,7 +366,7 @@ struct OwnerRequestCard: View {
                             HStack(spacing: 6) {
                                 Text(option.label).font(.orbitControl)
                                 if request.recommendedOption == index {
-                                    Text("Recommended").font(.orbitMeta).foregroundStyle(.secondary)
+                                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestRecommended)).font(.orbitMeta).foregroundStyle(.secondary)
                                 }
                             }
                             if let description = option.description {
@@ -386,8 +388,8 @@ struct OwnerRequestCard: View {
     }
 
     private var placeholder: String {
-        if (request.options ?? []).isEmpty { return OwnerRequests.yourAnswer }
-        return chosen != nil ? OwnerRequests.addNote : OwnerRequests.ownAnswer
+        if (request.options ?? []).isEmpty { return l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer) }
+        return l10n.t(chosen != nil ? OrbitL10n.Sessions.ownerRequestAddNote : OrbitL10n.Sessions.ownerRequestOwnAnswer)
     }
 
     @ViewBuilder private var secret: some View {
@@ -399,7 +401,7 @@ struct OwnerRequestCard: View {
     /// The red box of a multi-key delivery that failed: which key did not reach the runner, then the reason and what to do.
     private func keysFailed(_ grant: OwnerRequestSecretGrant, _ count: Int, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count)).bold()
+            Text(OwnerRequests.keysDeliveryFailed(grant.failedKey, runner: runner, count: count, l10n: l10n)).bold()
             Text(detail)
         }
         .font(.orbitLabel).foregroundStyle(.red)
@@ -411,25 +413,27 @@ struct OwnerRequestCard: View {
     @ViewBuilder private func secretKeys(_ keys: [OwnerRequestSecretKey]) -> some View {
         if let grant, grant.state == .pendingDelivery {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.keysOnItsWay(keys.count, runner: runner), systemImage: "clock").font(.orbitSubtext)
+                Label(OwnerRequests.keysOnItsWay(keys.count, runner: runner, l10n: l10n), systemImage: "clock").font(.orbitSubtext)
                 if !grant.runnerOnline {
-                    Text(OwnerRequests.runnerOfflineKeys(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestOfflineKeys, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
         } else if let grant, grant.state == .removing, grant.endReason == "DELIVERY_FAILED" {
             // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
-            keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedWhileRemoving(grant, runner: runner, count: keys.count))
+            keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedWhileRemoving(
+                grant, runner: runner, count: keys.count, l10n: l10n))
         } else if let grant, grant.state == .removing {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.grantLine(grant, runner: runner) ?? "", systemImage: "clock").font(.orbitSubtext)
-                Text(OwnerRequests.reenterKeysAfterRemoval(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "", systemImage: "clock").font(.orbitSubtext)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestReenterKeys, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if let grant, grant.state == .removed, grant.endReason == "DELIVERY_FAILED" {
-                    keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedDetail(grant, count: keys.count))
+                    keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedDetail(
+                        grant, count: keys.count, l10n: l10n))
                 } else if OwnerRequests.removalToTell(grant), let grant {
-                    Text(OwnerRequests.grantLine(grant, runner: runner) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(keys.enumerated()), id: \.offset) { index, key in
@@ -439,13 +443,19 @@ struct OwnerRequestCard: View {
                 }
                 .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.25)))
-                Label { Text(OwnerRequests.secretKeysNotice(keys, runner: runner)) } icon: {
+                Label { Text(OwnerRequests.secretKeysNotice(keys, runner: runner, l10n: l10n)) } icon: {
                     Image(systemName: "lock.fill")
                 }
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// "Using saved “DeepSeek”": the saved secret a key's field is filled from.
+    private func usingSaved(_ savedID: String) -> String {
+        let label = model.savedSecrets.first { $0.id == savedID }?.label ?? l10n.t(OrbitL10n.Sessions.ownerRequestSavedFallback)
+        return l10n.t(OrbitL10n.Sessions.ownerRequestUsingSaved, ["label": .text(label)])
     }
 
     /// One key's draft, read and written by index; a draft the card does not hold yet starts empty.
@@ -471,13 +481,13 @@ struct OwnerRequestCard: View {
                 Spacer(minLength: 0)
                 if draft.wrappedValue.body != nil {
                     Image(systemName: "checkmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.green)
-                        .accessibilityLabel("Filled")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestKeyFilled))
                 }
             }
             if let savedID = draft.wrappedValue.savedID {
-                let using = Text(OwnerRequests.usingSaved(model.savedSecrets.first { $0.id == savedID }?.label ?? "secret"))
+                let using = Text(usingSaved(savedID))
                     .font(.orbitSubtext)
-                let instead = Button(OwnerRequests.enterKeyInstead) { draft.wrappedValue.savedID = nil }
+                let instead = Button(l10n.t(OrbitL10n.Sessions.ownerRequestEnterKeyInstead)) { draft.wrappedValue.savedID = nil }
                     .buttonStyle(.borderless)
                 // One line when it fits; on a narrow phone the link goes under rather than breaking the saved name.
                 ViewThatFits(in: .horizontal) {
@@ -485,7 +495,7 @@ struct OwnerRequestCard: View {
                     VStack(alignment: .leading, spacing: 4) { using; instead }
                 }
             } else {
-                SecureField(OwnerRequests.keyPlaceholder, text: draft.value)
+                SecureField(l10n.t(OrbitL10n.Sessions.ownerRequestKeyPlaceholder), text: draft.value)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     #if os(iOS)
@@ -495,7 +505,7 @@ struct OwnerRequestCard: View {
                     .accessibilityIdentifier("owner-request-secret-\(index)")
                 if !model.savedSecrets.isEmpty {
                     FlowLayout(spacing: 6) {
-                        Text(OwnerRequests.useSavedPrefix).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestUseSavedPrefix)).font(.orbitLabel).foregroundStyle(.secondary)
                         ForEach(model.savedSecrets) { saved in
                             Button {
                                 draft.wrappedValue.value = ""
@@ -511,13 +521,13 @@ struct OwnerRequestCard: View {
                         }
                     }
                 }
-                Toggle(OwnerRequests.saveToAccount, isOn: draft.save)
+                Toggle(l10n.t(OrbitL10n.Sessions.ownerRequestSaveToAccount), isOn: draft.save)
                     .font(.orbitLabel)
                     #if os(macOS)
                     .toggleStyle(.checkbox)
                     #endif
                 if draft.wrappedValue.save {
-                    TextField(OwnerRequests.saveAsPlaceholder, text: draft.saveAs)
+                    TextField(l10n.t(OrbitL10n.Sessions.ownerRequestSaveAs), text: draft.saveAs)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                 }
@@ -529,35 +539,35 @@ struct OwnerRequestCard: View {
     @ViewBuilder private var singleSecret: some View {
         if let spec = request.secretSpec, let grant, grant.state == .pendingDelivery {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.onItsWay(runner), systemImage: "clock").font(.orbitSubtext)
+                Label(l10n.t(OrbitL10n.Sessions.ownerRequestKeyOnItsWay, ["runner": .text(runner)]), systemImage: "clock").font(.orbitSubtext)
                 if !grant.runnerOnline {
-                    Text(OwnerRequests.runnerOffline(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestOfflineKey, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
             .accessibilityLabel(spec.name)
         } else if let grant, grant.state == .removing {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.grantLine(grant, runner: runner) ?? "", systemImage: "clock").font(.orbitSubtext)
-                Text(OwnerRequests.reenterAfterRemoval(runner)).font(.orbitLabel).foregroundStyle(.secondary)
+                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "", systemImage: "clock").font(.orbitSubtext)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestReenterKey, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
             }
         } else if let spec = request.secretSpec {
             VStack(alignment: .leading, spacing: 8) {
                 if grant?.state == .removed, grant?.endReason == "DELIVERY_FAILED" {
-                    Label(OwnerRequests.deliveryFailed(runner), systemImage: "exclamationmark.triangle.fill")
+                    Label(l10n.t(OrbitL10n.Sessions.ownerRequestKeyDidNotReach, ["runner": .text(runner)]), systemImage: "exclamationmark.triangle.fill")
                         .font(.orbitLabel).foregroundStyle(.red)
                 } else if OwnerRequests.removalToTell(grant), let grant {
-                    Text(OwnerRequests.grantLine(grant, runner: runner) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Text(spec.name).font(.orbitSubtext.weight(.semibold))
                 if let savedID = draft.savedID {
                     HStack(spacing: 8) {
-                        Text(OwnerRequests.usingSaved(model.savedSecrets.first { $0.id == savedID }?.label ?? "secret"))
+                        Text(usingSaved(savedID))
                             .font(.orbitSubtext)
-                        Button(OwnerRequests.enterKeyInstead) { draft.savedID = nil }
+                        Button(l10n.t(OrbitL10n.Sessions.ownerRequestEnterKeyInstead)) { draft.savedID = nil }
                             .buttonStyle(.borderless)
                     }
                 } else {
-                    SecureField(OwnerRequests.keyPlaceholder, text: $draft.value)
+                    SecureField(l10n.t(OrbitL10n.Sessions.ownerRequestKeyPlaceholder), text: $draft.value)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         #if os(iOS)
@@ -565,18 +575,18 @@ struct OwnerRequestCard: View {
                         #endif
                         .focused($field, equals: .secret)
                         .accessibilityIdentifier("owner-request-secret")
-                    Toggle(OwnerRequests.saveToAccount, isOn: $draft.save)
+                    Toggle(l10n.t(OrbitL10n.Sessions.ownerRequestSaveToAccount), isOn: $draft.save)
                         .font(.orbitLabel)
                         #if os(macOS)
                         .toggleStyle(.checkbox)
                         #endif
                     if draft.save {
-                        TextField(OwnerRequests.saveAsPlaceholder, text: $draft.saveAs)
+                        TextField(l10n.t(OrbitL10n.Sessions.ownerRequestSaveAs), text: $draft.saveAs)
                             .textFieldStyle(.roundedBorder)
                             .autocorrectionDisabled()
                     }
                 }
-                Label { Text(OwnerRequests.secretNotice(spec, runner: runner)) } icon: {
+                Label { Text(OwnerRequests.secretNotice(spec, runner: runner, l10n: l10n)) } icon: {
                     Image(systemName: "lock.fill")
                 }
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -612,7 +622,7 @@ struct OwnerRequestCard: View {
                 dismissReview()
                 onChat(request)
             } label: {
-                Text(Approvals.chatAction).approvalActionLabel()
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("owner-request-chat")
@@ -622,12 +632,13 @@ struct OwnerRequestCard: View {
     @ViewBuilder private var doors: some View {
             if grant?.state == .pendingDelivery {
                 Button { run { try await model.cancelSecret(request) } } label: {
-                    Text(OwnerRequests.cancel).approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestCancel)).approvalActionLabel()
                 }
                 .buttonStyle(.bordered).disabled(busy)
             } else {
                 Button { pressPrimary() } label: {
-                    Text(keys.map { OwnerRequests.provideKeys($0.count) } ?? OwnerRequests.primaryLabel(request.kind))
+                    Text(keys.map { OwnerRequests.provideKeys($0.count, l10n: l10n) }
+                         ?? OwnerRequests.primaryLabel(request.kind, l10n: l10n))
                         .bold().approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
@@ -643,7 +654,7 @@ struct OwnerRequestCard: View {
                         draft.save = false
                         draft.savedID = saved.id
                     } label: {
-                        Text(OwnerRequests.useSaved(saved.label)).approvalActionLabel()
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestUseSaved, ["label": .text(saved.label)])).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
                 }
@@ -651,21 +662,21 @@ struct OwnerRequestCard: View {
     }
 
     @ViewBuilder private var exits: some View {
-            Button(OwnerRequests.declineLabel(request.kind)) {
+            Button(OwnerRequests.declineLabel(request.kind, l10n: l10n)) {
                 declining = true
                 field = .reason
             }
             .buttonStyle(.borderless).disabled(closed)
             Spacer(minLength: 0)
             OrbitMenu(align: .trailing, minWidth: 180) {
-                for choice in OwnerRequests.snoozeChoices(request) {
+                for choice in OwnerRequests.snoozeChoices(request, l10n: l10n) {
                     OrbitMenuAction(choice.label, systemImage: "clock") {
                         model.snooze(request.id, for: choice.seconds)
                     }
                 }
             } label: { isOpen in
                 HStack(spacing: 4) {
-                    Text(OwnerRequests.remindLater)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestRemindLater))
                     Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                 }
                 .font(.orbitLabel)
@@ -692,14 +703,14 @@ struct OwnerRequestCard: View {
                         await appModel.wiki?.loadSpaces()
                     }
                 } label: {
-                    Text(OwnerRequests.primaryLabel(request.kind)).bold().approvalActionLabel()
+                    Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold().approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed)
                 .accessibilityIdentifier("owner-request-primary")
                 Button { changingSettings = true } label: {
-                    Text(WikiStartCopy.changeSettings).approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || closed || appModel.wiki == nil)
@@ -707,20 +718,21 @@ struct OwnerRequestCard: View {
                 chat
             }
             HStack(spacing: 12) {
-                Button(WikiStartCopy.notHere) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }
+                // The reason goes to the agent in English whatever language the button is in.
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }
                     .buttonStyle(.borderless)
                     .disabled(busy || closed)
                     .accessibilityIdentifier("owner-request-not-here")
                 Spacer(minLength: 0)
                 OrbitMenu(align: .trailing, minWidth: 180) {
-                    for choice in OwnerRequests.snoozeChoices(request) {
+                    for choice in OwnerRequests.snoozeChoices(request, l10n: l10n) {
                         OrbitMenuAction(choice.label, systemImage: "clock") {
                             model.snooze(request.id, for: choice.seconds)
                         }
                     }
                 } label: { isOpen in
                     HStack(spacing: 4) {
-                        Text(OwnerRequests.remindLater)
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestRemindLater))
                         Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
                     }
                     .font(.orbitLabel)
@@ -757,20 +769,20 @@ struct OwnerRequestCard: View {
                         openURL(url)
                     }
                 } label: {
-                    Text(BrowserSignInCopy.openBrowser).bold().approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestOpenBrowser)).bold().approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
                 Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {
-                    Text(BrowserSignInCopy.imSignedIn).approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestImSignedIn)).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || closed)
                 .accessibilityIdentifier("owner-request-signed-in")
                 Button { run { try await model.decline(request, reason: BrowserSignInCopy.notNow) } } label: {
-                    Text(BrowserSignInCopy.notNow).approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestNotNow)).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || closed)
@@ -783,12 +795,12 @@ struct OwnerRequestCard: View {
 
     private var declineForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(OwnerRequests.declinePrompt, text: $reason, axis: .vertical)
+            TextField(l10n.t(OrbitL10n.Sessions.ownerRequestDeclinePrompt), text: $reason, axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
                 .focused($field, equals: .reason)
             HStack(spacing: 12) {
-                Button(OwnerRequests.declineButton) {
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestDecline)) {
                     let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
                     func decline(asWritten: Bool) {
                         run(resend: decline) { try await model.decline(request, reason: why, sendAsWritten: asWritten) }
@@ -797,7 +809,7 @@ struct OwnerRequestCard: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy || closed || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(OwnerRequests.keepIt) { declining = false }.buttonStyle(.borderless)
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt)) { declining = false }.buttonStyle(.borderless)
             }
         }
     }
@@ -871,6 +883,7 @@ struct OwnerRequestCard: View {
 /// What a WIKI_CREATE card will make (docs/wiki-explicit-creation-design.md §3.6, board 46 part 3): the repository,
 /// the asking session's workspace it reads it from — offline when its runner is — and the maintenance it starts with.
 struct OwnerRequestWikiCreateFacts: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let request: OwnerRequest
 
@@ -880,22 +893,25 @@ struct OwnerRequestWikiCreateFacts: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
             if let repository = facts.repository {
                 GridRow {
-                    Text(WikiStartCopy.cardRepository).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiRepository)).foregroundStyle(.secondary)
                     Text(repository).textSelection(.enabled)
                 }
             }
             GridRow {
-                Text(WikiStartCopy.cardReadsFrom).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiReadsFrom)).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     Text(facts.readsFrom ?? "—")
                     if facts.offline {
-                        Text(WikiStartCopy.workspaceOffline).font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiOffline)).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
             }
             GridRow {
-                Text(WikiStartCopy.cardMaintenance).foregroundStyle(.secondary)
-                Text(facts.maintenance)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenance)).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenanceOn, [
+                    "runs": .number(WikiMaintenanceSettings.default.dailyRunLimit),
+                    "days": .number(WikiMaintenanceSettings.default.lookbackDays ?? 0),
+                ]))
             }
         }
         .font(.orbitSubtext)
@@ -903,9 +919,10 @@ struct OwnerRequestWikiCreateFacts: View {
 }
 
 struct OwnerRequestKindTag: View {
+    @Environment(\.l10n) private var l10n
     let kind: OwnerRequestKind
     var body: some View {
-        Text(OwnerRequests.kindTag(kind))
+        Text(OwnerRequests.kindTag(kind, l10n: l10n))
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -1073,6 +1090,7 @@ private struct OwnerRequestLandingPolicyDiffView: View {
 
 /// A manual step's list: each step's words, the address to open and the command to copy.
 struct OwnerRequestSteps: View {
+    @Environment(\.l10n) private var l10n
     let steps: [OwnerRequestStep]
     @State private var copied: Int?
     @Environment(\.openURL) private var openURL
@@ -1090,14 +1108,14 @@ struct OwnerRequestSteps: View {
                         if let link = step.link {
                             valueRow(link) {
                                 if let url = OwnerRequests.openableLink(link) {
-                                    Button("Open") { openURL(url) }
+                                    Button(l10n.t(OrbitL10n.Sessions.ownerRequestStepOpen)) { openURL(url) }
                                         .buttonStyle(.borderless).font(.orbitLabel.weight(.semibold))
                                 }
                             }
                         }
                         if let command = step.command {
                             valueRow(command) {
-                                Button(copied == index ? "Copied" : "Copy") {
+                                Button(l10n.t(copied == index ? OrbitL10n.Sessions.ownerRequestStepCopied : OrbitL10n.Sessions.ownerRequestStepCopy)) {
                                     PlatformPasteboard.copyString(command)
                                     copied = index
                                 }
@@ -1147,6 +1165,7 @@ extension EnvironmentValues {
 /// telling the agent under it — waiting, with Send now, sent in, or read — the device leaves the line
 /// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
+    @Environment(\.l10n) private var l10n
     let model: OwnerRequestsModel
     let request: OwnerRequest
     @Environment(\.resolutionTurns) private var resolutionTurns
@@ -1154,7 +1173,7 @@ struct OwnerRequestResolvedLine: View {
     @State private var failure: String?
 
     private var runner: String {
-        (request.secretSpec?.runnerId ?? request.changeSpec?.runnerId).map(model.runnerName) ?? "this runner"
+        (request.secretSpec?.runnerId ?? request.changeSpec?.runnerId).map { model.runnerName($0) } ?? l10n.t(OrbitL10n.Sessions.ownerRequestThisRunner)
     }
 
     private var icon: (String, Color) {
@@ -1171,21 +1190,22 @@ struct OwnerRequestResolvedLine: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon.0).foregroundStyle(icon.1).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(request.title).font(.orbitSubtext.weight(.semibold))
-                Text(OwnerRequests.outcomeLine(request, runner: runner)).font(.orbitLabel).foregroundStyle(.secondary)
-                if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) {
+                Text(OwnerRequests.displayTitle(request, l10n: l10n)).font(.orbitSubtext.weight(.semibold))
+                Text(OwnerRequests.outcomeLine(request, runner: runner, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+                if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 let progress = resolutionTurns?.progress[PublicID.toPublic(request.id)]
-                Text([OwnerRequests.byLine(request), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient) : nil]
+                Text([OwnerRequests.byLine(request, l10n: l10n),
+                      progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if let progress {
                     HStack(spacing: 0) {
-                        Text(progress.line { OwnerConfirmations.receiptTime($0) }).foregroundStyle(.secondary)
+                        Text(progress.line(time: { OwnerConfirmations.receiptTime($0) }, l10n: l10n)).foregroundStyle(.secondary)
                         if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
                             Text(" · ").foregroundStyle(.secondary)
-                            Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
+                            Button(l10n.t(OrbitL10n.Sessions.ownerRequestProgressSendNow)) { host.sendNow(turnId) }
                                 .buttonStyle(.borderless)
                                 .accessibilityIdentifier("owner-request-\(request.id)-send-now")
                         }
@@ -1196,7 +1216,7 @@ struct OwnerRequestResolvedLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if grant?.state == .active {
-                Button(OwnerRequests.revoke) {
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestRevoke)) {
                     busy = true
                     Task { @MainActor in
                         do { try await model.revokeSecret(request) } catch { failure = error.localizedDescription }
@@ -1215,6 +1235,7 @@ struct OwnerRequestResolvedLine: View {
 
 /// A request put off with Remind me later, folded until it comes back.
 struct OwnerRequestSnoozedLine: View {
+    @Environment(\.l10n) private var l10n
     let model: OwnerRequestsModel
     let request: OwnerRequest
     let until: Date
@@ -1222,10 +1243,10 @@ struct OwnerRequestSnoozedLine: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "clock").foregroundStyle(.secondary)
-            Text(request.title).font(.orbitSubtext).lineLimit(1)
+            Text(OwnerRequests.displayTitle(request, l10n: l10n)).font(.orbitSubtext).lineLimit(1)
             Spacer(minLength: 8)
-            Text(OwnerRequests.reminderLine(until)).font(.orbitLabel).foregroundStyle(.secondary)
-            Button(OwnerRequests.showNow) { model.wake(request.id) }.buttonStyle(.borderless).font(.orbitLabel)
+            Text(OwnerRequests.reminderLine(until, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+            Button(l10n.t(OrbitL10n.Sessions.ownerRequestShowNow)) { model.wake(request.id) }.buttonStyle(.borderless).font(.orbitLabel)
         }
         .padding(10)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.3)))

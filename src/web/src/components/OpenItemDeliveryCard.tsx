@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
 import type { OpenItemDeliveryCard as Delivery, OpenItemKind } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { AppLink } from './AppLink';
 import { revealOpenItemCard } from './DecisionRail';
 import { relTime } from './Transcript';
@@ -151,6 +152,7 @@ export function OpenItemDeliveryCard({
   /** The queued tail's status line, while the delivery still waits behind the running turn. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   const [allFiles, setAllFiles] = useState(false);
   const [cardMissing, setCardMissing] = useState(false);
   const files = allFiles ? card.files : card.files.slice(0, FILES_SHOWN);
@@ -223,7 +225,7 @@ export function OpenItemDeliveryCard({
             {taskHref && <AppLink to={taskHref}>Open the task ↗</AppLink>}
             {sessionHref && <AppLink to={sessionHref}>Open the failed session ↗</AppLink>}
         </div>
-        {ts ? <div className="oic-meta">{`${SENT_TO_COORDINATOR} · ${relTime(ts)}`}</div> : null}
+        {ts ? <div className="oic-meta">{`${SENT_TO_COORDINATOR} · ${relTime(ts, t)}`}</div> : null}
         {undelivered && (
           <div className="oic-undelivered">The session has not confirmed it received this.</div>
         )}

@@ -11,6 +11,7 @@ import { refreshSessionDiff } from '../api';
 import type { SessionChangedFile, SessionDetail, SessionFilePatch } from '../api';
 import { copyText } from '../lib/clipboard';
 import { commitFailureCopy } from '../lib/commitFailure';
+import { renderSegments, useLocale } from '../lib/locale';
 import { sessionDiffQuery, worktreeFileQuery } from '../lib/queries';
 import { isDrawnPicture } from '../lib/worktreeFile';
 import { useToast } from '../lib/toast';
@@ -162,6 +163,7 @@ export function SessionOutputs({
   /** Moves when something outside asks to open this session's diff (a Move result line's View changes). */
   openDiffSignal?: number;
 }) {
+  const { t, segments } = useLocale();
   // The machine the merge runs on, as the app names it (Orbit Cloud for the managed runner).
   const machineNameOf = useMachineName();
   const message = useToast();
@@ -194,8 +196,8 @@ export function SessionOutputs({
   const copy = (text: string, what: 'branch' | 'command') => {
     const [done, failed] =
       what === 'branch'
-        ? ['Branch name copied', "Couldn't copy the branch name"]
-        : ['Command copied', "Couldn't copy the command"];
+        ? [t('sessions.consoleBranchCopied'), t('sessions.consoleBranchCopyFailed')]
+        : [t('auth.enrollCommandCopied'), t('auth.enrollCopyCommandFailed')];
     void copyText(text).then((ok) => (ok ? message.success(done) : message.error(failed)));
   };
 
@@ -329,7 +331,7 @@ export function SessionOutputs({
         onClick={() => (commits ? toggleCommits() : firstFile && setOpenFile(firstFile))}
         aria-expanded={commits ? commitsOpen : undefined}
       >
-        <Tooltip content="Copy branch name">
+        <Tooltip content={t('sessions.consoleCopyBranch')}>
           <button
             type="button"
             className="wt-branch"
@@ -357,8 +359,7 @@ export function SessionOutputs({
               <span className="wt-add">+{add}</span>
               <span className="wt-del">−{del}</span>
               <span className="wt-files">
-                · {files.length} {files.length === 1 ? 'file' : 'files'}
-                {showMerge ? ' · committed' : ''}
+                {t(showMerge ? 'sessions.consoleWorktreeFilesCommitted' : 'sessions.consoleWorktreeFiles', { count: files.length })}
               </span>
             </span>
             <span className="wt-spacer" />
@@ -387,7 +388,7 @@ export function SessionOutputs({
             recoveryFastForward && !recoveryOperating && (
               <button type="button" className="wt-merge-btn" disabled={merging}
                 onClick={(e) => { e.stopPropagation(); onRecoverMerge!('apply', recovery!.previewId); }}>
-                {merging ? 'Merging…' : `Merge into ${recovery!.targetBranch}`}
+                {merging ? t('sessions.transcriptBandMerging') : t('sessions.consoleMergeInto', { target: recovery!.targetBranch })}
               </button>
             )
           ) : (
@@ -442,11 +443,11 @@ export function SessionOutputs({
       {failed && (!detail.mergeRecovery || detail.commitStatus === 'error') && (
         <div className={`wt-merge wt-bar-fail${mergeFailShown ? ' wt-merge-inset' : ''}${mergeFailShown && onDismissMergeFailure ? ' wt-merge-closable' : ''}`}>
           {mergeFailShown && onDismissMergeFailure && (
-            <Tooltip content="Dismiss">
+            <Tooltip content={t('common.dismiss')}>
               <button
                 type="button"
                 className="wt-notice-close wt-merge-dismiss"
-                aria-label="Dismiss"
+                aria-label={t('common.dismiss')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDismissMergeFailure();
@@ -469,37 +470,35 @@ export function SessionOutputs({
               <Tooltip content={detail.mergeError ?? undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
                 <div className="wt-merge-head">
                   <ExclamationCircleFilled className="wt-commit-fail-icon" aria-hidden="true" />
-                  Merge conflict with {mergeTargetName}
+                  {t('sessions.consoleMergeConflictWith', { target: mergeTargetName })}
                 </div>
               </Tooltip>
               <div className="wt-merge-why">
-                The merge was aborted and nothing changed.{' '}
-                {onResolveInSession ? (
-                  <>
-                    Use <b>Resolve in session</b>, or resolve it by hand:
-                  </>
-                ) : (
-                  'Resolve it by hand:'
-                )}
+                {t('sessions.consoleMergeConflictAborted')}{' '}
+                {onResolveInSession
+                  ? renderSegments(segments('sessions.consoleMergeConflictUse', { action: t('common.resolveInSession') }), {
+                      0: (action) => <b>{action}</b>,
+                    })
+                  : t('sessions.consoleMergeConflictByHand')}
               </div>
               <ol className="wt-merge-steps">
                 <li>
                   <span className="wt-merge-step-n" aria-hidden="true">1</span>
-                  <span className="wt-merge-where">In the session’s worktree</span>
-                  <Tooltip content="Copy">
+                  <span className="wt-merge-where">{t('sessions.consoleMergeConflictInWorktree')}</span>
+                  <Tooltip content={t('settings.runnerCopy')}>
                     <code className="wt-merge-cmd" onClick={() => copy(manualRebaseCmd, 'command')}>
                       {manualRebaseCmd}
-                      <span className="wt-merge-cmd-copy" aria-hidden="true">Copy</span>
+                      <span className="wt-merge-cmd-copy" aria-hidden="true">{t('settings.runnerCopy')}</span>
                     </code>
                   </Tooltip>
                 </li>
                 <li>
                   <span className="wt-merge-step-n" aria-hidden="true">2</span>
-                  <span className="wt-merge-where">Then in the repo</span>
-                  <Tooltip content="Copy">
+                  <span className="wt-merge-where">{t('sessions.consoleMergeConflictInRepo')}</span>
+                  <Tooltip content={t('settings.runnerCopy')}>
                     <code className="wt-merge-cmd" onClick={() => copy(manualFfCmd, 'command')}>
                       {manualFfCmd}
-                      <span className="wt-merge-cmd-copy" aria-hidden="true">Copy</span>
+                      <span className="wt-merge-cmd-copy" aria-hidden="true">{t('settings.runnerCopy')}</span>
                     </code>
                   </Tooltip>
                 </li>
@@ -511,7 +510,7 @@ export function SessionOutputs({
             // The runner's message names what is in the way — that IS the next step.
             <Tooltip content={detail.mergeError ?? undefined} truncatedOnly>
               <span className="wt-merge-err">
-                {detail.mergeError || 'Merge failed — nothing was changed.'}
+                {detail.mergeError || t('sessions.consoleMergeFailedNothing')}
                 {mainCheckout?.actionsSupported && isFfClash(detail.mergeError) && (
                   <>
                     {' '}
@@ -563,13 +562,13 @@ export function isBlockingRepoState(state?: string | null): boolean {
 }
 
 /** How each blocking state reads to someone who never touched that checkout. */
-const REPO_STATE_LABEL: Record<string, string> = {
-  unmerged: 'an unresolved merge',
-  merge: 'an unfinished merge',
-  rebase: 'an unfinished rebase',
-  'cherry-pick': 'an unfinished cherry-pick',
-  revert: 'an unfinished revert',
-};
+const REPO_STATE_LABEL = {
+  unmerged: 'sessions.consoleRepoUnmerged',
+  merge: 'sessions.consoleRepoMerge',
+  rebase: 'sessions.consoleRepoRebase',
+  'cherry-pick': 'sessions.consoleRepoCherryPick',
+  revert: 'sessions.consoleRepoRevert',
+} as const;
 
 /**
  * The machine-level warning above the worktree bar.
@@ -589,20 +588,20 @@ function RepoWedgeNotice({
   onCleanUp?: () => void;
   busy?: boolean;
 }) {
-  const what = REPO_STATE_LABEL[health.state] ?? 'a half-finished git operation';
+  const { t } = useLocale();
+  const state = t(REPO_STATE_LABEL[health.state as keyof typeof REPO_STATE_LABEL] ?? 'sessions.consoleRepoOther');
   const paths = health.paths ?? [];
   const shown = paths.slice(0, 3);
   return (
     <div className="wt-bar wt-bar-wedged">
       <div className="wt-row">
         <span className="wt-warn">
-          ⚠ This machine’s checkout is stuck in {what} — merges are blocked for every session here,
-          not just this one.
+          {t('sessions.consoleRepoStuck', { state })}
         </span>
         <span className="wt-spacer" />
         {onCleanUp && (
           <button type="button" className="wt-enable" disabled={busy} onClick={onCleanUp}>
-            {busy ? 'Cleaning up…' : 'Clean up checkout'}
+            {t(busy ? 'sessions.consoleRepoCleaning' : 'sessions.consoleRepoCleanUp')}
           </button>
         )}
       </div>
@@ -611,7 +610,7 @@ function RepoWedgeNotice({
         {shown.length > 0 && (
           <span className="wt-wedge-files">
             {shown.join(', ')}
-            {paths.length > shown.length ? ` (+${paths.length - shown.length} more)` : ''}
+            {paths.length > shown.length ? t('sessions.consoleRepoMoreFiles', { count: String(paths.length - shown.length) }) : ''}
           </span>
         )}
       </div>
@@ -637,31 +636,30 @@ function SharedFolderNotice({
   initializing?: boolean;
   onClose?: () => void;
 }) {
-  const folder = path ? <code className="wt-notice-path">{path}</code> : 'This folder';
+  const { t, segments } = useLocale();
+  const folder = { 0: (name: ReactNode) => <code className="wt-notice-path">{name}</code> };
   return (
     <div className="wt-bar wt-bar-nogit">
       <div className="wt-row">
         <span className="wt-warn">
-          {notGit ? (
-            <>⚠ {folder} isn’t a git repository</>
-          ) : (
-            <>⚠ No branch for this session: it edits {path ? folder : 'the folder'} directly</>
-          )}
+          {path
+            ? renderSegments(segments(notGit ? 'sessions.consoleSharedFolderNotGit' : 'sessions.consoleSharedFolderNoBranch', { folder: path }), folder)
+            : t(notGit ? 'sessions.consoleSharedFolderNotGitHere' : 'sessions.consoleSharedFolderNoBranchHere')}
         </span>
         <span className="wt-spacer" />
         {onInitialize && (
           <button type="button" className="wt-enable" disabled={initializing} onClick={onInitialize}>
-            Initialize git…
+            {t('sessions.consoleSharedFolderInitialize')}
           </button>
         )}
         {onClose && (
           <Tooltip
-            content={notGit ? 'Keep it as a plain folder: turns off worktree isolation for this workspace' : 'Hide for this session'}
+            content={t(notGit ? 'sessions.consoleSharedFolderKeepHelp' : 'sessions.consoleSharedFolderHide')}
           >
             <button
               type="button"
               className="wt-notice-close"
-              aria-label={notGit ? 'Keep it as a plain folder' : 'Hide for this session'}
+              aria-label={t(notGit ? 'sessions.consoleSharedFolderKeep' : 'sessions.consoleSharedFolderHide')}
               onClick={onClose}
             >
               ✕
@@ -670,9 +668,7 @@ function SharedFolderNotice({
         )}
       </div>
       <div className="wt-row wt-notice-detail">
-        {notGit
-          ? 'Sessions here edit the folder directly: no branch or diff to review, and sessions running at the same time can overwrite each other’s changes.'
-          : 'The folder is a git repository, but git couldn’t add a worktree for this session. A repository with no commits has nothing to branch from.'}
+        {t(notGit ? 'sessions.consoleSharedFolderNotGitDetail' : 'sessions.consoleSharedFolderNoBranchDetail')}
       </div>
     </div>
   );
@@ -680,20 +676,18 @@ function SharedFolderNotice({
 
 /** What Initialize git… does, spelled out in its confirmation: the runner's `initGitRepo`, step by step. */
 export function InitializeGitSteps({ path, workspace }: { path?: string | null; workspace?: string | null }) {
+  const { t, segments } = useLocale();
+  const code = (words: ReactNode) => <code>{words}</code>;
   return (
     <div className="wt-init-steps">
       {path && <code className="wt-wedge-root">{path}</code>}
-      <p>When the next session starts in {workspace ? `“${workspace}”` : 'this workspace'}, Orbit will:</p>
+      <p>{workspace ? t('sessions.consoleSharedFolderWillIn', { workspace }) : t('sessions.consoleSharedFolderWillHere')}</p>
       <ul>
-        <li>
-          run <code>git init</code>
-        </li>
-        <li>
-          add a <code>.gitignore</code> for dependencies, build output and <code>.env</code> files, unless the folder has one
-        </li>
-        <li>commit the existing files as “orbit: baseline”. Nothing is pushed anywhere.</li>
+        <li>{renderSegments(segments('sessions.consoleSharedFolderStepInit'), { 0: code })}</li>
+        <li>{renderSegments(segments('sessions.consoleSharedFolderStepIgnore'), { 0: code, 1: code })}</li>
+        <li>{t('sessions.consoleSharedFolderStepCommit')}</li>
       </ul>
-      <p>Each new session then works on its own branch, with a diff you review and merge. This session keeps editing the folder directly.</p>
+      <p>{t('sessions.consoleSharedFolderAfter')}</p>
     </div>
   );
 }
@@ -712,12 +706,13 @@ function AdoptButton({
   busy?: boolean;
   onAdopt?: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <span className="wt-diverged">
       <Tooltip
-        content={`This worktree is on "${worktreeBranch}", which Orbit isn't tracking — the session tracks "${trackedBranch}". Adopt it to merge and diff the work on this branch.`}
+        content={t('sessions.consoleDivergedTip', { worktree: worktreeBranch, tracked: trackedBranch })}
       >
-        <span className="wt-diverged-label">⚠ On {worktreeBranch}</span>
+        <span className="wt-diverged-label">{t('sessions.consoleDivergedOn', { branch: worktreeBranch })}</span>
       </Tooltip>
       {onAdopt && (
         <button
@@ -729,7 +724,7 @@ function AdoptButton({
             onAdopt();
           }}
         >
-          {busy ? 'Adopting…' : 'Adopt'}
+          {t(busy ? 'sessions.consoleAdopting' : 'sessions.consoleAdopt')}
         </button>
       )}
     </span>
@@ -783,6 +778,7 @@ function MergeButton({
   onResolveInSession?: (target: string) => void;
   resolving?: boolean;
 }) {
+  const { t } = useLocale();
   // Local filter text for the merge-target dropdown. Declared before the early returns below to keep
   // hook order stable across the different button states.
   const [targetQuery, setTargetQuery] = useState('');
@@ -793,9 +789,9 @@ function MergeButton({
     // Annotate the target only when it's an unusual one — keep the common main/master merge clean.
     const elsewhere = mergeTarget && mergeTarget !== 'main' && mergeTarget !== 'master';
     return (
-      <Tooltip content={`Merged into ${mergeTarget || 'main'}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('sessions.consoleMergedInto', { target: mergeTarget || 'main' })} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="wt-merge-done">
-          ✓ Merged{elsewhere ? ` → ${mergeTarget}` : ''}
+          {elsewhere ? t('sessions.consoleMergedArrow', { target: mergeTarget }) : t('sessions.consoleMerged')}
         </span>
       </Tooltip>
     );
@@ -806,8 +802,8 @@ function MergeButton({
     const target = mergeTarget || 'main';
     const card = pullRequest ? pullRequestCard(pullRequest, target) : null;
     const number = pullRequest?.number != null ? ` #${pullRequest.number}` : '';
-    const label = card ? `${card.head}${card.stage === 'MERGED' ? '' : number}${card.right ? ` · ${card.right}` : ''}` : 'Pull request open';
-    const hint = card?.detail ?? `${target} requires a pull request. Orbit merges it once the branch's rules pass.`;
+    const label = card ? `${card.head}${card.stage === 'MERGED' ? '' : number}${card.right ? ` · ${card.right}` : ''}` : t('sessions.consoleMergePrOpen');
+    const hint = card?.detail ?? t('sessions.consolePrRequired', { target });
     const url = pullRequest?.url ?? null;
     return (
       <Tooltip content={hint} delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -831,9 +827,9 @@ function MergeButton({
     const landed =
       mergeTarget || (targets.includes('main') ? 'main' : targets.includes('master') ? 'master' : 'main');
     return (
-      <Tooltip content={`This branch is already in ${landed}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('sessions.consoleMergeAlreadyIn', { target: landed })} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="wt-merge-done">
-          ✓ In {landed}
+          {t('sessions.consoleMergeIn', { target: landed })}
         </span>
       </Tooltip>
     );
@@ -851,8 +847,8 @@ function MergeButton({
   // title so the actual cause is visible without opening the panel.
   const failureHint =
     status === 'conflict'
-      ? 'Merge conflict — aborted, working tree left clean. Resolve it from the panel below.'
-      : mergeError || 'Merge failed — see the panel below.';
+      ? t('sessions.consoleMergeConflictHint')
+      : mergeError || t('sessions.consoleMergeFailedHint');
   // Resolve-in-session has the workspace rebase the branch onto the merge target and fix the
   // conflicts — the only useful action after a *conflict*, whatever the target: the merge aborted
   // cleanly and moved neither tip, so retrying it replays the same rebase and conflicts
@@ -870,7 +866,7 @@ function MergeButton({
           <>
             {failureHint}
             <br />
-            Resume the session to have its workspace rebase onto {conflictTarget} and resolve it.
+            {t('sessions.consoleMergeConflictResume', { target: conflictTarget })}
           </>
         }
       >
@@ -883,7 +879,7 @@ function MergeButton({
             onResolveInSession(conflictTarget);
           }}
         >
-          {resolving ? 'Resuming…' : 'Resolve in session'}
+          {t(resolving ? 'sessions.consoleMergeResuming' : 'common.resolveInSession')}
         </button>
       </Tooltip>
     );
@@ -897,10 +893,10 @@ function MergeButton({
     selectedTarget && targets.includes(selectedTarget) ? selectedTarget : defaultTarget;
   const primaryTarget = failed ? (mergeTarget ?? undefined) : effectiveTarget;
   const primaryLabel = pending
-    ? 'Merging…'
+    ? t('sessions.transcriptBandMerging')
     : failed
-      ? `Retry merge to ${mergeTarget ?? defaultTarget ?? 'main'}`
-      : `Merge to ${effectiveTarget ?? 'main'}`;
+      ? t('sessions.consoleRetryMergeTo', { target: mergeTarget ?? defaultTarget ?? 'main' })
+      : t('sessions.approvalMergeTo', { branch: effectiveTarget ?? 'main' });
   const hasMenu = targets.length > 0 && !pending;
 
   const mainBtn = (
@@ -922,7 +918,7 @@ function MergeButton({
       {mainBtn}
     </Tooltip>
   ) : (
-    <Tooltip content={`Merge this branch into ${effectiveTarget ?? 'main'}`} side="top">
+    <Tooltip content={t('sessions.consoleMergeBranchInto', { target: effectiveTarget ?? 'main' })} side="top">
       {mainBtn}
     </Tooltip>
   );
@@ -940,7 +936,7 @@ function MergeButton({
     label: (
       <span className="wt-merge-target">
         <span className="wt-merge-target-name">{b}</span>
-        {b === effectiveTarget && <span className="wt-merge-target-tag">selected</span>}
+        {b === effectiveTarget && <span className="wt-merge-target-tag">{t('sessions.consoleMergeSelected')}</span>}
       </span>
     ),
     textValue: b,
@@ -964,7 +960,7 @@ function MergeButton({
         footer={
           visible.length > 0 && !showSearch ? undefined : (
             <>
-              {visible.length === 0 && <div className="wt-merge-menu-empty">No matching branches</div>}
+              {visible.length === 0 && <div className="wt-merge-menu-empty">{t('sessions.consoleMergeNoBranches')}</div>}
               {showSearch && (
                 <div className="wt-merge-menu-search">
                   <Input
@@ -972,7 +968,7 @@ function MergeButton({
                     autoFocus
                     allowClear
                     onClear={() => setTargetQuery('')}
-                    placeholder="Search branches…"
+                    placeholder={t('sessions.consoleMergeSearchBranches')}
                     value={targetQuery}
                     onChange={(e) => setTargetQuery(e.target.value)}
                   />
@@ -981,12 +977,12 @@ function MergeButton({
             </>
           )
         }
-        tooltip="Merge into another branch"
+        tooltip={t('sessions.consoleMergeElsewhere')}
         trigger={
           <button
             type="button"
             className={`wt-merge-caret${failed ? ' wt-merge-btn-failed' : ''}`}
-            aria-label="Choose a branch to merge into"
+            aria-label={t('sessions.consoleMergeChooseBranch')}
             onClick={(e) => e.stopPropagation()}
           >
             ▾
@@ -1011,6 +1007,7 @@ function CommitFailure({
   onResolveInSession?: () => void;
   resolving?: boolean;
 }) {
+  const { t } = useLocale();
   const [showGit, setShowGit] = useState(false);
   const copy = commitFailureCopy(error, summary);
   return (
@@ -1032,7 +1029,7 @@ function CommitFailure({
                 onResolveInSession();
               }}
             >
-              {resolving ? 'Resuming…' : 'Resolve in session'}
+              {t(resolving ? 'sessions.consoleMergeResuming' : 'common.resolveInSession')}
             </button>
           )}
           {copy.gitOutput && (
@@ -1045,7 +1042,7 @@ function CommitFailure({
                 setShowGit((shown) => !shown);
               }}
             >
-              {showGit ? 'Hide git output ▾' : 'Show git output ▸'}
+              {t(showGit ? 'sessions.consoleGitOutputHide' : 'sessions.consoleGitOutputShow')}
             </button>
           )}
         </div>
@@ -1073,14 +1070,15 @@ function CommitButton({
   turnActive?: boolean;
   onCommit?: () => void;
 }) {
+  const { t } = useLocale();
   if (!onCommit) return null;
   const pending = busy || status === 'pending';
   const failed = status === 'error';
-  const tip = turnActive && !pending
-    ? 'Wait for the current turn to finish before committing'
+  const tip = t(turnActive && !pending
+    ? 'sessions.consoleCommitTipWait'
     : failed
-      ? 'Commit failed — try again'
-      : 'Commit the worktree changes onto this branch';
+      ? 'sessions.consoleCommitTipFailed'
+      : 'sessions.consoleCommitTip');
   // The span takes the pointer while the button is disabled for a running turn, so the reason still shows.
   return (
     <Tooltip content={tip} side="top">
@@ -1095,7 +1093,7 @@ function CommitButton({
             onCommit();
           }}
         >
-          {pending ? 'Committing…' : failed ? 'Retry commit' : 'Commit'}
+          {t(pending ? 'sessions.consoleCommitting' : failed ? 'sessions.consoleRetryCommit' : 'sessions.approvalMergeCommit')}
         </button>
       </span>
     </Tooltip>
@@ -1280,6 +1278,7 @@ function TreeNodes({
   collapsed: (node: Extract<TreeNode, { kind: 'dir' }>) => boolean;
   toggle: (node: Extract<TreeNode, { kind: 'dir' }>) => void;
 }) {
+  const { t } = useLocale();
   return (
     <>
       {nodes.map((node) =>
@@ -1306,7 +1305,7 @@ function TreeNodes({
                 <span className="wt-diff-group-meta">
                   <span className="wt-diff-group-n">{node.fileCount}</span>
                   {node.binaryOnly ? (
-                    <span className="session-file-bin">binary</span>
+                    <span className="session-file-bin">{t('sessions.consoleDiffBinary')}</span>
                   ) : (
                     <>
                       <span className="add">+{node.add}</span>
@@ -1349,11 +1348,12 @@ function FileRow({
   indent?: number;
   onClick?: () => void;
 }) {
+  const { t } = useLocale();
   const binary = file.additions < 0 || file.deletions < 0;
   const status = (file.status || 'M').slice(0, 1).toUpperCase();
   const { dir, name } = splitPath(file.path);
   return (
-    <Tooltip content={`View diff · ${file.path}`}>
+    <Tooltip content={t('sessions.consoleDiffOpen', { path: file.path })}>
       <button
         type="button"
         className={`session-file session-file-btn${active ? ' active' : ''}`}
@@ -1370,7 +1370,7 @@ function FileRow({
           <span className="session-file-name">{name}</span>
         </span>
         {binary ? (
-          <span className="session-file-bin">binary</span>
+          <span className="session-file-bin">{t('sessions.consoleDiffBinary')}</span>
         ) : (
           <span className="session-file-stat">
             <span className="add">+{file.additions}</span>
@@ -1435,6 +1435,7 @@ export function WorktreeDiffDrawer({
   /** Uncommitted work: a commit's file diff may then hold more than that commit. */
   worktreeDirty?: boolean;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const q = useQuery({ ...sessionDiffQuery(sessionId), enabled: openPath != null && !source });
   const sessionPatches = useMemo(() => {
@@ -1625,22 +1626,22 @@ export function WorktreeDiffDrawer({
         source?.title ?? (
           <span className="wt-diff-head">
             <BranchLabel branch={branch} />
-            <span className="wt-diff-head-sub">{committed ? 'committed' : 'working changes'}</span>
+            <span className="wt-diff-head-sub">{t(committed ? 'sessions.consoleDiffCommitted' : 'sessions.consoleDiffWorking')}</span>
           </span>
         )
       }
       headerActions={
-        <Tooltip content={maximized ? 'Restore to side panel' : 'Maximize to full screen'} side="bottom" align="end">
+        <Tooltip content={t(maximized ? 'sessions.consoleDiffRestoreTip' : 'sessions.consoleDiffMaximizeTip')} side="bottom" align="end">
           <button type="button" className="wt-diff-max-btn" onClick={toggleMax}>
             {maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-            {maximized ? 'Restore' : 'Maximize'}
+            {t(maximized ? 'sessions.consoleDiffRestore' : 'sessions.consoleDiffMaximize')}
           </button>
         </Tooltip>
       }
     >
       <div className="wt-diff-body" ref={bodyRef}>
         {!maximized && (
-          <Tooltip content="Drag to resize · double-click to reset" side="right" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <Tooltip content={t('sessions.consoleDiffResizeTip')} side="right" delay={TEXT_TOOLTIP_DELAY_MS}>
             <div
               className={`wt-diff-resizer${resizing ? ' resizing' : ''}`}
               onMouseDown={startResize}
@@ -1657,7 +1658,7 @@ export function WorktreeDiffDrawer({
                   <div key={f.path} className="mck-drawer-file">
                     {source.onCheck && (
                       <Checkbox
-                        aria-label={`Commit ${f.path}`}
+                        aria-label={t('sessions.consoleDiffCommitFile', { path: f.path })}
                         checked={source.checked?.(f.path) ?? false}
                         onCheckedChange={(on) => source.onCheck!(f.path, on)}
                       />
@@ -1688,12 +1689,12 @@ export function WorktreeDiffDrawer({
             <FileTree files={files} activePath={openPath} onSelect={onSelect} />
           )}
         </div>
-        <Tooltip content="Drag to resize · double-click to reset" side="right" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('sessions.consoleDiffResizeTip')} side="right" delay={TEXT_TOOLTIP_DELAY_MS}>
           <div
             className={`wt-diff-list-resizer${listResizing ? ' resizing' : ''}`}
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize file list"
+            aria-label={t('sessions.consoleDiffResizeList')}
             onPointerDown={startListResize}
             onDoubleClick={resetListWidth}
           />
@@ -1715,7 +1716,7 @@ export function WorktreeDiffDrawer({
               onNext={nextPath ? () => onSelect(nextPath) : undefined}
             />
           ) : (
-            <div className="wt-diff-empty">Select a file to view its diff</div>
+            <div className="wt-diff-empty">{t('sessions.consoleDiffSelect')}</div>
           )}
         </div>
       </div>
@@ -1752,19 +1753,20 @@ function DiffPane({
   onPrev?: () => void;
   onNext?: () => void;
 }) {
+  const { t } = useLocale();
   const binary = file.additions < 0 || file.deletions < 0;
   const lang = useMemo(() => langFor(file.path), [file.path]);
   const head = (
     <>
       <span className="wt-diff-nav">
-        <Tooltip side="bottom" content="Previous file">
-          <button type="button" onClick={onPrev} disabled={!onPrev} aria-label="Previous file">
+        <Tooltip side="bottom" content={t('sessions.consoleDiffPrevious')}>
+          <button type="button" onClick={onPrev} disabled={!onPrev} aria-label={t('sessions.consoleDiffPrevious')}>
             ‹
           </button>
         </Tooltip>
         <span className="wt-diff-nav-pos">{pos}</span>
-        <Tooltip side="bottom" content="Next file">
-          <button type="button" onClick={onNext} disabled={!onNext} aria-label="Next file">
+        <Tooltip side="bottom" content={t('sessions.consoleDiffNext')}>
+          <button type="button" onClick={onNext} disabled={!onNext} aria-label={t('sessions.consoleDiffNext')}>
             ›
           </button>
         </Tooltip>
@@ -1776,7 +1778,7 @@ function DiffPane({
     return (
       <>
         <div className="wt-diff-pane-head">{head}</div>
-        <div className="wt-diff-empty">Binary file — no diff to preview</div>
+        <div className="wt-diff-empty">{t('sessions.consoleDiffBinaryNone')}</div>
       </>
     );
   }
@@ -1791,12 +1793,12 @@ function DiffPane({
         </span>
         <Segmented
           size="small"
-          aria-label="Diff view"
+          aria-label={t('sessions.consoleDiffView')}
           value={viewMode}
           onValueChange={onViewMode}
           options={[
-            { label: 'Unified', value: 'unified' },
-            { label: 'Split', value: 'split' },
+            { label: t('sessions.consoleDiffUnified'), value: 'unified' },
+            { label: t('sessions.consoleDiffSplit'), value: 'split' },
           ]}
         />
       </div>
@@ -1807,13 +1809,13 @@ function DiffPane({
           <DiffView patch={patch.patch} lang={lang} />
         )
       ) : patch?.truncated ? (
-        <div className="wt-diff-empty">Diff too large to preview inline</div>
+        <div className="wt-diff-empty">{t('sessions.consoleDiffTooLarge')}</div>
       ) : loading ? (
-        <div className="wt-diff-empty">Loading diff…</div>
+        <div className="wt-diff-empty">{t('sessions.consoleDiffLoading')}</div>
       ) : refreshing ? (
-        <div className="wt-diff-empty">Refreshing diff…</div>
+        <div className="wt-diff-empty">{t('sessions.consoleDiffRefreshing')}</div>
       ) : (
-        <div className="wt-diff-empty">No diff to preview</div>
+        <div className="wt-diff-empty">{t('sessions.consoleDiffNone')}</div>
       )}
     </>
   );
@@ -1903,6 +1905,7 @@ function hlLine(text: string, lang: string): string | null {
 }
 
 function DiffView({ patch, lang }: { patch: string; lang: string | null }) {
+  const { t } = useLocale();
   const rows = useMemo(() => parseUnifiedDiff(patch), [patch]);
   // Token HTML per row (null for hunk rows; the whole array null when the language is unknown →
   // plain text). Memoized so highlighting runs once per file, not on every scroll/re-render.
@@ -1939,7 +1942,7 @@ function DiffView({ patch, lang }: { patch: string; lang: string | null }) {
       )}
       {capped && (
         <button type="button" className="wt-diff-more" onClick={() => setExpanded(true)}>
-          Show {rows.length - DIFF_ROW_CAP} more lines
+          {t('sessions.approvalToolShowMore', { count: String(rows.length - DIFF_ROW_CAP) })}
         </button>
       )}
     </div>
@@ -2015,6 +2018,7 @@ function SplitSide({ cell, html }: { cell: SplitCell; html?: string | null }) {
 
 /** Side-by-side counterpart to DiffView: old on the left, new on the right. Shares the row cap. */
 function SplitDiffView({ patch, lang }: { patch: string; lang: string | null }) {
+  const { t } = useLocale();
   const rows = useMemo(() => toSplitRows(parseUnifiedDiff(patch)), [patch]);
   const html = useMemo(
     () =>
@@ -2047,7 +2051,7 @@ function SplitDiffView({ patch, lang }: { patch: string; lang: string | null }) 
       )}
       {capped && (
         <button type="button" className="wt-diff-more" onClick={() => setExpanded(true)}>
-          Show {rows.length - DIFF_ROW_CAP} more rows
+          {t('sessions.consoleDiffMoreRows', { count: String(rows.length - DIFF_ROW_CAP) })}
         </button>
       )}
     </div>

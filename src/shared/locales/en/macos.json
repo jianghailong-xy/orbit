@@ -16,5 +16,11 @@
   "previousFile": "Previous File",
   "nextFile": "Next File",
   "unifiedDiff": "Unified Diff",
-  "splitDiff": "Split Diff"
+  "splitDiff": "Split Diff",
+  "sidebarRailShow": "Show Sidebar",
+  "sidebarRailHide": "Hide Sidebar",
+  "sidebarRailShowHint": "Show Sidebar (⌥⌘S)",
+  "sidebarRailHideHint": "Hide Sidebar (⌥⌘S)",
+  "sidebarRailSearchHint": "Search Sessions (⌘K)",
+  "sidebarRailBrowse": "Browse {section} in the list."
 }

@@ -1,5 +1,6 @@
 import AVKit
 import SwiftUI
+import OrbitKit
 
 /// A video staged in the composer, opened from its thumbnail.
 struct StagedVideo: Identifiable, Equatable {
@@ -35,6 +36,7 @@ extension View {
 private struct StagedVideoPlayerView: View {
     let video: StagedVideo
     let onClose: () -> Void
+    @Environment(\.l10n) private var l10n
     @State private var player: AVPlayer?
 
     var body: some View {
@@ -55,7 +57,7 @@ private struct StagedVideoPlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 Spacer()
             }
             .overlay {

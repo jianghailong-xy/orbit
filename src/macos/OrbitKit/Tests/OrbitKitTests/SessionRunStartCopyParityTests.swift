@@ -129,9 +129,11 @@ final class SessionRunStartCopyParityTests: XCTestCase {
     /// The word for a run the machine stopped reporting under, in the web file it comes from.
     func testTheOfflineLabelIsWebs() throws {
         let web = try source(Self.workspace)
-        assertSays(web, "Disconnected — runner went offline", in: Self.workspace)
+        assertSays(web, "t('sessions.consoleDisconnectedTip')", in: Self.workspace)
         assertSays(web, "'offline'", in: Self.workspace)
         XCTAssertEqual(SessionStatusGlyph.offlineLabel, "Disconnected — runner went offline")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.consoleDisconnectedTip), SessionStatusGlyph.offlineLabel)
+        XCTAssertNotEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.consoleDisconnectedTip), SessionStatusGlyph.offlineLabel)
         let card = try XCTUnwrap(SessionRunStart.card(for: session(error: "runner offline")))
         XCTAssertEqual(card.lines, [SessionStatusGlyph.offlineLabel])
     }

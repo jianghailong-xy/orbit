@@ -586,15 +586,17 @@ extension SelectableText {
         var openTail: ((URL) -> Void)?
         var openFilePreview: EquatableAction<TextFilePreviewTarget>?
         private var downloading: Set<String> = []
+        /// UIKit's own menus and toasts, outside the SwiftUI environment.
+        private var l10n: OrbitL10n { app?.l10n ?? OrbitL10n(.en) }
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content else { return defaultAction }
             if url.scheme == MarkdownTail.scheme {
-                return UIAction(title: "Open") { [weak self] _ in self?.openTail?(url) }
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in self?.openTail?(url) }
             }
             if let route = ReferenceLink.route(url) {
-                return UIAction(title: "Open") { [weak self] _ in
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in
                     guard let self else { return }
                     self.app?.openFromConversation(route, overConsole: self.opensOverConsole,
                                                    overPage: self.opensOverPage)
@@ -606,7 +608,7 @@ extension SelectableText {
             // card's tap uses. Left to the system, a link to this deployment opens Safari: iOS never
             // hands an app its own universal link back.
             if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {
-                return UIAction(title: "Open") { [weak self] _ in
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in
                     guard let self else { return }
                     _ = self.app?.openOrbitLink(url, overConsole: self.opensOverConsole,
                                                 overPage: self.opensOverPage)
@@ -614,14 +616,14 @@ extension SelectableText {
             }
             if let id = AttachmentLink.attachmentID(url) {
                 let label = Self.linkLabel(in: textView, range: textItem.range)
-                return UIAction(title: "Download") { [weak self, weak textView] _ in
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptDownload)) { [weak self, weak textView] _ in
                     self?.download(id, label: label, from: textView)
                 }
             }
             if let sessionID,
                let path = AttachmentLink.runnerArtifactPath(url, sessionID: sessionID)
                    ?? AttachmentLink.checkoutRelativeFilePath(url.absoluteString) {
-                return UIAction(title: "Download") { [weak self] _ in
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptDownload)) { [weak self] _ in
                     self?.downloadArtifact(path)
                 }
             }
@@ -648,7 +650,7 @@ extension SelectableText {
                 defer { self?.downloading.remove(path) }
                 guard let data = await attachments.artifactData(sessionID: sessionID, path: path),
                       !data.isEmpty else {
-                    self?.app?.showToast("Couldn't download that file", tone: .error)
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptDownloadFailed), tone: .error) }
                     return
                 }
                 let fileName = AttachmentLink.fileName(inPath: path)
@@ -670,9 +672,9 @@ extension SelectableText {
                 // exists to answer (offline, or an attachment the server no longer holds).
                 guard let data = await attachments.data(for: id), !data.isEmpty else {
                     if let expired = attachments.expiry(id) {
-                        self?.app?.showToast(EvidenceFiles.expiredLine(expired.expiredAt), tone: .neutral)
+                        if let app = self?.app { app.showToast(app.l10n.expiredLine(expired.expiredAt), tone: .neutral) }
                     } else {
-                        self?.app?.showToast("Couldn't download that file", tone: .error)
+                        if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptDownloadFailed), tone: .error) }
                     }
                     return
                 }
@@ -683,7 +685,7 @@ extension SelectableText {
                     return
                 }
                 guard let file = Self.writeToTemp(data, id: id) else {
-                    self?.app?.showToast("Couldn't download that file", tone: .error)
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptDownloadFailed), tone: .error) }
                     return
                 }
                 Self.share(file, from: view)
@@ -2602,9 +2604,9 @@ extension SelectableText {
                 defer { self?.downloading.remove(id) }
                 guard let data = await attachments.data(for: id), !data.isEmpty else {
                     if let expired = attachments.expiry(id) {
-                        self?.app?.showToast(EvidenceFiles.expiredLine(expired.expiredAt), tone: .neutral)
+                        if let app = self?.app { app.showToast(app.l10n.expiredLine(expired.expiredAt), tone: .neutral) }
                     } else {
-                        self?.app?.showToast("Couldn't open that file", tone: .error)
+                        if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), tone: .error) }
                     }
                     return
                 }
@@ -2613,7 +2615,7 @@ extension SelectableText {
                    let openFilePreview = self?.openFilePreview {
                     openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: name))
                 } else if !FileHandoff.deliver(data, named: name, app: self?.app) {
-                    self?.app?.showToast("Couldn't open that file", detail: name, tone: .error)
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: name, tone: .error) }
                 }
             }
         }
@@ -2625,7 +2627,7 @@ extension SelectableText {
                 defer { self?.downloading.remove(path) }
                 guard let data = await attachments.artifactData(sessionID: sessionID, path: path),
                       !data.isEmpty else {
-                    self?.app?.showToast("Couldn't open that file", detail: path, tone: .error)
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: path, tone: .error) }
                     return
                 }
                 let name = AttachmentLink.fileName(inPath: path)
@@ -2633,7 +2635,7 @@ extension SelectableText {
                    let openFilePreview = self?.openFilePreview {
                     openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: name))
                 } else if !FileHandoff.deliver(data, named: name, app: self?.app) {
-                    self?.app?.showToast("Couldn't open that file", detail: name, tone: .error)
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: name, tone: .error) }
                 }
             }
         }

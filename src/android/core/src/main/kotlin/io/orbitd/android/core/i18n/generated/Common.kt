@@ -191,6 +191,37 @@ object Common {
     const val statusTrash = "common.statusTrash"
     const val edit = "common.edit"
     const val clear = "common.clear"
+    const val languageEn = "common.languageEn"
+    const val languageZhHans = "common.languageZhHans"
+    const val languageZhHant = "common.languageZhHant"
+    const val languageJa = "common.languageJa"
+    const val languageKo = "common.languageKo"
+    const val languageEs = "common.languageEs"
+    const val languageFr = "common.languageFr"
+    const val languageDe = "common.languageDe"
+    const val languageRu = "common.languageRu"
+    const val languagePt = "common.languagePt"
+    const val languageIt = "common.languageIt"
+    const val languageNl = "common.languageNl"
+    const val languageAr = "common.languageAr"
+    const val languageHi = "common.languageHi"
+    const val languageTr = "common.languageTr"
+    const val languageVi = "common.languageVi"
+    const val languageTh = "common.languageTh"
+    const val languageId = "common.languageId"
+    const val languagePl = "common.languagePl"
+    const val languageUk = "common.languageUk"
+    const val languageHe = "common.languageHe"
+    const val languageSv = "common.languageSv"
+    const val languageCs = "common.languageCs"
+    const val languageDa = "common.languageDa"
+    const val languageFi = "common.languageFi"
+    const val languageEl = "common.languageEl"
+    const val languageHu = "common.languageHu"
+    const val languageRo = "common.languageRo"
+    const val languageMs = "common.languageMs"
+    const val languageBn = "common.languageBn"
+    const val languageZhShort = "common.languageZhShort"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -384,11 +415,46 @@ private fun putCommonEn1(m: MutableMap<String, List<Node>>) {
     m["common.statusTrash"] = listOf(Node.Text("Trash"))
     m["common.edit"] = listOf(Node.Text("Edit"))
     m["common.clear"] = listOf(Node.Text("Clear"))
+    m["common.languageEn"] = listOf(Node.Text("English"))
+    m["common.languageZhHans"] = listOf(Node.Text("Chinese (Simplified)"))
+    m["common.languageZhHant"] = listOf(Node.Text("Chinese (Traditional)"))
+    m["common.languageJa"] = listOf(Node.Text("Japanese"))
+    m["common.languageKo"] = listOf(Node.Text("Korean"))
+    m["common.languageEs"] = listOf(Node.Text("Spanish"))
+    m["common.languageFr"] = listOf(Node.Text("French"))
+    m["common.languageDe"] = listOf(Node.Text("German"))
+    m["common.languageRu"] = listOf(Node.Text("Russian"))
+    m["common.languagePt"] = listOf(Node.Text("Portuguese"))
+    m["common.languageIt"] = listOf(Node.Text("Italian"))
+    m["common.languageNl"] = listOf(Node.Text("Dutch"))
+    m["common.languageAr"] = listOf(Node.Text("Arabic"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(187) {
+private fun putCommonEn2(m: MutableMap<String, List<Node>>) {
+    m["common.languageHi"] = listOf(Node.Text("Hindi"))
+    m["common.languageTr"] = listOf(Node.Text("Turkish"))
+    m["common.languageVi"] = listOf(Node.Text("Vietnamese"))
+    m["common.languageTh"] = listOf(Node.Text("Thai"))
+    m["common.languageId"] = listOf(Node.Text("Indonesian"))
+    m["common.languagePl"] = listOf(Node.Text("Polish"))
+    m["common.languageUk"] = listOf(Node.Text("Ukrainian"))
+    m["common.languageHe"] = listOf(Node.Text("Hebrew"))
+    m["common.languageSv"] = listOf(Node.Text("Swedish"))
+    m["common.languageCs"] = listOf(Node.Text("Czech"))
+    m["common.languageDa"] = listOf(Node.Text("Danish"))
+    m["common.languageFi"] = listOf(Node.Text("Finnish"))
+    m["common.languageEl"] = listOf(Node.Text("Greek"))
+    m["common.languageHu"] = listOf(Node.Text("Hungarian"))
+    m["common.languageRo"] = listOf(Node.Text("Romanian"))
+    m["common.languageMs"] = listOf(Node.Text("Malay"))
+    m["common.languageBn"] = listOf(Node.Text("Bengali"))
+    m["common.languageZhShort"] = listOf(Node.Text("Chinese"))
+}
+
+internal val commonEn: Map<String, List<Node>> = buildMap(218) {
     putCommonEn0(this)
     putCommonEn1(this)
+    putCommonEn2(this)
 }
 
 private fun putCommonZhHans0(m: MutableMap<String, List<Node>>) {
@@ -582,9 +648,44 @@ private fun putCommonZhHans1(m: MutableMap<String, List<Node>>) {
     m["common.statusTrash"] = listOf(Node.Text("废纸篓"))
     m["common.edit"] = listOf(Node.Text("编辑"))
     m["common.clear"] = listOf(Node.Text("清除"))
+    m["common.languageEn"] = listOf(Node.Text("英语"))
+    m["common.languageZhHans"] = listOf(Node.Text("中文（简体）"))
+    m["common.languageZhHant"] = listOf(Node.Text("中文（繁体）"))
+    m["common.languageJa"] = listOf(Node.Text("日语"))
+    m["common.languageKo"] = listOf(Node.Text("韩语"))
+    m["common.languageEs"] = listOf(Node.Text("西班牙语"))
+    m["common.languageFr"] = listOf(Node.Text("法语"))
+    m["common.languageDe"] = listOf(Node.Text("德语"))
+    m["common.languageRu"] = listOf(Node.Text("俄语"))
+    m["common.languagePt"] = listOf(Node.Text("葡萄牙语"))
+    m["common.languageIt"] = listOf(Node.Text("意大利语"))
+    m["common.languageNl"] = listOf(Node.Text("荷兰语"))
+    m["common.languageAr"] = listOf(Node.Text("阿拉伯语"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(187) {
+private fun putCommonZhHans2(m: MutableMap<String, List<Node>>) {
+    m["common.languageHi"] = listOf(Node.Text("印地语"))
+    m["common.languageTr"] = listOf(Node.Text("土耳其语"))
+    m["common.languageVi"] = listOf(Node.Text("越南语"))
+    m["common.languageTh"] = listOf(Node.Text("泰语"))
+    m["common.languageId"] = listOf(Node.Text("印度尼西亚语"))
+    m["common.languagePl"] = listOf(Node.Text("波兰语"))
+    m["common.languageUk"] = listOf(Node.Text("乌克兰语"))
+    m["common.languageHe"] = listOf(Node.Text("希伯来语"))
+    m["common.languageSv"] = listOf(Node.Text("瑞典语"))
+    m["common.languageCs"] = listOf(Node.Text("捷克语"))
+    m["common.languageDa"] = listOf(Node.Text("丹麦语"))
+    m["common.languageFi"] = listOf(Node.Text("芬兰语"))
+    m["common.languageEl"] = listOf(Node.Text("希腊语"))
+    m["common.languageHu"] = listOf(Node.Text("匈牙利语"))
+    m["common.languageRo"] = listOf(Node.Text("罗马尼亚语"))
+    m["common.languageMs"] = listOf(Node.Text("马来语"))
+    m["common.languageBn"] = listOf(Node.Text("孟加拉语"))
+    m["common.languageZhShort"] = listOf(Node.Text("中文"))
+}
+
+internal val commonZhHans: Map<String, List<Node>> = buildMap(218) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
+    putCommonZhHans2(this)
 }

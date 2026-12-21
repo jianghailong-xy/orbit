@@ -1,14 +1,19 @@
 import {
   PERSONAL_SETTINGS,
   SETTING_ROWS,
-  TRANSLATION_LANGUAGE_NAMES,
   UI_LANGUAGES,
   isTieredSettingKey,
+  isTranslationLanguage,
+  t as englishT,
+  translationLanguageName,
+  type PlainMessageKey,
   type SettingTier,
   type TieredSettingKey,
+  type createTranslator,
 } from '@orbit/shared';
 import { MODEL_ROUTING_PAGE, PERSONAL_PAGES, PROFILE_PAGE, RESOURCE_PAGES } from '../pages/settings/settingsIndex';
-import { MODE_OPTIONS } from './workspaceDefaults';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Settings from a conversation on the web (docs/settings-from-conversation-design.md §6, §8): the words a
@@ -16,27 +21,35 @@ import { MODE_OPTIONS } from './workspaceDefaults';
  * no component in them — where a setting is in Settings, and how a value reads there.
  */
 
-export const SETTINGS_CHANGE_COPY = {
-  heading: (count: number) => `⚙️ Confirm: change ${count} setting${count === 1 ? '' : 's'}?`,
-  newSessionsOnly: 'Applies to new sessions only.',
-  agentSays: (why: string) => `The agent says: ${why}`,
-  foot: 'Only these change. You can change them back in Settings.',
-  save: 'Save changes',
-  chat: '💬 Chat about this',
-  declinePlaceholder: 'What should the agent know? It reads this.',
-  decline: 'Decline',
-  keep: 'Keep it',
-  changed: (count: number) => `✓ Changed ${count} setting${count === 1 ? '' : 's'}`,
-  undo: 'Undo',
-  undone: 'Undone',
-  declined: 'Declined',
-  stale: 'This setting changed since it was proposed.',
-  openInSettings: 'Open in Settings',
-  turnedOn: 'Turned on from',
-  turnedOff: 'Turned off from',
-  setFrom: 'Set from',
-  aConversation: 'a conversation',
-} as const;
+/** The words in the UI language, from the catalog keys every client reads. */
+export const settingsChangeCopy = (t: TranslateFn = englishT) => ({
+  heading: (count: number) => t('sessions.approvalSettingsHeading', { count }),
+  newSessionsOnly: t('sessions.approvalSettingsNewSessionsOnly'),
+  agentSays: (why: string) => t('sessions.approvalSettingsAgentSays', { why }),
+  foot: t('sessions.approvalSettingsFoot'),
+  save: t('sessions.approvalSaveChanges'),
+  chat: t('sessions.approvalChatEmoji'),
+  declinePlaceholder: t('sessions.approvalSettingsDeclinePlaceholder'),
+  declineReason: t('sessions.ownerRequestDeclineReasonLabel'),
+  decline: t('sessions.ownerRequestDecline'),
+  keep: t('sessions.ownerRequestKeepIt'),
+  notRecorded: t('sessions.ownerRequestNotRecorded'),
+  changed: (count: number) => t('sessions.approvalSettingsChanged', { count }),
+  undo: t('common.undo'),
+  undone: t('sessions.approvalSettingsUndone'),
+  declined: t('sessions.ownerRequestDeclined'),
+  stale: t('sessions.approvalSettingsStale'),
+  openInSettings: t('sessions.approvalSettingsOpen'),
+  turnedOn: t('sessions.approvalSettingsTurnedOn'),
+  turnedOff: t('sessions.approvalSettingsTurnedOff'),
+  setFrom: t('sessions.approvalSettingsSetFrom'),
+  aConversation: t('sessions.approvalSettingsAConversation'),
+  untitledConversation: t('sessions.approvalSettingsUntitled'),
+  saved: t('sessions.approvalSettingsSaved'),
+  saveFailed: t('sessions.approvalSettingsSaveFailed'),
+});
+
+export const SETTINGS_CHANGE_COPY = settingsChangeCopy();
 
 /** One change on a card, as the request's payload holds it (apiserver owner-requests/settings-change.ts). */
 export interface SettingsChangeEntry {
@@ -57,19 +70,42 @@ export function settingsChangesOf(payload: unknown): SettingsChangeEntry[] {
 }
 
 /** The section of its page each General row is drawn under (GeneralPage.tsx); a page with no sections has none. */
-const SECTIONS: Readonly<Record<string, string>> = {
-  defaultPermissionMode: 'New sessions',
-  promptSuggestions: 'New sessions',
-  promptOptimizer: 'New sessions',
-  recaps: 'New sessions',
-  translationEnabled: 'Translation',
-  translationLanguage: 'Translation',
-  agentLanguage: 'Translation',
-  translationBilingual: 'Translation',
-  enableOrchestration: 'Orchestration',
-  cardFreeTaskCreates: 'Orchestration',
-  acceptBetaUpdates: 'Updates',
+const SECTIONS: Readonly<Record<string, PlainMessageKey>> = {
+  defaultPermissionMode: 'settings.sectionNewSessions',
+  promptSuggestions: 'settings.sectionNewSessions',
+  promptOptimizer: 'settings.sectionNewSessions',
+  recaps: 'settings.sectionNewSessions',
+  translationEnabled: 'settings.sectionTranslation',
+  translationLanguage: 'settings.sectionTranslation',
+  agentLanguage: 'settings.sectionTranslation',
+  translationBilingual: 'settings.sectionTranslation',
+  enableOrchestration: 'settings.sectionOrchestration',
+  cardFreeTaskCreates: 'settings.sectionOrchestration',
+  acceptBetaUpdates: 'settings.updates',
 };
+
+/** The keys with no row of their own in Settings, by title. */
+const ROWLESS_TITLES: Readonly<Partial<Record<TieredSettingKey, PlainMessageKey>>> = {
+  coordinatorLivenessWindowSeconds: 'sessions.approvalSettingsLivenessWindow',
+  defaultModel: 'settings.providersDefaultModel',
+  defaultModels: 'sessions.approvalSettingsDefaultModels',
+  defaultEffort: 'sessions.approvalSettingsDefaultEffort',
+  subagentBlockedProviders: 'sessions.approvalSettingsSubagentProviders',
+};
+
+/** A row's title in the UI language, by its anchor. */
+export function settingPlaceTitle(place: Pick<SettingPlace, 'anchor' | 'title'>, t: TranslateFn = englishT): string {
+  const key = (PERSONAL_SETTINGS as Record<string, { titleKey?: PlainMessageKey }>)[place.anchor]?.titleKey;
+  return key ? t(key) : place.title;
+}
+
+/** A key's title as the card shows it, row or not. */
+export function settingTitle(key: TieredSettingKey, t: TranslateFn = englishT): string {
+  const row = SETTING_ROWS[key];
+  if (row.anchor) return settingPlaceTitle({ anchor: row.anchor, title: row.title }, t);
+  const rowless = ROWLESS_TITLES[key];
+  return rowless ? t(rowless) : row.title;
+}
 
 /** A Settings row, found by its anchor or by the preference key it writes. */
 export interface SettingPlace {
@@ -101,53 +137,68 @@ export function settingKeyOfAnchor(anchor: string): TieredSettingKey | null {
 }
 
 /** `Settings › General › Translation`: where a row is, as the card and the link card name it. */
-export function settingPathLabel(place: Pick<SettingPlace, 'anchor' | 'path'>): string {
+export function settingPathLabel(place: Pick<SettingPlace, 'anchor' | 'path'>, t: TranslateFn = englishT): string {
   const page = [PROFILE_PAGE, ...PERSONAL_PAGES, ...RESOURCE_PAGES, MODEL_ROUTING_PAGE].find(
     (p) => p.path === place.path,
-  )?.label;
-  return ['Settings', page, SECTIONS[place.anchor]].filter(Boolean).join(' › ');
+  );
+  const section = SECTIONS[place.anchor];
+  return [t('settings.title'), page && t(page.labelKey), section && t(section)].filter(Boolean).join(' › ');
 }
 
 /** A key's place in Settings as the card names it, or null for a key with no Settings row (the composer's defaults). */
-export function keyPathLabel(key: TieredSettingKey): string | null {
+export function keyPathLabel(key: TieredSettingKey, t: TranslateFn = englishT): string | null {
   const row = SETTING_ROWS[key];
-  return row.path && row.anchor ? settingPathLabel({ anchor: row.anchor, path: row.path }) : null;
+  return row.path && row.anchor ? settingPathLabel({ anchor: row.anchor, path: row.path }, t) : null;
 }
 
-const THEME_LABELS: Readonly<Record<string, string>> = { system: 'System', light: 'Light', dark: 'Dark' };
-const UI_LANGUAGE_LABELS: Readonly<Record<string, string>> = {
-  system: 'System',
-  ...Object.fromEntries(UI_LANGUAGES.map((language) => [language.code, language.name])),
+const THEME_LABELS: Readonly<Record<string, PlainMessageKey>> = {
+  system: 'settings.system', light: 'settings.light', dark: 'settings.dark',
 };
-export const OPTIMIZE_LABELS: Readonly<Record<string, string>> = { cost: 'Cost', balance: 'Balance', intelligence: 'Intelligence' };
+const OPTIMIZE_LABEL_KEYS: Readonly<Record<string, PlainMessageKey>> = {
+  cost: 'settings.optimizeCost', balance: 'settings.optimizeBalance', intelligence: 'settings.optimizeIntelligence',
+};
+const MODE_LABELS: Readonly<Record<string, PlainMessageKey>> = {
+  default: 'settings.feishuGroupModeDefault',
+  plan: 'settings.feishuGroupModePlan',
+  acceptEdits: 'settings.feishuGroupModeAcceptEdits',
+  auto: 'settings.feishuGroupModeAuto',
+  dontAsk: 'settings.feishuGroupModeDontAsk',
+  bypassPermissions: 'settings.feishuGroupModeBypass',
+};
 
 /** A value as the Settings page shows it: `Chinese (Simplified)`, not `zh-Hans`; `On`, not `true`. */
-export function settingValueLabel(key: TieredSettingKey, value: unknown): string {
-  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+export function settingValueLabel(key: TieredSettingKey, value: unknown, t: TranslateFn = englishT): string {
+  const named = (labels: Readonly<Record<string, PlainMessageKey>>) => {
+    const label = labels[value as string];
+    return label ? t(label) : String(value);
+  };
+  if (typeof value === 'boolean') return t(value ? 'common.on' : 'common.off');
   switch (key) {
     case 'translationLanguage':
     case 'translationAgentLanguage':
-      return TRANSLATION_LANGUAGE_NAMES[value as keyof typeof TRANSLATION_LANGUAGE_NAMES] ?? String(value);
+      return isTranslationLanguage(value) ? translationLanguageName(value, t) : String(value);
     case 'theme':
-      return THEME_LABELS[value as string] ?? String(value);
+      return named(THEME_LABELS);
     case 'uiLanguage':
-      return UI_LANGUAGE_LABELS[value as string] ?? String(value);
+      return value === 'system'
+        ? t('settings.system')
+        : UI_LANGUAGES.find((language) => language.code === value)?.name ?? String(value);
     case 'optimizeFor':
-      return OPTIMIZE_LABELS[value as string] ?? String(value);
+      return named(OPTIMIZE_LABEL_KEYS);
     case 'defaultPermissionMode':
-      return MODE_OPTIONS.find((option) => option.value === value)?.label ?? String(value);
+      return named(MODE_LABELS);
     case 'defaultEffort':
-      return value ? String(value) : 'Engine default';
+      return value ? String(value) : t('sessions.approvalSettingsEngineDefault');
     case 'defaultModel':
-      return value ? String(value) : 'None';
+      return value ? String(value) : t('common.none');
     case 'defaultModels': {
       const entries = Object.entries((value ?? {}) as Record<string, string>);
-      return entries.length > 0 ? entries.map(([provider, model]) => `${provider}: ${model}`).join(', ') : 'None';
+      return entries.length > 0 ? entries.map(([provider, model]) => `${provider}: ${model}`).join(', ') : t('common.none');
     }
     case 'subagentBlockedProviders':
-      return Array.isArray(value) && value.length > 0 ? value.join(', ') : 'None';
+      return Array.isArray(value) && value.length > 0 ? value.join(', ') : t('common.none');
     default:
-      return value === null || value === undefined ? 'Default' : String(value);
+      return value === null || value === undefined ? t('sessions.approvalSettingsDefault') : String(value);
   }
 }
 
@@ -161,7 +212,7 @@ export interface SettingChangedBy {
 }
 
 /** The first words of a changed row's line: a switch was turned on or off; any other value was set. */
-export function changedByLead(mark: Pick<SettingChangedBy, 'from'>): string {
-  if (typeof mark.from !== 'boolean') return SETTINGS_CHANGE_COPY.setFrom;
-  return mark.from ? SETTINGS_CHANGE_COPY.turnedOff : SETTINGS_CHANGE_COPY.turnedOn;
+export function changedByLead(mark: Pick<SettingChangedBy, 'from'>, t: TranslateFn = englishT): string {
+  if (typeof mark.from !== 'boolean') return t('sessions.approvalSettingsSetFrom');
+  return t(mark.from ? 'sessions.approvalSettingsTurnedOff' : 'sessions.approvalSettingsTurnedOn');
 }

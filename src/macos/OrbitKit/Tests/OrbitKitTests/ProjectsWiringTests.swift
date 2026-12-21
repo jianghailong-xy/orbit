@@ -321,11 +321,9 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(dot.contains("MacPulsingDotView("))
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         XCTAssertTrue(menu.contains("WorkspaceRowMenuItem.items(for: agent"))
-        for key in ["OrbitL10n.Common.wakeMachine", "OrbitL10n.Common.newSession"] {
+        for key in ["OrbitL10n.Common.wakeMachine", "OrbitL10n.Common.newSession",
+                    "OrbitL10n.Common.addMachineEllipsis", "OrbitL10n.Macos.settings"] {
             XCTAssertTrue(menu.contains(key), "workspaceMenu missing \(key)")
-        }
-        for label in ["Add Machine…", "Settings…"] {
-            XCTAssertTrue(menu.contains("Button(\"\(label)\")"))
         }
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")

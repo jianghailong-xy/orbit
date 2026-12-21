@@ -20,6 +20,7 @@ struct ConsoleView: View {
     // Routes to the run a message followed (`handedOverSessionID`) and to the one a refusal names
     // — both platforms — and, on iOS, the session the ⋯ menu acts on.
     @Environment(AppModel.self) private var appModel
+    @Environment(\.l10n) private var l10n
     /// The public read-only link's sheet — opened from the nav bar on iOS, the window toolbar on macOS.
     @State private var showShare = false
     @State private var startingReplacementCoordinator = false
@@ -240,7 +241,7 @@ struct ConsoleView: View {
                     HStack(spacing: 14) {
                         sessionMenu(session)
                             .modifier(MacSessionHeaderActionChrome())
-                            .orbitTooltip("More actions", side: .bottom, align: .end)
+                            .orbitTooltip(l10n.t(OrbitL10n.Sessions.listMoreActions), side: .bottom, align: .end)
                         // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
                         // session can't be shared (docs/share-links-design.md §3).
                         if session.effectiveLifecycleState != .trash {
@@ -252,8 +253,8 @@ struct ConsoleView: View {
                             }
                             .buttonStyle(.plain)
                             .modifier(MacSessionHeaderActionChrome())
-                            .accessibilityLabel("Share session")
-                            .help("Share a read-only link to this session")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listShareSession))
+                            .help(l10n.t(OrbitL10n.Sessions.transcriptShareHint))
                         }
                     }
                 }
@@ -303,7 +304,8 @@ struct ConsoleView: View {
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
         // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
         let open = session != nil && appModel.macSessionSettingsID == session?.id
-        let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+        let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
+                                            l10n: l10n))
             .font(.orbitHeader)
             .foregroundStyle(open ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .lineLimit(1)
@@ -311,7 +313,7 @@ struct ConsoleView: View {
         if let session, session.effectiveLifecycleState != .trash, session.isLanding != true {
             Button { openSettings(session) } label: { title.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Session settings")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleSessionSettings))
                 .accessibilityAddTraits(.isHeader)
         } else {
             title.accessibilityAddTraits(.isHeader)
@@ -326,7 +328,7 @@ struct ConsoleView: View {
             appModel.toggleTaskSidebar(for: session)
         } label: {
             HStack(spacing: 3) {
-                Text(TaskRunCardCopy.kicker)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
                 Image(systemName: "chevron.right")
                     .font(.orbitMicro.weight(.semibold))
             }
@@ -340,9 +342,9 @@ struct ConsoleView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(isOpen ? "Close task sidebar" : "Open task sidebar")
-        .accessibilityLabel("Task")
-        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .help(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptCloseTaskSidebar : OrbitL10n.Sessions.transcriptOpenTaskSidebar))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
+        .accessibilityValue(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptSidebarOpen : OrbitL10n.Sessions.transcriptSidebarClosed))
         .accessibilityAddTraits(isOpen ? [.isSelected] : [])
         .accessibilityIdentifier("session-task-sidebar-button")
     }
@@ -785,7 +787,7 @@ struct ConsoleView: View {
                     } else {
                         Button {} label: { Image(systemName: "ellipsis") }
                             .disabled(true)
-                            .accessibilityLabel("Session actions")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
                     }
                 }
             }
@@ -958,9 +960,10 @@ struct ConsoleView: View {
                 if let count { Text("\(count)").monospacedDigit() }
             }
         }
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 
@@ -971,7 +974,8 @@ struct ConsoleView: View {
         let session = appModel.session(id: sessionID)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
+                                         l10n: l10n))
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -995,7 +999,7 @@ struct ConsoleView: View {
                     Button {} label: { Image(systemName: "ellipsis") }
                         .disabled(true)
                         .frame(width: 32, height: 32)
-                        .accessibilityLabel("Session actions")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
                 }
             }
             .padding(.leading, 16)
@@ -1034,9 +1038,11 @@ struct ConsoleView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil,
+                             shown ? l10n.t(OrbitL10n.Sessions.transcriptFilterShown) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 
@@ -1047,7 +1053,7 @@ struct ConsoleView: View {
             appModel.toggleTaskSidebar(for: session)
         } label: {
             HStack(spacing: 3) {
-                Text(TaskRunCardCopy.kicker)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
                 Image(systemName: "chevron.right")
                     .font(.orbitMicroLabel.weight(.semibold))
             }
@@ -1061,8 +1067,8 @@ struct ConsoleView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Task")
-        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
+        .accessibilityValue(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptSidebarOpen : OrbitL10n.Sessions.transcriptSidebarClosed))
         .accessibilityAddTraits(isOpen ? [.isSelected] : [])
         .accessibilityIdentifier("session-task-sidebar-button")
     }
@@ -1129,35 +1135,35 @@ struct ConsoleView: View {
         #endif
         return OrbitMenu(align: .trailing, minWidth: 240) {
             if session.effectiveLifecycleState == .trash {
-                OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up",
                                 disabled: session.capabilities?.canRestore == false) {
                     appModel.moveSessionToOpen(session.id)
                 }
                 OrbitMenuDivider()
-                OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listDeletePermanently), systemImage: "trash.slash", role: .destructive) {
                     confirmPurge = true
                 }
             } else {
                 OrbitMenuSection {
                     #if os(iOS)
-                    OrbitMenuAction(SharePanelCopy.share, systemImage: "square.and.arrow.up") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction), systemImage: "square.and.arrow.up") {
                         showShare = true
                     }
                     #endif
                     if let url = appModel.sessionWebURL(session.id) {
-                        OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), systemImage: "link") {
                             PlatformPasteboard.copyString(url.absoluteString)
-                            appModel.showToast(SharePanelCopy.linkCopied)
+                            appModel.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
                         }
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction(SessionFindCopy.menuItem, systemImage: "magnifyingglass") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consoleFindInSession), systemImage: "magnifyingglass") {
                         findState.open()
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction("Rename…", systemImage: "pencil") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listRename), systemImage: "pencil") {
                         #if os(macOS)
                         // The Mac renames in the settings column's Name, as the web does (session-settings-column ④).
                         appModel.renameInMacSessionSettings()
@@ -1166,24 +1172,24 @@ struct ConsoleView: View {
                         renaming = true
                         #endif
                     }
-                    OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
+                    OrbitMenuAction(l10n.t(session.pinnedAt == nil ? OrbitL10n.Sessions.listPin : OrbitL10n.Sessions.listUnpin),
                                     systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
                         appModel.setPinned(session, pinned: session.pinnedAt == nil)
                     }
-                    OrbitMenuAction("Move…", systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
                         openMove(session)
                     }
-                    OrbitMenuAction("Tags…", systemImage: "tag",
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.tagTagsEllipsis), systemImage: "tag",
                                     trailing: tagCount > 0 ? .text("\(tagCount)") : nil) {
                         taggingSession = session
                     }
-                    OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listSettingsEllipsis), systemImage: "gearshape") {
                         openSettings(session)
                     }
                     #if os(macOS)
                     // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
                     // board ⑤), an item of the web's ⋯ too.
-                    OrbitMenuAction(AgentToolsCopy.title, systemImage: "puzzlepiece.extension",
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.transcriptAgentTools), systemImage: "puzzlepiece.extension",
                                     trailing: .status(agentToolsStatus.word, tone: agentToolsTone)) {
                         showAgentTools = true
                     }
@@ -1191,27 +1197,28 @@ struct ConsoleView: View {
                 }
                 if let taskID = session.taskId {
                     OrbitMenuSection {
-                        OrbitMenuAction("Open Task", systemImage: "arrow.up.right") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.transcriptOpenTask), systemImage: "arrow.up.right") {
                             appModel.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                                           overPage: opensTasksOverPage)
                         }
                     }
                 } else if let projectID = session.projectId {
                     OrbitMenuSection {
-                        OrbitMenuAction("Open Project", systemImage: "arrow.up.right") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.projectOpenProject), systemImage: "arrow.up.right") {
                             appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)
                         }
                     }
                 }
                 OrbitMenuSection {
                     if session.effectiveLifecycleState == .completed {
-                        OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up",
                                         disabled: session.capabilities?.canRestore == false) {
                             appModel.moveSessionToOpen(session.id)
                         }
                     } else if session.effectiveLifecycleState == .open {
-                        OrbitMenuAction("Complete Session",
-                                        subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                        OrbitMenuAction(l10n.t(OrbitL10n.Macos.completeSession),
+                                        subtitle: session.effectiveRunState.isLive
+                                            ? l10n.t(OrbitL10n.Sessions.transcriptStopsRun) : nil,
                                         systemImage: "checkmark.circle",
                                         disabled: session.capabilities?.canComplete == false) {
                             appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
@@ -1219,8 +1226,9 @@ struct ConsoleView: View {
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction("Move to Trash",
-                                    subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToTrash),
+                                    subtitle: session.effectiveRunState.isLive
+                                            ? l10n.t(OrbitL10n.Sessions.transcriptStopsRun) : nil,
                                     systemImage: "trash",
                                     role: .destructive) {
                         appModel.deleteSession(session.id)
@@ -1244,14 +1252,14 @@ struct ConsoleView: View {
         #if os(iOS)
         .menuOrder(.fixed)
         #endif
-        .accessibilityLabel("Session actions")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
         // Raised by this menu, so it hangs off the menu rather than off the page: the panel opens
         // against the ⋯ that was pressed.
-        .orbitConfirmation("Delete permanently?", isPresented: $confirmPurge) {
-            Button("Delete Permanently", role: .destructive) { appModel.purgeSession(sessionID) }
-            Button("Cancel", role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listDeletePermanentlyTitle), isPresented: $confirmPurge) {
+            Button(l10n.t(OrbitL10n.Sessions.listDeletePermanently), role: .destructive) { appModel.purgeSession(sessionID) }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text("This session and its full transcript will be permanently deleted. This can't be undone.")
+            Text(l10n.t(OrbitL10n.Sessions.listDeletePermanentlyDetail))
         }
     }
 }
@@ -1362,6 +1370,7 @@ private final class TranscriptRowsMemo {
 
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
     @Environment(\.transcriptChatCards) private var chatCards
@@ -2376,7 +2385,7 @@ struct TranscriptView: View {
                 }
                 .padding(.vertical, 8)
                 .padding(.bottom, .composerBandFade)
-                .accessibilityLabel(SessionRecordLink.Copy.loadingNewer)
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptLoadingNewer))
                 .onAppear { Task { await console.loadNewer() } }
             } else {
                 Color.clear.frame(height: CGFloat.composerBandFade + 1)
@@ -2403,7 +2412,7 @@ struct TranscriptView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(open ? SettledExceptionFold.hide : SettledExceptionFold.show)
+                    Text(l10n.t(open ? OrbitL10n.Sessions.optimizerHide : OrbitL10n.Sessions.optimizerShow))
                         .font(.subheadline).foregroundStyle(.tint)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)
@@ -2475,7 +2484,7 @@ struct TranscriptView: View {
             HStack(spacing: 8) {
                 // Priority, not `fixedSize()`: the label is served first, so the line beside it is
                 // what gives way.
-                Text(StickySummary.yourQuestion)
+                Text(StickySummary.yourQuestionLabel(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail).layoutPriority(1)
                 Text(shown)
@@ -2492,8 +2501,8 @@ struct TranscriptView: View {
             .contentShape(Rectangle())
             #endif
         }
-        .accessibilityLabel("Jump to your last question")
-        .help("Jump to your last question")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
+        .help(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
     }
 
     #if os(iOS)
@@ -2537,7 +2546,7 @@ struct TranscriptView: View {
             .contentShape(Capsule())
         }
         .accessibilityLabel(here.text)
-        .accessibilityHint("Shows what is waiting in this conversation")
+        .accessibilityHint(l10n.t(OrbitL10n.Sessions.ownerRequestShowsWaitingHere))
     }
 
     private static var waitingCapsuleHeight: CGFloat {
@@ -2548,7 +2557,7 @@ struct TranscriptView: View {
     /// web and Mac headers' word, in the question capsule's glass. Nothing to press — the row in the
     /// transcript carries the handoff's actions and its clock.
     private var handingOverCapsule: some View {
-        Text(CoordinatorHandoffCopy.badgeHandingOver)
+        Text(l10n.t(OrbitL10n.Sessions.consoleHandoffBadge))
             .font(.orbitSubtext.weight(.medium)).foregroundStyle(.secondary)
             .lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, 14)
@@ -2644,8 +2653,8 @@ struct TranscriptView: View {
         }
         // 6 above the room the tail row keeps under the list, which ends at the composer.
         .padding(.bottom, CGFloat.composerBandFade + 6)
-        .accessibilityLabel(console.detached ? SessionRecordLink.Copy.jumpToLatest : "Scroll to latest")
-        .help(console.detached ? SessionRecordLink.Copy.jumpToLatest : "Scroll to latest")
+        .accessibilityLabel(l10n.t(console.detached ? OrbitL10n.Sessions.transcriptJumpToLatest : OrbitL10n.Sessions.transcriptScrollToLatest))
+        .help(l10n.t(console.detached ? OrbitL10n.Sessions.transcriptJumpToLatest : OrbitL10n.Sessions.transcriptScrollToLatest))
     }
 
     /// The jump to the latest: the floating disc's.
@@ -2683,7 +2692,8 @@ struct TranscriptView: View {
             }
             Spacer()
             if !console.state.pendingApprovals.isEmpty {
-                Label("\(console.state.pendingApprovals.count) pending", systemImage: "hand.raised.fill")
+                Label(l10n.t(OrbitL10n.Sessions.transcriptPendingCount, ["count": .text("\(console.state.pendingApprovals.count)")]),
+                      systemImage: "hand.raised.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
             // No count of background processes here: the Background processes tray above the
@@ -2705,14 +2715,15 @@ struct TranscriptView: View {
         // The machine by name: a session held for the Claude region says Anthropic is unavailable there.
         guard let session = app.session(id: console.sessionID),
               let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
-                                                    machine: console.runnerName) else {
+                                                    machine: console.runnerName, l10n: l10n) else {
             // A status word this build does not know reads as the neutral ended wording.
             let status = console.state.status
-            return Text(status == .unknown ? "Ended"
+            return Text(status == .unknown ? l10n.t(OrbitL10n.Sessions.displayEnded)
                         : status.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
                 .foregroundColor(.secondary)
         }
-        let word = SessionHeader.headerWord(for: session, watching: watching, now: now, machine: console.runnerName)
+        let word = SessionHeader.headerWord(for: session, watching: watching, now: now, machine: console.runnerName,
+                                            l10n: l10n)
         guard subtitle.hasPrefix(word) else { return Text(subtitle).foregroundColor(.secondary) }
         let tone = SessionStatusGlyph.make(for: session, watching: watching, now: now, machine: console.runnerName).tone
         return Text(word).fontWeight(.semibold).foregroundColor(Self.statusWordColor(tone))
@@ -2727,10 +2738,10 @@ struct TranscriptView: View {
         if let session = app.session(id: console.sessionID),
            let state = SessionDisplay.state(session.displayFacts),
            let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
-                                                 machine: console.runnerName) {
+                                                 machine: console.runnerName, l10n: l10n) {
             SessionHeaderStateLine(session: session, state: state, subtitle: subtitle,
                                    word: SessionHeader.headerWord(for: session, watching: watching, now: now,
-                                                                  machine: console.runnerName))
+                                                                  machine: console.runnerName, l10n: l10n))
         } else {
             headerStatus
         }
@@ -2752,6 +2763,7 @@ struct TranscriptView: View {
 /// The status bar's line with the session facts: the state word from `phase` (blue while Running), its marks, then
 /// "lifecycle · when" (`SessionDisplay`).
 struct SessionHeaderStateLine: View {
+    @Environment(\.l10n) private var l10n
     let session: Session
     let state: SessionDisplayState
     let subtitle: String
@@ -2760,7 +2772,7 @@ struct SessionHeaderStateLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(word).fontWeight(.semibold)
-                .foregroundColor(word == state.word && state == .running ? .blue : .primary)
+                .foregroundColor(word == state.localizedWord(l10n) && state == .running ? .blue : .primary)
             SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
             Text(subtitle.hasPrefix(word) ? String(subtitle.dropFirst(word.count)) : subtitle)
                 .foregroundColor(.secondary)
@@ -2874,6 +2886,7 @@ private struct CoastingButton<Label: View>: View {
 /// Structured inline rendering for the app-handled `/status` command. Shared by live transcripts
 /// and the New Session draft so both platforms use one compact, wrapping layout.
 struct SessionStatusCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: LocalStatusCard
 
     var body: some View {
@@ -2882,7 +2895,7 @@ struct SessionStatusCardView: View {
                 Image(systemName: "info.circle.fill")
                     .font(.orbitGlyph)
                     .foregroundStyle(.blue)
-                Text("Status")
+                Text(l10n.t(OrbitL10n.Sessions.approvalMergeStatus))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
@@ -2921,7 +2934,7 @@ struct SessionStatusCardView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Session status")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleSessionStatus))
     }
 }
 
@@ -3305,6 +3318,7 @@ final class QuestionRuler {
 }
 
 struct TranscriptItemView: View {
+    @Environment(\.l10n) private var l10n
     let item: TranscriptItem
     /// Refetch for a tool card the server clipped to a preview (ConsoleModel.fullPayload).
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
@@ -3343,20 +3357,22 @@ struct TranscriptItemView: View {
             // theirs under the call rather than left inside its result (`OwnerChatReply`).
             if let words = OwnerChatReply.words(of: c) {
                 VStack(alignment: .leading, spacing: 12) {
-                    ToolCardView(card: c, fullPayload: fullPayload)
+                    ToolCardView(card: c, fullPayload: fullPayload, l10n: l10n)
                     UserBubbleView(bubble: UserBubble(id: "owner-chat-\(c.id)", text: words, pending: false))
                 }
             } else {
-                ToolCardView(card: c, fullPayload: fullPayload)
+                ToolCardView(card: c, fullPayload: fullPayload, l10n: l10n)
             }
         case .interrupt(_, _, let runnerRestart, let runnerUpdate):
             if let runnerUpdate {
                 // The owner's Update Now cut it: the web's line, its ⊘ included (D4).
-                Text(RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion))
+                Text(runnerUpdate.targetVersion.map { RunnerPageCopy.runnerUpdateInterruptedTo(version: $0, l10n: l10n) }
+                     ?? RunnerPageCopy.updateInterrupted(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
             } else {
                 // Nobody pressed Stop on a turn the runner's restart cut off: the row says what did (web parity).
-                Label(runnerRestart ? "Interrupted — the runner restarted" : "Interrupted", systemImage: "stop.circle")
+                Label(l10n.t(runnerRestart ? OrbitL10n.Sessions.transcriptInterruptedByRestart : OrbitL10n.Sessions.displayInterrupted),
+                      systemImage: "stop.circle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
         case .error(_, let message):
@@ -3364,10 +3380,10 @@ struct TranscriptItemView: View {
                 DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
                 AntigravityRepairCardView(console: console, repair: repair).orbitCardWidth()
-            } else if let summary = ToolFailureSummary.parse(message) {
+            } else if let summary = ToolFailureSummary.parse(message, l10n: l10n) {
                 ToolFailureCardView(message: message, summary: summary).orbitCardWidth()
             } else {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
+                Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red).textSelection(.enabled)
             }
         case .authError(let id, let message):
@@ -3394,7 +3410,7 @@ struct TranscriptItemView: View {
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
             // behind the triangle. An account switch the conversation has moved past is history,
             // muted with the sign-in card it came with.
-            Label(message, systemImage: "exclamationmark.triangle.fill")
+            Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
                 .font(.orbitLabel)
                 .foregroundStyle(console?.settlement.settledNotices.contains(id) == true ? Color.secondary : Color.orange)
                 .textSelection(.enabled)
@@ -3436,6 +3452,7 @@ struct TranscriptItemView: View {
 /// the repeats folded into the row are a dimmed count after them. The whole logged line, stamp and
 /// module included, is the row's help text, as it is web's tooltip.
 struct DiagnosticNoticeRow: View {
+    @Environment(\.l10n) private var l10n
     let notice: DiagnosticNotice
     /// The session's console, on the one diagnostic a reader can act on: Codex's missing bubblewrap.
     var console: ConsoleModel? = nil
@@ -3447,7 +3464,7 @@ struct DiagnosticNoticeRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 if !notice.label.isEmpty {
-                    Text(notice.label).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
+                    Text(l10n.diagnosticLabel(notice.label)).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
                 }
                 Text(notice.text).foregroundStyle(.secondary).textSelection(.enabled)
                 if notice.repeats > 1 {
@@ -3468,6 +3485,7 @@ struct DiagnosticNoticeRow: View {
 /// `SandboxFixAction`): the button and where its session runs, the agent at work, or the one that
 /// already finished with the row — a transcript is history, so a handled row offers no second agent.
 struct SandboxFixActionView: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     var openSession: ((String) -> Void)? = nil
 
@@ -3476,26 +3494,26 @@ struct SandboxFixActionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 switch state {
                 case .ready(let hint):
-                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) { Task { await console.fixSandbox() } }
+                    Button(RunnerPageCopy.agentFixButton(l10n)) { Task { await console.fixSandbox() } }
                         .buttonStyle(RunnerCapsuleButtonStyle())
                         .disabled(console.sandboxFixStarting)
                     hintLine(hint)
                 case .blocked(let reason):
-                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) {}
+                    Button(RunnerPageCopy.agentFixButton(l10n)) {}
                         .buttonStyle(RunnerCapsuleButtonStyle())
                         .disabled(true)
                     hintLine(reason)
                 case .fixing(let entry):
                     HStack(spacing: 6) {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                        Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName))
+                        Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName, l10n: l10n))
                             .foregroundStyle(.secondary)
                         openLink(entry.sessionId)
                     }
                     .font(.orbitLabel)
                 case .handled(let sessionId, let workspaceName):
                     HStack(spacing: 6) {
-                        Text(RunnerPageCopy.agentFixFixed(workspace: workspaceName))
+                        Text(RunnerPageCopy.agentFixFixed(workspace: workspaceName, l10n: l10n))
                             .foregroundStyle(.secondary)
                         openLink(sessionId)
                     }
@@ -3518,7 +3536,7 @@ struct SandboxFixActionView: View {
 
     @ViewBuilder private func openLink(_ sessionId: String) -> some View {
         if let openSession {
-            Button(RunnerPageCopy.AGENT_FIX_OPEN_SESSION) { openSession(sessionId) }
+            Button(RunnerPageCopy.agentFixOpenSession(l10n)) { openSession(sessionId) }
                 .linkButtonStyle()
         }
     }
@@ -3582,6 +3600,7 @@ private struct DelayedConsoleProgressView: View {
 /// docs/mocks/project-sessions-column boards 2–4): brand-tinted while open, muted grey while folded,
 /// with subtle hover fill.
 private struct MacProjectSessionsHeaderButton: View {
+    @Environment(\.l10n) private var l10n
     let count: Int?
     let active: Bool
     let shown: Bool
@@ -3615,10 +3634,12 @@ private struct MacProjectSessionsHeaderButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(SessionProjectSheet.buttonLabel)
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .help(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil,
+                             shown ? l10n.t(OrbitL10n.Sessions.transcriptFilterShown) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 }
@@ -3669,6 +3690,7 @@ private struct MacProjectSessionsHeaderButton: View {
 /// The pill itself (web `jumpUpPill`): the person's last question first — a press lands it at the top —
 /// and the way back to the beginning beside it as a double chevron; with no question, the way back alone.
 struct MacJumpUpPill: View {
+    @Environment(\.l10n) private var l10n
     let jumpUp: MacJumpUp
 
     var body: some View {
@@ -3684,7 +3706,7 @@ struct MacJumpUpPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to your last question")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
                 .help(q.text)
                 Divider()
                 Button { jumpUp.toStart?() } label: {
@@ -3695,14 +3717,14 @@ struct MacJumpUpPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to the beginning")
-                .help("Jump to the beginning")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning))
+                .help(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning))
             }
             .frame(height: 30)
             .jumpUpCapsule()
         } else if reading.hasMoreOlder {
             Button { jumpUp.toStart?() } label: {
-                Label("Jump to the beginning", systemImage: "arrow.up")
+                Label(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning), systemImage: "arrow.up")
                     .font(.orbitSubtext).foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .frame(height: 30)

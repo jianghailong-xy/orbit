@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { copyText } from '../lib/clipboard';
+import { useLocale } from '../lib/locale';
 import { Diff, KeyVals, Pre, relPath } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
@@ -12,35 +14,36 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 /** Lines of a command or a file's content shown before the fold, as in the transcript's output. */
 export const TOOL_FOLD_LINES = 12;
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 type Input = Record<string, unknown>;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const asInput = (input: unknown): Input =>
   input && typeof input === 'object' && !Array.isArray(input) ? (input as Input) : {};
 
 /** The card's question: what the call is about to do. */
-export function toolCallHeading(toolName: string | null | undefined, input: unknown): string {
+export function toolCallHeading(toolName: string | null | undefined, input: unknown, t: TranslateFn = englishT): string {
   const i = asInput(input);
   switch (toolName) {
     case 'Bash':
-      return 'Run a command?';
+      return t('sessions.approvalToolRunCommand');
     case 'Edit':
     case 'MultiEdit':
-      return 'Edit a file?';
+      return t('sessions.approvalToolEditFile');
     case 'Write':
-      return 'Write a file?';
+      return t('sessions.approvalToolWriteFile');
     case 'Read':
-      return 'Read a file?';
+      return t('sessions.approvalToolReadFile');
     case 'NotebookEdit':
-      return 'Edit a notebook?';
+      return t('sessions.approvalToolEditNotebook');
     case 'WebFetch':
-      return 'Fetch a web page?';
+      return t('sessions.approvalToolFetchPage');
     case 'WebSearch':
-      return 'Search the web?';
+      return t('sessions.approvalToolSearchWeb');
     case 'Grep':
     case 'Glob':
-      return 'Search files?';
+      return t('sessions.approvalToolSearchFiles');
     default:
-      return text(i.command) ? 'Run a command?' : 'Approve tool call?';
+      return t(text(i.command) ? 'sessions.approvalToolRunCommand' : 'sessions.approvalToolCall');
   }
 }
 
@@ -60,10 +63,10 @@ export function toolCallSummary(toolName: string | null | undefined, input: unkn
   );
 }
 
-function duration(ms: number): string {
-  if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000} min`;
-  if (ms >= 60_000) return `${Math.round(ms / 6_000) / 10} min`;
-  return `${Math.round(ms / 1000)} s`;
+function duration(ms: number, t: TranslateFn): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return t('sessions.approvalToolMinutes', { count: String(ms / 60_000) });
+  if (ms >= 60_000) return t('sessions.approvalToolMinutes', { count: String(Math.round(ms / 6_000) / 10) });
+  return t('sessions.approvalToolSeconds', { count: String(Math.round(ms / 1000)) });
 }
 
 function Chips({ items }: { items: { label: string; warn?: boolean }[] }): JSX.Element | null {
@@ -93,6 +96,7 @@ function PathLine({ path }: { path: string }): JSX.Element {
 }
 
 function CopyButton({ value }: { value: string }): JSX.Element {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const reset = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(reset.current), []);
@@ -109,7 +113,7 @@ function CopyButton({ value }: { value: string }): JSX.Element {
         })
       }
     >
-      {copied ? 'Copied' : 'Copy'}
+      {t(copied ? 'sessions.transcriptCopied' : 'sessions.ownerRequestStepCopy')}
     </button>
   );
 }
@@ -124,11 +128,12 @@ function Command({ command }: { command: string }): JSX.Element {
 }
 
 function RawInput({ input }: { input: unknown }): JSX.Element {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="approval-raw-toggle" onClick={() => setOpen((o) => !o)}>
-        {open ? '▾ Hide raw input' : '▸ Show raw input'}
+        {open ? `▾ ${t('sessions.approvalToolHideRaw')}` : `▸ ${t('sessions.approvalToolShowRaw')}`}
       </button>
       {open && <pre className="approval-input">{JSON.stringify(input ?? {}, null, 2)}</pre>}
     </>
@@ -136,7 +141,6 @@ function RawInput({ input }: { input: unknown }): JSX.Element {
 }
 
 const lineCount = (s: string): number => (s ? s.split('\n').length : 0);
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export function ToolCallBody({
   toolName,
@@ -148,6 +152,7 @@ export function ToolCallBody({
   /** Settings › Translation: the description in the owner's language, when the server has it. */
   translatedDescription?: string;
 }): JSX.Element {
+  const { t } = useLocale();
   const i = asInput(input);
   const original = text(i.description).trim();
   // The description once: the owner's language first, the agent's own words beside it in grey.
@@ -170,9 +175,9 @@ export function ToolCallBody({
         <Command command={command} />
         <Chips
           items={[
-            ...(timeout ? [{ label: `timeout ${duration(timeout)}` }] : []),
-            ...(i.run_in_background === true ? [{ label: 'runs in background' }] : []),
-            ...(i.dangerouslyDisableSandbox === true ? [{ label: 'sandbox off', warn: true }] : []),
+            ...(timeout ? [{ label: t('sessions.approvalToolTimeout', { duration: duration(timeout, t) }) }] : []),
+            ...(i.run_in_background === true ? [{ label: t('sessions.approvalToolBackground') }] : []),
+            ...(i.dangerouslyDisableSandbox === true ? [{ label: t('sessions.approvalToolSandboxOff'), warn: true }] : []),
           ]}
         />
       </>
@@ -184,7 +189,7 @@ export function ToolCallBody({
         {(i.old_string !== undefined || i.new_string !== undefined) && (
           <Diff oldStr={text(i.old_string)} newStr={text(i.new_string)} />
         )}
-        <Chips items={i.replace_all === true ? [{ label: 'Every occurrence' }] : []} />
+        <Chips items={i.replace_all === true ? [{ label: t('sessions.approvalToolEveryOccurrence') }] : []} />
       </>
     );
   } else if (toolName === 'MultiEdit') {
@@ -195,7 +200,7 @@ export function ToolCallBody({
         {edits.map((e, k) => (
           <Diff key={k} oldStr={text(e?.old_string)} newStr={text(e?.new_string)} />
         ))}
-        <Chips items={[{ label: plural(edits.length, 'edit') }]} />
+        <Chips items={[{ label: t('sessions.approvalToolEdits', { count: edits.length }) }]} />
       </>
     );
   } else if (toolName === 'Write') {
@@ -204,7 +209,7 @@ export function ToolCallBody({
       <>
         <PathLine path={text(i.file_path)} />
         {content && <Pre text={content} threshold={TOOL_FOLD_LINES} />}
-        <Chips items={[{ label: plural(lineCount(content), 'line') }]} />
+        <Chips items={[{ label: t('sessions.approvalToolLines', { count: lineCount(content) }) }]} />
       </>
     );
   } else if ((toolName === 'Read' || toolName === 'NotebookEdit') && (text(i.file_path) || text(i.notebook_path))) {
@@ -214,7 +219,9 @@ export function ToolCallBody({
     body = (
       <>
         <PathLine path={text(i.file_path) || text(i.notebook_path)} />
-        <Chips items={offset || limit ? [{ label: limit ? `lines ${from}–${from + limit - 1}` : `from line ${from}` }] : []} />
+        <Chips items={offset || limit ? [{ label: limit
+          ? t('sessions.approvalToolLineRange', { from: String(from), to: String(from + limit - 1) })
+          : t('sessions.approvalToolLineFrom', { from: String(from) }) }] : []} />
       </>
     );
   } else if (toolName === 'WebFetch' && text(i.url)) {
@@ -233,7 +240,7 @@ export function ToolCallBody({
         <div className="approval-path">{text(i.pattern)}</div>
         <Chips
           items={[
-            ...(text(i.path) ? [{ label: `in ${relPath(text(i.path))}` }] : []),
+            ...(text(i.path) ? [{ label: t('sessions.approvalToolIn', { path: relPath(text(i.path)) }) }] : []),
             ...(text(i.glob) ? [{ label: text(i.glob) }] : []),
           ]}
         />

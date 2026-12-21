@@ -293,9 +293,9 @@ final class OrbitAskPreviewTests: XCTestCase {
         XCTAssertTrue(card.contains("Approvals.blockerResolvePreview(toolName:"),
                       "the card reads the blocker's own facts")
         for shown in ["blocker.requiredAction",
-                      "The agent says it no longer blocks",
+                      "OrbitL10n.Sessions.approvalBlockerReason",
                       "blocker.reason",
-                      "\"Resolve it\""] {
+                      "OrbitL10n.Sessions.approvalBlockerResolve)"] {
             XCTAssertTrue(card.contains(shown),
                           "\(shown) is part of what this card shows and the press it offers")
         }
@@ -343,8 +343,8 @@ final class OrbitAskPreviewTests: XCTestCase {
     func testAMergeCheckCardIsDrawnFromThePreview() throws {
         let card = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift")
         for shown in ["Approvals.mergeCheckChangePreview(toolName:",
-                      "mergeCheck.projectLine", "checkLayer(mergeCheck, layer: \"landing\")",
-                      "checkLayer(mergeCheck, layer: \"merge\")", "preview.commandLine(layer, after: after)", "preview.budgetLine(layer, after: after)",
+                      "words.projectLine(mergeCheck)", "checkLayer(mergeCheck, layer: \"landing\")",
+                      "checkLayer(mergeCheck, layer: \"merge\")", "words.commandLine(preview, layer, after: after)", "words.budgetLine(preview, layer, after: after)",
                       "MergeCheckChangePreview.action", "mergeCheck.declineName"] {
             XCTAssertTrue(card.contains(shown), "\(shown) is part of what this card shows and the press it offers")
         }
@@ -391,9 +391,9 @@ final class OrbitAskPreviewTests: XCTestCase {
     func testASkipCardIsDrawnFromThePreview() throws {
         XCTAssertTrue(Approvals.isOrbitAsk(toolName: "orbit_integration_skip_merge_check"))
         let card = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift")
-        for shown in ["Approvals.skipMergeCheckPreview(toolName:", "SkipMergeCheckPreview.heading",
-                      "skipCheck.taskLine", "skipCheck.projectLine", "skipCheck.checkCommand", "skipCheck.failure",
-                      "skipCheck.reason", "skipCheck.note", "SkipMergeCheckPreview.action", "skipCheck.declineName"] {
+        for shown in ["Approvals.skipMergeCheckPreview(toolName:", "OrbitL10n.Sessions.approvalSkipTitle",
+                      "words.taskLine(skipCheck)", "words.projectLine(skipCheck)", "skipCheck.checkCommand", "skipCheck.failure",
+                      "skipCheck.reason", "words.note(skipCheck)", "OrbitL10n.Sessions.approvalSkipAction", "skipCheck.declineName"] {
             XCTAssertTrue(card.contains(shown), "\(shown) is part of what this card shows and the press it offers")
         }
     }
@@ -637,14 +637,14 @@ final class OrbitAskPreviewTests: XCTestCase {
         let button = try section(card, from: "private func createAndStartButton(prominent: Bool) -> some View {",
                                  to: "private func rememberButton(")
         XCTAssertTrue(button.contains("decide(console, approval, .allow, startAfterCreate: true)"), button)
-        XCTAssertTrue(button.contains("Text(Approvals.createAndStartAction)"), button)
+        XCTAssertTrue(button.contains("Text(l10n.t(OrbitL10n.Sessions.approvalCreateAndStart))"), button)
         let fill = "if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }"
         XCTAssertTrue(button.contains(fill), "filled only where it leads")
         // Create it keeps its press and its words; its fill follows whether it leads.
         let allow = try section(card, from: "private func allowButton(prominent: Bool) -> some View {",
                                 to: "private var allowLabel")
         XCTAssertTrue(allow.contains("decide(console, approval, .allow) }") && allow.contains(fill), allow)
-        XCTAssertTrue(card.contains("if create != nil { return \"Create it\" }"))
+        XCTAssertTrue(card.contains("if create != nil { return l10n.t(OrbitL10n.Sessions.approvalCreateIt) }"))
         let press = try section(card, from: "private func decide(_ console: ConsoleModel,",
                                 to: "private func nonEmpty(")
         XCTAssertTrue(press.contains("startAfterCreate: startAfterCreate)"), "the choice reaches the console")

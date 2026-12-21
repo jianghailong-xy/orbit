@@ -894,9 +894,10 @@ final class AppModel {
         let ownerRequestsModel = OwnerRequestsModel(baseURL: url, tokenStore: tokenStore)
         // "Delivered to Runner HPC": the runner a key goes to, by the name the owner knows it by.
         ownerRequestsModel.runnerName = { [weak self] id in
-            guard let names = self?.agents?.runnerNames else { return "this runner" }
+            let unnamed = (self?.l10n ?? OrbitL10n(.en)).t(OrbitL10n.Sessions.ownerRequestThisRunner)
+            guard let names = self?.agents?.runnerNames else { return unnamed }
             return names[id] ?? names.first { PublicID.storageKey($0.key) == PublicID.storageKey(id) }?.value
-                ?? "this runner"
+                ?? unnamed
         }
         ownerRequestsModel.runnerRow = { [weak self] id in
             self?.agents?.runnerRows.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
@@ -2521,7 +2522,7 @@ final class AppModel {
         if notify, let prev = lastSnapshot {
             post(SessionDelta.diff(previous: prev, current: list,
                                    focusedSessionID: focusedConsoleSessionID, filed: filedSessions,
-                                   finishedDepartures: finishedDepartures))
+                                   finishedDepartures: finishedDepartures, l10n: l10n))
         }
         // A filing has done its silencing once a snapshot without the row lands: `lastSnapshot` no
         // longer holds it either, so nothing later can read its absence as a finish. Releasing here
@@ -2612,7 +2613,7 @@ final class AppModel {
         let old = sessions[index]
         // Every other row is unchanged, so this row's diff is the whole list's.
         post(SessionDelta.diff(previous: [old], current: [row],
-                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions, l10n: l10n))
         // Drop `lastSnapshot`'s shared CoW reference before mutating `sessions` in place, and
         // signal `sessions.didSet` to take the O(1) single-row patch path.
         lastSnapshot = nil
@@ -3569,7 +3570,7 @@ final class AppModel {
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
         guard canCompleteCurrentSession else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
@@ -3580,7 +3581,7 @@ final class AppModel {
     private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         filedSessions.insert(id)
@@ -3592,7 +3593,7 @@ final class AppModel {
                 try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)
             } catch {
                 revealTrashedSession(id)
-                errorText = "Couldn't complete the session."
+                errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCompleteFailed)
                 await reloadSessionLists()
                 return
             }
@@ -3815,8 +3816,8 @@ final class AppModel {
 
     /// The server's own words for the card's diagnostic line, when it sent any — web shows
     /// `e.message` the same way. Falls back to nothing rather than to a restatement of the headline.
-    private static func toastDetail(_ error: Error) -> String? {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
+    private func toastDetail(_ error: Error) -> String? {
+        if case APIError.unauthorized = error { return l10n.t(OrbitL10n.Sessions.listSessionExpired) }
         guard case APIError.http(_, let body) = error else { return nil }
         let trimmed = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
@@ -3870,14 +3871,14 @@ final class AppModel {
             perform(false)
             return nil
         }
-        return SessionCompletionConfirmation(count: count, confirm: { perform(true) })
+        return SessionCompletionConfirmation(count: count, l10n: l10n, confirm: { perform(true) })
     }
 
     /// Complete a session from its row or console, drop it from any open pane and offer Undo.
     func completeSession(_ id: String) -> SessionCompletionConfirmation? {
         guard api != nil else { return nil }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return nil
         }
         return prepareSessionCompletion(id) { [weak self] withdraw in
@@ -3888,7 +3889,7 @@ final class AppModel {
     private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         let name = toastSessionTitle(id)
@@ -3900,13 +3901,13 @@ final class AppModel {
             do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
             catch {
                 revealTrashedSession(id)
-                showToast("Couldn't complete the session", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listCompleteFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 await reloadSessionLists()
                 return
             }
             sessionDetails.remove(id)
-            showToast("Session completed", sessionID: id, sessionTitle: name, canUndo: true)
+            showToast(l10n.t(OrbitL10n.Sessions.listCompletedToast), sessionID: id, sessionTitle: name, canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
             if withdrawPendingQuestions { await ownerRequests?.load() }
@@ -3923,8 +3924,8 @@ final class AppModel {
             defer { filedSessions.subtract(members) }
             do { _ = try await api.completeProjectSessions(row.projectId) }
             catch {
-                showToast("Couldn't complete the project's sessions", subtitle: row.title,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listCompleteProjectFailed), subtitle: row.title,
+                          detail: toastDetail(error), tone: .error)
                 return
             }
             for id in members {
@@ -3946,8 +3947,8 @@ final class AppModel {
                 return
             }
             await projects?.load()
-            showToast(SessionProjectCopy.pausedTitle, subtitle: row.title,
-                      detail: SessionProjectCopy.pausedStill(running: row.runningCount),
+            showToast(SessionProjectCopy.Words(l10n).pausedTitle, subtitle: row.title,
+                      detail: SessionProjectCopy.pausedStill(running: row.runningCount, l10n: l10n),
                       icon: "pause.fill", undo: { [weak self] in self?.resumeProject(row) })
         }
     }
@@ -3972,8 +3973,8 @@ final class AppModel {
             }
             await projects?.load()
             if calls.contains(where: { if case .fuse = $0 { return true } else { return false } }) {
-                showToast(SessionProjectCopy.resumedTitle, subtitle: row.title,
-                          detail: SessionProjectCopy.resumedLimitNote, icon: "play.fill")
+                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: row.title,
+                          detail: SessionProjectCopy.Words(l10n).resumedLimitNote, icon: "play.fill")
             }
         }
     }
@@ -3982,8 +3983,8 @@ final class AppModel {
         var status: Int?
         var body: String?
         if case APIError.http(let code, let text) = error { status = code; body = text }
-        showToast(SessionProjectCopy.refusedTitle(resuming: resuming), subtitle: row.title,
-                  detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming),
+        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: row.title,
+                  detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming, l10n: l10n),
                   tone: .error)
     }
 
@@ -3991,7 +3992,7 @@ final class AppModel {
     func moveSessionToOpen(_ id: String) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canRestore != false else {
-            errorText = "This session can't be moved to Open right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantOpen)
             return
         }
         let name = toastSessionTitle(id)
@@ -4001,13 +4002,13 @@ final class AppModel {
         Task { @MainActor in
             do { try await api.restoreSession(id) }
             catch {
-                showToast("Couldn't move to Open", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listMoveToOpenFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 return
             }
             sessionDetails.remove(id)
             await reloadSessionLists()
-            showToast("Moved to Open", sessionID: id, sessionTitle: name, tone: .info)
+            showToast(l10n.t(OrbitL10n.Sessions.listMovedToOpen), sessionID: id, sessionTitle: name, tone: .info)
         }
     }
 
@@ -4026,13 +4027,13 @@ final class AppModel {
             do { try await api.deleteSession(id) }
             catch {
                 revealTrashedSession(id)
-                showToast("Couldn't move to Trash", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listMoveToTrashFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 await reloadSessionLists()
                 return
             }
             sessionDetails.remove(id)
-            showToast("Moved to Trash", sessionID: id, sessionTitle: name,
+            showToast(l10n.t(OrbitL10n.Sessions.listMovedToTrash), sessionID: id, sessionTitle: name,
                       tone: .neutral, icon: "trash", canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
@@ -4045,16 +4046,13 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { try await api.purgeSession(id) }
-            catch { errorText = "Couldn't delete the session permanently."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMorePurgeFailed); return }
             discardMissingSession(id)
             await reloadSessionLists()
         }
     }
 
     // MARK: rows picked with Shift/⌘-click, and Empty Trash (docs/mocks/session-multi-select-trash)
-
-    /// The words a toast uses for several sessions.
-    static func sessionCount(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
 
     /// Each id through the route one row's action uses, side by side; answers the ids the server took
     /// and the first refusal's words.
@@ -4073,7 +4071,7 @@ final class AppModel {
                 if let failure { firstError = firstError ?? failure } else { done.append(id) }
             }
         }
-        return (done, ids.count - done.count, firstError.flatMap { Self.toastDetail($0) ?? $0.localizedDescription })
+        return (done, ids.count - done.count, firstError.flatMap { toastDetail($0) ?? $0.localizedDescription })
     }
 
     /// Move several picked sessions to Trash at once, with one Undo that brings them all back. The rows
@@ -4091,10 +4089,10 @@ final class AppModel {
             for id in ids where !done.contains(id) { revealTrashedSession(id) }
             for id in done { sessionDetails.remove(id) }
             if failed > 0 {
-                showToast("Couldn't move \(failed) of \(ids.count) to Trash", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashedCount, ["count": .number(done.count)]), tone: .neutral, icon: "trash",
                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
             }
             await reloadSessionLists()
@@ -4119,10 +4117,10 @@ final class AppModel {
             for id in ids where !done.contains(id) { revealTrashedSession(id) }
             for id in done { sessionDetails.remove(id) }
             if failed > 0 {
-                showToast("Couldn't complete \(failed) of \(ids.count)", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleCompleteSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) completed",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleCompletedCount, ["count": .number(done.count)]),
                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
             }
             await reloadSessionLists()
@@ -4145,9 +4143,9 @@ final class AppModel {
             for id in done { sessionDetails.remove(id) }
             await reloadSessionLists()
             if failed > 0 {
-                showToast("Couldn't move \(failed) of \(ids.count) to Open", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleOpenSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
-            if toast, !done.isEmpty { showToast("\(Self.sessionCount(done.count)) moved to Open", tone: .info) }
+            if toast, !done.isEmpty { showToast(l10n.t(OrbitL10n.Sessions.consoleOpenedCount, ["count": .number(done.count)]), tone: .info) }
         }
     }
 
@@ -4159,10 +4157,10 @@ final class AppModel {
             for id in done { discardMissingSession(id) }
             await reloadSessionLists()
             if failed > 0 {
-                showToast("Couldn't delete \(failed) of \(ids.count) permanently", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consolePurgeSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) permanently deleted", tone: .neutral, icon: "trash")
+                showToast(l10n.t(OrbitL10n.Sessions.consolePurgedCount, ["count": .number(done.count)]), tone: .neutral, icon: "trash")
             }
         }
     }
@@ -4176,10 +4174,10 @@ final class AppModel {
             do {
                 let purged = try await api.emptySessionTrash(workspaceID: workspaceID)
                 for id in listed { discardMissingSession(id) }
-                showToast("Trash emptied", detail: "\(Self.sessionCount(purged)) permanently deleted",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashEmptied), detail: l10n.t(OrbitL10n.Sessions.consolePurgedCount, ["count": .number(purged)]),
                           tone: .neutral, icon: "trash")
             } catch {
-                showToast("Couldn't empty Trash", detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleEmptyTrashFailed), detail: toastDetail(error), tone: .error)
             }
             await reloadSessionLists()
         }
@@ -4202,8 +4200,8 @@ final class AppModel {
         Task { @MainActor in
             do { try await api.renameSession(id, title: title) }
             catch {
-                showToast("Couldn't rename the session", sessionID: id,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listRenameFailed), sessionID: id,
+                          detail: toastDetail(error), tone: .error)
             }
             await reloadSessionLists()
         }
@@ -4259,7 +4257,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { _ = try await api.createSessionTag(name: name, color: color) }
-            catch { errorText = "Couldn't create the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagCreateFailed); return }
             await loadSessionTags()
         }
     }
@@ -4270,7 +4268,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { _ = try await api.updateSessionTag(id, name: name, color: color) }
-            catch { errorText = "Couldn't update the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagUpdateFailed); return }
             await loadSessionTags()
             await reloadSessionLists()
         }
@@ -4282,7 +4280,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { try await api.deleteSessionTag(id) }
-            catch { errorText = "Couldn't delete the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagDeleteFailed); return }
             await loadSessionTags()
             await reloadSessionLists()
         }
@@ -5349,7 +5347,7 @@ final class AppModel {
             ))
             return true
         }
-        showToast("Couldn't open that file", detail: name, tone: .error)
+        showToast(l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: name, tone: .error)
         return true
         #else
         return false
@@ -5427,7 +5425,7 @@ final class AppModel {
         guard let api, let row = session(id: id), row.folderId != folderID else { return }
         let origin = row.folderId
         let name = toastSessionTitle(id)
-        let moved = SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin))
+        let moved = SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin), l10n: l10n)
         patchSessionFolder(id, to: folderID)
         Task { @MainActor in
             do {
@@ -5435,7 +5433,7 @@ final class AppModel {
                 showToast(moved, sessionID: id, sessionTitle: name, tone: .info, icon: "folder")
             } catch {
                 patchSessionFolder(id, to: origin)
-                showToast(SessionMoveCopy.moveFailed, sessionID: id, sessionTitle: name,
+                showToast(SessionMoveCopy.Words(l10n).moveFailed, sessionID: id, sessionTitle: name,
                           detail: APIClient.failureReason(error), tone: .error)
             }
             await reloadSessionLists()
@@ -5454,7 +5452,7 @@ final class AppModel {
             moveSession(sessionID, toFolder: folder.id)
             return nil
         } catch {
-            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name)
+            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name, l10n: l10n)
         }
     }
 
@@ -5468,7 +5466,7 @@ final class AppModel {
             if !sessionFolders.contains(where: { $0.id == folder.id }) { sessionFolders.append(folder) }
             return nil
         } catch {
-            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name)
+            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name, l10n: l10n)
         }
     }
 
@@ -5487,8 +5485,8 @@ final class AppModel {
             return nil
         } catch {
             let workspace = sessionFolders.first { $0.id == id }
-                .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? "this workspace"
-            return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace)
+                .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? l10n.t(OrbitL10n.Sessions.folderThisWorkspace)
+            return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace, l10n: l10n)
         }
     }
 
@@ -5525,7 +5523,7 @@ final class AppModel {
         do {
             try await api.deleteSessionFolder(id)
         } catch {
-            return SessionFolderCopy.deleteFailure(error)
+            return SessionFolderCopy.deleteFailure(error, l10n: l10n)
         }
         sessionFolders.removeAll { $0.id == id }
         nav.leaveFolder(id)
@@ -5598,7 +5596,7 @@ final class AppModel {
         defer { Task { await reloadSessionLists() } }
         if let failure { return failure }
         patchSessionWorkspace(id, to: target, folder: folderID)
-        showToast(SessionMoveCopy.movedToWorkspace(target.name), sessionID: id, sessionTitle: name,
+        showToast(SessionMoveCopy.movedToWorkspace(target.name, l10n: l10n), sessionID: id, sessionTitle: name,
                   tone: .info, icon: "folder")
         return nil
     }

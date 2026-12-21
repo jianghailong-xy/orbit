@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
+import { t as englishT, type MessageKey } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { deliveryFailureExplanation, steerDeliveryState } from './steerDelivery';
 
@@ -12,8 +13,8 @@ import { deliveryFailureExplanation, steerDeliveryState } from './steerDelivery'
  * else, one of them is being told a different story about the same fact.
  *
  * Swift cannot import the TypeScript, so the table exists twice. This is what keeps the second
- * copy honest: change a label here and the Swift file has to change with it, or this fails naming
- * the word that drifted.
+ * copy honest: both draw the same catalog keys (`sessions.tray*`), and a key that changes here has to
+ * change in the Swift file with it, or this fails naming the one that drifted.
  */
 
 const SWIFT = readFileSync(
@@ -21,20 +22,25 @@ const SWIFT = readFileSync(
   'utf8',
 );
 
+/** A translator that answers the key it was asked for: which words a function says, whatever the language. */
+const keys = ((key: MessageKey) => key) as typeof englishT;
+/** A catalog key as the Swift names it: `sessions.trayQueued` → `OrbitL10n.Sessions.trayQueued`. */
+const swiftKey = (key: string) => `OrbitL10n.${key[0].toUpperCase()}${key.slice(1)}`;
+
 describe('steer delivery labels, web vs OrbitKit', () => {
   it('says the same word for every stage the runner reports', () => {
     // Undefined is the window before any event exists: accepted by the control plane, not yet
     // leased. It reads as the runner's own acceptance, which is the same promise.
     for (const delivery of [undefined, 'enqueued', 'written', 'acknowledged', 'requeued', 'failed']) {
-      const { label, tone } = steerDeliveryState(delivery);
+      const { label, tone } = steerDeliveryState(delivery, keys);
       expect(
-        SWIFT.includes(`label: "${label}"`),
-        `OrbitKit has no "${label}" (web says it for delivery=${delivery ?? 'none'})`,
+        SWIFT.includes(`label: l10n.t(${swiftKey(label)})`),
+        `OrbitKit has no ${label} (web says it for delivery=${delivery ?? 'none'})`,
       ).toBe(true);
       // The tone drives the colour, and a word shown in the wrong colour is its own wrong answer.
       expect(
-        SWIFT.includes(`label: "${label}", tone: .${tone}`),
-        `OrbitKit shows "${label}" in a different tone than web's ${tone}`,
+        SWIFT.includes(`label: l10n.t(${swiftKey(label)}), tone: .${tone}`),
+        `OrbitKit shows ${label} in a different tone than web's ${tone}`,
       ).toBe(true);
     }
   });
@@ -49,19 +55,20 @@ describe('steer delivery labels, web vs OrbitKit', () => {
       + read('../../../macos/OrbitApp/Sources/OrbitApp/Views/Console/PendingTrayView.swift')
       + read('../../../macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift')
       + read('../../../macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift');
-    for (const words of [
-      'Queued for next turn',
-      'Withdrawing…',
-      'Steer',
-      'Send into the current turn now',
-      'Withdraw — back to the composer',
-      'Queue for next turn',
-      "Couldn't send it into this turn",
-      "This agent can't take a message mid-turn. It stays queued for the next turn.",
-      'The turn is over or being stopped. It stays queued for the next turn.',
-    ]) {
-      expect(web.includes(words), `web has no "${words}"`).toBe(true);
-      expect(native.includes(words), `the native clients have no "${words}"`).toBe(true);
+    // ConsoleModel.swift may still write a key's English.
+    for (const key of [
+      'sessions.trayQueued',
+      'sessions.trayWithdrawing',
+      'sessions.traySteer',
+      'sessions.traySteerHint',
+      'sessions.trayWithdrawHint',
+      'sessions.trayQueueForNextTurn',
+      'sessions.traySteerRefused',
+      'sessions.traySteerUnsupported',
+      'sessions.trayTurnOver',
+    ] as const) {
+      expect(web.includes(`'${key}'`), `web has no ${key}`).toBe(true);
+      expect(native.includes(swiftKey(key)) || native.includes(`"${englishT(key)}"`), `the native clients have no ${key}`).toBe(true);
     }
   });
 
@@ -73,9 +80,9 @@ describe('steer delivery labels, web vs OrbitKit', () => {
     const native =
       read('../../../macos/OrbitApp/Sources/OrbitApp/Views/Console/MessageBubbles.swift')
       + read('../../../macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift');
-    for (const words of ['Put back in the composer', "Couldn't discard the message"]) {
-      expect(web.includes(words), `web has no "${words}"`).toBe(true);
-      expect(native.includes(`"${words}"`), `OrbitApp has no "${words}"`).toBe(true);
+    for (const key of ['sessions.trayPutBack', 'sessions.trayCouldNotDiscard'] as const) {
+      expect(web.includes(`'${key}'`), `web has no ${key}`).toBe(true);
+      expect(native.includes(swiftKey(key)) || native.includes(`"${englishT(key)}"`), `OrbitApp has no ${key}`).toBe(true);
     }
     for (const code of [
       'CURRENT_WORK_TARGET_COMPLETED',
@@ -85,8 +92,8 @@ describe('steer delivery labels, web vs OrbitKit', () => {
       'CURRENT_WORK_SESSION_REAPED',
       'CURRENT_WORK_RUNTIME_REJECTED',
     ]) {
-      const words = deliveryFailureExplanation(code);
-      expect(SWIFT.includes(`return "${words}"`), `OrbitKit says otherwise than "${words}" for ${code}`).toBe(true);
+      const key = deliveryFailureExplanation(code, null, keys)!;
+      expect(SWIFT.includes(`return l10n.t(${swiftKey(key)})`), `OrbitKit says otherwise than ${key} for ${code}`).toBe(true);
     }
   });
 

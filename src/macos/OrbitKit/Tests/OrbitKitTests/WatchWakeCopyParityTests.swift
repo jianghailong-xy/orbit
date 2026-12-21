@@ -412,12 +412,16 @@ final class WatchWakeCopyParityTests: XCTestCase {
     /// one action on either client that destroys something no one can send again.
     func testWithdrawingAQueuedWakeSaysTheSameThingOnBothEnds() throws {
         let web = try flat(Self.webWorkspace)
-        assertWritten(web, prefix: "const WAKE_WITHDRAW_CONSEQUENCE = ", WatchWakeQueue.consequence,
-                      "what withdrawing a wake costs", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.status, "the queued wake's status line", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.withdraw, "the withdraw action", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.confirmTitle, "what the confirmation asks", Self.webWorkspace)
-        assertWritten(web, WatchWakeQueue.keep, "the way out of the confirmation", Self.webWorkspace)
+        for (key, value, what) in [
+            (OrbitL10n.Sessions.consoleWithdrawWakeDetail, WatchWakeQueue.consequence, "what withdrawing a wake costs"),
+            (OrbitL10n.Sessions.trayQueued, WatchWakeQueue.status, "the queued wake's status line"),
+            (OrbitL10n.Sessions.consoleWithdrawWake, WatchWakeQueue.withdraw, "the withdraw action"),
+            (OrbitL10n.Sessions.consoleWithdrawWakeTitle, WatchWakeQueue.confirmTitle, "what the confirmation asks"),
+            (OrbitL10n.Sessions.consoleKeepQueued, WatchWakeQueue.keep, "the way out of the confirmation"),
+        ] {
+            XCTAssertTrue(web.contains("'\(key)'"), "\(what) drifted: \(Self.webWorkspace) no longer draws \(key)")
+            XCTAssertEqual(OrbitL10n(.en).t(key), value, what)
+        }
     }
 
     // MARK: fixtures

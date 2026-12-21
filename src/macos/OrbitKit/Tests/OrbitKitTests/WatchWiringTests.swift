@@ -94,7 +94,7 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("recaps: app.user?.preferences?.showRecaps ?? true"))
         // …and the machine, whose name a session held for the Claude region says (ClaudeRegionTests).
         // (With the session facts the glyph is the state's, from `phase` alone: `SessionDisplay`.)
-        XCTAssertTrue(row.contains("StatusGlyphView(glyph: displayState?.glyph ?? .make(for: session, watching: watching, machine: machine))"))
+        XCTAssertTrue(row.contains("StatusGlyphView(glyph: displayState?.localizedGlyph(l10n) ?? .make(for: session, watching: watching, machine: machine))"))
         // The phone and iPad rows have no leading glyph: their trailing cue is where the eye goes.
         XCTAssertTrue(row.contains("SessionLiveIndicator(session: session, watching: watching)"))
         let indicator = code(try slice(source("Views/AgentsView.swift"),

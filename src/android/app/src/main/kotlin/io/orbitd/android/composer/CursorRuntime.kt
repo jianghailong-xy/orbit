@@ -1,5 +1,8 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,11 +53,11 @@ internal object CursorRuntime {
 
     /** What a mode's row says under it on Cursor CLI: @orbit/shared permissionSemantics' shortNote, first letter capitalised as the
      * board's subtitles are (iOS 6 ①②) — Default, which it refuses, and Don't Ask, which it enforces only in part. The others say none. */
-    fun modeNote(mode: String): String? = when (mode) {
-        "default" -> "Unsupported on $CLI; session configuration is rejected"
-        "dontAsk" -> "Partly enforced, edits inside the workspace still run"
+    fun modeNote(mode: String, l10n: OrbitL10n = ENGLISH): String? = when (mode) {
+        "default" -> l10n.t(Sessions.pickerNoteUnsupported, mapOf("engine" to CLI))
+        "dontAsk" -> l10n.t(Sessions.pickerNotePartly)
         else -> null
-    }
+    }?.replaceFirstChar { it.uppercase() }
 
     /** The mode a session falls back to when its own can't run on [engine]: Default, except on Cursor CLI, which has none and starts a
      * session in Accept Edits (web `fallbackPermissionMode`). */
@@ -68,12 +71,14 @@ internal object CursorRuntime {
     // A runner
 
     /** Why a runner can't start Cursor CLI, most fundamental first, or [READY] — with the words a picker row or a machine's row says. */
-    enum class RunnerState(val label: String?) {
+    enum class RunnerState(key: String?) {
         READY(null),
-        UPDATE_RUNNER("Update runner"),
-        UNSUPPORTED_PLATFORM("Not supported here"),
-        UNSUPPORTED_VERSION("Unsupported version"),
-        NOT_INSTALLED("Not installed");
+        UPDATE_RUNNER(Settings.runnerResourcesUpdate),
+        UNSUPPORTED_PLATFORM(Sessions.pickerCursorNotSupported),
+        UNSUPPORTED_VERSION(Sessions.pickerCursorUnsupportedVersion),
+        NOT_INSTALLED(Settings.runnerEngineNotInstalled);
+
+        val label: String? = key?.let { ENGLISH.t(it) }
 
         /** A state nothing signed in or read can change: the row's whole story ([NOT_INSTALLED] is every engine's missing CLI). */
         val blocksRow get() = this == UPDATE_RUNNER || this == UNSUPPORTED_PLATFORM || this == UNSUPPORTED_VERSION
@@ -109,13 +114,12 @@ internal object CursorRuntime {
 
     /** One sentence under a machine's Cursor CLI row on what the state means and what fixes it. Not installed has none: its row offers
      * the install itself. A platform the pinned build does not run on is the runner's own sentence, which names both platforms. */
-    fun hint(state: RunnerState, health: JsonObject?): String? = when (state) {
-        RunnerState.UPDATE_RUNNER -> "This runner predates $CLI. It updates itself when no session is running on it."
-        RunnerState.UNSUPPORTED_VERSION ->
-            "Orbit runs $CLI $PINNED_VERSION. Reinstall puts that version back on this runner; sessions here can’t start until then."
+    fun hint(state: RunnerState, health: JsonObject?, l10n: OrbitL10n = ENGLISH): String? = when (state) {
+        RunnerState.UPDATE_RUNNER -> l10n.t(Sessions.pickerCursorPredates, mapOf("cli" to CLI))
+        RunnerState.UNSUPPORTED_VERSION -> l10n.t(Sessions.pickerCursorReinstall, mapOf("cli" to CLI, "version" to PINNED_VERSION))
         RunnerState.UNSUPPORTED_PLATFORM -> {
             val said = health?.string("installationError").orEmpty().replace(Regex("^CURSOR_PLATFORM_UNSUPPORTED:\\s*"), "").trim()
-            if (said.isNotEmpty()) "${said.trimEnd('.')}." else "Orbit doesn’t run $CLI on this runner’s platform yet."
+            if (said.isNotEmpty()) "${said.trimEnd('.')}." else l10n.t(Sessions.pickerCursorPlatform, mapOf("cli" to CLI))
         }
         else -> null
     }
@@ -221,14 +225,14 @@ internal object CursorRuntime {
 
     /** The menu's rows for a Cursor model's context size and fast lane, in the board's order (web `cursorSettingRows`): Context, then
      * Speed — Cursor's `fast`, which reads Standard or Fast as every engine's Speed row does — each only where the model's row lists it.
-     * Auto has none. */
+     * Auto has none. Orbit's own words among them are English here, and [ComposerWords.word]'s where they are drawn. */
     fun settingRows(pick: Pick?): List<SettingRow> {
         pick ?: return emptyList()
-        return listOf(CONTEXT to "Context", FAST to "Speed").mapNotNull { (id, title) ->
+        return listOf(CONTEXT to ENGLISH.t(Sessions.composerContext), FAST to ENGLISH.t(Sessions.pickerSpeed)).mapNotNull { (id, title) ->
             val parameter = parameter(pick.row, id) ?: return@mapNotNull null
             val values = (parameter["values"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty().mapNotNull { option ->
                 val value = option.string("value")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                value to (if (id == FAST && value != "true") "Standard" else option.string("label") ?: value)
+                value to (if (id == FAST && value != "true") ENGLISH.t(Sessions.pickerStandard) else option.string("label") ?: value)
             }
             if (values.isEmpty()) return@mapNotNull null
             val defaultValue = parameter.string("default").orEmpty()
@@ -244,41 +248,49 @@ internal object CursorRuntime {
 
     /** A session's Cursor model as the chip and the context sheet name it (the board's iOS 5 ①②④): Auto, or the catalogue's name for
      * the model with the effort set on it, then [chipSettings] — "Claude Opus 5.5 High · 1M · Fast". Never the bracketed value. */
-    fun modelName(catalog: ComposerCatalog?, provider: String, model: String, effort: String?): String {
+    fun modelName(catalog: ComposerCatalog?, provider: String, model: String, effort: String?, l10n: OrbitL10n = ENGLISH): String {
         if (onAuto(ENGINE, model)) return AUTO
         val pick = pick(model, catalog, provider)
         val name = pick.row?.string("label") ?: pick.model
-        return (listOf(if (effort.isNullOrEmpty()) name else "$name ${effortLabel(effort)}") + chipSettings(settingRows(pick))).joinToString(" · ")
+        val words = ComposerWords(l10n)
+        return (listOf(if (effort.isNullOrEmpty()) name else "$name ${words.effort(effort)}") + chipSettings(settingRows(pick)).map(words::word))
+            .joinToString(" · ")
     }
 
     /** The chip's name aloud (iOS `chipAccessibilityLabel`): the model, its effort and what the session set, each said once — "Model
      * Claude Opus 5.5, effort High, 1M, Fast" — and Auto, which has no effort, by its name alone. */
-    fun spokenName(catalog: ComposerCatalog?, provider: String, model: String, effort: String?): String {
-        if (onAuto(ENGINE, model)) return "Model $AUTO"
+    fun spokenName(catalog: ComposerCatalog?, provider: String, model: String, effort: String?, l10n: OrbitL10n = ENGLISH): String {
+        if (onAuto(ENGINE, model)) return l10n.t(Sessions.pickerModelNamed, mapOf("model" to AUTO))
         val pick = pick(model, catalog, provider)
-        return "Model ${pick.row?.string("label") ?: pick.model}, effort ${effortLabel(effort)}" +
-            chipSettings(settingRows(pick)).joinToString("") { ", $it" }
+        val words = ComposerWords(l10n)
+        return l10n.t(Sessions.pickerModelEffort, mapOf("model" to (pick.row?.string("label") ?: pick.model), "effort" to words.effort(effort))) +
+            chipSettings(settingRows(pick)).joinToString("") { ", ${words.word(it)}" }
     }
 
     // Words, the web's (lib/cursorRuntime.ts)
 
     /** Under the Provider menu of a Cursor CLI session that has talked, on a runner that can't carry its conversation: why its other
      * accounts and keys are listed but can't be picked (D5). The server's refusal of the same request says the same in its own words. */
-    val MOVE_BLOCKED_NOTE get() = "$CLI can’t carry a conversation to another account or key yet. Start a new session to use one of these."
+    fun moveBlockedNote(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.pickerCursorMoveBlocked, mapOf("cli" to CLI))
     /** In the model menu under Auto, which has no parameters to set (contract §10): the board's words (iOS 5 ①), context among them now
      * that the menu has its row — the web, with none, leaves context out. */
-    const val AUTO_NOTE = "Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set."
+    fun autoNote(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.pickerCursorAutoNote)
     /** Under the tray of messages waiting for a running Cursor CLI turn (contract §3.2: a prompt sent mid-turn cancels the turn, so
      * Orbit queues it). */
-    val QUEUE_NOTE get() = "$CLI can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends."
+    fun queueNote(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.trayCursorNote, mapOf("cli" to CLI))
     /** The composer's placeholder while a Cursor CLI turn runs. */
-    val RUNNING_PLACEHOLDER get() = "Reply — it goes to $CLI when this turn ends…"
+    fun runningPlaceholder(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.composerCursorPlaceholder, mapOf("cli" to CLI))
     /** The context reading's line: Cursor CLI never reports context use over ACP (contract §4.1). */
-    val CONTEXT_UNAVAILABLE get() = "$CLI doesn’t report how much of the window a session has used, so there is no reading to show."
-    const val CONTEXT_WINDOW = "Context window"
-    const val UNAVAILABLE = "Unavailable"
+    fun contextUnavailable(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.composerCursorContext, mapOf("cli" to CLI))
+    /** For a signed-in account Cursor reports no usage for, why there is no number (web `cursorUsageUnavailable`): the Free plan's requests
+     * by their own name. */
+    fun usageUnavailable(plan: String?, l10n: OrbitL10n = ENGLISH) = l10n.t(when {
+        plan.isNullOrEmpty() -> Sessions.pickerCursorUsageUnknown
+        plan == "Free" -> Sessions.pickerCursorUsageFree
+        else -> Sessions.pickerCursorUsagePlan
+    }, mapOf("plan" to plan.orEmpty()))
     /** An account a turn met Cursor's usage limit on this period, in an account row's quota (web `accountChoices`). */
-    const val SPENT = "Spent"
+    val SPENT = ENGLISH.t(Settings.poolStatusSpent)
 
     private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 }

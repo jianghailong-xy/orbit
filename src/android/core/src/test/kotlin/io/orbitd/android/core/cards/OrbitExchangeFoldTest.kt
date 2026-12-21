@@ -160,7 +160,7 @@ class OrbitExchangeFoldTest {
     @Test fun eachExchangeGoesUnderItsTaskAndATaskUnderItsPrerequisiteInTheGroup() {
         val tree = OrbitExchangeFold.tree(listOf(Ex(10, task(b1, "B1 Targeted hints")), Ex(20, OrbitExchangeFold.Target("SESSION", runOfB4, "B4 run")),
             Ex(30, task(b4)), Ex(35, null), Ex(40, task(b4b)), Ex(50, task(b5))), { it.target }, lookup)!!
-        assertEquals(listOf("B1 Targeted hints", OrbitExchangeFold.otherBranch), tree.map { it.title })
+        assertEquals(listOf("B1 Targeted hints", "Not about a task"), tree.map { it.title })
         val (b1Branch, other) = tree
         assertEquals(listOf(10L), b1Branch.exchanges.map { it.seq })
         // B5 waits on both B4 and B1: under the one that came first in the group, B1 — once.
@@ -181,7 +181,7 @@ class OrbitExchangeFoldTest {
         val landing = "0195c0de-0000-7000-8000-0000000000ff"
         val tree = OrbitExchangeFold.tree(listOf(Ex(1, OrbitExchangeFold.Target("SESSION", landing, "Land · B1")), Ex(2, task(b1)),
             Ex(3, OrbitExchangeFold.Target("SESSION", landing))), { it.target }, lookup)!!
-        assertEquals(listOf("B1" to listOf(2L), OrbitExchangeFold.otherBranch to listOf(1L, 3L)), tree.map { it.title to it.exchanges.map { e -> e.seq } })
+        assertEquals(listOf("B1" to listOf(2L), "Not about a task" to listOf(1L, 3L)), tree.map { it.title to it.exchanges.map { e -> e.seq } })
     }
 
     @Test fun aGroupAboutOneThingIsNoTree() {

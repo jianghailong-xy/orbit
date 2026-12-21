@@ -20,8 +20,11 @@ final class GeminiEntryParityTests: XCTestCase {
 
     func testPickerLabelsAndReadinessMatchWeb() throws {
         let web = try source("src/web/src/lib/sessionProviderChoices.ts")
-        for text in ["env key", "Update runner", "Not installed"] {
-            XCTAssertTrue(web.contains(text), "web picker lost \(text)")
+        for (key, text) in [(OrbitL10n.Settings.accountCopyEnvKey, "env key"),
+                            (OrbitL10n.Settings.runnerResourcesUpdate, "Update runner"),
+                            (OrbitL10n.Settings.runnerEngineNotInstalled, "Not installed")] {
+            XCTAssertTrue(web.contains("t('\(key)')"), "web picker lost \(key)")
+            XCTAssertEqual(OrbitL10n(.en).t(key), text)
         }
         // The engine by its CLI's own name, from the web's table of them, which the picker titles an
         // Antigravity session with.
@@ -37,20 +40,42 @@ final class GeminiEntryParityTests: XCTestCase {
         // How Antigravity signs in is the provider's to say, in the composer's Provider menu — the
         // hero names the engine alone.
         let composer = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
-        XCTAssertTrue(composer.contains("[choice.label, choice.labelDetail]"), "the Provider menu renders the choice's small label")
+        XCTAssertTrue(composer.contains("[words.name(choice), choice.labelDetail.map(words.word)]"), "the Provider menu renders the choice's small label")
     }
 
     func testRepairCopyMatchesWeb() throws {
         let web = try source("src/web/src/components/Transcript.tsx")
-        for repair in [EngineAuth.AntigravityRepair.needsKey, .updateRunner] {
-            XCTAssertTrue(web.contains(EngineAuth.antigravityTitle(repair, runnerName: nil)))
+        // The words are the catalog's: the web reads these keys, and the native English is theirs.
+        let en = OrbitL10n(.en)
+        let studio: [String: OrbitL10n.Argument] = ["machine": .text("Studio")]
+        for (key, words, native) in [
+            (OrbitL10n.Sessions.transcriptAgyNeedsAuthTitle, en.t(OrbitL10n.Sessions.transcriptAgyNeedsAuthTitle),
+             EngineAuth.antigravityTitle(.needsKey, runnerName: nil)),
+            (OrbitL10n.Sessions.transcriptWaitingNewerRunner, en.t(OrbitL10n.Sessions.transcriptWaitingNewerRunner),
+             EngineAuth.antigravityTitle(.updateRunner, runnerName: nil)),
+            (OrbitL10n.Sessions.transcriptAgyNotInstalledTitle, en.t(OrbitL10n.Sessions.transcriptAgyNotInstalledTitle, studio),
+             EngineAuth.antigravityTitle(.notInstalled, runnerName: "Studio")),
+            (OrbitL10n.Sessions.transcriptAgyNeedsKeyDesc, en.t(OrbitL10n.Sessions.transcriptAgyNeedsKeyDesc),
+             EngineAuth.antigravityBody(.needsKey, runnerName: nil, runnerVersion: nil)),
+            (OrbitL10n.Sessions.transcriptInstallFromMachines, en.t(OrbitL10n.Sessions.transcriptInstallFromMachines),
+             EngineAuth.antigravityBody(.notInstalled, runnerName: nil, runnerVersion: nil)),
+            (OrbitL10n.Sessions.transcriptAgyOldRunnerDesc,
+             en.t(OrbitL10n.Sessions.transcriptAgyOldRunnerDesc, studio.merging(["version": .text("0.1.200")]) { $1 }),
+             EngineAuth.antigravityBody(.updateRunner, runnerName: "Studio", runnerVersion: "0.1.200")),
+            (OrbitL10n.Sessions.transcriptUnknownVersion,
+             en.t(OrbitL10n.Sessions.transcriptAgyOldRunnerDesc,
+                  studio.merging(["version": .text(en.t(OrbitL10n.Sessions.transcriptUnknownVersion))]) { $1 }),
+             EngineAuth.antigravityBody(.updateRunner, runnerName: "Studio", runnerVersion: nil)),
+        ] {
+            XCTAssertTrue(web.contains("t('\(key)'"), "web lost \(key)")
+            XCTAssertEqual(native, words)
         }
-        XCTAssertTrue(web.contains(EngineAuth.antigravityBody(.needsKey, runnerName: nil, runnerVersion: nil)))
-        XCTAssertTrue(web.contains(EngineAuth.antigravityBody(.notInstalled, runnerName: nil, runnerVersion: nil)))
-        XCTAssertTrue(web.contains("Antigravity CLI isn't installed on ${machine}"))
-        XCTAssertTrue(web.contains("${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}; Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then."))
-        for label in ["Connect Gemini", "Switch to Gemini", "Install", "Open in Machines & models"] {
-            XCTAssertTrue(web.contains(label))
+        for (key, label) in [(OrbitL10n.Sessions.transcriptConnectGemini, "Connect Gemini"),
+                             (OrbitL10n.Sessions.transcriptSwitchToGemini, "Switch to Gemini"),
+                             (OrbitL10n.Sessions.transcriptInstall, "Install"),
+                             (OrbitL10n.Sessions.transcriptOpenInMachines, "Open in Machines & models")] {
+            XCTAssertTrue(web.contains("t('\(key)')"), "web lost \(key)")
+            XCTAssertEqual(en.t(key), label)
         }
         XCTAssertTrue(web.contains("export function antigravityRepair"))
     }

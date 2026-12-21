@@ -388,10 +388,10 @@ final class PromptOptimizerWiringTests: XCTestCase {
         let views = try source(app + "Views/PromptOptimizerViews.swift")
         XCTAssertTrue(views.contains("if !showingPrompt, let gloss = optimization.gloss { return Text(gloss) }"))
         let chipsIdx = try XCTUnwrap(views.range(of: "if !optimization.chips.isEmpty {")?.lowerBound)
-        let agentIdx = try XCTUnwrap(views.range(of: "Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))")?.lowerBound)
+        let agentIdx = try XCTUnwrap(views.range(of: "Text(words.agentReceives(optimization.promptLanguage))")?.lowerBound)
         XCTAssertLessThan(chipsIdx, agentIdx, "web order: Used chips appear before the agent-language note")
         let headerIdx = try XCTUnwrap(views.range(of: "private var header: some View")?.lowerBound)
-        let flipIdx = try XCTUnwrap(views.range(of: "Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)")?.lowerBound)
+        let flipIdx = try XCTUnwrap(views.range(of: "Button(showingPrompt ? words.showIn(glossLanguage)")?.lowerBound)
         let earlierIdx = try XCTUnwrap(views.range(of: "if basedOnEarlierDraft {")?.lowerBound)
         XCTAssertLessThan(headerIdx, earlierIdx, "web parity: Based on an earlier draft lives in the header")
         XCTAssertLessThan(earlierIdx, flipIdx, "web parity: Show in <language> sits after earlier-draft notice in the header")
@@ -406,7 +406,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
         let views = try source(app + "Views/PromptOptimizerViews.swift")
         XCTAssertTrue(views.contains("if let gloss = optimization.gloss { Text(gloss) } else { promptRuns(optimization, codeStyle: .body) }"),
                       "the gloss, what Use inserts, is the sheet's text")
-        XCTAssertTrue(views.contains("Button(showingPrompt ? PromptOptimizerCopy.hide : PromptOptimizerCopy.show)"))
+        XCTAssertTrue(views.contains("Button(showingPrompt ? words.hide : words.show)"))
         let composer = try source(app + "Views/ComposerView.swift")
         XCTAssertTrue(composer.contains("PromptOptimizationSheet(\n                    optimization: optimization,"))
     }
@@ -422,7 +422,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
         XCTAssertLessThan(card.lowerBound, suggestion.lowerBound, "the card's Tab is read first")
         let views = try source(app + "Views/PromptOptimizerViews.swift")
         XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.useKey).font(.orbitBadge).opacity(0.75)"))
-        XCTAssertTrue(views.contains("Text(PromptOptimizerCopy.keysHint)"))
+        XCTAssertTrue(views.contains("Text(words.keysHint)"))
     }
 
     func testTabOnADraftOptimizesOnAMac() throws {
