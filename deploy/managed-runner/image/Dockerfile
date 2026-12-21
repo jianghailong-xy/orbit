@@ -31,7 +31,7 @@ FROM node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb98
 # postinstall only copies its platform package's native binary over a stub: take that binary
 # directly, so no Node wrapper sits in the signal path either.
 RUN test "$(node --version)" = v26.10.0 \
- && npm install --global --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@2.1.353 \
+ && npm install --global --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@2.1.354 \
  && install -D -m 0755 \
       "/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-linux-$(node -p process.arch)/claude" \
       /opt/claude/bin/claude
@@ -77,10 +77,10 @@ ARG TARGETARCH
 # minutes at 81.7 MB of the Kimi binary until it was killed by hand.
 ARG FETCH="curl -fsSL --connect-timeout 30 --speed-limit 4096 --speed-time 60 --retry 5 --retry-delay 10 --retry-all-errors"
 RUN case "$TARGETARCH" in \
-      amd64) target=linux-x64 sum=00bd19fe50514544e392026b84ce493c67f79f8100a24377eaa41026b58baec5 ;; \
-      arm64) target=linux-arm64 sum=9826b348efd7ad0085b1cf3e9a9f1fffffd22bcc298e58fda9fa803621dc6ae3 ;; \
+      amd64) target=linux-x64 sum=2eff4b558cf7dea968f4e86ccb16101bd109d97b93943f90173ff8d2ea2312c4 ;; \
+      arm64) target=linux-arm64 sum=dc044a9b587ed7c6cb472de07ac1f4689e46e4111de9fd7e0e8535c353571701 ;; \
       *) exit 1 ;; esac \
- && $FETCH -o /tmp/kimi "https://code.kimi.com/kimi-code/binaries/2.10.1/kimi-code-$target" \
+ && $FETCH -o /tmp/kimi "https://code.kimi.com/kimi-code/binaries/2.10.2/kimi-code-$target" \
  && echo "$sum  /tmp/kimi" | sha256sum -c - \
  && install -D -m 0755 /tmp/kimi /opt/kimi-code/bin/kimi \
  && rm /tmp/kimi
@@ -251,7 +251,7 @@ if platform.machine() == 'x86_64':
     actual['cursor'] = version(str(store / 'cursor/versions/2026.10.14-941492e/cursor-agent'), '--version')
     actual['dsh'] = version(str(store / 'engines/dsh/0.2.0-rc.2/node_modules/.bin/dsh'), '--version')
 expected_versions = {'go': 'go1.27.1', 'node': 'v26.10.0', 'codex': 'codex-cli 0.179.0',
-                     'claude': '2.1.353 (Claude Code)', 'opencode': 'opencode v2.6.6', 'kimi': '2.10.1', 'agy': '1.6.1'}
+                     'claude': '2.1.354 (Claude Code)', 'opencode': 'opencode v2.6.6', 'kimi': '2.10.2', 'agy': '1.6.1'}
 expected_versions.update(chromium='Chromium 154.0.8037.57 built on Debian GNU/Linux 13 (trixie)',
                          xvfb='2:21.1.16-1.3+deb13u4', x11vnc='x11vnc: 0.9.17 lastmod: 2025-04-11',
                          xclip='0.13-4', xdotool='1:3.20160805.1-5.1',

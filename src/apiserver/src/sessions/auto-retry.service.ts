@@ -1825,6 +1825,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           sessionId,
           mimeType: a.mimeType,
           sizeBytes: a.sizeBytes,
+          width: a.width,
+          height: a.height,
           fileName: a.fileName,
           ...(a.label !== undefined ? { label: a.label } : {}),
           sha256: a.sha256,

@@ -1,3 +1,4 @@
+import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -660,7 +661,7 @@ import {
   storedWorkloadFor,
   type ManagedHeartbeatAnswer,
 } from '../managed-runners/managed-runner-sleep';
-import { readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
+import { probesOnBudget, readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
 import { markUpdateNowCuts, queueUpdateNowContinuation } from '../managed-runners/managed-runner-update-cut';
 import {
   RUNNER_PRESENCE,
@@ -2963,7 +2964,9 @@ export class RunnerApiController {
         // With this runner's machine row of each workspace, in the same statement
         // (docs/workspace-machines-design.md §3.3), as a link beat writes them (writeDirectoryProbes); a probed
         // workspace an N-1 replica wrote around its machine row is folded together after it.
-        const drift = await writeDirectoryProbes(this.prisma, runner.id, dto.agentDirProbes);
+        // A Docker managed instance's statfs sees the host, so its figures are restated against its volume.
+        const probes = probesOnBudget(dto.agentDirProbes, managedStorage?.storageBudget);
+        const drift = await writeDirectoryProbes(this.prisma, runner.id, probes);
         await reconcileMachineDrift(this.prisma, drift);
       } catch {
         // Advisory telemetry — never fail the heartbeat (that would read as offline).
@@ -9302,6 +9305,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9313,6 +9317,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9422,7 +9427,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.
@@ -10449,6 +10458,9 @@ export class RunnerApiController {
           e.payload.authoredByOrbit = true;
         }
       }
+      // The stored pixel size of each image a message or reply shows (2335), so a client reserves its space before the
+      // bytes arrive (attachments/event-image-sizes.ts). One read, only for a batch naming an attachment.
+      await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first

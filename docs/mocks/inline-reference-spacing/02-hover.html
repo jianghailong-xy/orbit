@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline references — hover</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #f5f6f8; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans CJK SC", sans-serif; color: #1f2329; -webkit-font-smoothing: antialiased; }
+  .board { width: 1600px; padding: 36px 48px 44px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .lede { font-size: 15px; line-height: 1.6; color: #555c66; max-width: 1180px; margin-bottom: 26px; }
+  code { font-family: "Noto Mono", ui-monospace, Menlo, monospace; font-size: 0.86em; background: #e6e8ee; padding: 1px 5px; border-radius: 4px; }
+  .grid { display: grid; grid-template-columns: 180px repeat(4, 1fr); gap: 14px; }
+  .opt { background: #fff; border: 1px solid #dcdfe6; border-radius: 12px; padding: 14px 16px; }
+  .opt.pick { border: 2px solid #3370ff; box-shadow: 0 0 0 4px #eaf1ff; }
+  .opt .name { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .tag { font-size: 11px; font-weight: 600; color: #3370ff; background: #eaf1ff; border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+  .opt .spec { font-size: 12.5px; line-height: 1.55; color: #555c66; }
+  .opt .verdict { font-size: 12.5px; line-height: 1.5; margin-top: 8px; }
+  .good { color: #2f9e5b; } .bad { color: #d4380d; }
+  .cell { border-radius: 12px; padding: 16px 18px; font-size: 15px; line-height: 1.75; }
+  .light { background: #fff; border: 1px solid #dcdfe6; color: #1f2329; --brand: #3370ff; --brand-strong: #245ae0; --tint-hover: #e1ebff; --line: rgba(51,112,255,.45); }
+  .dark { background: #1d1f23; border: 1px solid #2d3036; color: #e6e8eb; --brand: #5b8cff; --brand-strong: #7aa2ff; --tint-hover: rgba(91,140,255,.24); --line: rgba(122,162,255,.55); }
+  .bubble { background: #eaf1ff; border: 0; }
+  .narrow p { width: 230px; }
+  .rowlbl { font-size: 13px; font-weight: 600; color: #555c66; align-self: center; padding-left: 4px; }
+
+  .ref { color: var(--brand); text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .ref svg { width: 0.87em; height: 0.87em; vertical-align: -0.1em; margin-right: 4px; }
+  .ref.gap-l { margin-left: 0.2em; } .ref.gap-r { margin-right: 0.2em; }
+
+  /* A — committed: tint box */
+  .a { padding: 0 3px; border-radius: 4px; }
+  .a.gap-l { margin-left: calc(0.2em - 3px); } .a.gap-r { margin-right: calc(0.2em - 3px); }
+  .a.hover { background: var(--tint-hover); }
+  /* B — a soft underline under the name only, clear of the icon */
+  .b.hover .t { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; text-decoration-color: var(--line); }
+  /* C — the colour deepens and the name gets that soft underline */
+  .c.hover { color: var(--brand-strong); }
+  .c.hover .t { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; text-decoration-color: currentColor; }
+  /* D — colour only */
+  .d.hover { color: var(--brand-strong); }
+
+  .cursor { display: inline-block; width: 0; position: relative; }
+  .cursor::after { content: ''; position: absolute; left: -4px; top: 6px; width: 12px; height: 16px;
+    background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 16"><path d="M1 1v12l3-3 2.2 5 1.8-.8-2.2-4.9H10z" fill="black" stroke="white" stroke-width="1"/></svg>') no-repeat; }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="t" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5.2 8.2 7.2 10.2 11 6"/></symbol>
+  <symbol id="s" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H6.5L3.2 14v-2.5H4a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
+</svg>
+<div class="board">
+  <h1>Inline references: hover</h1>
+  <p class="lede">Spacing is fixed to the recommended rule from 01 (a 0.2em gap only beside a letter or ideograph). Only the hover differs. The underline in B and C sits under the name alone, never under the icon, which is what made today's underline look broken.</p>
+  <div class="grid">
+    <div></div>
+    <div class="opt"><div class="name">A · Tint box</div><div class="spec">Hover: <code>--brand-tint-hover</code> behind icon and name (6cf36096dc).</div><div class="verdict"><span class="bad">Reads as a button popping out of the sentence; heavy across a wrap.</span></div></div>
+    <div class="opt pick"><div class="name">B · Soft underline on name<span class="tag">Recommended</span></div><div class="spec">Hover: 1px underline, offset 0.22em, brand at ~45%, under the name only.</div><div class="verdict"><span class="good">Quiet, familiar link cue; icon stays clean.</span></div></div>
+    <div class="opt"><div class="name">C · Deeper + underline</div><div class="spec">Hover: <code>--brand-strong</code> and a full-strength underline under the name.</div><div class="verdict">Stronger than B; closer to a plain web link.</div></div>
+    <div class="opt"><div class="name">D · Colour only</div><div class="spec">Hover: <code>--brand-strong</code>, nothing else.</div><div class="verdict"><span class="bad">Too faint to notice, especially in dark.</span></div></div>
+  </div>
+  <div class="grid" id="rows" style="margin-top:14px"></div>
+</div>
+<script>
+  const R = (k, h, icon, name) => `<a class="ref ${k}${h ? ' hover' : ''}"><svg><use href="#${icon}"/></svg><span class="t">${name}</span>${h ? '<span class="cursor"></span>' : ''}</a>`;
+  const rows = [
+    ['Light · hover', 'light', (k) => `修复已经合入，${R(k, true, 't', '存储驱动')}仍然显示为进行中，因为${R(k, false, 's', '执行任务：T3b')}还没结束。`],
+    ['Dark · hover', 'dark', (k) => `修复已经合入，${R(k, true, 't', '存储驱动')}仍然显示为进行中。`],
+    ['User bubble', 'light bubble', (k) => `看一下${R(k, true, 't', '存储驱动')}为什么还没完成。`],
+    ['English · hover', 'light', (k) => `Merged; ${R(k, true, 't', 'Storage driver')} still shows running until ${R(k, false, 's', 'Run T3b')} ends.`],
+    ['Wraps · hover', 'light narrow', (k) => `这次失败已经处理好了，${R(k, true, 't', 'T3b 放开池 slug 的写入口')}在 01:09 重启后已经跑起来。`],
+  ];
+  const WORD = /[\p{L}\p{N}]/u;
+  const grid = document.getElementById('rows');
+  grid.style.gridTemplateColumns = '180px repeat(4, 1fr)';
+  for (const [label, cls, fn] of rows) {
+    grid.insertAdjacentHTML('beforeend', `<div class="rowlbl">${label}</div>`);
+    for (const k of ['a', 'b', 'c', 'd']) {
+      grid.insertAdjacentHTML('beforeend', `<div class="cell ${cls}"><p>${fn(k)}</p></div>`);
+      for (const a of grid.lastElementChild.querySelectorAll('a.ref')) {
+        if (WORD.test(a.previousSibling?.textContent?.slice(-1) ?? '')) a.classList.add('gap-l');
+        if (WORD.test(a.nextSibling?.textContent?.[0] ?? '')) a.classList.add('gap-r');
+      }
+    }
+  }
+</script>
+</body>
+</html>

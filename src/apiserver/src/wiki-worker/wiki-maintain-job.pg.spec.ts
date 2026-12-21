@@ -3525,7 +3525,7 @@ test('the notes pass runs after the extraction for a session with notes alone, l
   const prompted = rows.filter((row) => row.promptedBy !== null);
   assert.deepEqual(prompted.map((row) => row.promptedBy), [{ eventId: noted.writes.get('note-1.md'), file: 'note-1.md' }, { eventId: noted.writes.get('note-2.md'), file: 'note-2.md' }]);
   assert.ok(rows.slice(0, 5).every((row) => row.promptedBy === null), 'the extraction\'s were recorded first');
-  assert.ok(prompted.every((row) => row.verificationEvidence === 'readable' && row.decision === 'auto_applied'), 'they cite what happened');
+  assert.ok(prompted.every((row) => row.verificationEvidence === 'readable' && (row.decision === 'auto_applied' || (row.decision === 'pending' && row.spotCheck))), 'they cite what happened');
 });
 
 test('a session\'s wiki_note reaches the pass whatever its engine, held out or not: its op names the row, and memory writes count apart', { skip }, async () => {
@@ -3584,7 +3584,7 @@ test('a session\'s wiki_note reaches the pass whatever its engine, held out or n
   const all = await h.prisma.wikiChangesetOp.findMany({ where: { ownerId: h.ownerId, changeset: { spaceId: fx.spaceId } } });
   const rows = all.filter((row) => row.promptedBy !== null);
   assert.deepEqual(rows.map((row) => (row.promptedBy as { noteId: string }).noteId).sort(), [codexNote, heldOutNote].sort());
-  assert.ok(rows.every((row) => row.verificationEvidence === 'readable' && row.decision === 'auto_applied'), 'they cite what happened');
+  assert.ok(rows.every((row) => row.verificationEvidence === 'readable' && (row.decision === 'auto_applied' || (row.decision === 'pending' && row.spotCheck))), 'they cite what happened');
   const cited = rows.flatMap((row) => ((row.payload as { sources?: Array<{ kind: string }> }).sources ?? []).map((source) => source.kind));
   assert.ok(cited.length > 0 && !cited.includes('note'), 'the note is no source of its own entry');
 });
@@ -4848,10 +4848,11 @@ async function verifyUnits(h: Harness, jobId: string): Promise<string[]> {
   )).rows.map((row) => row.unit).sort();
 }
 
-/** One op's decision and verdict. */
+/** One op's effective decision (treating an Automatic background spot check as applied) and verdict. */
 async function verdictOf(h: Harness, opId: string): Promise<[string, string | null]> {
-  const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: opId }, select: { decision: true, verificationVerdict: true } });
-  return [op.decision, op.verificationVerdict];
+  const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: opId }, select: { decision: true, spotCheck: true, verificationVerdict: true } });
+  const decision = op.decision === 'pending' && op.spotCheck ? 'auto_applied' : op.decision;
+  return [decision, op.verificationVerdict];
 }
 
 /** The run of a maintain job of the fixture's space, ended as `state` says, under which its ops are proposed. */

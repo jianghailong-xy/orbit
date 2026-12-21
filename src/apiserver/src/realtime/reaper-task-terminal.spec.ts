@@ -103,3 +103,79 @@ for (const [taskStatus, expectedReason, movesToCompleted, runnerStatus] of [
     }
   });
 }
+
+for (const active of [
+  { label: 'a RUNNING SubAgent', subagentRun: { id: 'sa-1' }, subagentWorkflowRun: null, runningSubagents: [] as string[], runningBgJobs: [] as string[] },
+  { label: 'a RUNNING workflow', subagentRun: null, subagentWorkflowRun: { id: 'wf-1' }, runningSubagents: [] as string[], runningBgJobs: [] as string[] },
+  { label: 'an engine-native runningSubagent', subagentRun: null, subagentWorkflowRun: null, runningSubagents: ['toolu_1'], runningBgJobs: [] as string[] },
+  { label: 'a running background job', subagentRun: null, subagentWorkflowRun: null, runningSubagents: [] as string[], runningBgJobs: ['bgj_1'] },
+]) {
+  test(`reaper leaves a parked DONE-task session open on an online runner while it has ${active.label}`, async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    const runnerId = '22222222-2222-4222-8222-222222222222';
+    let claimed = false;
+    const tx = {
+      session: {
+        findUnique: async () => ({
+          id: sessionId,
+          engineTurnActive: false,
+          runningBgJobs: active.runningBgJobs,
+          runningSubagents: active.runningSubagents,
+          retryAt: null,
+          task: { projectId: null },
+        }),
+        updateMany: async () => {
+          claimed = true;
+          return { count: 1 };
+        },
+      },
+      subagentRun: { findFirst: async () => active.subagentRun },
+      subagentWorkflowRun: { findFirst: async () => active.subagentWorkflowRun },
+      conversationTurn: {
+        findFirst: async () => ({ seq: 4 }),
+        create: async ({ data }: { data: Record<string, unknown> }) => data,
+      },
+    };
+    const prisma = {
+      session: {
+        findMany: async () => [
+          {
+            id: sessionId,
+            taskId: '33333333-3333-4333-8333-333333333333',
+            assignedRunnerId: runnerId,
+            status: RunStatus.AWAITING_INPUT,
+            provider: 'claude',
+            startsTaskWork: true,
+            runtimeSessionId: 'runtime-1',
+            lastTurnAt: new Date(),
+            cancelRequestedAt: null,
+            endReason: null,
+            task: { status: TaskStatus.DONE },
+            workspace: { provider: 'claude' },
+            assignedRunner: {
+              status: 'ONLINE',
+              lastHeartbeatAt: new Date(),
+            },
+            engineTurnActive: false,
+            runningSubagents: active.runningSubagents,
+            runningBgJobs: active.runningBgJobs,
+          },
+        ],
+      },
+      runEvent: { findFirst: async () => null },
+      $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx),
+    } as never;
+    let cancelRequests = 0;
+    const realtime = {
+      requestCancel: () => cancelRequests++,
+      notifyInbox: () => undefined,
+      publishSessionLifecycleChanged: () => undefined,
+    } as never;
+    const service = new ReaperService(prisma, realtime);
+
+    await (service as unknown as { sweep(): Promise<void> }).sweep();
+
+    assert.equal(claimed, false, `session with ${active.label} must not be claimed for task_done end`);
+    assert.equal(cancelRequests, 0);
+  });
+}

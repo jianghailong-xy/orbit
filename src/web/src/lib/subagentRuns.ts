@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
 import { splitRecordedNote } from './deliveredMessage';
+import { trackLoad } from './loadsInFlight';
 import { parseSubagentFinished, type SubagentEnd } from './subagentFinished';
 import { wikiDuration } from './wikiRuns';
 
@@ -198,7 +199,8 @@ export function useSubagentRuns(
   useEffect(() => {
     if (!sessionId) return;
     let closed = false;
-    readSessionSubagents(sessionId)
+    // Counted for a cold open's reveal (trackLoad): the Agents row it may add moves the conversation.
+    trackLoad(readSessionSubagents(sessionId))
       .then((rows) => {
         if (!closed) setState({ sessionId, rows: Array.isArray(rows) ? rows : EMPTY_ROWS });
       })

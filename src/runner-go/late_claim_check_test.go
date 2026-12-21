@@ -28,7 +28,7 @@ func TestTheLateClaimCheckWaitsOutTheControlPlanesClaim(t *testing.T) {
 }
 
 func TestTheClaimLoopLooksAgainForALateClaim(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

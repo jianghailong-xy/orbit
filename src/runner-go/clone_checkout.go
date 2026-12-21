@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -217,19 +218,31 @@ func whyCloneFailed(template string, err error) string {
 // here could: on a case-insensitive filesystem (APFS by default) a symlink A and a file a/x can both be in a commit.
 // git writes the symlinks afterwards, and keeps any path from leading through one.
 func populateByCloning(template, wtPath string) (int, error) {
+	return populateByCloningCtx(context.Background(), template, wtPath)
+}
+
+// populateByCloningCtx is populateByCloning with cancellation: if ctx ends between files or during a git step, it
+// stops immediately and returns ctx.Err() rather than finishing tens of thousands of clones for a cancelled start.
+func populateByCloningCtx(ctx context.Context, template, wtPath string) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	// An index of the checkout's own commit, made afresh. A copy of the template's would bring its marks along: an
 	// assume-unchanged entry hides the session's edits from status and staging, and a skip-worktree one keeps a file
 	// out of a full checkout while status reads clean (git 2.47.3).
-	if _, err := git(wtPath, "read-tree", "HEAD"); err != nil {
+	if _, err := gitCtx(ctx, wtPath, "read-tree", "HEAD"); err != nil {
 		return 0, err
 	}
 	// This marks what the sparse rules leave out, and writes nothing: no file is on disk yet.
-	if unboundedWorktreeGitOps.sparseCheckout(wtPath) {
-		if _, err := git(wtPath, "sparse-checkout", "reapply"); err != nil {
+	if contextWorktreeGitOps(ctx).sparseCheckout(wtPath) {
+		if _, err := gitCtx(ctx, wtPath, "sparse-checkout", "reapply"); err != nil {
 			return 0, err
 		}
 	}
-	entries, err := git(wtPath, "ls-files", "-s", "-t", "-z")
+	entries, err := gitCtx(ctx, wtPath, "ls-files", "-s", "-t", "-z")
 	if err != nil {
 		return 0, err
 	}
@@ -237,6 +250,9 @@ func populateByCloning(template, wtPath string) (int, error) {
 	clonedPaths := make([]string, 0, 64)
 	made := map[string]bool{}
 	for _, entry := range strings.Split(entries, "\x00") {
+		if err := ctx.Err(); err != nil {
+			return cloned, err
+		}
 		if entry == "" {
 			continue
 		}
@@ -271,6 +287,9 @@ func populateByCloning(template, wtPath string) (int, error) {
 		cloned++
 		clonedPaths = append(clonedPaths, path)
 	}
+	if err := ctx.Err(); err != nil {
+		return cloned, err
+	}
 	// The clones hold the commit's bytes, so their index entries need stat data but not a content hash. Fill what
 	// can be proven from the two indexes and one lstat each (index_stat.go); git hashes the rest, as before.
 	if filled, left, err := fillClonedIndexStats(wtPath, template, clonedPaths); err != nil {
@@ -281,13 +300,13 @@ func populateByCloning(template, wtPath string) (int, error) {
 	// To git every clone is a new file, matching none of the stat data the index holds, and `reset --hard` writes out
 	// again every entry whose stat data does not match its file. Now an entry whose clone holds what the commit does
 	// is matched, so the reset keeps that clone; the entries the fast path left are hashed here.
-	if _, err := git(wtPath, "update-index", "-q", "--refresh"); err != nil {
+	if _, err := gitCtx(ctx, wtPath, "update-index", "-q", "--refresh"); err != nil {
 		return cloned, err
 	}
 	// Whatever the clones do not hold as the commit has it, git writes: the template's edits, staged or not, what it
 	// lacks, and whatever differs between the template's commit and this checkout's. So a checkout never depends on
 	// the template being clean.
-	if _, err := git(wtPath, "reset", "-q", "--hard"); err != nil {
+	if _, err := gitCtx(ctx, wtPath, "reset", "-q", "--hard"); err != nil {
 		return cloned, err
 	}
 	return cloned, nil
@@ -304,5 +323,45 @@ func makeParentDir(path string, made map[string]bool) error {
 		return err
 	}
 	made[dir] = true
+	return nil
+}
+
+// addIntegrationWorktree stages a detached integration scratch worktree at scratch for sha. Unlike session checkouts,
+// integration worktrees are never sparse (tests may read any tracked path), but where the filesystem supports file
+// cloning (XFS reflink=1, APFS, btrfs, OpenZFS) they are populated via FICLONE/clonefile from repoRoot instead of
+// writing gigabytes of tracked files from scratch onto disk. Falls back to plain `git worktree add --detach` on any
+// clone refusal or error, and aborts immediately when ctx ends.
+func addIntegrationWorktree(ctx context.Context, repoRoot, scratch, sha string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if whyNotClonedAt(filepath.Dir(scratch), repoRoot) == "" {
+		if _, err := gitCtx(ctx, repoRoot, "worktree", "add", "--no-checkout", "--detach", scratch, sha); err != nil {
+			if ctx.Err() != nil {
+				removePartialCheckout(repoRoot, scratch)
+				return ctx.Err()
+			}
+			return err
+		}
+		if _, err := populateByCloningCtx(ctx, repoRoot, scratch); err == nil {
+			return nil
+		} else {
+			removePartialCheckout(repoRoot, scratch)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			logln(fmt.Sprintf("integration: checkout clone failed for %s (%s); git writes it instead", scratch, whyCloneFailed(repoRoot, err)))
+		}
+	}
+	if _, err := gitCtx(ctx, repoRoot, "worktree", "add", "--detach", scratch, sha); err != nil {
+		if ctx.Err() != nil {
+			removePartialCheckout(repoRoot, scratch)
+			return ctx.Err()
+		}
+		return err
+	}
 	return nil
 }

@@ -1,0 +1,153 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Plan change card: a compact card that opens the preview</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2329; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 22px; max-width: 1480px; }
+  h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .note { color: #666; font-size: 12.5px; margin: 10px 2px 0; }
+  .note b { color: #1f2329; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .row { display: grid; grid-template-columns: 440px 440px 1fr; gap: 32px; align-items: start; }
+  .row + .row { margin-top: 34px; }
+  .panel { background: #fafbfc; border-radius: 12px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .panel .who { font-size: 12px; color: #8f959e; margin-bottom: 8px; }
+  .bubble { margin: 0 0 10px auto; width: fit-content; max-width: 85%; background: #e7f0ff; border-radius: 10px; padding: 7px 10px; font-size: 12.5px; }
+  .asbuilt { width: 100%; border-radius: 10px; display: block; }
+
+  /* the compact card */
+  .card { position: relative; background: #fff; border: 1px solid #dee0e3; border-radius: 10px; padding: 10px 12px 11px; font-size: 13px; cursor: pointer; }
+  .card.hover { border-color: #3370ff; box-shadow: 0 0 0 3px #e7f0ff; }
+  .card.quiet { cursor: default; }
+  .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+  .kind .d { color: #e8711a; } .kind .p { color: #3370ff; } .kind .ok { color: #1a7f37; } .kind .g { color: #8f959e; }
+  .hd { display: flex; align-items: baseline; gap: 6px; font-weight: 650; font-size: 14px; margin: 2px 0 6px; }
+  .hd .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hd .chev { color: #8f959e; font-weight: 400; font-size: 16px; line-height: 1; }
+  .card.hover .hd .chev { color: #3370ff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+  .chip { font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 9px; font-weight: 600; white-space: nowrap; }
+  .chip.add { background: #e8f6ec; color: #1a7f37; } .chip.rem { background: #fdeceb; color: #cf3b35; }
+  .chip.chg { background: #fff4e6; color: #c2710c; } .chip.mv { background: #eceef2; color: #646a73; }
+  .map { display: flex; gap: 2px; height: 8px; margin: 0 0 8px; }
+  .map i { flex: 1; border-radius: 2px; background: #e4e6ea; }
+  .map i.a { background: #2ea121; } .map i.c { background: #fa8c16; } .map i.r { background: #d4380d; flex: 0 0 4px; }
+  .maplab { display: flex; justify-content: space-between; font-size: 10.5px; color: #8f959e; margin: -5px 0 7px; }
+  .why { color: #646a73; font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .why b { color: #8f959e; font-weight: 400; margin-right: 6px; }
+  .acts { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .acts .sp { flex: 1; }
+  .btn { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; white-space: nowrap; }
+  .btn.pri { background: #3370ff; border-color: #3370ff; color: #fff; }
+  .lk { color: #3370ff; font-size: 12.5px; white-space: nowrap; }
+  .card.hover .lk { text-decoration: underline; }
+  .pv { background: #fff4e6; color: #c2710c; font-size: 11px; padding: 1px 6px; border-radius: 6px; font-weight: 600; margin-left: 6px; letter-spacing: 0; }
+  .cursor { position: absolute; right: 120px; top: 52px; width: 14px; height: 20px; }
+  .ann { display: inline-flex; width: 18px; height: 18px; border-radius: 9px; background: #e8711a; color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; margin-right: 4px; vertical-align: 1px; }
+  .callouts { font-size: 12.5px; color: #444; display: flex; flex-direction: column; gap: 8px; }
+  .states { display: grid; grid-template-columns: repeat(3, 440px); gap: 32px; }
+  .keys { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; font-size: 13px; }
+</style></head>
+<body><div class="board">
+  <h1>Plan change card: compact, and the card itself opens the preview</h1>
+  <p class="lede">The card from ② of the first board is too long in the chat. For 3.1 it lists twenty rows, a long Why and eleven Rewrites, and that is the same reading Preview in wiki already does better. Proposed: the card says <b>what</b> changes and <b>how much</b> in four lines: the documents, the counts, a strip of the document's sections and two lines of Why. <b>Clicking anywhere on the card opens Preview in wiki</b>, where the outline, the before and after, Next and Keep / Drop live. Apply & rebuild and Discard stay on the card for an owner who has read enough.</p>
+
+  <div class="row">
+    <div>
+      <h2><span class="num">1</span> As built <span class="tag">today</span></h2>
+      <img class="asbuilt" src="02-as-built-card.png" alt="The plan card as deployed: chips, a twenty-row outline, Why, Rewrites and four buttons">
+      <p class="note">About 690px tall in a 400px panel. The outline repeats what the preview shows, and the Rewrites row lists §6 and §8 again under their old numbers (a numbering bug of its own). §2 reads "changed" because this card was drafted before the key fix: a card drafted now shows −§2 and +§2–§9.</p>
+    </div>
+    <div>
+      <h2><span class="num">2</span> Compact card <span class="rec">Recommended</span></h2>
+      <div class="panel">
+        <div class="who">Wiki chat · Orbit</div>
+        <div class="bubble">3.1 still describes the old runState. Rewrite it for the new state model.</div>
+        <div class="card hover">
+          <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+          <div class="hd"><span class="t">3.1 Session 运行与恢复</span><span class="chev">›</span></div>
+          <div class="chips"><span class="chip add">+8 sections</span><span class="chip rem">−1</span><span class="chip chg">~3 changed</span><span class="chip chg">5 fields</span></div>
+          <div class="map" title="3.1's sections in their new order"><i class="c"></i><i class="r"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i></i><i></i><i></i><i class="c"></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="maplab"><span>§1</span><span>20 sections, was 13</span><span>§20</span></div>
+          <div class="why"><b>Why</b>The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4. The wiki doesn't cover it…</div>
+          <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Preview in wiki ›</span></div>
+        </div>
+      </div>
+      <p class="note">Shown hovered: the whole card is one target, outlined in blue, and the chevron and "Preview in wiki ›" light up together. About 200px tall, whatever the size of the change.</p>
+    </div>
+    <div class="callouts">
+      <h2 style="margin-bottom:4px">What each line is for</h2>
+      <div><span class="ann">a</span><b>Heading</b>: the documents the change touches, ellipsised on one line, with a chevron that says the card opens something. Two or more documents read "3.1 Session 运行与恢复 · 3.5 新文档", see ⑥.</div>
+      <div><span class="ann">b</span><b>Counts</b>: added, removed, changed sections and changed document fields. Renumbering is left off the card: it is a consequence, not a decision, and the preview shows "was §N".</div>
+      <div><span class="ann">c</span><b>Change map</b>: one tick per section in the new order, in green (added), amber (changed), grey (kept) and a thin red tick where a section is removed. You see at a glance that §2–§9 are new and §13, §15 changed, without reading twenty rows. With more than 40 sections, ticks merge into equal buckets.</div>
+      <div><span class="ann">d</span><b>Why</b>: two lines, then an ellipsis. The full text is the first thing the preview shows under its bar.</div>
+      <div><span class="ann">e</span><b>Buttons</b>: Apply &amp; rebuild and Discard act without opening anything; a click on them never opens the preview. Rewrites and Show all changes leave the card: the preview lists what Apply rewrites.</div>
+      <div><span class="ann">f</span><b>Keyboard</b>: the card is a button for the preview (Enter / Space); its own buttons come after it in the tab order.</div>
+    </div>
+  </div>
+
+  <div class="row" style="grid-template-columns: 440px 1fr">
+    <div>
+      <h2><span class="num">3</span> Option: review only <span class="tag">alternative</span></h2>
+      <div class="panel">
+        <div class="card">
+          <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+          <div class="hd"><span class="t">3.1 Session 运行与恢复</span><span class="chev">›</span></div>
+          <div class="chips"><span class="chip add">+8 sections</span><span class="chip rem">−1</span><span class="chip chg">~3 changed</span><span class="chip chg">5 fields</span></div>
+          <div class="map"><i class="c"></i><i class="r"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i></i><i></i><i></i><i class="c"></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="acts"><span class="btn pri">Review 6 changes ›</span><span class="sp"></span><span class="lk" style="color:#646a73">Discard</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="callouts" style="padding-top:30px">
+      <div><b>Shorter still, and the owner always reads before applying.</b> Apply exists only in the preview. Costs one more step for a one-line change, such as a covers rewrite, which ② applies straight from the chat. Recommended only if every plan change should be read in the wiki first.</div>
+    </div>
+  </div>
+
+  <h2 style="margin-top:34px"><span class="num">4</span>–<span class="num">6</span> The same card in its other states</h2>
+  <div class="states">
+    <div>
+      <p class="note" style="margin:0 0 6px"><b>④ While the preview is open</b>: the card says so and shows where the owner is; clicking it brings the preview back to the front.</p>
+      <div class="panel"><div class="card" style="border-color:#ffd591; box-shadow: 0 0 0 3px #fff4e6;">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span><span class="pv">Previewing · 3 of 6 · 1 dropped</span></div>
+        <div class="hd"><span class="t">3.1 Session 运行与恢复</span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+8 sections</span><span class="chip rem">−1</span><span class="chip chg">~3 changed</span><span class="chip chg">5 fields</span></div>
+        <div class="acts"><span class="btn pri">Apply kept &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Back to preview ›</span></div>
+      </div></div>
+    </div>
+    <div>
+      <p class="note" style="margin:0 0 6px"><b>⑤ Applied</b>: quiet, as other settled cards; the counts say what was applied (dropped changes subtracted); the card opens the plan at that document.</p>
+      <div class="panel"><div class="card">
+        <div class="kind"><span class="ok">✓ APPLIED · CONFIRMED BY YOU</span></div>
+        <div class="hd" style="font-weight:500"><span class="t">3.1 Session 运行与恢复</span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+8 sections</span><span class="chip chg">~3 changed</span><span class="chip mv">1 dropped</span></div>
+        <div style="font-size:12.5px;color:#1a7f37">Rebuilding 11 sections…</div>
+        <div class="acts"><span class="btn">Undo</span><span class="sp"></span><span class="lk">Open in Plan ›</span></div>
+      </div></div>
+    </div>
+    <div>
+      <p class="note" style="margin:0 0 6px"><b>⑥ A split across documents</b>: one heading line per document (at most three, then "+2 more"), one map strip each.</p>
+      <div class="panel"><div class="card">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd"><span class="t">3.1 Session 运行与恢复 · 3.5 投递与心跳 <span style="color:#1a7f37;font-weight:600;font-size:11.5px">new</span></span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+1 document</span><span class="chip mv">1 section moved</span><span class="chip chg">~1 changed</span></div>
+        <div class="maplab" style="margin:0 0 2px"><span>3.1</span></div>
+        <div class="map"><i class="c"></i><i></i><i class="r"></i><i></i><i></i></div>
+        <div class="maplab" style="margin:0 0 2px"><span>3.5</span></div>
+        <div class="map"><i class="a"></i></div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Preview in wiki ›</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="keys">
+    <span><span class="ann">!</span><b>Fix with it:</b> the Rewrites numbering. It names a moved section by its old place (§6, §8 for what becomes §13, §15). The preview lists rewrites by their new place.</span>
+    <span><span class="ann">!</span><b>Not changed:</b> the preview page itself (first board ③ ④). Only the card shrinks and becomes its door.</span>
+  </div>
+</div></body></html>
