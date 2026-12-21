@@ -608,6 +608,7 @@ extension EnvironmentValues {
 /// A scheduled task's row in a conversation (`DeliveredDecisionCard`): drawn from the console's read on every
 /// render; every press goes through `ScheduledModel` and reads the conversation's cards back.
 struct ScheduleConsoleCard: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     /// Set in the Scheduled page's chat: the schedule opens on the page (beside the column, or in place of the sheet).
     @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule

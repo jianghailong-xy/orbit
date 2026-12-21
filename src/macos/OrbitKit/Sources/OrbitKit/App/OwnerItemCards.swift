@@ -230,10 +230,6 @@ public enum CoordinatorQuestions {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// What the card calls a file the question links when the question itself gave no name — the
-    /// browser's `ATTACHED_FILE`.
-    public static let attachedFile = "Attached file"
-
     /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
     private static let attachmentLink = try! NSRegularExpression(
         pattern: #"\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)"#)
@@ -247,9 +243,10 @@ public enum CoordinatorQuestions {
     /// id bare, and a translation may flatten `[the report](orbit-attachment:…)` into prose —
     /// `shown` then differs from `asked` — and either way an id is nothing a person can open. The
     /// name is read from the question as asked, as the pictures are on the web card: the link's
-    /// title, else its text, else `attachedFile` (the browser's `linkQuestionFiles`). Ids inside
+    /// title, else its text, else "Attached file" (the browser's `linkQuestionFiles`). Ids inside
     /// inline code and links that are still links are left alone.
-    public static func linkingFiles(asked: String, shown: String? = nil) -> String {
+    public static func linkingFiles(asked: String, shown: String? = nil,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let shown = shown ?? asked
         var names: [String: String] = [:]
         let askedRange = NSRange(asked.startIndex..<asked.endIndex, in: asked)
@@ -270,7 +267,7 @@ public enum CoordinatorQuestions {
                   let idRange = Range(match.range(at: 2), in: shown) else { continue }
             let id = String(shown[idRange])
             // A bracket or a backslash in the name would end the link's text early.
-            let name = (names[id] ?? attachedFile)
+            let name = (names[id] ?? l10n.t(OrbitL10n.Sessions.approvalCoordinatorAttachedFile))
                 .reduce(into: "") { $0.append("[]\\".contains($1) ? "\\\($1)" : String($1)) }
             result.replaceSubrange(whole, with: "\(shown[leadRange])[\(name)](orbit-attachment:\(id))")
         }

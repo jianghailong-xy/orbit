@@ -129,7 +129,7 @@ final class OwnerRequestsModel {
             assignIfChanged(\.conditionItems, conditionItems.filter { $0.id != item.id })
             return nil
         } catch {
-            return ScheduledModel.refusal(error)
+            return ScheduleDisplay.pressFailure(error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)))
         }
     }
 

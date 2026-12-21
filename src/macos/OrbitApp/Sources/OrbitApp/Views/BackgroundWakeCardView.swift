@@ -194,6 +194,7 @@ struct BackgroundWakeCardView: View {
 
 /// A scheduled wakeup's prompt, retaining the logical-line fold shared with web's `Pre`.
 private struct BackgroundWakeOutput: View {
+    @Environment(\.l10n) private var l10n
     let text: String
     @State private var open = false
 

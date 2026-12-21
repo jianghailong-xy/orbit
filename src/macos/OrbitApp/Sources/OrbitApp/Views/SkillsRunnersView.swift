@@ -1531,7 +1531,7 @@ struct RunnerDetailContent: View {
             Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
         } footer: {
             if isLocalMacRunner {
-                Text(runnerStyledText(Self.localDisconnectFooter, code: ["~/.orbit/config.json"]))
+                Text(runnerStyledText(l10n.t(OrbitL10n.Projects.runnerLocalDisconnectRemoves), code: ["~/.orbit/config.json"]))
             } else {
                 Text(RunnerPageCopy.removeFooter(l10n))
             }
